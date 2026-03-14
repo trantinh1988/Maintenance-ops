@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Maintenance Ops Platform</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <!-- ================= CSS ================= -->
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <link rel="stylesheet" href="/assets/css/status.css">
+  <link rel="stylesheet" href="/assets/css/modal.css">
+</head>
+
+<body>
+
+<!-- ================= HEADER ================= -->
+<header>
+  🛠️ Maintenance Ops – Quản lý bảo trì & vận hành
+</header>
+
+<div class="container">
+
+  <!-- ================= SIDEBAR ================= -->
+  <div class="sidebar">
+    <a class="active" onclick="showView('dashboard', this)">Dashboard</a>
+    <a onclick="showView('stores', this)">Stores</a>
+    <a onclick="showView('maintenance', this)">Maintenance</a>
+    <a onclick="showView('incidents', this)">Incidents</a>
+    <a onclick="showView('alerts', this)">Alerts</a>
+  </div>
+
+  <!-- ================= CONTENT ================= -->
+  <div class="content">
+
+    <!-- ================= DASHBOARD ================= -->
+    <div id="dashboard" class="view">
+      <h2>📊 Dashboard</h2>
+
+      <div class="card">
+        <p><b>Hệ thống quản lý bảo trì & vận hành</b></p>
+        <ul>
+          <li>Quản lý chuỗi siêu thị / công trình</li>
+          <li>Bảo trì định kỳ – xử lý sự cố</li>
+          <li>Cảnh báo thông minh & AI (mở rộng)</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ================= STORES ================= -->
+    <div id="stores" class="view hidden">
+      <h2>🏬 Stores</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Tên</th>
+            <th>Khu vực</th>
+            <th>Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody id="storeTable"></tbody>
+      </table>
+    </div>
+
+    <!-- ================= MAINTENANCE ================= -->
+    <div id="maintenance" class="view hidden">
+      <h2>🛠️ Maintenance Plans</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Store</th>
+            <th>System</th>
+            <th>Next Date</th>
+            <th>Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody id="maintenanceTable"></tbody>
+      </table>
+    </div>
+
+    <!-- ================= INCIDENTS ================= -->
+    <div id="incidents" class="view hidden">
+      <h2>🚨 Incidents</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Store</th>
+            <th>System</th>
+            <th>Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody id="incidentTable"></tbody>
+      </table>
+    </div>
+
+    <!-- ================= ALERTS ================= -->
+    <div id="alerts" class="view hidden">
+      <h2>⚠️ Alerts</h2>
+
+      <div class="card">
+        <h3>🔔 Bảo trì sắp tới / quá hạn</h3>
+        <ul id="maintenanceAlerts" class="alert-list"></ul>
+      </div>
+
+      <div class="card">
+        <h3>🚨 Sự cố lặp lại</h3>
+        <ul id="incidentAlerts" class="alert-list"></ul>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ================= JS ================= -->
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/utils.js"></script>
+<script src="/assets/js/app.js"></script>
+
+</body>
+</html>

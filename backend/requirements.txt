@@ -1,0 +1,18 @@
+setuptools
+Django==4.2.13
+djangorestframework==3.14.0
+django-cors-headers==4.3.1
+
+PyMySQL>=1.1.0,<2.0.0
+cryptography>=41.0.0
+Pillow>=10.3.0
+python-dateutil==2.8.2
+
+djangorestframework-simplejwt==5.3.0
+django-filter==23.5
+
+# Redis cache backend (optional - enabled when REDIS_URL is set)
+django-redis==5.4.0
+
+# AI Assistant dependencies
+requests>=2.31.0

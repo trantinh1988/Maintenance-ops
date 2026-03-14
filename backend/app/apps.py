@@ -1,0 +1,8 @@
+from django.apps import AppConfig as DjangoAppConfig
+
+
+class MaintenanceOpsAppConfig(DjangoAppConfig):
+    """AppConfig cho ứng dụng chính 'app'."""
+
+    default_auto_field = 'django.db.models.BigAutoField'
+    name = 'app'

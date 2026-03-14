@@ -1,0 +1,1225 @@
+import os
+from rest_framework import serializers
+from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from .models import (
+    User, Role, Organization, Building, SystemType, BuildingSystemType,
+    MaintenanceSchedule, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory, MaintenanceLog,
+    MaintenanceReport,
+    Equipment, Incident, IncidentEquipment, IncidentAssignment, UserBuildingAssignment, PersonnelTask, WorkLog,
+    Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
+    MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
+    Backup, BackupSchedule, LoginHistory, SystemLog
+)
+
+User = get_user_model()
+
+
+class UserSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    username = serializers.CharField(required=False, allow_blank=True)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    permissions = serializers.JSONField(required=False, allow_null=True)
+    
+    class Meta:
+        model = User
+        fields = ['id', 'username', 'email', 'full_name', 'phone', 'department', 'role', 'status', 'permissions', 'password', 'created_at', 'last_login']
+        read_only_fields = ['id', 'created_at', 'last_login']
+    
+    def to_representation(self, instance):
+        """Override to safely handle permissions JSONField"""
+        try:
+            data = super().to_representation(instance)
+            # Đảm bảo permissions luôn là dict hoặc {}
+            if 'permissions' in data:
+                if data['permissions'] is None:
+                    data['permissions'] = {}
+                elif not isinstance(data['permissions'], dict):
+                    # Nếu permissions không phải dict, convert về dict
+                    try:
+                        import json
+                        if isinstance(data['permissions'], str):
+                            data['permissions'] = json.loads(data['permissions'])
+                        else:
+                            data['permissions'] = {}
+                    except:
+                        data['permissions'] = {}
+            return data
+        except Exception as e:
+            # Nếu có lỗi khi serialize, trả về dữ liệu cơ bản
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"Error in UserSerializer.to_representation: {e}")
+            return {
+                'id': instance.id,
+                'username': getattr(instance, 'username', ''),
+                'email': getattr(instance, 'email', ''),
+                'full_name': getattr(instance, 'full_name', ''),
+                'role': getattr(instance, 'role', ''),
+                'status': getattr(instance, 'status', 'active'),
+                'permissions': {}
+            }
+
+    
+    def generate_username(self, email=None, phone=None, full_name=None):
+        """Generate username from email, phone, or full_name"""
+        base_username = None
+        
+        # Priority: email > phone > full_name
+        if email:
+            base_username = email.split('@')[0]
+        elif phone:
+            # Remove spaces and special characters from phone
+            base_username = phone.replace(' ', '').replace('-', '').replace('(', '').replace(')', '')
+        elif full_name:
+            # Convert Vietnamese name to username (remove spaces, lowercase)
+            base_username = full_name.lower().replace(' ', '').replace('đ', 'd').replace('Đ', 'd')
+            # Remove Vietnamese accents (simplified)
+            import unicodedata
+            base_username = ''.join(c for c in unicodedata.normalize('NFD', base_username) 
+                                  if unicodedata.category(c) != 'Mn')
+        
+        if not base_username:
+            # Fallback: use timestamp
+            import time
+            base_username = f"user{int(time.time())}"
+        
+        username = base_username
+        counter = 1
+        # Ensure username is unique
+        while User.objects.filter(username=username).exists():
+            username = f"{base_username}{counter}"
+            counter += 1
+        return username
+    
+    def create(self, validated_data):
+        password = validated_data.pop('password', None)
+        username = validated_data.pop('username', None)
+        email = validated_data.pop('email', None)
+        phone = validated_data.get('phone', None)
+        full_name = validated_data.get('full_name', None)
+        
+        # Xử lý username: loại bỏ khoảng trắng và kiểm tra rỗng
+        if username:
+            username = username.strip()
+        if not username:
+            # Auto-generate username if not provided
+            username = self.generate_username(email=email, phone=phone, full_name=full_name)
+        
+        # Xử lý email: loại bỏ khoảng trắng và kiểm tra rỗng
+        if email:
+            email = email.strip()
+        if not email:
+            # Email is optional, but if not provided, use a placeholder
+            # Đảm bảo email là unique
+            base_email = f"{username}@example.com"
+            email = base_email
+            counter = 1
+            while User.objects.filter(email=email).exists():
+                email = f"{username}{counter}@example.com"
+                counter += 1
+        
+        # Auto-generate default password if not provided (for employees)
+        if not password or (isinstance(password, str) and not password.strip()):
+            # Generate default password: username + "123456"
+            password = f"{username}123456"
+        
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+            **validated_data
+        )
+        return user
+    
+    def update(self, instance, validated_data):
+        password = validated_data.pop('password', None)
+        email = validated_data.pop('email', None)
+        username = validated_data.pop('username', None)
+        
+        # Xử lý username: không cho phép thay đổi username khi update
+        # Username chỉ có thể được set khi tạo user mới
+        if username is not None:
+            # Nếu có username trong request, bỏ qua (giữ nguyên username cũ)
+            pass
+        
+        # Xử lý email: chỉ cập nhật nếu được gửi lên và khác với email hiện tại
+        if email is not None:
+            if email and email.strip():
+                # Kiểm tra xem email có trùng với user khác không (trừ chính user này)
+                if User.objects.filter(email=email).exclude(id=instance.id).exists():
+                    raise serializers.ValidationError({'email': 'Email này đã được sử dụng bởi người dùng khác'})
+                instance.email = email
+            # Nếu email rỗng, giữ nguyên email cũ
+        # Nếu email không được gửi lên, giữ nguyên email cũ
+        
+        # Cập nhật các trường khác
+        for attr, value in validated_data.items():
+            # Bỏ qua các trường read-only
+            if attr in self.Meta.read_only_fields:
+                continue
+            # Email và username đã được xử lý ở trên
+            if attr in ['email', 'username']:
+                continue
+            setattr(instance, attr, value)
+        
+        # Chỉ cập nhật password nếu có giá trị và không rỗng
+        if password and password.strip():
+            instance.set_password(password)
+        
+        try:
+            instance.save()
+        except Exception as e:
+            # Xử lý lỗi database
+            if 'email' in str(e).lower() or 'duplicate' in str(e).lower():
+                raise serializers.ValidationError({'email': 'Email này đã được sử dụng'})
+            raise
+        
+        return instance
+
+
+class RoleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Role
+        fields = ['id', 'code', 'name', 'description', 'permissions', 'status', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class OrganizationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Organization
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class BuildingSerializer(serializers.ModelSerializer):
+    organization_name = serializers.CharField(source='organization.name', read_only=True)
+    children = serializers.SerializerMethodField()
+    system_types = serializers.SerializerMethodField()
+    system_type_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        write_only=True,
+        required=False
+    )
+
+    class Meta:
+        model = Building
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_children(self, obj):
+        children = obj.children.all()
+        return BuildingSerializer(children, many=True).data
+
+    def get_system_types(self, obj):
+        """Get list of system types for this building"""
+        building_system_types = obj.building_system_types.filter(is_active=True)
+        return [
+            {
+                'id': bst.system_type.id,
+                'code': bst.system_type.code,
+                'name': bst.system_type.name,
+            }
+            for bst in building_system_types
+        ]
+
+    def create(self, validated_data):
+        system_type_ids = validated_data.pop('system_type_ids', [])
+        building = super().create(validated_data)
+        
+        # Create BuildingSystemType relationships
+        if system_type_ids:
+            for system_type_id in system_type_ids:
+                BuildingSystemType.objects.get_or_create(
+                    building=building,
+                    system_type_id=system_type_id,
+                    defaults={'is_active': True}
+                )
+        
+        return building
+
+    def update(self, instance, validated_data):
+        # Check if system_type_ids was provided before popping
+        system_type_ids_provided = 'system_type_ids' in validated_data
+        system_type_ids = validated_data.pop('system_type_ids', None)
+        
+        # Validate code uniqueness if code is being updated
+        code = validated_data.get('code', None)
+        if code is not None and code != instance.code:
+            # Check if code already exists for another building
+            if Building.objects.filter(code=code).exclude(id=instance.id).exists():
+                raise serializers.ValidationError({
+                    'code': ['Mã công trình này đã được sử dụng bởi công trình khác']
+                })
+        
+        # Update building fields first
+        building = super().update(instance, validated_data)
+        
+        # Update BuildingSystemType relationships only if system_type_ids was explicitly provided
+        # This happens only for building type, not category or zone
+        if system_type_ids_provided and instance.building_type == 'building':
+            # Deactivate all existing relationships
+            BuildingSystemType.objects.filter(building=building).update(is_active=False)
+            
+            # Create/activate new relationships (even if empty array, this will just deactivate all)
+            if system_type_ids and len(system_type_ids) > 0:
+                for system_type_id in system_type_ids:
+                    try:
+                        BuildingSystemType.objects.update_or_create(
+                            building=building,
+                            system_type_id=system_type_id,
+                            defaults={'is_active': True}
+                        )
+                    except Exception as e:
+                        # If system_type doesn't exist, skip it
+                        pass
+        
+        return building
+
+
+class SystemTypeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SystemType
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class MaintenanceLogSerializer(serializers.ModelSerializer):
+    schedule_building_name = serializers.CharField(source='schedule.building.name', read_only=True)
+    schedule_system_type_name = serializers.CharField(source='schedule.system_type.name', read_only=True)
+    user_name = serializers.CharField(source='user.full_name', read_only=True)
+    equipment_name = serializers.CharField(source='equipment.name', read_only=True)
+
+    class Meta:
+        model = MaintenanceLog
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class MaintenanceScheduleSerializer(serializers.ModelSerializer):
+    building_name = serializers.CharField(source='building.name', read_only=True)
+    system_type_name = serializers.CharField(source='system_type.name', read_only=True)
+    building_status = serializers.CharField(source='building.status', read_only=True)
+    zone_name = serializers.SerializerMethodField()
+    category_name = serializers.SerializerMethodField()
+    operating_year = serializers.SerializerMethodField()
+
+    def get_operating_year(self, obj):
+        """An toàn khi DB chưa có cột operating_year hoặc trường bị defer."""
+        try:
+            return getattr(obj, 'operating_year', None)
+        except Exception:
+            return None
+
+    def get_zone_name(self, obj):
+        """Lấy tên khu vực từ building.parent nếu parent là zone"""
+        if not obj.building:
+            return None
+        
+        # Tìm zone trong parent hierarchy
+        current = obj.building.parent
+        max_depth = 5  # Giới hạn độ sâu để tránh vòng lặp vô hạn
+        
+        while current and max_depth > 0:
+            if current.building_type == 'zone':
+                return current.name
+            current = current.parent
+            max_depth -= 1
+        
+        return None
+
+    def get_category_name(self, obj):
+        """Lấy tên danh mục từ building.parent hierarchy"""
+        if not obj.building:
+            return None
+        
+        # Tìm category trong parent hierarchy
+        current = obj.building.parent
+        max_depth = 5  # Giới hạn độ sâu để tránh vòng lặp vô hạn
+        
+        while current and max_depth > 0:
+            if current.building_type == 'category':
+                return current.name
+            current = current.parent
+            max_depth -= 1
+        
+        return None
+
+    class Meta:
+        model = MaintenanceSchedule
+        fields = [
+            'id', 'building', 'system_type', 'cycle_months', 'last_maintenance_date',
+            'next_maintenance_date', 'operating_year', 'warning_days', 'status', 'notes',
+            'created_at', 'updated_at', 'building_name', 'system_type_name', 'building_status',
+            'zone_name', 'category_name',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class MaintenancePlanItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MaintenancePlanItem
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class MaintenancePlanSerializer(serializers.ModelSerializer):
+    items = MaintenancePlanItemSerializer(many=True, read_only=True)
+    schedule_building_name = serializers.CharField(source='schedule.building.name', read_only=True)
+    schedule_system_type_name = serializers.CharField(source='schedule.system_type.name', read_only=True)
+    schedule_zone_name = serializers.SerializerMethodField()
+    schedule_category_name = serializers.SerializerMethodField()
+    building_id = serializers.IntegerField(source='schedule.building.id', read_only=True)
+    system_type_id = serializers.IntegerField(source='schedule.system_type.id', read_only=True)
+
+    def get_schedule_zone_name(self, obj):
+        """Lấy tên khu vực từ schedule.building.parent"""
+        if not obj.schedule or not obj.schedule.building:
+            return None
+        
+        current = obj.schedule.building.parent
+        max_depth = 5
+        
+        while current and max_depth > 0:
+            if current.building_type == 'zone':
+                return current.name
+            current = current.parent
+            max_depth -= 1
+        
+        return None
+
+    def get_schedule_category_name(self, obj):
+        """Lấy tên danh mục từ schedule.building.parent hierarchy"""
+        if not obj.schedule or not obj.schedule.building:
+            return None
+        
+        current = obj.schedule.building.parent
+        max_depth = 5
+        
+        while current and max_depth > 0:
+            if current.building_type == 'category':
+                return current.name
+            current = current.parent
+            max_depth -= 1
+        
+        return None
+
+    class Meta:
+        model = MaintenancePlan
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class MaintenanceHistorySerializer(serializers.ModelSerializer):
+    building_name = serializers.SerializerMethodField()
+    building_code = serializers.SerializerMethodField()
+    building_responsible_user = serializers.SerializerMethodField()
+    system_type_name = serializers.SerializerMethodField()
+    zone_name = serializers.SerializerMethodField()
+    category_name = serializers.SerializerMethodField()
+    personnel_list = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+
+    def get_building_name(self, obj):
+        if obj.plan_item and obj.plan_item.plan and obj.plan_item.plan.schedule:
+            return obj.plan_item.plan.schedule.building.name
+        return None
+
+    def get_building_code(self, obj):
+        if obj.plan_item and obj.plan_item.plan and obj.plan_item.plan.schedule:
+            return obj.plan_item.plan.schedule.building.code
+        return None
+
+    def get_building_responsible_user(self, obj):
+        if obj.plan_item and obj.plan_item.plan and obj.plan_item.plan.schedule:
+            return obj.plan_item.plan.schedule.building.responsible_user
+        return None
+
+    def get_system_type_name(self, obj):
+        if obj.plan_item and obj.plan_item.plan and obj.plan_item.plan.schedule:
+            return obj.plan_item.plan.schedule.system_type.name
+        return None
+
+    def get_zone_name(self, obj):
+        if obj.plan_item and obj.plan_item.plan and obj.plan_item.plan.schedule:
+            building = obj.plan_item.plan.schedule.building
+            current = building.parent
+            max_depth = 5
+            while current and max_depth > 0:
+                if current.building_type == 'zone':
+                    return current.name
+                current = current.parent
+                max_depth -= 1
+        return None
+
+    def get_category_name(self, obj):
+        if obj.plan_item and obj.plan_item.plan and obj.plan_item.plan.schedule:
+            building = obj.plan_item.plan.schedule.building
+            current = building.parent
+            max_depth = 5
+            while current and max_depth > 0:
+                if current.building_type == 'category':
+                    return current.name
+                current = current.parent
+                max_depth -= 1
+        return None
+
+    def get_personnel_list(self, obj):
+        if obj.personnel_list:
+            try:
+                import json
+                if isinstance(obj.personnel_list, str):
+                    return json.loads(obj.personnel_list)
+                return obj.personnel_list
+            except:
+                return []
+        return []
+
+    def get_created_by_name(self, obj):
+        try:
+            if obj.user and hasattr(obj.user, 'full_name'):
+                return obj.user.full_name
+            return None
+        except:
+            return None
+
+    class Meta:
+        model = MaintenanceHistory
+        fields = '__all__'
+
+
+class MaintenanceReportSerializer(serializers.ModelSerializer):
+    """Serializer cho Biên bảng bảo trì (PDF/ảnh)."""
+    category_id = serializers.SerializerMethodField(read_only=True)
+    category_name = serializers.SerializerMethodField(read_only=True)
+    zone_id = serializers.SerializerMethodField(read_only=True)
+    zone_name = serializers.SerializerMethodField(read_only=True)
+    building_id = serializers.SerializerMethodField(read_only=True)
+    building_name = serializers.SerializerMethodField(read_only=True)
+    system_type_id = serializers.SerializerMethodField(read_only=True)
+    system_type_name = serializers.SerializerMethodField(read_only=True)
+    system_type_names = serializers.SerializerMethodField(read_only=True)
+    so_thu_tu_dot = serializers.IntegerField(source='plan_item.so_thu_tu_dot', read_only=True)
+    operating_year = serializers.SerializerMethodField(read_only=True)
+    file_url = serializers.SerializerMethodField(read_only=True)
+
+    def get_operating_year(self, obj):
+        """Năm vận hành từ schedule (an toàn khi DB chưa có cột operating_year)."""
+        if not obj.plan_item or not obj.plan_item.plan or not obj.plan_item.plan.schedule:
+            return None
+        return getattr(obj.plan_item.plan.schedule, 'operating_year', None)
+
+    def _get_schedule_building(self, obj):
+        if not obj.plan_item or not obj.plan_item.plan or not obj.plan_item.plan.schedule:
+            return None
+        return obj.plan_item.plan.schedule.building
+
+    def get_category_id(self, obj):
+        building = self._get_schedule_building(obj)
+        if not building:
+            return None
+        current = building.parent
+        for _ in range(5):
+            if not current:
+                return None
+            if current.building_type == 'category':
+                return current.id
+            current = current.parent
+        return None
+
+    def get_category_name(self, obj):
+        building = self._get_schedule_building(obj)
+        if not building:
+            return None
+        current = building.parent
+        for _ in range(5):
+            if not current:
+                return None
+            if current.building_type == 'category':
+                return current.name
+            current = current.parent
+        return None
+
+    def get_zone_id(self, obj):
+        building = self._get_schedule_building(obj)
+        if not building or not building.parent:
+            return None
+        parent = building.parent
+        if parent.building_type == 'zone':
+            return parent.id
+        return None
+
+    def get_zone_name(self, obj):
+        building = self._get_schedule_building(obj)
+        if not building or not building.parent:
+            return None
+        parent = building.parent
+        if parent.building_type == 'zone':
+            return parent.name
+        return None
+
+    def get_building_id(self, obj):
+        building = self._get_schedule_building(obj)
+        return building.id if building else None
+
+    def get_building_name(self, obj):
+        building = self._get_schedule_building(obj)
+        return building.name if building else None
+
+    def get_system_type_id(self, obj):
+        if not obj.plan_item or not obj.plan_item.plan or not obj.plan_item.plan.schedule:
+            return None
+        return obj.plan_item.plan.schedule.system_type_id
+
+    def get_system_type_name(self, obj):
+        """Một hệ thống (từ plan_item hoặc phần tử đầu system_type_ids) — giữ tương thích."""
+        names = self.get_system_type_names(obj)
+        return names[0] if names else None
+
+    def get_system_type_names(self, obj):
+        """Danh sách tên hệ thống (để hiển thị Tag). Từ system_type_ids hoặc từ plan_item."""
+        ids = getattr(obj, 'system_type_ids', None)
+        if ids and isinstance(ids, list) and len(ids) > 0:
+            names = list(SystemType.objects.filter(id__in=ids).values_list('name', flat=True))
+            return names  # giữ thứ tự theo ids nếu cần: order by id
+        if obj.plan_item and obj.plan_item.plan and obj.plan_item.plan.schedule and obj.plan_item.plan.schedule.system_type_id:
+            st = obj.plan_item.plan.schedule.system_type
+            return [st.name] if st else []
+        return []
+
+    def get_file_url(self, obj):
+        if obj.file:
+            try:
+                request = self.context.get('request')
+                if request:
+                    # Build absolute URI - Django's build_absolute_uri() already handles encoding
+                    file_url = obj.file.url
+                    absolute_url = request.build_absolute_uri(file_url)
+                    
+                    # Ensure URL has proper scheme (http/https)
+                    from urllib.parse import urlparse
+                    parsed = urlparse(absolute_url)
+                    
+                    # If no scheme, determine from request
+                    if not parsed.scheme:
+                        scheme = 'https' if request.is_secure() else 'http'
+                        netloc = parsed.netloc or request.get_host()
+                        absolute_url = f"{scheme}://{netloc}{parsed.path}"
+                        if parsed.query:
+                            absolute_url += f"?{parsed.query}"
+                    
+                    # Return URL as-is - build_absolute_uri() already encoded it properly
+                    return absolute_url
+                # Fallback: try to construct URL from settings
+                from django.conf import settings
+                file_url = obj.file.url
+                if file_url.startswith('/'):
+                    # Relative URL - need to add base URL
+                    # Try to get from settings or use default
+                    base_url = getattr(settings, 'BASE_URL', 'http://localhost:8000')
+                    if not base_url.endswith('/'):
+                        base_url += '/'
+                    if file_url.startswith('/'):
+                        file_url = file_url[1:]
+                    return f"{base_url.rstrip('/')}/{file_url}"
+                return file_url
+            except (ValueError, AttributeError, Exception) as e:
+                # File field exists but URL generation failed
+                import logging
+                logger = logging.getLogger(__name__)
+                logger.warning(f"Failed to generate file URL: {e}")
+                return None
+        return None
+
+    class Meta:
+        model = MaintenanceReport
+        fields = [
+            'id', 'plan_item', 'file', 'file_type', 'original_name', 'uploaded_at', 'created_by',
+            'category_id', 'category_name', 'zone_id', 'zone_name', 'building_id', 'building_name',
+            'system_type_id', 'system_type_name', 'system_type_ids', 'system_type_names', 'so_thu_tu_dot', 'operating_year', 'file_url',
+        ]
+        read_only_fields = ['id', 'uploaded_at']
+
+
+class EquipmentSerializer(serializers.ModelSerializer):
+    building_name = serializers.CharField(source='building.name', read_only=True)
+    system_type_name = serializers.CharField(source='system_type.name', read_only=True)
+
+    class Meta:
+        model = Equipment
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class IncidentEquipmentSerializer(serializers.ModelSerializer):
+    equipment_name = serializers.CharField(source='equipment.name', read_only=True)
+    equipment_model = serializers.CharField(source='equipment.model', read_only=True)
+
+    class Meta:
+        model = IncidentEquipment
+        fields = '__all__'
+        read_only_fields = ['id']
+
+
+class IncidentSerializer(serializers.ModelSerializer):
+    building_name = serializers.CharField(source='building.name', read_only=True)
+    system_type_name = serializers.CharField(source='system_type.name', read_only=True)
+    equipment_list = IncidentEquipmentSerializer(source='incident_equipment', many=True, read_only=True)
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    assigned_to_name = serializers.CharField(source='assigned_to.full_name', read_only=True)
+    # Trạng thái và nhân viên từ Công việc đột xuất (PersonnelTask work_type='incident') nếu có
+    urgent_work_status = serializers.SerializerMethodField()
+    urgent_work_employees = serializers.SerializerMethodField()
+
+    def get_urgent_work_status(self, obj):
+        # Trạng thái từ Công việc đột xuất (PersonnelTask work_type='incident') nếu có
+        tasks = list(obj.personnel_tasks.all()) if hasattr(obj, 'personnel_tasks') else []
+        task = next((t for t in tasks if getattr(t, 'work_type', None) == 'incident'), None)
+        return task.status if task else None
+
+    def get_urgent_work_employees(self, obj):
+        tasks = list(obj.personnel_tasks.all()) if hasattr(obj, 'personnel_tasks') else []
+        task = next((t for t in tasks if getattr(t, 'work_type', None) == 'incident'), None)
+        if not task:
+            return []
+        return [a.user.full_name for a in task.assignments.all() if a.user]
+
+    class Meta:
+        model = Incident
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def create(self, validated_data):
+        equipment_ids = self.context.get('equipment_ids', [])
+        incident = super().create(validated_data)
+        
+        if equipment_ids:
+            for equipment_id in equipment_ids:
+                IncidentEquipment.objects.create(
+                    incident=incident,
+                    equipment_id=equipment_id
+                )
+        
+        return incident
+
+
+class PersonnelAssignmentSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source='user.full_name', read_only=True)
+    building_name = serializers.CharField(source='building.name', read_only=True)
+    building_code = serializers.CharField(source='building.code', read_only=True)
+    building_responsible_user = serializers.CharField(source='building.responsible_user', read_only=True)
+
+    class Meta:
+        model = UserBuildingAssignment
+        fields = '__all__'
+        read_only_fields = ['id', 'assigned_at']
+
+
+# Alias for compatibility with views.py
+UserBuildingAssignmentSerializer = PersonnelAssignmentSerializer
+
+
+class PersonnelTaskSerializer(serializers.ModelSerializer):
+    building_name = serializers.CharField(source='building.name', read_only=True)
+    building_code = serializers.CharField(source='building.code', read_only=True)
+    building_responsible_user = serializers.CharField(source='building.responsible_user', read_only=True)
+    system_type_name = serializers.SerializerMethodField()
+    category_name = serializers.SerializerMethodField()
+    incident_id = serializers.SerializerMethodField()
+    incident_title = serializers.SerializerMethodField()
+
+    def get_incident_id(self, obj):
+        return obj.incident_id if obj.incident else None
+
+    def get_incident_title(self, obj):
+        return obj.incident.title if obj.incident else None
+
+    def get_system_type_name(self, obj):
+        return obj.system_type.name if obj.system_type else None
+
+    def get_category_name(self, obj):
+        """Lấy tên danh mục (category) từ building.parent hierarchy.
+
+        Giống với logic trong MaintenanceScheduleSerializer.get_category_name,
+        nhưng sử dụng trực tiếp từ obj.building của PersonnelTask.
+        """
+        try:
+            building = getattr(obj, 'building', None)
+        except Exception:
+            building = None
+
+        if not building:
+            return None
+
+        current = building.parent
+        max_depth = 5  # Giới hạn độ sâu để tránh vòng lặp vô hạn
+
+        while current and max_depth > 0:
+            if getattr(current, 'building_type', None) == 'category':
+                return getattr(current, 'name', None)
+            current = getattr(current, 'parent', None)
+            max_depth -= 1
+
+        return None
+    work_type_display = serializers.CharField(source='get_work_type_display', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    leader_name = serializers.CharField(source='leader.full_name', read_only=True)
+    leader_id = serializers.IntegerField(source='leader.id', read_only=True)
+    zone_name = serializers.SerializerMethodField()
+    assignments = serializers.SerializerMethodField()
+    # Đảm bảo excluded_dates / excluded_date_notes luôn có trong response (cho Lịch công tác - trạng thái Đang tạm ngừng)
+    excluded_dates = serializers.JSONField(required=False, allow_null=True, default=list)
+    excluded_date_notes = serializers.JSONField(required=False, allow_null=True, default=dict)
+
+    def get_zone_name(self, obj):
+        """Tìm zone name từ building parent"""
+        if not obj.building:
+            return None
+        
+        current = obj.building.parent
+        max_depth = 5
+        while current and max_depth > 0:
+            if current.building_type == 'zone':
+                return current.name
+            current = current.parent
+            max_depth -= 1
+        return None
+
+    def get_assignments(self, obj):
+        """Trả về danh sách nhân viên được phân công"""
+        assignments = obj.assignments.all() if hasattr(obj, 'assignments') else []
+        return [
+            {
+                'id': assignment.id,
+                'user_id': assignment.user.id if assignment.user else None,
+                'user_name': assignment.user.full_name if assignment.user else None,
+                'role': assignment.role or '',
+            }
+            for assignment in assignments
+        ]
+
+    def to_representation(self, instance):
+        """Override để đảm bảo excluded_dates luôn là array"""
+        data = super().to_representation(instance)
+        
+        # Đảm bảo excluded_dates luôn là array
+        if 'excluded_dates' in data:
+            excluded_dates = data['excluded_dates']
+            if excluded_dates is None:
+                data['excluded_dates'] = []
+            elif isinstance(excluded_dates, str):
+                # Nếu là string, parse JSON hoặc chuyển thành array
+                import json
+                try:
+                    parsed = json.loads(excluded_dates) if excluded_dates.strip() else []
+                    data['excluded_dates'] = parsed if isinstance(parsed, list) else [excluded_dates]
+                except (json.JSONDecodeError, AttributeError):
+                    # Nếu không parse được, chuyển thành array với 1 phần tử
+                    data['excluded_dates'] = [excluded_dates] if excluded_dates else []
+            elif not isinstance(excluded_dates, list):
+                # Nếu không phải list, chuyển thành array
+                data['excluded_dates'] = [excluded_dates] if excluded_dates else []
+        
+        # Đảm bảo excluded_date_notes luôn là dict
+        if 'excluded_date_notes' in data:
+            excluded_date_notes = data['excluded_date_notes']
+            if excluded_date_notes is None:
+                data['excluded_date_notes'] = {}
+            elif isinstance(excluded_date_notes, str):
+                import json
+                try:
+                    parsed = json.loads(excluded_date_notes) if excluded_date_notes.strip() else {}
+                    data['excluded_date_notes'] = parsed if isinstance(parsed, dict) else {}
+                except (json.JSONDecodeError, AttributeError):
+                    data['excluded_date_notes'] = {}
+            elif not isinstance(excluded_date_notes, dict):
+                data['excluded_date_notes'] = {}
+        
+        return data
+
+    class Meta:
+        model = PersonnelTask
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class WorkLogSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source='user.full_name', read_only=True)
+    task_building_name = serializers.CharField(source='personnel_task.building.name', read_only=True)
+    task_system_type_name = serializers.CharField(source='personnel_task.system_type.name', read_only=True)
+
+    class Meta:
+        model = WorkLog
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class ProjectItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProjectItem
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class ProjectPhaseSerializer(serializers.ModelSerializer):
+    items = ProjectItemSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = ProjectPhase
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class ProjectSerializer(serializers.ModelSerializer):
+    phases = ProjectPhaseSerializer(many=True, read_only=True)
+    organization_name = serializers.CharField(source='organization.name', read_only=True)
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    project_manager_name = serializers.CharField(source='project_manager.full_name', read_only=True)
+
+    class Meta:
+        model = Project
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def create(self, validated_data):
+        data = validated_data.copy()
+        # Xử lý assigned_to nếu là string
+        if 'assigned_to' in data and isinstance(data['assigned_to'], str):
+            try:
+                data['assigned_to'] = int(data['assigned_to'])
+            except (ValueError, TypeError):
+                data['assigned_to'] = None
+        
+        return super().create(data)
+
+    def update(self, instance, validated_data):
+        data = validated_data.copy()
+        # Xử lý assigned_to nếu là string
+        if 'assigned_to' in data and isinstance(data['assigned_to'], str):
+            try:
+                data['assigned_to'] = int(data['assigned_to'])
+            except (ValueError, TypeError):
+                data['assigned_to'] = None
+        
+        return super().update(instance, data)
+
+
+class ProjectAssignmentSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source='user.full_name', read_only=True)
+    project_name = serializers.CharField(source='project.name', read_only=True)
+
+    class Meta:
+        model = ProjectAssignment
+        fields = '__all__'
+        read_only_fields = ['id', 'assigned_at']
+
+
+class ProjectTaskSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source='project.name', read_only=True)
+    phase_name = serializers.CharField(source='phase.name', read_only=True)
+    item_name = serializers.CharField(source='item.name', read_only=True)
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+
+    class Meta:
+        model = ProjectTask
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class ProjectTaskAssignmentSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source='user.full_name', read_only=True)
+    task_name = serializers.CharField(source='task.name', read_only=True)
+
+    class Meta:
+        model = ProjectTaskAssignment
+        fields = '__all__'
+        read_only_fields = ['id', 'assigned_at']
+
+
+class ProjectAcceptanceSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source='project.name', read_only=True)
+    accepted_by_name = serializers.CharField(source='accepted_by.full_name', read_only=True)
+
+    class Meta:
+        model = ProjectAcceptance
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class IncidentAssignmentSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source='user.full_name', read_only=True)
+    incident_title = serializers.CharField(source='incident.title', read_only=True)
+
+    class Meta:
+        model = IncidentAssignment
+        fields = '__all__'
+        read_only_fields = ['id', 'assigned_at']
+
+
+class MaintenanceCycleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MaintenanceCycle
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class RepairSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    assigned_to_names = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Repair
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_assigned_to_names(self, obj):
+        """Danh sách tên người xử lý"""
+        ids = obj.assigned_to_ids or []
+        if not ids:
+            return []
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        users = User.objects.filter(id__in=ids)
+        return [u.full_name for u in users]
+
+    def to_internal_value(self, data):
+        # Xử lý assigned_to_ids từ FormData (có thể là JSON string hoặc list)
+        if hasattr(data, 'get') and 'assigned_to_ids' in data:
+            val = data.get('assigned_to_ids')
+            if val == '' or val is None:
+                data = data.copy()
+                if hasattr(data, '_mutable'):
+                    data._mutable = True
+                data['assigned_to_ids'] = []
+            elif isinstance(val, str):
+                import json
+                try:
+                    parsed = json.loads(val) if val.strip() else []
+                    data = data.copy()
+                    if hasattr(data, '_mutable'):
+                        data._mutable = True
+                    data['assigned_to_ids'] = [int(x) for x in parsed] if isinstance(parsed, list) else []
+                except (json.JSONDecodeError, ValueError, TypeError):
+                    data = data.copy()
+                    if hasattr(data, '_mutable'):
+                        data._mutable = True
+                    data['assigned_to_ids'] = []
+        return super().to_internal_value(data)
+
+
+# Serializer cho ConstructionWorkAssignment (nếu dùng bảng trung gian)
+class ConstructionWorkAssignmentSerializer(serializers.ModelSerializer):
+    user_id = serializers.IntegerField(source='user.id', read_only=True)
+    user_name = serializers.CharField(source='user.full_name', read_only=True)
+
+    class Meta:
+        model = ConstructionWorkAssignment
+        fields = ['id', 'user_id', 'user_name', 'assigned_at', 'status']
+        read_only_fields = ['id', 'assigned_at']
+
+
+class ConstructionWorkSerializer(serializers.ModelSerializer):
+    leader_name = serializers.SerializerMethodField()
+    employee_name = serializers.SerializerMethodField()
+    leader_id = serializers.SerializerMethodField()
+    employee_id = serializers.SerializerMethodField()
+    # Danh sách nhân viên từ employee_ids (JSONField)
+    assignments = serializers.SerializerMethodField()
+    employee_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        allow_null=True,
+        help_text='Danh sách ID nhân viên (dùng khi tạo/cập nhật)'
+    )
+
+    def get_leader_name(self, obj):
+        """Lấy tên người phụ trách, xử lý trường hợp None"""
+        return obj.leader.full_name if obj.leader else None
+
+    def get_employee_name(self, obj):
+        """Lấy tên nhân viên, xử lý trường hợp None"""
+        return obj.employee.full_name if obj.employee else None
+
+    def get_leader_id(self, obj):
+        """Lấy ID người phụ trách, xử lý trường hợp None"""
+        return obj.leader.id if obj.leader else None
+
+    def get_employee_id(self, obj):
+        """Lấy ID nhân viên, xử lý trường hợp None"""
+        return obj.employee.id if obj.employee else None
+
+    def get_assignments(self, obj):
+        """Lấy danh sách nhân viên từ employee_ids (JSONField) hoặc assignments (bảng trung gian)"""
+        assignments = []
+        
+        try:
+            # Ưu tiên 1: Lấy từ employee_ids (JSONField) - cách mới
+            employee_ids = obj.employee_ids
+            if employee_ids:
+                # Đảm bảo employee_ids là list và không rỗng
+                if isinstance(employee_ids, list) and len(employee_ids) > 0:
+                    # Lọc các giá trị hợp lệ (phải là số nguyên)
+                    valid_ids = []
+                    for eid in employee_ids:
+                        if eid:
+                            try:
+                                valid_ids.append(int(eid))
+                            except (ValueError, TypeError):
+                                continue
+                    
+                    if valid_ids:
+                        try:
+                            from django.contrib.auth import get_user_model
+                            User = get_user_model()
+                            users = User.objects.filter(id__in=valid_ids)
+                            for user in users:
+                                assignments.append({
+                                    'user_id': user.id,
+                                    'user_name': user.full_name or user.username or f'User {user.id}'
+                                })
+                            if assignments:
+                                return assignments
+                        except Exception as e:
+                            # Log error nhưng tiếp tục với các phương án khác
+                            import logging
+                            logger = logging.getLogger(__name__)
+                            logger.warning(f"Error getting users from employee_ids: {e}")
+            
+            # Ưu tiên 2: Lấy từ assignments (bảng trung gian) - nếu có
+            try:
+                if hasattr(obj, 'assignments'):
+                    assignment_objs = obj.assignments.all()
+                    if assignment_objs.exists():
+                        for assignment in assignment_objs:
+                            if assignment.user:
+                                assignments.append({
+                                    'user_id': assignment.user.id,
+                                    'user_name': assignment.user.full_name or assignment.user.username or f'User {assignment.user.id}'
+                                })
+                        if assignments:
+                            return assignments
+            except Exception as e:
+                import logging
+                logger = logging.getLogger(__name__)
+                logger.warning(f"Error getting assignments: {e}")
+            
+            # Fallback: dùng employee (backward compatibility)
+            if obj.employee:
+                try:
+                    user = obj.employee
+                    assignments.append({
+                        'user_id': user.id,
+                        'user_name': user.full_name or user.username or f'User {user.id}'
+                    })
+                except Exception:
+                    pass
+        except Exception as e:
+            # Nếu có lỗi nghiêm trọng, trả về list rỗng thay vì crash
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"Error in get_assignments: {e}", exc_info=True)
+        
+        return assignments
+
+    class Meta:
+        model = ConstructionWork
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class WarrantyProjectSerializer(serializers.ModelSerializer):
+    """
+    Serializer cho Công trình bảo hành.
+    Trạng thái bảo hành sẽ được tính trên frontend dựa vào start_date / end_date.
+    """
+
+    class Meta:
+        model = WarrantyProject
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class BackupScheduleSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.SerializerMethodField()
+    frequency_display = serializers.CharField(source='get_frequency_display', read_only=True)
+    storage_path = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    
+    def get_created_by_name(self, obj):
+        return obj.created_by.full_name if obj.created_by else None
+    
+    class Meta:
+        model = BackupSchedule
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'updated_at', 'last_run', 'next_run']
+    
+    def to_representation(self, instance):
+        """Override để xử lý trường hợp field storage_path chưa tồn tại trong database"""
+        try:
+            data = super().to_representation(instance)
+            # Đảm bảo storage_path luôn có trong data
+            if 'storage_path' not in data:
+                # Thử lấy từ instance bằng getattr để tránh lỗi nếu field chưa tồn tại
+                data['storage_path'] = getattr(instance, 'storage_path', None)
+            return data
+        except Exception as e:
+            # Nếu có lỗi khi serialize (có thể do field chưa tồn tại), thử serialize không có storage_path
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.warning(f"Error serializing BackupSchedule {instance.id}: {str(e)}", exc_info=True)
+            # Fallback: serialize các field cơ bản
+            try:
+                data = {
+                    'id': instance.id,
+                    'name': instance.name,
+                    'frequency': instance.frequency,
+                    'frequency_display': instance.get_frequency_display(),
+                    'time': instance.time.strftime('%H:%M:%S') if instance.time else None,
+                    'day_of_week': instance.day_of_week,
+                    'day_of_month': instance.day_of_month,
+                    'is_active': instance.is_active,
+                    'max_backups': instance.max_backups,
+                    'storage_path': getattr(instance, 'storage_path', None),  # Sử dụng getattr để tránh lỗi
+                    'description': getattr(instance, 'description', None),
+                    'last_run': instance.last_run.isoformat() if instance.last_run else None,
+                    'next_run': instance.next_run.isoformat() if instance.next_run else None,
+                    'created_by': instance.created_by_id,
+                    'created_by_name': instance.created_by.full_name if instance.created_by else None,
+                    'created_at': instance.created_at.isoformat() if instance.created_at else None,
+                    'updated_at': instance.updated_at.isoformat() if instance.updated_at else None,
+                }
+                return data
+            except Exception as e2:
+                logger.error(f"Critical error in BackupScheduleSerializer fallback: {str(e2)}", exc_info=True)
+                # Trả về data tối thiểu để tránh crash hoàn toàn
+                return {
+                    'id': getattr(instance, 'id', None),
+                    'name': getattr(instance, 'name', ''),
+                    'error': 'Serialization error'
+                }
+
+
+class BackupSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Backup
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at']
+
+
+class LoginHistorySerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source='user.full_name', read_only=True)
+
+    class Meta:
+        model = LoginHistory
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at']
+
+
+class SystemLogSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source='user.full_name', read_only=True)
+    action_display = serializers.CharField(source='get_action_display', read_only=True)
+    task_type_display = serializers.CharField(source='get_task_type_display', read_only=True)
+
+    class Meta:
+        model = SystemLog
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at']

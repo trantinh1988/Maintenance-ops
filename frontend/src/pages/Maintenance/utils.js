@@ -1,0 +1,408 @@
+import dayjs from 'dayjs'
+import { DUE_DAYS_THRESHOLD } from './constants'
+
+/**
+ * Get categories from buildings tree
+ */
+export const getCategories = (buildingsTree) => {
+  if (!buildingsTree || !Array.isArray(buildingsTree)) {
+    return []
+  }
+  const categories = []
+  const collectCategories = (nodes) => {
+    if (!nodes || !Array.isArray(nodes)) return
+    nodes.forEach(node => {
+      if (node.building_type === 'category') categories.push(node)
+      if (node.children) collectCategories(node.children)
+    })
+  }
+  collectCategories(buildingsTree)
+  return categories
+}
+
+/**
+ * Get zones from buildings tree
+ */
+export const getZones = (buildingsTree) => {
+  if (!buildingsTree || !Array.isArray(buildingsTree)) {
+    return []
+  }
+  const zones = []
+  const collectZones = (nodes) => {
+    if (!nodes || !Array.isArray(nodes)) return
+    nodes.forEach(node => {
+      if (node.building_type === 'zone') zones.push(node)
+      if (node.children) collectZones(node.children)
+    })
+  }
+  collectZones(buildingsTree)
+  return zones
+}
+
+/**
+ * Get buildings by zone ID
+ */
+export const getBuildingsByZone = (buildingsTree, zoneId) => {
+  if (!buildingsTree || !Array.isArray(buildingsTree) || !zoneId) {
+    return []
+  }
+  const findZone = (nodes) => {
+    if (!nodes || !Array.isArray(nodes)) return null
+    for (const node of nodes) {
+      if (node.id === zoneId && node.building_type === 'zone') return node
+      if (node.children) {
+        const found = findZone(node.children)
+        if (found) return found
+      }
+    }
+    return null
+  }
+  const zone = findZone(buildingsTree)
+  if (!zone) {
+    console.warn('[getBuildingsByZone] Zone not found:', { zoneId, buildingsTreeAvailable: !!buildingsTree })
+    return []
+  }
+  if (!zone.children || !Array.isArray(zone.children) || zone.children.length === 0) {
+    console.warn('[getBuildingsByZone] Zone has no children:', { zoneId, zoneName: zone.name, zone })
+    return []
+  }
+  // Filter để chỉ lấy các buildings (building_type === 'building')
+  // Giống như logic trong Buildings.jsx
+  const buildings = zone.children.filter(child => 
+    child && child.building_type === 'building'
+  )
+  console.log('[getBuildingsByZone] Found buildings:', { 
+    zoneId, 
+    zoneName: zone.name, 
+    totalChildren: zone.children.length,
+    buildingsCount: buildings.length, 
+    childrenTypes: zone.children.map(c => c.building_type),
+    buildings: buildings.map(b => ({ id: b.id, name: b.name, type: b.building_type }))
+  })
+  return buildings
+}
+
+/**
+ * Find zone ID for a building
+ */
+export const findZoneForBuilding = (buildingsTree, buildingId) => {
+  if (!buildingsTree || !Array.isArray(buildingsTree) || !buildingId) {
+    return null
+  }
+  const findZone = (nodes) => {
+    if (!nodes || !Array.isArray(nodes)) return null
+    for (const node of nodes) {
+      if (node.building_type === 'zone' && node.children) {
+        if (node.children.some(child => child.id === buildingId)) {
+          return node.id
+        }
+      }
+      if (node.children) {
+        const found = findZone(node.children)
+        if (found) return found
+      }
+    }
+    return null
+  }
+  return findZone(buildingsTree)
+}
+
+/**
+ * Find category for a building
+ */
+export const findCategoryForBuilding = (buildingsTree, buildingId) => {
+  if (!buildingsTree || !Array.isArray(buildingsTree) || !buildingId) {
+    return null
+  }
+  
+  const findBuildingAndCategory = (nodes, parentCategory = null) => {
+    if (!nodes || !Array.isArray(nodes)) return null
+    
+    for (const node of nodes) {
+      // Nếu tìm thấy building
+      if (node.building_type === 'building' && node.id === buildingId) {
+        return parentCategory
+      }
+      
+      // Nếu là category, lưu lại làm parent
+      if (node.building_type === 'category') {
+        if (node.children) {
+          const found = findBuildingAndCategory(node.children, node)
+          if (found) return found
+        }
+      }
+      // Nếu là zone, giữ nguyên parent category
+      else if (node.building_type === 'zone') {
+        if (node.children) {
+          const found = findBuildingAndCategory(node.children, parentCategory)
+          if (found) return found
+        }
+      }
+      // Nếu có children, tiếp tục tìm
+      else if (node.children) {
+        const found = findBuildingAndCategory(node.children, parentCategory)
+        if (found) return found
+      }
+    }
+    
+    return null
+  }
+  
+  return findBuildingAndCategory(buildingsTree)
+}
+
+/**
+ * Get zones by category ID
+ */
+export const getZonesByCategory = (buildingsTree, categoryId) => {
+  if (!buildingsTree || !Array.isArray(buildingsTree) || !categoryId) {
+    return []
+  }
+  const findCategory = (nodes) => {
+    if (!nodes || !Array.isArray(nodes)) return null
+    for (const node of nodes) {
+      if (node.id === categoryId && node.building_type === 'category') return node
+      if (node.children) {
+        const found = findCategory(node.children)
+        if (found) return found
+      }
+    }
+    return null
+  }
+  const category = findCategory(buildingsTree)
+  if (!category) return []
+  
+  // Collect all zones from category's direct children
+  const zones = []
+  if (category.children && Array.isArray(category.children)) {
+    category.children.forEach(node => {
+      if (node.building_type === 'zone') {
+        zones.push(node)
+      }
+    })
+  }
+  return zones
+}
+
+/**
+ * Get buildings by category ID
+ */
+export const getBuildingsByCategory = (buildingsTree, categoryId) => {
+  if (!buildingsTree || !Array.isArray(buildingsTree) || !categoryId) {
+    return []
+  }
+  const findCategory = (nodes) => {
+    if (!nodes || !Array.isArray(nodes)) return null
+    for (const node of nodes) {
+      if (node.id === categoryId && node.building_type === 'category') return node
+      if (node.children) {
+        const found = findCategory(node.children)
+        if (found) return found
+      }
+    }
+    return null
+  }
+  const category = findCategory(buildingsTree)
+  if (!category) return []
+  
+  // Collect all buildings recursively from category
+  const buildings = []
+  const collectBuildings = (nodes) => {
+    if (!nodes || !Array.isArray(nodes)) return
+    nodes.forEach(node => {
+      if (node.building_type === 'building') {
+        buildings.push(node)
+      }
+      if (node.children) collectBuildings(node.children)
+    })
+  }
+  collectBuildings(category.children || [])
+  return buildings
+}
+
+/**
+ * Filter schedules by filters
+ */
+export const filterSchedules = (schedules, filters, buildingsTree, getBuildingsByZoneFn) => {
+  let filtered = [...schedules]
+
+  // Logic cascade: Danh mục → Khu vực → Công trình
+  // Ưu tiên: filters.building > filters.zone > filters.category
+  const buildingFilter = filters.building
+  const buildingIds = Array.isArray(buildingFilter) ? buildingFilter : (buildingFilter ? [buildingFilter] : [])
+  if (buildingIds.length > 0) {
+    // Chọn một hoặc nhiều công trình
+    filtered = filtered.filter(item => buildingIds.includes(item.building))
+  } else if (filters.zone) {
+    // Nếu đã chọn khu vực, filter theo các công trình trong khu vực đó
+    const zoneBuildings = getBuildingsByZoneFn(buildingsTree, filters.zone).map(b => b.id)
+    filtered = filtered.filter(item => zoneBuildings.includes(item.building))
+  } else if (filters.category) {
+    // Nếu chỉ chọn danh mục, filter theo tất cả công trình trong danh mục đó
+    const categoryBuildings = getBuildingsByCategory(buildingsTree, filters.category).map(b => b.id)
+    filtered = filtered.filter(item => categoryBuildings.includes(item.building))
+  }
+
+  if (filters.system_type) {
+    const systemTypeFilter = filters.system_type
+    const systemTypeIds = Array.isArray(systemTypeFilter)
+      ? systemTypeFilter
+      : (systemTypeFilter ? [systemTypeFilter] : [])
+    if (systemTypeIds.length > 0) {
+      filtered = filtered.filter(item => systemTypeIds.includes(item.system_type))
+    }
+  }
+
+  if (filters.cycle_months) {
+    filtered = filtered.filter(item => item.cycle_months === filters.cycle_months)
+  }
+
+  if (filters.status) {
+    const buildingStatus = filters.status === 'active' ? 'active' : 'inactive'
+    filtered = filtered.filter(item => {
+      const status = item.building_status || item.building?.status || 'active'
+      return status === buildingStatus
+    })
+  }
+
+  if (filters.search) {
+    const searchLower = filters.search.toLowerCase()
+    filtered = filtered.filter(item =>
+      item.building_name?.toLowerCase().includes(searchLower) ||
+      item.system_type_name?.toLowerCase().includes(searchLower) ||
+      item.category_name?.toLowerCase().includes(searchLower)
+    )
+  }
+
+  return filtered
+}
+
+/**
+ * Process plan items to categorize as due or overdue
+ */
+export const processPlanItems = (planItems, filters, buildingsTree, getBuildingsByZoneFn, dueDaysThreshold = DUE_DAYS_THRESHOLD) => {
+  const today = dayjs().startOf('day')
+  
+  // Apply filters
+  let filteredItems = [...planItems]
+  
+  if (filters.zone) {
+    const zoneBuildings = getBuildingsByZoneFn(buildingsTree, filters.zone).map(b => b.id)
+    filteredItems = filteredItems.filter(item => zoneBuildings.includes(item.building_id))
+  }
+  
+  const buildingFilter = filters.building
+  const buildingIds = Array.isArray(buildingFilter) ? buildingFilter : (buildingFilter ? [buildingFilter] : [])
+  if (buildingIds.length > 0) {
+    filteredItems = filteredItems.filter(item => buildingIds.includes(item.building_id))
+  }
+  
+  if (filters.system_type) {
+    filteredItems = filteredItems.filter(item => item.system_type_id === filters.system_type)
+  }
+  
+  if (filters.search) {
+    const searchLower = filters.search.toLowerCase()
+    filteredItems = filteredItems.filter(item =>
+      item.building_name?.toLowerCase().includes(searchLower) ||
+      item.system_type_name?.toLowerCase().includes(searchLower)
+    )
+  }
+  
+  // Categorize items
+  const due = []
+  const overdue = []
+  
+  filteredItems.forEach(item => {
+    if (!item.ngay_du_kien) return
+    
+    const dueDate = dayjs(item.ngay_du_kien).startOf('day')
+    const daysDiff = dueDate.diff(today, 'days')
+    
+    if (daysDiff < 0) {
+      overdue.push({
+        ...item,
+        daysOverdue: Math.abs(daysDiff),
+      })
+    } else if (daysDiff <= dueDaysThreshold) {
+      due.push({
+        ...item,
+        daysUntil: daysDiff,
+      })
+    }
+  })
+  
+  return {
+    due: due.sort((a, b) => a.daysUntil - b.daysUntil),
+    overdue: overdue.sort((a, b) => b.daysOverdue - a.daysOverdue),
+  }
+}
+
+/**
+ * Calculate phases for a cycle
+ */
+export const calculatePhases = (cycleMonths, startDate, completedPhases = []) => {
+  if (!startDate) return []
+  
+  const phases = []
+  const soDotTrongNam = 12 / cycleMonths
+  
+  for (let i = 1; i <= soDotTrongNam; i++) {
+    let ngayDuKien = null
+    
+    if (i === 1) {
+      ngayDuKien = dayjs(startDate)
+    } else {
+      const prevPhase = completedPhases[i - 2]
+      if (prevPhase && prevPhase.ngayThucHien) {
+        ngayDuKien = dayjs(prevPhase.ngayThucHien).add(cycleMonths, 'month')
+      } else if (phases[i - 2] && phases[i - 2].ngayDuKien) {
+        ngayDuKien = dayjs(phases[i - 2].ngayDuKien).add(cycleMonths, 'month')
+      } else {
+        ngayDuKien = dayjs(startDate).add(cycleMonths * (i - 1), 'month')
+      }
+    }
+    
+    const completedPhase = completedPhases.find(p => p.soThuTuDot === i)
+    
+    phases.push({
+      soThuTuDot: i,
+      ngayDuKien: ngayDuKien.format('YYYY-MM-DD'),
+      ngayThucHien: completedPhase?.ngayThucHien || null,
+      trangThai: completedPhase ? 'done' : 'planned',
+      isCompleted: !!completedPhase,
+    })
+  }
+  
+  return phases
+}
+
+/**
+ * Flatten plan items from API response
+ */
+export const flattenPlanItems = (plans) => {
+  const items = []
+  plans.forEach(plan => {
+    if (plan.items && plan.items.length > 0) {
+      plan.items.forEach(item => {
+        if (item.trang_thai !== 'done') {
+          items.push({
+            ...item,
+            plan_id: plan.id,
+            schedule_id: plan.schedule_id,
+            building_id: plan.building_id,
+            building_name: plan.schedule_building_name || plan.building_name,
+            system_type_id: plan.system_type_id,
+            system_type_name: plan.schedule_system_type_name || plan.system_type_name,
+            cycle_months: plan.cycle_months,
+            start_date: plan.start_date,
+            end_date: plan.end_date,
+            zone_name: plan.schedule_zone_name,
+            category_name: plan.schedule_category_name,
+          })
+        }
+      })
+    }
+  })
+  return items
+}

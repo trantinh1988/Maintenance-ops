@@ -1,0 +1,57 @@
+/* ================= BADGE ================= */
+.badge {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: bold;
+  display: inline-block;
+}
+
+.badge.success {
+  background: #22c55e;
+  color: #fff;
+}
+
+.badge.warning {
+  background: #facc15;
+  color: #000;
+}
+
+.badge.danger {
+  background: #ef4444;
+  color: #fff;
+}
+
+.badge.info {
+  background: #38bdf8;
+  color: #000;
+}
+
+/* ================= STATUS ================= */
+.status-active {
+  color: #16a34a;
+  font-weight: bold;
+}
+
+.status-inactive {
+  color: #dc2626;
+  font-weight: bold;
+}
+
+/* ================= ALERT LIST ================= */
+.alert-list {
+  list-style: none;
+  padding-left: 0;
+}
+
+.alert-list li {
+  padding: 8px 12px;
+  margin-bottom: 6px;
+  border-radius: 6px;
+  background: #fef3c7;
+  font-size: 14px;
+}
+
+.alert-list li.danger {
+  background: #fee2e2;
+}

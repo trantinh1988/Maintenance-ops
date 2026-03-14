@@ -1,0 +1,118 @@
+import axios from 'axios'
+
+// Sử dụng relative path để gọi API qua Nginx reverse proxy
+// Nginx sẽ route /api/* → backend:8000/api/*
+const getApiBaseURL = () => {
+  // Ưu tiên biến môi trường (cho trường hợp đặc biệt)
+  if (import.meta.env.VITE_API_URL) {
+    console.log('[API] Using VITE_API_URL from env:', import.meta.env.VITE_API_URL)
+    return import.meta.env.VITE_API_URL
+  }
+  
+  // Sử dụng relative path - Nginx sẽ proxy đến backend
+  // Khi chạy qua domain: http://maintenance-ops.local/api/...
+  // Khi chạy localhost: http://localhost/api/... (nếu có nginx) hoặc fallback
+  const hostname = window.location.hostname
+  
+  // Nếu là maintenance-ops.local hoặc domain khác, dùng relative path
+  if (hostname === 'maintenance-ops.local' || hostname.includes('.')) {
+    const url = '/api'
+    console.log('[API] Using relative path for domain:', hostname, '→', url)
+    return url
+  }
+  
+  // Fallback cho localhost (development không qua nginx)
+  // Nếu không có nginx, vẫn có thể dùng localhost:8000
+  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+    const url = 'http://localhost:8000/api'
+    console.log('[API] Fallback to localhost:8000 for development:', url)
+    return url
+  }
+  
+  // Default: relative path
+  const url = '/api'
+  console.log('[API] Using relative path:', url)
+  return url
+}
+
+const api = axios.create({
+  baseURL: getApiBaseURL(),
+  // Không set Content-Type mặc định - để axios tự động detect dựa trên data type
+  // FormData sẽ tự động set multipart/form-data, JSON sẽ set application/json
+})
+
+/**
+ * Extract array data from API response
+ * Handles: array, paginated {results}, wrapped {data}
+ */
+export const getResponseData = (response) => {
+  const data = response.data
+  if (Array.isArray(data)) return data
+  if (data?.results && Array.isArray(data.results)) return data.results
+  if (data?.data && Array.isArray(data.data)) return data.data
+  return []
+}
+
+// Request interceptor
+api.interceptors.request.use(
+  (config) => {
+    // Nếu data là FormData, xóa Content-Type header để axios tự động set multipart/form-data với boundary
+    if (config.data instanceof FormData) {
+      // Xóa Content-Type khỏi headers để axios tự động set với boundary phù hợp
+      if (config.headers) {
+        delete config.headers['Content-Type']
+        delete config.headers['content-type']
+      }
+    } else if (config.data && typeof config.data === 'object' && !(config.data instanceof FormData)) {
+      // Nếu là object (JSON), set Content-Type là application/json
+      if (!config.headers['Content-Type'] && !config.headers['content-type']) {
+        config.headers['Content-Type'] = 'application/json'
+      }
+    }
+    
+    // First check if Authorization header is already set (from explicit header)
+    if (!config.headers.Authorization) {
+      // Then check localStorage
+      const token = localStorage.getItem('auth-storage')
+      if (token) {
+        try {
+          const parsed = JSON.parse(token)
+          if (parsed.state?.token) {
+            config.headers.Authorization = `Bearer ${parsed.state.token}`
+          }
+        } catch (e) {
+          // Ignore parse errors
+        }
+      }
+      // Also check axios defaults
+      if (!config.headers.Authorization && api.defaults.headers.common['Authorization']) {
+        config.headers.Authorization = api.defaults.headers.common['Authorization']
+      }
+    }
+    return config
+  },
+  (error) => {
+    return Promise.reject(error)
+  }
+)
+
+// Response interceptor
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    // Chỉ redirect về login nếu không phải đang ở trang login và không phải là login request
+    if (error.response?.status === 401) {
+      const isLoginRequest = error.config?.url?.includes('/auth/login/')
+      const isLoginPage = window.location.pathname === '/login'
+      
+      // Nếu không phải login request và không phải đang ở trang login, mới redirect
+      if (!isLoginRequest && !isLoginPage) {
+        localStorage.removeItem('auth-storage')
+        window.location.href = '/login'
+      }
+    }
+    return Promise.reject(error)
+  }
+)
+
+export default api

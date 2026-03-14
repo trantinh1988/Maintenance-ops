@@ -1,0 +1,1414 @@
+import { useEffect, useState, useMemo } from 'react'
+import {
+  Card,
+  Row,
+  Col,
+  Select,
+  InputNumber,
+  Input,
+  Button,
+  Table,
+  message,
+  Upload,
+  Modal,
+  Form,
+  Space,
+  Tag,
+  Popconfirm,
+  Empty,
+  Typography,
+  Tooltip,
+} from 'antd'
+import {
+  FilePdfOutlined,
+  PictureOutlined,
+  UploadOutlined,
+  DeleteOutlined,
+  EyeOutlined,
+  ReloadOutlined,
+  FileOutlined,
+  EditOutlined,
+  FilterOutlined,
+} from '@ant-design/icons'
+import api, { getResponseData } from '../utils/api'
+import dayjs from 'dayjs'
+import {
+  getCategories,
+  getZones,
+  getZonesByCategory,
+  getBuildingsByZone,
+  getBuildingsByCategory,
+  findCategoryForBuilding,
+} from './Maintenance/utils'
+import { useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
+
+const { Title, Text } = Typography
+
+const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp']
+const MAX_FILE_SIZE_MB = 20
+
+const MaintenanceReports = () => {
+  const { buildingsTree, loading: treeLoading, refetch: refetchTree } = useBuildingsTree()
+  const { systemTypes, loading: systemTypesLoading, refetch: refetchSystemTypes } = useSystemTypes()
+  const [batches, setBatches] = useState([])
+  const [batchesLoading, setBatchesLoading] = useState(false)
+  const [reports, setReports] = useState([])
+  const [reportsLoading, setReportsLoading] = useState(false)
+  const [isRefreshingAfterUpload, setIsRefreshingAfterUpload] = useState(false)
+  const [filters, setFilters] = useState({
+    category_id: null,
+    zone_id: null,
+    building_id: null,
+    system_type_id: null,
+    so_thu_tu_dot: null,
+  })
+  const [uploadModalVisible, setUploadModalVisible] = useState(false)
+  const [uploadForm] = Form.useForm()
+  const [uploading, setUploading] = useState(false)
+  const [selectedFiles, setSelectedFiles] = useState([])
+  // Import modal: chọn theo thứ tự Danh mục -> Khu vực -> Công trình -> Hệ thống (dropdown) -> Đợt
+  const [importStep, setImportStep] = useState({
+    category_id: null,
+    zone_id: null,
+    building_id: null,
+    system_type_ids: [], // Dropdown Select - có thể chọn nhiều hệ thống
+    so_thu_tu_dot: null,
+  })
+  const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
+  const [editModalVisible, setEditModalVisible] = useState(false)
+  const [editingReport, setEditingReport] = useState(null)
+  const [editStep, setEditStep] = useState({
+    category_id: null,
+    zone_id: null,
+    building_id: null,
+    system_type_ids: [],
+    so_thu_tu_dot: null,
+  })
+  const [editForm] = Form.useForm()
+  const [editReplaceFiles, setEditReplaceFiles] = useState([])
+  const [editSubmitting, setEditSubmitting] = useState(false)
+  const [selectedRowKeys, setSelectedRowKeys] = useState([])
+  const [deletingSelected, setDeletingSelected] = useState(false)
+  const [filterVisible, setFilterVisible] = useState(false)
+  // Hệ thống cho filter section (theo logic Maintenance.jsx)
+  const [filterBuildingSystemTypes, setFilterBuildingSystemTypes] = useState([])
+  const [filterBuildingSystemsLoading, setFilterBuildingSystemsLoading] = useState(false)
+  // Hệ thống cho modal Import (theo logic Maintenance.jsx)
+  const [importBuildingSystemTypes, setImportBuildingSystemTypes] = useState([])
+  const [importBuildingSystemsLoading, setImportBuildingSystemsLoading] = useState(false)
+  // Hệ thống cho modal Edit (theo logic Maintenance.jsx)
+  const [editBuildingSystemTypes, setEditBuildingSystemTypes] = useState([])
+  const [editBuildingSystemsLoading, setEditBuildingSystemsLoading] = useState(false)
+
+  const categories = useMemo(() => getCategories(buildingsTree || []), [buildingsTree])
+  const zones = useMemo(
+    () =>
+      filters.category_id
+        ? getZonesByCategory(buildingsTree || [], filters.category_id)
+        : getZones(buildingsTree || []),
+    [buildingsTree, filters.category_id]
+  )
+  const buildings = useMemo(() => {
+    const tree = buildingsTree || []
+    if (filters.zone_id) return getBuildingsByZone(tree, filters.zone_id)
+    if (filters.category_id) return getBuildingsByCategory(tree, filters.category_id)
+    const all = []
+    getCategories(tree).forEach((c) => {
+      all.push(...getBuildingsByCategory(tree, c.id))
+    })
+    return all
+  }, [buildingsTree, filters.zone_id, filters.category_id])
+
+  // Batches với category_name (từ building -> category) — khai báo trước để dùng cho editSystemOptions, importSystemOptions, importDotOptions
+  const batchesWithCategory = useMemo(() => {
+    if (!batches.length || !buildingsTree) return batches
+    return batches.map((b) => {
+      const categoryId = findCategoryForBuilding(buildingsTree, b.building_id)
+      const cat = categories.find((c) => c.id === categoryId)
+      return { ...b, category_id: categoryId, category_name: cat?.name || '-' }
+    })
+  }, [batches, buildingsTree, categories])
+
+  // Cho form Sửa: zones/buildings/systems theo bước
+  const editZones = useMemo(
+    () => (editStep.category_id ? getZonesByCategory(buildingsTree || [], editStep.category_id) : []),
+    [buildingsTree, editStep.category_id]
+  )
+  const editBuildings = useMemo(
+    () => (editStep.zone_id ? getBuildingsByZone(buildingsTree || [], editStep.zone_id) : []),
+    [buildingsTree, editStep.zone_id]
+  )
+  // Fetch building system types cho modal Edit (theo logic Maintenance.jsx)
+  useEffect(() => {
+    const fetchBuildingSystemTypes = async () => {
+      if (!editStep.building_id) {
+        setEditBuildingSystemTypes([])
+        return
+      }
+      setEditBuildingSystemsLoading(true)
+      try {
+        // Lấy danh sách hệ thống kỹ thuật đang bảo trì từ Building (giống Maintenance.jsx)
+        const response = await api.get(`/buildings/${editStep.building_id}/`)
+        const building = response.data
+        
+        // Lấy system_types từ building (đã được filter is_active=True)
+        const systemTypes = building?.system_types || []
+        
+        // Format để phù hợp với Select component
+        const formattedSystemTypes = systemTypes.map(st => ({
+          id: st.id,
+          name: st.name || st.code || 'Unknown',
+          code: st.code || '',
+        }))
+        
+        // Nếu đang edit và đã có system_type trong form, đảm bảo nó vẫn được giữ lại
+        if (editingReport && editModalVisible) {
+          const reportIds = editingReport?.system_type_ids && Array.isArray(editingReport.system_type_ids) 
+            ? editingReport.system_type_ids 
+            : (editingReport?.system_type_id != null ? [editingReport.system_type_id] : [])
+          // Đảm bảo các system types từ report vẫn có trong danh sách
+          reportIds.forEach(id => {
+            const exists = formattedSystemTypes.some(st => st.id === id)
+            if (!exists) {
+              const reportNames = editingReport?.system_type_names && Array.isArray(editingReport.system_type_names) 
+                ? editingReport.system_type_names 
+                : (editingReport?.system_type_name ? [editingReport.system_type_name] : [])
+              const name = reportNames.find((_, i) => reportIds[i] === id) || `ID ${id}`
+              formattedSystemTypes.push({ id, name, code: '' })
+            }
+          })
+        }
+        setEditBuildingSystemTypes(formattedSystemTypes)
+      } catch (error) {
+        console.error('Error fetching building system types for edit:', error)
+        setEditBuildingSystemTypes([])
+      } finally {
+        setEditBuildingSystemsLoading(false)
+      }
+    }
+    fetchBuildingSystemTypes()
+  }, [editStep.building_id, editingReport, editModalVisible])
+
+  const editSystemOptions = useMemo(() => {
+    return editBuildingSystemTypes.map(st => ({ id: st.id, name: st.name }))
+  }, [editBuildingSystemTypes])
+
+  // Fetch building system types cho filter section (theo logic Maintenance.jsx)
+  useEffect(() => {
+    const fetchBuildingSystemTypes = async () => {
+      if (!filters.building_id) {
+        setFilterBuildingSystemTypes([])
+        return
+      }
+      setFilterBuildingSystemsLoading(true)
+      try {
+        // Lấy danh sách hệ thống kỹ thuật đang bảo trì từ Building (giống Maintenance.jsx)
+        const response = await api.get(`/buildings/${filters.building_id}/`)
+        const building = response.data
+        
+        // Lấy system_types từ building (đã được filter is_active=True)
+        const systemTypes = building?.system_types || []
+        
+        // Format để phù hợp với Select component
+        const formattedSystemTypes = systemTypes.map(st => ({
+          id: st.id,
+          name: st.name || st.code || 'Unknown',
+          code: st.code || '',
+        }))
+        setFilterBuildingSystemTypes(formattedSystemTypes)
+      } catch (error) {
+        console.error('Error fetching building system types for filter:', error)
+        setFilterBuildingSystemTypes([])
+      } finally {
+        setFilterBuildingSystemsLoading(false)
+      }
+    }
+    fetchBuildingSystemTypes()
+  }, [filters.building_id])
+
+  // Hệ thống kỹ thuật đang bảo trì cho công trình đã chọn (filter)
+  const filterSystemOptions = useMemo(() => {
+    return filterBuildingSystemTypes.map(st => ({ id: st.id, name: st.name }))
+  }, [filterBuildingSystemTypes])
+
+  // Cho form Import: zones/buildings theo bước
+  const importZones = useMemo(
+    () => (importStep.category_id ? getZonesByCategory(buildingsTree || [], importStep.category_id) : []),
+    [buildingsTree, importStep.category_id]
+  )
+  const importBuildings = useMemo(
+    () => (importStep.zone_id ? getBuildingsByZone(buildingsTree || [], importStep.zone_id) : []),
+    [buildingsTree, importStep.zone_id]
+  )
+  // Fetch building system types cho modal Import (theo logic Maintenance.jsx)
+  useEffect(() => {
+    const fetchBuildingSystemTypes = async () => {
+      if (!importStep.building_id) {
+        setImportBuildingSystemTypes([])
+        return
+      }
+      try {
+        // Lấy danh sách hệ thống kỹ thuật đang bảo trì từ Building (giống Maintenance.jsx)
+        const response = await api.get(`/buildings/${importStep.building_id}/`)
+        const building = response.data
+        
+        // Lấy system_types từ building (đã được filter is_active=True)
+        const systemTypes = building?.system_types || []
+        
+        // Format để phù hợp với Input component (lưu danh sách để validate)
+        const formattedSystemTypes = systemTypes.map(st => ({
+          id: st.id,
+          name: st.name || st.code || 'Unknown',
+          code: st.code || '',
+        }))
+        
+        setImportBuildingSystemTypes(formattedSystemTypes)
+      } catch (error) {
+        console.error('Error fetching building system types:', error)
+        setImportBuildingSystemTypes([])
+      }
+    }
+    
+    fetchBuildingSystemTypes()
+  }, [importStep.building_id])
+
+  // Hệ thống cho modal Import - danh sách để validate tên hệ thống nhập vào
+  const importSystemOptions = useMemo(() => {
+    return importBuildingSystemTypes.map(st => ({ id: st.id, name: st.name }))
+  }, [importBuildingSystemTypes])
+
+  const fetchBatches = async () => {
+    try {
+      setBatchesLoading(true)
+      const params = {}
+      const res = await api.get('/maintenance/plans/from_schedules/', { params })
+      const data = getResponseData(res) || []
+      const batchesArray = Array.isArray(data) ? data : []
+      setBatches(batchesArray)
+    } catch (e) {
+      console.error(e)
+      message.error('Không tải được danh sách đợt bảo trì')
+      setBatches([])
+    } finally {
+      setBatchesLoading(false)
+    }
+  }
+
+  const fetchReports = async () => {
+    try {
+      setReportsLoading(true)
+      const params = {}
+      if (filters.category_id) params.category_id = filters.category_id
+      if (filters.zone_id) params.zone_id = filters.zone_id
+      if (filters.building_id) params.building_id = filters.building_id
+      if (filters.system_type_id) params.system_type_id = filters.system_type_id
+      if (filters.so_thu_tu_dot != null && filters.so_thu_tu_dot !== '') params.so_thu_tu_dot = filters.so_thu_tu_dot
+      
+      // Đảm bảo không có operating_year trong params
+      if (params.operating_year !== undefined) {
+        delete params.operating_year
+      }
+      
+      console.log('[MaintenanceReports] Fetching reports with params (no operating_year):', params)
+      const res = await api.get('/maintenance/reports/', { params })
+      const data = getResponseData(res)
+      const list = Array.isArray(data) ? data : (data?.results ? data.results : [])
+      console.log('[MaintenanceReports] Fetched reports count:', list.length)
+      setReports(list)
+    } catch (e) {
+      console.error('[MaintenanceReports] Error fetching reports:', e)
+      message.error('Không tải được danh sách biên bảng')
+      setReports([])
+    } finally {
+      setReportsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchBatches()
+  }, [])
+
+  useEffect(() => {
+    // Không fetch nếu đang refresh sau upload để tránh race condition
+    if (!isRefreshingAfterUpload) {
+      fetchReports()
+    }
+  }, [filters, isRefreshingAfterUpload])
+
+  useEffect(() => {
+    const totalPages = Math.max(1, Math.ceil(reports.length / pagination.pageSize))
+    if (pagination.current > totalPages) {
+      setPagination((p) => ({ ...p, current: 1 }))
+    }
+  }, [reports.length, pagination.pageSize, pagination.current])
+
+  useEffect(() => {
+    if (uploadModalVisible) {
+      setImportStep({ category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
+      setImportBuildingSystemTypes([]) // Reset hệ thống khi modal mở
+      uploadForm.resetFields()
+    }
+  }, [uploadModalVisible])
+
+  useEffect(() => {
+    if (editModalVisible && editingReport) {
+      const ids = editingReport.system_type_ids && Array.isArray(editingReport.system_type_ids)
+        ? editingReport.system_type_ids
+        : (editingReport.system_type_id != null ? [editingReport.system_type_id] : [])
+      setEditStep({
+        category_id: editingReport.category_id ?? null,
+        zone_id: editingReport.zone_id ?? null,
+        building_id: editingReport.building_id ?? null,
+        system_type_ids: ids,
+        so_thu_tu_dot: editingReport.so_thu_tu_dot ?? null,
+      })
+      editForm.setFieldsValue({
+        so_thu_tu_dot: editingReport.so_thu_tu_dot ?? undefined,
+      })
+      setEditReplaceFiles([])
+    }
+  }, [editModalVisible, editingReport])
+
+  const handleFilterChange = (key, value) => {
+    setFilters((prev) => ({ ...prev, [key]: value || undefined }))
+    setPagination((p) => ({ ...p, current: 1 }))
+  }
+
+  const handleResetFilters = () => {
+    setFilters({
+      category_id: null,
+      zone_id: null,
+      building_id: null,
+      system_type_id: null,
+      so_thu_tu_dot: null,
+    })
+    setPagination((p) => ({ ...p, current: 1 }))
+  }
+
+  const beforeUpload = (file) => {
+    const ext = (file.name || '').split('.').pop()?.toLowerCase()
+    if (!ALLOWED_EXTENSIONS.includes(ext)) {
+      message.error(`Chỉ chấp nhận file PDF hoặc ảnh: ${file.name}`)
+      return Upload.LIST_IGNORE
+    }
+    if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+      message.error(`File ${file.name} không được vượt quá ${MAX_FILE_SIZE_MB}MB`)
+      return Upload.LIST_IGNORE
+    }
+    setSelectedFiles((prev) => [...prev, file])
+    return false
+  }
+
+  const handleUploadSubmit = async () => {
+    try {
+      console.log('[MaintenanceReports] Import - Starting upload submit')
+      console.log('[MaintenanceReports] Import - importStep:', importStep)
+      
+      const soThuTuDot = uploadForm.getFieldValue('so_thu_tu_dot')
+      console.log('[MaintenanceReports] Import - so_thu_tu_dot from form:', soThuTuDot)
+      
+      if (soThuTuDot == null || soThuTuDot === '') {
+        message.warning('Vui lòng nhập số thứ tự Đợt bảo trì')
+        return
+      }
+      
+      const buildingId = importStep.building_id
+      const systemTypeIds = Array.isArray(importStep.system_type_ids) ? importStep.system_type_ids : []
+      
+      console.log('[MaintenanceReports] Import - Validation check:', {
+        buildingId,
+        systemTypeIds,
+        systemTypeIdsLength: systemTypeIds.length,
+        selectedFilesLength: selectedFiles.length
+      })
+      
+      if (!buildingId) {
+        message.warning('Vui lòng chọn Công trình')
+        return
+      }
+      
+      if (!systemTypeIds.length) {
+        message.warning('Vui lòng chọn ít nhất một Hệ thống')
+        return
+      }
+      
+      if (!selectedFiles.length) {
+        message.warning('Vui lòng chọn ít nhất một file PDF hoặc ảnh')
+        return
+      }
+      
+      // Lấy hệ thống đầu tiên để tìm schedule và plan
+      const firstSystemId = systemTypeIds[0]
+      console.log('[MaintenanceReports] Import - Using first system ID:', firstSystemId)
+      
+      let planItemId = null
+      
+      // Logic đơn giản: Tìm schedule → Tìm/tạo plan → Tạo plan_item với số đợt người dùng nhập
+      try {
+        // Tìm schedule dựa trên building_id và system_type_id
+        let schedule = null
+        try {
+          const scheduleResponse = await api.get('/maintenance/schedules/', {
+            params: { building: buildingId, system_type: firstSystemId, status: 'active' }
+          })
+          const schedules = getResponseData(scheduleResponse)
+          const allSchedules = Array.isArray(schedules) ? schedules : []
+          
+          // Lấy schedule đầu tiên
+          if (allSchedules.length > 0) {
+            schedule = allSchedules[0]
+            console.log('[MaintenanceReports] Import - Found schedule:', schedule.id)
+          }
+        } catch (e) {
+          console.error('[MaintenanceReports] Import - Error fetching schedules:', e)
+        }
+        
+        // Nếu không tìm thấy schedule, tự động tạo schedule mới với giá trị mặc định
+        if (!schedule || !schedule.id) {
+          console.log('[MaintenanceReports] Import - No schedule found, creating new schedule')
+          const today = new Date()
+          const nextYear = new Date(today)
+          nextYear.setFullYear(today.getFullYear() + 1)
+          
+          try {
+            const newScheduleResponse = await api.post('/maintenance/schedules/', {
+              building: buildingId,
+              system_type: firstSystemId,
+              cycle_months: 3, // Mặc định 3 tháng
+              last_maintenance_date: today.toISOString().split('T')[0],
+              next_maintenance_date: nextYear.toISOString().split('T')[0],
+              status: 'active',
+              warning_days: 15
+            })
+            // Response từ POST là object, không phải array - cần lấy trực tiếp từ response.data
+            schedule = newScheduleResponse?.data
+            console.log('[MaintenanceReports] Import - Created new schedule response:', newScheduleResponse?.data)
+            console.log('[MaintenanceReports] Import - Created new schedule id:', schedule?.id)
+            message.success('Đã tự động tạo lịch bảo trì mới cho Công trình và Hệ thống này')
+          } catch (scheduleError) {
+            console.error('[MaintenanceReports] Import - Error creating schedule:', scheduleError)
+            const errorMsg = scheduleError?.response?.data?.error || scheduleError?.response?.data?.detail || scheduleError.message
+            // Nếu schedule đã tồn tại (có thể do race condition), thử lấy lại
+            if (scheduleError?.response?.status === 400) {
+              try {
+                const existingScheduleResponse = await api.get('/maintenance/schedules/', {
+                  params: { building: buildingId, system_type: firstSystemId }
+                })
+                const existingSchedules = getResponseData(existingScheduleResponse)
+                if (existingSchedules && existingSchedules.length > 0) {
+                  schedule = existingSchedules[0]
+                  console.log('[MaintenanceReports] Import - Found existing schedule after error:', schedule.id)
+                } else {
+                  message.error(`Không thể tạo lịch bảo trì: ${errorMsg || 'Lỗi không xác định'}`)
+                  return
+                }
+              } catch (e) {
+                message.error(`Không thể tạo lịch bảo trì: ${errorMsg || 'Lỗi không xác định'}`)
+                return
+              }
+            } else {
+              message.error(`Không thể tạo lịch bảo trì: ${errorMsg || 'Lỗi không xác định'}`)
+              return
+            }
+          }
+        }
+        
+        // Tìm hoặc tạo plan từ schedule
+        let planId = null
+        
+        // Kiểm tra plan đã tồn tại
+        try {
+          const existingPlansResponse = await api.get('/maintenance/plans/', {
+            params: { schedule: schedule.id }
+          })
+          const existingPlans = getResponseData(existingPlansResponse)
+          if (existingPlans && existingPlans.length > 0) {
+            planId = existingPlans[0].id
+            console.log('[MaintenanceReports] Import - Found existing plan:', planId)
+          }
+        } catch (e) {
+          console.log('[MaintenanceReports] Import - No existing plan found, will create new')
+        }
+        
+        // Nếu chưa có plan, tạo mới
+        if (!planId) {
+          const today = new Date()
+          let startDate = schedule.last_maintenance_date
+          let endDate = schedule.next_maintenance_date
+          
+          // Format dates nếu là string hoặc Date object
+          if (startDate) {
+            if (typeof startDate === 'string') {
+              startDate = startDate.split('T')[0]
+            } else if (startDate instanceof Date) {
+              startDate = startDate.toISOString().split('T')[0]
+            }
+          }
+          if (endDate) {
+            if (typeof endDate === 'string') {
+              endDate = endDate.split('T')[0]
+            } else if (endDate instanceof Date) {
+              endDate = endDate.toISOString().split('T')[0]
+            }
+          }
+          
+          // Nếu không có dates từ schedule, dùng ngày hiện tại
+          if (!startDate) {
+            startDate = today.toISOString().split('T')[0]
+          }
+          if (!endDate) {
+            const nextYear = new Date(today)
+            nextYear.setFullYear(today.getFullYear() + 1)
+            endDate = nextYear.toISOString().split('T')[0]
+          }
+          
+          console.log('[MaintenanceReports] Import - Creating plan with:', {
+            schedule: schedule.id,
+            start_date: startDate,
+            end_date: endDate
+          })
+          
+          try {
+            const planResponse = await api.post('/maintenance/plans/', {
+              schedule: schedule.id,
+              start_date: startDate,
+              end_date: endDate,
+              status: 'active'
+            })
+            // Response từ POST là object, không phải array - cần lấy trực tiếp từ response.data
+            const planData = planResponse?.data
+            planId = planData?.id
+            console.log('[MaintenanceReports] Import - Created plan response:', planResponse?.data)
+            console.log('[MaintenanceReports] Import - Created plan id:', planId)
+          } catch (planError) {
+            console.error('[MaintenanceReports] Import - Error creating plan:', planError)
+            const errorMsg = planError?.response?.data?.error || planError?.response?.data?.detail || planError.message
+            
+            // Nếu plan đã tồn tại (400 Bad Request), thử lấy lại
+            if (planError?.response?.status === 400) {
+              try {
+                const existingPlansResponse = await api.get('/maintenance/plans/', {
+                  params: { schedule: schedule.id }
+                })
+                const existingPlans = getResponseData(existingPlansResponse)
+                if (existingPlans && existingPlans.length > 0) {
+                  planId = existingPlans[0].id
+                  console.log('[MaintenanceReports] Import - Found existing plan after error:', planId)
+                } else {
+                  message.error(`Không thể tạo kế hoạch bảo trì: ${errorMsg || 'Lỗi không xác định'}`)
+                  return
+                }
+              } catch (e) {
+                console.error('[MaintenanceReports] Import - Error fetching existing plans:', e)
+                message.error(`Không thể tạo kế hoạch bảo trì: ${errorMsg || 'Lỗi không xác định'}`)
+                return
+              }
+            } else {
+              message.error(`Không thể tạo kế hoạch bảo trì: ${errorMsg || 'Lỗi không xác định'}`)
+              return
+            }
+          }
+        }
+        
+        // Tạo plan_item với số đợt người dùng nhập (không so sánh với logic khác)
+        if (planId) {
+          const soThuTuDotNum = Number(soThuTuDot)
+          const chuKyThang = schedule.cycle_months || 3
+          const ngayDuKien = new Date().toISOString().split('T')[0]
+          
+          console.log('[MaintenanceReports] Import - Creating plan item with user input:', {
+            plan: planId,
+            so_thu_tu_dot: soThuTuDotNum,
+            chu_ky_thang: chuKyThang,
+            ngay_du_kien: ngayDuKien
+          })
+          
+          try {
+            console.log('[MaintenanceReports] Import - Attempting to create plan item with:', {
+              plan: planId,
+              so_thu_tu_dot: soThuTuDotNum,
+              chu_ky_thang: chuKyThang,
+              ngay_du_kien: ngayDuKien,
+              trang_thai: 'planned'
+            })
+            const planItemResponse = await api.post('/maintenance/plan-items/', {
+              plan: planId,
+              so_thu_tu_dot: soThuTuDotNum,
+              chu_ky_thang: chuKyThang,
+              ngay_du_kien: ngayDuKien,
+              trang_thai: 'planned'
+            })
+            // Response từ POST là object, không phải array - cần lấy trực tiếp từ response.data
+            console.log('[MaintenanceReports] Import - POST success! Full planItemResponse:', planItemResponse)
+            console.log('[MaintenanceReports] Import - planItemResponse.data:', planItemResponse?.data)
+            const planItemData = planItemResponse?.data
+            planItemId = planItemData?.id
+            console.log('[MaintenanceReports] Import - Extracted planItemId from response:', planItemId)
+            
+            // Nếu không lấy được id từ response, log để debug và thử lấy lại
+            if (!planItemId) {
+              console.warn('[MaintenanceReports] Import - planItemId is undefined after POST. Will retrieve existing item.')
+              console.warn('[MaintenanceReports] Import - Full response object:', JSON.stringify(planItemResponse, null, 2))
+              console.warn('[MaintenanceReports] Import - planItemData:', planItemData)
+              // Thử lấy lại plan item đã có
+              try {
+                const existingItemsResponse = await api.get('/maintenance/plan-items/', {
+                  params: { plan: planId }
+                })
+                const allItems = getResponseData(existingItemsResponse)
+                const existingItems = Array.isArray(allItems) ? allItems.filter(item => 
+                  Number(item.so_thu_tu_dot) === soThuTuDotNum || item.so_thu_tu_dot === soThuTuDotNum
+                ) : []
+                if (existingItems && existingItems.length > 0) {
+                  planItemId = existingItems[0].id
+                  console.log('[MaintenanceReports] Import - Retrieved plan item id after undefined:', planItemId)
+                } else {
+                  console.warn('[MaintenanceReports] Import - No existing plan item found with so_thu_tu_dot:', soThuTuDotNum)
+                }
+              } catch (e) {
+                console.error('[MaintenanceReports] Import - Error retrieving plan item:', e)
+              }
+            }
+          } catch (itemError) {
+            console.error('[MaintenanceReports] Import - Error creating plan item:', itemError)
+            console.error('[MaintenanceReports] Import - Error response:', itemError?.response)
+            console.error('[MaintenanceReports] Import - Error response data:', itemError?.response?.data)
+            const errorMsg = itemError?.response?.data?.error || itemError?.response?.data?.detail || itemError.message
+            
+            // Nếu plan_item đã tồn tại (400 Bad Request), lấy plan_item đã có để upload report
+            if (itemError?.response?.status === 400) {
+              console.log('[MaintenanceReports] Import - Got 400 error, will retrieve existing plan item')
+              try {
+                // Lấy tất cả plan_items của plan này, sau đó filter theo so_thu_tu_dot ở frontend
+                const existingItemsResponse = await api.get('/maintenance/plan-items/', {
+                  params: { plan: planId }
+                })
+                const allItems = getResponseData(existingItemsResponse)
+                console.log('[MaintenanceReports] Import - All plan items for plan:', planId, 'count:', allItems.length)
+                // Filter theo so_thu_tu_dot ở frontend
+                const existingItems = Array.isArray(allItems) ? allItems.filter(item => 
+                  Number(item.so_thu_tu_dot) === soThuTuDotNum || item.so_thu_tu_dot === soThuTuDotNum
+                ) : []
+                console.log('[MaintenanceReports] Import - Filtered items with so_thu_tu_dot:', soThuTuDotNum, 'count:', existingItems.length)
+                
+                if (existingItems && existingItems.length > 0) {
+                  planItemId = existingItems[0].id
+                  console.log('[MaintenanceReports] Import - Using existing plan item:', planItemId)
+                  console.log('[MaintenanceReports] Import - planItemId after catch block:', planItemId)
+                  console.log('[MaintenanceReports] Import - Will continue to upload section')
+                  console.log('[MaintenanceReports] Import - About to exit inner catch block, planItemId =', planItemId)
+                } else {
+                  console.error('[MaintenanceReports] Import - No existing plan item found with so_thu_tu_dot:', soThuTuDotNum)
+                  message.error(`Không thể tạo hoặc tìm đợt bảo trì số ${soThuTuDot}. Vui lòng kiểm tra lại.`)
+                  return
+                }
+              } catch (e) {
+                console.error('[MaintenanceReports] Import - Error fetching existing plan items:', e)
+                message.error(`Không thể tạo đợt bảo trì: ${errorMsg || 'Lỗi không xác định'}`)
+                return
+              }
+              console.log('[MaintenanceReports] Import - After inner try-catch for fetching existing items, planItemId =', planItemId)
+            } else {
+              console.error('[MaintenanceReports] Import - Non-400 error, cannot proceed')
+              message.error(`Không thể tạo đợt bảo trì: ${errorMsg || 'Lỗi không xác định'}`)
+              return
+            }
+            console.log('[MaintenanceReports] Import - After itemError catch block, planItemId =', planItemId)
+          }
+          console.log('[MaintenanceReports] Import - After plan item creation try-catch, planItemId =', planItemId)
+          console.log('[MaintenanceReports] Import - After plan item creation block, planItemId =', planItemId)
+        } else {
+          console.error('[MaintenanceReports] Import - planId is null, cannot create plan item')
+          message.error('Không thể tạo kế hoạch bảo trì. Vui lòng kiểm tra lại.')
+          return
+        }
+        console.log('[MaintenanceReports] Import - After planId check, planItemId =', planItemId)
+      } catch (error) {
+        console.error('[MaintenanceReports] Import - Error in schedule/plan creation:', error)
+        console.error('[MaintenanceReports] Import - Error will cause return, planItemId =', planItemId)
+        const errorMsg = error?.response?.data?.error || error?.response?.data?.detail || error.message
+        message.error(`Không thể tạo đợt bảo trì: ${errorMsg || 'Lỗi không xác định'}`)
+        return
+      }
+      
+      // Kiểm tra lại planItemId một lần nữa trước khi tiếp tục
+      console.log('[MaintenanceReports] Import - Exited try-catch block, planItemId =', planItemId)
+      console.log('[MaintenanceReports] Import - Final check: planItemId =', planItemId, 'selectedFiles.length =', selectedFiles.length)
+      if (!planItemId) {
+        console.error('[MaintenanceReports] Import - planItemId is null after all attempts')
+        console.error('[MaintenanceReports] Import - Full context:', { planId, schedule, soThuTuDot })
+        message.error('Không thể xác định đợt bảo trì. Vui lòng kiểm tra lại thông tin.')
+        return
+      }
+      if (!selectedFiles.length) {
+        message.warning('Vui lòng chọn ít nhất một file PDF hoặc ảnh')
+        return
+      }
+      setUploading(true)
+      let successCount = 0
+      let failCount = 0
+      console.log('[MaintenanceReports] Import - Starting upload with planItemId:', planItemId, 'files:', selectedFiles.length)
+      console.log('[MaintenanceReports] Import - System type IDs:', systemTypeIds)
+      
+      for (const file of selectedFiles) {
+        try {
+          const formData = new FormData()
+          formData.append('plan_item', planItemId)
+          formData.append('file', file)
+          formData.append('original_name', file.name)
+          if (systemTypeIds.length) formData.append('system_type_ids', JSON.stringify(systemTypeIds))
+          
+          console.log('[MaintenanceReports] Import - Uploading file:', file.name, 'to plan_item:', planItemId)
+          const reportResponse = await api.post('/maintenance/reports/', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          })
+          console.log('[MaintenanceReports] Import - Upload success for file:', file.name)
+          console.log('[MaintenanceReports] Import - Report response data:', reportResponse?.data)
+          console.log('[MaintenanceReports] Import - Report ID:', reportResponse?.data?.id)
+          successCount += 1
+        } catch (e) {
+          failCount += 1
+          console.error('[MaintenanceReports] Import - Upload error for file:', file.name)
+          console.error('[MaintenanceReports] Import - Error details:', e?.response?.data || e.message)
+          console.error('[MaintenanceReports] Import - Error status:', e?.response?.status)
+          message.error(`${file.name}: ${e?.response?.data?.error || e?.response?.data?.detail || 'Lỗi'}`)
+        }
+      }
+      console.log('[MaintenanceReports] Import - Upload completed. Success:', successCount, 'Failed:', failCount)
+      if (successCount > 0) {
+        message.success(`Đã import ${successCount} file${failCount > 0 ? `, ${failCount} lỗi` : ''}`)
+        setUploadModalVisible(false)
+        uploadForm.resetFields()
+        setSelectedFiles([])
+        setImportStep({ category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
+        
+        // Set flag trước khi reset filters để tránh useEffect trigger
+        setIsRefreshingAfterUpload(true)
+        
+        // Reset filters để hiển thị tất cả reports (bao gồm các task mới tạo)
+        const resetFilters = {
+          category_id: null,
+          zone_id: null,
+          building_id: null,
+          system_type_id: null,
+          so_thu_tu_dot: null,
+        }
+        setFilters(resetFilters)
+        // Reset pagination về trang 1 để hiển thị các item mới
+        setPagination((p) => ({ ...p, current: 1 }))
+        // Refresh batches và reports sau khi backend đã lưu xong
+        // Tăng delay để đảm bảo backend đã commit transaction và state đã cập nhật
+        setTimeout(async () => {
+          try {
+            // Gọi fetchReports KHÔNG filter theo operating_year để đảm bảo hiển thị tất cả reports mới tạo
+            setReportsLoading(true)
+            const params = {}
+            // Không thêm operating_year filter để tránh lỗi khi report có operating_year khác
+            // Không thêm filter nào khác để hiển thị tất cả reports
+            
+            console.log('[MaintenanceReports] Refreshing reports after upload with params (no operating_year filter):', params)
+            
+            // Fetch tất cả reports không filter theo operating_year
+            const res = await api.get('/maintenance/reports/', { params })
+            const data = getResponseData(res)
+            const list = Array.isArray(data) ? data : (data?.results ? data.results : [])
+            console.log('[MaintenanceReports] Refreshed reports count (no operating_year filter):', list.length)
+            console.log('[MaintenanceReports] Refreshed reports:', list.map(r => ({
+              id: r.id,
+              original_name: r.original_name,
+              so_thu_tu_dot: r.so_thu_tu_dot,
+              building_name: r.building_name
+            })))
+            
+            setReports(list)
+            
+            // Refresh batches
+            await fetchBatches()
+          } catch (e) {
+            console.error('[MaintenanceReports] Error refreshing reports after upload:', e)
+            console.error('[MaintenanceReports] Error details:', e?.response?.data || e.message)
+            // Fallback: gọi fetchReports() thông thường
+            await fetchReports()
+            await fetchBatches()
+          } finally {
+            setReportsLoading(false)
+            setIsRefreshingAfterUpload(false)
+          }
+        }, 1500)
+      } else if (failCount > 0) {
+        message.error('Import thất bại. Vui lòng kiểm tra lại.')
+      }
+    } catch (e) {
+      const errMsg = e?.response?.data?.error || e?.message || 'Import thất bại'
+      message.error(errMsg)
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const handleBatchDelete = async () => {
+    if (!selectedRowKeys.length) return
+    try {
+      setDeletingSelected(true)
+      await Promise.all(selectedRowKeys.map((id) => api.delete(`/maintenance/reports/${id}/`)))
+      message.success(`Đã xóa ${selectedRowKeys.length} biên bảng`)
+      setSelectedRowKeys([])
+      fetchReports()
+    } catch (e) {
+      message.error(e?.response?.data?.error || 'Xóa thất bại')
+    } finally {
+      setDeletingSelected(false)
+    }
+  }
+
+  const handleEditSubmit = async () => {
+    if (!editingReport) return
+    try {
+      const values = await editForm.validateFields().catch(() => null)
+      if (!values) return
+      const { so_thu_tu_dot: soThuTuDot } = values
+      const buildingId = editStep.building_id
+      const systemTypeIds = Array.isArray(editStep.system_type_ids) ? editStep.system_type_ids : (editStep.system_type_id != null ? [editStep.system_type_id] : [])
+      if (!buildingId || !systemTypeIds.length || soThuTuDot == null) {
+        message.warning('Vui lòng chọn đủ: Công trình, ít nhất một Hệ thống và nhập Đợt')
+        return
+      }
+      const firstSystemId = systemTypeIds[0]
+      const matched = batchesWithCategory.find(
+        (b) =>
+          b.building_id === Number(buildingId) &&
+          b.system_type_id === Number(firstSystemId) &&
+          b.so_thu_tu_dot === Number(soThuTuDot)
+      )
+      const planItemId = matched?.id
+      if (!planItemId) {
+        message.warning(`Không tìm thấy đợt bảo trì số ${soThuTuDot} cho Công trình và Hệ thống đã chọn`)
+        return
+      }
+      setEditSubmitting(true)
+      const firstNewFile = editReplaceFiles[0]
+      if (firstNewFile) {
+        const formData = new FormData()
+        formData.append('plan_item', planItemId)
+        formData.append('file', firstNewFile)
+        formData.append('original_name', firstNewFile.name || editingReport.original_name || '')
+        if (systemTypeIds.length) formData.append('system_type_ids', JSON.stringify(systemTypeIds))
+        await api.patch(`/maintenance/reports/${editingReport.id}/`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+      } else {
+        await api.patch(`/maintenance/reports/${editingReport.id}/`, {
+          plan_item: planItemId,
+          system_type_ids: systemTypeIds,
+        })
+      }
+      message.success('Đã cập nhật biên bản')
+      setEditModalVisible(false)
+      setEditingReport(null)
+      setEditReplaceFiles([])
+      editForm.resetFields()
+      fetchReports()
+    } catch (e) {
+      if (e?.errorFields) return
+      message.error(e?.response?.data?.error || e?.message || 'Cập nhật thất bại')
+    } finally {
+      setEditSubmitting(false)
+    }
+  }
+
+  const columns = [
+    {
+      title: 'STT',
+      key: 'stt',
+      width: 56,
+      align: 'center',
+      render: (_, __, index) => (pagination.current - 1) * pagination.pageSize + index + 1,
+    },
+    { title: 'Danh mục', dataIndex: 'category_name', key: 'category_name', width: 110, ellipsis: true },
+    { title: 'Khu vực', dataIndex: 'zone_name', key: 'zone_name', width: 110, ellipsis: true },
+    { title: 'Công trình', dataIndex: 'building_name', key: 'building_name', width: 140, ellipsis: true },
+    {
+      title: 'Hệ thống',
+      key: 'system_type_names',
+      width: 160,
+      render: (_, record) => {
+        const names = record.system_type_names && Array.isArray(record.system_type_names) ? record.system_type_names : (record.system_type_name ? [record.system_type_name] : [])
+        if (!names.length) return '-'
+        return (
+          <Space size={[4, 4]} wrap>
+            {names.map((name, i) => (
+              <Tag key={i}>{name}</Tag>
+            ))}
+          </Space>
+        )
+      },
+    },
+    {
+      title: 'Đợt',
+      dataIndex: 'so_thu_tu_dot',
+      key: 'so_thu_tu_dot',
+      width: 72,
+      align: 'center',
+      render: (val) => (val != null ? `Đợt ${val}` : '-'),
+    },
+    { title: 'Tên file', dataIndex: 'original_name', key: 'original_name', width: 200, ellipsis: true },
+    {
+      title: 'Loại',
+      dataIndex: 'file_type',
+      key: 'file_type',
+      width: 76,
+      align: 'center',
+      render: (t) =>
+        t === 'pdf' ? (
+          <Tag icon={<FilePdfOutlined />} color="red">PDF</Tag>
+        ) : (
+          <Tag icon={<PictureOutlined />} color="blue">Ảnh</Tag>
+        ),
+    },
+    {
+      title: 'Ngày tải lên',
+      dataIndex: 'uploaded_at',
+      key: 'uploaded_at',
+      width: 130,
+      render: (v) => (v ? dayjs(v).format('DD/MM/YYYY HH:mm') : '-'),
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      width: 80,
+      align: 'center',
+      fixed: 'right',
+      render: (_, record) => (
+        <Space size="small">
+          <Tooltip title="Sửa">
+            <Button
+              type="link"
+              size="small"
+              icon={<EditOutlined />}
+              onClick={() => {
+                setEditingReport(record)
+                setEditReplaceFiles([])
+                setEditModalVisible(true)
+              }}
+            />
+          </Tooltip>
+          {record.file_url && (
+            <Tooltip title="Xem">
+              <Button
+                type="link"
+                size="small"
+                icon={<EyeOutlined />}
+                onClick={() => window.open(record.file_url, '_blank')}
+              />
+            </Tooltip>
+          )}
+        </Space>
+      ),
+    },
+  ]
+
+  return (
+    <div style={{ padding: '0 8px' }}>
+      <Title level={4} style={{ marginBottom: 16 }}>
+        <FileOutlined style={{ marginRight: 8 }} />
+        Quản lý Biên Bản
+      </Title>
+      <Card>
+        <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <Space wrap>
+            <Button
+              icon={<FilterOutlined />}
+              onClick={() => setFilterVisible(!filterVisible)}
+            >
+              Bộ lọc
+            </Button>
+            <Button icon={<ReloadOutlined />} onClick={fetchReports} loading={reportsLoading}>
+              Tải lại
+            </Button>
+            <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadModalVisible(true)}>
+              Import biên bảng
+            </Button>
+            {selectedRowKeys.length > 0 && (
+              <Popconfirm
+                title={`Xóa ${selectedRowKeys.length} biên bảng đã chọn?`}
+                onConfirm={handleBatchDelete}
+              >
+                <Button danger icon={<DeleteOutlined />} loading={deletingSelected}>
+                  Xóa đã chọn ({selectedRowKeys.length})
+                </Button>
+              </Popconfirm>
+            )}
+          </Space>
+        </div>
+
+        {filterVisible && (
+          <Card size="small" style={{ marginBottom: 16, backgroundColor: '#fafafa' }}>
+            <Row gutter={[12, 12]} align="middle" wrap={false}>
+              <Col flex="1 1 0" style={{ minWidth: 0 }}>
+                <Select
+                  allowClear
+                  placeholder="Danh mục"
+                  style={{ width: '100%' }}
+                  size="small"
+                  value={filters.category_id ?? undefined}
+                  onChange={(v) => handleFilterChange('category_id', v)}
+                  options={categories.map((c) => ({ label: c.name, value: c.id }))}
+                  loading={treeLoading}
+                />
+              </Col>
+              <Col flex="1 1 0" style={{ minWidth: 0 }}>
+                <Select
+                  allowClear
+                  placeholder="Khu vực"
+                  style={{ width: '100%' }}
+                  size="small"
+                  value={filters.zone_id ?? undefined}
+                  onChange={(v) => handleFilterChange('zone_id', v)}
+                  options={zones.map((z) => ({ label: z.name, value: z.id }))}
+                />
+              </Col>
+              <Col flex="1 1 0" style={{ minWidth: 0 }}>
+                <Select
+                  allowClear
+                  showSearch
+                  placeholder="Công trình"
+                  style={{ width: '100%' }}
+                  size="small"
+                  value={filters.building_id ?? undefined}
+                  onChange={(v) => handleFilterChange('building_id', v)}
+                  options={buildings.map((b) => ({ label: b.name, value: b.id }))}
+                  filterOption={(input, option) =>
+                    (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+                  }
+                />
+              </Col>
+              <Col flex="1 1 0" style={{ minWidth: 0 }}>
+                <Select
+                  allowClear
+                  placeholder="Hệ thống"
+                  style={{ width: '100%' }}
+                  size="small"
+                  value={filters.system_type_id ?? undefined}
+                  onChange={(v) => handleFilterChange('system_type_id', v)}
+                  options={(filters.building_id && filterBuildingSystemTypes?.length ? filterBuildingSystemTypes : systemTypes || []).map((s) => ({ label: s.name, value: s.id }))}
+                  loading={filters.building_id ? filterBuildingSystemsLoading : false}
+                  notFoundContent={filters.building_id && filterBuildingSystemsLoading ? 'Đang tải...' : 'Chưa có hệ thống'}
+                />
+              </Col>
+              <Col flex="1 1 0" style={{ minWidth: 0 }}>
+                <Input
+                  placeholder="Đợt (số)"
+                  style={{ width: '100%' }}
+                  size="small"
+                  value={filters.so_thu_tu_dot ?? undefined}
+                  onChange={(e) => handleFilterChange('so_thu_tu_dot', e.target.value || undefined)}
+                />
+              </Col>
+              <Col flex="0 0 auto">
+                <Button icon={<ReloadOutlined />} onClick={handleResetFilters} size="small">
+                  Đặt lại
+                </Button>
+              </Col>
+            </Row>
+          </Card>
+        )}
+
+        <Table
+          rowKey="id"
+          rowSelection={{
+            selectedRowKeys,
+            onChange: (keys) => setSelectedRowKeys(keys),
+          }}
+          columns={columns}
+          dataSource={reports.slice(
+            (pagination.current - 1) * pagination.pageSize,
+            pagination.current * pagination.pageSize
+          )}
+          loading={reportsLoading}
+          pagination={{
+            current: pagination.current,
+            pageSize: pagination.pageSize,
+            total: reports.length,
+            pageSizeOptions: [10, 20, 50],
+            showSizeChanger: true,
+            showTotal: (total) => `Tổng ${total} dòng`,
+            onChange: (page, pageSize) =>
+              setPagination((p) => ({ ...p, current: page, pageSize: pageSize || p.pageSize })),
+            locale: {
+              items_per_page: 'Dòng / trang',
+              prev_page: 'Trang trước',
+              next_page: 'Trang sau',
+              jump_to: 'Đến trang',
+            },
+          }}
+          locale={{ emptyText: <Empty description="Chưa có biên bảng nào" /> }}
+          scroll={{ x: 1200 }}
+        />
+      </Card>
+
+      <Modal
+        title="Thêm biên bản"
+        open={uploadModalVisible}
+        onCancel={() => {
+          setUploadModalVisible(false)
+          setSelectedFiles([])
+          setImportStep({ category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
+          uploadForm.resetFields()
+        }}
+        onOk={handleUploadSubmit}
+        confirmLoading={uploading}
+        okText="Tải lên"
+        width={560}
+      >
+        <Form form={uploadForm} layout="vertical">
+          <Form.Item label="1. Danh mục" required>
+            <Select
+              placeholder="Chọn Danh mục"
+              allowClear
+              value={importStep.category_id ?? undefined}
+              onChange={(v) => {
+                setImportStep((s) => ({
+                  ...s,
+                  category_id: v ?? null,
+                  zone_id: null,
+                  building_id: null,
+                  system_type_ids: [],
+                }))
+              }}
+              options={categories.map((c) => ({ label: c.name, value: c.id }))}
+              loading={treeLoading}
+            />
+          </Form.Item>
+          <Form.Item label="2. Khu vực" required>
+            <Select
+              placeholder="Chọn Khu vực"
+              allowClear
+              value={importStep.zone_id ?? undefined}
+              onChange={(v) => {
+                setImportStep((s) => ({
+                  ...s,
+                  zone_id: v ?? null,
+                  building_id: null,
+                  system_type_ids: [],
+                }))
+              }}
+              options={importZones.map((z) => ({ label: z.name, value: z.id }))}
+              disabled={!importStep.category_id}
+            />
+          </Form.Item>
+          <Form.Item label="3. Công trình" required>
+            <Select
+              placeholder="Chọn Công trình"
+              allowClear
+              showSearch
+              value={importStep.building_id ?? undefined}
+              onChange={(v) => {
+                console.log('[MaintenanceReports] Import - Building onChange:', v)
+                setImportStep((s) => {
+                  const next = {
+                  ...s,
+                  building_id: v ?? null,
+                  system_type_ids: [],
+                  }
+                  console.log('[MaintenanceReports] Import - New importStep:', next)
+                  return next
+                })
+                // useEffect sẽ tự động fetch building systems
+              }}
+              options={importBuildings.map((b) => ({ label: b.name, value: b.id }))}
+              disabled={!importStep.zone_id}
+              filterOption={(input, option) =>
+                (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+              }
+            />
+          </Form.Item>
+          <Form.Item 
+            label="4. Hệ thống (chọn 1 hoặc nhiều)" 
+            required
+            rules={[{ required: true, message: 'Vui lòng chọn ít nhất một hệ thống' }]}
+          >
+            <Select
+              mode="multiple"
+              placeholder={importStep.building_id ? "Chọn một hoặc nhiều Hệ thống" : "Vui lòng chọn công trình trước"}
+              value={importStep.system_type_ids?.length ? importStep.system_type_ids : undefined}
+              onChange={(v) => {
+                setImportStep((s) => ({ 
+                  ...s, 
+                  system_type_ids: Array.isArray(v) ? v : []
+                }))
+              }}
+              disabled={!importStep.building_id}
+              loading={importBuildingSystemsLoading}
+              showSearch
+              filterOption={(input, option) =>
+                (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
+              }
+              notFoundContent={importBuildingSystemsLoading ? 'Đang tải...' : 'Chưa có hệ thống. Kiểm tra công trình đã gắn hệ thống chưa.'}
+            >
+              {importBuildingSystemTypes.map(st => (
+                <Select.Option key={st.id} value={st.id} label={st.name}>
+                  {st.name}
+                </Select.Option>
+              ))}
+            </Select>
+          </Form.Item>
+          <Form.Item name="so_thu_tu_dot" label="5. Đợt (số thứ tự)" rules={[{ required: true, message: 'Nhập số thứ tự đợt bảo trì' }]}>
+            <Input
+              placeholder="VD: 1, 2, 3..."
+              style={{ width: '100%' }}
+            />
+          </Form.Item>
+          <Form.Item label="File (PDF hoặc ảnh, có thể chọn nhiều)" required>
+            <Upload
+              multiple
+              beforeUpload={beforeUpload}
+              accept=".pdf,.jpg,.jpeg,.png,.gif,.webp"
+              fileList={selectedFiles.map((f, i) => ({ uid: String(i), name: f.name, status: 'done' }))}
+              onRemove={(file) => {
+                const idx = parseInt(file.uid, 10)
+                if (!isNaN(idx)) setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
+              }}
+            >
+              <Button icon={<UploadOutlined />}>Chọn nhiều file PDF hoặc ảnh</Button>
+            </Upload>
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="Sửa biên bản"
+        open={editModalVisible}
+        onCancel={() => {
+          setEditModalVisible(false)
+          setEditingReport(null)
+          setEditReplaceFiles([])
+          setEditStep({ category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
+          editForm.resetFields()
+        }}
+        onOk={handleEditSubmit}
+        confirmLoading={editSubmitting}
+        okText="Cập nhật"
+        width={560}
+      >
+        {editingReport && (
+          <Form form={editForm} layout="vertical">
+            <Form.Item label="1. Danh mục" required>
+              <Select
+                placeholder="Chọn Danh mục"
+                allowClear
+                value={editStep.category_id ?? undefined}
+                onChange={(v) =>
+                  setEditStep((s) => ({
+                    ...s,
+                    category_id: v ?? null,
+                    zone_id: null,
+                    building_id: null,
+                    system_type_ids: [],
+                  }))
+                }
+                options={categories.map((c) => ({ label: c.name, value: c.id }))}
+                loading={treeLoading}
+              />
+            </Form.Item>
+            <Form.Item label="2. Khu vực" required>
+              <Select
+                placeholder="Chọn Khu vực"
+                allowClear
+                value={editStep.zone_id ?? undefined}
+                onChange={(v) =>
+                  setEditStep((s) => ({
+                    ...s,
+                    zone_id: v ?? null,
+                    building_id: null,
+                    system_type_ids: [],
+                  }))
+                }
+                options={editZones.map((z) => ({ label: z.name, value: z.id }))}
+                disabled={!editStep.category_id}
+              />
+            </Form.Item>
+            <Form.Item label="3. Công trình" required>
+              <Select
+                placeholder="Chọn Công trình"
+                allowClear
+                showSearch
+                value={editStep.building_id ?? undefined}
+                onChange={(v) =>
+                  setEditStep((s) => ({
+                    ...s,
+                    building_id: v ?? null,
+                    system_type_ids: [],
+                  }))
+                }
+                options={editBuildings.map((b) => ({ label: b.name, value: b.id }))}
+                disabled={!editStep.zone_id}
+                filterOption={(input, option) =>
+                  (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+                }
+              />
+            </Form.Item>
+            <Form.Item label="4. Hệ thống (chọn 1 hoặc nhiều)" required>
+              <Select
+                mode="multiple"
+                placeholder="Chọn một hoặc nhiều Hệ thống"
+                allowClear
+                value={editStep.system_type_ids?.length ? editStep.system_type_ids : undefined}
+                onChange={(v) =>
+                  setEditStep((s) => ({ ...s, system_type_ids: Array.isArray(v) ? v : [] }))
+                }
+                options={editSystemOptions.map((s) => ({ label: s.name, value: s.id }))}
+                disabled={!editStep.building_id}
+                loading={editBuildingSystemsLoading}
+                notFoundContent={editBuildingSystemsLoading ? 'Đang tải...' : 'Chưa có hệ thống. Kiểm tra công trình đã gắn hệ thống chưa.'}
+              />
+            </Form.Item>
+            <Form.Item name="so_thu_tu_dot" label="5. Đợt (số thứ tự)" rules={[{ required: true, message: 'Nhập số thứ tự đợt' }]}>
+              <Input placeholder="VD: 1, 2, 3..." style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item label="6. File hiện tại (danh sách file cũ)">
+              {editingReport?.file_url || editingReport?.original_name ? (
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  <li>
+                    <a href={editingReport.file_url} target="_blank" rel="noopener noreferrer">
+                      {editingReport.original_name || 'Xem file'}
+                    </a>
+                  </li>
+                </ul>
+              ) : (
+                <Text type="secondary">Không có file</Text>
+              )}
+            </Form.Item>
+            <Form.Item label="7. Thay file mới (tùy chọn, có thể chọn nhiều — dùng file đầu để thay thế)">
+              <Upload
+                multiple
+                accept=".pdf,.jpg,.jpeg,.png,.gif,.webp"
+                fileList={editReplaceFiles.map((f, i) => ({ uid: `new-${i}`, name: f.name, status: 'done' }))}
+                onRemove={(file) => {
+                  const idx = parseInt(String(file.uid).replace('new-', ''), 10)
+                  if (!isNaN(idx)) setEditReplaceFiles((prev) => prev.filter((_, i) => i !== idx))
+                }}
+                beforeUpload={(file) => {
+                  const ext = (file.name || '').split('.').pop()?.toLowerCase()
+                  if (!ALLOWED_EXTENSIONS.includes(ext)) {
+                    message.error('Chỉ chấp nhận file PDF hoặc ảnh')
+                    return Upload.LIST_IGNORE
+                  }
+                  if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+                    message.error(`File không được vượt quá ${MAX_FILE_SIZE_MB}MB`)
+                    return Upload.LIST_IGNORE
+                  }
+                  setEditReplaceFiles((prev) => [...prev, file])
+                  return false
+                }}
+              >
+                <Button icon={<UploadOutlined />}>Chọn nhiều file (file đầu dùng để thay thế)</Button>
+              </Upload>
+            </Form.Item>
+          </Form>
+        )}
+      </Modal>
+    </div>
+  )
+}
+
+export default MaintenanceReports

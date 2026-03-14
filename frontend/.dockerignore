@@ -1,0 +1,32 @@
+# Dependencies (sẽ cài lại bằng npm ci trong container)
+node_modules
+npm-debug.log*
+yarn-error.log
+.pnpm-debug.log*
+
+# Git
+.git
+.gitignore
+
+# Build output (sẽ build lại trong container)
+dist
+build
+
+# IDE & env
+.env
+.env.*
+!.env.example
+.idea
+.vscode
+*.swp
+*~
+
+# Test & coverage
+coverage
+.nyc_output
+*.test.*
+*.spec.*
+
+# Misc
+*.md
+.DS_Store
