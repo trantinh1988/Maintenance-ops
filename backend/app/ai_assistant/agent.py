@@ -5,6 +5,7 @@ Lightweight orchestration without heavy frameworks
 import os
 import json
 import logging
+import time
 import requests
 from typing import Dict, Any, List, Optional, Tuple
 from .tools import TOOLS
@@ -19,6 +20,11 @@ OLLAMA_MODEL = os.getenv('OLLAMA_MODEL', 'mistral:7b-instruct')
 MAX_RESPONSE_TOKENS = 300
 MAX_CONTEXT_LENGTH = 2000
 
+# Timeout and retry configuration
+OLLAMA_TIMEOUT = int(os.getenv('OLLAMA_TIMEOUT', '60'))  # 60 seconds default
+OLLAMA_RETRY_COUNT = int(os.getenv('OLLAMA_RETRY_COUNT', '2'))  # 2 retries
+OLLAMA_RETRY_DELAY = float(os.getenv('OLLAMA_RETRY_DELAY', '1.0'))  # 1 second delay between retries
+
 
 class AIAgent:
     """Lightweight AI Agent using Ollama"""
@@ -27,57 +33,136 @@ class AIAgent:
         self.base_url = OLLAMA_BASE_URL
         self.model = OLLAMA_MODEL
         self.max_tokens = MAX_RESPONSE_TOKENS
+        self.timeout = OLLAMA_TIMEOUT
+        self.retry_count = OLLAMA_RETRY_COUNT
+        self.retry_delay = OLLAMA_RETRY_DELAY
+    
+    def _messages_to_prompt(self, messages: List[Dict[str, str]]) -> str:
+        """Convert messages array to a single prompt string"""
+        prompt_parts = []
+        for msg in messages:
+            role = msg.get('role', 'user')
+            content = msg.get('content', '')
+            if role == 'system':
+                prompt_parts.append(f"System: {content}")
+            elif role == 'user':
+                prompt_parts.append(f"User: {content}")
+            elif role == 'assistant':
+                prompt_parts.append(f"Assistant: {content}")
+        return "\n\n".join(prompt_parts)
     
     def _call_ollama(self, messages: List[Dict[str, str]]) -> Tuple[Optional[str], Optional[str]]:
-        """Call Ollama API
+        """Call Ollama API using /api/generate endpoint (non-streaming)
+        Includes retry logic for transient errors.
         Returns: (response_content, error_type)
         error_type can be: None, 'timeout', 'connection', 'other'
         """
-        try:
-            url = f"{self.base_url}/api/chat"
-            payload = {
-                "model": self.model,
-                "messages": messages,
-                "options": {
-                    "num_predict": self.max_tokens,
-                    "temperature": 0.7,
-                    "top_p": 0.9,
-                },
-                "stream": False
+        # Convert messages to prompt string
+        prompt = self._messages_to_prompt(messages)
+        
+        # Log request prompt (truncated for security)
+        prompt_preview = prompt[:200] + "..." if len(prompt) > 200 else prompt
+        logger.info(f"[AI] Calling Ollama - Model: {self.model}, Prompt length: {len(prompt)} chars, Preview: {prompt_preview}")
+        
+        url = f"{self.base_url}/api/generate"
+        payload = {
+            "model": self.model,
+            "prompt": prompt,
+            "stream": False,  # Disable streaming - return complete response
+            "options": {
+                "num_predict": self.max_tokens,
+                "temperature": 0.7,
+                "top_p": 0.9,
             }
-            
-            # Tăng timeout lên 120s để đủ thời gian cho model load và xử lý
-            # Lần đầu có thể mất ~40s để load model vào memory
-            response = requests.post(
-                url,
-                json=payload,
-                timeout=120
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                content = result.get('message', {}).get('content', '')
-                if content:
-                    return (content, None)
-                else:
-                    logger.warning("Empty response from Ollama")
-                    return (None, 'empty_response')
-            elif response.status_code == 404:
-                logger.error(f"Model {self.model} not found. Please pull it: ollama pull {self.model}")
-                return (None, 'model_not_found')
-            else:
-                logger.error(f"Ollama API error: {response.status_code} - {response.text}")
-                return (None, 'api_error')
+        }
+        
+        # Retry logic for transient errors
+        last_error = None
+        last_error_type = None
+        
+        for attempt in range(self.retry_count + 1):  # +1 for initial attempt
+            try:
+                if attempt > 0:
+                    logger.info(f"[AI] Retry attempt {attempt}/{self.retry_count} after {self.retry_delay}s delay")
+                    time.sleep(self.retry_delay)
                 
-        except requests.exceptions.ConnectionError as e:
-            logger.error(f"Cannot connect to Ollama at {self.base_url}. Is Ollama running? Error: {str(e)}")
-            return (None, 'connection')
-        except requests.exceptions.Timeout as e:
-            logger.error(f"Ollama request timeout after 120s. Model: {self.model}, URL: {url}. This may be normal for first request (model loading).")
-            return (None, 'timeout')
-        except requests.exceptions.RequestException as e:
-            logger.error(f"Error calling Ollama: {str(e)}, URL: {url}, Model: {self.model}")
-            return (None, 'other')
+                logger.debug(f"[AI] Sending request to {url} with model {self.model} (attempt {attempt + 1})")
+                response = requests.post(
+                    url,
+                    json=payload,
+                    timeout=self.timeout
+                )
+                
+                logger.debug(f"[AI] Ollama response status: {response.status_code}")
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    # Log response (truncated)
+                    response_text = result.get('response', '')
+                    response_preview = response_text[:200] + "..." if len(response_text) > 200 else response_text
+                    logger.info(f"[AI] Ollama response received - Length: {len(response_text)} chars, Preview: {response_preview}")
+                    
+                    if response_text:
+                        return (response_text, None)
+                    else:
+                        logger.warning("[AI] Empty response from Ollama")
+                        return (None, 'empty_response')
+                elif response.status_code == 404:
+                    # Model not found - don't retry
+                    logger.error(f"[AI] Model {self.model} not found. Please pull it: ollama pull {self.model}")
+                    return (None, 'model_not_found')
+                else:
+                    # API error - retry if not last attempt
+                    error_text = response.text[:500] if response.text else "No error message"
+                    logger.warning(f"[AI] Ollama API error: {response.status_code} - {error_text} (attempt {attempt + 1})")
+                    last_error = error_text
+                    last_error_type = 'api_error'
+                    if attempt < self.retry_count:
+                        continue  # Retry
+                    else:
+                        return (None, 'api_error')
+                    
+            except requests.exceptions.ConnectionError as e:
+                # Connection error - retry if not last attempt
+                logger.warning(f"[AI] Cannot connect to Ollama at {self.base_url} (attempt {attempt + 1}): {str(e)}")
+                last_error = str(e)
+                last_error_type = 'connection'
+                if attempt < self.retry_count:
+                    continue  # Retry
+                else:
+                    logger.error(f"[AI] Connection failed after {self.retry_count + 1} attempts")
+                    return (None, 'connection')
+                    
+            except requests.exceptions.Timeout as e:
+                # Timeout - retry if not last attempt
+                logger.warning(f"[AI] Ollama request timeout after {self.timeout}s (attempt {attempt + 1})")
+                last_error = str(e)
+                last_error_type = 'timeout'
+                if attempt < self.retry_count:
+                    continue  # Retry
+                else:
+                    logger.error(f"[AI] Timeout after {self.retry_count + 1} attempts")
+                    return (None, 'timeout')
+                    
+            except requests.exceptions.RequestException as e:
+                # Other request errors - retry if not last attempt
+                logger.warning(f"[AI] Request error (attempt {attempt + 1}): {str(e)}")
+                last_error = str(e)
+                last_error_type = 'other'
+                if attempt < self.retry_count:
+                    continue  # Retry
+                else:
+                    logger.error(f"[AI] Request failed after {self.retry_count + 1} attempts")
+                    return (None, 'other')
+                    
+            except Exception as e:
+                # Unexpected errors - don't retry
+                logger.error(f"[AI] Unexpected error in _call_ollama: {str(e)}, Type: {type(e).__name__}", exc_info=True)
+                return (None, 'other')
+        
+        # Should not reach here, but return last error if we do
+        logger.error(f"[AI] All retry attempts exhausted. Last error: {last_error_type}")
+        return (None, last_error_type or 'other')
     
     def _identify_intent(self, query: str) -> List[str]:
         """Simple intent identification - returns list of relevant tool names"""
@@ -190,12 +275,15 @@ class AIAgent:
     
     def chat(self, user_query: str) -> Dict[str, Any]:
         """Main chat method"""
+        logger.info(f"[AI] Chat request received - Query: {user_query[:100]}...")
         try:
             # Step 1: Identify intent
             tool_names = self._identify_intent(user_query)
+            logger.debug(f"[AI] Identified tools: {tool_names}")
             
             # Step 2: Execute tools
             tool_results = self._execute_tools(tool_names, user_query)
+            logger.debug(f"[AI] Tools executed: {len(tool_results)} results")
             
             # Step 3: Format results
             formatted_results = self._format_tool_results(tool_results)
@@ -215,33 +303,38 @@ class AIAgent:
             response, error_type = self._call_ollama(messages)
             
             if response:
+                logger.info(f"[AI] Chat response generated successfully - Length: {len(response)} chars")
                 return {
                     "success": True,
-                    "answer": response,
+                    "answer": response,  # Keep for backward compatibility
+                    "reply": response,    # New format
                     "tools_used": tool_names
                 }
             else:
                 # Đưa ra message phù hợp dựa trên loại lỗi
                 if error_type == 'timeout':
-                    error_msg = "Xin lỗi, yêu cầu mất quá nhiều thời gian. Đây có thể là lần đầu tiên sử dụng (model đang được load vào memory, mất khoảng 40 giây). Vui lòng đợi và thử lại sau 30 giây."
+                    error_msg = "Xin lỗi, yêu cầu mất quá nhiều thời gian. Đây có thể là lần đầu tiên sử dụng (model đang được load vào memory). Vui lòng đợi và thử lại sau 30 giây."
                 elif error_type == 'connection':
-                    error_msg = "Xin lỗi, không thể kết nối đến dịch vụ AI. Vui lòng kiểm tra Ollama đang chạy."
+                    error_msg = "AI assistant is temporarily unavailable."
                 elif error_type == 'model_not_found':
                     error_msg = f"Xin lỗi, model {self.model} chưa được tải. Vui lòng chạy: docker exec maintenance_ops_ollama ollama pull {self.model}"
                 else:
-                    error_msg = "Xin lỗi, đã xảy ra lỗi khi xử lý câu hỏi. Vui lòng thử lại sau."
+                    error_msg = "AI assistant is temporarily unavailable."
                 
+                logger.warning(f"[AI] Chat failed - Error type: {error_type}, Message: {error_msg}")
                 return {
                     "success": False,
-                    "answer": error_msg,
+                    "answer": error_msg,  # Keep for backward compatibility
+                    "reply": error_msg,   # New format
                     "error": error_type or "Ollama connection failed"
                 }
                 
         except Exception as e:
-            logger.error(f"Error in AI agent chat: {str(e)}")
+            logger.error(f"[AI] Error in AI agent chat: {str(e)}, Type: {type(e).__name__}", exc_info=True)
             return {
                 "success": False,
-                "answer": "Đã xảy ra lỗi khi xử lý câu hỏi. Vui lòng thử lại.",
+                "answer": "AI assistant is temporarily unavailable.",  # Keep for backward compatibility
+                "reply": "AI assistant is temporarily unavailable.",    # New format
                 "error": str(e)
             }
 

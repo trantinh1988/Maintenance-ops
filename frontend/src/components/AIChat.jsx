@@ -4,6 +4,12 @@ import { RobotOutlined, SendOutlined, CloseOutlined, MessageOutlined } from '@an
 import api from '../utils/api'
 import './AIChat.css'
 
+// Configuration
+const API_TIMEOUT = 90000 // 90 seconds
+const MAX_RETRIES = 2
+const RETRY_DELAY = 1000 // 1 second
+const FALLBACK_MESSAGE = 'AI assistant is temporarily unavailable.'
+
 const AIChat = () => {
   const [isOpen, setIsOpen] = useState(false)
   const [messages, setMessages] = useState([
@@ -17,10 +23,18 @@ const AIChat = () => {
   const [loading, setLoading] = useState(false)
   const messagesEndRef = useRef(null)
   const inputRef = useRef(null)
+  const abortControllerRef = useRef(null)
 
   // Debug: Log component mount
   useEffect(() => {
     console.log('✅ AIChat component mounted and ready')
+    
+    // Cleanup on unmount - abort any pending requests
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+      }
+    }
   }, [])
 
   const scrollToBottom = () => {
@@ -49,35 +63,107 @@ const AIChat = () => {
     }
 
     setMessages(prev => [...prev, userMessage])
+    const messageToSend = inputValue.trim()
     setInputValue('')
     setLoading(true)
 
-    try {
-      const response = await api.post('/ai/chat/', {
-        message: userMessage.content
-      })
+    // Create abort controller for timeout
+    abortControllerRef.current = new AbortController()
+    const signal = abortControllerRef.current.signal
 
-      const assistantMessage = {
-        role: 'assistant',
-        content: response.data.answer || 'Xin lỗi, tôi không thể trả lời câu hỏi này.',
-        timestamp: new Date().toISOString()
-      }
+    // Retry logic
+    let lastError = null
+    let success = false
 
-      setMessages(prev => [...prev, assistantMessage])
-    } catch (error) {
-      console.error('AI Chat error:', error)
-      const errorMessage = {
-        role: 'assistant',
-        content: error?.response?.data?.error 
-          ? `Lỗi: ${error.response.data.error}` 
-          : 'Xin lỗi, đã xảy ra lỗi khi kết nối đến dịch vụ AI. Vui lòng thử lại sau.',
-        timestamp: new Date().toISOString()
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      try {
+        if (attempt > 0) {
+          // Add retry delay
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY))
+          console.log(`[AI Chat] Retry attempt ${attempt}/${MAX_RETRIES}`)
+        }
+
+        // Create timeout promise
+        const timeoutPromise = new Promise((_, reject) => {
+          setTimeout(() => {
+            reject(new Error('Request timeout'))
+          }, API_TIMEOUT)
+        })
+
+        // Race between API call and timeout
+        const response = await Promise.race([
+          api.post('/ai/chat/', {
+            message: messageToSend
+          }, {
+            signal,
+            timeout: API_TIMEOUT
+          }),
+          timeoutPromise
+        ])
+
+        // Response format: { "reply": "AI response text" } or { "answer": "..." } for backward compatibility
+        const reply = response.data?.reply || response.data?.answer || response.data?.message || FALLBACK_MESSAGE
+        
+        const assistantMessage = {
+          role: 'assistant',
+          content: reply,
+          timestamp: new Date().toISOString()
+        }
+
+        setMessages(prev => [...prev, assistantMessage])
+        success = true
+        break // Exit retry loop on success
+
+      } catch (error) {
+        lastError = error
+        
+        // Don't retry on abort (user cancelled or component unmounted)
+        if (error.name === 'AbortError' || signal.aborted) {
+          console.log('[AI Chat] Request aborted')
+          return
+        }
+
+        // Don't retry on 400 (bad request)
+        if (error.response?.status === 400) {
+          console.error('[AI Chat] Bad request:', error.response.data)
+          const errorReply = error.response?.data?.reply || error.response?.data?.answer || FALLBACK_MESSAGE
+          const errorMessage = {
+            role: 'assistant',
+            content: errorReply,
+            timestamp: new Date().toISOString()
+          }
+          setMessages(prev => [...prev, errorMessage])
+          break
+        }
+
+        // Log error
+        console.error(`[AI Chat] Error (attempt ${attempt + 1}/${MAX_RETRIES + 1}):`, error)
+
+        // If last attempt, show error
+        if (attempt === MAX_RETRIES) {
+          // Handle error response - backend may return reply/answer even on error
+          const errorReply = error.response?.data?.reply || error.response?.data?.answer
+          const errorDetail = error.response?.data?.error
+          
+          const errorMessage = {
+            role: 'assistant',
+            content: errorReply || (errorDetail 
+              ? `Lỗi: ${errorDetail}` 
+              : FALLBACK_MESSAGE),
+            timestamp: new Date().toISOString()
+          }
+          setMessages(prev => [...prev, errorMessage])
+          
+          if (!errorReply) {
+            message.error('Không thể kết nối đến dịch vụ AI')
+          }
+        }
+        // Otherwise, continue to retry
       }
-      setMessages(prev => [...prev, errorMessage])
-      message.error('Không thể kết nối đến dịch vụ AI')
-    } finally {
-      setLoading(false)
     }
+
+    setLoading(false)
+    abortControllerRef.current = null
   }
 
   const handleKeyPress = (e) => {
