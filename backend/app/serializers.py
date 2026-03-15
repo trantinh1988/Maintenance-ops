@@ -983,27 +983,80 @@ class RepairSerializer(serializers.ModelSerializer):
         return [u.full_name for u in users]
 
     def to_internal_value(self, data):
-        # Xử lý assigned_to_ids từ FormData (có thể là JSON string hoặc list)
+        # Xử lý assigned_to_ids từ FormData (có thể là JSON string, list, hoặc single value)
         if hasattr(data, 'get') and 'assigned_to_ids' in data:
             val = data.get('assigned_to_ids')
-            if val == '' or val is None:
+            
+            # Tạo bản sao có thể chỉnh sửa
+            if not hasattr(data, '_mutable') or not data._mutable:
                 data = data.copy()
                 if hasattr(data, '_mutable'):
                     data._mutable = True
+            
+            # Xử lý các trường hợp khác nhau
+            if val == '' or val is None:
                 data['assigned_to_ids'] = []
+            elif isinstance(val, list):
+                # Đã là list - có thể chứa JSON string hoặc các giá trị trực tiếp
+                import json
+                result = []
+                for item in val:
+                    if item is None or (isinstance(item, str) and item.strip() == ''):
+                        continue
+                    elif isinstance(item, str):
+                        # Có thể là JSON string hoặc single integer string
+                        try:
+                            # Thử parse như JSON trước
+                            parsed = json.loads(item)
+                            if isinstance(parsed, list):
+                                result.extend([int(x) for x in parsed if x is not None and str(x).strip() != ''])
+                            elif isinstance(parsed, (int, str)):
+                                result.append(int(parsed))
+                        except (json.JSONDecodeError, ValueError, TypeError):
+                            # Không phải JSON, thử parse như integer
+                            try:
+                                result.append(int(item))
+                            except (ValueError, TypeError):
+                                pass
+                    else:
+                        # Không phải string, thử chuyển thành int
+                        try:
+                            result.append(int(item))
+                        except (ValueError, TypeError):
+                            pass
+                data['assigned_to_ids'] = result
             elif isinstance(val, str):
+                # Là string, có thể là JSON string
                 import json
                 try:
-                    parsed = json.loads(val) if val.strip() else []
-                    data = data.copy()
-                    if hasattr(data, '_mutable'):
-                        data._mutable = True
-                    data['assigned_to_ids'] = [int(x) for x in parsed] if isinstance(parsed, list) else []
+                    if val.strip() == '':
+                        parsed = []
+                    else:
+                        parsed = json.loads(val)
+                    
+                    if isinstance(parsed, list):
+                        data['assigned_to_ids'] = [int(x) for x in parsed if x is not None and str(x).strip() != '']
+                    elif isinstance(parsed, (int, str)):
+                        # Nếu là single value, chuyển thành list
+                        try:
+                            data['assigned_to_ids'] = [int(parsed)]
+                        except (ValueError, TypeError):
+                            data['assigned_to_ids'] = []
+                    else:
+                        data['assigned_to_ids'] = []
                 except (json.JSONDecodeError, ValueError, TypeError):
-                    data = data.copy()
-                    if hasattr(data, '_mutable'):
-                        data._mutable = True
+                    # Nếu không parse được JSON, thử parse như single integer
+                    try:
+                        data['assigned_to_ids'] = [int(val)]
+                    except (ValueError, TypeError):
+                        data['assigned_to_ids'] = []
+            else:
+                # Các kiểu khác (int, float, etc.), thử chuyển thành list
+                try:
+                    data['assigned_to_ids'] = [int(val)]
+                except (ValueError, TypeError):
                     data['assigned_to_ids'] = []
+        
         return super().to_internal_value(data)
 
 

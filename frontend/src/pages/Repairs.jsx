@@ -1797,18 +1797,32 @@ const Repairs = () => {
                 mode="multiple" 
                 placeholder="Chọn nhân viên xử lý (1 hoặc nhiều người)"
                 showSearch
-                optionFilterProp="children"
                 filterOption={(input, option) => {
-                  const searchText = input.toLowerCase()
-                  const optionText = option?.children?.toLowerCase() || ''
-                  return optionText.includes(searchText)
+                  if (!input || !input.trim()) return true
+                  
+                  const searchText = input.toLowerCase().trim()
+                  const userId = option?.value
+                  
+                  // Tìm user từ users array
+                  const user = users.find(u => u && u.id === userId)
+                  if (!user) return false
+                  
+                  // Tạo search text từ full_name và department
+                  const fullName = (user.full_name || '').toLowerCase()
+                  const department = (user.department || '').toLowerCase()
+                  const searchableText = `${fullName} ${department}`.trim()
+                  
+                  return searchableText.includes(searchText)
                 }}
               >
-                {users.map(u => (
-                  <Select.Option key={u.id} value={u.id}>
-                    {u.full_name} {u.department ? `(${u.department})` : ''}
-                  </Select.Option>
-                ))}
+                {users.filter(u => u && u.id).map(u => {
+                  const displayText = `${u.full_name || ''} ${u.department ? `(${u.department})` : ''}`.trim()
+                  return (
+                    <Select.Option key={u.id} value={u.id}>
+                      {displayText}
+                    </Select.Option>
+                  )
+                })}
               </Select>
             </Form.Item>
 

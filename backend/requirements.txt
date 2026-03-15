@@ -13,6 +13,3 @@ django-filter==23.5
 
 # Redis cache backend (optional - enabled when REDIS_URL is set)
 django-redis==5.4.0
-
-# AI Assistant dependencies
-requests>=2.31.0

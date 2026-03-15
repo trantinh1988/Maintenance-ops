@@ -21,7 +21,6 @@ from .views import (
 )
 from .backup_views import BackupViewSet
 from .backup_schedule_views import BackupScheduleViewSet
-from .views import ai_chat
 
 # Health check endpoint for Docker
 @api_view(['GET'])
@@ -71,6 +70,5 @@ urlpatterns = [
     path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('dashboard/', DashboardView.as_view({'get': 'list'}), name='dashboard'),
     path('users/me/', UserViewSet.as_view({'get': 'me'}), name='user-me'),
-    path('ai/chat/', ai_chat, name='ai-chat'),
     path('', include(router.urls)),
 ]

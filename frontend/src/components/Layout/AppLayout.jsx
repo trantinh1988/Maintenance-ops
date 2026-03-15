@@ -41,7 +41,6 @@ import { useAuthStore } from '../../store/authStore'
 import api, { getResponseData } from '../../utils/api'
 import dayjs from 'dayjs'
 import useAutoLogout from '../../hooks/useAutoLogout'
-import AIChat from '../AIChat'
 
 const { Header, Sider, Content } = Layout
 
@@ -865,7 +864,6 @@ const AppLayout = () => {
           </div>
         </Content>
       </Layout>
-      <AIChat />
     </Layout>
   )
 }
