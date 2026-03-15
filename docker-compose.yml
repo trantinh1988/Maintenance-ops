@@ -49,21 +49,15 @@ services:
   ollama:
     image: ollama/ollama:latest
     container_name: maintenance_ops_ollama
-    restart: always
+    restart: unless-stopped
     ports:
       - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
     networks:
       - maintenance_net
-    # Preload model on startup để giảm thời gian response lần đầu
-    command: >
-      sh -c "
-        ollama serve &
-        sleep 10 &&
-        ollama run phi3:mini 'test' || true &&
-        wait
-      "
+    # Note: The ollama/ollama image automatically runs 'ollama serve' on startup
+    # To preload model, run manually: docker exec maintenance_ops_ollama ollama run phi3:mini "test"
 
   # =========================
   # Backend - Django
