@@ -61,6 +61,10 @@ class AIAgent:
         # Convert messages to prompt string
         prompt = self._messages_to_prompt(messages)
         
+        # Warn if prompt is very long (may cause timeout or slow response)
+        if len(prompt) > 10000:
+            logger.warning(f"[AI] Very long prompt: {len(prompt)} chars - may cause slow response or timeout")
+        
         # Log request prompt (truncated for security)
         prompt_preview = prompt[:200] + "..." if len(prompt) > 200 else prompt
         logger.info(f"[AI] Calling Ollama - Model: {self.model}, Prompt length: {len(prompt)} chars, Preview: {prompt_preview}")
@@ -254,25 +258,57 @@ class AIAgent:
         return results
     
     def _format_tool_results(self, tool_results: Dict[str, Any]) -> str:
-        """Format tool results for LLM context"""
+        """Format tool results for LLM context
+        Limits data to prevent overly long prompts that can cause timeouts
+        """
         formatted = []
+        total_length = 0
+        max_total_length = MAX_CONTEXT_LENGTH  # Limit total formatted results
         
         for tool_name, result in tool_results.items():
             if result.get('success'):
                 data = result.get('data', {})
                 if isinstance(data, list):
                     if len(data) > 0:
-                        formatted.append(f"{tool_name}: {json.dumps(data[:10], ensure_ascii=False, indent=2)}")
+                        # Limit list items to prevent huge prompts
+                        limited_data = data[:5]  # Reduced from 10 to 5 items
+                        formatted_str = f"{tool_name}: {json.dumps(limited_data, ensure_ascii=False, indent=2)}"
+                        if len(data) > 5:
+                            formatted_str += f"\n(Hiển thị 5/{len(data)} mục đầu tiên)"
                     else:
-                        formatted.append(f"{tool_name}: Không có dữ liệu")
+                        formatted_str = f"{tool_name}: Không có dữ liệu"
                 elif isinstance(data, dict):
-                    formatted.append(f"{tool_name}: {json.dumps(data, ensure_ascii=False, indent=2)}")
+                    # Limit dict size by truncating if too large
+                    formatted_str = f"{tool_name}: {json.dumps(data, ensure_ascii=False, indent=2)}"
+                    if len(formatted_str) > 2000:
+                        # Truncate very large dicts
+                        formatted_str = formatted_str[:2000] + "... (dữ liệu đã được rút gọn)"
                 else:
-                    formatted.append(f"{tool_name}: {str(data)}")
+                    formatted_str = f"{tool_name}: {str(data)}"
+                    if len(formatted_str) > 500:
+                        formatted_str = formatted_str[:500] + "... (dữ liệu đã được rút gọn)"
             else:
-                formatted.append(f"{tool_name}: Lỗi - {result.get('error', 'Unknown error')}")
+                formatted_str = f"{tool_name}: Lỗi - {result.get('error', 'Unknown error')}"
+            
+            # Check if adding this would exceed max length
+            if total_length + len(formatted_str) > max_total_length:
+                remaining = max_total_length - total_length
+                if remaining > 100:  # Only add if there's meaningful space
+                    formatted_str = formatted_str[:remaining] + "... (dữ liệu đã được rút gọn do giới hạn độ dài)"
+                    formatted.append(formatted_str)
+                break  # Stop adding more results
+            
+            formatted.append(formatted_str)
+            total_length += len(formatted_str)
         
-        return "\n\n".join(formatted)
+        result = "\n\n".join(formatted)
+        
+        # Final safety check - truncate if still too long
+        if len(result) > max_total_length:
+            logger.warning(f"[AI] Tool results truncated from {len(result)} to {max_total_length} chars")
+            result = result[:max_total_length] + "... (dữ liệu đã được rút gọn do giới hạn độ dài)"
+        
+        return result
     
     def chat(self, user_query: str) -> Dict[str, Any]:
         """Main chat method"""
