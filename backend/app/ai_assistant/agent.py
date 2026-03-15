@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 # Ollama configuration
 # Use 'ollama' hostname in Docker, 'localhost' for local development
 OLLAMA_BASE_URL = os.getenv('OLLAMA_BASE_URL', 'http://ollama:11434')
-OLLAMA_MODEL = os.getenv('OLLAMA_MODEL', 'mistral:7b-instruct')
+OLLAMA_MODEL = os.getenv('OLLAMA_MODEL', 'phi3:mini')  # Default to phi3:mini (matches docker-compose.yml)
 MAX_RESPONSE_TOKENS = 300
 MAX_CONTEXT_LENGTH = 2000
 

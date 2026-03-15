@@ -6118,7 +6118,7 @@ class SystemLogViewSet(viewsets.ReadOnlyModelViewSet):
 # AI ASSISTANT VIEWS
 # =====================================================
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def ai_chat(request):
     """
     AI Chat endpoint for internal assistant
@@ -6160,7 +6160,9 @@ def ai_chat(request):
                 status=http_status.HTTP_400_BAD_REQUEST
             )
         
-        logger.info(f"[AI] AI chat request from user {request.user.username} - Message length: {len(message)} chars")
+        # Log request (handle anonymous users)
+        user_info = request.user.username if request.user.is_authenticated else "anonymous"
+        logger.info(f"[AI] AI chat request from user {user_info} - Message length: {len(message)} chars")
         
         # Lazy import to avoid blocking Django startup if AI module has issues
         try:
