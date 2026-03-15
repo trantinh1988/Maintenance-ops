@@ -21,7 +21,8 @@ MAX_RESPONSE_TOKENS = 300
 MAX_CONTEXT_LENGTH = 2000
 
 # Timeout and retry configuration
-OLLAMA_TIMEOUT = int(os.getenv('OLLAMA_TIMEOUT', '60'))  # 60 seconds default
+# Increased timeout to 120s to accommodate model loading on first request (~40-60s)
+OLLAMA_TIMEOUT = int(os.getenv('OLLAMA_TIMEOUT', '120'))  # 120 seconds default (was 60s)
 OLLAMA_RETRY_COUNT = int(os.getenv('OLLAMA_RETRY_COUNT', '2'))  # 2 retries
 OLLAMA_RETRY_DELAY = float(os.getenv('OLLAMA_RETRY_DELAY', '1.0'))  # 1 second delay between retries
 
