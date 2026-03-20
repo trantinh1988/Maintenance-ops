@@ -1,12 +1,12 @@
-FROM node:18-alpine AS builder
+FROM node:20-bullseye-slim AS builder
 
 WORKDIR /app
 
 # Copy package files
 COPY package.json package-lock.json* ./
 
-# Tăng memory cho Node (tránh OOM / exit 132 khi npm ci trong Docker)
-ENV NODE_OPTIONS="--max-old-space-size=4096"
+# Memory tuning for Node/V8 in Docker (keeps the build stable under limits)
+ENV NODE_OPTIONS="--max-old-space-size=2048"
 
 # Install ALL dependencies (including dev deps needed for build)
 # npm ci bắt buộc có package-lock.json; nếu không có thì fallback npm install

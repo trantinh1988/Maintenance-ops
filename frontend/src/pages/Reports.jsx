@@ -477,12 +477,25 @@ const Reports = () => {
             // Filter by system if selected (client-side filter for ConstructionWork)
             let filteredConstructionData = transformedConstructionData
             if (selectedSystem) {
-              // Since ConstructionWork.system is a string, we need to get system name from systemTypes
-              const selectedSystemType = systemTypes.find(st => st.id === selectedSystem)
-              if (selectedSystemType) {
-                filteredConstructionData = transformedConstructionData.filter(
-                  item => item.system_type_name === selectedSystemType.name
-                )
+              // ConstructionWork.system lưu dưới dạng chuỗi tên; frontend có thể lưu system.id dạng number/string.
+              const selectedSystemIdStr = selectedSystem != null ? String(selectedSystem) : null
+              const selectedSystemType = systemTypes.find(st => String(st.id) === selectedSystemIdStr)
+              const normalizeStr = (v) => {
+                try {
+                  return String(v ?? '').trim().toLowerCase()
+                } catch (_) {
+                  return String(v ?? '').toLowerCase()
+                }
+              }
+
+              if (selectedSystemType?.name) {
+                const target = normalizeStr(selectedSystemType.name)
+                filteredConstructionData = transformedConstructionData.filter(item => {
+                  const itemSys = normalizeStr(item.system_type_name)
+                  if (!itemSys) return false
+                  // Cho phép match tương đối để tránh lệch do khoảng trắng/viết hoa
+                  return itemSys === target || itemSys.includes(target) || target.includes(itemSys)
+                })
               } else {
                 filteredConstructionData = []
               }
@@ -665,7 +678,8 @@ const Reports = () => {
             }
             // For ConstructionWork, use building_name và tìm building ID từ buildings list
             if (task.source === 'construction_work' && task.building_name) {
-              const building = buildings.find(b => b.name === task.building_name)
+              const taskBuilding = String(task.building_name ?? '').trim().toLowerCase()
+              const building = buildings.find(b => String(b?.name ?? '').trim().toLowerCase() === taskBuilding)
               return building && filteredBuildingIds.includes(building.id)
             }
             // For Repair (Sửa tại công trình), use building_name hoặc building_id
@@ -763,8 +777,13 @@ const Reports = () => {
               ? 'repair'
               : 'personnel_task'
 
-          const constructionId = source === 'construction_work' ? parseIdFromPrefixed(task.id, 'construction_') : null
-          const repairId = source === 'repair' ? parseIdFromPrefixed(task.id, 'repair_') : null
+          // Khi task bị expand nhiều ngày, `task.id` có thể thành dạng:
+          //   construction_<id>_day_<YYYY-MM-DD>
+          // nên parse từ task.id sẽ fail. Ta ưu tiên parse từ `original_task_id` nếu có.
+          const idForParsing = task.original_task_id ?? task.id
+
+          const constructionId = source === 'construction_work' ? parseIdFromPrefixed(idForParsing, 'construction_') : null
+          const repairId = source === 'repair' ? parseIdFromPrefixed(idForParsing, 'repair_') : null
           const personnelTaskId = source === 'personnel_task'
             ? (() => {
                 const v = task.original_task_id ?? task.id

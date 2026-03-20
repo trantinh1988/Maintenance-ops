@@ -5806,7 +5806,12 @@ class ConstructionWorkViewSet(viewsets.ModelViewSet):
     serializer_class = ConstructionWorkSerializer
     permission_classes = [IsAuthenticated]
     search_fields = ['name', 'building_name', 'description']
-    filterset_fields = ['status', 'leader', 'employee']
+    # NOTE:
+    # - ConstructionWork dùng `employee_ids` (JSONField) là nguồn dữ liệu chính cho danh sách nhân viên.
+    # - Trường FK `employee` chỉ để tương thích cũ và có thể NULL.
+    # - Nếu vẫn cho phép filter theo `employee` thì các record có employee_ids nhưng employee FK NULL
+    #   sẽ bị loại khỏi response, gây thiếu dữ liệu trên "Lịch công tác".
+    filterset_fields = ['status', 'leader']
 
     def get_queryset(self):
         """Override to safely prefetch assignments if model exists and apply filters"""
@@ -5822,10 +5827,43 @@ class ConstructionWorkViewSet(viewsets.ModelViewSet):
         # Filter logic
         building = self.request.query_params.get('building')
         if building:
-            queryset = queryset.filter(building_name__icontains=str(building))
+            building_str = str(building).strip()
+            # Frontend thường truyền `building` là building.id (số).
+            # ConstructionWork lại lưu `building_name` dưới dạng chuỗi (tên công trình).
+            # Vì vậy nếu nhận input dạng ID thì map sang tên công trình để lọc.
+            if building_str.isdigit():
+                try:
+                    building_obj = Building.objects.filter(id=int(building_str)).first()
+                except (ValueError, TypeError):
+                    building_obj = None
+                if building_obj and building_obj.name:
+                    target = str(building_obj.name).strip()
+                    queryset = queryset.filter(
+                        Q(building_name__iexact=target) | Q(building_name__icontains=target)
+                    )
+                else:
+                    # Fallback an toàn: coi như input là chuỗi tên
+                    queryset = queryset.filter(building_name__icontains=building_str)
+            else:
+                queryset = queryset.filter(building_name__icontains=building_str)
         system = self.request.query_params.get('system')
         if system:
-            queryset = queryset.filter(system__icontains=str(system))
+            system_str = str(system).strip()
+            # ConstructionWork lưu hệ thống dưới dạng chuỗi tên, frontend có thể truyền system.id.
+            if system_str.isdigit():
+                try:
+                    system_obj = SystemType.objects.filter(id=int(system_str)).first()
+                except (ValueError, TypeError):
+                    system_obj = None
+                if system_obj and system_obj.name:
+                    target = str(system_obj.name).strip()
+                    queryset = queryset.filter(
+                        Q(system__iexact=target) | Q(system__icontains=target)
+                    )
+                else:
+                    queryset = queryset.filter(system__icontains=system_str)
+            else:
+                queryset = queryset.filter(system__icontains=system_str)
         date_range = self.request.query_params.getlist('date_range[]')
         if len(date_range) == 2:
             start_date, end_date = date_range
