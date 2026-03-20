@@ -1,0 +1,1637 @@
+"""
+Django Models - Chuyển đổi từ SQLAlchemy
+Hệ thống quản lý bảo trì & dự án kỹ thuật
+"""
+from django.db import models
+from django.contrib.auth.models import AbstractBaseUser, BaseUserManager
+from django.utils import timezone
+
+
+# =====================================================
+# USER MANAGER
+# =====================================================
+class UserManager(BaseUserManager):
+    def create_user(self, username, email, password=None, **extra_fields):
+        if not username:
+            raise ValueError('The Username field must be set')
+        if not email:
+            raise ValueError('The Email field must be set')
+        email = self.normalize_email(email)
+        user = self.model(username=username, email=email, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(self, username, email, password=None, **extra_fields):
+        extra_fields.setdefault('role', 'admin')
+        extra_fields.setdefault('status', 'active')
+        return self.create_user(username, email, password, **extra_fields)
+
+
+# =====================================================
+# ORGANIZATION – Chuỗi (Coopmart, Finelife...)
+# =====================================================
+class Organization(models.Model):
+    name = models.CharField(max_length=255, unique=True, db_index=True)
+    code = models.CharField(max_length=50, unique=True, db_index=True)
+    description = models.TextField(blank=True, null=True)
+    status = models.CharField(max_length=50, default='active', db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'organizations'
+        indexes = [
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+# =====================================================
+# BUILDING – Công trình / Siêu thị
+# =====================================================
+class Building(models.Model):
+    BUILDING_TYPE_CHOICES = [
+        ('category', 'Danh mục'),
+        ('zone', 'Khu vực'),
+        ('building', 'Công trình'),
+    ]
+    
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name='buildings')
+    parent = models.ForeignKey('self', on_delete=models.CASCADE, null=True, blank=True, related_name='children')
+    
+    name = models.CharField(max_length=255, db_index=True)
+    code = models.CharField(max_length=50, unique=True, db_index=True)
+    address = models.TextField(blank=True, null=True)
+    region = models.CharField(max_length=100, db_index=True, blank=True, null=True)
+    responsible_user = models.CharField(max_length=255, blank=True, null=True, help_text='Nhân viên phụ trách công trình')
+    building_type = models.CharField(max_length=50, default='building', db_index=True, choices=BUILDING_TYPE_CHOICES)
+    status = models.CharField(max_length=50, default='active', db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'buildings'
+        indexes = [
+            models.Index(fields=['organization_id']),
+            models.Index(fields=['status']),
+            models.Index(fields=['code']),
+            models.Index(fields=['parent_id']),
+            models.Index(fields=['building_type']),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+# =====================================================
+# BUILDING SYSTEM TYPE – Mối quan hệ Building và SystemType
+# =====================================================
+class BuildingSystemType(models.Model):
+    building = models.ForeignKey(Building, on_delete=models.CASCADE, related_name='building_system_types')
+    system_type = models.ForeignKey('SystemType', on_delete=models.CASCADE, related_name='building_system_types')
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'building_system_types'
+        unique_together = [['building', 'system_type']]
+        indexes = [
+            models.Index(fields=['building_id']),
+            models.Index(fields=['system_type_id']),
+            models.Index(fields=['is_active']),
+        ]
+
+    def __str__(self):
+        return f"{self.building.name} - {self.system_type.name}"
+
+
+# =====================================================
+# SYSTEM TYPE – Loại hệ thống kỹ thuật (MASTER)
+# =====================================================
+class SystemType(models.Model):
+    code = models.CharField(max_length=50, unique=True, db_index=True)
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'system_types'
+
+    def __str__(self):
+        return self.name
+
+
+# =====================================================
+# ROLE – Vai trò với phân quyền
+# =====================================================
+class Role(models.Model):
+    code = models.CharField(max_length=50, unique=True, db_index=True, help_text='Mã vai trò: admin, manager, technician')
+    name = models.CharField(max_length=255, help_text='Tên vai trò')
+    description = models.TextField(blank=True, null=True, help_text='Mô tả vai trò')
+    permissions = models.JSONField(default=dict, blank=True, help_text='Phân quyền chi tiết theo hạng mục')
+    status = models.CharField(max_length=50, default='active', db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'roles'
+        indexes = [
+            models.Index(fields=['code']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+# =====================================================
+# USER – Nhân sự (Custom User Model)
+# =====================================================
+class User(AbstractBaseUser):
+    username = models.CharField(max_length=100, unique=True, db_index=True)
+    email = models.EmailField(unique=True, db_index=True)
+    full_name = models.CharField(max_length=255)
+    phone = models.CharField(max_length=20, blank=True, null=True)
+    department = models.CharField(max_length=100, blank=True, null=True)
+    role = models.CharField(max_length=50, default='technician', db_index=True, help_text='Mã vai trò từ bảng roles')
+    status = models.CharField(max_length=50, default='active', db_index=True)
+    permissions = models.JSONField(default=dict, blank=True, help_text='Phân quyền chi tiết theo hạng mục')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    last_login = models.DateTimeField(null=True, blank=True)
+
+    objects = UserManager()
+
+    USERNAME_FIELD = 'username'
+    REQUIRED_FIELDS = ['email', 'full_name']
+
+    class Meta:
+        db_table = 'users'
+        indexes = [
+            models.Index(fields=['role']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return self.full_name
+
+    @property
+    def is_staff(self):
+        return self.role == 'admin'
+
+    @property
+    def is_superuser(self):
+        return self.role == 'admin'
+
+    def has_perm(self, perm, obj=None):
+        return self.role == 'admin'
+
+    def has_module_perms(self, app_label):
+        return self.role == 'admin'
+
+
+# =====================================================
+# LOGIN HISTORY – Lịch sử đăng nhập
+# =====================================================
+class LoginHistory(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='login_history')
+    login_time = models.DateTimeField(auto_now_add=True, db_index=True, help_text='Thời gian đăng nhập')
+    logout_time = models.DateTimeField(null=True, blank=True, db_index=True, help_text='Thời gian đăng xuất')
+    ip_address = models.GenericIPAddressField(null=True, blank=True, help_text='Địa chỉ IP')
+    user_agent = models.TextField(blank=True, null=True, help_text='Thông tin trình duyệt')
+    session_duration = models.DurationField(null=True, blank=True, help_text='Thời lượng phiên đăng nhập')
+    
+    class Meta:
+        db_table = 'login_history'
+        indexes = [
+            models.Index(fields=['user_id']),
+            models.Index(fields=['login_time']),
+            models.Index(fields=['logout_time']),
+        ]
+        ordering = ['-login_time']
+
+    def __str__(self):
+        logout_str = self.logout_time.strftime('%Y-%m-%d %H:%M:%S') if self.logout_time else 'Chưa đăng xuất'
+        return f"{self.user.full_name} - Login: {self.login_time.strftime('%Y-%m-%d %H:%M:%S')} - Logout: {logout_str}"
+
+    def save(self, *args, **kwargs):
+        # Tính toán session_duration nếu có logout_time
+        if self.logout_time and self.login_time:
+            self.session_duration = self.logout_time - self.login_time
+        super().save(*args, **kwargs)
+
+
+# =====================================================
+# EQUIPMENT – Thiết bị
+# =====================================================
+class Equipment(models.Model):
+    building = models.ForeignKey(Building, on_delete=models.CASCADE, related_name='equipment')
+    system_type = models.ForeignKey(SystemType, on_delete=models.CASCADE, related_name='equipment')
+    
+    name = models.CharField(max_length=255)
+    model = models.CharField(max_length=255, blank=True, null=True)
+    serial_number = models.CharField(max_length=255, db_index=True, blank=True, null=True)
+    quantity = models.IntegerField(default=1)
+    size = models.CharField(max_length=100, blank=True, null=True)
+    diameter = models.CharField(max_length=50, blank=True, null=True)
+    notes = models.TextField(blank=True, null=True)
+    status = models.CharField(max_length=50, default='active', db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'equipment'
+        indexes = [
+            models.Index(fields=['building_id']),
+            models.Index(fields=['system_type_id']),
+            models.Index(fields=['serial_number']),
+        ]
+
+    def __str__(self):
+        return f"{self.name} - {self.building.name}"
+
+
+# =====================================================
+# MAINTENANCE SCHEDULE – Lịch bảo trì định kỳ
+# =====================================================
+class MaintenanceSchedule(models.Model):
+    building = models.ForeignKey(Building, on_delete=models.CASCADE, related_name='maintenance_schedules')
+    system_type = models.ForeignKey(SystemType, on_delete=models.CASCADE, related_name='maintenance_schedules')
+    
+    cycle_months = models.IntegerField()  # 3 / 4 / 6 tháng
+    last_maintenance_date = models.DateField(db_index=True, null=True, blank=True)
+    next_maintenance_date = models.DateField(db_index=True)
+    operating_year = models.IntegerField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text='Năm vận hành: dùng để lọc danh sách công trình bảo trì theo năm'
+    )
+    warning_days = models.IntegerField(default=15)
+    status = models.CharField(max_length=50, default='active', db_index=True)
+    notes = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'maintenance_schedules'
+        indexes = [
+            models.Index(fields=['building_id']),
+            models.Index(fields=['next_maintenance_date']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return f"{self.building.name} - {self.system_type.name}"
+
+
+# =====================================================
+# MAINTENANCE PLAN – Kế hoạch bảo trì theo hợp đồng
+# =====================================================
+class MaintenancePlan(models.Model):
+    schedule = models.OneToOneField(
+        MaintenanceSchedule, 
+        on_delete=models.CASCADE, 
+        related_name='plan',
+        help_text='Liên kết với lịch bảo trì (hợp đồng)'
+    )
+    
+    start_date = models.DateField(db_index=True, help_text='Ngày bắt đầu hợp đồng')
+    end_date = models.DateField(db_index=True, help_text='Ngày hết hạn hợp đồng')
+    status = models.CharField(max_length=50, default='active', db_index=True)
+    notes = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'maintenance_plans'
+        indexes = [
+            models.Index(fields=['schedule_id']),
+            models.Index(fields=['status']),
+            models.Index(fields=['start_date', 'end_date']),
+        ]
+
+    def __str__(self):
+        return f"Plan for {self.schedule}"
+
+
+# =====================================================
+# MAINTENANCE PLAN ITEM – Đợt bảo trì trong kế hoạch
+# =====================================================
+class MaintenancePlanItem(models.Model):
+    STATUS_CHOICES = [
+        ('planned', 'Planned'),
+        ('in_progress', 'In Progress'),
+        ('done', 'Done'),
+    ]
+    
+    plan = models.ForeignKey(
+        MaintenancePlan, 
+        on_delete=models.CASCADE, 
+        related_name='items',
+        help_text='Kế hoạch bảo trì'
+    )
+    
+    so_thu_tu_dot = models.IntegerField(db_index=True, help_text='Số thứ tự đợt (1, 2, 3...)')
+    chu_ky_thang = models.IntegerField(help_text='Chu kỳ tháng (3, 4, 6)')
+    ngay_du_kien = models.DateField(db_index=True, help_text='Ngày dự kiến (tự động tính)')
+    ngay_thuc_hien = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày thực hiện thực tế')
+    trang_thai = models.CharField(max_length=50, default='planned', db_index=True, choices=STATUS_CHOICES)
+    ghi_chu = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'maintenance_plan_items'
+        indexes = [
+            models.Index(fields=['plan_id']),
+            models.Index(fields=['so_thu_tu_dot']),
+            models.Index(fields=['trang_thai']),
+            models.Index(fields=['ngay_du_kien']),
+        ]
+        unique_together = [['plan', 'so_thu_tu_dot']]
+        ordering = ['plan', 'so_thu_tu_dot']
+
+    def __str__(self):
+        return f"Đợt {self.so_thu_tu_dot} - {self.plan}"
+
+
+# =====================================================
+# MAINTENANCE HISTORY – Lịch sử bảo trì (snapshot khi hoàn thành)
+# =====================================================
+class MaintenanceHistory(models.Model):
+    STATUS_CHOICES = [
+        ('on_time', 'Đúng hạn'),
+        ('late', 'Trễ'),
+        ('early', 'Sớm'),
+    ]
+    
+    plan_item = models.OneToOneField(
+        MaintenancePlanItem,
+        on_delete=models.CASCADE,
+        related_name='history',
+        help_text='Đợt bảo trì đã hoàn thành'
+    )
+    
+    # Snapshot từ plan_item
+    so_thu_tu_dot = models.IntegerField(db_index=True, help_text='Số thứ tự đợt')
+    chu_ky_thang = models.IntegerField(help_text='Chu kỳ tháng')
+    ngay_du_kien = models.DateField(db_index=True, help_text='Ngày dự kiến (snapshot)')
+    ngay_thuc_hien = models.DateField(db_index=True, help_text='Ngày thực hiện thực tế')
+    
+    # Tính toán tự động
+    thoi_gian_tre = models.IntegerField(default=0, help_text='Thời gian trễ (ngày), âm nếu sớm')
+    trang_thai = models.CharField(max_length=50, db_index=True, choices=STATUS_CHOICES, help_text='Trạng thái: đúng hạn/trễ/sớm')
+    
+    # Thông tin người thực hiện (snapshot từ PersonnelTask)
+    personnel_task_id = models.IntegerField(null=True, blank=True, db_index=True, help_text='ID của PersonnelTask')
+    leader_id = models.IntegerField(null=True, blank=True, db_index=True, help_text='ID người phụ trách')
+    leader_name = models.CharField(max_length=255, blank=True, null=True, help_text='Tên người phụ trách')
+    
+    # Danh sách nhân sự tham gia (JSON)
+    personnel_list = models.JSONField(default=list, blank=True, help_text='Danh sách nhân sự: [{"user_id": 1, "user_name": "...", "role": "..."}]')
+    
+    # Checklist (JSON)
+    checklist = models.JSONField(default=list, blank=True, help_text='Checklist: [{"item": "...", "checked": true}]')
+    
+    # Ghi chú
+    ghi_chu = models.TextField(blank=True, null=True, help_text='Ghi chú từ plan_item')
+    work_description = models.TextField(blank=True, null=True, help_text='Mô tả công việc thực hiện')
+    
+    # Thông tin công trình (snapshot)
+    building_id = models.IntegerField(db_index=True, help_text='ID công trình')
+    building_name = models.CharField(max_length=255, help_text='Tên công trình')
+    zone_name = models.CharField(max_length=255, blank=True, null=True, help_text='Tên khu vực')
+    system_type_id = models.IntegerField(db_index=True, help_text='ID hệ thống')
+    system_type_name = models.CharField(max_length=255, help_text='Tên hệ thống')
+    
+    # File đính kèm (JSON: [{"name": "...", "url": "...", "uploaded_at": "..."}])
+    files = models.JSONField(default=list, blank=True, help_text='Danh sách file đính kèm')
+    
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_maintenance_histories')
+
+    class Meta:
+        db_table = 'maintenance_history'
+        indexes = [
+            models.Index(fields=['plan_item_id']),
+            models.Index(fields=['so_thu_tu_dot']),
+            models.Index(fields=['ngay_thuc_hien']),
+            models.Index(fields=['trang_thai']),
+            models.Index(fields=['building_id']),
+            models.Index(fields=['system_type_id']),
+            models.Index(fields=['leader_id']),
+            models.Index(fields=['created_at']),
+        ]
+        ordering = ['-ngay_thuc_hien', '-created_at']
+
+    def __str__(self):
+        return f"History - Đợt {self.so_thu_tu_dot} - {self.building_name}"
+
+    def calculate_status(self):
+        """Tính toán trạng thái dựa trên thời gian trễ"""
+        if self.thoi_gian_tre > 0:
+            return 'late'
+        elif self.thoi_gian_tre < 0:
+            return 'early'
+        else:
+            return 'on_time'
+
+
+# =====================================================
+# MAINTENANCE REPORT – Biên bảng bảo trì (file PDF/ảnh)
+# =====================================================
+class MaintenanceReport(models.Model):
+    FILE_TYPE_CHOICES = [
+        ('pdf', 'PDF'),
+        ('image', 'Ảnh'),
+    ]
+    
+    plan_item = models.ForeignKey(
+        MaintenancePlanItem,
+        on_delete=models.CASCADE,
+        related_name='maintenance_reports',
+        help_text='Đợt bảo trì (Danh Mục -> Khu Vực -> Công Trình -> Hệ Thống -> Đợt)'
+    )
+    file = models.FileField(upload_to='maintenance_reports/%Y/%m/', help_text='File PDF hoặc ảnh biên bảng')
+    file_type = models.CharField(max_length=20, choices=FILE_TYPE_CHOICES, db_index=True, help_text='Loại file: pdf hoặc image')
+    original_name = models.CharField(max_length=255, help_text='Tên file gốc khi upload')
+    uploaded_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_maintenance_reports')
+    # 1 hoặc nhiều hệ thống (hiển thị dạng Tag). Rỗng thì lấy từ plan_item.
+    system_type_ids = models.JSONField(default=list, blank=True, help_text='Danh sách ID hệ thống (system_type_id).')
+    
+    class Meta:
+        db_table = 'maintenance_reports'
+        indexes = [
+            models.Index(fields=['plan_item_id']),
+            models.Index(fields=['file_type']),
+            models.Index(fields=['uploaded_at']),
+        ]
+        ordering = ['-uploaded_at']
+    
+    def __str__(self):
+        return f"Biên bảng - {self.original_name} (Đợt {self.plan_item.so_thu_tu_dot})"
+
+
+# =====================================================
+# MAINTENANCE LOG – Nhật ký bảo trì thực tế
+# =====================================================
+class MaintenanceLog(models.Model):
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('in_progress', 'In Progress'),
+        ('done', 'Done'),
+    ]
+    
+    schedule = models.ForeignKey(MaintenanceSchedule, on_delete=models.CASCADE, related_name='logs')
+    equipment = models.ForeignKey(Equipment, on_delete=models.SET_NULL, null=True, blank=True, related_name='maintenance_logs')
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='maintenance_logs')
+    
+    start_date = models.DateField(db_index=True)
+    completion_date = models.DateField(db_index=True, null=True, blank=True)
+    status = models.CharField(max_length=50, default='pending', db_index=True, choices=STATUS_CHOICES)
+    work_description = models.TextField(blank=True, null=True)
+    notes = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'maintenance_logs'
+        indexes = [
+            models.Index(fields=['schedule_id']),
+            models.Index(fields=['status']),
+            models.Index(fields=['start_date']),
+        ]
+
+    def __str__(self):
+        return f"Maintenance Log #{self.id} - {self.schedule}"
+
+
+# =====================================================
+# INCIDENT – Sự cố
+# =====================================================
+class Incident(models.Model):
+    STATUS_CHOICES = [
+        ('open', 'Open'),
+        ('in_progress', 'In Progress'),
+        ('resolved', 'Resolved'),
+        ('closed', 'Closed'),
+        ('transferred', 'Transferred'),
+    ]
+    
+    PRIORITY_CHOICES = [
+        ('low', 'Low'),
+        ('medium', 'Medium'),
+        ('high', 'High'),
+        ('urgent', 'Urgent'),
+    ]
+    
+    building = models.ForeignKey(Building, on_delete=models.CASCADE, related_name='incidents')
+    system_type = models.ForeignKey(SystemType, on_delete=models.CASCADE, related_name='incidents')
+    
+    title = models.CharField(max_length=255, db_index=True)
+    description = models.TextField(blank=True, null=True)
+    error_description = models.TextField(blank=True, null=True)
+    root_cause = models.TextField(blank=True, null=True)
+    solution = models.TextField(blank=True, null=True)
+    is_chargeable = models.BooleanField(default=False)
+    status = models.CharField(max_length=50, default='open', db_index=True, choices=STATUS_CHOICES)
+    priority = models.CharField(max_length=50, default='medium', db_index=True, choices=PRIORITY_CHOICES)
+    
+    reported_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'incidents'
+        indexes = [
+            models.Index(fields=['building_id']),
+            models.Index(fields=['status']),
+            models.Index(fields=['reported_at']),
+        ]
+
+    def __str__(self):
+        return self.title
+
+
+# =====================================================
+# INCIDENT ASSIGNMENT – Phân công xử lý sự cố
+# =====================================================
+class IncidentAssignment(models.Model):
+    STATUS_CHOICES = [
+        ('assigned', 'Assigned'),
+        ('in_progress', 'In Progress'),
+        ('completed', 'Completed'),
+    ]
+    
+    incident = models.ForeignKey(Incident, on_delete=models.CASCADE, related_name='assignments')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='incident_assignments')
+    
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    work_done = models.TextField(blank=True, null=True)
+    status = models.CharField(max_length=50, default='assigned', choices=STATUS_CHOICES)
+
+    class Meta:
+        db_table = 'incident_assignments'
+        indexes = [
+            models.Index(fields=['incident_id']),
+            models.Index(fields=['user_id']),
+        ]
+
+    def __str__(self):
+        return f"{self.incident.title} - {self.user.full_name}"
+
+
+# =====================================================
+# INCIDENT EQUIPMENT – Thiết bị liên quan đến sự cố
+# =====================================================
+class IncidentEquipment(models.Model):
+    incident = models.ForeignKey(Incident, on_delete=models.CASCADE, related_name='equipment_list')
+    equipment = models.ForeignKey(Equipment, on_delete=models.CASCADE, related_name='incident_equipment')
+
+    class Meta:
+        db_table = 'incident_equipment'
+
+    def __str__(self):
+        return f"{self.incident.title} - {self.equipment.name}"
+
+
+# =====================================================
+# INCIDENT TRANSFER – Chuyển giao sự cố
+# =====================================================
+class IncidentTransfer(models.Model):
+    incident = models.ForeignKey(Incident, on_delete=models.CASCADE, related_name='transfers')
+    from_user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='transfers_from')
+    to_user = models.ForeignKey(User, on_delete=models.RESTRICT, related_name='transfers_to')
+    
+    reason = models.TextField(blank=True, null=True)
+    work_progress = models.TextField(blank=True, null=True)
+    transferred_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'incident_transfers'
+
+    def __str__(self):
+        return f"Transfer #{self.id} - {self.incident.title}"
+
+
+# =====================================================
+# PROJECT – Công Trình Dự Án (Tách biệt với Building)
+# =====================================================
+class Project(models.Model):
+    STATUS_CHOICES = [
+        ('planning', 'Lập kế hoạch'),
+        ('in_progress', 'Đang thực hiện'),
+        ('pending_acceptance', 'Chờ nghiệm thu'),
+        ('accepted', 'Đã nghiệm thu'),
+        ('closed', 'Đã đóng'),
+        ('cancelled', 'Đã hủy'),
+    ]
+    
+    # Thông tin chung
+    code = models.CharField(max_length=50, unique=True, db_index=True, help_text='Mã dự án')
+    name = models.CharField(max_length=255, db_index=True, help_text='Tên dự án')
+    description = models.TextField(blank=True, null=True, help_text='Mô tả dự án')
+    work_scope = models.TextField(blank=True, null=True, help_text='Phạm vi công việc')
+    
+    # Liên kết
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, null=True, blank=True, related_name='projects')
+    building = models.ForeignKey(Building, on_delete=models.SET_NULL, null=True, blank=True, related_name='projects', help_text='Công trình liên quan (nếu có)')
+    
+    # Thời gian
+    start_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày bắt đầu')
+    planned_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc dự kiến')
+    actual_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc thực tế')
+    
+    # Tiến độ
+    overall_progress = models.IntegerField(default=0, help_text='Tiến độ tổng thể (%)')
+    
+    # Trạng thái
+    status = models.CharField(max_length=50, default='planning', db_index=True, choices=STATUS_CHOICES)
+    
+    # Nghiệm thu & Đóng dự án
+    acceptance_date = models.DateField(null=True, blank=True, help_text='Ngày nghiệm thu')
+    acceptance_notes = models.TextField(blank=True, null=True, help_text='Ghi chú nghiệm thu')
+    accepted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='accepted_projects')
+    closed_date = models.DateField(null=True, blank=True, help_text='Ngày đóng dự án')
+    closed_notes = models.TextField(blank=True, null=True, help_text='Ghi chú đóng dự án')
+    closed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='closed_projects')
+    
+    # Chuyển đổi sang hợp đồng bảo trì
+    converted_to_maintenance = models.BooleanField(default=False, db_index=True, help_text='Đã chuyển sang hợp đồng bảo trì')
+    maintenance_schedule_id = models.IntegerField(null=True, blank=True, db_index=True, help_text='ID của MaintenanceSchedule sau khi chuyển đổi')
+    
+    # Người tạo & quản lý
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_projects')
+    project_manager = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='managed_projects', help_text='Người quản lý dự án')
+    
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'projects'
+        indexes = [
+            models.Index(fields=['status']),
+            models.Index(fields=['code']),
+            models.Index(fields=['start_date', 'planned_end_date']),
+            models.Index(fields=['converted_to_maintenance']),
+            models.Index(fields=['organization_id']),
+        ]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+    
+    def calculate_overall_progress(self):
+        """Tính tiến độ tổng thể từ các phases"""
+        phases = self.phases.all()
+        if not phases.exists():
+            return 0
+        
+        total_weight = sum(phase.weight for phase in phases if phase.weight > 0)
+        if total_weight == 0:
+            return 0
+        
+        weighted_progress = sum(phase.progress_percent * phase.weight for phase in phases)
+        return int(weighted_progress / total_weight)
+    
+    def update_progress(self):
+        """Cập nhật tiến độ tổng thể"""
+        self.overall_progress = self.calculate_overall_progress()
+        self.save(update_fields=['overall_progress', 'updated_at'])
+
+
+# =====================================================
+# PROJECT PHASE – Giai đoạn dự án
+# =====================================================
+class ProjectPhase(models.Model):
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='phases')
+    
+    name = models.CharField(max_length=255, db_index=True, help_text='Tên giai đoạn')
+    description = models.TextField(blank=True, null=True, help_text='Mô tả giai đoạn')
+    order = models.IntegerField(default=0, db_index=True, help_text='Thứ tự giai đoạn')
+    weight = models.IntegerField(default=0, help_text='Trọng số (%) để tính tiến độ tổng thể')
+    
+    start_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày bắt đầu')
+    planned_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc dự kiến')
+    actual_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc thực tế')
+    
+    progress_percent = models.IntegerField(default=0, help_text='Tiến độ giai đoạn (%)')
+    status = models.CharField(max_length=50, default='pending', db_index=True, help_text='Trạng thái: pending, in_progress, completed')
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'project_phases'
+        indexes = [
+            models.Index(fields=['project_id']),
+            models.Index(fields=['order']),
+            models.Index(fields=['status']),
+        ]
+        ordering = ['project', 'order']
+
+    def __str__(self):
+        return f"{self.project.name} - {self.name}"
+    
+    def calculate_progress(self):
+        """Tính tiến độ từ các items"""
+        items = self.items.all()
+        if not items.exists():
+            return 0
+        
+        total_weight = sum(item.weight for item in items if item.weight > 0)
+        if total_weight == 0:
+            return 0
+        
+        weighted_progress = sum(item.progress_percent * item.weight for item in items)
+        return int(weighted_progress / total_weight)
+    
+    def update_progress(self):
+        """Cập nhật tiến độ giai đoạn"""
+        self.progress_percent = self.calculate_progress()
+        self.save(update_fields=['progress_percent', 'updated_at'])
+        # Cập nhật tiến độ tổng thể của project
+        self.project.update_progress()
+
+
+# =====================================================
+# PROJECT ITEM – Hạng mục trong giai đoạn
+# =====================================================
+class ProjectItem(models.Model):
+    STATUS_CHOICES = [
+        ('pending', 'Chưa bắt đầu'),
+        ('in_progress', 'Đang thực hiện'),
+        ('completed', 'Hoàn thành'),
+        ('on_hold', 'Tạm dừng'),
+    ]
+    
+    phase = models.ForeignKey(ProjectPhase, on_delete=models.CASCADE, related_name='items')
+    
+    name = models.CharField(max_length=255, db_index=True, help_text='Tên hạng mục')
+    description = models.TextField(blank=True, null=True, help_text='Mô tả hạng mục')
+    order = models.IntegerField(default=0, db_index=True, help_text='Thứ tự hạng mục')
+    weight = models.IntegerField(default=0, help_text='Trọng số (%) để tính tiến độ giai đoạn')
+    
+    start_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày bắt đầu')
+    planned_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc dự kiến')
+    actual_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc thực tế')
+    
+    progress_percent = models.IntegerField(default=0, help_text='Tiến độ hạng mục (%)')
+    status = models.CharField(max_length=50, default='pending', db_index=True, choices=STATUS_CHOICES)
+    
+    notes = models.TextField(blank=True, null=True, help_text='Ghi chú')
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'project_items'
+        indexes = [
+            models.Index(fields=['phase_id']),
+            models.Index(fields=['order']),
+            models.Index(fields=['status']),
+        ]
+        ordering = ['phase', 'order']
+
+    def __str__(self):
+        return f"{self.phase.name} - {self.name}"
+    
+    def update_progress(self):
+        """Cập nhật tiến độ và trigger update phase progress"""
+        self.save(update_fields=['updated_at'])
+        self.phase.update_progress()
+
+
+# =====================================================
+# PROJECT ASSIGNMENT – Phân bổ nhân viên vào dự án
+# =====================================================
+class ProjectAssignment(models.Model):
+    ROLE_CHOICES = [
+        ('manager', 'Quản lý dự án'),
+        ('supervisor', 'Giám sát'),
+        ('technician', 'Kỹ thuật viên'),
+        ('coordinator', 'Điều phối'),
+    ]
+    
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='assignments')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='project_assignments')
+    
+    role = models.CharField(max_length=100, blank=True, null=True, choices=ROLE_CHOICES, help_text='Vai trò trong dự án')
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(max_length=50, default='active', db_index=True, help_text='Trạng thái: active, inactive')
+
+    class Meta:
+        db_table = 'project_assignments'
+        unique_together = [['project', 'user']]
+        indexes = [
+            models.Index(fields=['project_id']),
+            models.Index(fields=['user_id']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return f"{self.project.name} - {self.user.full_name}"
+
+
+# =====================================================
+# PROJECT TASK – Công việc trong dự án (liên kết với ProjectItem)
+# =====================================================
+class ProjectTask(models.Model):
+    STATUS_CHOICES = [
+        ('pending', 'Chưa bắt đầu'),
+        ('in_progress', 'Đang thực hiện'),
+        ('completed', 'Hoàn thành'),
+        ('overdue', 'Quá hạn'),
+        ('on_hold', 'Tạm dừng'),
+    ]
+    
+    PRIORITY_CHOICES = [
+        ('low', 'Thấp'),
+        ('medium', 'Trung bình'),
+        ('high', 'Cao'),
+        ('urgent', 'Khẩn cấp'),
+    ]
+    
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='tasks')
+    phase = models.ForeignKey(ProjectPhase, on_delete=models.CASCADE, null=True, blank=True, related_name='tasks', help_text='Giai đoạn liên quan')
+    item = models.ForeignKey(ProjectItem, on_delete=models.CASCADE, null=True, blank=True, related_name='tasks', help_text='Hạng mục liên quan')
+    
+    name = models.CharField(max_length=255, db_index=True, help_text='Tên công việc')
+    description = models.TextField(blank=True, null=True, help_text='Mô tả công việc')
+    priority = models.CharField(max_length=50, default='medium', db_index=True, choices=PRIORITY_CHOICES)
+    
+    start_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày bắt đầu')
+    due_date = models.DateField(db_index=True, null=True, blank=True, help_text='Hạn hoàn thành')
+    completed_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày hoàn thành')
+    
+    progress_percent = models.IntegerField(default=0, help_text='Tiến độ (%)')
+    status = models.CharField(max_length=50, default='pending', db_index=True, choices=STATUS_CHOICES)
+    
+    notes = models.TextField(blank=True, null=True, help_text='Ghi chú')
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_project_tasks')
+
+    class Meta:
+        db_table = 'project_tasks'
+        indexes = [
+            models.Index(fields=['project_id']),
+            models.Index(fields=['phase_id']),
+            models.Index(fields=['item_id']),
+            models.Index(fields=['status']),
+            models.Index(fields=['priority']),
+            models.Index(fields=['due_date']),
+        ]
+
+    def __str__(self):
+        return f"{self.project.name} - {self.name}"
+
+
+# =====================================================
+# PROJECT TASK ASSIGNMENT – Phân công công việc trong dự án
+# =====================================================
+class ProjectTaskAssignment(models.Model):
+    STATUS_CHOICES = [
+        ('assigned', 'Đã phân công'),
+        ('in_progress', 'Đang thực hiện'),
+        ('completed', 'Hoàn thành'),
+    ]
+    
+    task = models.ForeignKey(ProjectTask, on_delete=models.CASCADE, related_name='assignments')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='project_task_assignments')
+    
+    status = models.CharField(max_length=50, default='assigned', db_index=True, choices=STATUS_CHOICES)
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True, help_text='Thời gian bắt đầu thực hiện')
+    completed_at = models.DateTimeField(null=True, blank=True, help_text='Thời gian hoàn thành')
+    
+    notes = models.TextField(blank=True, null=True, help_text='Ghi chú từ người thực hiện')
+
+    class Meta:
+        db_table = 'project_task_assignments'
+        unique_together = [['task', 'user']]
+        indexes = [
+            models.Index(fields=['task_id']),
+            models.Index(fields=['user_id']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return f"{self.task.name} - {self.user.full_name}"
+
+
+# =====================================================
+# PROJECT ACCEPTANCE – Nghiệm thu dự án
+# =====================================================
+class ProjectAcceptance(models.Model):
+    project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name='acceptance')
+    
+    acceptance_date = models.DateField(db_index=True, help_text='Ngày nghiệm thu')
+    accepted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='accepted_projects_list')
+    
+    # Checklist nghiệm thu (JSON)
+    checklist = models.JSONField(default=list, blank=True, help_text='Danh sách checklist: [{"item": "...", "checked": true, "notes": "..."}]')
+    
+    # Đánh giá
+    quality_score = models.IntegerField(null=True, blank=True, help_text='Điểm chất lượng (1-10)')
+    completion_score = models.IntegerField(null=True, blank=True, help_text='Điểm hoàn thành (1-10)')
+    overall_score = models.FloatField(null=True, blank=True, help_text='Điểm tổng thể')
+    
+    # Ghi chú
+    notes = models.TextField(blank=True, null=True, help_text='Ghi chú nghiệm thu')
+    issues = models.TextField(blank=True, null=True, help_text='Vấn đề cần xử lý')
+    
+    # File đính kèm (JSON)
+    files = models.JSONField(default=list, blank=True, help_text='Danh sách file: [{"name": "...", "url": "...", "uploaded_at": "..."}]')
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'project_acceptances'
+        indexes = [
+            models.Index(fields=['project_id']),
+            models.Index(fields=['acceptance_date']),
+        ]
+
+    def __str__(self):
+        return f"Acceptance - {self.project.name}"
+    
+    def calculate_overall_score(self):
+        """Tính điểm tổng thể"""
+        if self.quality_score is not None and self.completion_score is not None:
+            return (self.quality_score + self.completion_score) / 2.0
+        return None
+
+
+# =====================================================
+# EMPLOYEE EVALUATION – Đánh giá nhân viên
+# =====================================================
+class EmployeeEvaluation(models.Model):
+    PERIOD_TYPE_CHOICES = [
+        ('month', 'Month'),
+        ('quarter', 'Quarter'),
+        ('year', 'Year'),
+    ]
+    
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='evaluations')
+    
+    period_type = models.CharField(max_length=50, db_index=True, choices=PERIOD_TYPE_CHOICES)
+    period_value = models.CharField(max_length=50, db_index=True)  # "2024-01", "2024-Q1", "2024"
+    
+    total_tasks_completed = models.IntegerField(default=0)
+    tasks_on_time = models.IntegerField(default=0)
+    tasks_overdue = models.IntegerField(default=0)
+    total_incidents_resolved = models.IntegerField(default=0)
+    average_resolution_time = models.FloatField(null=True, blank=True)
+    quality_score = models.FloatField(default=0.0)
+    overall_score = models.FloatField(default=0.0)
+    
+    notes = models.TextField(blank=True, null=True)
+    evaluated_at = models.DateTimeField(auto_now_add=True)
+    evaluated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='evaluations_made')
+
+    class Meta:
+        db_table = 'employee_evaluations'
+        indexes = [
+            models.Index(fields=['user_id', 'period_type', 'period_value']),
+        ]
+
+    def __str__(self):
+        return f"{self.user.full_name} - {self.period_value}"
+
+
+# =====================================================
+# PERSONNEL TASK – Nhiệm vụ công việc (Bảo trì, Sự cố, Thi công)
+# =====================================================
+class PersonnelTask(models.Model):
+    WORK_TYPE_CHOICES = [
+        ('maintenance', 'Bảo trì'),
+        ('incident', 'Sự cố'),
+        ('construction', 'Thi công'),
+    ]
+    EXECUTION_PLAN_STATUS_CHOICES = [
+        ('planning', 'Lập kế hoạch'),
+        ('approved', 'Đồng ý'),
+        ('rejected', 'Không đồng ý'),
+    ]
+    
+    building = models.ForeignKey(Building, on_delete=models.CASCADE, related_name='personnel_tasks')
+    incident = models.ForeignKey('Incident', on_delete=models.SET_NULL, null=True, blank=True, related_name='personnel_tasks', help_text='Sự cố liên quan (cho công việc đột xuất)')
+    work_type = models.CharField(max_length=50, choices=WORK_TYPE_CHOICES, db_index=True)
+    system_type = models.ForeignKey(SystemType, on_delete=models.SET_NULL, null=True, blank=True, related_name='personnel_tasks', help_text='Hệ thống (chỉ dùng cho bảo trì)')
+    execution_date = models.DateTimeField(db_index=True, help_text='Ngày giờ thực hiện')
+    end_date = models.DateTimeField(db_index=True, null=True, blank=True, help_text='Ngày giờ kết thúc')
+    so_thu_tu_dot = models.IntegerField(null=True, blank=True, db_index=True, help_text='Số thứ tự đợt (chỉ dùng cho bảo trì)')
+    leader = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='led_personnel_tasks')
+    description = models.TextField(blank=True, null=True)
+    phuong_an_khac_phuc = models.TextField(blank=True, null=True, help_text='Phương án khắc phục')
+    # Ảnh biên bản kiểm tra sự cố (tối đa 3 ảnh) - dùng cho Công việc đột xuất
+    inspection_image = models.ImageField(upload_to='personnel/inspection/', blank=True, null=True, help_text='Ảnh biên bản kiểm tra sự cố 1')
+    inspection_image_2 = models.ImageField(upload_to='personnel/inspection/', blank=True, null=True, help_text='Ảnh biên bản kiểm tra sự cố 2')
+    inspection_image_3 = models.ImageField(upload_to='personnel/inspection/', blank=True, null=True, help_text='Ảnh biên bản kiểm tra sự cố 3')
+    status = models.CharField(max_length=50, default='active', db_index=True)
+    from_execution_plan = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text='True nếu tạo từ trang Kế hoạch thực hiện; không hiển thị trên Lịch công tác'
+    )
+    execution_plan_status = models.CharField(
+        max_length=20,
+        choices=EXECUTION_PLAN_STATUS_CHOICES,
+        default='planning',
+        db_index=True,
+        help_text='Trạng thái (dropdown) hiển thị trên trang Kế hoạch thực hiện'
+    )
+    # Ngày tạm ngưng (không hiển thị trên Lịch công tác), format YYYY-MM-DD
+    excluded_dates = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Danh sách ngày không thực hiện, ví dụ: ["2026-03-13"]'
+    )
+    # Ghi chú lý do theo từng ngày, ví dụ: {"2026-03-13": "Khách hàng yêu cầu ngưng 1 ngày"}
+    excluded_date_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Ghi chú lý do theo ngày (key YYYY-MM-DD, value text)'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'personnel_tasks'
+        indexes = [
+            models.Index(fields=['building_id', 'work_type']),
+            models.Index(fields=['execution_date']),
+            models.Index(fields=['end_date']),
+            models.Index(fields=['so_thu_tu_dot']),
+            models.Index(fields=['status']),
+            models.Index(fields=['leader_id']),
+            models.Index(fields=['system_type_id']),
+        ]
+
+    def __str__(self):
+        return f"{self.get_work_type_display()} - {self.building.name}"
+
+
+# =====================================================
+# USER BUILDING ASSIGNMENT – Phân công nhân viên theo công trình/khu vực
+# =====================================================
+class UserBuildingAssignment(models.Model):
+    personnel_task = models.ForeignKey(PersonnelTask, on_delete=models.CASCADE, related_name='assignments', null=True, blank=True)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='building_assignments')
+    building = models.ForeignKey(Building, on_delete=models.CASCADE, related_name='user_assignments')
+    
+    role = models.CharField(max_length=100, blank=True, null=True)
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(max_length=50, default='active', db_index=True)
+
+    class Meta:
+        db_table = 'user_building_assignments'
+        indexes = [
+            models.Index(fields=['personnel_task_id']),
+            models.Index(fields=['user_id', 'building_id']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return f"{self.user.full_name} - {self.building.name}"
+
+
+# =====================================================
+# MAINTENANCE CYCLE – Chu kỳ bảo trì
+# =====================================================
+class MaintenanceCycle(models.Model):
+    STATUS_CHOICES = [
+        ('active', 'Active'),
+        ('inactive', 'Inactive'),
+    ]
+    
+    ten_chu_ky = models.CharField(max_length=255, db_index=True)  # VD: "Chu kỳ 3 tháng"
+    so_thang_moi_dot = models.IntegerField(db_index=True)  # Số tháng mỗi đợt (3, 4, 6...)
+    so_dot_trong_nam = models.IntegerField(db_index=True)  # Số đợt trong năm (tự động tính = 12 / so_thang_moi_dot)
+    mo_ta_chi_tiet = models.TextField(blank=True, null=True)  # Mô tả chi tiết
+    trang_thai = models.CharField(max_length=50, default='active', db_index=True, choices=STATUS_CHOICES)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'maintenance_cycles'
+        indexes = [
+            models.Index(fields=['so_thang_moi_dot']),
+            models.Index(fields=['trang_thai']),
+        ]
+
+    def save(self, *args, **kwargs):
+        # Tự động tính so_dot_trong_nam = 12 / so_thang_moi_dot
+        if self.so_thang_moi_dot and self.so_thang_moi_dot > 0:
+            self.so_dot_trong_nam = 12 // self.so_thang_moi_dot
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.ten_chu_ky
+
+
+# =====================================================
+# WORK LOG – Nhật ký giao việc
+# =====================================================
+class WorkLog(models.Model):
+    personnel_task = models.ForeignKey(PersonnelTask, on_delete=models.CASCADE, related_name='work_logs')
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='work_logs')
+    content = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'work_logs'
+        indexes = [
+            models.Index(fields=['personnel_task_id']),
+            models.Index(fields=['user_id']),
+            models.Index(fields=['created_at']),
+        ]
+
+    def __str__(self):
+        return f"Work log for PersonnelTask #{self.personnel_task.id}"
+
+
+# =====================================================
+# ALERT – Cảnh báo hệ thống
+# =====================================================
+class Alert(models.Model):
+    SEVERITY_CHOICES = [
+        ('info', 'Info'),
+        ('warning', 'Warning'),
+        ('error', 'Error'),
+        ('critical', 'Critical'),
+    ]
+    
+    alert_type = models.CharField(max_length=50, db_index=True)
+    title = models.CharField(max_length=255)
+    message = models.TextField(blank=True, null=True)
+    related_table = models.CharField(max_length=100, blank=True, null=True)
+    related_id = models.IntegerField(null=True, blank=True)
+    severity = models.CharField(max_length=50, default='info', db_index=True, choices=SEVERITY_CHOICES)
+    is_read = models.BooleanField(default=False, db_index=True)
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='alerts')
+    
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'alerts'
+        indexes = [
+            models.Index(fields=['alert_type']),
+            models.Index(fields=['is_read']),
+            models.Index(fields=['user_id']),
+        ]
+
+    def __str__(self):
+        return self.title
+
+
+# =====================================================
+# AUDIT LOG – Lịch sử thay đổi
+# =====================================================
+class AuditLog(models.Model):
+    ACTION_CHOICES = [
+        ('CREATE', 'Create'),
+        ('UPDATE', 'Update'),
+        ('DELETE', 'Delete'),
+    ]
+    
+    table_name = models.CharField(max_length=100, db_index=True)
+    record_id = models.IntegerField(db_index=True)
+    action = models.CharField(max_length=20, db_index=True, choices=ACTION_CHOICES)
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='audit_logs')
+    
+    old_data = models.TextField(blank=True, null=True)  # JSON string
+    new_data = models.TextField(blank=True, null=True)  # JSON string
+    ip_address = models.CharField(max_length=50, blank=True, null=True)
+    user_agent = models.CharField(max_length=255, blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'audit_logs'
+        indexes = [
+            models.Index(fields=['table_name', 'record_id']),
+            models.Index(fields=['user_id']),
+            models.Index(fields=['created_at']),
+        ]
+
+    def __str__(self):
+        return f"{self.action} - {self.table_name}#{self.record_id}"
+
+
+# =====================================================
+# REPAIR – Sửa chữa thiết bị
+# =====================================================
+class Repair(models.Model):
+    STATUS_CHOICES = [
+        ('received', 'Đã tiếp nhận'),
+        ('in_progress', 'Đang sửa chữa'),
+        ('completed', 'Hoàn thành'),
+        ('returned', 'Đã trả'),
+        ('cancelled', 'Đã hủy'),
+    ]
+    
+    WARRANTY_STATUS_CHOICES = [
+        ('in_warranty', 'Còn bảo hành'),
+        ('out_of_warranty', 'Hết bảo hành'),
+        ('unknown', 'Không xác định'),
+    ]
+    
+    # Thiết bị (có thể null nếu tự nhập)
+    equipment = models.ForeignKey(Equipment, on_delete=models.SET_NULL, null=True, blank=True, related_name='repairs', help_text='Thiết bị cần sửa chữa (nếu có trong hệ thống)')
+    
+    # Thông tin tự nhập (nếu không chọn từ hệ thống)
+    building_name = models.CharField(max_length=255, blank=True, null=True, help_text='Tên công trình (tự nhập)')
+    address = models.CharField(max_length=500, blank=True, null=True, help_text='Địa chỉ (công trình/khách hàng)')
+    phone = models.CharField(max_length=50, blank=True, null=True, help_text='Số điện thoại liên hệ')
+    system_type_name = models.CharField(max_length=255, blank=True, null=True, help_text='Tên hệ thống (tự nhập)')
+    equipment_name = models.CharField(max_length=255, blank=True, null=True, help_text='Tên thiết bị (tự nhập)')
+
+    REPAIR_LOCATION_CHOICES = [
+        ('at_company', 'Sửa tại công ty'),
+        ('at_site', 'Sửa tại công trình'),
+    ]
+    repair_location = models.CharField(
+        max_length=50,
+        blank=True,
+        null=True,
+        choices=REPAIR_LOCATION_CHOICES,
+        help_text='Nơi sửa chữa: tại công ty hoặc tại công trình'
+    )
+    
+    # Thông tin thiết bị (có thể override từ Equipment)
+    model = models.CharField(max_length=255, blank=True, null=True, help_text='Model thiết bị')
+    serial_number = models.CharField(max_length=255, db_index=True, blank=True, null=True, help_text='Số serial')
+    
+    # Trạng thái bảo hành (tự động xác định hoặc manual)
+    warranty_status = models.CharField(
+        max_length=50, 
+        default='unknown', 
+        db_index=True, 
+        choices=WARRANTY_STATUS_CHOICES,
+        help_text='Trạng thái bảo hành (tự động hoặc thủ công)'
+    )
+    warranty_start_date = models.DateField(null=True, blank=True, help_text='Ngày bắt đầu bảo hành (để tính tự động)')
+    warranty_period_months = models.IntegerField(null=True, blank=True, default=12, help_text='Thời hạn bảo hành (tháng)')
+    
+    # Tính phí
+    is_chargeable = models.BooleanField(default=False, db_index=True, help_text='Có tính phí hay không')
+    estimated_cost = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True, help_text='Chi phí dự kiến')
+    actual_cost = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True, help_text='Chi phí thực tế')
+    
+    # Thời gian (có giờ:phút)
+    receive_date = models.DateTimeField(db_index=True, help_text='Ngày giờ bắt đầu')
+    expected_return_date = models.DateTimeField(db_index=True, null=True, blank=True, help_text='Ngày giờ dự kiến kết thúc')
+    actual_return_date = models.DateTimeField(db_index=True, null=True, blank=True, help_text='Ngày giờ hoàn thành')
+    
+    # Liên kết với sự cố hoặc bảo trì
+    linked_incident = models.ForeignKey(
+        Incident, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True, 
+        related_name='repairs',
+        help_text='Sự cố liên quan (nếu có)'
+    )
+    linked_maintenance = models.ForeignKey(
+        MaintenanceHistory, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True, 
+        related_name='repairs',
+        help_text='Lịch sử bảo trì liên quan (nếu có)'
+    )
+    
+    # Mô tả và đánh giá kỹ thuật
+    description = models.TextField(blank=True, null=True, help_text='Mô tả vấn đề/hư hỏng')
+    technical_report = models.TextField(blank=True, null=True, help_text='Báo cáo kỹ thuật - Nguyên nhân và cách xử lý')
+    technician_notes = models.TextField(blank=True, null=True, help_text='Ghi chú của kỹ thuật viên')
+    evaluation = models.TextField(blank=True, null=True, help_text='Đánh giá kỹ thuật')
+    
+    # Ảnh trước và sau sửa chữa (tối đa 3 ảnh mỗi loại)
+    before_image = models.ImageField(upload_to='repairs/before/', blank=True, null=True, help_text='Ảnh trước sửa chữa 1')
+    before_image_2 = models.ImageField(upload_to='repairs/before/', blank=True, null=True, help_text='Ảnh trước sửa chữa 2')
+    before_image_3 = models.ImageField(upload_to='repairs/before/', blank=True, null=True, help_text='Ảnh trước sửa chữa 3')
+    after_image = models.ImageField(upload_to='repairs/after/', blank=True, null=True, help_text='Ảnh sau sửa chữa 1')
+    after_image_2 = models.ImageField(upload_to='repairs/after/', blank=True, null=True, help_text='Ảnh sau sửa chữa 2')
+    after_image_3 = models.ImageField(upload_to='repairs/after/', blank=True, null=True, help_text='Ảnh sau sửa chữa 3')
+    
+    # Trạng thái
+    status = models.CharField(max_length=50, default='received', db_index=True, choices=STATUS_CHOICES)
+    
+    # Người xử lý (1 hoặc nhiều người)
+    assigned_to_ids = models.JSONField(
+        default=list, 
+        blank=True, 
+        help_text='Danh sách ID người xử lý [1, 2, 3]'
+    )
+    
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='repairs_created')
+
+    class Meta:
+        db_table = 'repairs'
+        indexes = [
+            models.Index(fields=['equipment_id']),
+            models.Index(fields=['serial_number']),
+            models.Index(fields=['warranty_status']),
+            models.Index(fields=['status']),
+            models.Index(fields=['receive_date']),
+            models.Index(fields=['expected_return_date']),
+            models.Index(fields=['is_chargeable']),
+            models.Index(fields=['linked_incident_id']),
+            models.Index(fields=['linked_maintenance_id']),
+            models.Index(fields=['created_at']),
+        ]
+        ordering = ['-receive_date', '-created_at']
+
+    def __str__(self):
+        return f"Sửa chữa #{self.id} - {self.equipment.name if self.equipment else 'N/A'}"
+    
+    def calculate_warranty_status(self):
+        """Tự động tính trạng thái bảo hành dựa trên ngày bắt đầu và thời hạn"""
+        if not self.warranty_start_date or not self.warranty_period_months:
+            return 'unknown'
+        
+        from dateutil.relativedelta import relativedelta
+        from django.utils import timezone
+        
+        warranty_end_date = self.warranty_start_date + relativedelta(months=self.warranty_period_months)
+        today = timezone.now().date()
+        
+        if today <= warranty_end_date:
+            return 'in_warranty'
+        else:
+            return 'out_of_warranty'
+    
+    def save(self, *args, **kwargs):
+        # Tự động cập nhật thông tin từ Equipment nếu chưa có
+        if self.equipment:
+            if not self.model and self.equipment.model:
+                self.model = self.equipment.model
+            if not self.serial_number and self.equipment.serial_number:
+                self.serial_number = self.equipment.serial_number
+        
+        # Tự động tính trạng thái bảo hành nếu có đủ thông tin
+        if self.warranty_status == 'unknown' and self.warranty_start_date and self.warranty_period_months:
+            self.warranty_status = self.calculate_warranty_status()
+        
+        super().save(*args, **kwargs)
+
+
+# =====================================================
+# CONSTRUCTION WORK – Công việc thi công
+# =====================================================
+class ConstructionWork(models.Model):
+    STATUS_CHOICES = [
+        ('pending', 'Chưa bắt đầu'),
+        ('in_progress', 'Đang thực hiện'),
+        ('completed', 'Hoàn thành'),
+        ('cancelled', 'Đã hủy'),
+    ]
+
+    name = models.CharField(max_length=255, db_index=True, help_text='Tên công việc')
+    building_name = models.CharField(max_length=255, help_text='Tên công trình (nhập tay)')
+    system = models.CharField(max_length=255, blank=True, null=True, help_text='Hệ thống (nhập tay)')
+    
+    leader = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='led_construction_works', help_text='Người phụ trách')
+    employee = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='assigned_construction_works', help_text='Nhân viên thực hiện (backward compatibility)')
+    # Danh sách nhân viên (JSON: [1, 2, 3] hoặc [{"id": 1, "name": "..."}, ...])
+    employee_ids = models.JSONField(default=list, blank=True, help_text='Danh sách ID nhân viên thực hiện')
+    
+    start_date = models.DateTimeField(null=True, blank=True, help_text='Ngày giờ bắt đầu (mặc định 8:00)')
+    end_date = models.DateTimeField(null=True, blank=True, help_text='Ngày giờ kết thúc (mặc định 17:00)')
+    
+    status = models.CharField(max_length=50, default='pending', db_index=True, choices=STATUS_CHOICES)
+    description = models.TextField(blank=True, null=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'construction_works'
+        indexes = [
+            models.Index(fields=['status']),
+            models.Index(fields=['start_date']),
+        ]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.name
+
+
+# =====================================================
+# WARRANTY PROJECT – Công trình bảo hành (độc lập)
+# =====================================================
+class WarrantyProject(models.Model):
+    """
+    Công trình bảo hành – module độc lập, không liên kết với các bảng khác.
+    Lưu thông tin cơ bản và khoảng thời gian bảo hành.
+    """
+    WARRANTY_MONTH_CHOICES = [
+        (6, '6 Tháng'),
+        (12, '12 Tháng'),
+        (18, '18 Tháng'),
+        (24, '24 Tháng'),
+        (36, '36 Tháng'),
+    ]
+
+    code = models.CharField(max_length=100, unique=True, db_index=True, help_text='Mã công trình')
+    name = models.CharField(max_length=255, db_index=True, help_text='Tên công trình')
+    address = models.TextField(blank=True, null=True, help_text='Địa chỉ công trình')
+    content = models.TextField(blank=True, null=True, help_text='Nội dung bảo hành')
+    # Trường hệ thống (tùy chọn) để tương thích với logic chung, tránh lỗi khi có dữ liệu system được gửi lên
+    system = models.CharField(max_length=255, blank=True, null=True, help_text='Hệ thống (tùy chọn, không bắt buộc)')
+
+    warranty_months = models.IntegerField(
+        choices=WARRANTY_MONTH_CHOICES,
+        help_text='Thời gian bảo hành (tháng)'
+    )
+    start_date = models.DateField(db_index=True, help_text='Ngày bắt đầu bảo hành')
+    end_date = models.DateField(db_index=True, help_text='Ngày kết thúc bảo hành')
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'warranty_projects'
+        indexes = [
+            models.Index(fields=['code']),
+            models.Index(fields=['name']),
+            models.Index(fields=['start_date', 'end_date']),
+        ]
+        ordering = ['-start_date', '-created_at']
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+
+
+# =====================================================
+# CONSTRUCTION WORK ASSIGNMENT – Phân công nhân viên cho công việc thi công
+# =====================================================
+class ConstructionWorkAssignment(models.Model):
+    construction_work = models.ForeignKey(ConstructionWork, on_delete=models.CASCADE, related_name='assignments')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='construction_work_assignments')
+    
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(max_length=50, default='active', db_index=True)
+
+    class Meta:
+        db_table = 'construction_work_assignments'
+        unique_together = [['construction_work', 'user']]
+        indexes = [
+            models.Index(fields=['construction_work_id']),
+            models.Index(fields=['user_id']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return f"{self.construction_work.name} - {self.user.full_name}"
+
+
+# =====================================================
+# BACKUP - Sao lưu dữ liệu hệ thống
+# =====================================================
+class Backup(models.Model):
+    STATUS_CHOICES = [
+        ('in_progress', 'Đang xử lý'),
+        ('completed', 'Hoàn thành'),
+        ('failed', 'Thất bại'),
+    ]
+    
+    filename = models.CharField(max_length=255, blank=True, null=True)
+    file_path = models.CharField(max_length=500, blank=True, null=True)
+    file_size = models.BigIntegerField(default=0, help_text='Kích thước file (bytes)')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='in_progress')
+    description = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='backups_created')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        db_table = 'backups'
+        indexes = [
+            models.Index(fields=['status']),
+            models.Index(fields=['created_at']),
+        ]
+        ordering = ['-created_at']
+    
+    def __str__(self):
+        return self.filename or f'backup_{self.id}'
+
+
+# =====================================================
+# BACKUP SCHEDULE - Lịch backup tự động
+# =====================================================
+class BackupSchedule(models.Model):
+    FREQUENCY_CHOICES = [
+        ('daily', 'Hàng ngày'),
+        ('weekly', 'Hàng tuần'),
+        ('monthly', 'Hàng tháng'),
+    ]
+    
+    WEEKDAY_CHOICES = [
+        (0, 'Thứ Hai'),
+        (1, 'Thứ Ba'),
+        (2, 'Thứ Tư'),
+        (3, 'Thứ Năm'),
+        (4, 'Thứ Sáu'),
+        (5, 'Thứ Bảy'),
+        (6, 'Chủ Nhật'),
+    ]
+    
+    name = models.CharField(max_length=255, help_text='Tên lịch backup')
+    frequency = models.CharField(max_length=20, choices=FREQUENCY_CHOICES, default='daily', help_text='Tần suất backup')
+    time = models.TimeField(help_text='Thời gian chạy backup (HH:MM)')
+    day_of_week = models.IntegerField(choices=WEEKDAY_CHOICES, null=True, blank=True, help_text='Ngày trong tuần (chỉ dùng cho weekly)')
+    day_of_month = models.IntegerField(null=True, blank=True, help_text='Ngày trong tháng (1-31, chỉ dùng cho monthly)')
+    is_active = models.BooleanField(default=True, help_text='Kích hoạt lịch backup')
+    max_backups = models.IntegerField(default=30, help_text='Số lượng backup tối đa được giữ lại (0 = không giới hạn)')
+    storage_path = models.CharField(max_length=500, blank=True, null=True, help_text='Đường dẫn lưu trữ backup (để trống sẽ dùng thư mục mặc định)')
+    description = models.TextField(blank=True, null=True, help_text='Mô tả')
+    last_run = models.DateTimeField(null=True, blank=True, help_text='Lần chạy cuối cùng')
+    next_run = models.DateTimeField(null=True, blank=True, help_text='Lần chạy tiếp theo')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='backup_schedules_created')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        db_table = 'backup_schedules'
+        indexes = [
+            models.Index(fields=['is_active']),
+            models.Index(fields=['frequency']),
+            models.Index(fields=['next_run']),
+        ]
+        ordering = ['name']
+    
+    def __str__(self):
+        return f"{self.name} ({self.get_frequency_display()})"
+
+
+# =====================================================
+# SYSTEM LOG – Ghi nhận log hệ thống (thao tác trên Task)
+# =====================================================
+class SystemLog(models.Model):
+    ACTION_CHOICES = [
+        ('create', 'Tạo mới'),
+        ('update', 'Cập nhật'),
+        ('delete', 'Xóa'),
+    ]
+    
+    TASK_TYPE_CHOICES = [
+        ('project_task', 'Công việc dự án (ProjectTask)'),
+        ('personnel_task', 'Công việc nhân sự (PersonnelTask)'),
+    ]
+    
+    action = models.CharField(max_length=50, db_index=True, choices=ACTION_CHOICES, help_text='Hành động')
+    task_type = models.CharField(max_length=50, db_index=True, choices=TASK_TYPE_CHOICES, help_text='Loại task')
+    task_id = models.IntegerField(db_index=True, help_text='ID của task')
+    task_name = models.CharField(max_length=255, blank=True, null=True, help_text='Tên task')
+    
+    # Thông tin người thực hiện
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='system_logs', help_text='Người thực hiện')
+    user_name = models.CharField(max_length=255, blank=True, null=True, help_text='Tên người thực hiện')
+    
+    # Thông tin thay đổi (JSON)
+    changes = models.JSONField(default=dict, blank=True, help_text='Chi tiết thay đổi: {"field": {"old": "...", "new": "..."}}')
+    old_data = models.JSONField(default=dict, blank=True, help_text='Dữ liệu cũ (trước khi thay đổi)')
+    new_data = models.JSONField(default=dict, blank=True, help_text='Dữ liệu mới (sau khi thay đổi)')
+    
+    # Mô tả
+    description = models.TextField(blank=True, null=True, help_text='Mô tả chi tiết')
+    
+    # IP và User Agent
+    ip_address = models.GenericIPAddressField(null=True, blank=True, help_text='Địa chỉ IP')
+    user_agent = models.TextField(blank=True, null=True, help_text='User Agent')
+    
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    
+    class Meta:
+        db_table = 'system_logs'
+        indexes = [
+            models.Index(fields=['action']),
+            models.Index(fields=['task_type', 'task_id']),
+            models.Index(fields=['user_id']),
+            models.Index(fields=['created_at']),
+        ]
+        ordering = ['-created_at']
+    
+    def __str__(self):
+        return f"{self.get_action_display()} {self.get_task_type_display()} #{self.task_id} by {self.user_name or 'Unknown'}"

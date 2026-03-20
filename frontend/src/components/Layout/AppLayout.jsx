@@ -1,0 +1,871 @@
+import { useState, useEffect, useRef } from 'react'
+import { Outlet, useNavigate, useLocation } from 'react-router-dom'
+import {
+  Layout,
+  Menu,
+  Avatar,
+  Dropdown,
+  Badge,
+  Space,
+  List,
+  Divider,
+  Drawer,
+  Button,
+} from 'antd'
+import {
+  DashboardOutlined,
+  HomeOutlined,
+  ToolOutlined,
+  SettingOutlined,
+  AlertOutlined,
+  UserOutlined,
+  LogoutOutlined,
+  BellOutlined,
+  CalendarOutlined,
+  FileOutlined,
+  HistoryOutlined,
+  TeamOutlined,
+  PlusOutlined,
+  UnorderedListOutlined,
+  AppstoreOutlined,
+  MonitorOutlined,
+  SafetyOutlined,
+  BarChartOutlined,
+  ClockCircleOutlined,
+  UsergroupAddOutlined,
+  DatabaseOutlined,
+  ExclamationCircleOutlined,
+  MenuOutlined,
+} from '@ant-design/icons'
+import { useAuthStore } from '../../store/authStore'
+import api, { getResponseData } from '../../utils/api'
+import dayjs from 'dayjs'
+import useAutoLogout from '../../hooks/useAutoLogout'
+
+const { Header, Sider, Content } = Layout
+
+const AppLayout = () => {
+  const [collapsed, setCollapsed] = useState(false)
+  const [mobileMenuVisible, setMobileMenuVisible] = useState(false)
+  const [isMobile, setIsMobile] = useState(false)
+  const navigate = useNavigate()
+  const location = useLocation()
+  const user = useAuthStore((state) => state.user)
+  const logout = useAuthStore((state) => state.logout)
+  
+  // Auto logout after 20 minutes of inactivity
+  useAutoLogout()
+  const [overdueCount, setOverdueCount] = useState(0)
+  const [incidentsCount, setIncidentsCount] = useState(0)
+  const [repairsCount, setRepairsCount] = useState(0)
+  const [overdueItems, setOverdueItems] = useState([])
+  const [openIncidents, setOpenIncidents] = useState([])
+  const [recentRepairs, setRecentRepairs] = useState([])
+  const [notificationLoading, setNotificationLoading] = useState(false)
+  const [unreadIncidentsCount, setUnreadIncidentsCount] = useState(0)
+  const [unreadRepairsCount, setUnreadRepairsCount] = useState(0)
+  const soundArmedRef = useRef(false)
+  const notificationsFetchingRef = useRef(false)
+
+  const LAST_SEEN_INCIDENT_TS_KEY = 'mo_last_seen_incident_ts'
+  const LAST_SEEN_REPAIR_TS_KEY = 'mo_last_seen_repair_ts'
+
+  const safeReadLastSeen = (key) => {
+    try {
+      const v = Number(localStorage.getItem(key))
+      return Number.isFinite(v) ? v : 0
+    } catch {
+      return 0
+    }
+  }
+
+  const safeWriteLastSeen = (key, value) => {
+    try {
+      localStorage.setItem(key, String(value || 0))
+    } catch {
+      // ignore
+    }
+  }
+
+  const tryBeep = () => {
+    // Trình duyệt thường chặn âm thanh trước khi có tương tác người dùng
+    if (!soundArmedRef.current) return
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext
+      if (!AudioContext) return
+      const ctx = new AudioContext()
+      const oscillator = ctx.createOscillator()
+      const gain = ctx.createGain()
+      oscillator.type = 'sine'
+      oscillator.frequency.value = 880
+      // Âm lượng lớn hơn khi có sự cố / thông báo mới (0.25 thay vì 0.06)
+      gain.gain.value = 0.25
+      oscillator.connect(gain)
+      gain.connect(ctx.destination)
+      oscillator.start()
+      oscillator.stop(ctx.currentTime + 0.22)
+      oscillator.onended = () => {
+        try {
+          ctx.close()
+        } catch {
+          // ignore
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Breakpoint: sider width theo độ phân giải (1366 / 1920 / 2K / 4K)
+  const [siderWidth, setSiderWidth] = useState(250)
+  const [siderCollapsedWidth, setSiderCollapsedWidth] = useState(80)
+
+  // Detect mobile & resolution breakpoints
+  useEffect(() => {
+    const checkViewport = () => {
+      const w = window.innerWidth
+      setIsMobile(w < 768)
+      if (w < 768) {
+        setCollapsed(true)
+        return
+      }
+      if (w >= 3840) {
+        setSiderWidth(280)
+        setSiderCollapsedWidth(88)
+      } else if (w >= 2560) {
+        setSiderWidth(250)
+        setSiderCollapsedWidth(80)
+      } else if (w <= 1400) {
+        setSiderWidth(220)
+        setSiderCollapsedWidth(72)
+      } else {
+        setSiderWidth(250)
+        setSiderCollapsedWidth(80)
+      }
+    }
+    checkViewport()
+    window.addEventListener('resize', checkViewport)
+    return () => window.removeEventListener('resize', checkViewport)
+  }, [])
+
+  // Arm sound after first user interaction
+  useEffect(() => {
+    const arm = () => {
+      soundArmedRef.current = true
+    }
+    window.addEventListener('pointerdown', arm, { once: true })
+    return () => window.removeEventListener('pointerdown', arm)
+  }, [])
+
+  const baseMenuItems = [
+    {
+      key: '/',
+      icon: <DashboardOutlined />,
+      label: 'Dashboard',
+    },
+    {
+      key: '/buildings/list',
+      icon: <HomeOutlined />,
+      label: 'Công Trình Bảo Trì',
+    },
+    {
+      key: '/equipment',
+      icon: <ToolOutlined />,
+      label: 'Thiết bị',
+    },
+    {
+      key: '/maintenance',
+      icon: <SettingOutlined />,
+      label: 'Bảo Trì',
+      children: [
+        {
+          key: '/maintenance/projects',
+          label: 'Quản Lý Bảo Trì',
+        },
+        {
+          key: '/maintenance/execution',
+          label: 'Kế Hoạch Thực Hiện',
+        },
+        {
+          key: '/maintenance/history',
+          label: 'Lịch Sử Bảo Trì',
+        },
+        {
+          key: '/maintenance/reports',
+          label: 'Quản lý Biên Bản',
+        },
+        {
+          key: '/maintenance/warranty-projects',
+          label: 'Công Trình Bảo Hành',
+        },
+      ],
+    },
+    {
+      key: '/incidents-repairs',
+      icon: <AlertOutlined />,
+      label: 'Sự cố - Sửa chữa',
+      children: [
+        {
+          key: '/incidents',
+          label: 'Sự cố',
+        },
+        {
+          key: '/repairs',
+          label: 'Sửa chữa',
+        },
+        {
+          key: '/repairs/revenue',
+          label: 'Doanh thu sửa chữa',
+        },
+      ],
+    },
+    {
+      key: '/assignments',
+      icon: <TeamOutlined />,
+      label: 'Điều phối công việc',
+      children: [
+        {
+          key: '/assignments/add',
+          label: 'Công việc định kỳ (bảo trì)',
+        },
+        {
+          key: '/assignments/list',
+          label: 'Công việc đột xuất (sự cố)',
+        },
+        {
+          key: '/assignments/construction',
+          label: 'Công việc thi công',
+        },
+      ],
+    },
+    {
+      key: '/reports',
+      icon: <BarChartOutlined />,
+      label: 'Báo Cáo',
+      children: [
+        {
+          key: '/reports/employee',
+          label: 'Lịch công tác',
+        },
+      ],
+    },
+  ]
+
+  // Menu Hệ thống - Hiển thị cho mọi user; "Quản lý người dùng" chỉ admin
+  const systemMenuChildren = [
+    ...(user?.role === 'admin' ? [{
+      key: '/users',
+      icon: <UserOutlined />,
+      label: 'Quản lý người dùng',
+    }] : []),
+    {
+      key: '/backup',
+      icon: <DatabaseOutlined />,
+      label: 'Backup',
+    },
+  ]
+  const adminMenuItems = systemMenuChildren.length > 0 ? [{
+    key: '/users-menu',
+    icon: <SettingOutlined />,
+    label: 'Hệ thống',
+    children: systemMenuChildren,
+  }] : []
+
+  const menuItems = [...baseMenuItems, ...adminMenuItems]
+
+  const userMenuItems = [
+    {
+      key: 'profile',
+      icon: <UserOutlined />,
+      label: 'Thông tin cá nhân',
+    },
+    {
+      type: 'divider',
+    },
+    {
+      key: 'logout',
+      icon: <LogoutOutlined />,
+      label: 'Đăng xuất',
+      danger: true,
+    },
+  ]
+
+  const handleMenuClick = ({ key }) => {
+    if (key === 'logout') {
+      logout()
+      navigate('/login')
+    } else if (key === 'profile') {
+      // TODO: Navigate to profile
+    } else {
+      navigate(key)
+    }
+  }
+
+  // Fetch notification data
+  useEffect(() => {
+    fetchNotifications()
+    // Refresh every minute (bỏ qua nếu request trước chưa xong để tránh 504/timeout)
+    const interval = setInterval(() => {
+      if (!notificationsFetchingRef.current) fetchNotifications()
+    }, 60000)
+    return () => clearInterval(interval)
+  }, [])
+
+  const fetchNotifications = async () => {
+    if (notificationsFetchingRef.current) return
+    notificationsFetchingRef.current = true
+    try {
+      setNotificationLoading(true)
+      const lastSeenIncidentTs = safeReadLastSeen(LAST_SEEN_INCIDENT_TS_KEY)
+      const lastSeenRepairTs = safeReadLastSeen(LAST_SEEN_REPAIR_TS_KEY)
+
+      // Gọi song song để nếu một API timeout (504) thì các phần khác vẫn hiển thị
+      const [incidentsResult, repairsResult, batchesResult] = await Promise.allSettled([
+        api.get('/incidents', { params: { status: 'open' } }),
+        api.get('/repairs'),
+        api.get('/maintenance/plans/from_schedules/', { timeout: 60000 }),
+      ])
+
+      const incidents = incidentsResult.status === 'fulfilled' ? (getResponseData(incidentsResult.value) || []) : []
+      const repairs = repairsResult.status === 'fulfilled' ? (getResponseData(repairsResult.value) || []) : []
+      const batches = batchesResult.status === 'fulfilled' ? (getResponseData(batchesResult.value) || []) : []
+      if (batchesResult.status === 'rejected' && process.env.NODE_ENV === 'development') {
+        const err = batchesResult.reason
+        if (err?.response?.status === 504 || err?.code === 'ECONNABORTED') {
+          console.warn('Notifications: bảo trì quá hạn tạm không tải được (timeout/504)')
+        }
+      }
+
+      setIncidentsCount(incidents.length)
+      setOpenIncidents(incidents.slice(0, 5))
+      setRepairsCount(repairs.length)
+      setRecentRepairs(repairs.slice(0, 5))
+
+      const incidentTs = (obj) => {
+        const created = obj?.created_at ? dayjs(obj.created_at) : null
+        if (created && created.isValid()) return created.valueOf()
+        const reported = obj?.reported_at ? dayjs(obj.reported_at) : null
+        if (reported && reported.isValid()) return reported.valueOf()
+        return 0
+      }
+      const repairTs = (obj) => {
+        const created = obj?.created_at ? dayjs(obj.created_at) : null
+        if (created && created.isValid()) return created.valueOf()
+        const receive = obj?.receive_date ? dayjs(obj.receive_date) : null
+        if (receive && receive.isValid()) return receive.valueOf()
+        return 0
+      }
+      const newUnreadIncidents = incidents.filter((it) => incidentTs(it) > lastSeenIncidentTs).length
+      const newUnreadRepairs = repairs.filter((it) => repairTs(it) > lastSeenRepairTs).length
+      const prevUnreadTotal = unreadIncidentsCount + unreadRepairsCount
+      const nextUnreadTotal = newUnreadIncidents + newUnreadRepairs
+      if (nextUnreadTotal > prevUnreadTotal) tryBeep()
+      setUnreadIncidentsCount(newUnreadIncidents)
+      setUnreadRepairsCount(newUnreadRepairs)
+
+      const today = dayjs().startOf('day')
+      const overdue = []
+      batches.forEach(batch => {
+        if (batch.trang_thai === 'done') return
+        if (batch.ngay_ket_thuc) {
+          const endDate = dayjs(batch.ngay_ket_thuc).startOf('day')
+          const daysUntil = endDate.diff(today, 'days')
+          if (daysUntil < 0) {
+            overdue.push({
+              ...batch,
+              daysOverdue: Math.abs(daysUntil),
+              daysUntil,
+            })
+          }
+        }
+      })
+      overdue.sort((a, b) => {
+        if (a.daysOverdue !== b.daysOverdue) return (b.daysOverdue || 0) - (a.daysOverdue || 0)
+        return (a.so_thu_tu_dot || 0) - (b.so_thu_tu_dot || 0)
+      })
+      setOverdueCount(overdue.length)
+      setOverdueItems(overdue.slice(0, 5))
+    } catch (error) {
+      const status = error?.response?.status
+      const isTimeoutOrServerError = status === 504 || status === 502 || status === 503 || error?.code === 'ECONNABORTED'
+      if (isTimeoutOrServerError) {
+        // Không log chi tiết lỗi 5xx/timeout để tránh làm rối console
+        if (process.env.NODE_ENV === 'development') {
+          console.warn('Notifications: request timeout or server error (', status || error?.code, ')')
+        }
+      } else {
+        console.error('Error fetching notifications:', error?.response?.data || error?.message || error)
+      }
+      // Set defaults on error
+      setOverdueCount(0)
+      setOverdueItems([])
+      setIncidentsCount(0)
+      setOpenIncidents([])
+      setRepairsCount(0)
+      setRecentRepairs([])
+      setUnreadIncidentsCount(0)
+      setUnreadRepairsCount(0)
+    } finally {
+      setNotificationLoading(false)
+      notificationsFetchingRef.current = false
+    }
+  }
+
+  // Badge trên chuông: chỉ đếm thông báo mới (Sự cố + Sửa chữa)
+  const totalNotifications = unreadIncidentsCount + unreadRepairsCount
+
+  const notificationMenuItems = [
+    {
+      key: 'header',
+      label: (
+        <div style={{ fontWeight: 'bold', padding: '8px 0' }}>
+          Thông báo ({totalNotifications})
+        </div>
+      ),
+      disabled: true,
+    },
+    {
+      type: 'divider',
+    },
+    ...(overdueCount > 0 ? [{
+      key: 'overdue-header',
+      label: (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontWeight: 600, color: '#ff4d4f' }}>
+            <ExclamationCircleOutlined style={{ marginRight: 8 }} />
+            Bảo trì quá hạn
+          </span>
+          <Badge count={overdueCount} style={{ backgroundColor: '#ff4d4f' }} />
+        </div>
+      ),
+      disabled: true,
+    }] : []),
+    ...overdueItems.map((item, index) => ({
+      key: `overdue-${item.id || index}`,
+      label: (
+        <div style={{ padding: '4px 0' }}>
+          <div style={{ fontSize: 13, fontWeight: 500 }}>
+            {item.building_name || '-'} - {item.system_type_name || '-'}
+          </div>
+          <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>
+            Đợt {item.so_thu_tu_dot} • Quá hạn {item.daysOverdue} ngày
+          </div>
+        </div>
+      ),
+      onClick: () => {
+        navigate('/maintenance/projects?tab=overdue')
+      },
+    })),
+    ...(overdueCount > 5 ? [{
+      key: 'view-all-overdue',
+      label: (
+        <div style={{ textAlign: 'center', color: '#1890ff', cursor: 'pointer' }}>
+          Xem tất cả ({overdueCount})
+        </div>
+      ),
+      onClick: () => {
+        navigate('/maintenance/projects?tab=overdue')
+      },
+    }] : []),
+    ...(incidentsCount > 0 ? [
+      {
+        type: 'divider',
+      },
+      {
+        key: 'incidents-header',
+        label: (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontWeight: 600, color: '#ff4d4f' }}>
+              <AlertOutlined style={{ marginRight: 8 }} />
+              Sự cố đang mở
+            </span>
+            <Badge count={unreadIncidentsCount || incidentsCount} style={{ backgroundColor: '#ff4d4f' }} />
+          </div>
+        ),
+        disabled: true,
+      },
+    ] : []),
+    ...openIncidents.map((incident, index) => ({
+      key: `incident-${incident.id || index}`,
+      label: (
+        <div style={{ padding: '4px 0' }}>
+          <div style={{ fontSize: 13, fontWeight: 500 }}>
+            {incident.title || '-'}
+          </div>
+          <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>
+            {incident.building_name || '-'} • {incident.priority === 'urgent' ? 'Khẩn cấp' : 
+              incident.priority === 'high' ? 'Cao' : 
+              incident.priority === 'medium' ? 'Trung bình' : 'Thấp'}
+          </div>
+        </div>
+      ),
+      onClick: () => {
+        navigate('/incidents')
+      },
+    })),
+    ...(incidentsCount > 5 ? [{
+      key: 'view-all-incidents',
+      label: (
+        <div style={{ textAlign: 'center', color: '#1890ff', cursor: 'pointer' }}>
+          Xem tất cả ({incidentsCount})
+        </div>
+      ),
+      onClick: () => {
+        navigate('/incidents')
+      },
+    }] : []),
+
+    ...(repairsCount > 0 ? [
+      {
+        type: 'divider',
+      },
+      {
+        key: 'repairs-header',
+        label: (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontWeight: 600, color: '#1890ff' }}>
+              <ToolOutlined style={{ marginRight: 8 }} />
+              Sửa chữa
+            </span>
+            <Badge count={unreadRepairsCount || repairsCount} style={{ backgroundColor: '#1890ff' }} />
+          </div>
+        ),
+        disabled: true,
+      },
+    ] : []),
+    ...recentRepairs.map((repair, index) => ({
+      key: `repair-${repair.id || index}`,
+      label: (
+        <div style={{ padding: '4px 0' }}>
+          <div style={{ fontSize: 13, fontWeight: 500 }}>
+            {repair?.description ? String(repair.description).split('\n')[0] : (repair?.equipment_name || repair?.equipment?.name || 'Sửa chữa')}
+          </div>
+          <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>
+            {(repair?.building_name || repair?.equipment?.building_name || '-')}{' '}
+            • {(repair?.system_type_name || repair?.equipment?.system_type_name || '-')}
+          </div>
+        </div>
+      ),
+      onClick: () => {
+        navigate('/repairs')
+      },
+    })),
+    ...(repairsCount > 5 ? [{
+      key: 'view-all-repairs',
+      label: (
+        <div style={{ textAlign: 'center', color: '#1890ff', cursor: 'pointer' }}>
+          Xem tất cả ({repairsCount})
+        </div>
+      ),
+      onClick: () => {
+        navigate('/repairs')
+      },
+    }] : []),
+    ...(totalNotifications === 0 ? [{
+      key: 'no-notifications',
+      label: (
+        <div style={{ textAlign: 'center', color: '#999', padding: '20px 0' }}>
+          Không có thông báo
+        </div>
+      ),
+      disabled: true,
+    }] : []),
+  ]
+
+  const contentMarginLeft = isMobile ? 0 : (collapsed ? siderCollapsedWidth : siderWidth)
+
+  return (
+    <Layout style={{ minHeight: '100vh', background: 'transparent' }}>
+      {/* Desktop Sider */}
+      {!isMobile && (
+        <Sider
+          collapsible
+          collapsed={collapsed}
+          onCollapse={setCollapsed}
+          theme="dark"
+          width={siderWidth}
+          collapsedWidth={siderCollapsedWidth}
+          breakpoint="lg"
+          style={{
+            background: 'linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%)',
+            boxShadow: '4px 0 20px rgba(0,0,0,0.1)',
+            position: 'fixed',
+            left: 0,
+            top: 0,
+            bottom: 0,
+            height: '100vh',
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            zIndex: 1000,
+          }}
+        >
+        <div
+          style={{
+            minHeight: 64,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'white',
+            fontSize: 18,
+            fontWeight: 'bold',
+            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+            marginBottom: 8,
+            padding: '12px 8px',
+            transition: 'all 0.3s ease',
+          }}
+          className="fade-in"
+        >
+          {collapsed ? (
+            <span className="pulse">MO</span>
+          ) : (
+            <>
+              <span>Maintenance Ops</span>
+              <span 
+                style={{ 
+                  fontSize: 12, 
+                  fontWeight: 400, 
+                  marginTop: 4, 
+                  opacity: 0.9,
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  transition: 'all 0.3s ease',
+                }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  window.open('https://giabaosecurity.vn', '_blank', 'noopener,noreferrer')
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.opacity = '1'
+                  e.currentTarget.style.transform = 'scale(1.05)'
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.opacity = '0.9'
+                  e.currentTarget.style.transform = 'scale(1)'
+                }}
+              >
+                Giabaocompany
+              </span>
+            </>
+          )}
+        </div>
+        <Menu
+          theme="dark"
+          mode="inline"
+          selectedKeys={[
+            location.pathname,
+            ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
+            ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') ? ['/users-menu'] : []),
+            ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
+          ]}
+          defaultOpenKeys={menuItems
+            .filter(item => item.children)
+            .map(item => item.key)
+          }
+          items={menuItems}
+          onClick={handleMenuClick}
+          style={{
+            background: 'transparent',
+            border: 'none',
+          }}
+        />
+      </Sider>
+      )}
+
+      {/* Mobile Drawer */}
+      {isMobile && (
+        <Drawer
+          title={
+            <div style={{ color: 'white', fontWeight: 'bold' }}>
+              Maintenance Ops
+            </div>
+          }
+          placement="left"
+          onClose={() => setMobileMenuVisible(false)}
+          open={mobileMenuVisible}
+          bodyStyle={{ padding: 0, background: 'linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%)' }}
+          width={280}
+        >
+          <Menu
+            theme="dark"
+            mode="inline"
+            selectedKeys={[
+              location.pathname,
+              ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
+              ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') ? ['/users-menu'] : []),
+              ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
+            ]}
+            defaultOpenKeys={menuItems
+              .filter(item => item.children)
+              .map(item => item.key)
+            }
+            items={menuItems}
+            onClick={({ key }) => {
+              handleMenuClick({ key })
+              setMobileMenuVisible(false)
+            }}
+            style={{
+              background: 'transparent',
+              border: 'none',
+            }}
+          />
+        </Drawer>
+      )}
+
+      <Layout style={{ marginLeft: contentMarginLeft, transition: 'margin-left 0.2s', minHeight: '100vh' }}>
+        <Header
+          style={{
+            background: 'rgba(255, 255, 255, 0.95)',
+            backdropFilter: 'blur(10px)',
+            padding: isMobile ? '0 16px' : 'var(--layout-header-padding, 0 24px)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.08)',
+            borderBottom: '1px solid rgba(0,0,0,0.06)',
+            position: 'sticky',
+            top: 0,
+            zIndex: 100,
+          }}
+          className="slide-in-right"
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            {isMobile && (
+              <Button
+                type="text"
+                icon={<MenuOutlined />}
+                onClick={() => setMobileMenuVisible(true)}
+                style={{ fontSize: 18 }}
+              />
+            )}
+            <div 
+              style={{ 
+                fontSize: isMobile ? 14 : 20, 
+                fontWeight: 'bold',
+                background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                backgroundClip: 'text',
+                display: isMobile ? 'none' : 'block',
+              }}
+            >
+              {isMobile ? 'MO' : 'Hệ thống quản lý bảo trì & dự án kỹ thuật'}
+            </div>
+            {isMobile && (
+              <div 
+                style={{ 
+                  fontSize: 16, 
+                  fontWeight: 'bold',
+                  background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                  WebkitBackgroundClip: 'text',
+                  WebkitTextFillColor: 'transparent',
+                  backgroundClip: 'text',
+                }}
+              >
+                MO
+              </div>
+            )}
+          </div>
+          <Space size={isMobile ? 'small' : 'large'}>
+            <Dropdown
+              menu={{
+                items: notificationMenuItems,
+                style: { maxHeight: '400px', overflowY: 'auto', width: isMobile ? '280px' : '320px' },
+              }}
+              placement="bottomRight"
+              trigger={['click']}
+              onOpenChange={(open) => {
+                // Mở chuông -> coi như đã xem, reset thông báo mới
+                if (open) {
+                  const now = Date.now()
+                  safeWriteLastSeen(LAST_SEEN_INCIDENT_TS_KEY, now)
+                  safeWriteLastSeen(LAST_SEEN_REPAIR_TS_KEY, now)
+                  setUnreadIncidentsCount(0)
+                  setUnreadRepairsCount(0)
+                  // Arm sound if user clicks bell
+                  soundArmedRef.current = true
+                }
+              }}
+            >
+              <Badge 
+                count={totalNotifications} 
+                showZero={false}
+                style={{
+                  cursor: 'pointer',
+                }}
+              >
+                <div
+                  style={{
+                    padding: isMobile ? '6px' : '8px',
+                    borderRadius: '50%',
+                    transition: 'all 0.3s ease',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = 'rgba(102, 126, 234, 0.1)'
+                    e.currentTarget.style.transform = 'scale(1.1)'
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = 'transparent'
+                    e.currentTarget.style.transform = 'scale(1)'
+                  }}
+                >
+                  <BellOutlined style={{ fontSize: isMobile ? 18 : 20 }} />
+                </div>
+              </Badge>
+            </Dropdown>
+            <Dropdown
+              menu={{
+                items: userMenuItems,
+                onClick: handleMenuClick,
+              }}
+              placement="bottomRight"
+            >
+              <Space 
+                style={{ 
+                  cursor: 'pointer',
+                  padding: isMobile ? '2px 8px' : '4px 12px',
+                  borderRadius: '20px',
+                  transition: 'all 0.3s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = 'rgba(102, 126, 234, 0.1)'
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = 'transparent'
+                }}
+              >
+                <Avatar 
+                  icon={<UserOutlined />}
+                  size={isMobile ? 'small' : 'default'}
+                  style={{
+                    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                    transition: 'all 0.3s ease',
+                  }}
+                />
+                {!isMobile && (
+                  <span style={{ fontWeight: 500 }}>{user?.full_name || 'User'}</span>
+                )}
+              </Space>
+            </Dropdown>
+          </Space>
+        </Header>
+        <Content
+          style={{
+            background: 'rgba(255, 255, 255, 0.7)',
+            backdropFilter: 'blur(10px)',
+            minHeight: 'var(--layout-content-min-height, calc(100vh - 112px))',
+            boxShadow: '0 8px 32px rgba(0,0,0,0.1)',
+            border: '1px solid rgba(255,255,255,0.18)',
+          }}
+          className="fade-in app-layout-content"
+        >
+          <div className="responsive-content-inner">
+            <Outlet />
+          </div>
+        </Content>
+      </Layout>
+    </Layout>
+  )
+}
+
+export default AppLayout

@@ -1,0 +1,123 @@
+"""
+Custom Authentication Views
+"""
+from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework.response import Response
+from rest_framework import status
+from rest_framework.exceptions import AuthenticationFailed
+import logging
+from django.utils import timezone
+from .serializers import UserSerializer
+
+logger = logging.getLogger(__name__)
+
+
+class CustomTokenObtainPairView(TokenObtainPairView):
+    """
+    Custom login view that returns token + user info
+    """
+    def post(self, request, *args, **kwargs):
+        try:
+            # Gọi super().post() để authenticate và tạo token
+            logger.info("Starting login process")
+            response = super().post(request, *args, **kwargs)
+            logger.info(f"Super().post() returned status: {response.status_code}")
+            
+            # Nếu authentication failed, trả về response từ super() (sẽ có status 401)
+            if response.status_code != 200:
+                return response
+            
+            if response.status_code == 200:
+                logger.info("Authentication successful, processing user info")
+                # Get user from token
+                from rest_framework_simplejwt.tokens import AccessToken
+                access_token = response.data.get('access')
+                
+                if access_token:
+                    try:
+                        token = AccessToken(access_token)
+                        user_id = token.get('user_id')
+                        logger.info(f"Got user_id from token: {user_id}")
+                        
+                        from .models import User
+                        user = User.objects.get(id=user_id)
+                        logger.info(f"Retrieved user: {user.username}")
+                        
+                        # Update last_login
+                        try:
+                            user.last_login = timezone.now()
+                            user.save(update_fields=['last_login'])
+                            logger.info("Updated last_login")
+                        except Exception as e:
+                            logger.warning(f"Error updating last_login: {e}")
+                        
+                        # Serialize user info
+                        try:
+                            logger.info("Serializing user info")
+                            user_serializer = UserSerializer(user)
+                            response.data['user'] = user_serializer.data
+                            logger.info("User info serialized successfully")
+                        except Exception as e:
+                            logger.error(f"Error serializing user info: {e}")
+                            import traceback
+                            logger.error(traceback.format_exc())
+                            # If can't serialize user, just return token without user info
+                            pass
+                        
+                        # Record login history - chỉ ghi nhận cho admin và manager
+                        try:
+                            from .models import LoginHistory
+                            if user.role in ['admin', 'manager']:
+                                try:
+                                    ip_address = self.get_client_ip(request)
+                                    user_agent = request.META.get('HTTP_USER_AGENT', '')
+                                    LoginHistory.objects.create(
+                                        user=user,
+                                        ip_address=ip_address,
+                                        user_agent=user_agent
+                                    )
+                                    logger.info("Login history recorded")
+                                except Exception as history_error:
+                                    logger.warning(f"Error recording login history (non-critical): {history_error}")
+                                    pass
+                        except ImportError as e:
+                            logger.warning(f"LoginHistory model not available: {e}")
+                            pass
+                        except Exception as e:
+                            logger.warning(f"Error recording login history: {e}")
+                            pass
+                        
+                    except Exception as e:
+                        logger.error(f"Error getting user info: {e}")
+                        import traceback
+                        logger.error(traceback.format_exc())
+                        # If can't get user, just return token
+                        pass
+            
+            logger.info(f"Returning response with status: {response.status_code}")
+            return response
+        except AuthenticationFailed as e:
+            # Authentication failed - trả về 401, không phải 500
+            logger.warning(f"Authentication failed: {e}")
+            return Response(
+                {'detail': str(e.detail) if hasattr(e, 'detail') else str(e)},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
+        except Exception as e:
+            # Các lỗi khác - trả về 500
+            logger.error(f"Login error: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
+            return Response(
+                {'detail': str(e), 'error_type': type(e).__name__},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    def get_client_ip(self, request):
+        """Get client IP address from request"""
+        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+        if x_forwarded_for:
+            ip = x_forwarded_for.split(',')[0]
+        else:
+            ip = request.META.get('REMOTE_ADDR')
+        return ip

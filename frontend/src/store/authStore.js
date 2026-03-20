@@ -1,0 +1,153 @@
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+import api from '../utils/api'
+
+const useAuthStore = create(
+  persist(
+    (set) => ({
+      token: null,
+      user: null,
+      isAuthenticated: false,
+
+      login: async (username, password) => {
+        try {
+          console.log('[AuthStore] Attempting login for username:', username)
+          // Login request
+          const response = await api.post('/auth/login/', {
+            username,
+            password,
+          })
+          
+          console.log('[AuthStore] Login response:', response.status, response.data)
+          
+          // Custom endpoint returns { access: "...", refresh: "...", user: {...} }
+          const { access, refresh, user } = response.data
+          
+          if (!access) {
+            console.error('[AuthStore] No access token in response')
+            return {
+              success: false,
+              message: 'Không nhận được token từ server',
+            }
+          }
+          
+          const access_token = access
+          
+          // Set token in axios default headers
+          api.defaults.headers.common['Authorization'] = `Bearer ${access_token}`
+          
+          // User info is already in response, or create basic user object
+          const userInfo = user || {
+            username: username,
+            full_name: username,
+            role: 'user'
+          }
+          
+          set({
+            token: access_token,
+            refresh_token: refresh,
+            user: userInfo,
+            isAuthenticated: true,
+          })
+          
+          console.log('[AuthStore] Login successful')
+          return { success: true }
+        } catch (error) {
+          console.error('[AuthStore] Login error:', error)
+          console.error('[AuthStore] Error response:', error.response)
+          console.error('[AuthStore] Error response data:', error.response?.data)
+          console.error('[AuthStore] Error response status:', error.response?.status)
+          
+          // Xử lý error message chi tiết hơn
+          let errorMessage = 'Đăng nhập thất bại'
+          
+          if (error.response) {
+            // Có response từ server
+            const status = error.response.status
+            const data = error.response.data
+            
+            if (status === 401) {
+              errorMessage = data?.detail || data?.message || 'Tên đăng nhập hoặc mật khẩu không đúng'
+            } else if (status === 500) {
+              errorMessage = data?.detail || data?.message || 'Lỗi server. Vui lòng thử lại sau.'
+            } else {
+              errorMessage = data?.detail || data?.message || `Lỗi: ${status}`
+            }
+            
+            // Nếu là object, stringify
+            if (typeof errorMessage === 'object' && errorMessage !== null) {
+              errorMessage = JSON.stringify(errorMessage)
+            }
+          } else if (error.request) {
+            // Request được gửi nhưng không có response
+            errorMessage = 'Không thể kết nối đến server. Vui lòng kiểm tra kết nối mạng.'
+          } else {
+            // Lỗi khi setup request
+            errorMessage = error.message || 'Đăng nhập thất bại'
+          }
+          
+          return {
+            success: false,
+            message: Array.isArray(errorMessage) ? errorMessage.join(', ') : String(errorMessage),
+          }
+        }
+      },
+
+      logout: async () => {
+        // Record logout time before clearing auth
+        try {
+          // Find the most recent login history without logout_time for current user
+          const stored = localStorage.getItem('auth-storage')
+          if (stored) {
+            const parsed = JSON.parse(stored)
+            const userId = parsed?.state?.user?.id
+            if (userId) {
+              // Call API to record logout
+              await api.patch('/login-history/record-logout/', {
+                user_id: userId
+              }).catch(err => {
+                // Don't fail logout if history recording fails
+                console.warn('Failed to record logout:', err)
+              })
+            }
+          }
+        } catch (error) {
+          console.warn('Error recording logout:', error)
+        }
+        
+        set({
+          token: null,
+          user: null,
+          isAuthenticated: false,
+        })
+        delete api.defaults.headers.common['Authorization']
+        localStorage.removeItem('auth-storage')
+      },
+
+      setToken: (token) => {
+        set({ token, isAuthenticated: !!token })
+        if (token) {
+          api.defaults.headers.common['Authorization'] = `Bearer ${token}`
+        }
+      },
+    }),
+    {
+      name: 'auth-storage',
+    }
+  )
+)
+
+// Initialize token in axios if exists
+try {
+  const stored = localStorage.getItem('auth-storage')
+  if (stored) {
+    const parsed = JSON.parse(stored)
+    if (parsed?.state?.token) {
+      api.defaults.headers.common['Authorization'] = `Bearer ${parsed.state.token}`
+    }
+  }
+} catch (e) {
+  console.warn('Error reading auth storage:', e)
+}
+
+export { useAuthStore }

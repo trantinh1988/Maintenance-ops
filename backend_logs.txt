@@ -1,0 +1,150 @@
+maintenance_ops_backend  |     self.raise_uncaught_exception(exc)
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/views.py", line 480, in raise_uncaught_exception
+maintenance_ops_backend  |     raise exc
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/views.py", line 506, in dispatch
+maintenance_ops_backend  |     response = handler(request, *args, **kwargs)
+maintenance_ops_backend  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/app/app/views.py", line 375, in system_details
+maintenance_ops_backend  |     is_expired = False
+maintenance_ops_backend  |     ^^^^^^^^^^
+maintenance_ops_backend  | UnboundLocalError: cannot access local variable 'plan' where it is not associated with a value
+maintenance_ops_backend  | ERROR "GET /api/buildings/171/systems/5/details/ HTTP/1.1" 500 92088
+maintenance_ops_backend  | INFO "GET /api/incidents/?status=open HTTP/1.1" 200 52
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=100, system_type_id=6, so_thu_tu_dot=1, found=None (status=None)
+maintenance_ops_backend  | INFO [BATCHES] Found 0 PersonnelTasks without so_thu_tu_dot match, trying to match by date (ngay_du_kien=2026-01-01)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=180, system_type_id=6, so_thu_tu_dot=2, found=66 (status=completed)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 27 to DONE from PersonnelTask 66 (status=completed, task_status_str=completed)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=183, system_type_id=2, so_thu_tu_dot=3, found=69 (status=completed)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 28 to DONE from PersonnelTask 69 (status=completed, task_status_str=completed)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=186, system_type_id=6, so_thu_tu_dot=1, found=68 (status=in_progress)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 29 to IN_PROGRESS from PersonnelTask 68 (status=in_progress, task_status_str=in_progress)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=183, system_type_id=4, so_thu_tu_dot=3, found=70 (status=completed)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 30 to DONE from PersonnelTask 70 (status=completed, task_status_str=completed)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 1 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-05-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 1 as done (no PersonnelTask, ngay_du_kien=2025-05-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 2 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-09-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 2 as done (no PersonnelTask, ngay_du_kien=2025-09-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 30 (dot=3) to trang_thai=done (is_old_cycle=False, personnel_task=70)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 29 (dot=1) to trang_thai=in_progress (is_old_cycle=False, personnel_task=68)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 1 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-05-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 1 as done (no PersonnelTask, ngay_du_kien=2025-05-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 2 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-09-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 2 as done (no PersonnelTask, ngay_du_kien=2025-09-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 28 (dot=3) to trang_thai=done (is_old_cycle=False, personnel_task=69)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 1 as done: start_date_hd=2025-07-19, ngay_du_kien=2025-07-19 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 1 as done (no PersonnelTask, ngay_du_kien=2025-07-19 <= 2025-12-31)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 27 (dot=2) to trang_thai=done (is_old_cycle=False, personnel_task=66)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 26 (dot=1) to trang_thai=planned (is_old_cycle=False, personnel_task=None)
+maintenance_ops_backend  | INFO "GET /api/maintenance/plans/from_schedules/ HTTP/1.1" 200 10758
+maintenance_ops_backend  | ERROR Internal Server Error: /api/buildings/171/systems/5/details/
+maintenance_ops_backend  | Traceback (most recent call last):
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/django/core/handlers/exception.py", line 55, in inner
+maintenance_ops_backend  |     response = get_response(request)
+maintenance_ops_backend  |                ^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/django/core/handlers/base.py", line 197, in _get_response
+maintenance_ops_backend  |     response = wrapped_callback(request, *callback_args, **callback_kwargs)
+maintenance_ops_backend  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/django/views/decorators/csrf.py", line 56, in wrapper_view
+maintenance_ops_backend  |     return view_func(*args, **kwargs)
+maintenance_ops_backend  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/viewsets.py", line 125, in view
+maintenance_ops_backend  |     return self.dispatch(request, *args, **kwargs)
+maintenance_ops_backend  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/views.py", line 509, in dispatch
+maintenance_ops_backend  |     response = self.handle_exception(exc)
+maintenance_ops_backend  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/views.py", line 469, in handle_exception
+maintenance_ops_backend  |     self.raise_uncaught_exception(exc)
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/views.py", line 480, in raise_uncaught_exception
+maintenance_ops_backend  |     raise exc
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/views.py", line 506, in dispatch
+maintenance_ops_backend  |     response = handler(request, *args, **kwargs)
+maintenance_ops_backend  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/app/app/views.py", line 375, in system_details
+maintenance_ops_backend  |     is_expired = False
+maintenance_ops_backend  |     ^^^^^^^^^^
+maintenance_ops_backend  | UnboundLocalError: cannot access local variable 'plan' where it is not associated with a value
+maintenance_ops_backend  | ERROR "GET /api/buildings/171/systems/5/details/ HTTP/1.1" 500 92088
+maintenance_ops_backend  | INFO "GET /api/incidents/?status=open HTTP/1.1" 200 52
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=100, system_type_id=6, so_thu_tu_dot=1, found=None (status=None)
+maintenance_ops_backend  | INFO [BATCHES] Found 0 PersonnelTasks without so_thu_tu_dot match, trying to match by date (ngay_du_kien=2026-01-01)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=180, system_type_id=6, so_thu_tu_dot=2, found=66 (status=completed)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 27 to DONE from PersonnelTask 66 (status=completed, task_status_str=completed)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=183, system_type_id=2, so_thu_tu_dot=3, found=69 (status=completed)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 28 to DONE from PersonnelTask 69 (status=completed, task_status_str=completed)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=186, system_type_id=6, so_thu_tu_dot=1, found=68 (status=in_progress)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 29 to IN_PROGRESS from PersonnelTask 68 (status=in_progress, task_status_str=in_progress)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=183, system_type_id=4, so_thu_tu_dot=3, found=70 (status=completed)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 30 to DONE from PersonnelTask 70 (status=completed, task_status_str=completed)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 1 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-05-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 1 as done (no PersonnelTask, ngay_du_kien=2025-05-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 2 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-09-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 2 as done (no PersonnelTask, ngay_du_kien=2025-09-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 30 (dot=3) to trang_thai=done (is_old_cycle=False, personnel_task=70)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 29 (dot=1) to trang_thai=in_progress (is_old_cycle=False, personnel_task=68)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 1 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-05-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 1 as done (no PersonnelTask, ngay_du_kien=2025-05-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 2 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-09-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 2 as done (no PersonnelTask, ngay_du_kien=2025-09-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 28 (dot=3) to trang_thai=done (is_old_cycle=False, personnel_task=69)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 1 as done: start_date_hd=2025-07-19, ngay_du_kien=2025-07-19 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 1 as done (no PersonnelTask, ngay_du_kien=2025-07-19 <= 2025-12-31)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 27 (dot=2) to trang_thai=done (is_old_cycle=False, personnel_task=66)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 26 (dot=1) to trang_thai=planned (is_old_cycle=False, personnel_task=None)
+maintenance_ops_backend  | INFO "GET /api/maintenance/plans/from_schedules/ HTTP/1.1" 200 10758
+maintenance_ops_backend  | INFO "GET /api/incidents/?status=open HTTP/1.1" 200 52
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=100, system_type_id=6, so_thu_tu_dot=1, found=None (status=None)
+maintenance_ops_backend  | INFO [BATCHES] Found 0 PersonnelTasks without so_thu_tu_dot match, trying to match by date (ngay_du_kien=2026-01-01)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=180, system_type_id=6, so_thu_tu_dot=2, found=66 (status=completed)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 27 to DONE from PersonnelTask 66 (status=completed, task_status_str=completed)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=183, system_type_id=2, so_thu_tu_dot=3, found=69 (status=completed)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 28 to DONE from PersonnelTask 69 (status=completed, task_status_str=completed)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=186, system_type_id=6, so_thu_tu_dot=1, found=68 (status=in_progress)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 29 to IN_PROGRESS from PersonnelTask 68 (status=in_progress, task_status_str=in_progress)
+maintenance_ops_backend  | INFO [BATCHES] Looking for PersonnelTask: building_id=183, system_type_id=4, so_thu_tu_dot=3, found=70 (status=completed)
+maintenance_ops_backend  | INFO [BATCHES] ✓ Synced plan_item 30 to DONE from PersonnelTask 70 (status=completed, task_status_str=completed)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 1 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-05-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 1 as done (no PersonnelTask, ngay_du_kien=2025-05-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 2 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-09-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 2 as done (no PersonnelTask, ngay_du_kien=2025-09-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 30 (dot=3) to trang_thai=done (is_old_cycle=False, personnel_task=70)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 29 (dot=1) to trang_thai=in_progress (is_old_cycle=False, personnel_task=68)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 1 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-05-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 1 as done (no PersonnelTask, ngay_du_kien=2025-05-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 2 as done: start_date_hd=2025-05-07, ngay_du_kien=2025-09-07 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 2 as done (no PersonnelTask, ngay_du_kien=2025-09-07 <= 2025-12-31)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 28 (dot=3) to trang_thai=done (is_old_cycle=False, personnel_task=69)
+maintenance_ops_backend  | INFO [OLD_CYCLE] Marking dot 1 as done: start_date_hd=2025-07-19, ngay_du_kien=2025-07-19 <= cutoff_date=2025-12-31
+maintenance_ops_backend  | INFO [BATCHES] Marked old cycle dot 1 as done (no PersonnelTask, ngay_du_kien=2025-07-19 <= 2025-12-31)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 27 (dot=2) to trang_thai=done (is_old_cycle=False, personnel_task=66)
+maintenance_ops_backend  | INFO [BATCHES] Updated existing_item 26 (dot=1) to trang_thai=planned (is_old_cycle=False, personnel_task=None)
+maintenance_ops_backend  | INFO "GET /api/maintenance/plans/from_schedules/ HTTP/1.1" 200 10758
+maintenance_ops_backend  | ERROR Internal Server Error: /api/buildings/171/systems/5/details/
+maintenance_ops_backend  | Traceback (most recent call last):
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/django/core/handlers/exception.py", line 55, in inner
+maintenance_ops_backend  |     response = get_response(request)
+maintenance_ops_backend  |                ^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/django/core/handlers/base.py", line 197, in _get_response
+maintenance_ops_backend  |     response = wrapped_callback(request, *callback_args, **callback_kwargs)
+maintenance_ops_backend  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/django/views/decorators/csrf.py", line 56, in wrapper_view
+maintenance_ops_backend  |     return view_func(*args, **kwargs)
+maintenance_ops_backend  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/viewsets.py", line 125, in view
+maintenance_ops_backend  |     return self.dispatch(request, *args, **kwargs)
+maintenance_ops_backend  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/views.py", line 509, in dispatch
+maintenance_ops_backend  |     response = self.handle_exception(exc)
+maintenance_ops_backend  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/views.py", line 469, in handle_exception
+maintenance_ops_backend  |     self.raise_uncaught_exception(exc)
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/views.py", line 480, in raise_uncaught_exception
+maintenance_ops_backend  |     raise exc
+maintenance_ops_backend  |   File "/usr/local/lib/python3.11/site-packages/rest_framework/views.py", line 506, in dispatch
+maintenance_ops_backend  |     response = handler(request, *args, **kwargs)
+maintenance_ops_backend  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+maintenance_ops_backend  |   File "/app/app/views.py", line 375, in system_details
+maintenance_ops_backend  |     is_expired = False
+maintenance_ops_backend  |     ^^^^^^^^^^
+maintenance_ops_backend  | UnboundLocalError: cannot access local variable 'plan' where it is not associated with a value
+maintenance_ops_backend  | ERROR "GET /api/buildings/171/systems/5/details/ HTTP/1.1" 500 92088
