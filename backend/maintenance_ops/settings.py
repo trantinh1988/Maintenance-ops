@@ -227,7 +227,7 @@ CORS_ALLOW_HEADERS = [
     'x-requested-with',
 ]
 
-# Logging Configuration
+# Logging Configuration (console text; file JSON cho tích hợp log shipper)
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
@@ -240,13 +240,17 @@ LOGGING = {
             'format': '{levelname} {message}',
             'style': '{',
         },
+        'json': {
+            '()': 'pythonjsonlogger.jsonlogger.JsonFormatter',
+            'fmt': '%(asctime)s %(name)s %(levelname)s %(message)s',
+        },
     },
     'handlers': {
         'file': {
             'level': 'INFO',
             'class': 'logging.FileHandler',
             'filename': BASE_DIR / 'logs' / 'django.log',
-            'formatter': 'verbose',
+            'formatter': 'json',
         },
         'console': {
             'level': 'DEBUG' if DEBUG else 'INFO',

@@ -9,7 +9,7 @@ from .models import (
     Equipment, Incident, IncidentEquipment, IncidentAssignment, UserBuildingAssignment, PersonnelTask, WorkLog,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
     MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
-    Backup, BackupSchedule, LoginHistory, SystemLog
+    Backup, BackupSchedule, LoginHistory, SystemLog, TaskSchedulerConfig
 )
 
 User = get_user_model()
@@ -23,7 +23,10 @@ class UserSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = User
-        fields = ['id', 'username', 'email', 'full_name', 'phone', 'department', 'role', 'status', 'permissions', 'password', 'created_at', 'last_login']
+        fields = [
+            'id', 'username', 'email', 'full_name', 'phone', 'department', 'role', 'status',
+            'permissions', 'telegram_chat_id', 'password', 'created_at', 'last_login'
+        ]
         read_only_fields = ['id', 'created_at', 'last_login']
     
     def to_representation(self, instance):
@@ -1184,3 +1187,18 @@ class SystemLogSerializer(serializers.ModelSerializer):
         model = SystemLog
         fields = '__all__'
         read_only_fields = ['id', 'created_at']
+
+
+class TaskSchedulerConfigSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TaskSchedulerConfig
+        fields = [
+            'id',
+            'reminder_enabled',
+            'reminder_hours_before_due',
+            'daily_digest_enabled',
+            'daily_digest_time',
+            'timezone',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'updated_at']

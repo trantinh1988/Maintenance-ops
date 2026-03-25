@@ -36,6 +36,7 @@ import {
   DatabaseOutlined,
   ExclamationCircleOutlined,
   MenuOutlined,
+  CheckSquareOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import api, { getResponseData } from '../../utils/api'
@@ -220,6 +221,29 @@ const AppLayout = () => {
       ],
     },
     {
+      key: '/tasks-hub',
+      icon: <CheckSquareOutlined />,
+      label: 'Task công việc',
+      children: [
+        {
+          key: '/tasks',
+          label: 'Danh sách Task (Telegram)',
+        },
+        {
+          key: '/tasks/create',
+          label: 'Tạo Task (Trung tâm)',
+        },
+        {
+          key: '/telegram-link',
+          label: 'Liên kết Telegram',
+        },
+        {
+          key: '/tasks/health',
+          label: 'Sức khỏe Task service',
+        },
+      ],
+    },
+    {
       key: '/assignments',
       icon: <TeamOutlined />,
       label: 'Điều phối công việc',
@@ -257,6 +281,11 @@ const AppLayout = () => {
       key: '/users',
       icon: <UserOutlined />,
       label: 'Quản lý người dùng',
+    }] : []),
+    ...(user?.role === 'admin' ? [{
+      key: '/system/task-scheduler',
+      icon: <BellOutlined />,
+      label: 'Lịch Task & Telegram',
     }] : []),
     {
       key: '/backup',
@@ -655,8 +684,9 @@ const AppLayout = () => {
           selectedKeys={[
             location.pathname,
             ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
-            ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') ? ['/users-menu'] : []),
+            ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') || location.pathname.startsWith('/system') ? ['/users-menu'] : []),
             ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
+            ...(location.pathname.startsWith('/tasks') || location.pathname.startsWith('/telegram-link') ? ['/tasks-hub'] : []),
           ]}
           defaultOpenKeys={menuItems
             .filter(item => item.children)
@@ -692,8 +722,9 @@ const AppLayout = () => {
             selectedKeys={[
               location.pathname,
               ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
-              ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') ? ['/users-menu'] : []),
+              ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') || location.pathname.startsWith('/system') ? ['/users-menu'] : []),
               ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
+            ...(location.pathname.startsWith('/tasks') || location.pathname.startsWith('/telegram-link') ? ['/tasks-hub'] : []),
             ]}
             defaultOpenKeys={menuItems
               .filter(item => item.children)

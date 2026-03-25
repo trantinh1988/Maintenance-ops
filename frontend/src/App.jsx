@@ -22,6 +22,11 @@ import Users from './pages/Users'
 import AdminUsers from './pages/AdminUsers'
 import EmployeeUsers from './pages/EmployeeUsers'
 import Backup from './pages/Backup'
+import Tasks from './pages/Tasks'
+import TaskServiceHealth from './pages/TaskServiceHealth'
+import TelegramBinding from './pages/TelegramBinding'
+import TaskCreateCentral from './pages/TaskCreateCentral'
+import TaskSchedulerSettings from './pages/TaskSchedulerSettings'
 import { useAuthStore } from './store/authStore'
 import ProtectedRoute from './components/ProtectedRoute'
 import AdminRoute from './components/AdminRoute'
@@ -86,12 +91,20 @@ function App() {
           
           {/* Backup Routes - Chỉ admin mới có quyền */}
           <Route path="backup" element={<AdminRoute><Backup /></AdminRoute>} />
+          <Route path="system/task-scheduler" element={<AdminRoute><TaskSchedulerSettings /></AdminRoute>} />
           
+          {/* Task microservice (FastAPI + queue) */}
+          <Route path="tasks" element={<Tasks />} />
+          <Route path="tasks/health" element={<TaskServiceHealth />} />
+          <Route path="tasks/create" element={<TaskCreateCentral />} />
+          <Route path="telegram-link" element={<TelegramBinding />} />
+
           {/* Assignments Routes */}
           <Route path="assignments" element={<Assignments />} />
           <Route path="assignments/add" element={<Assignments />} />
           <Route path="assignments/list" element={<Assignments />} />
           <Route path="assignments/construction" element={<ConstructionWork />} />
+          <Route path="construction" element={<ConstructionWork />} />
           {/* Legacy Lịch công tác URL dưới Điều phối → redirect sang báo cáo */}
           <Route path="assignments/schedule" element={<Navigate to="/reports/employee" replace />} />
           

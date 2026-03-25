@@ -1,1 +1,0 @@
-Error response from daemon: cannot remove container "maintenance_ops_ollama": container is running: stop the container before removing or force remove

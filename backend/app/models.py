@@ -160,6 +160,10 @@ class User(AbstractBaseUser):
     role = models.CharField(max_length=50, default='technician', db_index=True, help_text='Mã vai trò từ bảng roles')
     status = models.CharField(max_length=50, default='active', db_index=True)
     permissions = models.JSONField(default=dict, blank=True, help_text='Phân quyền chi tiết theo hạng mục')
+    # Telegram binding (one-time token -> chat_id)
+    telegram_chat_id = models.BigIntegerField(null=True, blank=True, db_index=True)
+    telegram_token = models.CharField(max_length=128, null=True, blank=True, db_index=True)
+    telegram_token_created_at = models.DateTimeField(null=True, blank=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     last_login = models.DateTimeField(null=True, blank=True)
@@ -1521,6 +1525,14 @@ class Backup(models.Model):
     file_size = models.BigIntegerField(default=0, help_text='Kích thước file (bytes)')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='in_progress')
     description = models.TextField(blank=True, null=True)
+    schedule = models.ForeignKey(
+        'BackupSchedule',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='backups',
+        help_text='Lịch backup tạo bản ghi này (null = backup thủ công)',
+    )
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='backups_created')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -1635,3 +1647,70 @@ class SystemLog(models.Model):
     
     def __str__(self):
         return f"{self.get_action_display()} {self.get_task_type_display()} #{self.task_id} by {self.user_name or 'Unknown'}"
+
+
+class TaskSchedulerConfig(models.Model):
+    """
+    Singleton (pk=1): cấu hình báo cáo / nhắc hạn Task (microservice) qua Telegram.
+    Worker Task service đọc qua endpoint nội bộ có bí mật.
+    """
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    reminder_enabled = models.BooleanField(default=True, help_text='Bật nhắc trước deadline')
+    reminder_hours_before_due = models.PositiveIntegerField(
+        default=24,
+        help_text='Số giờ trước hạn để gửi nhắc (task chưa done/pending)',
+    )
+    daily_digest_enabled = models.BooleanField(default=False, help_text='Bật báo cáo tóm tắt hằng ngày')
+    daily_digest_time = models.TimeField(
+        null=True,
+        blank=True,
+        help_text='Giờ gửi báo cáo (theo timezone bên dưới), ví dụ 08:00',
+    )
+    timezone = models.CharField(max_length=64, default='Asia/Ho_Chi_Minh', help_text='Múi giờ cho digest & nhắc')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'task_scheduler_config'
+        verbose_name = 'Cấu hình lịch Task / Telegram'
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(
+            pk=1,
+            defaults={
+                'reminder_enabled': True,
+                'reminder_hours_before_due': 24,
+                'daily_digest_enabled': False,
+                'timezone': 'Asia/Ho_Chi_Minh',
+            },
+        )
+        return obj
+
+    def __str__(self):
+        return 'Task scheduler config'
+
+
+class TaskModuleIdempotency(models.Model):
+    """
+    Idempotency mapping cho luồng Task trung tâm (Django router tạo module record).
+    """
+
+    idempotency_key = models.CharField(max_length=128, unique=True, db_index=True)
+    task_type = models.CharField(max_length=32, db_index=True)
+    source = models.CharField(max_length=64, default='maintenance_ops', db_index=True)
+    source_id = models.IntegerField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'task_module_idempotency'
+        indexes = [
+            models.Index(fields=['source', 'source_id']),
+        ]
+
+    def __str__(self):
+        return f"{self.task_type}:{self.source}#{self.source_id}"

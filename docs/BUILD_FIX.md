@@ -1,4 +1,4 @@
-# Build Fix - AI Chat Component
+# Build Fix - Reports.jsx (async / forEach)
 
 ## Vấn đề đã sửa
 
@@ -47,4 +47,4 @@ docker-compose up -d --build
 
 ## Kiểm tra
 
-Sau khi rebuild, AI Chat button sẽ xuất hiện ở góc dưới bên phải màn hình.
+Sau khi rebuild, mở ứng dụng và kiểm tra trang Báo cáo (`Reports`) hoạt động bình thường.

@@ -17,10 +17,23 @@ from .views import (
     DashboardView, UserBuildingAssignmentViewSet,
     PersonnelTaskViewSet, WorkLogViewSet, MaintenanceCycleViewSet,
     MaintenancePlanViewSet, MaintenancePlanItemViewSet, MaintenanceHistoryViewSet, MaintenanceReportViewSet,
-    ReportsViewSet, ConstructionWorkViewSet, WarrantyProjectViewSet, LoginHistoryViewSet, SystemLogViewSet
+    ReportsViewSet, ConstructionWorkViewSet, WarrantyProjectViewSet,
+    LoginHistoryViewSet, SystemLogViewSet, task_service_webhook,
 )
 from .backup_views import BackupViewSet
 from .backup_schedule_views import BackupScheduleViewSet
+from .task_scheduler_views import (
+    TaskSchedulerConfigView,
+    TaskSchedulerTelegramTestView,
+    TaskSchedulerWorkerConfigView,
+)
+from .telegram_views import (
+    TelegramGenerateTokenView,
+    TelegramAcceptTokenView,
+    TelegramUserByChatIdView,
+    TaskSyncUpdateStatusView,
+)
+from .task_router_views import TaskRouterInternalCreateView
 
 # Health check endpoint for Docker
 @api_view(['GET'])
@@ -66,6 +79,15 @@ router.register(r'system-logs', SystemLogViewSet, basename='system-log')
 
 urlpatterns = [
     path('health/', health_check, name='health_check'),
+    path('system/task-scheduler/', TaskSchedulerConfigView.as_view(), name='task_scheduler_config'),
+    path('system/task-scheduler/telegram-test/', TaskSchedulerTelegramTestView.as_view(), name='task_scheduler_telegram_test'),
+    path('internal/task-scheduler-config/', TaskSchedulerWorkerConfigView.as_view(), name='task_scheduler_worker_config'),
+    path('telegram/generate-token/', TelegramGenerateTokenView.as_view(), name='telegram_generate_token'),
+    path('telegram/accept-token/', TelegramAcceptTokenView.as_view(), name='telegram_accept_token'),
+    path('telegram/user-by-chat-id/<int:chat_id>/', TelegramUserByChatIdView.as_view(), name='telegram_user_by_chat_id'),
+    path('task-sync/update-status/', TaskSyncUpdateStatusView.as_view(), name='task_sync_update_status'),
+    path('task-router/route-task-to-module/', TaskRouterInternalCreateView.as_view(), name='task_router_internal_create'),
+    path('integrations/task-webhook/', task_service_webhook, name='task_service_webhook'),
     path('auth/login/', CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('dashboard/', DashboardView.as_view({'get': 'list'}), name='dashboard'),

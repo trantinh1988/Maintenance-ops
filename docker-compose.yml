@@ -27,7 +27,7 @@ services:
     command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
 
   # =========================
-  # Redis - Cache
+  # Redis (cache Django + queue Task service, DB index khác nhau)
   # =========================
   redis:
     image: redis:7-alpine
@@ -44,6 +44,109 @@ services:
       retries: 10
 
   # =========================
+  # Task service (FastAPI + SQLite)
+  # =========================
+  task-backend:
+    build: ./task-service
+    container_name: maintenance_ops_task_api
+    restart: always
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: sqlite:////data/tasks.db
+      REDIS_URL: redis://redis:6379/2
+      TASK_API_KEY: ${TASK_API_KEY:-change-me-task-api-key}
+      TASK_SERVICE_DJANGO_INTERNAL_SECRET: ${TASK_SERVICE_DJANGO_INTERNAL_SECRET:-change-me-django-internal-secret}
+      TASK_ROUTER_INTERNAL_SECRET: ${TASK_ROUTER_INTERNAL_SECRET:-${TASK_SYNC_WEBHOOK_SECRET:-change-me-webhook-secret}}
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      DJANGO_WEBHOOK_URL: http://backend:8000/api/task-sync/update-status/
+      TASK_SYNC_WEBHOOK_SECRET: ${TASK_SYNC_WEBHOOK_SECRET:-change-me-webhook-secret}
+      TASK_TELEGRAM_INTERNAL_SECRET: ${TASK_TELEGRAM_INTERNAL_SECRET:-${TASK_SYNC_WEBHOOK_SECRET:-change-me-webhook-secret}}
+      TASK_APP_LOG_PATH: /var/log/task-service/app.log
+    volumes:
+      - task_sqlite_data:/data
+      - task_service_logs:/var/log/task-service
+    expose:
+      - "8080"
+    networks:
+      - maintenance_net
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')\" || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # =========================
+  # Task worker (RQ — gửi Telegram async)
+  # =========================
+  task-worker:
+    build: ./task-service
+    container_name: maintenance_ops_task_worker
+    restart: always
+    depends_on:
+      redis:
+        condition: service_healthy
+      task-backend:
+        condition: service_started
+      backend:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: sqlite:////data/tasks.db
+      REDIS_URL: redis://redis:6379/2
+      TASK_API_KEY: ${TASK_API_KEY:-change-me-task-api-key}
+      TASK_SERVICE_DJANGO_INTERNAL_SECRET: ${TASK_SERVICE_DJANGO_INTERNAL_SECRET:-change-me-django-internal-secret}
+      TASK_ROUTER_INTERNAL_SECRET: ${TASK_ROUTER_INTERNAL_SECRET:-${TASK_SYNC_WEBHOOK_SECRET:-change-me-webhook-secret}}
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      DJANGO_INTERNAL_BASE_URL: http://backend:8000/api
+      TASK_WORKER_INTERNAL_SECRET: ${TASK_WORKER_INTERNAL_SECRET:-change-me-worker-secret}
+      TASK_TELEGRAM_INTERNAL_SECRET: ${TASK_TELEGRAM_INTERNAL_SECRET:-${TASK_SYNC_WEBHOOK_SECRET:-change-me-webhook-secret}}
+      TASK_WORKER_LOG_PATH: /var/log/task-service/worker.log
+    volumes:
+      - task_sqlite_data:/data
+      - task_service_logs:/var/log/task-service
+    command: ["python", "-m", "app.worker"]
+    networks:
+      - maintenance_net
+
+  # =========================
+  # Task Telegram bot (polling)
+  # =========================
+  task-bot:
+    build: ./task-service
+    container_name: maintenance_ops_task_bot
+    restart: always
+    depends_on:
+      backend:
+        condition: service_healthy
+      task-backend:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: sqlite:////data/tasks.db
+      REDIS_URL: redis://redis:6379/2
+      TASK_API_KEY: ${TASK_API_KEY:-change-me-task-api-key}
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TASK_SERVICE_DJANGO_INTERNAL_SECRET: ${TASK_SERVICE_DJANGO_INTERNAL_SECRET:-change-me-django-internal-secret}
+      TASK_TELEGRAM_INTERNAL_SECRET: ${TASK_TELEGRAM_INTERNAL_SECRET:-${TASK_SYNC_WEBHOOK_SECRET:-change-me-webhook-secret}}
+      TASK_ROUTER_INTERNAL_SECRET: ${TASK_ROUTER_INTERNAL_SECRET:-${TASK_SYNC_WEBHOOK_SECRET:-change-me-webhook-secret}}
+      DJANGO_INTERNAL_BASE_URL: http://backend:8000/api
+      TASK_APP_LOG_PATH: /var/log/task-service/bot.log
+    volumes:
+      - task_sqlite_data:/data
+      - task_service_logs:/var/log/task-service
+    command: ["python", "-m", "app.telegram_bot"]
+    networks:
+      - maintenance_net
+
+  # =========================
   # Backend - Django
   # =========================
   backend:
@@ -55,16 +158,26 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      task-backend:
+        condition: service_started
     environment:
       MYSQL_DATABASE: maintenance_ops
       MYSQL_USER: root
       MYSQL_ROOT_PASSWORD: root123
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
-      SECRET_KEY: your-secret-key-change-in-production
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       PYTHONUNBUFFERED: 1
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
       REDIS_URL: redis://redis:6379/1
+      TASK_SERVICE_BASE_URL: http://task-backend:8080
+      TASK_SERVICE_API_KEY: ${TASK_API_KEY:-change-me-task-api-key}
+      TASK_SYNC_WEBHOOK_SECRET: ${TASK_SYNC_WEBHOOK_SECRET:-change-me-webhook-secret}
+      TASK_WORKER_INTERNAL_SECRET: ${TASK_WORKER_INTERNAL_SECRET:-change-me-worker-secret}
+      TASK_SERVICE_DJANGO_INTERNAL_SECRET: ${TASK_SERVICE_DJANGO_INTERNAL_SECRET:-change-me-django-internal-secret}
+      TASK_TELEGRAM_INTERNAL_SECRET: ${TASK_TELEGRAM_INTERNAL_SECRET:-${TASK_SYNC_WEBHOOK_SECRET:-change-me-webhook-secret}}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TASK_ROUTER_INTERNAL_SECRET: ${TASK_ROUTER_INTERNAL_SECRET:-${TASK_SYNC_WEBHOOK_SECRET:-change-me-webhook-secret}}
     volumes:
       - ./backend:/app
     ports:
@@ -117,6 +230,8 @@ services:
         condition: service_started
       backend:
         condition: service_healthy
+      task-backend:
+        condition: service_healthy
     ports:
       - "3001:80"
     networks:
@@ -131,6 +246,10 @@ services:
 
 volumes:
   mysql_data:
+    driver: local
+  task_sqlite_data:
+    driver: local
+  task_service_logs:
     driver: local
 
 networks:

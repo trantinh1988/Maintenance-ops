@@ -82,9 +82,10 @@ from .serializers import (
     RepairSerializer, ConstructionWorkSerializer, WarrantyProjectSerializer,
     BackupSerializer, LoginHistorySerializer, SystemLogSerializer
 )
-from .permissions import IsAdminUser, IsAdminOrReadOnly, IsAdminOrManager, IsAdminOrManagerOrReadOnly
+from .permissions import IsAdminUser, IsAdminOrReadOnly, IsAdminOrReadOnlyWithTaskService, IsAdminOrManager, IsAdminOrManagerOrReadOnly
 from .constants import UserRole, Status, IncidentStatus, RepairStatus, WarrantyStatus
 from .services import UserService
+from .services.task_integration import create_task_from_event
 
 
 class RoleViewSet(viewsets.ModelViewSet):
@@ -101,7 +102,7 @@ class RoleViewSet(viewsets.ModelViewSet):
 class UserViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all()
     serializer_class = UserSerializer
-    permission_classes = [IsAdminOrReadOnly]  # Admin có quyền đầy đủ, user khác chỉ xem
+    permission_classes = [IsAdminOrReadOnlyWithTaskService]  # Admin có quyền đầy đủ, user khác chỉ xem
     filterset_fields = ['role', 'status']
     search_fields = ['username', 'full_name', 'email']
     pagination_class = None  # Disable pagination for user list (usually small dataset)
@@ -1269,7 +1270,35 @@ class IncidentViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
         incident = serializer.save()
-        
+
+        try:
+            desc = incident.description or incident.error_description or ''
+            b_disp = None
+            try:
+                if incident.building_id and getattr(incident, 'building', None):
+                    b_disp = (getattr(incident.building, 'name', None) or '').strip() or None
+            except Exception:
+                b_disp = None
+            assignee_display = None
+            if getattr(request.user, 'is_authenticated', False):
+                assignee_display = (getattr(request.user, 'full_name', None) or '').strip() or None
+            create_task_from_event(
+                {
+                    'title': (incident.title or 'Sự cố')[:500],
+                    'description': desc[:4000] or None,
+                    'task_type': 'incident',
+                    'building_id': incident.building_id,
+                    'assignee_id': None,
+                    'assignee_display': assignee_display,
+                    'building_display': b_disp,
+                    'due_time': None,
+                    'source': 'maintenance_ops',
+                    'source_id': incident.id,
+                }
+            )
+        except Exception as exc:
+            logger.warning('create_task_from_event (Incident): %s', exc, exc_info=True)
+
         # Create equipment associations
         if equipment_ids:
             for equipment_id in equipment_ids:
@@ -1347,6 +1376,43 @@ class IncidentViewSet(viewsets.ModelViewSet):
                 user=user,
                 status='assigned'
             )
+
+            # Task service (Telegram queue) — gửi đúng người được phân công
+            try:
+                building_display = None
+                try:
+                    if getattr(incident, "building", None):
+                        building_display = (getattr(incident.building, "name", None) or "").strip() or None
+                except Exception:
+                    building_display = None
+
+                system_type_display = None
+                try:
+                    if getattr(incident, "system_type", None):
+                        system_type_display = (getattr(incident.system_type, "name", None) or "").strip() or None
+                except Exception:
+                    system_type_display = None
+
+                assignee_display = (getattr(user, "full_name", None) or "").strip() or None
+
+                create_task_from_event(
+                    {
+                        "title": (incident.title or "Sự cố")[:500],
+                        "description": (incident.description or incident.error_description or None),
+                        "task_type": "incident",
+                        "building_id": incident.building_id,
+                        "system_type_id": incident.system_type_id,
+                        "system_type_display": system_type_display,
+                        "assignee_id": user.id,
+                        "assignee_display": assignee_display,
+                        "building_display": building_display,
+                        "due_time": None,
+                        "source": "maintenance_ops",
+                        "source_id": assignment.id,
+                    }
+                )
+            except Exception as exc:
+                logger.warning("create_task_from_event (Incident.assign): %s", exc, exc_info=True)
 
             # Update incident status if it's open
             if incident.status == 'open':
@@ -1534,6 +1600,78 @@ class RepairViewSet(viewsets.ModelViewSet):
         if repair.warranty_status == 'unknown' and repair.warranty_start_date and repair.warranty_period_months:
             repair.warranty_status = repair.calculate_warranty_status()
             repair.save(update_fields=['warranty_status'])
+
+        try:
+            building_id = None
+            system_type_id = None
+            if repair.equipment_id:
+                try:
+                    eq = Equipment.objects.select_related('building', 'system_type').filter(pk=repair.equipment_id).first()
+                    if eq:
+                        building_id = eq.building_id
+                        system_type_id = eq.system_type_id
+                except Exception:
+                    building_id = None
+                    system_type_id = None
+            title_src = (repair.description or '').strip() or (repair.equipment_name or 'Sửa chữa thiết bị')
+            title_line = title_src.split('\n', 1)[0][:500]
+            assignee_id = None
+            if repair.assigned_to_ids:
+                try:
+                    assignee_id = int(repair.assigned_to_ids[0])
+                except (TypeError, ValueError, IndexError):
+                    assignee_id = None
+            if assignee_id is None and repair.created_by_id:
+                assignee_id = repair.created_by_id
+            due_time = None
+            if repair.expected_return_date:
+                due_time = repair.expected_return_date.isoformat()
+            building_display = None
+            try:
+                if repair.equipment_id:
+                    eq = Equipment.objects.select_related('building', 'system_type').filter(pk=repair.equipment_id).first()
+                    if eq and getattr(eq, 'building', None):
+                        building_display = (getattr(eq.building, 'name', None) or '').strip() or None
+            except Exception:
+                building_display = None
+            if not building_display and repair.building_name:
+                building_display = (str(repair.building_name).strip() or None)
+            system_type_display = None
+            try:
+                if repair.equipment_id:
+                    eq2 = Equipment.objects.select_related('system_type').filter(pk=repair.equipment_id).first()
+                    if eq2 and getattr(eq2, 'system_type', None):
+                        system_type_display = (getattr(eq2.system_type, 'name', None) or '').strip() or None
+            except Exception:
+                system_type_display = None
+            if not system_type_display and repair.system_type_name:
+                system_type_display = (str(repair.system_type_name).strip() or None)
+            assignee_display = None
+            if assignee_id:
+                try:
+                    u = User.objects.filter(pk=assignee_id).only('full_name').first()
+                    if u:
+                        assignee_display = (u.full_name or '').strip() or None
+                except Exception:
+                    assignee_display = None
+            create_task_from_event(
+                {
+                    'title': title_line,
+                    'description': (repair.description or repair.technical_report or '')[:4000] or None,
+                    'task_type': 'repair',
+                    'building_id': building_id,
+                    'system_type_id': system_type_id,
+                    'assignee_id': assignee_id,
+                    'assignee_display': assignee_display,
+                    'building_display': building_display,
+                    'system_type_display': system_type_display,
+                    'due_time': due_time,
+                    'source': 'maintenance_ops',
+                    'source_id': repair.id,
+                }
+            )
+        except Exception as exc:
+            logger.warning('create_task_from_event (Repair): %s', exc, exc_info=True)
     
     def perform_update(self, serializer):
         """Handle image deletion when delete flag is sent"""
@@ -2310,10 +2448,58 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
                     role=role,
                     status='active'
                 )
+
+        # Task service (Telegram queue) — fail-soft, không ảnh hưởng request core.
+        # Mục tiêu: gửi task đúng người thực thi (leader nếu có, nếu không thì lấy user đầu tiên).
+        try:
+            if task.work_type == "maintenance":
+                assignee_user_id = None
+                assignee_display = None
+                if getattr(task, "leader_id", None):
+                    assignee_user_id = task.leader_id
+                    if getattr(task, "leader", None):
+                        assignee_display = (task.leader.full_name or "").strip() or None
+                elif user_ids:
+                    assignee_user_id = user_ids[0]
+
+                if assignee_user_id:
+                    due_time = task.end_date or task.execution_date
+                    due_iso = due_time.isoformat() if getattr(due_time, "isoformat", None) else None
+                    building_display = (getattr(task.building, "name", None) or "").strip() or None if getattr(task, "building_id", None) else None
+                    system_type_id = getattr(task, "system_type_id", None)
+                    system_type_display = (getattr(getattr(task, "system_type", None), "name", None) or "").strip() or None if system_type_id else None
+
+                    desc = task.description or None
+                    if task.work_type == "incident" and getattr(task, "incident", None):
+                        inc = task.incident
+                        desc = (getattr(inc, "description", None) or getattr(inc, "error_description", None) or desc)
+
+                    if task.work_type == "maintenance":
+                        title = f"Bảo trì — {building_display or task.building_id}"
+                        if system_type_display:
+                            title = f"{title} / {system_type_display}"
+
+                    create_task_from_event(
+                        {
+                            "title": str(title)[:500],
+                            "description": desc[:4000] if desc else None,
+                            "task_type": task.work_type,
+                            "building_id": getattr(task, "building_id", None),
+                            "system_type_id": system_type_id,
+                            "system_type_display": system_type_display,
+                            "assignee_id": int(assignee_user_id),
+                            "assignee_display": assignee_display,
+                            "building_display": building_display,
+                            "due_time": due_iso,
+                            "source": "maintenance_ops",
+                            "source_id": task.id,
+                        }
+                    )
+
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("create_task_from_event (PersonnelTask): %s", exc, exc_info=True)
         
         # Nếu là phân công bảo trì, cập nhật MaintenancePlanItem (bỏ qua khi tạo từ trang Kế hoạch thực hiện)
-        import logging
-        logger = logging.getLogger(__name__)
         from_execution_plan = getattr(task, 'from_execution_plan', False)
         if from_execution_plan:
             logger.info(f'[CREATE] PersonnelTask {task.id} from_execution_plan=True: bỏ qua đồng bộ MaintenancePlanItem, chỉ ghi nhận tại Kế hoạch thực hiện.')
@@ -3423,7 +3609,33 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=plan_data)
         serializer.is_valid(raise_exception=True)
         plan = serializer.save()
-        
+
+        # Task service (không fail request nếu lỗi)
+        try:
+            schedule = MaintenanceSchedule.objects.select_related('building', 'system_type').get(pk=plan.schedule_id)
+            b_name = schedule.building.name if schedule.building_id else ''
+            s_name = schedule.system_type.name if schedule.system_type_id else ''
+            assignee_display = None
+            if getattr(request.user, 'is_authenticated', False):
+                assignee_display = (getattr(request.user, 'full_name', None) or '').strip() or None
+            building_display = (b_name or '').strip() or None
+            create_task_from_event(
+                {
+                    'title': f'Kế hoạch bảo trì — {b_name} / {s_name}'[:500],
+                    'description': (plan.notes or '')[:4000] or None,
+                    'task_type': 'maintenance',
+                    'building_id': schedule.building_id,
+                    'assignee_id': None,
+                    'assignee_display': None,
+                    'building_display': building_display,
+                    'due_time': plan.end_date.isoformat() if plan.end_date else None,
+                    'source': 'maintenance_ops',
+                    'source_id': plan.id,
+                }
+            )
+        except Exception as exc:
+            logger.warning('create_task_from_event (MaintenancePlan): %s', exc, exc_info=True)
+
         return Response(serializer.data, status=http_status.HTTP_201_CREATED)
 
     @action(detail=False, methods=['get'], url_path='debug-sync', permission_classes=[])
@@ -6148,3 +6360,24 @@ class SystemLogViewSet(viewsets.ReadOnlyModelViewSet):
             queryset = queryset.filter(created_at__lte=date_to)
         
         return queryset.order_by('-created_at')
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def task_service_webhook(request):
+    """
+    Webhook tùy chọn: Task service gọi khi cập nhật trạng thái (đồng bộ ngược).
+    Bảo vệ bằng header X-Task-Webhook-Secret khớp TASK_SYNC_WEBHOOK_SECRET.
+    Không sửa logic nghiệp vụ — chỉ ghi log có cấu trúc để mở rộng sau.
+    """
+    expected = (os.getenv('TASK_SYNC_WEBHOOK_SECRET') or '').strip()
+    if not expected:
+        return Response({'detail': 'webhook disabled'}, status=http_status.HTTP_503_SERVICE_UNAVAILABLE)
+    got = (request.headers.get('X-Task-Webhook-Secret') or '').strip()
+    if got != expected:
+        return Response({'detail': 'forbidden'}, status=http_status.HTTP_403_FORBIDDEN)
+    logger.info(
+        'task_service_webhook: %s',
+        request.data if isinstance(request.data, (dict, list)) else str(request.data)[:2000],
+    )
+    return Response({'ok': True}, status=http_status.HTTP_200_OK)

@@ -16,7 +16,18 @@ export default defineConfig({
     ],
     watch: {
       usePolling: true
-    }
+    },
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
+      '/task-api': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/task-api/, '') || '/',
+      },
+    },
     // Lưu ý: HMR (Hot Module Replacement) có thể không hoạt động qua reverse proxy
     // Nếu cần HMR, có thể truy cập trực tiếp frontend:3000 hoặc cấu hình WebSocket proxy trong Nginx
   },

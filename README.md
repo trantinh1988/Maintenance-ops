@@ -38,7 +38,7 @@ Hệ thống được thiết kế để quản lý:
 - **Framework**: Django 6.0 + Django REST Framework 3.14
 - **Database**: MySQL 8.0 (Production) / SQLite3 (Testing/Portable)
 - **Authentication**: JWT (djangorestframework-simplejwt)
-- **API Documentation**: Tự động tại `/api/docs` (Swagger)
+- **API**: REST JSON dưới tiền tố `/api/` (không cấu hình Swagger/OpenAPI tích hợp; có thể dùng Postman hoặc Browsable API của DRF khi bật DEBUG)
 
 #### Frontend
 - **Framework**: React 18 + Vite 5
@@ -50,7 +50,17 @@ Hệ thống được thiết kế để quản lý:
 #### Infrastructure
 - **Containerization**: Docker + Docker Compose
 - **Database**: MySQL 8.0 với UTF8MB4
+- **Cache**: Redis (trong Compose) qua `REDIS_URL` — nếu không có biến này thì Django dùng `LocMemCache`
+- **Reverse proxy**: Nginx (`nginx/default.conf`) — `/` → frontend, `/api/` → Django, `/task-api/` → Task service (FastAPI), `/media/` và `/static/` → backend
+- **Task microservice**: FastAPI + SQLite + Redis/RQ + worker Telegram — tích hợp Django chỉ qua HTTP (`TASK_SERVICE_BASE_URL`), không dùng chung DB
 - **Portable Version**: Hỗ trợ chạy không cần Docker (SQLite)
+
+#### Luồng vận hành tổng quát (Docker Compose)
+
+1. **Khởi động**: `docker-compose` dựng **MySQL** → **Redis** → **task-backend** (FastAPI) + **task-worker** (RQ) → **backend** Django → **frontend** → **nginx** (cổng host thường dùng **3001**).
+2. **Trình duyệt**: người dùng mở giao diện React; đăng nhập nhận JWT; mọi thao tác nghiệp vụ gọi `axios` tới `/api/...` (hoặc `http://localhost:8000/api` khi dev không qua proxy).
+3. **Django**: `app.urls` đăng ký ViewSet/route (công trình, thiết bị, bảo trì, sự cố, sửa chữa, backup, …); quyền qua `permissions.py` + JWT.
+4. **File upload**: lưu theo `MEDIA_ROOT`; phục vụ qua `/media/...` (nginx chuyển tiếp tới backend).
 
 ---
 
@@ -367,51 +377,102 @@ VITE_API_URL=http://localhost:8000/api
 
 ```
 Maintenance-ops/
-├── backend/                    # Django Backend
-│   ├── app/                    # Main application
-│   │   ├── models.py          # Database models
-│   │   ├── views.py           # API views
-│   │   ├── serializers.py     # DRF serializers
-│   │   ├── urls.py            # URL routing
-│   │   ├── permissions.py     # Permission classes
-│   │   ├── migrations/        # Database migrations
-│   │   └── management/        # Custom commands
-│   ├── maintenance_ops/       # Django project settings
-│   │   ├── settings.py        # Production settings (MySQL)
-│   │   ├── settings_portable.py  # Portable settings (SQLite)
-│   │   └── urls.py            # Root URL config
-│   ├── manage.py              # Django management script
-│   ├── requirements.txt       # Python dependencies
-│   ├── Dockerfile             # Backend Docker image
-│   ├── runserver_sqlite.bat  # Script chạy SQLite
-│   └── migrate_sqlite.bat     # Script migrate SQLite
+├── backend/                         # Django REST API
+│   ├── app/                         # App chính
+│   │   ├── management/commands/     # Lệnh Django tùy chỉnh
+│   │   │   ├── add_organization.py
+│   │   │   ├── apply_repair_migration.py
+│   │   │   ├── clear_execution_plan_tasks.py
+│   │   │   ├── create_cycles_table.py
+│   │   │   ├── export_sql_seed.py
+│   │   │   ├── init_db.py
+│   │   │   ├── reset_password.py
+│   │   │   ├── restore_data.py
+│   │   │   └── run_scheduled_backups.py
+│   │   ├── migrations/              # Migration CSDL
+│   │   ├── services/              # Tầng dịch vụ (vd. user_service)
+│   │   ├── models.py
+│   │   ├── views.py
+│   │   ├── serializers.py
+│   │   ├── urls.py
+│   │   ├── permissions.py
+│   │   ├── auth_views.py            # Đăng nhập / xác thực
+│   │   ├── backup_views.py
+│   │   ├── backup_schedule_views.py
+│   │   ├── admin.py
+│   │   ├── config.py
+│   │   ├── constants.py
+│   │   └── apps.py
+│   ├── management/commands/         # Lệnh cấp project (vd. check_db_structure)
+│   ├── maintenance_ops/             # Cấu hình Django
+│   │   ├── settings.py              # Môi trường chính (MySQL)
+│   │   ├── settings_portable.py     # Chạy portable (SQLite)
+│   │   ├── urls.py
+│   │   └── wsgi.py
+│   ├── manage.py
+│   ├── requirements.txt
+│   ├── Dockerfile
+│   ├── .dockerignore
+│   └── *.bat, *.ps1, setup.bat …    # Cài đặt, migrate, chạy SQLite/MySQL, export seed
 │
-├── frontend/                   # React Frontend
+├── frontend/                        # React + Vite
 │   ├── src/
-│   │   ├── components/        # React components
-│   │   │   └── Layout/       # Layout components
-│   │   ├── pages/            # Page components
-│   │   │   ├── Dashboard.jsx
+│   │   ├── components/
+│   │   │   ├── Layout/AppLayout.jsx
+│   │   │   ├── AdminRoute.jsx
+│   │   │   ├── ProtectedRoute.jsx
+│   │   │   └── ErrorBoundary.jsx
+│   │   ├── pages/
+│   │   │   ├── Maintenance/         # constants.js, hooks.js, utils.js
+│   │   │   ├── AdminUsers.jsx
+│   │   │   ├── Assignments.jsx
+│   │   │   ├── Backup.jsx
+│   │   │   ├── BuildingDashboard.jsx
 │   │   │   ├── Buildings.jsx
+│   │   │   ├── ConstructionWork.jsx
+│   │   │   ├── Dashboard.jsx
+│   │   │   ├── EmployeeUsers.jsx
 │   │   │   ├── Equipment.jsx
-│   │   │   ├── Maintenance.jsx
 │   │   │   ├── Incidents.jsx
+│   │   │   ├── Login.jsx
+│   │   │   ├── Maintenance.jsx
+│   │   │   ├── MaintenanceExecution.jsx
+│   │   │   ├── MaintenanceHistory.jsx
+│   │   │   ├── MaintenancePlan.jsx
+│   │   │   ├── MaintenanceReports.jsx
+│   │   │   ├── Personnel.jsx
+│   │   │   ├── Permissions.jsx
 │   │   │   ├── Repairs.jsx
+│   │   │   ├── RepairRevenue.jsx
 │   │   │   ├── Reports.jsx
-│   │   │   └── ...
-│   │   ├── store/            # Zustand stores
-│   │   ├── utils/            # Utilities
-│   │   ├── App.jsx           # Main app component
-│   │   └── main.jsx          # Entry point
-│   ├── package.json          # Node dependencies
-│   ├── vite.config.js        # Vite configuration
-│   └── Dockerfile            # Frontend Docker image
+│   │   │   ├── SystemDetails.jsx
+│   │   │   ├── Users.jsx
+│   │   │   ├── WarrantyProjects.jsx
+│   │   │   └── WorkSchedule.jsx
+│   │   ├── hooks/useAutoLogout.js
+│   │   ├── store/authStore.js
+│   │   ├── utils/                   # api.js, reportLogo.js
+│   │   ├── App.jsx
+│   │   └── main.jsx
+│   ├── assets/                      # css/, js/ tĩnh (style, api.js, …)
+│   ├── public/                      # favicon, vite.svg
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── vite.config.js
+│   ├── nginx.conf
+│   ├── Dockerfile
+│   └── .dockerignore
 │
-├── docker-compose.yml         # Docker Compose config
-├── start-dev.bat             # Script khởi động dev
-├── start-backend.bat          # Script khởi động backend
-├── stop-dev.bat              # Script dừng dev
-└── README.md                 # File này
+├── docs/                            # Hướng dẫn triển khai, xử lý lỗi 502/504, checklist…
+├── nginx/                           # Cấu hình proxy (default.conf)
+├── uploads/                         # Thư mục upload khi chạy (media)
+├── docker-compose.yml
+├── start-dev.bat                    # Khởi động môi trường dev
+├── start-backend.bat
+├── stop-dev.bat
+├── migrate_docker.bat, migrate_local.bat, migrate.bat …
+├── deploy_public_domains.bat, docker-build-fix.ps1 …
+└── README.md                        # File này (và các .md/.bat hỗ trợ khác ở thư mục gốc)
 ```
 
 ---
@@ -775,6 +836,52 @@ docker exec maintenance_ops_backend python manage.py migrate
 ### Tài liệu bổ sung
 - API Documentation: http://localhost:8000/api/docs
 - Django Admin: http://localhost:8000/admin/
+
+---
+
+## Task microservice & Telegram (production)
+
+### Biến môi trường (Docker Compose)
+
+| Biến | Mô tả |
+|------|--------|
+| `TASK_API_KEY` | Khóa chung: Django gửi `X-API-Key` khi tạo task; Task API yêu cầu cho `POST /tasks`. |
+| `SECRET_KEY` | Phải **trùng** giữa Django và Task service để frontend gọi `GET/PATCH /tasks` bằng JWT. |
+| `TASK_SYNC_WEBHOOK_SECRET` | Bảo vệ webhook đồng bộ ngược: `POST /api/integrations/task-webhook/`. |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Worker gửi thông báo (queue, có retry). |
+| `TASK_WORKER_INTERNAL_SECRET` | Bí mật nội bộ: worker gọi Django lấy cấu hình lịch; trùng giá trị trên **backend** và **task-worker**. |
+| `DJANGO_INTERNAL_BASE_URL` | (Worker) Mặc định `http://backend:8000/api` — không cần đổi trong Compose. |
+
+### Luồng
+
+1. Tạo **Kế hoạch bảo trì** / **Sự cố** / **Sửa chữa** trong Django → sau khi lưu DB, `create_task_from_event()` gọi Task API (timeout 3s, retry; lỗi chỉ log).
+2. Task API lưu SQLite và **enqueue** job Redis — **không** gọi Telegram trong request.
+3. **task-worker** xử lý job, gửi Telegram; RQ retry tối đa 3 lần (30s / 120s / 300s). Sau **4 lần thử** (lần đầu + 3 retry), bản ghi vào **DLQ** (`failed_notifications`), không crash worker.
+
+### Giao diện
+
+Menu **Task công việc** → danh sách task, DLQ (đánh dấu đã xử lý), cập nhật trạng thái, trang health. **Dashboard** cảnh báo nếu có DLQ chưa xử lý (gọi Task API fail-soft — không làm hỏng Dashboard).
+
+**Hệ thống (admin)** → **Lịch Task & Telegram**: bật/tắt nhắc trước hạn (số giờ), giờ gửi báo cáo tóm tắt hằng ngày, múi giờ; nút **Test Telegram** gọi `POST /telegram/test` qua backend. Worker đọc cấu hình từ `GET /api/internal/task-scheduler-config/` (header `X-Task-Worker-Secret` = `TASK_WORKER_INTERNAL_SECRET`).
+
+### Đã bổ sung (an toàn, không đổi logic Django core)
+
+| Tính năng | Mô tả |
+|-----------|--------|
+| **Idempotency** | Trùng `(source, task_type, source_id)` → trả task hiện có `200`; tùy chọn header `Idempotency-Key` (lưu bảng `idempotency_keys`). |
+| **Tên hiển thị Telegram** | Django gửi thêm `assignee_display`, `building_display` khi tạo task — Task service không gọi ngược API. |
+| **DLQ** | Bảng `failed_notifications`; API `GET /dlq/summary`, `PATCH /dlq/{id}/resolve`. |
+| **Metrics** | `GET /metrics` (Prometheus text); counter lưu trên **Redis** (API + worker cùng đọc). |
+
+### Dev local (không Docker)
+
+- Django: `8000`, Task API: `uvicorn app.main:app --port 8080` trong `task-service/`, Redis local.
+- Vite đã proxy `/task-api` → `http://localhost:8080`.
+
+### Gợi ý tiếp theo (tùy chọn)
+
+- Histogram latency Telegram (Prometheus), Grafana dashboard.
+- Nút “Gửi lại Telegram” trên UI (enqueue lại job, reset `telegram_try_count` có kiểm soát).
 
 ---
 

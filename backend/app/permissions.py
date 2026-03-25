@@ -1,6 +1,7 @@
 """
 Custom Permission Classes
 """
+import os
 from rest_framework import permissions
 
 
@@ -28,6 +29,20 @@ class IsAdminOrReadOnly(permissions.BasePermission):
             request.user.is_authenticated and
             request.user.role == 'admin'
         )
+
+
+class IsAdminOrReadOnlyWithTaskService(permissions.BasePermission):
+    """
+    Allow Task service (internal) to call read endpoints without JWT.
+    Header: X-Task-Service-Secret == TASK_SERVICE_DJANGO_INTERNAL_SECRET (env).
+    """
+
+    def has_permission(self, request, view):
+        expected = (os.getenv("TASK_SERVICE_DJANGO_INTERNAL_SECRET") or "").strip()
+        got = (request.headers.get("X-Task-Service-Secret") or "").strip()
+        if expected and got and got == expected:
+            return True
+        return IsAdminOrReadOnly().has_permission(request, view)
 
 
 class IsAdminOrManager(permissions.BasePermission):

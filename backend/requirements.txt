@@ -13,3 +13,5 @@ django-filter==23.5
 
 # Redis cache backend (optional - enabled when REDIS_URL is set)
 django-redis==5.4.0
+requests>=2.31.0,<3
+python-json-logger>=2.0.7,<3

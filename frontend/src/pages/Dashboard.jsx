@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Row, Col, Card, Statistic, Tag, Spin, Progress, Badge, Empty, Button, Space, List, Divider, Modal, Descriptions, Avatar, Checkbox, Timeline } from 'antd'
+import { Row, Col, Card, Statistic, Tag, Spin, Progress, Badge, Empty, Button, Space, List, Divider, Modal, Descriptions, Avatar, Checkbox, Timeline, Alert } from 'antd'
 import {
   HomeOutlined,
   ToolOutlined,
@@ -17,6 +17,7 @@ import {
   CalendarOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import taskApi from '../utils/taskApi'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
 import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
@@ -67,6 +68,7 @@ const Dashboard = () => {
   const [incidentDetailLoading, setIncidentDetailLoading] = useState(false)
   const [scheduleDetailModalOpen, setScheduleDetailModalOpen] = useState(false)
   const [scheduleDetailRecord, setScheduleDetailRecord] = useState(null)
+  const [taskDlqSummary, setTaskDlqSummary] = useState({ unresolved_count: 0, recent: [] })
 
   // Cache endpoint nặng /maintenance/plans/from_schedules/ để tránh gọi mỗi 30s
   const maintenanceBatchesCacheRef = useRef([])
@@ -196,6 +198,7 @@ const Dashboard = () => {
         repairsRes,
         historyStatsRes,
         maintenanceTasksInProgressUniqueRes,
+        taskDlqRes,
       ] = await Promise.all([
         api.get('/buildings/', { params: { building_type: 'building', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
         api.get('/buildings/', { params: { building_type: 'building', status: 'active', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
@@ -213,7 +216,19 @@ const Dashboard = () => {
         }).catch(() => ({ data: {} })),
         // "Bảo trì đang làm": đếm UNIQUE theo (Công trình + Ngày thực hiện)
         computeUniqueMaintenanceInProgress().catch(() => ({ unique_count: 0, raw_count: 0 })),
+        // Task microservice: không làm fail Dashboard nếu service tắt hoặc JWT lỗi
+        taskApi.get('/dlq/summary', { timeout: 8000 }).catch(() => ({ data: { unresolved_count: 0, recent: [] } })),
       ])
+
+      try {
+        const d = taskDlqRes?.data || {}
+        setTaskDlqSummary({
+          unresolved_count: typeof d.unresolved_count === 'number' ? d.unresolved_count : 0,
+          recent: Array.isArray(d.recent) ? d.recent : [],
+        })
+      } catch (_) {
+        setTaskDlqSummary({ unresolved_count: 0, recent: [] })
+      }
 
       // Lấy số lượng công trình từ pagination (count) — không cần fetch toàn bộ danh sách
       const getBuildingCount = (res) => {
@@ -1394,6 +1409,25 @@ const Dashboard = () => {
           </Col>
         </Row>
       </div>
+
+      {taskDlqSummary.unresolved_count > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          closable
+          style={{ marginBottom: 24 }}
+          message={`Thông báo Task (Telegram): ${taskDlqSummary.unresolved_count} lỗi gửi sau hết retry (DLQ)`}
+          description={
+            <span>
+              Một số thông báo Telegram không gửi được sau nhiều lần thử.{' '}
+              <Button type="link" style={{ padding: 0 }} onClick={() => navigate('/tasks')}>
+                Mở danh sách Task
+              </Button>
+              {' '}để kiểm tra trạng thái Telegram và xử lý.
+            </span>
+          }
+        />
+      )}
 
       {/* Main Statistics Cards */}
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }} className="stats-row">
