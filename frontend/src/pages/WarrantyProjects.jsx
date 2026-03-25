@@ -39,6 +39,7 @@ const WARRANTY_OPTIONS = [
   { value: 12, label: '12 Tháng' },
   { value: 18, label: '18 Tháng' },
   { value: 24, label: '24 Tháng' },
+  { value: 30, label: '30 Tháng' },
   { value: 36, label: '36 Tháng' },
 ]
 

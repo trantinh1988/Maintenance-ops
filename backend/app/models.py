@@ -1450,6 +1450,7 @@ class WarrantyProject(models.Model):
         (12, '12 Tháng'),
         (18, '18 Tháng'),
         (24, '24 Tháng'),
+        (30, '30 Tháng'),
         (36, '36 Tháng'),
     ]
 
