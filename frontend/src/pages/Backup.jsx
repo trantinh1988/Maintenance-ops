@@ -529,10 +529,11 @@ const Backup = () => {
 
       {/* Warning Alert */}
       <Alert
-        message="Backup đầy đủ dữ liệu"
+        message="Backup dữ liệu hệ thống (không gồm media)"
         description={
           <div>
-            <p style={{ marginBottom: 4 }}>Backup bao gồm: toàn bộ dữ liệu database (tổ chức, công trình, thiết bị, bảo trì, sự cố, sửa chữa, dự án, nhân sự, v.v.), <strong>file đính kèm</strong> (biên bảng PDF/ảnh, ảnh sửa chữa, ảnh kiểm tra) và <strong>cấu hình lịch backup</strong>.</p>
+            <p style={{ marginBottom: 4 }}>Backup bao gồm: toàn bộ dữ liệu database (tổ chức, công trình, thiết bị, bảo trì, sự cố, sửa chữa, dự án, nhân sự, v.v.) và <strong>cấu hình lịch backup</strong>.</p>
+            <p style={{ marginBottom: 4 }}><strong>Không backup file media/đính kèm</strong> (PDF/ảnh) để giảm dung lượng file và giúp restore nhanh, ổn định hơn.</p>
             <p style={{ marginBottom: 0 }}>Hãy tạo backup định kỳ để phòng ngừa mất mát dữ liệu khi hệ thống gặp sự cố.</p>
           </div>
         }

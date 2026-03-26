@@ -51,7 +51,7 @@ def _sort_json_files_by_dependency(json_files):
 
 def _run_backup_sync(backup_id, storage_path):
     """
-    Chạy backup thực tế (zip + DB + media) trong thread. Cập nhật bản ghi Backup khi xong.
+    Chạy backup thực tế (zip + DB) trong thread. Cập nhật bản ghi Backup khi xong.
     """
     try:
         backup = Backup.objects.get(pk=backup_id)
@@ -129,27 +129,7 @@ def _run_backup_sync(backup_id, storage_path):
                         pass
                 except Exception as e:
                     logger.warning(f"[BACKUP] MySQL dump failed: {e}")
-            media_root = getattr(settings, 'MEDIA_ROOT', None)
-            if media_root:
-                media_path = os.path.normpath(str(media_root))
-                if os.path.isdir(media_path):
-                    media_count = 0
-                    for root, dirs, files in os.walk(media_path):
-                        if 'backups' in dirs:
-                            dirs.remove('backups')
-                        rel_root = os.path.relpath(root, media_path)
-                        if rel_root == '.':
-                            rel_root = ''
-                        for name in files:
-                            try:
-                                full_path = os.path.join(root, name)
-                                arcname = os.path.join('media', rel_root, name) if rel_root else os.path.join('media', name)
-                                zipf.write(full_path, arcname)
-                                media_count += 1
-                            except Exception as e:
-                                logger.warning(f"[BACKUP] Skip file {full_path}: {e}")
-                    if media_count > 0:
-                        logger.info(f"[BACKUP] ✓ Backed up {media_count} media files")
+            logger.info("[BACKUP] Skipping media files to keep backup lightweight")
         file_size = os.path.getsize(file_path)
         backup.filename = filename
         backup.file_path = file_path

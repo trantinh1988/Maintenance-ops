@@ -288,7 +288,15 @@ const Buildings = () => {
 
     if (building) {
       // Edit mode
-      const systemTypeIds = building.system_types?.map(st => st.id) || []
+      const systemTypeIds = (
+        Array.isArray(building.system_types)
+          ? building.system_types.map(st => st?.id)
+          : Array.isArray(building.system_type_ids)
+            ? building.system_type_ids
+            : []
+      )
+        .filter(id => id !== null && id !== undefined && id !== '')
+        .map(id => String(id))
       
       // Tìm category của building này để set selectedCategoryInModal
       let categoryId = null
@@ -436,7 +444,10 @@ const Buildings = () => {
       // Set system_type_ids (only for building type)
       // Required field - must have at least one system type
       if (formType === 'building') {
-        const systemTypeIds = Array.isArray(values.system_type_ids) ? values.system_type_ids : []
+        const systemTypeIdsRaw = Array.isArray(values.system_type_ids) ? values.system_type_ids : []
+        const systemTypeIds = systemTypeIdsRaw
+          .map(id => Number(id))
+          .filter(id => Number.isInteger(id))
         if (systemTypeIds.length === 0) {
           message.error('Vui lòng chọn ít nhất một hệ thống kỹ thuật')
           return
@@ -1735,7 +1746,7 @@ const Buildings = () => {
                   }
                 >
                   {systemTypes.map((st) => (
-                    <Select.Option key={st.id} value={st.id}>
+                    <Select.Option key={st.id} value={String(st.id)}>
                       {st.name} ({st.code})
                     </Select.Option>
                   ))}
