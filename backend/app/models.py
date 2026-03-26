@@ -1523,6 +1523,14 @@ class Backup(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='in_progress')
     description = models.TextField(blank=True, null=True)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='backups_created')
+    schedule = models.ForeignKey(
+        'BackupSchedule',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='backups',
+        help_text='Lịch backup tạo bản ghi này (null = backup thủ công)',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
