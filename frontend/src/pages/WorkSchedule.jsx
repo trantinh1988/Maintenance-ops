@@ -180,9 +180,6 @@ const WorkSchedule = () => {
       // 2. Fetch Công việc thi công (ConstructionWork)
       try {
         const constructionParams = {}
-        if (activeOperatingYear) {
-          constructionParams.operating_year = activeOperatingYear
-        }
         if (dateRange && dateRange.length === 2) {
           constructionParams['date_range[]'] = [
             dateRange[0].format('YYYY-MM-DD'),
