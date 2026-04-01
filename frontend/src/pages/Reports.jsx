@@ -801,8 +801,9 @@ const Reports = () => {
               ? 'repair'
               : 'personnel_task'
 
-          const constructionId = source === 'construction_work' ? parseIdFromPrefixed(task.id, 'construction_') : null
-          const repairId = source === 'repair' ? parseIdFromPrefixed(task.id, 'repair_') : null
+          const sourceIdValue = task.original_task_id ?? task.id
+          const constructionId = source === 'construction_work' ? parseIdFromPrefixed(sourceIdValue, 'construction_') : null
+          const repairId = source === 'repair' ? parseIdFromPrefixed(sourceIdValue, 'repair_') : null
           const personnelTaskId = source === 'personnel_task'
             ? (() => {
                 const v = task.original_task_id ?? task.id
