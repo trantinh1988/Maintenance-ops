@@ -5831,7 +5831,15 @@ class ConstructionWorkViewSet(viewsets.ModelViewSet):
         date_range = self.request.query_params.getlist('date_range[]')
         if len(date_range) == 2:
             start_date, end_date = date_range
-            queryset = queryset.filter(start_date__gte=start_date, end_date__lte=end_date)
+            if start_date and end_date:
+                queryset = queryset.filter(
+                    Q(start_date__lte=end_date) &
+                    (Q(end_date__isnull=True, start_date__gte=start_date) | Q(end_date__isnull=False, end_date__gte=start_date))
+                )
+            elif start_date:
+                queryset = queryset.filter(Q(end_date__isnull=True, start_date__gte=start_date) | Q(end_date__isnull=False, end_date__gte=start_date))
+            elif end_date:
+                queryset = queryset.filter(start_date__lte=end_date)
 
         operating_year = self.request.query_params.get('operating_year')
         if operating_year:

@@ -164,8 +164,17 @@ const Buildings = () => {
   const fetchSystemTypes = async () => {
     try {
       const response = await api.get('/system-types')
-      const data = response.data
-      setSystemTypes(Array.isArray(data) ? data : (data.results || []))
+      const data = response?.data
+      const normalized = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.results)
+          ? data.results
+          : Array.isArray(data?.data)
+            ? data.data
+            : Array.isArray(data?.data?.results)
+              ? data.data.results
+              : getResponseData(response)
+      setSystemTypes(Array.isArray(normalized) ? normalized : [])
     } catch (error) {
       console.error('Error fetching system types:', error)
       setSystemTypes([])
@@ -676,6 +685,36 @@ const Buildings = () => {
     const zone = findZone(buildingsTree)
     if (!zone || !zone.children) return []
     return zone.children.filter(node => node.building_type === 'building')
+  }
+
+  const getModalSystemTypeOptions = () => {
+    const fromMaster = Array.isArray(systemTypes) ? systemTypes : []
+    const fromBuilding = Array.isArray(editingBuilding?.system_types) ? editingBuilding.system_types : []
+    const mapById = new Map()
+
+    fromMaster.forEach((st) => {
+      if (!st || st.id === null || st.id === undefined) return
+      const id = String(st.id)
+      mapById.set(id, {
+        id,
+        name: st.name || '',
+        code: st.code || '',
+      })
+    })
+
+    fromBuilding.forEach((st) => {
+      if (!st || st.id === null || st.id === undefined) return
+      const id = String(st.id)
+      if (!mapById.has(id)) {
+        mapById.set(id, {
+          id,
+          name: st.name || '',
+          code: st.code || '',
+        })
+      }
+    })
+
+    return Array.from(mapById.values())
   }
 
   // Lọc buildings theo filters
@@ -1745,9 +1784,9 @@ const Buildings = () => {
                     option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
                   }
                 >
-                  {systemTypes.map((st) => (
-                    <Select.Option key={st.id} value={String(st.id)}>
-                      {st.name} ({st.code})
+                  {getModalSystemTypeOptions().map((st) => (
+                    <Select.Option key={st.id} value={st.id}>
+                      {st.name || st.code || `Hệ thống ${st.id}`}{st.code ? ` (${st.code})` : ''}
                     </Select.Option>
                   ))}
                 </Select>

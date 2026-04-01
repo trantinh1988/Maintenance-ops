@@ -89,6 +89,54 @@ const WorkSchedule = () => {
     fetchAssignments()
   }, [dateRange, activeOperatingYear])
 
+  const expandAssignmentsByCalendarDay = (items) => {
+    if (!Array.isArray(items) || items.length === 0) return []
+
+    const rangeStart = dateRange?.[0]?.startOf('day') || null
+    const rangeEnd = dateRange?.[1]?.endOf('day') || null
+    const expanded = []
+
+    items.forEach((item) => {
+      const rawStart = item?.execution_date
+      if (!rawStart) return
+
+      const startDt = dayjs(rawStart)
+      const endDt = item?.end_date ? dayjs(item.end_date) : startDt
+      if (!startDt.isValid()) return
+
+      const normalizedEnd = endDt.isValid() ? endDt : startDt
+      const startDay = startDt.startOf('day')
+      const endDay = normalizedEnd.startOf('day')
+
+      if (rangeStart && endDay.isBefore(rangeStart, 'day')) return
+      if (rangeEnd && startDay.isAfter(rangeEnd, 'day')) return
+
+      const calendarDays = Math.max(1, endDay.diff(startDay, 'day') + 1)
+
+      for (let i = 0; i < calendarDays; i += 1) {
+        const dayDate = startDay.add(i, 'day')
+        const dayStart = dayDate.startOf('day')
+        const dayEnd = dayDate.endOf('day')
+
+        if (rangeStart && dayEnd.isBefore(rangeStart)) continue
+        if (rangeEnd && dayStart.isAfter(rangeEnd)) continue
+
+        const rowStart = startDt.isAfter(dayStart) ? startDt : dayStart
+        const rowEnd = normalizedEnd.isBefore(dayEnd) ? normalizedEnd : dayEnd
+
+        expanded.push({
+          ...item,
+          id: `${item.id}_day_${dayDate.format('YYYY-MM-DD')}`,
+          original_id: item.original_id || item.id,
+          execution_date: rowStart.format('YYYY-MM-DDTHH:mm:ss'),
+          end_date: rowEnd.format('YYYY-MM-DDTHH:mm:ss'),
+        })
+      }
+    })
+
+    return expanded
+  }
+
   const fetchAssignments = async () => {
     try {
       setLoading(true)
@@ -252,16 +300,19 @@ const WorkSchedule = () => {
         console.error('[WorkSchedule] Error fetching repairs:', error)
       }
       
+      const expandedData = expandAssignmentsByCalendarDay(allData)
+
       console.log('[WorkSchedule] ===== TOTAL DATA FETCHED =====')
-      console.log('[WorkSchedule] Total items:', allData.length)
+      console.log('[WorkSchedule] Total raw items:', allData.length)
+      console.log('[WorkSchedule] Total expanded items:', expandedData.length)
       console.log('[WorkSchedule] Breakdown:', {
-        maintenance: allData.filter(d => d.work_type === 'maintenance').length,
-        incident: allData.filter(d => d.work_type === 'incident').length,
-        construction: allData.filter(d => d.work_type === 'construction').length,
-        repair: allData.filter(d => d.work_type === 'repair').length,
+        maintenance: expandedData.filter(d => d.work_type === 'maintenance').length,
+        incident: expandedData.filter(d => d.work_type === 'incident').length,
+        construction: expandedData.filter(d => d.work_type === 'construction').length,
+        repair: expandedData.filter(d => d.work_type === 'repair').length,
       })
       
-      setAssignments(allData)
+      setAssignments(expandedData)
     } catch (error) {
       console.error('[WorkSchedule] Error fetching assignments:', error)
       message.error('Lỗi khi tải danh sách công việc')
