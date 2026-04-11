@@ -1,19 +1,27 @@
-
+# syntax=docker/dockerfile:1
 FROM python:3.12-slim
+
+# PyPI can be slow; avoid default 15s read timeouts on large wheels.
+ENV PIP_DEFAULT_TIMEOUT=300 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    DEBIAN_FRONTEND=noninteractive
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     default-libmysqlclient-dev \
     pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir setuptools==69.5.1
+# Cache mount: reused across rebuilds so failed/slow downloads do not restart from zero.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --timeout=300 --retries=10 setuptools==69.5.1
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --timeout=300 --retries=10 -r requirements.txt
 
 COPY . .
 
