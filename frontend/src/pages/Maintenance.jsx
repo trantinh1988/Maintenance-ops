@@ -469,6 +469,15 @@ const Maintenance = () => {
 
         if (!dueDate || !dueDate.isValid()) return
 
+        // Không cảnh báo đợt "ảo" sau đợt cuối trong HĐ (backend chỉ sinh đợt tới khi ngay_du_kien <= end_date_hd)
+        const positiveDots = items
+          .map((x) => Number(x?.so_thu_tu_dot))
+          .filter((n) => Number.isFinite(n) && n > 0)
+        const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
+        const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
+        if (maxContractDot > 0 && nextDot > maxContractDot) return
+        if (endHd && dueDate.isAfter(endHd)) return
+
         const daysUntil = dueDate.diff(today, 'days')
         if (daysUntil >= 0 && daysUntil <= DUE_DAYS_THRESHOLD) {
           due.push({
@@ -681,6 +690,14 @@ const Maintenance = () => {
 
           const nextDotItem = items.find((x) => Number(x?.so_thu_tu_dot) === dotNum) || null
           representative = nextDotItem || lastDone.x
+
+          const positiveDots = items
+            .map((x) => Number(x?.so_thu_tu_dot))
+            .filter((n) => Number.isFinite(n) && n > 0)
+          const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
+          const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
+          if (maxContractDot > 0 && dotNum > maxContractDot) return
+          if (endHd && dueDate.isAfter(endHd)) return
         } else {
           // chưa có DONE: lấy các đợt non-done có ngày dự kiến < hôm nay
           const candidatesPast = items

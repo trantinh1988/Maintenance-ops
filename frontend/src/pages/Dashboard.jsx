@@ -359,9 +359,17 @@ const Dashboard = () => {
           const nextDotItem = items.find((x) => Number(x?.so_thu_tu_dot) === dotNum) || null
           const representative = nextDotItem || lastDone.x || items[0]
 
-          if (dueDate && dueDate.isValid()) {
+          const positiveDots = items
+            .map((x) => Number(x?.so_thu_tu_dot))
+            .filter((n) => Number.isFinite(n) && n > 0)
+          const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
+          const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
+          const nextOutOfContract =
+            (maxContractDot > 0 && dotNum > maxContractDot) || (endHd && dueDate.isAfter(endHd))
+
+          if (dueDate && dueDate.isValid() && !nextOutOfContract) {
             const daysUntil = dueDate.diff(today, 'days')
-        if (daysUntil >= 0 && daysUntil <= DUE_DAYS_THRESHOLD) {
+            if (daysUntil >= 0 && daysUntil <= DUE_DAYS_THRESHOLD) {
               dueCandidates.push({
                 building_name: representative?.building_name || null,
                 building_id: representative?.building_id ?? null,
@@ -389,6 +397,18 @@ const Dashboard = () => {
           overdueDotNum = Number(lastDone?.x?.so_thu_tu_dot || 0) + 1
           const nextDotItem = items.find((x) => Number(x?.so_thu_tu_dot) === overdueDotNum) || null
           overdueRepresentative = nextDotItem || lastDone.x || overdueRepresentative
+
+          const positiveDots = items
+            .map((x) => Number(x?.so_thu_tu_dot))
+            .filter((n) => Number.isFinite(n) && n > 0)
+          const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
+          const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
+          if (maxContractDot > 0 && overdueDotNum > maxContractDot) {
+            return
+          }
+          if (endHd && overdueDueDate.isAfter(endHd)) {
+            return
+          }
         } else {
           const candidatesPast = items
             .filter((x) => String(x?.trang_thai || '').toLowerCase() !== 'done')
