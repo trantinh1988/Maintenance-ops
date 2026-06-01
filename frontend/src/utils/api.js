@@ -53,6 +53,46 @@ export const getResponseData = (response) => {
   return []
 }
 
+/**
+ * Lấy toàn bộ dữ liệu từ API có phân trang (lặp theo next/count).
+ * Dùng khi backend trả { results, count, next } hoặc mảng trực tiếp.
+ */
+export const getAllPaginatedData = async (url, params = {}, options = {}) => {
+  const pageSize = options.pageSize ?? 1000
+  const maxPages = options.maxPages ?? 100
+  const all = []
+  let page = 1
+  let hasMore = true
+
+  while (hasMore) {
+    const response = await api.get(url, { params: { ...params, page, page_size: pageSize } })
+    const respData = response.data
+
+    if (Array.isArray(respData)) {
+      all.push(...respData)
+      break
+    }
+
+    const pageResults = respData?.results ?? respData?.data ?? []
+    const items = Array.isArray(pageResults) ? pageResults : []
+    all.push(...items)
+
+    const totalCount = typeof respData?.count === 'number' ? respData.count : null
+    if (items.length === 0) {
+      hasMore = false
+    } else if (totalCount != null) {
+      hasMore = all.length < totalCount
+    } else {
+      hasMore = !!respData?.next
+    }
+
+    page += 1
+    if (page > maxPages) break
+  }
+
+  return all
+}
+
 // Request interceptor
 api.interceptors.request.use(
   (config) => {

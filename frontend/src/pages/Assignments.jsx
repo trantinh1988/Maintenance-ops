@@ -40,7 +40,7 @@ import {
   FilterOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
-import api, { getResponseData } from '../utils/api'
+import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
@@ -84,7 +84,8 @@ const Assignments = () => {
     user: null,
     status: null,
     search: '',
-    date_range: [dayjs().subtract(30, 'day'), dayjs()],
+    // Trang sự cố: không giới hạn 30 ngày mặc định (tránh chỉ hiện vài chục bản ghi gần nhất)
+    date_range: isIncidentPage ? null : [dayjs().subtract(30, 'day'), dayjs()],
   }))
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [viewingAssignment, setViewingAssignment] = useState(null)
@@ -175,38 +176,6 @@ const Assignments = () => {
       .catch(() => {})
   }, [modalVisible, editingAssignment?.id, editingAssignment?.building, isMaintenancePage])
 
-  const fetchAllPersonnelTasks = async (baseParams) => {
-    const pageSize = 1000
-    const all = []
-    let page = 1
-    let hasMore = true
-    while (hasMore) {
-      const response = await api.get('/personnel/tasks/', {
-        params: { ...baseParams, page, page_size: pageSize },
-      })
-      const respData = response.data
-      // Phản hồi không phân trang: mảng trực tiếp
-      if (Array.isArray(respData)) {
-        all.push(...respData)
-        break
-      }
-      const pageResults = respData?.results ?? respData?.data ?? []
-      const items = Array.isArray(pageResults) ? pageResults : []
-      all.push(...items)
-      const totalCount = typeof respData?.count === 'number' ? respData.count : null
-      if (items.length === 0) {
-        hasMore = false
-      } else if (totalCount != null) {
-        hasMore = all.length < totalCount
-      } else {
-        hasMore = !!respData?.next
-      }
-      page += 1
-      if (page > 100) break
-    }
-    return all
-  }
-
   const fetchAssignments = async () => {
     try {
       setLoading(true)
@@ -227,10 +196,14 @@ const Assignments = () => {
         params.execution_date_before = filters.date_range[1].format('YYYY-MM-DD')
       }
       
-      let data = await fetchAllPersonnelTasks(params)
+      let data = await getAllPaginatedData('/personnel/tasks/', params)
       
       // Lọc lại trên client để đảm bảo không có dữ liệu từ "Kế hoạch thực hiện"
       data = (Array.isArray(data) ? data : []).filter(item => !item.from_execution_plan)
+
+      if (filters.work_type) {
+        data = data.filter(item => item.work_type === filters.work_type)
+      }
       
       // Client-side filtering for category, zone, dot, user
       if (filters.category) {
@@ -411,7 +384,7 @@ const Assignments = () => {
 
   const fetchTasks = async () => {
     try {
-      const data = await fetchAllPersonnelTasks({
+      const data = await getAllPaginatedData('/personnel/tasks/', {
         // Không lấy dữ liệu được tạo từ trang "Kế hoạch thực hiện"
         exclude_from_execution_plan: 1,
       })
@@ -1703,12 +1676,8 @@ const Assignments = () => {
     return list
   }, [assignments, sortState.field, sortState.order])
 
-  const paginatedData = useMemo(() => {
-    const start = (pagination.current - 1) * pagination.pageSize
-    return sortedAssignments.slice(start, start + pagination.pageSize)
-  }, [sortedAssignments, pagination.current, pagination.pageSize])
-
-  const totalPages = Math.max(1, Math.ceil(sortedAssignments.length / pagination.pageSize))
+  const tablePageSize = Number(pagination.pageSize) || 50
+  const tableCurrent = Number(pagination.current) || 1
 
   // Định nghĩa các cột dùng lại cho nhiều chế độ
   const sttColumn = {
@@ -1716,7 +1685,7 @@ const Assignments = () => {
     key: 'stt',
     width: '5%',
     align: 'center',
-    render: (_, __, index) => (pagination.current - 1) * pagination.pageSize + index + 1,
+    render: (_, __, index) => (tableCurrent - 1) * tablePageSize + index + 1,
   }
 
   const createdAtColumn = {
@@ -2486,10 +2455,16 @@ const Assignments = () => {
       >
         <Table
           columns={columns}
-          dataSource={paginatedData}
+          dataSource={sortedAssignments}
           rowKey="id"
           loading={loading}
-          onChange={(_pagination, _filters, sorter) => {
+          onChange={(tablePagination, _filters, sorter) => {
+            if (tablePagination) {
+              setPagination({
+                current: tablePagination.current || 1,
+                pageSize: Number(tablePagination.pageSize) || tablePageSize,
+              })
+            }
             if (sorter) {
               const s = Array.isArray(sorter) ? sorter[0] : sorter
               const field = s?.field || s?.columnKey
@@ -2501,68 +2476,27 @@ const Assignments = () => {
               }
             }
           }}
-          pagination={false}
+          pagination={{
+            current: tableCurrent,
+            pageSize: tablePageSize,
+            total: sortedAssignments.length,
+            showSizeChanger: true,
+            pageSizeOptions: [10, 20, 50, 100],
+            showTotal: (total, range) =>
+              total === 0
+                ? 'Không có phân công nào'
+                : `${range[0]}-${range[1]} của ${total} phân công`,
+            locale: {
+              items_per_page: 'Dòng / trang',
+            },
+          }}
           scroll={{
             x: 1000,
-            y: 'calc(100vh - 400px)',
-            scrollToFirstRowOnChange: true
+            y: 'calc(100vh - 480px)',
+            scrollToFirstRowOnChange: true,
           }}
           sticky={{ offsetHeader: 64 }}
         />
-        {/* Thanh phân trang tùy chỉnh (Select + Prev/Next) */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            gap: 16,
-            marginTop: 16,
-            flexWrap: 'wrap',
-          }}
-        >
-          <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-            {sortedAssignments.length === 0
-              ? 'Không có phân công nào'
-              : `${(pagination.current - 1) * pagination.pageSize + 1}-${Math.min(
-                  pagination.current * pagination.pageSize,
-                  sortedAssignments.length
-                )} của ${sortedAssignments.length} phân công`}
-          </span>
-          <Space>
-            <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
-            <Select
-              value={pagination.pageSize}
-              onChange={(size) => setPagination({ current: 1, pageSize: Number(size) })}
-              getPopupContainer={(node) => node?.parentElement || document.body}
-              options={[
-                { value: 10, label: '10 / trang' },
-                { value: 20, label: '20 / trang' },
-                { value: 50, label: '50 / trang' },
-                { value: 100, label: '100 / trang' },
-              ]}
-              style={{ width: 120 }}
-            />
-          </Space>
-          <Space>
-            <Button
-              size="small"
-              disabled={pagination.current <= 1 || sortedAssignments.length === 0}
-              onClick={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
-            >
-              Trước
-            </Button>
-            <span style={{ fontSize: 14 }}>
-              Trang {pagination.current} / {totalPages}
-            </span>
-            <Button
-              size="small"
-              disabled={pagination.current >= totalPages || sortedAssignments.length === 0}
-              onClick={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
-            >
-              Sau
-            </Button>
-          </Space>
-        </div>
       </Card>
 
       {/* Modal */}
