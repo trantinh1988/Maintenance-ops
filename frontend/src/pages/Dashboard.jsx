@@ -50,6 +50,8 @@ const Dashboard = () => {
   const [scheduleTasksTotal, setScheduleTasksTotal] = useState(0)
   const [scheduleTasksPagination, setScheduleTasksPagination] = useState({ current: 1, pageSize: 5 })
   const [scheduleTasksLoaded, setScheduleTasksLoaded] = useState(false)
+  // Trạng thái loading riêng cho card "Bảo trì tới hạn / quá hạn" (phụ thuộc from_schedules nặng)
+  const [maintenanceBatchesLoading, setMaintenanceBatchesLoading] = useState(true)
   const [historyStats, setHistoryStats] = useState({
     total: 0,
     on_time: 0,
@@ -194,7 +196,6 @@ const Dashboard = () => {
       const [
         buildingsTotalRes,
         buildingsActiveRes,
-        maintenanceRes,
         incidentsRes,
         repairsRes,
         historyStatsRes,
@@ -202,9 +203,8 @@ const Dashboard = () => {
       ] = await Promise.all([
         api.get('/buildings/', { params: { building_type: 'building', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
         api.get('/buildings/', { params: { building_type: 'building', status: 'active', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
-        api.get('/maintenance/schedules/').catch(() => ({ data: [] })),
         api.get('/incidents/', { params: { status: 'open' } }).catch(() => ({ data: [] })),
-        api.get('/repairs/', { params: {} }).catch(() => ({ data: [] })),
+        api.get('/repairs/', { params: { page_size: 10 } }).catch(() => ({ data: [] })),
         api.get('/maintenance/history/statistics/', {
           params: { operating_year: (() => {
             try {
@@ -230,7 +230,6 @@ const Dashboard = () => {
       const activeBuildings = getBuildingCount(buildingsActiveRes)
       const inactiveBuildings = Math.max(0, totalBuildings - activeBuildings)
 
-      const maintenanceSchedules = getResponseData(maintenanceRes) || []
       let incidents = getResponseData(incidentsRes) || []
       if (!Array.isArray(incidents)) incidents = []
       incidents = incidents.sort(sortByFieldsDesc(['created_at', 'reported_at']))
@@ -260,6 +259,22 @@ const Dashboard = () => {
 
       // "Bảo trì đang làm": unique theo (building + execution_date)
       const maintenanceInProgress = maintenanceTasksInProgressUniqueRes?.unique_count ?? 0
+
+      // ── Cập nhật ngay các thống kê "nhanh" (không cần from_schedules) ──────
+      // Dashboard hiển thị ngay lập tức, không chờ endpoint nặng from_schedules
+      setStats(prev => ({
+        ...prev,
+        total_buildings: totalBuildings,
+        in_progress_by_batch: maintenanceInProgress,
+        open_incidents: incidents.length,
+        active_buildings: activeBuildings,
+        inactive_buildings: inactiveBuildings,
+      }))
+      setRecentIncidents(Array.isArray(incidents) ? incidents.slice(0, 5) : [])
+      // Ẩn loading spinner ngay sau khi có số liệu cơ bản — không chờ from_schedules
+      if (showLoading) setLoading(false)
+      // Bật trạng thái loading riêng cho 2 card bảo trì (dữ liệu từ from_schedules)
+      setMaintenanceBatchesLoading(true)
 
       // Tính toán "Bảo trì tới hạn" (Dashboard tuân thủ logic task):
       // Nếu nhiều task trùng (Tên công trình + Ngày đến hạn) => tính là 1
@@ -582,30 +597,25 @@ const Dashboard = () => {
         }
       } catch (_) {}
       
-      setStats({
-        total_buildings: totalBuildings,
-        // "Bảo trì đang làm" lấy từ Lịch công tác:
-        // ĐẾM UNIQUE theo (Công trình + Ngày thực hiện) trong danh sách "Công việc định kỳ"
-        in_progress_by_batch: maintenanceInProgress,
+      // Cập nhật số liệu bảo trì (tới hạn / quá hạn) sau khi from_schedules trả về
+      setStats(prev => ({
+        ...prev,
         upcoming_maintenance: maintenancePending,
-        open_incidents: incidents.length,
-        active_buildings: activeBuildings,
-        inactive_buildings: inactiveBuildings,
         maintenance_pending: maintenancePending,
         maintenance_overdue: maintenanceOverdueCount,
         maintenance_total: maintenanceTotal,
-      })
-      
+      }))
+
       // Giữ nguyên sort đã tính ở trên
       setMaintenanceOverdue(maintenanceOverdueList)
-      setRecentIncidents(Array.isArray(incidents) ? incidents.slice(0, 5) : [])
+      setMaintenanceBatchesLoading(false)
       
     } catch (error) {
       console.error('Error fetching dashboard:', error)
     } finally {
-      if (showLoading) {
-        setLoading(false)
-      }
+      // Đảm bảo cả 2 loading state luôn được tắt dù có lỗi
+      if (showLoading) setLoading(false)
+      setMaintenanceBatchesLoading(false)
     }
   }
 
@@ -1248,7 +1258,7 @@ const Dashboard = () => {
   }
 
   // Stat Card Component
-  const StatCard = ({ title, value, icon, color, onClick }) => {
+  const StatCard = ({ title, value, icon, color, onClick, loading: cardLoading }) => {
     const IconComponent = icon
     return (
       <Card
@@ -1294,7 +1304,7 @@ const Dashboard = () => {
               color: color,
               lineHeight: 1,
             }}>
-              {value}
+              {cardLoading ? <Spin size="small" /> : value}
             </div>
           </div>
           <div style={{
@@ -1399,6 +1409,7 @@ const Dashboard = () => {
             icon={ClockCircleOutlined}
             color="#faad14"
             onClick={handleViewMaintenanceDetail}
+            loading={maintenanceBatchesLoading}
           />
         </Col>
         <Col 
@@ -1413,6 +1424,7 @@ const Dashboard = () => {
             icon={ExclamationCircleOutlined}
             color="#ff7875"
             onClick={() => navigate('/maintenance?tab=overdue')}
+            loading={maintenanceBatchesLoading}
           />
         </Col>
         <Col 
@@ -1455,7 +1467,11 @@ const Dashboard = () => {
               height: '100%',
             }}
           >
-            {maintenanceDue.length > 0 ? (
+            {maintenanceBatchesLoading ? (
+              <div style={{ textAlign: 'center', padding: '24px 0' }}>
+                <Spin tip="Đang tải lịch bảo trì..." />
+              </div>
+            ) : maintenanceDue.length > 0 ? (
               <>
               <List
                 dataSource={maintenanceDue}
