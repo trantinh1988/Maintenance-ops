@@ -2018,7 +2018,7 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
     parser_classes = (JSONParser, MultiPartParser, FormParser)
     # Trả về toàn bộ bản ghi; frontend tự phân trang (tránh mất bản ghi khi chọn 50/100 dòng)
     pagination_class = None
-    filterset_fields = ['building', 'work_type', 'status', 'leader', 'system_type']
+    filterset_fields = ['building', 'work_type', 'status', 'leader', 'system_type', 'so_thu_tu_dot']
     search_fields = ['description', 'building__name', 'building__code']
 
     def list(self, request, *args, **kwargs):
@@ -2093,6 +2093,33 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
                 queryset = queryset.filter(execution_date__year=year)
             except (ValueError, TypeError):
                 pass
+
+        # Filter by zone (Khu vực): task thuộc building có parent là zone
+        # Building hierarchy: category → zone → building
+        zone = self.request.query_params.get('zone')
+        if zone:
+            try:
+                queryset = queryset.filter(building__parent_id=int(zone))
+            except (ValueError, TypeError):
+                pass
+
+        # Filter by category (Danh mục): task thuộc building có parent.parent là category
+        category = self.request.query_params.get('category')
+        if category:
+            try:
+                queryset = queryset.filter(building__parent__parent_id=int(category))
+            except (ValueError, TypeError):
+                pass
+
+        # Filter by assigned user: task có nhân viên được phân công
+        # Dùng .distinct() để tránh duplicate khi một task có nhiều bản ghi UserBuildingAssignment
+        user = self.request.query_params.get('user')
+        if user:
+            try:
+                queryset = queryset.filter(assignments__user_id=int(user)).distinct()
+            except (ValueError, TypeError):
+                pass
+
         return queryset
 
     def get_serializer_context(self):
@@ -3881,45 +3908,35 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             plans = []
             plan_map = {}
         
-        # Tối ưu: Batch query tất cả historical tasks một lần thay vì query trong vòng lặp
-        if schedule_keys:
-            # Query tất cả historical tasks một lần
-            historical_tasks_query = Q()
-            for building_id, system_type_id in schedule_keys:
-                historical_tasks_query |= Q(
-                    building_id=building_id,
-                    system_type_id=system_type_id,
-                    work_type='maintenance'
-                )
-            
-            # Lấy tất cả historical tasks (execution_date < start_date_hd của plan tương ứng)
-            # Tuy nhiên, vì start_date_hd khác nhau cho mỗi schedule, nên sẽ filter trong vòng lặp
-            # Nhưng vẫn có thể batch query để giảm số lần query
-            all_historical_tasks = PersonnelTask.objects.filter(
-                historical_tasks_query,
-                work_type='maintenance'
-            ).select_related('building', 'system_type').order_by('execution_date')
-            
-            # Tạo map để truy cập nhanh
-            historical_tasks_map = {}
-            for task in all_historical_tasks:
-                key = (task.building_id, task.system_type_id)
-                if key not in historical_tasks_map:
-                    historical_tasks_map[key] = []
-                historical_tasks_map[key].append(task)
-        else:
-            historical_tasks_map = {}
-        
-        # Prefetch tất cả PersonnelTask (active/in_progress/completed) cho các schedule đang xử lý
-        # để tránh N+1 query trong vòng lặp đồng bộ → load lần đầu nhanh hơn
+        # Tối ưu: Batch query tất cả tasks bằng building_id__in thay vì OR-loop Q().
+        # OR-loop với N schedules sinh SQL: (b=1 AND st=A) OR (b=2 AND st=B) OR ... (N điều kiện)
+        # → optimizer khó dùng index, query plan kém khi N lớn (50+ schedules).
+        # IN-query: WHERE building_id IN (1,2,...) AND work_type='maintenance'
+        # → dùng compound index (building_id, work_type), nhanh hơn đáng kể.
+        # Các task "thừa" (building đúng nhưng system_type sai) được lọc bằng Python set lookup O(1).
+        historical_tasks_map = {}
         active_tasks_map = {}
         if schedule_keys:
-            active_tasks_query = Q()
-            for (bid, sid) in schedule_keys:
-                active_tasks_query |= Q(building_id=bid, system_type_id=sid)
+            _valid_pairs = frozenset(schedule_keys)  # O(1) lookup trong vòng lặp
+            _building_ids = list({bid for bid, _ in schedule_keys if bid is not None})
+
+            # ── Historical tasks ──────────────────────────────────────────────
+            all_historical_tasks = PersonnelTask.objects.filter(
+                building_id__in=_building_ids,
+                work_type='maintenance',
+            ).select_related('building', 'system_type').order_by('execution_date')
+
+            for task in all_historical_tasks:
+                key = (task.building_id, task.system_type_id)
+                if key in _valid_pairs:
+                    if key not in historical_tasks_map:
+                        historical_tasks_map[key] = []
+                    historical_tasks_map[key].append(task)
+
+            # ── Active tasks (dùng cùng _valid_pairs và _building_ids) ────────
             all_active_tasks = list(
                 PersonnelTask.objects.filter(
-                    active_tasks_query,
+                    building_id__in=_building_ids,
                     work_type='maintenance',
                 ).exclude(
                     status__in=['cancelled', 'deleted', 'inactive']
@@ -3927,9 +3944,10 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             )
             for task in all_active_tasks:
                 key = (task.building_id, task.system_type_id)
-                if key not in active_tasks_map:
-                    active_tasks_map[key] = []
-                active_tasks_map[key].append(task)
+                if key in _valid_pairs:
+                    if key not in active_tasks_map:
+                        active_tasks_map[key] = []
+                    active_tasks_map[key].append(task)
         
         plan_items_to_update = []
         

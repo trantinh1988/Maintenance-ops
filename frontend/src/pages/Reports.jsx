@@ -368,12 +368,16 @@ const Reports = () => {
           while (hasMore) {
             const response = await api.get(endpoint, { params: { ...params, page, ...refreshParam, ...cacheBust } })
             const respData = response?.data
+            // Backend PersonnelTaskViewSet có pagination_class=None → trả về flat array (không phải {results,next,count})
+            // Khi respData là array → không có pagination → dừng sau trang đầu tiên để tránh infinite loop
+            const isPaginatedResponse = respData != null && !Array.isArray(respData) &&
+              (respData.results !== undefined || respData.next !== undefined || respData.count !== undefined)
             const pageResults = respData?.results ?? respData?.data ?? (Array.isArray(respData) ? respData : [])
             const items = Array.isArray(pageResults) ? pageResults : []
             allTasks.push(...items)
-            // Tiếp tục khi còn trang kế (next) hoặc khi trả về đủ pageSize (có thể còn trang sau)
-            const hasNext = respData != null && (respData.next != null && respData.next !== '')
-            hasMore = hasNext || (items.length >= pageSize)
+            // Chỉ tiếp tục khi backend TRẢ VỀ paginated response VÀ còn trang kế
+            const hasNext = isPaginatedResponse && (respData.next != null && respData.next !== '')
+            hasMore = hasNext || (isPaginatedResponse && items.length >= pageSize)
             page += 1
             if (page > 100) break // Giới hạn tối đa 100 trang (50.000 bản ghi)
           }

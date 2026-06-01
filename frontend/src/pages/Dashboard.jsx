@@ -125,11 +125,12 @@ const Dashboard = () => {
     fetchDashboardData(true)
     fetchScheduleTasks()
     
-    // Auto-refresh every 30 seconds (silent refresh, no loading spinner)
+    // Auto-refresh every 2 minutes (silent refresh, no loading spinner)
+    // Giảm tần suất từ 30s → 120s để giảm tải server, đặc biệt endpoint /maintenance/plans/from_schedules/
     const interval = setInterval(() => {
       fetchDashboardData(false)
       fetchScheduleTasks()
-    }, 30000) // 30 seconds
+    }, 120000) // 2 minutes
     
     // Cleanup interval on unmount
     return () => clearInterval(interval)

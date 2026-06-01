@@ -120,27 +120,23 @@ const Assignments = () => {
   const inspectionImageInputRef = useRef(null)
 
   useEffect(() => {
-    fetchTasks()
     fetchBuildings()
     fetchBuildingsTree()
     fetchAllBuildings()
     fetchUsers()
     fetchIncidents()
     fetchSystemTypes()
-    fetchMaintenanceSchedules()
-    fetchMaintenancePlans()
-    fetchMaintenancePlanItems()
   }, [])
 
   useEffect(() => {
-    // Set work_type filter based on route
-    if (isMaintenancePage) {
-      setFilters(prev => ({ ...prev, work_type: 'maintenance' }))
-    } else if (isIncidentPage) {
-      setFilters(prev => ({ ...prev, work_type: 'incident' }))
-    } else {
-      setFilters(prev => ({ ...prev, work_type: null }))
-    }
+    // Cập nhật work_type khi route thay đổi.
+    // Guard: trả về cùng object prev nếu work_type không đổi → không trigger fetchAssignments dư thừa.
+    // (filters đã được khởi tạo đúng work_type trong useState(() => {...}))
+    const newWorkType = isMaintenancePage ? 'maintenance' : isIncidentPage ? 'incident' : null
+    setFilters(prev => {
+      if (prev.work_type === newWorkType) return prev
+      return { ...prev, work_type: newWorkType }
+    })
   }, [location.pathname, isMaintenancePage, isIncidentPage])
 
   useEffect(() => {
@@ -195,37 +191,22 @@ const Assignments = () => {
         params.execution_date_after = filters.date_range[0].format('YYYY-MM-DD')
         params.execution_date_before = filters.date_range[1].format('YYYY-MM-DD')
       }
+
+      // Server-side filters (đã migrate từ client-side):
+      // - category → building__parent__parent_id
+      // - zone    → building__parent_id
+      // - dot     → so_thu_tu_dot (exact match)
+      // - user    → assignments__user_id (với .distinct() phía server)
+      if (filters.category) params.category = filters.category
+      if (filters.zone) params.zone = filters.zone
+      if (filters.dot) params.so_thu_tu_dot = filters.dot
+      if (filters.user) params.user = filters.user
       
       let data = await getAllPaginatedData('/personnel/tasks/', params)
       
-      // Lọc lại trên client để đảm bảo không có dữ liệu từ "Kế hoạch thực hiện"
+      // Safety net: loại bỏ bản ghi từ "Kế hoạch thực hiện" (backend đã lọc, đây là double-check)
       data = (Array.isArray(data) ? data : []).filter(item => !item.from_execution_plan)
 
-      if (filters.work_type) {
-        data = data.filter(item => item.work_type === filters.work_type)
-      }
-      
-      // Client-side filtering for category, zone, dot, user
-      if (filters.category) {
-        const categoryBuildings = getBuildingsByCategory(filters.category).map(b => b.id)
-        data = data.filter(item => categoryBuildings.includes(item.building))
-      }
-      
-      if (filters.zone) {
-        const zoneBuildings = getBuildingsByZone(filters.zone).map(b => b.id)
-        data = data.filter(item => zoneBuildings.includes(item.building))
-      }
-      
-      if (filters.dot) {
-        data = data.filter(item => item.so_thu_tu_dot === filters.dot)
-      }
-      
-      if (filters.user) {
-        data = data.filter(item => 
-          item.assignments?.some(a => a.user_id === filters.user)
-        )
-      }
-      
       // Client-side search
       if (filters.search) {
         const searchLower = filters.search.toLowerCase()
@@ -382,6 +363,15 @@ const Assignments = () => {
     }
   }
 
+  // Lazy-load: chỉ gọi khi mở modal Add/Edit, không gọi khi trang mount
+  // Chạy song song để không chặn UI (không await)
+  const fetchModalData = () => {
+    fetchTasks()
+    fetchMaintenanceSchedules()
+    fetchMaintenancePlans()
+    fetchMaintenancePlanItems()
+  }
+
   const fetchTasks = async () => {
     try {
       const data = await getAllPaginatedData('/personnel/tasks/', {
@@ -503,16 +493,18 @@ const Assignments = () => {
   // Gồm: (1) có personnel task, (2) task trạng thái Hoàn thành, (3) incident đã resolved/closed
   // Khi sửa: vẫn hiển thị sự cố đang được sửa (editingAssignment.incident_id)
   const assignedIncidentIds = useMemo(() => {
+    // Dùng assignments (không dùng tasks) vì:
+    // - Trang sự cố (/assignments/list): assignments đã lấy toàn bộ incident tasks (không lọc date)
+    // - Trang bảo trì (/assignments/add): dropdown sự cố không hiển thị (gated bởi isIncidentPage)
     const ids = new Set()
-    const allTasks = [...assignments, ...tasks]
-    allTasks.forEach(t => {
+    assignments.forEach(t => {
       if (t.work_type === 'incident') {
         const incId = t.incident_id || (t.incident && (typeof t.incident === 'object' ? t.incident.id : t.incident))
         if (incId) ids.add(incId)
       }
     })
     return ids
-  }, [assignments, tasks])
+  }, [assignments])
 
   // Sự cố đã xử lý xong (resolved/closed) - không hiển thị khi thêm phân công mới
   const completedIncidentStatuses = ['resolved', 'closed', 'transferred']
@@ -573,6 +565,7 @@ const Assignments = () => {
     setSelectedZoneInModal(null)
     setSelectedBuildingInModal(null)
     setModalVisible(true)
+    fetchModalData()
   }
 
   const handleEdit = (record) => {
@@ -631,6 +624,7 @@ const Assignments = () => {
     })
     setSelectedBuildingInModal(record.building)
     setModalVisible(true)
+    fetchModalData()
   }
 
   const handleDelete = async (id) => {
@@ -1369,8 +1363,6 @@ const Assignments = () => {
         
         fetchAssignments()
         fetchTasks()
-        fetchMaintenancePlans()
-        fetchMaintenancePlanItems()
       } catch (error) {
         console.error('Error updating assignment:', error)
         console.error('Error response:', error.response?.data)
@@ -1478,8 +1470,6 @@ const Assignments = () => {
           // Refresh dữ liệu
           await fetchAssignments()
           await fetchTasks()
-          fetchMaintenancePlans()
-          fetchMaintenancePlanItems()
         } else {
           message.error('Không thể tạo phân công nào')
         }
@@ -1548,8 +1538,6 @@ const Assignments = () => {
       // Refresh dữ liệu
       fetchAssignments()
       fetchTasks()
-      fetchMaintenancePlans()
-      fetchMaintenancePlanItems()
     } catch (error) {
       console.error('Error saving assignment:', error)
       console.error('Error response:', error.response?.data)

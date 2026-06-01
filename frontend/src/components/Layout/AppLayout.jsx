@@ -66,6 +66,9 @@ const AppLayout = () => {
   const [unreadRepairsCount, setUnreadRepairsCount] = useState(0)
   const soundArmedRef = useRef(false)
   const notificationsFetchingRef = useRef(false)
+  // Cache client-side cho from_schedules (endpoint nặng): chỉ gọi lại sau 5 phút
+  const overdueCacheRef = useRef(null)
+  const overdueCacheFetchedAtRef = useRef(0)
 
   const LAST_SEEN_INCIDENT_TS_KEY = 'mo_last_seen_incident_ts'
   const LAST_SEEN_REPAIR_TS_KEY = 'mo_last_seen_repair_ts'
@@ -314,27 +317,21 @@ const AppLayout = () => {
   const fetchNotifications = async () => {
     if (notificationsFetchingRef.current) return
     notificationsFetchingRef.current = true
+
+    // ─── Phần 1: Incidents + Repairs (nhanh, ~200ms) ───────────────────────
+    // Cập nhật badge và danh sách thông báo ngay lập tức, không chờ from_schedules
     try {
       setNotificationLoading(true)
       const lastSeenIncidentTs = safeReadLastSeen(LAST_SEEN_INCIDENT_TS_KEY)
       const lastSeenRepairTs = safeReadLastSeen(LAST_SEEN_REPAIR_TS_KEY)
 
-      // Gọi song song để nếu một API timeout (504) thì các phần khác vẫn hiển thị
-      const [incidentsResult, repairsResult, batchesResult] = await Promise.allSettled([
+      const [incidentsResult, repairsResult] = await Promise.allSettled([
         api.get('/incidents', { params: { status: 'open' } }),
         api.get('/repairs'),
-        api.get('/maintenance/plans/from_schedules/', { timeout: 60000 }),
       ])
 
       const incidents = incidentsResult.status === 'fulfilled' ? (getResponseData(incidentsResult.value) || []) : []
       const repairs = repairsResult.status === 'fulfilled' ? (getResponseData(repairsResult.value) || []) : []
-      const batches = batchesResult.status === 'fulfilled' ? (getResponseData(batchesResult.value) || []) : []
-      if (batchesResult.status === 'rejected' && process.env.NODE_ENV === 'development') {
-        const err = batchesResult.reason
-        if (err?.response?.status === 504 || err?.code === 'ECONNABORTED') {
-          console.warn('Notifications: bảo trì quá hạn tạm không tải được (timeout/504)')
-        }
-      }
 
       setIncidentsCount(incidents.length)
       setOpenIncidents(incidents.slice(0, 5))
@@ -362,6 +359,40 @@ const AppLayout = () => {
       if (nextUnreadTotal > prevUnreadTotal) tryBeep()
       setUnreadIncidentsCount(newUnreadIncidents)
       setUnreadRepairsCount(newUnreadRepairs)
+    } catch (error) {
+      const status = error?.response?.status
+      const isTimeoutOrServerError = status === 504 || status === 502 || status === 503 || error?.code === 'ECONNABORTED'
+      if (isTimeoutOrServerError) {
+        if (process.env.NODE_ENV === 'development') {
+          console.warn('Notifications: request timeout or server error (', status || error?.code, ')')
+        }
+      } else {
+        console.error('Error fetching notifications:', error?.response?.data || error?.message || error)
+      }
+      setIncidentsCount(0)
+      setOpenIncidents([])
+      setRepairsCount(0)
+      setRecentRepairs([])
+      setUnreadIncidentsCount(0)
+      setUnreadRepairsCount(0)
+    } finally {
+      // Tắt loading spinner ngay sau khi incidents/repairs xong
+      // Lock (notificationsFetchingRef) vẫn giữ đến khi Phase 2 xong
+      setNotificationLoading(false)
+    }
+
+    // ─── Phần 2: Bảo trì quá hạn (from_schedules — nặng) ──────────────────
+    // Dùng client cache 5 phút để không hammer endpoint này mỗi 60s
+    try {
+      const nowMs = Date.now()
+      const OVERDUE_CACHE_TTL_MS = 5 * 60 * 1000
+      let batches = overdueCacheRef.current
+      if (!Array.isArray(batches) || nowMs - (overdueCacheFetchedAtRef.current || 0) > OVERDUE_CACHE_TTL_MS) {
+        const batchesRes = await api.get('/maintenance/plans/from_schedules/', { timeout: 60000 })
+        batches = getResponseData(batchesRes) || []
+        overdueCacheRef.current = batches
+        overdueCacheFetchedAtRef.current = nowMs
+      }
 
       const today = dayjs().startOf('day')
       const overdue = []
@@ -385,28 +416,15 @@ const AppLayout = () => {
       })
       setOverdueCount(overdue.length)
       setOverdueItems(overdue.slice(0, 5))
-    } catch (error) {
-      const status = error?.response?.status
-      const isTimeoutOrServerError = status === 504 || status === 502 || status === 503 || error?.code === 'ECONNABORTED'
-      if (isTimeoutOrServerError) {
-        // Không log chi tiết lỗi 5xx/timeout để tránh làm rối console
-        if (process.env.NODE_ENV === 'development') {
-          console.warn('Notifications: request timeout or server error (', status || error?.code, ')')
+    } catch (e) {
+      // Giữ nguyên giá trị overdue cũ khi API tạm lỗi (không reset về 0)
+      if (process.env.NODE_ENV === 'development') {
+        const status = e?.response?.status
+        if (status === 504 || status === 502 || e?.code === 'ECONNABORTED') {
+          console.warn('Notifications: bảo trì quá hạn tạm không tải được (timeout/504)')
         }
-      } else {
-        console.error('Error fetching notifications:', error?.response?.data || error?.message || error)
       }
-      // Set defaults on error
-      setOverdueCount(0)
-      setOverdueItems([])
-      setIncidentsCount(0)
-      setOpenIncidents([])
-      setRepairsCount(0)
-      setRecentRepairs([])
-      setUnreadIncidentsCount(0)
-      setUnreadRepairsCount(0)
     } finally {
-      setNotificationLoading(false)
       notificationsFetchingRef.current = false
     }
   }
