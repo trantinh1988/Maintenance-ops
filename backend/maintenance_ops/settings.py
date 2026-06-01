@@ -14,7 +14,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.getenv('SECRET_KEY', 'your-secret-key-change-in-production')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Đặt DJANGO_DEBUG=true trong .env local nếu cần debug. Mặc định False (production)
+DEBUG = os.getenv('DJANGO_DEBUG', 'False').lower() == 'true'
 
 # Allow domain nội bộ và localhost
 ALLOWED_HOSTS = ['*']
@@ -35,7 +36,9 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'django.middleware.gzip.GZipMiddleware',  # Nén tất cả API response (577KB → ~80KB)
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',  # Serve static files nhanh từ gunicorn
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -44,6 +47,8 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
+
+WHITENOISE_COMPRESSION_QUALITY = 80  # Nén static files (CSS/JS) khi collectstatic
 
 ROOT_URLCONF = 'maintenance_ops.urls'
 

@@ -13,3 +13,9 @@ django-filter==23.5
 
 # Redis cache backend (optional - enabled when REDIS_URL is set)
 django-redis==5.4.0
+
+# Production WSGI server (thay thế runserver đơn luồng)
+gunicorn>=21.2.0
+
+# Serve static files hiệu quả trực tiếp từ Django/gunicorn (không cần proxy qua nginx)
+whitenoise>=6.6.0

@@ -23,9 +23,18 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // Cảnh báo khi chunk > 1MB
+    chunkSizeWarningLimit: 1000,
     rollupOptions: {
       output: {
-        manualChunks: undefined
+        // Gộp toàn bộ node_modules vào 1 vendor chunk để tránh lỗi thứ tự load
+        // (antd/icons phụ thuộc React.createContext; nếu tách chunk riêng dễ bị race condition)
+        // Lợi ích: vendor.js được cache 1 năm, chỉ tải lại khi cập nhật thư viện
+        manualChunks(id) {
+          if (id.includes('node_modules/')) {
+            return 'vendor'
+          }
+        }
       }
     }
   },
