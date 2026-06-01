@@ -1,0 +1,10 @@
+Đẩy lên GIT :
+
+git add .
+git commit -m "ghi chu bat ky vao day"
+git push
+
+-----------
+Kéo về VPS
+
+git pull origin main

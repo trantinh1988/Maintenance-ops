@@ -175,6 +175,28 @@ const Assignments = () => {
       .catch(() => {})
   }, [modalVisible, editingAssignment?.id, editingAssignment?.building, isMaintenancePage])
 
+  const fetchAllPersonnelTasks = async (baseParams) => {
+    const pageSize = 1000
+    const all = []
+    let page = 1
+    let hasMore = true
+    while (hasMore) {
+      const response = await api.get('/personnel/tasks/', {
+        params: { ...baseParams, page, page_size: pageSize },
+      })
+      const respData = response.data
+      const pageResults =
+        respData?.results ?? respData?.data ?? (Array.isArray(respData) ? respData : [])
+      const items = Array.isArray(pageResults) ? pageResults : []
+      all.push(...items)
+      const hasNext = respData != null && respData.next
+      hasMore = !!hasNext && items.length >= pageSize
+      page += 1
+      if (page > 100) break
+    }
+    return all
+  }
+
   const fetchAssignments = async () => {
     try {
       setLoading(true)
@@ -184,7 +206,6 @@ const Assignments = () => {
         status: filters.status,
         system_type: filters.system_type,
         leader: filters.leader,
-        page_size: 500, // Lấy nhiều dòng cho trang Sự cố đột xuất / Công việc định kỳ
         // Không lấy dữ liệu được tạo từ trang "Kế hoạch thực hiện"
         exclude_from_execution_plan: 1,
       }
@@ -196,8 +217,7 @@ const Assignments = () => {
         params.execution_date_before = filters.date_range[1].format('YYYY-MM-DD')
       }
       
-      const response = await api.get('/personnel/tasks', { params })
-      let data = getResponseData(response)
+      let data = await fetchAllPersonnelTasks(params)
       
       // Lọc lại trên client để đảm bảo không có dữ liệu từ "Kế hoạch thực hiện"
       data = (Array.isArray(data) ? data : []).filter(item => !item.from_execution_plan)
@@ -381,14 +401,11 @@ const Assignments = () => {
 
   const fetchTasks = async () => {
     try {
-      const response = await api.get('/personnel/tasks/', {
-        params: {
-          // Không lấy dữ liệu được tạo từ trang "Kế hoạch thực hiện"
-          exclude_from_execution_plan: 1,
-        }
+      const data = await fetchAllPersonnelTasks({
+        // Không lấy dữ liệu được tạo từ trang "Kế hoạch thực hiện"
+        exclude_from_execution_plan: 1,
       })
-      const data = getResponseData(response)
-      const tasksList = Array.isArray(data) ? data : (data.results || [])
+      const tasksList = Array.isArray(data) ? data : []
       // Lọc lại trên client để đảm bảo không có dữ liệu từ "Kế hoạch thực hiện"
       setTasks(tasksList.filter(task => !task.from_execution_plan))
     } catch (error) {

@@ -2016,7 +2016,7 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
     serializer_class = PersonnelTaskSerializer
     permission_classes = [IsAuthenticated]
     parser_classes = (JSONParser, MultiPartParser, FormParser)
-    pagination_class = PersonnelTaskPagination
+    pagination_class = LargeResultsPagination
     filterset_fields = ['building', 'work_type', 'status', 'leader', 'system_type']
     search_fields = ['description', 'building__name', 'building__code']
 
