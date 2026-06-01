@@ -185,12 +185,22 @@ const Assignments = () => {
         params: { ...baseParams, page, page_size: pageSize },
       })
       const respData = response.data
-      const pageResults =
-        respData?.results ?? respData?.data ?? (Array.isArray(respData) ? respData : [])
+      // Phản hồi không phân trang: mảng trực tiếp
+      if (Array.isArray(respData)) {
+        all.push(...respData)
+        break
+      }
+      const pageResults = respData?.results ?? respData?.data ?? []
       const items = Array.isArray(pageResults) ? pageResults : []
       all.push(...items)
-      const hasNext = respData != null && respData.next
-      hasMore = !!hasNext && items.length >= pageSize
+      const totalCount = typeof respData?.count === 'number' ? respData.count : null
+      if (items.length === 0) {
+        hasMore = false
+      } else if (totalCount != null) {
+        hasMore = all.length < totalCount
+      } else {
+        hasMore = !!respData?.next
+      }
       page += 1
       if (page > 100) break
     }

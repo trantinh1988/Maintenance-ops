@@ -2016,7 +2016,8 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
     serializer_class = PersonnelTaskSerializer
     permission_classes = [IsAuthenticated]
     parser_classes = (JSONParser, MultiPartParser, FormParser)
-    pagination_class = LargeResultsPagination
+    # Trả về toàn bộ bản ghi; frontend tự phân trang (tránh mất bản ghi khi chọn 50/100 dòng)
+    pagination_class = None
     filterset_fields = ['building', 'work_type', 'status', 'leader', 'system_type']
     search_fields = ['description', 'building__name', 'building__code']
 
