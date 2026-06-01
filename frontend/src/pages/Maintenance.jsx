@@ -1467,7 +1467,7 @@ const Maintenance = () => {
     batchesFetchingRef.current = true
     try {
       const nowMs = Date.now()
-      const cacheTTLms = 2 * 60 * 1000 // 2 phút (phù hợp nhịp auto-refresh 1 phút)
+      const cacheTTLms = 0 // Tắt cache client: ngày đợt phải khớp Task vừa tạo
       const cached = batchesCacheRef.current
       const canUseCache =
         cached &&
@@ -1484,7 +1484,8 @@ const Maintenance = () => {
       if (!silent) setLoading(true)
       const response = await api.get('/maintenance/plans/from_schedules/', {
         timeout: 90000,
-        params: { operating_year: activeOperatingYear, cache_ttl: 120 },
+        // cache_ttl=0: luôn lấy dữ liệu mới sau khi tạo Task định kỳ (tránh cache 2 phút)
+        params: { operating_year: activeOperatingYear, cache_ttl: 0 },
       })
       const data = getResponseData(response)
       const arr = Array.isArray(data) ? data : []

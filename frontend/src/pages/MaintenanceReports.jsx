@@ -297,7 +297,7 @@ const MaintenanceReports = () => {
   const fetchReports = async () => {
     try {
       setReportsLoading(true)
-      const params = {}
+      const params = { page_size: 1000 }
       if (filters.category_id) params.category_id = filters.category_id
       if (filters.zone_id) params.zone_id = filters.zone_id
       if (filters.building_id) params.building_id = filters.building_id
@@ -1129,7 +1129,7 @@ const MaintenanceReports = () => {
             current: pagination.current,
             pageSize: pagination.pageSize,
             total: reports.length,
-            pageSizeOptions: [10, 20, 50],
+            pageSizeOptions: [10, 20, 50, 100],
             showSizeChanger: true,
             showTotal: (total) => `Tổng ${total} dòng`,
             onChange: (page, pageSize) =>

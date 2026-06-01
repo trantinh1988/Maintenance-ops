@@ -62,6 +62,31 @@ def _to_date(val):
     return val
 
 
+def _dot_equals(a, b):
+    """So sánh số thứ tự đợt (tránh lệch int/str từ API/form)."""
+    if a is None or b is None:
+        return False
+    try:
+        return int(a) == int(b)
+    except (TypeError, ValueError):
+        return False
+
+
+def _get_from_schedules_cache_version():
+    try:
+        return int(cache.get('mo:from_schedules:ver') or 0)
+    except Exception:
+        return 0
+
+
+def _bump_from_schedules_cache_version():
+    """Xóa cache đợt bảo trì sau khi Task/PlanItem thay đổi."""
+    try:
+        cache.set('mo:from_schedules:ver', _get_from_schedules_cache_version() + 1, timeout=None)
+    except Exception:
+        pass
+
+
 from .models import (
     User, Organization, Building, SystemType, Equipment,
     MaintenanceSchedule, MaintenanceLog, Incident, IncidentAssignment, IncidentEquipment,
@@ -2074,6 +2099,54 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
         context['request'] = self.request
         return context
 
+    def _recalculate_following_plan_items(self, plan_item, base_date):
+        """
+        Đồng bộ lại ngày dự kiến cho các đợt còn lại khi đợt hiện tại thay đổi.
+        - Nếu đợt sau đã done: giữ nguyên ngay_du_kien/ngay_thuc_hien của đợt đó.
+        - Nếu chưa done: cập nhật ngay_du_kien theo chu kỳ.
+        """
+        if not plan_item or not getattr(plan_item, 'plan', None) or not base_date:
+            return
+
+        import logging
+        logger = logging.getLogger(__name__)
+
+        base_date = _to_date(base_date)
+        if not base_date:
+            return
+
+        cycle_months = plan_item.chu_ky_thang or getattr(getattr(plan_item.plan, 'schedule', None), 'cycle_months', None)
+        if not cycle_months:
+            return
+
+        next_items = MaintenancePlanItem.objects.filter(
+            plan=plan_item.plan,
+            so_thu_tu_dot__gt=plan_item.so_thu_tu_dot
+        ).order_by('so_thu_tu_dot')
+
+        current_base_date = base_date
+        for next_item in next_items:
+            next_date = current_base_date + relativedelta(months=cycle_months)
+
+            if plan_item.plan.end_date and next_date > plan_item.plan.end_date:
+                logger.info(f'[SYNC_NEXT] Stop at dot={next_item.so_thu_tu_dot}: next_date={next_date} > plan.end_date={plan_item.plan.end_date}')
+                break
+
+            if next_item.trang_thai != 'done':
+                old_date = next_item.ngay_du_kien
+                next_item.ngay_du_kien = next_date
+                next_item.chu_ky_thang = cycle_months
+                next_item.save()
+                logger.info(
+                    f'[SYNC_NEXT] Updated dot={next_item.so_thu_tu_dot}: '
+                    f'ngay_du_kien {old_date} -> {next_date}'
+                )
+
+            if next_item.trang_thai == 'done' and next_item.ngay_thuc_hien:
+                current_base_date = _to_date(next_item.ngay_thuc_hien) or next_date
+            else:
+                current_base_date = next_date
+
     @action(detail=False, methods=['get'], url_path='in-progress-unique')
     def in_progress_unique(self, request):
         """
@@ -2311,13 +2384,13 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
                     status='active'
                 )
         
-        # Nếu là phân công bảo trì, cập nhật MaintenancePlanItem (bỏ qua khi tạo từ trang Kế hoạch thực hiện)
+        # Nếu là phân công bảo trì, cập nhật MaintenancePlanItem (kể cả task từ trang Kế hoạch thực hiện)
         import logging
         logger = logging.getLogger(__name__)
         from_execution_plan = getattr(task, 'from_execution_plan', False)
         if from_execution_plan:
-            logger.info(f'[CREATE] PersonnelTask {task.id} from_execution_plan=True: bỏ qua đồng bộ MaintenancePlanItem, chỉ ghi nhận tại Kế hoạch thực hiện.')
-        if task.work_type == 'maintenance' and task.building and task.system_type and not from_execution_plan:
+            logger.info(f'[CREATE] PersonnelTask {task.id} from_execution_plan=True: vẫn đồng bộ MaintenancePlanItem để cập nhật đúng Đợt bảo trì.')
+        if task.work_type == 'maintenance' and task.building and task.system_type:
             logger.info(f'[CREATE] ===== STARTING SYNC FOR PersonnelTask {task.id} =====')
             logger.info(f'[CREATE] PersonnelTask {task.id}: work_type={task.work_type}, building_id={task.building_id}, system_type_id={task.system_type_id}, so_thu_tu_dot={task.so_thu_tu_dot}, execution_date={task.execution_date}, end_date={task.end_date}')
             try:
@@ -2456,8 +2529,14 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
                                 task.save()
                                 logger.info(f'[CREATE] Calculated so_thu_tu_dot={calculated_dot} for 2026+ cycle PersonnelTask {task.id} (execution_date={execution_date}, dot_start_date={dot_start_date})')
                         
-                        # Đảm bảo so_thu_tu_dot có giá trị
-                        so_thu_tu_dot = task.so_thu_tu_dot or 1
+                        # Đảm bảo so_thu_tu_dot có giá trị (chuẩn hóa int)
+                        try:
+                            so_thu_tu_dot = int(task.so_thu_tu_dot or 1)
+                        except (TypeError, ValueError):
+                            so_thu_tu_dot = 1
+                        if task.so_thu_tu_dot != so_thu_tu_dot:
+                            task.so_thu_tu_dot = so_thu_tu_dot
+                            task.save(update_fields=['so_thu_tu_dot'])
                         
                         # Tìm hoặc tạo MaintenancePlanItem và đồng bộ trạng thái từ PersonnelTask
                         try:
@@ -2526,6 +2605,10 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
                             # Refresh từ DB để đảm bảo có dữ liệu mới nhất
                             plan_item.refresh_from_db()
                             logger.info(f'[CREATE] After refresh: MaintenancePlanItem {plan_item.id} has trang_thai={plan_item.trang_thai}')
+
+                            # Tự động cập nhật các đợt còn lại theo chu kỳ
+                            next_base_date = plan_item.ngay_thuc_hien if plan_item.trang_thai == 'done' and plan_item.ngay_thuc_hien else plan_item.ngay_du_kien
+                            self._recalculate_following_plan_items(plan_item, next_base_date)
                             
                             if created:
                                 logger.info(f'[CREATE] Created and synced MaintenancePlanItem: plan={plan.id}, dot={so_thu_tu_dot}, trang_thai={plan_item.trang_thai} from PersonnelTask {task.id}')
@@ -2549,6 +2632,7 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
                 logger.error(f'[CREATE] Traceback: {traceback.format_exc()}')
             finally:
                 logger.info(f'[CREATE] ===== FINISHED SYNC FOR PersonnelTask {task.id} =====')
+            _bump_from_schedules_cache_version()
         else:
             logger.warning(f'[CREATE] Skipping sync - PersonnelTask {task.id}: work_type={task.work_type}, building={task.building_id}, system_type={task.system_type_id}, execution_date={task.execution_date}')
         
@@ -2738,12 +2822,12 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
                                 status='active'
                             )
                 
-                # Nếu là phân công bảo trì, cập nhật MaintenancePlanItem (bỏ qua khi task từ Kế hoạch thực hiện)
+                # Nếu là phân công bảo trì, cập nhật MaintenancePlanItem (kể cả task từ Kế hoạch thực hiện)
                 logger.info(f'[UPDATE] Checking sync condition: work_type={task.work_type}, building={task.building}, system_type={task.system_type}, building_id={task.building_id}, system_type_id={task.system_type_id}')
                 from_execution_plan = getattr(task, 'from_execution_plan', False)
                 if from_execution_plan:
-                    logger.info(f'[UPDATE] PersonnelTask {task.id} from_execution_plan=True: bỏ qua đồng bộ MaintenancePlanItem.')
-                if task.work_type == 'maintenance' and task.building and task.system_type and not from_execution_plan:
+                    logger.info(f'[UPDATE] PersonnelTask {task.id} from_execution_plan=True: vẫn đồng bộ MaintenancePlanItem để cập nhật đúng Đợt bảo trì.')
+                if task.work_type == 'maintenance' and task.building and task.system_type:
                     logger.info(f'[UPDATE] ===== STARTING SYNC FOR PersonnelTask {task.id} =====')
                     logger.info(f'[UPDATE] PersonnelTask {task.id}: status={task.status}, old_status={old_status}, building_id={task.building_id}, system_type_id={task.system_type_id}, so_thu_tu_dot={task.so_thu_tu_dot}, execution_date={task.execution_date}, end_date={task.end_date}')
                     try:
@@ -2808,7 +2892,10 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
                                     task.save()
                                     logger.info(f'[UPDATE] Calculated so_thu_tu_dot={calculated_dot} for PersonnelTask {task.id}')
                                 
-                                so_thu_tu_dot = task.so_thu_tu_dot or 1
+                                try:
+                                    so_thu_tu_dot = int(task.so_thu_tu_dot or 1)
+                                except (TypeError, ValueError):
+                                    so_thu_tu_dot = 1
                                 
                                 # Tìm hoặc tạo MaintenancePlanItem và đồng bộ trạng thái từ PersonnelTask
                                 try:
@@ -2877,6 +2964,10 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
                                     # Refresh từ DB để đảm bảo có dữ liệu mới nhất
                                     plan_item.refresh_from_db()
                                     logger.info(f'[UPDATE] After refresh: MaintenancePlanItem {plan_item.id} has trang_thai={plan_item.trang_thai}')
+
+                                    # Tự động cập nhật các đợt còn lại theo chu kỳ
+                                    next_base_date = plan_item.ngay_thuc_hien if plan_item.trang_thai == 'done' and plan_item.ngay_thuc_hien else plan_item.ngay_du_kien
+                                    self._recalculate_following_plan_items(plan_item, next_base_date)
                                     
                                     if created:
                                         logger.info(f'[UPDATE] Created and synced MaintenancePlanItem: plan={plan.id}, dot={so_thu_tu_dot}, trang_thai={plan_item.trang_thai} from PersonnelTask {task.id}')
@@ -2897,6 +2988,7 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
                         logger.error(f'[UPDATE] Traceback: {traceback.format_exc()}')
                     finally:
                         logger.info(f'[UPDATE] ===== FINISHED SYNC FOR PersonnelTask {task.id} =====')
+                    _bump_from_schedules_cache_version()
                 else:
                     logger.warning(f'[UPDATE] Skipping sync - PersonnelTask {task.id}: work_type={task.work_type}, building={task.building_id}, system_type={task.system_type_id}, execution_date={task.execution_date}')
                 
@@ -2971,6 +3063,7 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
                 logger.error(f'Error resetting MaintenancePlanItem on delete: {str(e)}')
                 import traceback
                 logger.error(traceback.format_exc())
+            _bump_from_schedules_cache_version()
         
         # Xóa task
         instance.delete()
@@ -3028,7 +3121,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 work_type='maintenance',
                 so_thu_tu_dot=plan_item.so_thu_tu_dot,
                 status='active'
-            ).exclude(from_execution_plan=True).first()
+            ).first()
             
             logger.info(f'[SYNC] Looking for PersonnelTask: building={schedule.building_id}, system_type={schedule.system_type_id}, so_thu_tu_dot={plan_item.so_thu_tu_dot}')
             logger.info(f'[SYNC] Found PersonnelTask by so_thu_tu_dot: {personnel_task.id if personnel_task else None}')
@@ -3696,8 +3789,13 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             full_path = request.get_full_path()
         except Exception:
             full_path = '/maintenance/plans/from_schedules/'
-        cache_key = f"mo:from_schedules:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
-        cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(os.getenv('CACHE_FROM_SCHEDULES_TTL', '120'))
+        cache_ver = _get_from_schedules_cache_version()
+        cache_key = f"mo:from_schedules:v{cache_ver}:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
+        _cache_ttl_param = request.query_params.get('cache_ttl')
+        if _cache_ttl_param is not None:
+            cache_ttl = int(_cache_ttl_param)
+        else:
+            cache_ttl = int(os.getenv('CACHE_FROM_SCHEDULES_TTL', '120'))
         if cache_ttl > 0:
             cached = _cache_get_safe(cache_key)
             if cached is not None:
@@ -3799,7 +3897,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             all_historical_tasks = PersonnelTask.objects.filter(
                 historical_tasks_query,
                 work_type='maintenance'
-            ).exclude(from_execution_plan=True).select_related('building', 'system_type').order_by('execution_date')
+            ).select_related('building', 'system_type').order_by('execution_date')
             
             # Tạo map để truy cập nhanh
             historical_tasks_map = {}
@@ -3822,8 +3920,9 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 PersonnelTask.objects.filter(
                     active_tasks_query,
                     work_type='maintenance',
-                    status__in=['active', 'in_progress', 'completed']
-                ).exclude(from_execution_plan=True).select_related('leader').prefetch_related('assignments__user').order_by('building_id', 'system_type_id', 'execution_date')
+                ).exclude(
+                    status__in=['cancelled', 'deleted', 'inactive']
+                ).select_related('leader').prefetch_related('assignments__user').order_by('building_id', 'system_type_id', 'execution_date')
             )
             for task in all_active_tasks:
                 key = (task.building_id, task.system_type_id)
@@ -3845,20 +3944,22 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                         # KHÔNG dùng fallback tìm theo ngày gần nhất hoặc task mới nhất
                         # để tránh match sai đợt và cập nhật trạng thái sai cho các đợt khác
                         personnel_task = next(
-                            (t for t in tasks if t.so_thu_tu_dot == plan_item.so_thu_tu_dot),
+                            (t for t in tasks if _dot_equals(t.so_thu_tu_dot, plan_item.so_thu_tu_dot)),
                             None
                         )
                     
-                    # Đồng bộ trạng thái (chỉ cập nhật trong bộ nhớ, bulk_update sau)
+                    # Đồng bộ trạng thái + ngày bắt đầu đợt từ PersonnelTask (bulk_update sau)
                     if personnel_task:
                         today = date.today()
                         execution_date = personnel_task.execution_date or date.today()
+                        execution_date = _to_date(execution_date) or date.today()
                         
                         # Ưu tiên kiểm tra status của PersonnelTask
                         # Kiểm tra cả 'completed' và 'done' để đảm bảo tương thích
                         # Chuyển về lowercase và strip để tránh vấn đề về case sensitivity
                         task_status_str = str(personnel_task.status).lower().strip() if personnel_task.status else ''
                         
+                        plan_item.ngay_du_kien = execution_date
                         if task_status_str in ['completed', 'done']:
                             plan_item.trang_thai = 'done'
                             plan_item.ngay_thuc_hien = personnel_task.end_date if personnel_task.end_date else execution_date
@@ -3884,7 +3985,11 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     logger.error(traceback.format_exc())
         
         if plan_items_to_update:
-            MaintenancePlanItem.objects.bulk_update(plan_items_to_update, ['trang_thai', 'ngay_thuc_hien'], batch_size=200)
+            MaintenancePlanItem.objects.bulk_update(
+                plan_items_to_update,
+                ['trang_thai', 'ngay_thuc_hien', 'ngay_du_kien'],
+                batch_size=200,
+            )
         
         # Chỉ lấy buildings có trong schedules hoặc là parent (zone) của building trong schedules → tránh load toàn bộ bảng
         building_ids = set()
@@ -4074,8 +4179,19 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 # CHỈ tìm các đợt có so_thu_tu_dot > 0 (đợt trong hợp đồng), bỏ qua đợt cũ (so_thu_tu_dot < 0)
                 existing_item = existing_contract_items_by_dot.get(dot_num) if existing_contract_items_by_dot else None
                 
+                # PersonnelTask cho đợt này (dùng sớm để ưu tiên ngày từ task thay vì anchor HĐ)
+                personnel_task = None
+                tasks = active_tasks_map.get((building.id, schedule.system_type_id), [])
+                if tasks:
+                    personnel_task = next((t for t in tasks if _dot_equals(t.so_thu_tu_dot, dot_num)), None)
+
                 # Tính ngày dự kiến (ngày bắt đầu) cho đợt này
-                if existing_item:
+                if personnel_task and personnel_task.execution_date:
+                    ngay_du_kien = _to_date(personnel_task.execution_date)
+                    if ngay_du_kien:
+                        custom_chain_mode = True
+                    logger.info(f'[FROM_SCH] dot={dot_num} schedule={schedule.id}: task={personnel_task.id} execution_date={ngay_du_kien} prev_dot_end={prev_dot_end_date}')
+                elif existing_item:
                     # Nếu đã có đợt này trong database, ưu tiên dùng dữ liệu từ database
                     ngay_du_kien = _to_date(existing_item.ngay_du_kien)
                     if ngay_du_kien:
@@ -4093,12 +4209,15 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
 
                 # Chuẩn hóa & đảm bảo tiến triển theo thời gian để tránh overlap / loop vô hạn
                 ngay_du_kien = _to_date(ngay_du_kien)
-                if prev_dot_end_date and ngay_du_kien and _to_date(ngay_du_kien) <= _to_date(prev_dot_end_date):
+                # CHỈ áp dụng safety check khi KHÔNG có personnel_task tường minh cho đợt này.
+                # Nếu có task được tạo bởi người dùng, ngày từ task là nguồn sự thật - KHÔNG ghi đè.
+                if not personnel_task and prev_dot_end_date and ngay_du_kien and _to_date(ngay_du_kien) <= _to_date(prev_dot_end_date):
                     ngay_du_kien = _to_date(prev_dot_end_date) + timedelta(days=1)
                     custom_chain_mode = True
                 
-                # Kiểm tra xem có vượt quá end_date không
-                if not ngay_du_kien or _to_date(ngay_du_kien) > anchor_end_date:
+                # Kiểm tra xem có vượt quá end_date không.
+                # Nếu có personnel_task tường minh cho đợt này, KHÔNG break dù vượt anchor_end_date.
+                if not ngay_du_kien or (not personnel_task and _to_date(ngay_du_kien) > anchor_end_date):
                     break
                 
                 # Tính ngày kết thúc cho đợt này
@@ -4140,15 +4259,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     if ngay_ket_thuc < ngay_du_kien:
                         ngay_ket_thuc = ngay_du_kien + timedelta(days=1)
                 
-                # Xác định trạng thái từ PersonnelTask (dùng active_tasks_map đã prefetch, không query lại)
-                # QUAN TRỌNG: Chỉ tìm PersonnelTask theo so_thu_tu_dot chính xác
-                # KHÔNG dùng fallback tìm theo ngày gần nhất hoặc task có ID lớn nhất để tránh match sai đợt
-                personnel_task = None
-                tasks = active_tasks_map.get((building.id, schedule.system_type_id), [])
-                if tasks:
-                    personnel_task = next((t for t in tasks if t.so_thu_tu_dot == dot_num), None)
-                    # KHÔNG dùng fallback: nếu không tìm thấy task với so_thu_tu_dot chính xác, để personnel_task = None
-                
+                # Xác định trạng thái từ PersonnelTask (đã resolve ở trên theo so_thu_tu_dot)
                 # QUAN TRỌNG: Đánh dấu các đợt cũ (từ 31/12/2025 trở về trước) là "Done"
                 cutoff_date = date(2025, 12, 31)  # 31/12/2025
                 is_old_cycle = False
@@ -4192,14 +4303,15 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 # QUAN TRỌNG: CHỈ cập nhật existing_item khi có PersonnelTask tương ứng với đợt này
                 # KHÔNG cập nhật các đợt khác để tránh ảnh hưởng đến các đợt không có task
                 if existing_item:
-                    # CHỈ cập nhật khi có personnel_task cho đợt này hoặc là đợt cũ
+                    # CHỉ cập nhật khi có personnel_task cho đợt này hoặc là đợt cũ
                     if personnel_task or is_old_cycle:
                         existing_item.trang_thai = trang_thai
                         if is_old_cycle:
                             # Đợt cũ: dùng ngày dự kiến làm ngày thực hiện
                             existing_item.ngay_thuc_hien = ngay_du_kien
                         elif personnel_task:
-                            execution_date = personnel_task.execution_date or date.today()
+                            execution_date = _to_date(personnel_task.execution_date) or date.today()
+                            existing_item.ngay_du_kien = execution_date
                             existing_item.ngay_thuc_hien = personnel_task.end_date if personnel_task.end_date else execution_date
                         else:
                             existing_item.ngay_thuc_hien = None
@@ -4224,22 +4336,26 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 elif plan and personnel_task:
                     # Nếu không có existing_item nhưng có plan và PersonnelTask, tạo plan item
                     try:
-                        execution_date = personnel_task.execution_date or date.today()
+                        execution_date = _to_date(personnel_task.execution_date) or date.today()
+                        task_ngay_du_kien = execution_date
                         new_plan_item, created = MaintenancePlanItem.objects.get_or_create(
                             plan=plan,
                             so_thu_tu_dot=dot_num,
                             defaults={
                                 'chu_ky_thang': cycle_months,
-                                'ngay_du_kien': ngay_du_kien,
+                                'ngay_du_kien': task_ngay_du_kien,
                                 'ngay_thuc_hien': personnel_task.end_date if personnel_task.end_date else execution_date,
                                 'trang_thai': trang_thai
                             }
                         )
-                        # Nếu đã tồn tại, cập nhật trạng thái
+                        # Nếu đã tồn tại, cập nhật trạng thái + ngày bắt đầu từ task
                         if not created:
                             new_plan_item.trang_thai = trang_thai
+                            new_plan_item.ngay_du_kien = task_ngay_du_kien
                             new_plan_item.ngay_thuc_hien = personnel_task.end_date if personnel_task.end_date else execution_date
                             new_plan_item.save()
+                        ngay_du_kien = task_ngay_du_kien
+                        existing_item = new_plan_item
                         logger.debug(f'[BATCHES] {"Created" if created else "Updated"} plan_item {new_plan_item.id} (dot={dot_num}) with trang_thai={trang_thai} from PersonnelTask {personnel_task.id}')
                     except Exception as e:
                         import logging
@@ -4254,12 +4370,6 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     ngay_thuc_hien_value = ngay_du_kien  # Đợt cũ: dùng ngày dự kiến
                 elif existing_item:
                     ngay_thuc_hien_value = existing_item.ngay_thuc_hien
-
-                # Lấy PersonnelTask từ map đã prefetch (tránh N+1 query trong vòng lặp)
-                personnel_task = None
-                tasks_for_schedule = active_tasks_map.get((building.id, schedule.system_type_id), [])
-                if tasks_for_schedule:
-                    personnel_task = next((t for t in tasks_for_schedule if t.so_thu_tu_dot == dot_num), None)
 
                 if personnel_task and not ngay_thuc_hien_value:
                     # Nếu có PersonnelTask mà plan item chưa có ngày thực hiện, ưu tiên lấy từ task
@@ -5370,6 +5480,7 @@ class MaintenanceReportViewSet(viewsets.ModelViewSet):
     """
     serializer_class = MaintenanceReportSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = LargeResultsPagination
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     http_method_names = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options']
 
@@ -5807,6 +5918,7 @@ class ConstructionWorkViewSet(viewsets.ModelViewSet):
     queryset = ConstructionWork.objects.select_related('leader', 'employee').order_by('-created_at')
     serializer_class = ConstructionWorkSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = LargeResultsPagination
     search_fields = ['name', 'building_name', 'description']
     filterset_fields = ['status', 'leader', 'employee']
 

@@ -119,7 +119,7 @@ const ConstructionWork = () => {
   const fetchConstructionWorks = async () => {
     try {
       setLoading(true)
-      const params = { ...filters }
+      const params = { page_size: 1000, ...filters }
       if (activeOperatingYear) params.operating_year = activeOperatingYear
       if (params.date_range && Array.isArray(params.date_range) && params.date_range.length === 2) {
         params['date_range[]'] = [params.date_range[0].format('YYYY-MM-DD'), params.date_range[1].format('YYYY-MM-DD')]
