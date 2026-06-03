@@ -519,14 +519,10 @@ const Dashboard = () => {
         }))
 
       // Sort toàn bộ danh sách "tới hạn" (để phân trang trên card)
-      // Sắp xếp theo building_name (A-Z), sau đó theo daysUntil (tăng dần)
-      const maintenanceDueSorted = dueListForDisplay.sort((a, b) => {
-        const nameA = (a.building_name || '').toLowerCase()
-        const nameB = (b.building_name || '').toLowerCase()
-        const cmpName = nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-        if (cmpName !== 0) return cmpName
-        return (a.daysUntil || 0) - (b.daysUntil || 0)
-      })
+      // Sắp xếp theo số ngày tới hạn tăng dần (ít ngày nhất lên trước)
+      const maintenanceDueSorted = dueListForDisplay.sort(
+        (a, b) => (a.daysUntil ?? 0) - (b.daysUntil ?? 0)
+      )
       maintenanceDueAllRef.current = maintenanceDueSorted
       setMaintenanceDueTotal(maintenanceDueSorted.length)
       // Clamp current page nếu vượt maxPage sau khi dữ liệu thay đổi

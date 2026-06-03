@@ -41,6 +41,7 @@ import {
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
+import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 
 const { TextArea } = Input
 
@@ -441,18 +442,189 @@ const ConstructionWork = () => {
     })
   }
 
+  const getEmployeeNames = (record) => {
+    const employeeNames = []
+
+    if (record.assignments && Array.isArray(record.assignments) && record.assignments.length > 0) {
+      record.assignments.forEach((a) => {
+        const name = a.user_name || a.user?.full_name || a.name
+        if (name) employeeNames.push(name)
+      })
+    }
+
+    if (employeeNames.length === 0 && record.employee_ids && Array.isArray(record.employee_ids)) {
+      record.employee_ids.filter(Boolean).forEach((userId) => {
+        const user = users.find((u) => u.id === userId)
+        if (user) employeeNames.push(user.full_name || user.username || `User ${userId}`)
+      })
+    }
+
+    if (employeeNames.length === 0 && record.employee_name) {
+      employeeNames.push(record.employee_name)
+    }
+
+    return employeeNames.length > 0 ? employeeNames.join(', ') : '-'
+  }
+
   const handlePrint = () => {
-    window.print()
+    handleExportPDF()
   }
 
   const handleExportExcel = () => {
-    // TODO: Implement Excel export
-    message.info('Chức năng xuất Excel đang được phát triển')
+    if (constructionWorks.length === 0) {
+      message.warning('Không có dữ liệu để xuất')
+      return
+    }
+
+    try {
+      const headers = [
+        'Ngày phân công',
+        'Tên công việc',
+        'Công trình',
+        'Hệ thống',
+        'Người phụ trách',
+        'Nhân viên',
+        'Ngày bắt đầu',
+        'Ngày kết thúc',
+        'Trạng thái',
+        'Mô tả',
+      ]
+
+      const rows = constructionWorks.map((item) => [
+        item.created_at ? dayjs(item.created_at).format('DD/MM/YYYY') : '-',
+        item.name || '-',
+        item.building_name || '-',
+        item.system || '-',
+        item.leader_name || '-',
+        getEmployeeNames(item),
+        item.start_date ? dayjs(item.start_date).format('DD/MM/YYYY HH:mm') : '-',
+        item.end_date ? dayjs(item.end_date).format('DD/MM/YYYY HH:mm') : '-',
+        getStatusLabel(item.status),
+        item.description || '-',
+      ])
+
+      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
+      const hotline = '028 6264 8569'
+
+      const csvContent = [
+        `"${companyName}"`,
+        `"Hotline: ${hotline}"`,
+        '"DANH SÁCH CÔNG VIỆC THI CÔNG"',
+        `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
+        '',
+        headers.join(','),
+        ...rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')),
+      ].join('\n')
+
+      const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' })
+      const link = document.createElement('a')
+      const url = URL.createObjectURL(blob)
+      link.setAttribute('href', url)
+      link.setAttribute('download', `DanhSachCongViecThiCong_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
+      link.style.visibility = 'hidden'
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      message.success('Xuất file Excel thành công!')
+    } catch (error) {
+      message.error('Lỗi khi xuất file Excel')
+      console.error(error)
+    }
   }
 
-  const handleExportPDF = () => {
-    // TODO: Implement PDF export
-    message.info('Chức năng xuất PDF đang được phát triển')
+  const handleExportPDF = async () => {
+    if (constructionWorks.length === 0) {
+      message.warning('Không có dữ liệu để xuất')
+      return
+    }
+
+    try {
+      const printWindow = window.open('', '_blank')
+      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
+      const hotline = '028 6264 8569'
+
+      const logoHtml = await loadLogoHTML()
+      const headerHtml = await generateHeaderHTML({
+        companyName,
+        hotline,
+        title: 'DANH SÁCH CÔNG VIỆC THI CÔNG',
+        exportDate: dayjs().format('DD/MM/YYYY HH:mm'),
+      })
+
+      printWindow.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>Danh sách công việc thi công</title>
+          <style>
+            @page { margin: 20mm; }
+            body { font-family: Arial, sans-serif; margin: 0; padding: 0; font-size: 11px; }
+            ${getHeaderCSS(!!logoHtml)}
+            .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
+            table { width: 100%; border-collapse: collapse; margin-top: 0; table-layout: auto; }
+            th, td { border: 1px solid #ddd; padding: 6px; text-align: left; font-size: 10px; white-space: nowrap; }
+            th { background-color: #667eea; color: white; font-weight: bold; }
+            td { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+            tr:nth-child(even) { background-color: #f9f9f9; }
+            .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 10px; padding: 10px 20px; }
+          </style>
+        </head>
+        <body>
+          ${headerHtml}
+
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 8%;">Ngày phân công</th>
+                <th style="width: 14%;">Tên công việc</th>
+                <th style="width: 12%;">Công trình</th>
+                <th style="width: 10%;">Hệ thống</th>
+                <th style="width: 10%;">Người phụ trách</th>
+                <th style="width: 14%;">Nhân viên</th>
+                <th style="width: 10%;">Ngày bắt đầu</th>
+                <th style="width: 10%;">Ngày kết thúc</th>
+                <th style="width: 8%;">Trạng thái</th>
+                <th style="width: 14%;">Mô tả</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${constructionWorks
+                .map(
+                  (item) => `
+                  <tr>
+                    <td>${item.created_at ? dayjs(item.created_at).format('DD/MM/YYYY') : '-'}</td>
+                    <td>${item.name || '-'}</td>
+                    <td>${item.building_name || '-'}</td>
+                    <td>${item.system || '-'}</td>
+                    <td>${item.leader_name || '-'}</td>
+                    <td>${getEmployeeNames(item)}</td>
+                    <td>${item.start_date ? dayjs(item.start_date).format('DD/MM/YYYY HH:mm') : '-'}</td>
+                    <td>${item.end_date ? dayjs(item.end_date).format('DD/MM/YYYY HH:mm') : '-'}</td>
+                    <td>${getStatusLabel(item.status)}</td>
+                    <td>${item.description || '-'}</td>
+                  </tr>
+                `
+                )
+                .join('')}
+            </tbody>
+          </table>
+
+          <div class="footer">
+            <p>Trang 1 | Tổng số bản ghi: ${constructionWorks.length}</p>
+          </div>
+        </body>
+        </html>
+      `)
+
+      printWindow.document.close()
+      setTimeout(() => {
+        printWindow.print()
+      }, 250)
+      message.success('Đang mở cửa sổ in PDF...')
+    } catch (error) {
+      message.error('Lỗi khi xuất file PDF')
+      console.error(error)
+    }
   }
 
   const getStatusColor = (status) => {
