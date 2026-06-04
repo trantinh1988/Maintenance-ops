@@ -125,20 +125,27 @@ const Dashboard = () => {
     return labels[status] || status || 'Không xác định'
   }
 
+  const dashboardFetchingRef = useRef(false)
+  const scheduleTasksFetchingRef = useRef(false)
+
   useEffect(() => {
-    // Fetch data immediately on mount
-    fetchDashboardData(true)
-    fetchScheduleTasks()
-    
-    // Auto-refresh every 2 minutes (silent refresh, no loading spinner)
-    // Giảm tần suất từ 30s → 120s để giảm tải server, đặc biệt endpoint /maintenance/plans/from_schedules/
-    const interval = setInterval(() => {
-      fetchDashboardData(false)
-      fetchScheduleTasks()
-    }, 120000) // 2 minutes
-    
-    // Cleanup interval on unmount
-    return () => clearInterval(interval)
+    let cancelled = false
+    const load = async () => {
+      await fetchDashboardData(true)
+      if (!cancelled) await fetchScheduleTasks()
+    }
+    load()
+
+    // Auto-refresh every 2 minutes — tuần tự để tránh dồn request làm 504
+    const interval = setInterval(async () => {
+      await fetchDashboardData(false)
+      if (!cancelled) await fetchScheduleTasks()
+    }, 120000)
+
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
   }, [])
 
   // "Bảo trì đang làm" (Dashboard): đếm UNIQUE công trình từ dữ liệu "Lịch công tác"
@@ -182,6 +189,8 @@ const Dashboard = () => {
   }, [maintenanceDuePagination.current, maintenanceDuePagination.pageSize, maintenanceDueTotal])
 
   const fetchDashboardData = async (showLoading = true) => {
+    if (dashboardFetchingRef.current) return
+    dashboardFetchingRef.current = true
     try {
       if (showLoading) {
         setLoading(true)
@@ -190,7 +199,7 @@ const Dashboard = () => {
       const computeUniqueMaintenanceInProgress = async () => {
         // Backend aggregate để tránh fetch nhiều trang + dedupe client-side
         const res = await api.get('/personnel/tasks/in-progress-unique/', {
-          params: { exclude_from_execution_plan: 1 }
+          params: { exclude_from_execution_plan: 1, cache_ttl: 60 },
         })
         return res?.data || { unique_count: 0, raw_count: 0 }
       }
@@ -206,7 +215,9 @@ const Dashboard = () => {
       ] = await Promise.all([
         api.get('/buildings/', { params: { building_type: 'building', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
         api.get('/buildings/', { params: { building_type: 'building', status: 'active', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
-        api.get('/incidents/', { params: { status: 'open' } }).catch(() => ({ data: [] })),
+        api.get('/incidents/', {
+          params: { status: 'open', slim: 1, page_size: 500, cache_ttl: 60 },
+        }).catch(() => ({ data: [] })),
         api.get('/repairs/', { params: { page_size: 10 } }).catch(() => ({ data: [] })),
         api.get('/maintenance/history/statistics/', {
           params: { operating_year: (() => {
@@ -647,6 +658,7 @@ const Dashboard = () => {
       // Đảm bảo cả 2 loading state luôn được tắt dù có lỗi
       if (showLoading) setLoading(false)
       setMaintenanceBatchesLoading(false)
+      dashboardFetchingRef.current = false
     }
   }
 
@@ -664,6 +676,8 @@ const Dashboard = () => {
 
   // Fetch Lịch công tác cho ngày hiện tại (theo thời gian thực)
   const fetchScheduleTasks = async () => {
+    if (scheduleTasksFetchingRef.current) return
+    scheduleTasksFetchingRef.current = true
     try {
       const today = dayjs().startOf('day')
       const todayStr = today.format('YYYY-MM-DD')
@@ -678,29 +692,40 @@ const Dashboard = () => {
       const endpoint = '/personnel/tasks/'
       const params = {
         exclude_from_execution_plan: 1,
+        page: 1,
         page_size: 500,
+        cache_ttl: 60,
         // Lọc theo ngày hiển thị (bao gồm multi-day tasks) để không mất danh sách theo ngày
         active_on: todayStr,
       }
-      
+
         const allTasks = []
         let page = 1
         let hasMore = true
 
         while (hasMore) {
-            const response = await api.get(endpoint, { params: { ...params, page } })
+          const response = await api.get(endpoint, {
+            params: { ...params, page },
+            timeout: 90000,
+          })
           if (!response || !response.data) break
 
-            const respData = response.data
+          const respData = response.data
           const pageResults =
             respData?.results ?? respData?.data ?? (Array.isArray(respData) ? respData : [])
-            const items = Array.isArray(pageResults) ? pageResults : []
-            allTasks.push(...items)
+          const items = Array.isArray(pageResults) ? pageResults : []
+          allTasks.push(...items)
 
-          const hasNext = respData != null && respData.next
-          hasMore = !!hasNext && items.length >= (params.page_size || 500)
-            page += 1
-          if (page > 100) break
+          const totalCount = typeof respData?.count === 'number' ? respData.count : null
+          if (items.length === 0) {
+            hasMore = false
+          } else if (totalCount != null) {
+            hasMore = allTasks.length < totalCount
+          } else {
+            hasMore = !!respData?.next
+          }
+          page += 1
+          if (page > 20) break
         }
         
         // Chỉ lấy maintenance + incident, loại bỏ từ execution plan
@@ -1195,6 +1220,8 @@ const Dashboard = () => {
       setScheduleTasksTotal(0)
       scheduleTasksAllRef.current = []
       setScheduleTasksLoaded(true)
+    } finally {
+      scheduleTasksFetchingRef.current = false
     }
   }
 

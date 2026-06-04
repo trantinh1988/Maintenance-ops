@@ -53,6 +53,18 @@ class LargeResultsPagination(PageNumberPagination):
     max_page_size = 1000
 
 
+class OptionalPaginationMixin:
+    """
+    Bật phân trang khi client gửi page hoặc page_size; không gửi thì trả toàn bộ (tương thích trang cũ).
+    """
+    def paginate_queryset(self, queryset):
+        if not getattr(self, 'pagination_class', None):
+            return None
+        if not (self.request.query_params.get('page') or self.request.query_params.get('page_size')):
+            return None
+        return super().paginate_queryset(queryset)
+
+
 def _to_date(val):
     """Chuẩn hóa giá trị về date để so sánh/trừ với date (tránh lỗi datetime - date)."""
     if val is None:
@@ -99,7 +111,7 @@ from .models import (
 from .serializers import (
     UserSerializer, RoleSerializer, OrganizationSerializer, BuildingSerializer, SystemTypeSerializer,
     EquipmentSerializer, MaintenanceScheduleSerializer, MaintenanceLogSerializer,
-    IncidentSerializer, ProjectSerializer, ProjectPhaseSerializer, ProjectItemSerializer,
+    IncidentSerializer, IncidentListSerializer, ProjectSerializer, ProjectPhaseSerializer, ProjectItemSerializer,
     ProjectAssignmentSerializer, ProjectTaskSerializer, ProjectTaskAssignmentSerializer, ProjectAcceptanceSerializer,
     UserBuildingAssignmentSerializer, IncidentAssignmentSerializer,
     PersonnelTaskSerializer, WorkLogSerializer, MaintenanceCycleSerializer,
@@ -1264,7 +1276,7 @@ class MaintenanceLogViewSet(viewsets.ModelViewSet):
         return queryset
 
 
-class IncidentViewSet(viewsets.ModelViewSet):
+class IncidentViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     queryset = Incident.objects.select_related('building', 'system_type').prefetch_related(
         'assignments__user',
         Prefetch('personnel_tasks', queryset=PersonnelTask.objects.filter(work_type='incident').prefetch_related('assignments__user')),
@@ -1273,10 +1285,19 @@ class IncidentViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     filterset_fields = ['building', 'system_type', 'status', 'priority']
     search_fields = ['title', 'description', 'error_description']
-    pagination_class = None  # Trả về toàn bộ bản ghi; frontend tự phân trang (tránh mất bản ghi sau khi thêm/sửa)
+    pagination_class = LargeResultsPagination
+
+    def get_serializer_class(self):
+        if self.action == 'list' and self.request.query_params.get('slim') in ('1', 'true', 'yes'):
+            return IncidentListSerializer
+        return IncidentSerializer
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        slim = self.request.query_params.get('slim') in ('1', 'true', 'yes')
+        if slim and self.action == 'list':
+            qs = Incident.objects.select_related('building', 'system_type').prefetch_related('assignments__user')
+        else:
+            qs = super().get_queryset()
         operating_year = self.request.query_params.get('operating_year')
         if operating_year:
             try:
@@ -1285,6 +1306,25 @@ class IncidentViewSet(viewsets.ModelViewSet):
             except (ValueError, TypeError):
                 pass
         return qs
+
+    def list(self, request, *args, **kwargs):
+        try:
+            cache_ttl = int(request.query_params.get('cache_ttl') or 0)
+        except Exception:
+            cache_ttl = 0
+        if cache_ttl > 0:
+            try:
+                full_path = request.get_full_path()
+            except Exception:
+                full_path = '/incidents/'
+            cache_key = f"mo:incidents:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
+            cached = _cache_get_safe(cache_key)
+            if cached is not None:
+                return Response(cached)
+            resp = super().list(request, *args, **kwargs)
+            _cache_set_safe(cache_key, resp.data, timeout=cache_ttl)
+            return resp
+        return super().list(request, *args, **kwargs)
 
     def create(self, request, *args, **kwargs):
         """Create incident with equipment associations"""
@@ -1484,7 +1524,7 @@ class IncidentViewSet(viewsets.ModelViewSet):
 # REPAIR MODULE VIEWSET
 # =====================================================
 
-class RepairViewSet(viewsets.ModelViewSet):
+class RepairViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     queryset = Repair.objects.select_related(
         'equipment', 'equipment__building', 'equipment__system_type',
         'created_by', 'linked_incident', 'linked_maintenance'
@@ -1494,7 +1534,7 @@ class RepairViewSet(viewsets.ModelViewSet):
     parser_classes = (JSONParser, MultiPartParser, FormParser)
     filterset_fields = ['warranty_status', 'is_chargeable']
     search_fields = ['model', 'serial_number', 'description', 'equipment_name']
-    pagination_class = None  # Trả về toàn bộ bản ghi; frontend tự phân trang (tránh mất bản ghi sau khi thêm/sửa)
+    pagination_class = LargeResultsPagination
     
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -2007,7 +2047,7 @@ class UserBuildingAssignmentViewSet(viewsets.ModelViewSet):
         })
 
 
-class PersonnelTaskViewSet(viewsets.ModelViewSet):
+class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     queryset = PersonnelTask.objects.select_related(
         'building', 'building__parent', 'building__parent__parent', 'leader', 'system_type', 'incident'
     ).prefetch_related(
@@ -2016,8 +2056,7 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
     serializer_class = PersonnelTaskSerializer
     permission_classes = [IsAuthenticated]
     parser_classes = (JSONParser, MultiPartParser, FormParser)
-    # Trả về toàn bộ bản ghi; frontend tự phân trang (tránh mất bản ghi khi chọn 50/100 dòng)
-    pagination_class = None
+    pagination_class = PersonnelTaskPagination
     filterset_fields = ['building', 'work_type', 'status', 'leader', 'system_type', 'so_thu_tu_dot']
     search_fields = ['description', 'building__name', 'building__code']
 
@@ -2047,7 +2086,12 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
         return resp
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        if self.action == 'list':
+            queryset = PersonnelTask.objects.select_related(
+                'building', 'building__parent', 'building__parent__parent', 'leader', 'system_type', 'incident'
+            ).prefetch_related('assignments__user')
+        else:
+            queryset = super().get_queryset()
         # Lịch công tác không hiển thị task tạo từ Kế hoạch thực hiện (khi client gửi exclude_from_execution_plan=1)
         if self.request.query_params.get('exclude_from_execution_plan') in ('1', 'true', 'yes'):
             queryset = queryset.filter(from_execution_plan=False)
@@ -2181,6 +2225,20 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
         Trả về số lượng UNIQUE theo (building_id + execution_date (calendar day)) cho task bảo trì đang làm.
         Dùng cho Dashboard để tránh phải fetch nhiều trang rồi dedupe client-side.
         """
+        try:
+            cache_ttl = int(request.query_params.get('cache_ttl') or 0) or 60
+        except Exception:
+            cache_ttl = 60
+        try:
+            full_path = request.get_full_path()
+        except Exception:
+            full_path = '/personnel/tasks/in-progress-unique/'
+        cache_key = f"mo:in_progress_unique:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
+        if cache_ttl > 0:
+            cached = _cache_get_safe(cache_key)
+            if cached is not None:
+                return Response(cached)
+
         from django.db.models.functions import TruncDate
         qs = PersonnelTask.objects.filter(
             work_type='maintenance',
@@ -2197,7 +2255,10 @@ class PersonnelTaskViewSet(viewsets.ModelViewSet):
         # unique theo building + execution_day
         unique_count = qs.annotate(exec_day=TruncDate('execution_date')).values('building_id', 'exec_day').distinct().count()
         raw_count = qs.count()
-        return Response({'unique_count': unique_count, 'raw_count': raw_count})
+        payload = {'unique_count': unique_count, 'raw_count': raw_count}
+        if cache_ttl > 0:
+            _cache_set_safe(cache_key, payload, timeout=cache_ttl)
+        return Response(payload)
 
     def create(self, request, *args, **kwargs):
         """Create task with multiple user assignments"""

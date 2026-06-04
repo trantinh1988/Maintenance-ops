@@ -326,8 +326,10 @@ const AppLayout = () => {
       const lastSeenRepairTs = safeReadLastSeen(LAST_SEEN_REPAIR_TS_KEY)
 
       const [incidentsResult, repairsResult] = await Promise.allSettled([
-        api.get('/incidents', { params: { status: 'open' } }),
-        api.get('/repairs'),
+        api.get('/incidents', {
+          params: { status: 'open', slim: 1, page_size: 500, cache_ttl: 60 },
+        }),
+        api.get('/repairs', { params: { page: 1, page_size: 100 } }),
       ])
 
       const incidents = incidentsResult.status === 'fulfilled' ? (getResponseData(incidentsResult.value) || []) : []
@@ -388,7 +390,12 @@ const AppLayout = () => {
       const OVERDUE_CACHE_TTL_MS = 5 * 60 * 1000
       let batches = overdueCacheRef.current
       if (!Array.isArray(batches) || nowMs - (overdueCacheFetchedAtRef.current || 0) > OVERDUE_CACHE_TTL_MS) {
-        const batchesRes = await api.get('/maintenance/plans/from_schedules/', { timeout: 60000 })
+        // Tránh tranh worker với Dashboard ngay lúc mở app (giảm 504 trên incidents/tasks)
+        await new Promise((r) => setTimeout(r, 2500))
+        const batchesRes = await api.get('/maintenance/plans/from_schedules/', {
+          timeout: 60000,
+          params: { cache_ttl: 120 },
+        })
         batches = getResponseData(batchesRes) || []
         overdueCacheRef.current = batches
         overdueCacheFetchedAtRef.current = nowMs

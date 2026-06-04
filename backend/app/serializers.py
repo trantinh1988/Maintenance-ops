@@ -661,6 +661,22 @@ class IncidentEquipmentSerializer(serializers.ModelSerializer):
         read_only_fields = ['id']
 
 
+class IncidentListSerializer(serializers.ModelSerializer):
+    """Serializer nhẹ cho list/dashboard — tránh prefetch nặng personnel_tasks + equipment."""
+    building_name = serializers.CharField(source='building.name', read_only=True)
+    system_type_name = serializers.CharField(source='system_type.name', read_only=True)
+
+    class Meta:
+        model = Incident
+        fields = [
+            'id', 'title', 'description', 'status', 'priority',
+            'building', 'building_name', 'system_type', 'system_type_name',
+            'reported_at', 'created_at', 'updated_at', 'started_at', 'resolved_at', 'closed_at',
+            'error_description', 'is_chargeable',
+        ]
+        read_only_fields = fields
+
+
 class IncidentSerializer(serializers.ModelSerializer):
     building_name = serializers.CharField(source='building.name', read_only=True)
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
