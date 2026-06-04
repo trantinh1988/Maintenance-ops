@@ -2254,20 +2254,60 @@ const Maintenance = () => {
     handleExportPDF()
   }
 
+  const DUE_EXPORT_HEADERS = [
+    'STT',
+    'Danh mục',
+    'Khu vực',
+    'Công trình',
+    'Ngày bảo trì (Đợt cũ)',
+    'Ngày đến hạn (Đợt tiếp theo)',
+    'Hệ thống',
+  ]
+
+  const formatDueExportDate = (dateStr) => {
+    if (!dateStr) return '-'
+    const d = dayjs(dateStr)
+    return d.isValid() ? d.format('DD/MM/YYYY') : '-'
+  }
+
+  const getDueDateForExport = (record) => {
+    let dateStr = '-'
+    if (record?.ngay_toi_han) {
+      dateStr = formatDueExportDate(record.ngay_toi_han)
+    } else if (record?.ngay_bat_dau_dot_cu) {
+      const cycleMonths = record.chu_ky_thang || record.cycle_months || 3
+      dateStr = dayjs(record.ngay_bat_dau_dot_cu).add(cycleMonths, 'month').format('DD/MM/YYYY')
+    }
+    if (dateStr === '-') return '-'
+    if (record?.daysUntil !== undefined && record?.daysUntil !== null) {
+      return `${dateStr} - Còn ${record.daysUntil} ngày`
+    }
+    return dateStr
+  }
+
+  const mapDueItemToExportRow = (item, index) => [
+    index + 1,
+    item.category_name || '-',
+    item.zone_name || '-',
+    item.building_name || '-',
+    formatDueExportDate(item.ngay_bat_dau_dot_cu),
+    getDueDateForExport(item),
+    item.system_type_name || '-',
+  ]
+
   // Sort chuẩn cho report tab "Bảo trì tới hạn":
   // 1) Tên công trình A-Z
-  // 2) Ngày bắt đầu tăng dần
+  // 2) Ngày đến hạn tăng dần
   const getSortedDueReportItems = () => {
-    const list = Array.isArray(dueItems) ? [...dueItems] : []
-    const getStartDate = (item) => item?.ngay_bat_dau || item?.ngay_du_kien || item?.ngay_bat_dau_dot_cu || null
+    const list = Array.isArray(dueItemsFiltered) ? [...dueItemsFiltered] : []
     list.sort((a, b) => {
       const nameA = String(a?.building_name || '').toLowerCase()
       const nameB = String(b?.building_name || '').toLowerCase()
       const byName = nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
       if (byName !== 0) return byName
 
-      const dateA = getStartDate(a)
-      const dateB = getStartDate(b)
+      const dateA = a?.ngay_toi_han || a?.ngay_bat_dau_dot_cu || null
+      const dateB = b?.ngay_toi_han || b?.ngay_bat_dau_dot_cu || null
       const validA = dateA && dayjs(dateA).isValid()
       const validB = dateB && dayjs(dateB).isValid()
       if (validA && validB) return dayjs(dateA).valueOf() - dayjs(dateB).valueOf()
@@ -2280,34 +2320,16 @@ const Maintenance = () => {
 
   // Export functions for due/overdue items
   const handleExportDueExcel = () => {
-    if (dueItems.length === 0) {
+    if (dueItemsFiltered.length === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
     try {
       setExportLoading(true)
-      
-      const headers = [
-        'Tên công trình',
-        'Hệ thống',
-        'Đợt',
-        'Chu kỳ',
-        'Ngày dự kiến',
-        'Còn lại (ngày)',
-        'Trạng thái',
-      ]
 
       const reportItems = getSortedDueReportItems()
-      const rows = reportItems.map(item => [
-        item.building_name || '',
-        item.system_type_name || '',
-        `Đợt ${item.so_thu_tu_dot}`,
-        `${item.chu_ky_thang || item.cycle_months} tháng`,
-        item.ngay_du_kien ? dayjs(item.ngay_du_kien).format('DD/MM/YYYY') : '-',
-        item.daysUntil || 0,
-        'Tới hạn',
-      ])
+      const rows = reportItems.map(mapDueItemToExportRow)
 
       const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
       const hotline = '028 6264 8569'
@@ -2318,7 +2340,7 @@ const Maintenance = () => {
         '"BÁO CÁO DANH SÁCH BẢO TRÌ TỚI HẠN"',
         `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
         '',
-        headers.join(','),
+        DUE_EXPORT_HEADERS.join(','),
         ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
       ].join('\n')
 
@@ -2412,7 +2434,7 @@ const Maintenance = () => {
   }
 
   const handlePrintDue = async () => {
-    if (dueItems.length === 0) {
+    if (dueItemsFiltered.length === 0) {
       message.warning('Không có dữ liệu để in')
       return
     }
@@ -2454,25 +2476,18 @@ const Maintenance = () => {
         <table>
           <thead>
             <tr>
-              <th>STT</th>
-              <th>Tên công trình</th>
-              <th>Hệ thống</th>
-              <th>Đợt</th>
-              <th>Ngày dự kiến</th>
-              <th>Còn lại (ngày)</th>
+              ${DUE_EXPORT_HEADERS.map((h) => `<th>${h}</th>`).join('')}
             </tr>
           </thead>
           <tbody>
-            ${reportItems.map((item, index) => `
+            ${reportItems.map((item, index) => {
+              const row = mapDueItemToExportRow(item, index)
+              return `
               <tr>
-                <td>${index + 1}</td>
-                <td>${item.building_name || '-'}</td>
-                <td>${item.system_type_name || '-'}</td>
-                <td>Đợt ${item.so_thu_tu_dot}</td>
-                <td>${item.ngay_du_kien ? dayjs(item.ngay_du_kien).format('DD/MM/YYYY') : '-'}</td>
-                <td>${item.daysUntil || 0}</td>
+                ${row.map((cell) => `<td>${cell}</td>`).join('')}
               </tr>
-            `).join('')}
+            `
+            }).join('')}
           </tbody>
         </table>
         <div class="footer">
@@ -2489,7 +2504,7 @@ const Maintenance = () => {
   }
 
   const handleExportDuePDF = async () => {
-    if (dueItems.length === 0) {
+    if (dueItemsFiltered.length === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
@@ -2531,27 +2546,18 @@ const Maintenance = () => {
         <table>
           <thead>
             <tr>
-              <th>STT</th>
-              <th>Tên công trình</th>
-              <th>Hệ thống</th>
-              <th>Đợt</th>
-              <th>Ngày bắt đầu</th>
-              <th>Ngày kết thúc</th>
-              <th>Còn lại (ngày)</th>
+              ${DUE_EXPORT_HEADERS.map((h) => `<th>${h}</th>`).join('')}
             </tr>
           </thead>
           <tbody>
-            ${reportItems.map((item, index) => `
+            ${reportItems.map((item, index) => {
+              const row = mapDueItemToExportRow(item, index)
+              return `
               <tr>
-                <td>${index + 1}</td>
-                <td>${item.building_name || '-'}</td>
-                <td>${item.system_type_name || '-'}</td>
-                <td>Đợt ${item.so_thu_tu_dot}</td>
-                <td>${item.ngay_bat_dau ? dayjs(item.ngay_bat_dau).format('DD/MM/YYYY') : '-'}</td>
-                <td>${item.ngay_ket_thuc ? dayjs(item.ngay_ket_thuc).format('DD/MM/YYYY') : '-'}</td>
-                <td>${item.daysUntil || 0}</td>
+                ${row.map((cell) => `<td>${cell}</td>`).join('')}
               </tr>
-            `).join('')}
+            `
+            }).join('')}
           </tbody>
         </table>
         <div class="footer">
