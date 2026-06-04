@@ -63,7 +63,9 @@ import {
   getCategories,
   getBuildingsByCategory,
   getZonesByCategory,
-  findCategoryForBuilding
+  findCategoryForBuilding,
+  getStoppedMaintenanceKeys,
+  isStoppedMaintenanceEntry,
 } from './Maintenance/utils'
 import {
   useSchedules,
@@ -359,6 +361,17 @@ const Maintenance = () => {
     return () => clearInterval(interval)
   }, [activeTab])
 
+  // Công trình "Ngừng" (tab Danh sách công trình bảo trì) — ẩn khỏi Đợt / Tới hạn / Quá hạn
+  const stoppedMaintenanceKeys = useMemo(
+    () => getStoppedMaintenanceKeys(rawSchedules),
+    [rawSchedules]
+  )
+
+  const batchesExcludingStopped = useMemo(() => {
+    if (!batches?.length) return []
+    return batches.filter((b) => !isStoppedMaintenanceEntry(b, stoppedMaintenanceKeys))
+  }, [batches, stoppedMaintenanceKeys])
+
   // Helper dùng chung: lấy tên Danh mục theo building_id từ buildingsTree
   // (backend from_schedules chưa trả category_name)
   const getCategoryNameByBuildingId = (buildingId) => {
@@ -378,7 +391,7 @@ const Maintenance = () => {
       
       // Lấy thời gian hiện tại (theo thời gian thực)
       const today = currentTime.startOf('day')
-      let filteredBatches = [...batches]
+      let filteredBatches = [...batchesExcludingStopped]
       
       // Áp dụng filters
       if (dueFilters.category) {
@@ -586,7 +599,7 @@ const Maintenance = () => {
       
       setDueItems(uniqueDue)
     }
-  }, [batches, activeTab, dueFilters, buildingsTree, currentTime])
+  }, [batchesExcludingStopped, activeTab, dueFilters, buildingsTree, currentTime])
 
   // Process batches for overdue tab - cập nhật từ kế hoạch bảo trì theo thời gian thực
   useEffect(() => {
@@ -597,7 +610,7 @@ const Maintenance = () => {
       }
       
       const today = currentTime.startOf('day')
-      let filteredBatches = [...batches]
+      let filteredBatches = [...batchesExcludingStopped]
       
       // Áp dụng filters
       if (overdueFilters.category) {
@@ -836,7 +849,7 @@ const Maintenance = () => {
       
       setOverdueItems(uniqueOverdue)
     }
-  }, [batches, activeTab, overdueFilters, buildingsTree, currentTime])
+  }, [batchesExcludingStopped, activeTab, overdueFilters, buildingsTree, currentTime])
 
   // Fetch batches when plan tab, due tab, or overdue tab is active
   useEffect(() => {
@@ -847,11 +860,11 @@ const Maintenance = () => {
 
   // Lọc batches theo năm vận hành (đợt bảo trì thuộc năm được chọn)
   const batchesFilteredByYear = useMemo(() => {
-    if (!batches || batches.length === 0) return []
+    if (!batchesExcludingStopped || batchesExcludingStopped.length === 0) return []
     const Y = activeOperatingYear
     const yearStart = dayjs(`${Y}-01-01`)
     const yearEnd = dayjs(`${Y}-12-31`)
-    return batches.filter(b => {
+    return batchesExcludingStopped.filter(b => {
       const start = b.ngay_bat_dau || b.ngay_du_kien
       const end = b.ngay_ket_thuc
       if (!start && !end) return false
@@ -864,7 +877,7 @@ const Maintenance = () => {
       if (startDate) return startDate.year() === Y
       return false
     })
-  }, [batches, activeOperatingYear])
+  }, [batchesExcludingStopped, activeOperatingYear])
 
   // Tính toán danh sách các đợt từ batches (đã lọc theo năm)
   const batchDots = useMemo(() => {

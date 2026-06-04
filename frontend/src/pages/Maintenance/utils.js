@@ -277,6 +277,31 @@ export const filterSchedules = (schedules, filters, buildingsTree, getBuildingsB
   return filtered
 }
 
+/** Cùng logic cột Trạng thái tab "Danh sách công trình bảo trì": Ngừng khi building không active */
+export const isMaintenanceBuildingStopped = (item) => {
+  const buildingStatus = item?.building_status || item?.building?.status || 'active'
+  return buildingStatus !== 'active'
+}
+
+/** Set key `${buildingId}-${systemTypeId}` cho các schedule có công trình Ngừng */
+export const getStoppedMaintenanceKeys = (schedules) => {
+  const keys = new Set()
+  ;(Array.isArray(schedules) ? schedules : []).forEach((item) => {
+    if (!isMaintenanceBuildingStopped(item)) return
+    const buildingId = String(item.building ?? item.building_id ?? '').trim()
+    const systemTypeId = String(item.system_type ?? item.system_type_id ?? '').trim()
+    if (buildingId && systemTypeId) keys.add(`${buildingId}-${systemTypeId}`)
+  })
+  return keys
+}
+
+export const isStoppedMaintenanceEntry = (entry, stoppedKeys) => {
+  if (!stoppedKeys?.size) return false
+  const buildingId = String(entry?.building_id ?? entry?.building ?? '').trim()
+  const systemTypeId = String(entry?.system_type_id ?? entry?.system_type ?? '').trim()
+  return !!(buildingId && systemTypeId && stoppedKeys.has(`${buildingId}-${systemTypeId}`))
+}
+
 /**
  * Process plan items to categorize as due or overdue
  */
