@@ -64,8 +64,7 @@ import {
   getBuildingsByCategory,
   getZonesByCategory,
   findCategoryForBuilding,
-  getStoppedMaintenanceKeys,
-  isStoppedMaintenanceEntry,
+  filterBatchesExcludingStopped,
 } from './Maintenance/utils'
 import {
   useSchedules,
@@ -362,15 +361,10 @@ const Maintenance = () => {
   }, [activeTab])
 
   // Công trình "Ngừng" (tab Danh sách công trình bảo trì) — ẩn khỏi Đợt / Tới hạn / Quá hạn
-  const stoppedMaintenanceKeys = useMemo(
-    () => getStoppedMaintenanceKeys(rawSchedules),
-    [rawSchedules]
-  )
-
   const batchesExcludingStopped = useMemo(() => {
     if (!batches?.length) return []
-    return batches.filter((b) => !isStoppedMaintenanceEntry(b, stoppedMaintenanceKeys))
-  }, [batches, stoppedMaintenanceKeys])
+    return filterBatchesExcludingStopped(batches, rawSchedules)
+  }, [batches, rawSchedules])
 
   // Helper dùng chung: lấy tên Danh mục theo building_id từ buildingsTree
   // (backend from_schedules chưa trả category_name)
@@ -1121,31 +1115,16 @@ const Maintenance = () => {
     }
   }, [batchesFilteredByYear])
 
-  // Thống kê cho tab DUE
-  // Thống kê cho tab DUE
-  // Đếm UNIQUE theo Tên công trình (building_name).
-  // Nếu một công trình có nhiều dòng DUE, sẽ lấy giá trị daysUntil nhỏ nhất để xếp vào các nhóm (7 / 14 / 20 ngày).
+  // Thống kê cho tab DUE — đếm theo từng dòng trong danh sách (dueItemsStatsBase)
   const dueStats = useMemo(() => {
     const base = Array.isArray(dueItemsStatsBase) ? dueItemsStatsBase : []
-
-    // Gom theo Tên công trình và lấy daysUntil nhỏ nhất cho mỗi công trình
-    const byBuilding = new Map()
-    base.forEach((item) => {
-      const name = String(item?.building_name || '').trim()
-      if (!name) return
-      const days = item?.daysUntil ?? 0
-      const prev = byBuilding.get(name)
-      if (prev === undefined || days < prev) {
-        byBuilding.set(name, days)
-      }
-    })
 
     let in7Days = 0
     let in14Days = 0
     let in20Days = 0
 
-    byBuilding.forEach((days) => {
-      const d = days || 0
+    base.forEach((item) => {
+      const d = item?.daysUntil ?? 0
       if (d <= 7) {
         in7Days += 1
       } else if (d > 7 && d <= 14) {
@@ -1156,7 +1135,7 @@ const Maintenance = () => {
     })
 
     return {
-      total: byBuilding.size,
+      total: base.length,
       in7Days,
       in14Days,
       in20Days,
@@ -1218,28 +1197,14 @@ const Maintenance = () => {
   }, [overdueItems])
 
   const overdueStats = useMemo(() => {
-    // Tính thống kê unique theo Tên công trình (building_name)
-    // Nếu cùng một công trình có nhiều dòng quá hạn, lấy daysOverdue lớn nhất để phân loại
     const allItems = Array.isArray(overdueItems) ? overdueItems : []
-    const byBuilding = new Map() // building_name -> max daysOverdue
-    
-    allItems.forEach((item) => {
-      const name = String(item?.building_name || '').trim()
-      if (!name) return
-      const days = item?.daysOverdue || 0
-      const prev = byBuilding.get(name)
-      if (prev === undefined || days > prev) {
-        byBuilding.set(name, days)
-      }
-    })
 
     let under7Days = 0
     let between7And30Days = 0
     let over30Days = 0
 
-    byBuilding.forEach((days) => {
-      const d = days || 0
-      // "Quá hạn < 7 ngày" phải là d > 0 (đã quá hạn) và d <= 7
+    allItems.forEach((item) => {
+      const d = item?.daysOverdue || 0
       if (d > 0 && d <= 7) {
         under7Days += 1
       } else if (d > 7 && d <= 30) {
@@ -1247,11 +1212,10 @@ const Maintenance = () => {
       } else if (d > 30) {
         over30Days += 1
       }
-      // Bỏ qua d <= 0 (chưa quá hạn hoặc không hợp lệ)
     })
 
     return {
-      total: byBuilding.size,
+      total: allItems.length,
       under7Days,
       between7And30Days,
       over30Days,
@@ -1259,55 +1223,22 @@ const Maintenance = () => {
   }, [overdueItems])
 
   // Danh sách OVERDUE sau khi áp dụng filter theo card thống kê
-  // Card thống kê đếm unique theo Tên công trình (building_name) - logic mới
-  // Danh sách hiển thị phải hiển thị TẤT CẢ các hệ thống của các công trình đã được filter
   const overdueItemsFiltered = useMemo(() => {
     const allItems = Array.isArray(overdueItems) ? overdueItems : []
-    
-    // Bước 1: Tính thống kê unique theo Tên công trình (giống logic trong overdueStats)
-    const byBuilding = new Map() // building_name -> max daysOverdue
-    allItems.forEach((item) => {
-      const name = String(item?.building_name || '').trim()
-      if (!name) return
-      const days = item?.daysOverdue || 0
-      const prev = byBuilding.get(name)
-      if (prev === undefined || days > prev) {
-        byBuilding.set(name, days)
-      }
-    })
-    
-    // Bước 2: Lọc các công trình theo card thống kê
-    const allowedBuildings = new Set()
-    byBuilding.forEach((maxDays, buildingName) => {
-      const d = maxDays || 0
-      let shouldInclude = false
-      
+
+    return allItems.filter((item) => {
+      const d = item?.daysOverdue || 0
       switch (overdueStatsFilter) {
         case 'under7':
-          // "Quá hạn < 7 ngày" phải là d > 0 (đã quá hạn) và d <= 7
-          shouldInclude = d > 0 && d <= 7
-          break
+          return d > 0 && d <= 7
         case 'between7and30':
-          shouldInclude = d > 7 && d <= 30
-          break
+          return d > 7 && d <= 30
         case 'over30':
-          shouldInclude = d > 30
-          break
+          return d > 30
         case 'all':
         default:
-          shouldInclude = d > 0 // Chỉ lấy các công trình đã quá hạn
-          break
+          return d > 0
       }
-      
-      if (shouldInclude) {
-        allowedBuildings.add(buildingName)
-      }
-    })
-    
-    // Bước 3: Filter overdueItems để chỉ giữ lại các item của các công trình đã được filter
-    return allItems.filter((item) => {
-      const buildingName = String(item?.building_name || '').trim()
-      return buildingName && allowedBuildings.has(buildingName)
     })
   }, [overdueStatsFilter, overdueItems])
 

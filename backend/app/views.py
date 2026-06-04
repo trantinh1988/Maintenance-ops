@@ -4418,6 +4418,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     'zone_name': zone_name,
                     'building_id': building.id,
                     'building_name': building.name,
+                    'building_status': building.status,
                     'system_type_id': schedule.system_type.id,
                     'system_type_name': schedule.system_type.name,
                     'so_thu_tu_dot': dot_num,

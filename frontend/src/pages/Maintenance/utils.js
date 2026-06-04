@@ -302,6 +302,14 @@ export const isStoppedMaintenanceEntry = (entry, stoppedKeys) => {
   return !!(buildingId && systemTypeId && stoppedKeys.has(`${buildingId}-${systemTypeId}`))
 }
 
+/** Lọc đợt bảo trì — loại công trình "Ngừng" (khớp tab Tới hạn / Quá hạn) */
+export const filterBatchesExcludingStopped = (batches, schedules) => {
+  const stoppedKeys = getStoppedMaintenanceKeys(schedules)
+  return (Array.isArray(batches) ? batches : []).filter(
+    (b) => b && !isStoppedMaintenanceEntry(b, stoppedKeys) && !isMaintenanceBuildingStopped(b)
+  )
+}
+
 /**
  * Process plan items to categorize as due or overdue
  */
