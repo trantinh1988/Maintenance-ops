@@ -3750,9 +3750,6 @@ const Maintenance = () => {
                       y: 'calc(100vh - 400px)',
                       scrollToFirstRowOnChange: true
                     }}
-                    sticky={{ 
-                      offsetHeader: 64 
-                    }}
                     defaultSortOrder="ascend" // Sắp xếp mặc định theo cột đầu tiên (Tên công trình)
                   />
                   {/* Thanh phân trang tùy chỉnh */}
@@ -4398,9 +4395,6 @@ const Maintenance = () => {
                                     y: 'calc(100vh - 400px)',
                                     scrollToFirstRowOnChange: true
                                   }}
-                                  sticky={{ 
-                                    offsetHeader: 64 
-                                  }}
                                 />
                                 {/* Thanh phân trang tùy chỉnh cho tab Kế hoạch */}
                                 <div
@@ -4851,9 +4845,6 @@ const Maintenance = () => {
                         x: 1000,
                         y: 'calc(100vh - 400px)',
                         scrollToFirstRowOnChange: true
-                      }}
-                      sticky={{ 
-                        offsetHeader: 64 
                       }}
                       onRow={(record) => ({
                         onClick: () => handleViewDetail(record),
@@ -5317,9 +5308,6 @@ const Maintenance = () => {
                         y: 'calc(100vh - 400px)',
                         scrollToFirstRowOnChange: true
                       }}
-                      sticky={{ 
-                        offsetHeader: 64 
-                      }}
                       onRow={(record) => ({
                         onClick: () => handleViewDetail(record),
                         style: { cursor: 'pointer' },
@@ -5606,9 +5594,6 @@ const Maintenance = () => {
                         x: 1000,
                         y: 'calc(100vh - 400px)',
                         scrollToFirstRowOnChange: true
-                      }}
-                      sticky={{ 
-                        offsetHeader: 64 
                       }}
                     />
                   ) : (

@@ -2483,7 +2483,6 @@ const Assignments = () => {
             y: 'calc(100vh - 480px)',
             scrollToFirstRowOnChange: true,
           }}
-          sticky={{ offsetHeader: 64 }}
         />
       </Card>
 

@@ -2792,7 +2792,6 @@ const Reports = () => {
                   y: 'calc(100vh - 400px)',
                   scrollToFirstRowOnChange: true
                 }}
-                sticky={{ offsetHeader: 64 }}
                 size="middle"
                 rowSelection={
                   activeTab === 'employee'

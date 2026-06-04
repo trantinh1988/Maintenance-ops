@@ -1404,9 +1404,6 @@ const Repairs = () => {
             y: 'calc(100vh - 400px)',
             scrollToFirstRowOnChange: true
           }}
-          sticky={{ 
-            offsetHeader: 64 
-          }}
           pagination={false}
         />
         {/* Thanh phân trang tùy chỉnh (Select + Prev/Next) */}

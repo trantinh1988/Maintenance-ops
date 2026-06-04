@@ -1106,9 +1106,6 @@ const ConstructionWork = () => {
             y: 'calc(100vh - 400px)',
             scrollToFirstRowOnChange: true
           }}
-          sticky={{ 
-            offsetHeader: 64 
-          }}
         />
       </Card>
 

@@ -738,13 +738,13 @@ const AppLayout = () => {
       )}
 
       <Layout
+        className="app-main-layout"
         style={{
           marginLeft: contentMarginLeft,
           transition: 'margin-left 0.2s',
           minHeight: '100vh',
           width: isMobile ? '100%' : `calc(100vw - ${contentMarginLeft}px)`,
           maxWidth: '100vw',
-          overflowX: 'hidden',
           boxSizing: 'border-box',
         }}
       >
@@ -892,7 +892,7 @@ const AppLayout = () => {
             boxShadow: '0 8px 32px rgba(0,0,0,0.1)',
             border: '1px solid rgba(255,255,255,0.18)',
           }}
-          className="fade-in app-layout-content"
+          className="app-layout-content"
         >
           <div className="responsive-content-inner">
             <Outlet />

@@ -432,10 +432,18 @@ body {
   }
 }
 
+/* Vùng chính: không dùng margin-top (tránh bị cắt khi ancestor có overflow) */
+.app-main-layout {
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
 /* Content area dùng biến responsive */
 .app-layout-content {
-  margin: var(--layout-content-margin) !important;
-  padding: var(--layout-content-padding) !important;
+  margin: 0 var(--layout-content-margin) var(--layout-content-margin) !important;
+  padding: calc(var(--layout-content-margin) + var(--layout-content-padding))
+    var(--layout-content-padding)
+    var(--layout-content-padding) !important;
   border-radius: var(--content-border-radius) !important;
 }
 
@@ -444,26 +452,37 @@ body {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  overflow-x: clip;
 }
 
 /* Chuỗi flex/grid không bị tràn ngang */
 .ant-layout,
 .ant-layout-content,
-.ant-card,
-.ant-table-wrapper {
+.ant-card {
   min-width: 0;
   max-width: 100%;
 }
 
-/* Bảng: cuộn ngang khi cột nhiều (mọi kích thước màn hình) */
+/* Bảng: KHÔNG đặt overflow trên wrapper (gây che hàng STT đầu tiên) */
 .ant-table-wrapper {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.ant-table-wrapper .ant-table-container {
+  overflow: hidden;
 }
 
 .ant-table {
   font-size: var(--table-font-size, 14px);
+}
+
+/* scroll.y đã cố định header — không transition transform trên cell */
+.ant-table-wrapper .ant-table-cell,
+.ant-table-wrapper .ant-table-thead > tr > th,
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  transition: background-color 0.3s ease, color 0.3s ease, box-shadow 0.3s ease,
+    border-color 0.3s ease;
 }
 
 /* Tabs: cuộn ngang trên màn hình nhỏ */
@@ -571,12 +590,9 @@ body {
     --card-body-padding: 12px;
     --modal-max-width: calc(100vw - 32px);
   }
-  .ant-layout-content {
-    padding: 12px !important;
-    margin: 8px !important;
-  }
-  .ant-table-wrapper {
-    overflow-x: auto;
+  .app-layout-content {
+    margin: 0 8px 8px !important;
+    padding: 20px 12px 12px !important;
   }
   .ant-card-body {
     padding: 12px !important;
@@ -603,9 +619,9 @@ body {
     --layout-content-padding: 16px;
     --content-border-radius: 12px;
   }
-  .ant-layout-content {
-    padding: 16px !important;
-    margin: 16px !important;
+  .app-layout-content {
+    margin: 0 16px 16px !important;
+    padding: 32px 16px 16px !important;
   }
 }
 
@@ -621,9 +637,9 @@ body {
     --card-body-padding: 16px;
     --table-font-size: 13px;
   }
-  .ant-layout-content {
-    padding: 16px !important;
-    margin: 16px !important;
+  .app-layout-content {
+    margin: 0 16px 16px !important;
+    padding: 32px 16px 16px !important;
   }
   .ant-card-body {
     padding: 16px !important;
@@ -652,9 +668,9 @@ body {
     margin-left: auto;
     margin-right: auto;
   }
-  .ant-layout-content {
-    padding: 28px !important;
-    margin: 32px !important;
+  .app-layout-content {
+    margin: 0 32px 32px !important;
+    padding: 60px 28px 28px !important;
   }
 }
 
@@ -680,9 +696,9 @@ body {
     margin-left: auto;
     margin-right: auto;
   }
-  .ant-layout-content {
-    padding: 36px !important;
-    margin: 48px !important;
+  .app-layout-content {
+    margin: 0 48px 48px !important;
+    padding: 84px 36px 36px !important;
   }
   .ant-card-body {
     padding: 32px !important;
