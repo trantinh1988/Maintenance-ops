@@ -1253,10 +1253,7 @@ const Incidents = () => {
           rowKey="id"
           loading={loading}
           pagination={false}
-          scroll={{ 
-            y: 'calc(100vh - 400px)',
-            scrollToFirstRowOnChange: true
-          }}
+          scroll={{ x: 'max-content' }}
         />
         {/* Thanh phân trang tùy chỉnh (Select + Prev/Next) */}
         <div

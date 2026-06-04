@@ -2789,8 +2789,6 @@ const Reports = () => {
                 pagination={false}
                 scroll={{
                   x: 1200,
-                  y: 'calc(100vh - 400px)',
-                  scrollToFirstRowOnChange: true
                 }}
                 size="middle"
                 rowSelection={

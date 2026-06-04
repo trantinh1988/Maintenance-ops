@@ -1103,8 +1103,6 @@ const ConstructionWork = () => {
           }}
           scroll={{ 
             x: 1200,
-            y: 'calc(100vh - 400px)',
-            scrollToFirstRowOnChange: true
           }}
         />
       </Card>

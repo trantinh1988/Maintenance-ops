@@ -1215,8 +1215,6 @@ const MaintenanceHistory = () => {
           pagination={false}
           scroll={{
             x: 1400,
-            y: 'calc(100vh - 400px)',
-            scrollToFirstRowOnChange: true
           }}
         />
         {/* Thanh phân trang tùy chỉnh */}

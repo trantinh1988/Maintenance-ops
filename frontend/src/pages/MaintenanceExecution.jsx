@@ -1030,7 +1030,7 @@ const MaintenanceExecution = () => {
             pageSizeOptions: ['10', '20', '50', '100'],
             onChange: (page, pageSize) => setExecutionPagination((prev) => ({ current: page, pageSize: pageSize || prev.pageSize })),
           }}
-          scroll={{ x: 1200, y: 'calc(100vh - 400px)' }}
+          scroll={{ x: 1200 }}
         />
       </Card>
 

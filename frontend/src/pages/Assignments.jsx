@@ -2480,8 +2480,6 @@ const Assignments = () => {
           }}
           scroll={{
             x: 1000,
-            y: 'calc(100vh - 480px)',
-            scrollToFirstRowOnChange: true,
           }}
         />
       </Card>

@@ -1401,8 +1401,6 @@ const Repairs = () => {
           rowKey="id"
           scroll={{ 
             x: 1500,
-            y: 'calc(100vh - 400px)',
-            scrollToFirstRowOnChange: true
           }}
           pagination={false}
         />

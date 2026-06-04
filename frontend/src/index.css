@@ -160,7 +160,18 @@ body {
 }
 
 /* ==================== SMOOTH TRANSITIONS ==================== */
+/* Không transition transform toàn cục — làm lệch header/body bảng Ant Design */
 * {
+  transition: background-color 0.3s ease, color 0.3s ease, box-shadow 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.ant-menu-item,
+.ant-menu-submenu-title,
+.card-hover,
+.ant-tabs-tab,
+.ant-btn,
+.export-button-hover {
   transition: background-color 0.3s ease, color 0.3s ease, transform 0.3s ease,
     box-shadow 0.3s ease, border-color 0.3s ease;
 }
@@ -462,27 +473,32 @@ body {
   max-width: 100%;
 }
 
-/* Bảng: KHÔNG đặt overflow trên wrapper (gây che hàng STT đầu tiên) */
+/* Bảng: không override overflow của Ant Design (overflow:hidden cắt hàng STT 1) */
 .ant-table-wrapper {
   min-width: 0;
   max-width: 100%;
-  overflow: visible;
-}
-
-.ant-table-wrapper .ant-table-container {
-  overflow: hidden;
 }
 
 .ant-table {
   font-size: var(--table-font-size, 14px);
 }
 
-/* scroll.y đã cố định header — không transition transform trên cell */
-.ant-table-wrapper .ant-table-cell,
-.ant-table-wrapper .ant-table-thead > tr > th,
-.ant-table-wrapper .ant-table-tbody > tr > td {
-  transition: background-color 0.3s ease, color 0.3s ease, box-shadow 0.3s ease,
-    border-color 0.3s ease;
+/* Bảng scroll.y: đảm bảo hàng đầu không bị che bởi header */
+.ant-table-wrapper .ant-table-header {
+  flex: 0 0 auto;
+}
+
+.ant-table-wrapper .ant-table-body {
+  flex: 1 1 auto;
+  overflow: auto !important;
+}
+
+.ant-table-wrapper .ant-table-body table {
+  margin-top: 0 !important;
+}
+
+.ant-table-wrapper .ant-table-placeholder .ant-table-cell {
+  border-bottom: none;
 }
 
 /* Tabs: cuộn ngang trên màn hình nhỏ */

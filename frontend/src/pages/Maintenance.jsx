@@ -3747,8 +3747,6 @@ const Maintenance = () => {
                     pagination={false}
                     scroll={{ 
                       x: 1000,
-                      y: 'calc(100vh - 400px)',
-                      scrollToFirstRowOnChange: true
                     }}
                     defaultSortOrder="ascend" // Sắp xếp mặc định theo cột đầu tiên (Tên công trình)
                   />
@@ -4392,8 +4390,6 @@ const Maintenance = () => {
                                   pagination={false}
                                   scroll={{ 
                                     x: 1200,
-                                    y: 'calc(100vh - 400px)',
-                                    scrollToFirstRowOnChange: true
                                   }}
                                 />
                                 {/* Thanh phân trang tùy chỉnh cho tab Kế hoạch */}
@@ -4843,8 +4839,6 @@ const Maintenance = () => {
                       pagination={false}
                       scroll={{ 
                         x: 1000,
-                        y: 'calc(100vh - 400px)',
-                        scrollToFirstRowOnChange: true
                       }}
                       onRow={(record) => ({
                         onClick: () => handleViewDetail(record),
@@ -5305,8 +5299,6 @@ const Maintenance = () => {
                       pagination={false}
                       scroll={{ 
                         x: 1000,
-                        y: 'calc(100vh - 400px)',
-                        scrollToFirstRowOnChange: true
                       }}
                       onRow={(record) => ({
                         onClick: () => handleViewDetail(record),
@@ -5592,8 +5584,6 @@ const Maintenance = () => {
                       }}
                       scroll={{ 
                         x: 1000,
-                        y: 'calc(100vh - 400px)',
-                        scrollToFirstRowOnChange: true
                       }}
                     />
                   ) : (

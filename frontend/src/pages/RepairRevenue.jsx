@@ -568,8 +568,6 @@ const RepairRevenue = () => {
           rowKey="id"
           scroll={{
             x: 876,
-            y: 'calc(100vh - 400px)',
-            scrollToFirstRowOnChange: true,
           }}
           pagination={false}
           summary={() => (
