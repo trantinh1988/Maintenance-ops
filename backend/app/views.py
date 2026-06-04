@@ -84,6 +84,41 @@ def _dot_equals(a, b):
         return False
 
 
+def _normalize_dot_key(dot_val):
+    """Chuẩn hóa so_thu_tu_dot để tra cứu O(1) (giữ semantics _dot_equals)."""
+    if dot_val is None:
+        return None
+    try:
+        return int(dot_val)
+    except (TypeError, ValueError):
+        return dot_val
+
+
+def _build_task_dot_lookup(tasks):
+    """Map đợt -> task; task đầu tiên thắng (giống next() trong vòng lặp cũ)."""
+    lookup = {}
+    for task in tasks or []:
+        key = _normalize_dot_key(getattr(task, 'so_thu_tu_dot', None))
+        if key is None:
+            continue
+        if key not in lookup:
+            lookup[key] = task
+    return lookup
+
+
+def _task_for_dot(dot_lookup, dot_num):
+    """Tra task theo đợt — tương đương next(t for t in tasks if _dot_equals(t.so_thu_tu_dot, dot_num))."""
+    if not dot_lookup:
+        return None
+    norm = _normalize_dot_key(dot_num)
+    if norm is not None and norm in dot_lookup and _dot_equals(dot_lookup[norm].so_thu_tu_dot, dot_num):
+        return dot_lookup[norm]
+    for task in dot_lookup.values():
+        if _dot_equals(task.so_thu_tu_dot, dot_num):
+            return task
+    return None
+
+
 def _get_from_schedules_cache_version():
     try:
         return int(cache.get('mo:from_schedules:ver') or 0)
@@ -3879,12 +3914,13 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         except Exception:
             full_path = '/maintenance/plans/from_schedules/'
         cache_ver = _get_from_schedules_cache_version()
-        cache_key = f"mo:from_schedules:v{cache_ver}:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
+        # Key theo querystring (endpoint không lọc theo user) → cache hit cao hơn, cùng payload
+        cache_key = f"mo:from_schedules:v{cache_ver}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
         _cache_ttl_param = request.query_params.get('cache_ttl')
         if _cache_ttl_param is not None:
             cache_ttl = int(_cache_ttl_param)
         else:
-            cache_ttl = int(os.getenv('CACHE_FROM_SCHEDULES_TTL', '120'))
+            cache_ttl = int(os.getenv('CACHE_FROM_SCHEDULES_TTL', '300'))
         if cache_ttl > 0:
             cached = _cache_get_safe(cache_key)
             if cached is not None:
@@ -3958,12 +3994,15 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         # Chỉ lấy plans thuộc các schedule đang xử lý (theo operating_year) → ít dữ liệu, nhanh hơn
         import logging
         logger = logging.getLogger(__name__)
+        _plan_items_qs = MaintenancePlanItem.objects.order_by('so_thu_tu_dot')
         if schedule_ids:
             plans = list(MaintenancePlan.objects.filter(
                 schedule_id__in=schedule_ids
             ).select_related(
                 'schedule', 'schedule__building', 'schedule__system_type'
-            ).prefetch_related('items').defer('schedule__operating_year'))
+            ).prefetch_related(
+                Prefetch('items', queryset=_plan_items_qs),
+            ).defer('schedule__operating_year'))
             plan_map = {p.schedule_id: p for p in plans}
         else:
             plans = []
@@ -3977,38 +4016,48 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         # Các task "thừa" (building đúng nhưng system_type sai) được lọc bằng Python set lookup O(1).
         historical_tasks_map = {}
         active_tasks_map = {}
+        active_tasks_dot_map = {}
+        _task_only_fields = (
+            'id', 'building_id', 'system_type_id', 'work_type', 'status',
+            'execution_date', 'end_date', 'so_thu_tu_dot', 'leader_id',
+        )
         if schedule_keys:
             _valid_pairs = frozenset(schedule_keys)  # O(1) lookup trong vòng lặp
             _building_ids = list({bid for bid, _ in schedule_keys if bid is not None})
 
             # ── Historical tasks ──────────────────────────────────────────────
-            all_historical_tasks = PersonnelTask.objects.filter(
-                building_id__in=_building_ids,
-                work_type='maintenance',
-            ).select_related('building', 'system_type').order_by('execution_date')
+            all_historical_tasks = (
+                PersonnelTask.objects.filter(
+                    building_id__in=_building_ids,
+                    work_type='maintenance',
+                )
+                .only(*_task_only_fields)
+                .order_by('execution_date')
+            )
 
-            for task in all_historical_tasks:
+            for task in all_historical_tasks.iterator(chunk_size=500):
                 key = (task.building_id, task.system_type_id)
                 if key in _valid_pairs:
-                    if key not in historical_tasks_map:
-                        historical_tasks_map[key] = []
-                    historical_tasks_map[key].append(task)
+                    historical_tasks_map.setdefault(key, []).append(task)
 
             # ── Active tasks (dùng cùng _valid_pairs và _building_ids) ────────
             all_active_tasks = list(
                 PersonnelTask.objects.filter(
                     building_id__in=_building_ids,
                     work_type='maintenance',
-                ).exclude(
-                    status__in=['cancelled', 'deleted', 'inactive']
-                ).select_related('leader').prefetch_related('assignments__user').order_by('building_id', 'system_type_id', 'execution_date')
+                )
+                .exclude(status__in=['cancelled', 'deleted', 'inactive'])
+                .only(*_task_only_fields)
+                .select_related('leader')
+                .prefetch_related('assignments__user')
+                .order_by('building_id', 'system_type_id', 'execution_date')
             )
             for task in all_active_tasks:
                 key = (task.building_id, task.system_type_id)
                 if key in _valid_pairs:
-                    if key not in active_tasks_map:
-                        active_tasks_map[key] = []
-                    active_tasks_map[key].append(task)
+                    active_tasks_map.setdefault(key, []).append(task)
+            for key, tasks in active_tasks_map.items():
+                active_tasks_dot_map[key] = _build_task_dot_lookup(tasks)
         
         plan_items_to_update = []
         
@@ -4017,16 +4066,11 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 continue
             for plan_item in plan.items.all():
                 try:
-                    tasks = active_tasks_map.get((plan.schedule.building_id, plan.schedule.system_type_id), [])
-                    personnel_task = None
-                    if tasks:
-                        # QUAN TRỌNG: Chỉ tìm PersonnelTask theo so_thu_tu_dot chính xác
-                        # KHÔNG dùng fallback tìm theo ngày gần nhất hoặc task mới nhất
-                        # để tránh match sai đợt và cập nhật trạng thái sai cho các đợt khác
-                        personnel_task = next(
-                            (t for t in tasks if _dot_equals(t.so_thu_tu_dot, plan_item.so_thu_tu_dot)),
-                            None
-                        )
+                    pair_key = (plan.schedule.building_id, plan.schedule.system_type_id)
+                    personnel_task = _task_for_dot(
+                        active_tasks_dot_map.get(pair_key, {}),
+                        plan_item.so_thu_tu_dot,
+                    )
                     
                     # Đồng bộ trạng thái + ngày bắt đầu đợt từ PersonnelTask (bulk_update sau)
                     if personnel_task:
@@ -4095,6 +4139,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         today = date.today()
         
         for schedule in schedules:
+            existing_items_dirty = {}
             building = schedule.building
             plan = plan_map.get(schedule.id)
             
@@ -4144,10 +4189,10 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             if not cycle_months or cycle_months <= 0:
                 continue  # Bỏ qua nếu không có chu kỳ hợp lệ
 
-            # Lấy các plan items đã có (nếu có plan) để giữ lại dữ liệu đã lập kế hoạch
+            # Lấy các plan items đã có (nếu có plan) — đã prefetch + order_by
             existing_items = []
             if plan:
-                existing_items = list(plan.items.all().order_by('so_thu_tu_dot'))
+                existing_items = list(plan.items.all())
             
             # QUAN TRỌNG: Xử lý các đợt cũ từ PersonnelTask (trước khi phần mềm vận hành)
             # Đảm bảo plan đã tồn tại trước khi tạo historical items
@@ -4162,7 +4207,9 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                         }
                     )[0]
                     # Refresh existing_items sau khi tạo plan
-                    existing_items = list(plan.items.all().order_by('so_thu_tu_dot'))
+                    existing_items = list(
+                        MaintenancePlanItem.objects.filter(plan=plan).order_by('so_thu_tu_dot')
+                    )
                 except Exception as e:
                     logger.error(f'[HISTORICAL] Error creating plan: {str(e)}')
             
@@ -4260,17 +4307,18 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 existing_item = existing_contract_items_by_dot.get(dot_num) if existing_contract_items_by_dot else None
                 
                 # PersonnelTask cho đợt này (dùng sớm để ưu tiên ngày từ task thay vì anchor HĐ)
-                personnel_task = None
-                tasks = active_tasks_map.get((building.id, schedule.system_type_id), [])
-                if tasks:
-                    personnel_task = next((t for t in tasks if _dot_equals(t.so_thu_tu_dot, dot_num)), None)
+                pair_key = (building.id, schedule.system_type_id)
+                personnel_task = _task_for_dot(active_tasks_dot_map.get(pair_key, {}), dot_num)
 
                 # Tính ngày dự kiến (ngày bắt đầu) cho đợt này
                 if personnel_task and personnel_task.execution_date:
                     ngay_du_kien = _to_date(personnel_task.execution_date)
                     if ngay_du_kien:
                         custom_chain_mode = True
-                    logger.info(f'[FROM_SCH] dot={dot_num} schedule={schedule.id}: task={personnel_task.id} execution_date={ngay_du_kien} prev_dot_end={prev_dot_end_date}')
+                    logger.debug(
+                        f'[FROM_SCH] dot={dot_num} schedule={schedule.id}: '
+                        f'task={personnel_task.id} execution_date={ngay_du_kien} prev_dot_end={prev_dot_end_date}'
+                    )
                 elif existing_item:
                     # Nếu đã có đợt này trong database, ưu tiên dùng dữ liệu từ database
                     ngay_du_kien = _to_date(existing_item.ngay_du_kien)
@@ -4350,7 +4398,6 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     logger.debug(f'[OLD_CYCLE] Marking dot {dot_num} as done: start_date_hd={start_date_hd}, ngay_du_kien={ngay_du_kien} <= cutoff_date={cutoff_date}')
                 
                 # Xác định trạng thái dựa trên PersonnelTask
-                today = date.today()
                 if personnel_task:
                     execution_date = personnel_task.execution_date or date.today()
                     # Ưu tiên kiểm tra status của PersonnelTask
@@ -4395,7 +4442,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                             existing_item.ngay_thuc_hien = personnel_task.end_date if personnel_task.end_date else execution_date
                         else:
                             existing_item.ngay_thuc_hien = None
-                        existing_item.save()
+                        existing_items_dirty[existing_item.id] = existing_item
                         logger.debug(f'[BATCHES] Updated existing_item {existing_item.id} (dot={dot_num}) to trang_thai={trang_thai} (is_old_cycle={is_old_cycle}, personnel_task={personnel_task.id if personnel_task else None})')
                     else:
                         # Không có personnel_task và không phải đợt cũ
@@ -4404,11 +4451,12 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                         # CHỈ giữ nguyên nếu là 'planned' (trạng thái ban đầu)
                         if existing_item.trang_thai in ['done', 'in_progress']:
                             # Task đã bị xóa -> reset về 'planned'
+                            prev_status = existing_item.trang_thai
                             existing_item.trang_thai = 'planned'
                             existing_item.ngay_thuc_hien = None
-                            existing_item.save()
+                            existing_items_dirty[existing_item.id] = existing_item
                             trang_thai = 'planned'
-                            logger.debug(f'[BATCHES] Reset existing_item {existing_item.id} (dot={dot_num}) from {existing_item.trang_thai} to planned (no PersonnelTask, task may have been deleted)')
+                            logger.debug(f'[BATCHES] Reset existing_item {existing_item.id} (dot={dot_num}) from {prev_status} to planned (no PersonnelTask, task may have been deleted)')
                         else:
                             # Giữ nguyên nếu đã là 'planned'
                             trang_thai = existing_item.trang_thai
@@ -4433,7 +4481,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                             new_plan_item.trang_thai = trang_thai
                             new_plan_item.ngay_du_kien = task_ngay_du_kien
                             new_plan_item.ngay_thuc_hien = personnel_task.end_date if personnel_task.end_date else execution_date
-                            new_plan_item.save()
+                            existing_items_dirty[new_plan_item.id] = new_plan_item
                         ngay_du_kien = task_ngay_du_kien
                         existing_item = new_plan_item
                         logger.debug(f'[BATCHES] {"Created" if created else "Updated"} plan_item {new_plan_item.id} (dot={dot_num}) with trang_thai={trang_thai} from PersonnelTask {personnel_task.id}')
@@ -4499,6 +4547,13 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 
                 # Tăng số đợt để tiếp tục vòng lặp
                 dot_num += 1
+
+            if existing_items_dirty:
+                MaintenancePlanItem.objects.bulk_update(
+                    list(existing_items_dirty.values()),
+                    ['trang_thai', 'ngay_thuc_hien', 'ngay_du_kien'],
+                    batch_size=200,
+                )
         
         return Response(batches_data)
 
