@@ -483,22 +483,36 @@ body {
   font-size: var(--table-font-size, 14px);
 }
 
-/* Bảng scroll.y: đảm bảo hàng đầu không bị che bởi header */
-.ant-table-wrapper .ant-table-header {
-  flex: 0 0 auto;
+/* Khôi phục layout bảng Ant Design — tránh vùng trống + che hàng STT 1 */
+.ant-table-wrapper .ant-table-container {
+  height: auto !important;
+  min-height: 0 !important;
 }
 
+.ant-table-wrapper .ant-table-header,
 .ant-table-wrapper .ant-table-body {
-  flex: 1 1 auto;
-  overflow: auto !important;
+  flex: none !important;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
 }
 
 .ant-table-wrapper .ant-table-body table {
   margin-top: 0 !important;
 }
 
-.ant-table-wrapper .ant-table-placeholder .ant-table-cell {
-  border-bottom: none;
+.ant-table-wrapper .ant-table-measure-row,
+.ant-table-wrapper .ant-table-measure-row td {
+  height: 0 !important;
+  line-height: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  visibility: hidden !important;
+}
+
+.ant-table-wrapper .ant-table-content {
+  overflow-x: auto;
+  max-width: 100%;
 }
 
 /* Tabs: cuộn ngang trên màn hình nhỏ */

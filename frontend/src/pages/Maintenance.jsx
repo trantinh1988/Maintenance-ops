@@ -3036,7 +3036,6 @@ const Maintenance = () => {
       title: 'STT',
       key: 'stt',
       width: 60,
-      fixed: 'left',
       render: (_value, _record, index) => {
         const start = (buildingsPagination.current - 1) * buildingsPagination.pageSize
         return start + index + 1
@@ -3178,7 +3177,6 @@ const Maintenance = () => {
     {
       title: 'Thao tác',
       key: 'action',
-      fixed: 'right',
       width: 80,
       render: (_, record) => (
         <Space>
@@ -3748,7 +3746,6 @@ const Maintenance = () => {
                     scroll={{ 
                       x: 1000,
                     }}
-                    defaultSortOrder="ascend" // Sắp xếp mặc định theo cột đầu tiên (Tên công trình)
                   />
                   {/* Thanh phân trang tùy chỉnh */}
                   {schedules.length > 0 && (
