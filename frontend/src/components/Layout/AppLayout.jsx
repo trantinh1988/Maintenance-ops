@@ -737,7 +737,17 @@ const AppLayout = () => {
         </Drawer>
       )}
 
-      <Layout style={{ marginLeft: contentMarginLeft, transition: 'margin-left 0.2s', minHeight: '100vh' }}>
+      <Layout
+        style={{
+          marginLeft: contentMarginLeft,
+          transition: 'margin-left 0.2s',
+          minHeight: '100vh',
+          width: isMobile ? '100%' : `calc(100vw - ${contentMarginLeft}px)`,
+          maxWidth: '100vw',
+          overflowX: 'hidden',
+          boxSizing: 'border-box',
+        }}
+      >
         <Header
           style={{
             background: 'rgba(255, 255, 255, 0.95)',

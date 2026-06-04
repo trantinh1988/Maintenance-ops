@@ -35,6 +35,7 @@ const Login = () => {
 
   return (
     <div
+      className="login-page-wrapper"
       style={{
         minHeight: '100vh',
         display: 'flex',
@@ -43,6 +44,8 @@ const Login = () => {
         background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
         position: 'relative',
         overflow: 'hidden',
+        padding: 16,
+        boxSizing: 'border-box',
       }}
     >
       {/* Animated background elements */}
@@ -87,9 +90,8 @@ const Login = () => {
       />
       
       <Card
-        className="fade-in glass"
+        className="fade-in glass login-page-card"
         style={{
-          width: 400,
           boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
           borderRadius: 20,
           border: '1px solid rgba(255,255,255,0.18)',

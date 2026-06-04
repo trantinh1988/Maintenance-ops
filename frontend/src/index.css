@@ -16,6 +16,18 @@ body {
 
 #root {
   min-height: 100vh;
+  width: 100%;
+  max-width: 100%;
+}
+
+html {
+  overflow-x: clip;
+}
+
+body {
+  overflow-x: clip;
+  width: 100%;
+  max-width: 100%;
 }
 
 /* ==================== RESPONSIVE VARIABLES (1366 / 1920 / 2K / 4K) ==================== */
@@ -256,7 +268,25 @@ body {
   flex-wrap: wrap;
 }
 
-@media (min-width: 992px) {
+@media (min-width: 992px) and (max-width: 1199px) {
+  .stat-col-equal.ant-col {
+    flex: 0 0 calc(33.333% - 11px) !important;
+    max-width: calc(33.333% - 11px) !important;
+    min-width: 0;
+    width: auto !important;
+  }
+}
+
+@media (min-width: 1200px) and (max-width: 1599px) {
+  .stat-col-equal.ant-col {
+    flex: 0 0 calc(25% - 12px) !important;
+    max-width: calc(25% - 12px) !important;
+    min-width: 0;
+    width: auto !important;
+  }
+}
+
+@media (min-width: 1600px) {
   .stat-col-equal.ant-col {
     flex: 1 1 0% !important;
     max-width: calc(20% - 13.6px) !important;
@@ -390,13 +420,13 @@ body {
 }
 
 /* ==================== FILTER ROW RESPONSIVE ==================== */
-@media (min-width: 992px) {
+@media (min-width: 1601px) {
   .filter-row-horizontal .ant-row {
     flex-wrap: nowrap !important;
   }
 }
 
-@media (max-width: 991px) {
+@media (max-width: 1600px) {
   .filter-row-horizontal .ant-row {
     flex-wrap: wrap !important;
   }
@@ -413,6 +443,121 @@ body {
 .responsive-content-inner {
   width: 100%;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+/* Chuỗi flex/grid không bị tràn ngang */
+.ant-layout,
+.ant-layout-content,
+.ant-card,
+.ant-table-wrapper {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Bảng: cuộn ngang khi cột nhiều (mọi kích thước màn hình) */
+.ant-table-wrapper {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ant-table {
+  font-size: var(--table-font-size, 14px);
+}
+
+/* Tabs: cuộn ngang trên màn hình nhỏ */
+@media (max-width: 991px) {
+  .ant-tabs-nav {
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    flex-wrap: nowrap !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .ant-tabs-nav::before {
+    border-bottom: none !important;
+  }
+  .ant-tabs .ant-tabs-tab {
+    padding: 10px 14px !important;
+    margin: 0 2px !important;
+    flex-shrink: 0;
+  }
+}
+
+/* Hàng bộ lọc: wrap trên màn hình hẹp (kể cả wrap={false}) */
+@media (max-width: 1400px) {
+  .responsive-content-inner .ant-row.ant-row-no-wrap,
+  .filter-row-horizontal .ant-row {
+    flex-wrap: wrap !important;
+  }
+
+  .responsive-content-inner .ant-row.ant-row-no-wrap > .ant-col,
+  .responsive-content-inner .ant-card-small .ant-row > .ant-col,
+  .filter-row-horizontal .ant-row > .ant-col {
+    min-width: 0 !important;
+    flex: 1 1 180px !important;
+    max-width: 100% !important;
+  }
+}
+
+@media (max-width: 576px) {
+  .responsive-content-inner .ant-row.ant-row-no-wrap > .ant-col,
+  .responsive-content-inner .ant-card-small .ant-row > .ant-col,
+  .filter-row-horizontal .ant-row > .ant-col {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+  }
+}
+
+/* Tiêu đề trang + toolbar */
+.page-hero-header {
+  overflow: hidden;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .page-hero-header h1,
+  .responsive-content-inner h1 {
+    font-size: 1.15rem !important;
+    line-height: 1.35 !important;
+  }
+  .page-hero-header p,
+  .responsive-content-inner .page-hero-header p {
+    font-size: 12px !important;
+  }
+  .responsive-content-inner .ant-descriptions {
+    overflow-x: auto;
+  }
+  .responsive-content-inner .ant-descriptions-view {
+    min-width: 520px;
+  }
+}
+
+@media (max-width: 480px) {
+  :root {
+    --layout-content-margin: 4px;
+    --layout-content-padding: 8px;
+    --modal-max-width: calc(100vw - 16px);
+  }
+  .ant-modal {
+    max-width: calc(100vw - 16px) !important;
+    margin: 8px auto !important;
+  }
+  .ant-modal-body {
+    padding: 12px !important;
+  }
+}
+
+/* Trang đăng nhập (ngoài AppLayout) */
+.login-page-card {
+  width: 100%;
+  max-width: min(420px, calc(100vw - 32px));
+}
+
+@media (max-width: 480px) {
+  .login-page-card h1 {
+    font-size: 24px !important;
+  }
 }
 
 /* ==================== RESPONSIVE LAYOUT ==================== */
@@ -588,4 +733,18 @@ body {
   margin: 0 !important;
   position: relative !important;
   z-index: 10 !important;
+}
+
+@media (max-width: 576px) {
+  .repair-detail-upload .ant-upload {
+    grid-template-columns: repeat(3, minmax(72px, 1fr)) !important;
+  }
+  .repair-detail-upload .ant-upload-list-item,
+  .repair-detail-upload .ant-upload-list-item-container,
+  .repair-detail-upload .ant-upload-select {
+    width: 100% !important;
+    max-width: 104px !important;
+    height: auto !important;
+    aspect-ratio: 1;
+  }
 }
