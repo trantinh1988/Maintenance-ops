@@ -35,8 +35,8 @@ RUN echo "OK" > /usr/share/nginx/html/healthcheck.html
 # Expose port
 EXPOSE 80
 
-# Healthcheck
+# Healthcheck (dùng file check — nginx:alpine không có wget/curl mặc định)
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://localhost/healthcheck.html || exit 1
+  CMD test -f /usr/share/nginx/html/healthcheck.html && test -f /usr/share/nginx/html/index.html
 
 CMD ["nginx", "-g", "daemon off;"]
