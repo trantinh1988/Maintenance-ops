@@ -2913,7 +2913,6 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                     target_incident_id = incident_id
                     if not target_incident_id:
                         # Fallback: Tìm Incident dựa trên building và execution_date gần nhất
-                        from .models import Incident
                         incident = Incident.objects.filter(
                             building=task.building,
                             status__in=['open', 'in_progress']
