@@ -132,6 +132,8 @@ const Dashboard = () => {
     let cancelled = false
     const load = async () => {
       await fetchDashboardData(true)
+      // Trì hoãn để ưu tiên API nặng của Dashboard, tránh tranh worker với from_schedules
+      await new Promise((r) => setTimeout(r, 5000))
       if (!cancelled) await fetchScheduleTasks()
     }
     load()
@@ -204,31 +206,28 @@ const Dashboard = () => {
         return res?.data || { unique_count: 0, raw_count: 0 }
       }
 
-      // Gọi tất cả API song song để giảm thời gian load (không chờ tuần tự)
-      const [
-        buildingsTotalRes,
-        buildingsActiveRes,
-        incidentsRes,
-        repairsRes,
-        historyStatsRes,
-        maintenanceTasksInProgressUniqueRes,
-      ] = await Promise.all([
+      // Gọi theo 2 đợt (tối đa 3 song song/đợt) — tránh dồn request làm 504 trên VPS
+      const operatingYearParam = (() => {
+        try {
+          const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
+          if (Number.isFinite(v)) return v
+        } catch (_) {}
+        return dayjs().year()
+      })()
+
+      const [buildingsTotalRes, buildingsActiveRes, incidentsRes] = await Promise.all([
         api.get('/buildings/', { params: { building_type: 'building', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
         api.get('/buildings/', { params: { building_type: 'building', status: 'active', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
         api.get('/incidents/', {
           params: { status: 'open', slim: 1, page_size: 500, cache_ttl: 60 },
         }).catch(() => ({ data: [] })),
+      ])
+
+      const [repairsRes, historyStatsRes, maintenanceTasksInProgressUniqueRes] = await Promise.all([
         api.get('/repairs/', { params: { page_size: 10 } }).catch(() => ({ data: [] })),
         api.get('/maintenance/history/statistics/', {
-          params: { operating_year: (() => {
-            try {
-              const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
-              if (Number.isFinite(v)) return v
-            } catch (_) {}
-            return dayjs().year()
-          })() }
+          params: { operating_year: operatingYearParam },
         }).catch(() => ({ data: {} })),
-        // "Bảo trì đang làm": đếm UNIQUE theo (Công trình + Ngày thực hiện)
         computeUniqueMaintenanceInProgress().catch(() => ({ unique_count: 0, raw_count: 0 })),
       ])
 
@@ -387,10 +386,9 @@ const Dashboard = () => {
         }
       }
 
-      const [maintenanceBatches, rawSchedules] = await Promise.all([
-        fetchMaintenanceBatches(),
-        fetchMaintenanceSchedules(),
-      ])
+      // Endpoint nặng: gọi tuần tự để không tranh worker Gunicorn
+      const maintenanceBatches = await fetchMaintenanceBatches()
+      const rawSchedules = await fetchMaintenanceSchedules()
 
       const parseToStartOfDay = (v) => {
         if (!v) return null

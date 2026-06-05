@@ -108,8 +108,8 @@ else:
                 'use_unicode': True,
                 # Timeouts để tránh request bị treo quá lâu khi DB chậm/mất kết nối
                 'connect_timeout': int(os.getenv('MYSQL_CONNECT_TIMEOUT', '10')),
-                'read_timeout': int(os.getenv('MYSQL_READ_TIMEOUT', '30')),
-                'write_timeout': int(os.getenv('MYSQL_WRITE_TIMEOUT', '30')),
+                'read_timeout': int(os.getenv('MYSQL_READ_TIMEOUT', '120')),
+                'write_timeout': int(os.getenv('MYSQL_WRITE_TIMEOUT', '120')),
             },
             'CONN_MAX_AGE': 600,  # Connection pooling: reuse connections for 10 minutes
             'CONN_HEALTH_CHECKS': True,  # tránh connection stale trong container/long-running

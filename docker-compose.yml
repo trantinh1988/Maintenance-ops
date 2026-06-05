@@ -66,7 +66,9 @@ services:
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
       REDIS_URL: redis://redis:6379/1
       DJANGO_DEBUG: "false"
-      WEB_CONCURRENCY: "4"
+      WEB_CONCURRENCY: "8"
+      MYSQL_READ_TIMEOUT: "120"
+      MYSQL_WRITE_TIMEOUT: "120"
     volumes:
       - ./backend:/app
     ports:

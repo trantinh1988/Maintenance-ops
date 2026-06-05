@@ -41,6 +41,30 @@ const api = axios.create({
   // FormData sẽ tự động set multipart/form-data, JSON sẽ set application/json
 })
 
+// Giới hạn request đồng thời để tránh cạn worker Gunicorn trên VPS (504 Gateway Timeout)
+const MAX_CONCURRENT_REQUESTS = 4
+let inFlightRequests = 0
+const requestWaitQueue = []
+
+const acquireRequestSlot = () =>
+  new Promise((resolve) => {
+    if (inFlightRequests < MAX_CONCURRENT_REQUESTS) {
+      inFlightRequests += 1
+      resolve()
+      return
+    }
+    requestWaitQueue.push(resolve)
+  })
+
+const releaseRequestSlot = () => {
+  inFlightRequests = Math.max(0, inFlightRequests - 1)
+  const next = requestWaitQueue.shift()
+  if (next) {
+    inFlightRequests += 1
+    next()
+  }
+}
+
 /**
  * Extract array data from API response
  * Handles: array, paginated {results}, wrapped {data}
@@ -95,7 +119,10 @@ export const getAllPaginatedData = async (url, params = {}, options = {}) => {
 
 // Request interceptor
 api.interceptors.request.use(
-  (config) => {
+  async (config) => {
+    await acquireRequestSlot()
+    config.__slotAcquired = true
+
     // Nếu data là FormData, xóa Content-Type header để axios tự động set multipart/form-data với boundary
     if (config.data instanceof FormData) {
       // Xóa Content-Type khỏi headers để axios tự động set với boundary phù hợp
@@ -138,8 +165,13 @@ api.interceptors.request.use(
 
 // Response interceptor
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (response.config?.__slotAcquired) releaseRequestSlot()
+    return response
+  },
   (error) => {
+    if (error.config?.__slotAcquired) releaseRequestSlot()
+
     // Chỉ redirect về login nếu không phải đang ở trang login và không phải là login request
     if (error.response?.status === 401) {
       const isLoginRequest = error.config?.url?.includes('/auth/login/')

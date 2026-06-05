@@ -304,14 +304,19 @@ const AppLayout = () => {
     }
   }
 
-  // Fetch notification data
+  // Fetch notification data — trì hoãn lần đầu để Dashboard ưu tiên worker backend
   useEffect(() => {
-    fetchNotifications()
+    const initialDelay = setTimeout(() => {
+      fetchNotifications()
+    }, 4000)
     // Refresh every minute (bỏ qua nếu request trước chưa xong để tránh 504/timeout)
     const interval = setInterval(() => {
       if (!notificationsFetchingRef.current) fetchNotifications()
     }, 60000)
-    return () => clearInterval(interval)
+    return () => {
+      clearTimeout(initialDelay)
+      clearInterval(interval)
+    }
   }, [])
 
   const fetchNotifications = async () => {
@@ -391,7 +396,7 @@ const AppLayout = () => {
       let batches = overdueCacheRef.current
       if (!Array.isArray(batches) || nowMs - (overdueCacheFetchedAtRef.current || 0) > OVERDUE_CACHE_TTL_MS) {
         // Tránh tranh worker với Dashboard ngay lúc mở app (giảm 504 trên incidents/tasks)
-        await new Promise((r) => setTimeout(r, 2500))
+        await new Promise((r) => setTimeout(r, 8000))
         const batchesRes = await api.get('/maintenance/plans/from_schedules/', {
           timeout: 60000,
           params: { cache_ttl: 120 },
