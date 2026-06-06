@@ -1,23 +1,22 @@
-FROM node:18-alpine AS builder
+# Dùng node:18-slim (Debian) thay vì alpine — tránh SIGTRAP/OOM khi vite build trong Docker Desktop
+FROM node:18-slim AS builder
 
 WORKDIR /app
 
 # Copy package files
 COPY package.json package-lock.json* ./
 
-# Tăng memory cho Node (tránh OOM / exit 132 khi npm ci trong Docker)
-ENV NODE_OPTIONS="--max-old-space-size=4096"
+# Giới hạn heap hợp lý với Docker Desktop (mặc định thường chỉ 2GB RAM)
+ENV CI=true \
+    NODE_OPTIONS="--max-old-space-size=2048"
 
 # Install ALL dependencies (including dev deps needed for build)
-# npm ci bắt buộc có package-lock.json; nếu không có thì fallback npm install
 RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
 # Copy application code
 COPY . .
 
-RUN chmod +x node_modules/.bin/vite
-
-# Build for production
+# Build for production (esbuild native binary ổn định hơn trên Debian/glibc)
 RUN npm run build
 
 # Production stage - serve with nginx

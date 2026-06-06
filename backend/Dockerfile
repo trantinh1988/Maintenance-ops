@@ -12,6 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     default-libmysqlclient-dev \
     pkg-config \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Cache mount: reused across rebuilds so failed/slow downloads do not restart from zero.
@@ -30,4 +31,4 @@ RUN chmod +x /app/entrypoint.sh
 EXPOSE 8000
 
 #ENTRYPOINT ["/app/entrypoint.sh"]
-CMD ["sh", "-c", "python manage.py migrate && python manage.py init_db && python manage.py collectstatic --noinput && gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers 4 --worker-class gthread --threads 2 --timeout 120 --keep-alive 5 --log-level info"]
+CMD ["sh", "-c", "python manage.py migrate && python manage.py init_db && python manage.py collectstatic --noinput && gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers 2 --worker-class gthread --threads 2 --timeout 120 --keep-alive 5 --max-requests 500 --max-requests-jitter 50 --log-level info"]
