@@ -45,6 +45,7 @@ import {
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import api, { getResponseData } from '../utils/api'
+import { fetchFromSchedules } from '../utils/apiCache'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { 
@@ -1406,30 +1407,30 @@ const Maintenance = () => {
   }, [editingBatch, editBatchModalVisible, batchForm])
 
   const fetchBatches = async (opts = {}) => {
-    const { silent = false } = opts || {}
+    const { silent = false, force = false } = opts || {}
     if (batchesFetchingRef.current) return
     batchesFetchingRef.current = true
     try {
       const nowMs = Date.now()
-      const cacheTTLms = 0 // Tắt cache client: ngày đợt phải khớp Task vừa tạo
+      const cacheTTLms = 0 // local ref chỉ dùng fallback lỗi; cache chính qua apiCache
       const cached = batchesCacheRef.current
       const canUseCache =
+        !force &&
         cached &&
         cached.operatingYear === activeOperatingYear &&
         Array.isArray(cached.data) &&
         cached.data.length > 0 &&
         nowMs - (cached.fetchedAt || 0) < cacheTTLms
 
-      // Nếu có cache và là silent refresh => render ngay từ cache, không block UI
       if (canUseCache && silent) {
         setBatches(cached.data)
       }
 
       if (!silent) setLoading(true)
-      const response = await api.get('/maintenance/plans/from_schedules/', {
+      const response = await fetchFromSchedules(api, {
+        operating_year: activeOperatingYear,
         timeout: 90000,
-        // cache_ttl=0: luôn lấy dữ liệu mới sau khi tạo Task định kỳ (tránh cache 2 phút)
-        params: { operating_year: activeOperatingYear, cache_ttl: 0 },
+        force: force || !silent,
       })
       const data = getResponseData(response)
       const arr = Array.isArray(data) ? data : []

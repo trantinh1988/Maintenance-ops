@@ -31,6 +31,7 @@ import {
   FilterOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { fetchFromSchedules, getStoredOperatingYear } from '../utils/apiCache'
 import dayjs from 'dayjs'
 import {
   getCategories,
@@ -280,8 +281,10 @@ const MaintenanceReports = () => {
   const fetchBatches = async () => {
     try {
       setBatchesLoading(true)
-      const params = {}
-      const res = await api.get('/maintenance/plans/from_schedules/', { params })
+      const res = await fetchFromSchedules(api, {
+        operating_year: getStoredOperatingYear(),
+        timeout: 90000,
+      })
       const data = getResponseData(res) || []
       const batchesArray = Array.isArray(data) ? data : []
       setBatches(batchesArray)

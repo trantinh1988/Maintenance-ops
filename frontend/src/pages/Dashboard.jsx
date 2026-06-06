@@ -17,6 +17,7 @@ import {
   CalendarOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { fetchFromSchedules } from '../utils/apiCache'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
 import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
@@ -371,9 +372,9 @@ const Dashboard = () => {
           return maintenanceBatchesCacheRef.current
         }
         try {
-          const res = await api.get('/maintenance/plans/from_schedules/', {
+          const res = await fetchFromSchedules(api, {
+            operating_year: operatingYear,
             timeout: 90000,
-            params: { operating_year: operatingYear, cache_ttl: 120 },
           })
           const data = getResponseData(res) || []
           const batches = Array.isArray(data) ? data : []

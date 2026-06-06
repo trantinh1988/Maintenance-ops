@@ -29,6 +29,7 @@ import {
   FileExcelOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { fetchFromSchedules } from '../utils/apiCache'
 import dayjs from 'dayjs'
 import { getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import {
@@ -148,7 +149,7 @@ const MaintenanceExecution = () => {
     const { silent = false, force = false } = opts || {}
     try {
       const nowMs = Date.now()
-      const ttlMs = 2 * 60 * 1000 // 2 phút
+      const ttlMs = 2 * 60 * 1000 // fallback local khi lỗi
       const cached = batchesCacheRef.current
       const canUseCache =
         !force &&
@@ -163,9 +164,10 @@ const MaintenanceExecution = () => {
         if (silent) return
       }
 
-      const response = await api.get('/maintenance/plans/from_schedules/', {
+      const response = await fetchFromSchedules(api, {
+        operating_year: activeOperatingYear,
         timeout: 90000,
-        params: { operating_year: activeOperatingYear, cache_ttl: 120 },
+        force,
       })
       const data = getResponseData(response)
       const arr = Array.isArray(data) ? data : []

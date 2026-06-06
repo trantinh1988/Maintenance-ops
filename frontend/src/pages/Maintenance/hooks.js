@@ -22,11 +22,11 @@ export const useSchedules = (filters) => {
         params.operating_year = filters.operating_year
       }
       // Hint backend cache TTL (không đổi logic, chỉ tăng tốc)
-      params.cache_ttl = 60
+      params.cache_ttl = 120
 
       const key = JSON.stringify(params)
       const nowMs = Date.now()
-      const ttlMs = 60 * 1000
+      const ttlMs = 2 * 60 * 1000
       const cached = cacheRef.current
       const canUseCache =
         !force &&
@@ -227,7 +227,7 @@ export const useBuildingsTree = () => {
     const { silent = false, force = false } = opts || {}
     try {
       const nowMs = Date.now()
-      const ttlMs = 2 * 60 * 1000 // 2 minutes cache
+      const ttlMs = 10 * 60 * 1000 // 10 minutes cache (cây công trình ít thay đổi)
       const cached = cacheRef.current
       const canUseCache =
         !force &&
@@ -242,7 +242,9 @@ export const useBuildingsTree = () => {
       }
 
       if (!silent) setLoading(true)
-      const response = await api.get(API_ENDPOINTS.BUILDINGS_TREE)
+      const response = await api.get(API_ENDPOINTS.BUILDINGS_TREE, {
+        params: { cache_ttl: 120 },
+      })
       const data = getResponseData(response) || []
       setBuildingsTree(data)
       cacheRef.current = { fetchedAt: nowMs, data }
@@ -273,7 +275,7 @@ export const useAllBuildings = () => {
     const { silent = false, force = false } = opts || {}
     try {
       const nowMs = Date.now()
-      const ttlMs = 2 * 60 * 1000 // 2 minutes cache
+      const ttlMs = 10 * 60 * 1000 // 10 minutes cache (cây công trình ít thay đổi)
       const cached = cacheRef.current
       const canUseCache =
         !force &&
@@ -297,7 +299,7 @@ export const useAllBuildings = () => {
 
       while (hasMore) {
         const response = await api.get(API_ENDPOINTS.BUILDINGS, { 
-          params: { page, page_size: 1000, building_type: 'building' } 
+          params: { page, page_size: 1000, building_type: 'building', cache_ttl: 120 } 
         })
         const responseData = response.data
 
@@ -365,7 +367,7 @@ export const useSystemTypes = () => {
     const { silent = false, force = false } = opts || {}
     try {
       const nowMs = Date.now()
-      const ttlMs = 5 * 60 * 1000 // 5 minutes cache (system types ít thay đổi)
+      const ttlMs = 15 * 60 * 1000 // 15 minutes cache (system types ít thay đổi)
       const cached = cacheRef.current
       const canUseCache =
         !force &&
@@ -380,7 +382,9 @@ export const useSystemTypes = () => {
       }
 
       if (!silent) setLoading(true)
-      const response = await api.get(API_ENDPOINTS.SYSTEM_TYPES)
+      const response = await api.get(API_ENDPOINTS.SYSTEM_TYPES, {
+        params: { cache_ttl: 300 },
+      })
       const data = getResponseData(response) || []
       setSystemTypes(data)
       cacheRef.current = { fetchedAt: nowMs, data }
@@ -402,6 +406,18 @@ export const useSystemTypes = () => {
 /** Key lưu năm vận hành đang chọn (toàn bộ hệ thống lọc theo năm đó) */
 export const OPERATING_YEAR_STORAGE_KEY = 'mo_operating_year'
 
+/** Đọc năm vận hành từ localStorage (dùng chung với apiCache.fromSchedules). */
+export function getStoredOperatingYear(fallbackToCurrent = true) {
+  try {
+    const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
+    if (Number.isFinite(v)) return v
+  } catch (_) {
+    // ignore
+  }
+  if (fallbackToCurrent) return new Date().getFullYear()
+  return null
+}
+
 /**
  * Hook for fetching operating years (năm vận hành) và danh sách năm theo từng công trình
  */
@@ -415,7 +431,7 @@ export const useOperatingYears = () => {
     const { silent = false, force = false } = opts || {}
     try {
       const nowMs = Date.now()
-      const ttlMs = 2 * 60 * 1000 // 2 minutes cache
+      const ttlMs = 5 * 60 * 1000 // 5 minutes cache (năm vận hành ít thay đổi)
       const cached = cacheRef.current
       const canUseCache =
         !force &&
@@ -431,7 +447,7 @@ export const useOperatingYears = () => {
 
       if (!silent) setLoading(true)
       const response = await api.get(API_ENDPOINTS.OPERATING_YEARS, {
-        params: { per_building: '1' }
+        params: { per_building: '1', cache_ttl: 300 },
       })
       const data = getResponseData(response) || response?.data || {}
       const yearsData = Array.isArray(data.years) ? data.years : []
