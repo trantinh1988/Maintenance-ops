@@ -581,9 +581,11 @@ const Dashboard = () => {
         }
       })
 
-      const maintenanceDueSorted = Array.from(uniqueDueMap.values()).sort(
-        (a, b) => (a.daysUntil ?? 0) - (b.daysUntil ?? 0)
-      )
+      const maintenanceDueSorted = Array.from(uniqueDueMap.values()).sort((a, b) => {
+        const daysDiff = (a.daysUntil ?? 0) - (b.daysUntil ?? 0)
+        if (daysDiff !== 0) return daysDiff
+        return (a.building_name || '').localeCompare(b.building_name || '', 'vi', { sensitivity: 'base' })
+      })
       maintenancePending = maintenanceDueSorted.length
       maintenanceDueAllRef.current = maintenanceDueSorted
       setMaintenanceDueTotal(maintenanceDueSorted.length)
