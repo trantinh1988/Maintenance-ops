@@ -55,7 +55,7 @@ const BuildingDashboard = () => {
 
   const fetchBuildings = async (zoneId) => {
     try {
-      const params = { building_type: 'building' }
+      const params = { building_type: 'building', ordering: 'id' }
       if (zoneId && zoneId !== 'all') {
         params.parent = zoneId
       }
