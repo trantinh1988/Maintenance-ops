@@ -74,6 +74,7 @@ class Building(models.Model):
 
     class Meta:
         db_table = 'buildings'
+        ordering = ['-id']
         indexes = [
             models.Index(fields=['organization_id']),
             models.Index(fields=['status']),
@@ -279,6 +280,7 @@ class MaintenanceSchedule(models.Model):
 
     class Meta:
         db_table = 'maintenance_schedules'
+        ordering = ['-id']
         indexes = [
             models.Index(fields=['building_id']),
             models.Index(fields=['next_maintenance_date']),
@@ -553,6 +555,7 @@ class Incident(models.Model):
 
     class Meta:
         db_table = 'incidents'
+        ordering = ['-id']
         indexes = [
             models.Index(fields=['building_id']),
             models.Index(fields=['status']),
@@ -1073,6 +1076,7 @@ class PersonnelTask(models.Model):
 
     class Meta:
         db_table = 'personnel_tasks'
+        ordering = ['-id']
         indexes = [
             models.Index(fields=['building_id', 'work_type']),
             models.Index(fields=['execution_date']),
