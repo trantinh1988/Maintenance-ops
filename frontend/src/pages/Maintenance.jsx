@@ -2077,9 +2077,11 @@ const Maintenance = () => {
 
   const handleSubmitCycle = async (values) => {
     try {
+      const months = parseInt(values.so_thang_moi_dot)
       const payload = {
         ten_chu_ky: values.ten_chu_ky,
-        so_thang_moi_dot: parseInt(values.so_thang_moi_dot), // Đảm bảo là số nguyên
+        so_thang_moi_dot: months,
+        so_dot_trong_nam: Math.floor(12 / months),
         mo_ta_chi_tiet: values.mo_ta_chi_tiet || '',
         trang_thai: values.trang_thai || 'active',
       }
@@ -2095,7 +2097,7 @@ const Maintenance = () => {
       setCycleModalVisible(false)
       setEditingCycle(null)
       cycleForm.resetFields()
-      refetchCycles()
+      refetchCycles({ force: true })
     } catch (error) {
       console.error('Error saving cycle:', error)
       message.error(error.response?.data?.detail || error.response?.data?.error || 'Có lỗi xảy ra')
