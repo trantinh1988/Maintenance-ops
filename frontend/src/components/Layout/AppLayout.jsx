@@ -187,10 +187,6 @@ const AppLayout = () => {
           label: 'Quản Lý Bảo Trì',
         },
         {
-          key: '/maintenance/execution',
-          label: 'Kế Hoạch Thực Hiện',
-        },
-        {
           key: '/maintenance/history',
           label: 'Lịch Sử Bảo Trì',
         },

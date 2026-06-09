@@ -2723,7 +2723,6 @@ const Maintenance = () => {
         'Đợt',
         'Ngày bắt đầu',
         'Ngày kết thúc',
-        'Kế hoạch thực hiện',
         'Trạng thái',
       ]
 
@@ -2735,7 +2734,6 @@ const Maintenance = () => {
         `Đợt ${item.so_thu_tu_dot}`,
         item.ngay_bat_dau ? dayjs(item.ngay_bat_dau).format('DD/MM/YYYY') : '-',
         item.ngay_ket_thuc ? dayjs(item.ngay_ket_thuc).format('DD/MM/YYYY') : '-',
-        item.id !== null && item.id !== undefined ? 'Đã lập kế hoạch' : 'Chưa lập kế hoạch',
         item.trang_thai === 'done' ? 'Đã xong' : item.trang_thai === 'in_progress' ? 'Đang làm' : 'Chưa làm',
       ])
 
@@ -2834,7 +2832,6 @@ const Maintenance = () => {
               <th>Đợt</th>
               <th>Ngày bắt đầu</th>
               <th>Ngày kết thúc</th>
-              <th>Kế hoạch thực hiện</th>
               <th>Trạng thái</th>
             </tr>
           </thead>
@@ -2848,7 +2845,6 @@ const Maintenance = () => {
                 <td>Đợt ${item.so_thu_tu_dot}</td>
                 <td>${item.ngay_bat_dau ? dayjs(item.ngay_bat_dau).format('DD/MM/YYYY') : '-'}</td>
                 <td>${item.ngay_ket_thuc ? dayjs(item.ngay_ket_thuc).format('DD/MM/YYYY') : '-'}</td>
-                <td>${item.id !== null && item.id !== undefined ? 'Đã lập kế hoạch' : 'Chưa lập kế hoạch'}</td>
                 <td>${item.trang_thai === 'done' ? 'Đã xong' : item.trang_thai === 'in_progress' ? 'Đang làm' : 'Chưa làm'}</td>
               </tr>
             `).join('')}
@@ -2930,7 +2926,6 @@ const Maintenance = () => {
               <th>Đợt</th>
               <th>Ngày bắt đầu</th>
               <th>Ngày kết thúc</th>
-              <th>Kế hoạch thực hiện</th>
               <th>Trạng thái</th>
             </tr>
           </thead>
@@ -2944,7 +2939,6 @@ const Maintenance = () => {
                 <td>Đợt ${item.so_thu_tu_dot}</td>
                 <td>${item.ngay_bat_dau ? dayjs(item.ngay_bat_dau).format('DD/MM/YYYY') : '-'}</td>
                 <td>${item.ngay_ket_thuc ? dayjs(item.ngay_ket_thuc).format('DD/MM/YYYY') : '-'}</td>
-                <td>${item.id !== null && item.id !== undefined ? 'Đã lập kế hoạch' : 'Chưa lập kế hoạch'}</td>
                 <td>${item.trang_thai === 'done' ? 'Đã xong' : item.trang_thai === 'in_progress' ? 'Đang làm' : 'Chưa làm'}</td>
               </tr>
             `).join('')}
@@ -4322,40 +4316,6 @@ const Maintenance = () => {
                                           <Space>
                                             <CalendarOutlined style={{ color: '#52c41a' }} />
                                             <span>{dayjs(date).format('DD/MM/YYYY')}</span>
-                                          </Space>
-                                        )
-                                      },
-                                    },
-                                    {
-                                      title: 'Kế hoạch thực hiện',
-                                      key: 'execution_plan',
-                                      width: 200,
-                                      render: (_, record) => {
-                                        const hasPlan = record.id !== null && record.id !== undefined
-                                        return (
-                                          <Space>
-                                            {hasPlan ? (
-                                              <>
-                                                <Tag color="green">Đã lập kế hoạch</Tag>
-                                                <Button
-                                                  type="link"
-                                                  size="small"
-                                                  icon={<EditOutlined />}
-                                                  onClick={() => handleEditBatch(record)}
-                                                >
-                                                  Sửa
-                                                </Button>
-                                              </>
-                                            ) : (
-                                              <Button
-                                                type="primary"
-                                                size="small"
-                                                icon={<PlusOutlined />}
-                                                onClick={() => handleEditBatch(record)}
-                                              >
-                                                Lập kế hoạch
-                                              </Button>
-                                            )}
                                           </Space>
                                         )
                                       },

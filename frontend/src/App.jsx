@@ -7,7 +7,6 @@ import BuildingDashboard from './pages/BuildingDashboard'
 import SystemDetails from './pages/SystemDetails'
 import Equipment from './pages/Equipment'
 import Maintenance from './pages/Maintenance'
-import MaintenanceExecution from './pages/MaintenanceExecution'
 import MaintenanceHistory from './pages/MaintenanceHistory'
 import MaintenanceReports from './pages/MaintenanceReports'
 import WarrantyProjects from './pages/WarrantyProjects'
@@ -58,7 +57,7 @@ function App() {
           <Route path="maintenance" element={<Maintenance />} />
           <Route path="maintenance/projects" element={<Maintenance />} />
           <Route path="maintenance/warranty-projects" element={<WarrantyProjects />} />
-          <Route path="maintenance/execution" element={<MaintenanceExecution />} />
+          <Route path="maintenance/execution" element={<Navigate to="/maintenance" replace />} />
           <Route path="maintenance/history" element={<MaintenanceHistory />} />
           <Route path="maintenance/history/:id" element={<MaintenanceHistory />} />
           <Route path="maintenance/reports" element={<MaintenanceReports />} />
