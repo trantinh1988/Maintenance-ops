@@ -1079,7 +1079,7 @@ class SystemTypeViewSet(viewsets.ModelViewSet):
 
 
 class EquipmentViewSet(viewsets.ModelViewSet):
-    queryset = Equipment.objects.select_related('building', 'system_type')
+    queryset = Equipment.objects.select_related('building', 'system_type').order_by('-id')
     serializer_class = EquipmentSerializer
     permission_classes = [IsAuthenticated]
     filterset_fields = ['building', 'system_type', 'status']
