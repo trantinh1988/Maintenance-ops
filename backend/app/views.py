@@ -95,14 +95,18 @@ def _normalize_dot_key(dot_val):
 
 
 def _build_task_dot_lookup(tasks):
-    """Map đợt -> task; task đầu tiên thắng (giống next() trong vòng lặp cũ)."""
+    """Map đợt -> task; task có execution_date MỚI NHẤT thắng.
+    Tasks được sort by execution_date ASC, nên task sau (mới hơn) sẽ ghi đè task trước.
+    Nếu có 2 task cùng đợt, task được thực hiện sau (ngày thực tế) được ưu tiên.
+    """
     lookup = {}
     for task in tasks or []:
         key = _normalize_dot_key(getattr(task, 'so_thu_tu_dot', None))
         if key is None:
             continue
-        if key not in lookup:
-            lookup[key] = task
+        # Luôn ghi đè: tasks sorted by execution_date ASC →
+        # task sau = ngày mới hơn = ưu tiên cao hơn
+        lookup[key] = task
     return lookup
 
 
@@ -2206,6 +2210,32 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         context['request'] = self.request
         return context
 
+    def _maintenance_assignment_key(self, building_id, system_type_id, so_thu_tu_dot):
+        """Chuẩn hóa (công trình, hệ thống, đợt) để so sánh trùng lặp."""
+        try:
+            return (
+                int(building_id) if building_id is not None else None,
+                int(system_type_id) if system_type_id is not None else None,
+                int(so_thu_tu_dot) if so_thu_tu_dot is not None else None,
+            )
+        except (TypeError, ValueError):
+            return (building_id, system_type_id, so_thu_tu_dot)
+
+    def _find_duplicate_maintenance_task(self, building_id, system_type_id, so_thu_tu_dot, exclude_id=None):
+        """Tìm phân công bảo trì trùng khóa (công trình + hệ thống + đợt)."""
+        if not (building_id and system_type_id and so_thu_tu_dot):
+            return None
+        qs = PersonnelTask.objects.filter(
+            building_id=building_id,
+            system_type_id=system_type_id,
+            so_thu_tu_dot=so_thu_tu_dot,
+            work_type='maintenance',
+            status__in=['active', 'in_progress'],
+        )
+        if exclude_id is not None:
+            qs = qs.exclude(id=exclude_id)
+        return qs.first()
+
     def _recalculate_following_plan_items(self, plan_item, base_date):
         """
         Đồng bộ lại ngày dự kiến cho các đợt còn lại khi đợt hiện tại thay đổi.
@@ -2312,14 +2342,10 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             
             # Kiểm tra phân công trùng: cùng công trình + đợt + hệ thống (chỉ cảnh báo)
             if building_id and system_type_id and so_thu_tu_dot:
-                existing_task = PersonnelTask.objects.filter(
-                    building_id=building_id,
-                    system_type_id=system_type_id,
-                    so_thu_tu_dot=so_thu_tu_dot,
-                    work_type='maintenance',
-                    status='active'
-                ).exclude(id=kwargs.get('pk') if 'pk' in kwargs else None).first()
-                
+                existing_task = self._find_duplicate_maintenance_task(
+                    building_id, system_type_id, so_thu_tu_dot,
+                    exclude_id=kwargs.get('pk') if 'pk' in kwargs else None,
+                )
                 if existing_task:
                     warning_message = f'Cảnh báo: Đã có phân công bảo trì đợt {so_thu_tu_dot} cho công trình và hệ thống này. Vui lòng kiểm tra lại.'
         
@@ -2821,20 +2847,25 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                     warning_message = "Công trình chưa có hợp đồng hệ thống này"
             
             if building_id and system_type_id and so_thu_tu_dot:
-                existing_task = PersonnelTask.objects.filter(
-                    building_id=building_id,
-                    system_type_id=system_type_id,
-                    so_thu_tu_dot=so_thu_tu_dot,
-                    work_type='maintenance',
-                    status='active'
-                ).exclude(id=instance.id).first()
-                
-                if existing_task:
-                    if warning_message:
-                        warning_message += "\n"
-                    else:
-                        warning_message = ""
-                    warning_message += f'Cảnh báo: Đã có phân công bảo trì đợt {so_thu_tu_dot} cho công trình và hệ thống này. Vui lòng kiểm tra lại.'
+                # Chỉ cảnh báo trùng khi đổi khóa (công trình / hệ thống / đợt); cập nhật nội dung khác không cảnh báo
+                new_key = self._maintenance_assignment_key(building_id, system_type_id, so_thu_tu_dot)
+                old_key = self._maintenance_assignment_key(
+                    instance.building_id, instance.system_type_id, instance.so_thu_tu_dot
+                )
+                if new_key != old_key:
+                    existing_task = self._find_duplicate_maintenance_task(
+                        building_id, system_type_id, so_thu_tu_dot,
+                        exclude_id=instance.id,
+                    )
+                    if existing_task:
+                        if warning_message:
+                            warning_message += "\n"
+                        else:
+                            warning_message = ""
+                        warning_message += (
+                            f'Cảnh báo: Đã có phân công bảo trì đợt {so_thu_tu_dot} '
+                            f'cho công trình và hệ thống này. Vui lòng kiểm tra lại.'
+                        )
         
         # Lưu incident_id nếu có (cho incident tasks)
         incident_id = data.pop('incident_id', None)

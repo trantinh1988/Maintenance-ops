@@ -550,6 +550,13 @@ const Assignments = () => {
     })
   }, [systemTypes, incidents, assignments])
 
+  const getEditingTaskId = (values, editingRecord) => {
+    const fromForm = values?.task_id ?? form.getFieldValue('task_id')
+    const fromRecord = editingRecord?.id ?? editingRecord?.personnel_task_id
+    const id = fromForm ?? fromRecord
+    return id != null && id !== '' ? id : null
+  }
+
   const handleCreate = () => {
     setEditingAssignment(null)
     // Cố định work_type dựa trên trang hiện tại
@@ -564,11 +571,14 @@ const Assignments = () => {
     if (isMaintenancePage) {
       form.setFieldsValue({
         work_type: 'maintenance',
+        task_id: undefined,
         execution_date: dayjs().hour(8).minute(0).second(0).millisecond(0),
         end_date: dayjs().hour(17).minute(0).second(0).millisecond(0),
       })
     } else if (isIncidentPage) {
-      form.setFieldsValue({ work_type: 'incident' })
+      form.setFieldsValue({ work_type: 'incident', task_id: undefined })
+    } else {
+      form.setFieldsValue({ task_id: undefined })
     }
     setSelectedCategoryInModal(null)
     setSelectedZoneInModal(null)
@@ -616,6 +626,7 @@ const Assignments = () => {
       ? endDateVal.hour(17).minute(0).second(0).millisecond(0) : endDateVal
 
     form.setFieldsValue({
+      task_id: record.id,
       work_type: record.work_type,
       category: categoryId,
       zone: zoneId,
@@ -1221,6 +1232,9 @@ const Assignments = () => {
   }
 
   const handleSubmit = async (values) => {
+    const editingTaskId = getEditingTaskId(values, editingAssignment)
+    const isEditing = editingTaskId != null
+
     // Kiểm tra công việc đã tồn tại cho bảo trì (Khu vực -> Công trình -> Hệ thống -> Đợt)
     // Hỗ trợ cả system_type_id (single) và system_type_ids (multiple)
     const systemTypeIdsForValidation = values.system_type_ids || (values.system_type_id ? [values.system_type_id] : [])
@@ -1246,7 +1260,7 @@ const Assignments = () => {
         for (const systemTypeId of systemTypeIdsForValidation) {
           const existingTasks = allTasksToCheck.filter(t => {
             // Loại trừ task đang chỉnh sửa trước
-            if (editingAssignment && t.id === editingAssignment.id) return false
+            if (isEditing && Number(t.id) === Number(editingTaskId)) return false
             
             // Kiểm tra work_type
             if (t.work_type !== 'maintenance') return false
@@ -1327,10 +1341,11 @@ const Assignments = () => {
     console.log('[handleSubmit] systemTypeIdsArray:', systemTypeIdsArray)
     console.log('[handleSubmit] systemTypeIdsArray.length:', systemTypeIdsArray.length)
     console.log('[handleSubmit] isMaintenancePage:', isMaintenancePage)
-    console.log('[handleSubmit] editingAssignment:', editingAssignment)
+    console.log('[handleSubmit] editingTaskId:', editingTaskId)
+    console.log('[handleSubmit] isEditing:', isEditing)
     
-    // Nếu đang edit, chỉ cập nhật một task
-    if (editingAssignment) {
+    // Nếu đang edit, chỉ cập nhật một task (task_id lưu trong form để tránh mất context khi submit)
+    if (isEditing) {
       const payload = {
         work_type: workType,
         building: values.building,
@@ -1354,7 +1369,7 @@ const Assignments = () => {
       console.log('Submitting payload (edit):', payload)
       
       try {
-        const response = await api.put(`/personnel/tasks/${editingAssignment.id}/`, payload)
+        const response = await api.patch(`/personnel/tasks/${editingTaskId}/`, payload)
         message.success('Cập nhật phân công thành công')
         
         if (response.data?.warning) {
@@ -1418,7 +1433,7 @@ const Assignments = () => {
     console.log('[handleSubmit] editingAssignment:', editingAssignment)
     console.log('[handleSubmit] isIncidentPage:', isIncidentPage)
     
-    if (!editingAssignment && isMultipleSystemTypes && !isIncidentPage) {
+    if (!isEditing && isMultipleSystemTypes && !isIncidentPage) {
       console.log('[handleSubmit] ✓ Creating multiple tasks for system types:', systemTypeIdsArray)
       
       try {
@@ -2511,7 +2526,12 @@ const Assignments = () => {
           setSelectedBuildingInModal(null)
           form.resetFields()
         }}
-        onOk={() => form.submit()}
+        onOk={() =>
+          form
+            .validateFields()
+            .then((values) => handleSubmit(values))
+            .catch(() => Promise.reject())
+        }
         width={700}
         okText="Lưu"
         cancelText="Hủy"
@@ -2521,6 +2541,9 @@ const Assignments = () => {
           layout="vertical"
           onFinish={handleSubmit}
         >
+          <Form.Item name="task_id" hidden>
+            <Input />
+          </Form.Item>
           {/* Loại thực hiện cố định theo route */}
           <Form.Item
             name="work_type"
@@ -3055,9 +3078,10 @@ const Assignments = () => {
                   
                   if (dotToCheck && zoneToCheck) {
                     // Kiểm tra các tasks hiện có
+                    const editingTaskIdInForm = getFieldValue('task_id')
                     const existingTasks = tasks.filter(t => {
                       // Loại trừ task đang chỉnh sửa trước
-                      if (editingAssignment && t.id === editingAssignment.id) return false
+                      if (editingTaskIdInForm != null && Number(t.id) === Number(editingTaskIdInForm)) return false
                       
                       // Kiểm tra work_type
                       if (t.work_type !== 'maintenance') return false
