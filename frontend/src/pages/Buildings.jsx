@@ -198,12 +198,26 @@ const Buildings = () => {
     }
   }
 
+  // Sắp xếp đệ quy các node trong tree theo ID tăng dần để UI nhất quán
+  // bất kể backend trả về thứ tự nào (đặc biệt sau khi thêm ordering = ['-id'])
+  const sortTreeByIdAsc = (nodes) => {
+    if (!Array.isArray(nodes)) return []
+    return nodes
+      .slice()
+      .sort((a, b) => (a.id || 0) - (b.id || 0))
+      .map(node => ({
+        ...node,
+        children: node.children ? sortTreeByIdAsc(node.children) : node.children,
+      }))
+  }
+
   const fetchBuildings = async () => {
     try {
       setLoading(true)
       const treeResponse = await api.get('/buildings?tree=true')
       const treeData = getResponseData(treeResponse)
-      setBuildingsTree(Array.isArray(treeData) ? treeData : (treeData?.results || []))
+      const rawTree = Array.isArray(treeData) ? treeData : (treeData?.results || [])
+      setBuildingsTree(sortTreeByIdAsc(rawTree))
 
       // Fetch tất cả buildings (bao gồm category, zone, building) để tính toán thống kê chính xác
       // API có pagination với PAGE_SIZE = 20, cần fetch tất cả pages
@@ -251,7 +265,9 @@ const Buildings = () => {
         }
       }
       
-      // Đảm bảo setBuildings được gọi với đầy đủ dữ liệu
+      // Sắp xếp theo ID tăng dần để giữ thứ tự nhất quán cho UI
+      // (backend có ordering = ['-id'] trả về mới nhất trước, nhưng UI cần thứ tự ổn định)
+      allBuildingsList.sort((a, b) => (a.id || 0) - (b.id || 0))
       setBuildings(allBuildingsList)
       
       const buildingCount = allBuildingsList.filter(b => b && b.building_type === 'building').length

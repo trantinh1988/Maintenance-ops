@@ -105,10 +105,19 @@ const Personnel = () => {
     }
   }
 
+  const sortTreeByIdAsc = (nodes) => {
+    if (!Array.isArray(nodes)) return []
+    return nodes.slice().sort((a, b) => (a.id || 0) - (b.id || 0)).map(node => ({
+      ...node,
+      children: node.children ? sortTreeByIdAsc(node.children) : node.children,
+    }))
+  }
+
   const fetchBuildings = async () => {
     try {
       const response = await api.get('/buildings')
-      setBuildings(getResponseData(response))
+      const list = getResponseData(response) || []
+      setBuildings((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
     } catch (error) {
       console.error('Error fetching buildings:', error)
       setBuildings([])
@@ -119,7 +128,7 @@ const Personnel = () => {
     try {
       const response = await api.get('/buildings?tree=true')
       const data = getResponseData(response)
-      setBuildingsTree(Array.isArray(data) ? data : [])
+      setBuildingsTree(sortTreeByIdAsc(Array.isArray(data) ? data : []))
     } catch (error) {
       console.error('Error fetching buildings tree:', error)
       setBuildingsTree([])

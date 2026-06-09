@@ -194,10 +194,24 @@ const Reports = () => {
     }
   }, [activeTab, dateRange, selectedCategory, selectedZone, selectedBuilding, selectedUser, selectedSystem, selectedWorkType, activeOperatingYear, currentTime])
 
+  // Sắp xếp đệ quy các node trong tree theo ID tăng dần
+  const sortTreeByIdAsc = (nodes) => {
+    if (!Array.isArray(nodes)) return []
+    return nodes
+      .slice()
+      .sort((a, b) => (a.id || 0) - (b.id || 0))
+      .map(node => ({
+        ...node,
+        children: node.children ? sortTreeByIdAsc(node.children) : node.children,
+      }))
+  }
+
   const fetchBuildings = async () => {
     try {
       const response = await api.get('/buildings?building_type=building')
-      setBuildings(getResponseData(response))
+      const list = getResponseData(response) || []
+      // Sắp xếp theo ID tăng dần để UI nhất quán (backend có ordering = ['-id'])
+      setBuildings((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
     } catch (error) {
       console.error('Error fetching buildings:', error)
       setBuildings([])
@@ -208,7 +222,8 @@ const Reports = () => {
     try {
       const response = await api.get('/buildings?tree=true')
       const treeData = getResponseData(response)
-      setBuildingsTree(Array.isArray(treeData) ? treeData : (treeData?.results || []))
+      const rawTree = Array.isArray(treeData) ? treeData : (treeData?.results || [])
+      setBuildingsTree(sortTreeByIdAsc(rawTree))
     } catch (error) {
       console.error('Error fetching buildings tree:', error)
       setBuildingsTree([])

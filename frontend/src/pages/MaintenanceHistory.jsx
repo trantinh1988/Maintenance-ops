@@ -281,7 +281,8 @@ const MaintenanceHistory = () => {
   const fetchZones = async () => {
     try {
       const response = await api.get('/buildings?building_type=zone')
-      setZones(getResponseData(response) || [])
+      const list = getResponseData(response) || []
+      setZones((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
     } catch (error) {
       console.error('Error fetching zones:', error)
       setZones([])
@@ -291,7 +292,8 @@ const MaintenanceHistory = () => {
   const fetchBuildings = async () => {
     try {
       const response = await api.get('/buildings?building_type=building')
-      setBuildings(getResponseData(response) || [])
+      const list = getResponseData(response) || []
+      setBuildings((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
     } catch (error) {
       console.error('Error fetching buildings:', error)
       setBuildings([])

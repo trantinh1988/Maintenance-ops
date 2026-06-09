@@ -167,9 +167,10 @@ const ConstructionWork = () => {
       })
       const allBuildings = getResponseData(response) || []
       // Đảm bảo chỉ lấy các công trình (building_type === 'building')
-      const buildingsList = Array.isArray(allBuildings) 
+      const buildingsList = (Array.isArray(allBuildings) 
         ? allBuildings.filter(b => b && b.building_type === 'building')
         : []
+      ).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
       setBuildings(buildingsList)
     } catch (error) {
       console.error('Error fetching buildings:', error)

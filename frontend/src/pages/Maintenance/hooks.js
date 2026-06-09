@@ -215,6 +215,19 @@ export const useCycles = () => {
   return { cycles, loading, refetch: fetchCycles }
 }
 
+// Sắp xếp đệ quy các node trong tree theo ID tăng dần.
+// Backend có ordering = ['-id'] nhưng UI cần thứ tự ổn định (cũ nhất lên trước).
+const sortTreeByIdAsc = (nodes) => {
+  if (!Array.isArray(nodes)) return []
+  return nodes
+    .slice()
+    .sort((a, b) => (a.id || 0) - (b.id || 0))
+    .map(node => ({
+      ...node,
+      children: node.children ? sortTreeByIdAsc(node.children) : node.children,
+    }))
+}
+
 /**
  * Hook for fetching buildings tree
  */
@@ -245,7 +258,8 @@ export const useBuildingsTree = () => {
       const response = await api.get(API_ENDPOINTS.BUILDINGS_TREE, {
         params: { cache_ttl: 120 },
       })
-      const data = getResponseData(response) || []
+      const rawData = getResponseData(response) || []
+      const data = sortTreeByIdAsc(rawData)
       setBuildingsTree(data)
       cacheRef.current = { fetchedAt: nowMs, data }
     } catch (error) {
@@ -335,7 +349,10 @@ export const useAllBuildings = () => {
       }
       
       // Lọc chỉ lấy các công trình (building_type === 'building') - double check
-      const buildings = allBuildingsList.filter(b => b && b.building_type === 'building')
+      // Sắp xếp theo ID tăng dần để UI nhất quán (backend có ordering = ['-id'])
+      const buildings = allBuildingsList
+        .filter(b => b && b.building_type === 'building')
+        .sort((a, b) => (a.id || 0) - (b.id || 0))
       
       setAllBuildings(buildings)
       cacheRef.current = { fetchedAt: nowMs, data: buildings }

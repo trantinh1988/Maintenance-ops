@@ -55,13 +55,16 @@ const BuildingDashboard = () => {
 
   const fetchBuildings = async (zoneId) => {
     try {
-      const params = { building_type: 'building', ordering: 'id' }
+      const params = { building_type: 'building' }
       if (zoneId && zoneId !== 'all') {
         params.parent = zoneId
       }
       const response = await api.get('/buildings', { params })
       const list = getResponseData(response) || []
-      setBuildings(Array.isArray(list) ? list : [])
+      // Sắp xếp theo ID tăng dần phía frontend để UI nhất quán
+      // (backend có ordering = ['-id'], param ordering= không được hỗ trợ)
+      const sorted = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
+      setBuildings(sorted)
     } catch (error) {
       console.error('Error fetching buildings:', error)
       setBuildings([])
@@ -73,7 +76,8 @@ const BuildingDashboard = () => {
       const response = await api.get('/buildings', {
         params: { building_type: 'zone' }
       })
-      setZones(getResponseData(response))
+      const list = getResponseData(response) || []
+      setZones((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
     } catch (error) {
       console.error('Error fetching zones:', error)
       setZones([])
@@ -163,14 +167,20 @@ const BuildingDashboard = () => {
     // Logic Khu vực -> Công trình: khi đổi khu vực, nếu công trình hiện tại không thuộc khu vực mới thì chuyển sang công trình đầu tiên của khu vực (sau khi fetch xong sẽ có trong buildings)
   }
 
-  // Khi đã chọn khu vực và danh sách công trình load xong: nếu công trình đang xem không nằm trong list (không thuộc khu vực này) thì chuyển sang công trình đầu tiên
+  // Khi đã chọn khu vực và danh sách công trình load xong: nếu công trình đang xem không nằm trong list
+  // (không thuộc khu vực này) thì chuyển sang công trình đầu tiên (ID nhỏ nhất = lâu đời nhất, có dữ liệu nhất).
+  // Lưu ý: buildings đã được sort theo ID tăng dần trong fetchBuildings() nên [0] luôn là ID nhỏ nhất.
   useEffect(() => {
     if (!selectedZone || selectedZone === 'all' || !buildings.length) return
     const currentId = buildingId ? parseInt(buildingId, 10) : null
     if (!currentId) return
     const isInList = buildings.some((b) => b.id === currentId)
-    if (!isInList && buildings[0]) {
-      navigate(`/buildings/${buildings[0].id}/dashboard`)
+    if (!isInList) {
+      // Chọn công trình có ID nhỏ nhất (lâu đời nhất, ít nhất đã có dữ liệu cơ bản)
+      const fallback = buildings.reduce((min, b) => (!min || (b.id || 0) < (min.id || 0) ? b : min), null)
+      if (fallback) {
+        navigate(`/buildings/${fallback.id}/dashboard`)
+      }
     }
   }, [selectedZone, buildings, buildingId, navigate])
 

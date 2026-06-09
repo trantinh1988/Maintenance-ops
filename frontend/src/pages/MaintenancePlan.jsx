@@ -90,8 +90,8 @@ const MaintenancePlan = () => {
   const fetchBuildings = async () => {
     try {
       const response = await api.get('/buildings/?building_type=building')
-      const data = getResponseData(response)
-      setBuildings(data || [])
+      const data = getResponseData(response) || []
+      setBuildings((Array.isArray(data) ? data : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
     } catch (error) {
       console.error('Error fetching buildings:', error)
     }

@@ -282,7 +282,8 @@ const Incidents = () => {
   const fetchBuildings = async () => {
     try {
       const response = await api.get('/buildings?building_type=building')
-      setBuildings(getResponseData(response))
+      const list = getResponseData(response) || []
+      setBuildings((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
     } catch (error) {
       console.error('Error fetching buildings:', error)
       setBuildings([])
