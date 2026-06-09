@@ -111,8 +111,12 @@ else:
                 'read_timeout': int(os.getenv('MYSQL_READ_TIMEOUT', '120')),
                 'write_timeout': int(os.getenv('MYSQL_WRITE_TIMEOUT', '120')),
             },
-            'CONN_MAX_AGE': 600,  # Connection pooling: reuse connections for 10 minutes
-            'CONN_HEALTH_CHECKS': True,  # tránh connection stale trong container/long-running
+            # CONN_MAX_AGE=0: mỗi request dùng connection mới, đóng ngay sau khi xong.
+            # Tắt persistent connections để tránh stale-connection hang khi MySQL restart/blip.
+            # pymysql.ping() (dùng bởi CONN_HEALTH_CHECKS) có thể block vô hạn trên broken socket
+            # → toàn bộ Gunicorn workers bị treo → 504 toàn hệ thống.
+            'CONN_MAX_AGE': 0,
+            'CONN_HEALTH_CHECKS': False,
         }
     }
 

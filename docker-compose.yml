@@ -68,8 +68,8 @@ services:
       DJANGO_DEBUG: "false"
       WEB_CONCURRENCY: "4"
       GUNICORN_THREADS: "2"
-      MYSQL_READ_TIMEOUT: "120"
-      MYSQL_WRITE_TIMEOUT: "120"
+      MYSQL_READ_TIMEOUT: "30"
+      MYSQL_WRITE_TIMEOUT: "30"
     volumes:
       - ./backend:/app
     ports:
@@ -93,7 +93,7 @@ services:
         python manage.py migrate --noinput &&
         python manage.py init_db 2>/dev/null || echo 'Database already seeded' &&
         python manage.py collectstatic --noinput &&
-        gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers ${WEB_CONCURRENCY:-4} --worker-class gthread --threads ${GUNICORN_THREADS:-2} --timeout 120 --keep-alive 5 --max-requests 1000 --max-requests-jitter 50 --log-level info
+        gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers ${WEB_CONCURRENCY:-4} --worker-class gthread --threads ${GUNICORN_THREADS:-2} --timeout 60 --graceful-timeout 30 --keep-alive 5 --max-requests 1000 --max-requests-jitter 100 --worker-tmp-dir /dev/shm --log-level info
       "
 
   # =========================
