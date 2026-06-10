@@ -1253,6 +1253,7 @@ const Incidents = () => {
           dataSource={paginatedData}
           rowKey="id"
           loading={loading}
+          sticky={{ offsetHeader: 64 }}
           pagination={false}
           scroll={{ x: 'max-content' }}
         />

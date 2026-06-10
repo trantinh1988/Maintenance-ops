@@ -1511,6 +1511,7 @@ const Equipment = () => {
                     dataSource={equipment}
                     rowKey="id"
                     loading={loading}
+                    sticky={{ offsetHeader: 64 }}
                     rowSelection={{
                       selectedRowKeys,
                       onChange: (selectedKeys) => {
@@ -1592,6 +1593,7 @@ const Equipment = () => {
                     <Table
                       dataSource={systemTypes}
                       rowKey="id"
+                      sticky={{ offsetHeader: 64 }}
                       columns={[
                         {
                           title: 'Mã hệ thống',

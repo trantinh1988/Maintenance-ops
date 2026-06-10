@@ -1399,6 +1399,7 @@ const Repairs = () => {
           columns={columns}
           dataSource={paginatedData}
           loading={loading}
+          sticky={{ offsetHeader: 64 }}
           rowKey="id"
           scroll={{ 
             x: 1500,

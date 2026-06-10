@@ -3706,10 +3706,12 @@ const Maintenance = () => {
 
                   {/* Table */}
                   <Table
+                    className="maintenance-buildings-sticky-table"
                     columns={buildingColumns}
                     dataSource={paginatedSchedules}
                     rowKey="id"
                     loading={loading}
+                    sticky={{ offsetHeader: 64 }}
                     rowSelection={{
                       selectedRowKeys,
                       onChange: (selectedKeys) => {
@@ -4347,6 +4349,7 @@ const Maintenance = () => {
                                   dataSource={paginatedCurrentBatches}
                                   rowKey={(record) => `${record.schedule_id}-${record.so_thu_tu_dot}`}
                                   loading={loading}
+                                  sticky={{ offsetHeader: 64 }}
                                   pagination={false}
                                   scroll={{ 
                                     x: 1200,
@@ -4796,6 +4799,7 @@ const Maintenance = () => {
                       dataSource={paginatedDueItems}
                       rowKey={(record) => `${record.building_id || record.building_name}-${record.ngay_toi_han || record.dueDate || ''}`}
                       loading={loading}
+                      sticky={{ offsetHeader: 64 }}
                       pagination={false}
                       scroll={{ 
                         x: 1000,
@@ -5256,6 +5260,7 @@ const Maintenance = () => {
                       dataSource={paginatedOverdueItemsFiltered}
                       rowKey={(record) => `${record.schedule_id}-${record.so_thu_tu_dot}`}
                       loading={loading}
+                      sticky={{ offsetHeader: 64 }}
                       pagination={false}
                       scroll={{ 
                         x: 1000,
@@ -5537,6 +5542,7 @@ const Maintenance = () => {
                       dataSource={cycles}
                       rowKey="id"
                       loading={false}
+                      sticky={{ offsetHeader: 64 }}
                       pagination={{
                         pageSize: 20,
                         showSizeChanger: true,

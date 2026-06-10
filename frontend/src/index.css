@@ -36,6 +36,7 @@ body {
   --layout-content-margin: 24px;
   --layout-content-padding: 24px;
   --layout-header-padding: 0 24px;
+  --layout-header-height: 64px;
   --layout-content-min-height: calc(100vh - 112px);
   --content-max-width: 100%;
   --content-border-radius: 16px;

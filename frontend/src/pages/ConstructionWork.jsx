@@ -1087,6 +1087,7 @@ const ConstructionWork = () => {
           dataSource={constructionWorks}
           rowKey="id"
           loading={loading}
+          sticky={{ offsetHeader: 64 }}
           pagination={{
             current: pagination.current,
             pageSize: pagination.pageSize,

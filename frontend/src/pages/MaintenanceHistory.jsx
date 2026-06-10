@@ -1214,6 +1214,7 @@ const MaintenanceHistory = () => {
           dataSource={paginatedHistory}
           rowKey="id"
           loading={loading}
+          sticky={{ offsetHeader: 64 }}
           pagination={false}
           scroll={{
             x: 1400,

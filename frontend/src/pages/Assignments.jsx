@@ -2470,6 +2470,7 @@ const Assignments = () => {
           dataSource={sortedAssignments}
           rowKey="id"
           loading={loading}
+          sticky={{ offsetHeader: 64 }}
           onChange={(tablePagination, _filters, sorter) => {
             if (tablePagination) {
               setPagination({

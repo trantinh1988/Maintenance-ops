@@ -1128,6 +1128,7 @@ const MaintenanceReports = () => {
             pagination.current * pagination.pageSize
           )}
           loading={reportsLoading}
+          sticky={{ offsetHeader: 64 }}
           pagination={{
             current: pagination.current,
             pageSize: pagination.pageSize,

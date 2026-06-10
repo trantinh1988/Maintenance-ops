@@ -2801,6 +2801,7 @@ const Reports = () => {
                 }
                 rowKey="id"
                 loading={loading}
+                sticky={{ offsetHeader: 64 }}
                 pagination={false}
                 scroll={{
                   x: 1200,

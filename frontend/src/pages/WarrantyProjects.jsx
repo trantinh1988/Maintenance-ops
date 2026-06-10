@@ -810,6 +810,7 @@ const WarrantyProjects = () => {
         <Table
           rowKey="id"
           loading={loading}
+          sticky={{ offsetHeader: 64 }}
           dataSource={projects}
           columns={columns}
           pagination={{
