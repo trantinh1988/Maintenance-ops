@@ -92,6 +92,8 @@ const SystemDetails = () => {
       warning: 'Cảnh báo',
       overdue: 'Quá hạn',
       error: 'Có lỗi',
+      completed: 'Đã hoàn thành HĐ',
+      expired: 'Đã hết hạn',
     }
     return texts[status] || status
   }
@@ -145,7 +147,9 @@ const SystemDetails = () => {
       sections.push(['Bảo trì kế tiếp', 
         systemDetail.is_expired && systemDetail.plan_end_date 
           ? `Hết hạn từ ngày ${formatDate(systemDetail.plan_end_date)}`
-          : formatDate(systemDetail.next_maintenance_date)
+          : systemDetail.contract_batches_completed
+            ? 'Đã hoàn thành'
+            : formatDate(systemDetail.next_maintenance_date)
       ])
       sections.push(['Trạng thái bảo trì', getStatusText(systemDetail.maintenance_status)])
       sections.push([]) // Empty row
@@ -312,7 +316,7 @@ const SystemDetails = () => {
               <div class="info-label">Bảo trì gần nhất:</div>
               <div class="info-value">${formatDate(systemDetail.last_maintenance_date)}</div>
               <div class="info-label">Bảo trì kế tiếp:</div>
-              <div class="info-value">${systemDetail.is_expired && systemDetail.plan_end_date ? `Hết hạn từ ngày <span style="color: #ff0000;">${formatDate(systemDetail.plan_end_date)}</span>` : `<span style="color: #ff0000;">${formatDate(systemDetail.next_maintenance_date)}</span>`}</div>
+              <div class="info-value">${systemDetail.is_expired && systemDetail.plan_end_date ? `Hết hạn từ ngày <span style="color: #ff0000;">${formatDate(systemDetail.plan_end_date)}</span>` : systemDetail.contract_batches_completed ? '<span style="color: #52c41a;">Đã hoàn thành</span>' : `<span style="color: #ff0000;">${formatDate(systemDetail.next_maintenance_date)}</span>`}</div>
               <div class="info-label">Trạng thái bảo trì:</div>
               <div class="info-value">${getStatusText(systemDetail.maintenance_status)}</div>
             </div>
@@ -720,6 +724,16 @@ const SystemDetails = () => {
                     {formatDate(systemDetail.plan_end_date)}
                   </div>
                 </>
+              ) : systemDetail.contract_batches_completed ? (
+                <div
+                  style={{
+                    fontSize: 22,
+                    fontWeight: 700,
+                    color: '#52c41a',
+                  }}
+                >
+                  Đã hoàn thành
+                </div>
               ) : (
                 <div
                   style={{
@@ -732,7 +746,7 @@ const SystemDetails = () => {
                 </div>
               )}
               <Tag
-                color={systemDetail.is_expired ? 'error' : (systemDetail.status_color === 'green' ? 'success' : systemDetail.status_color === 'yellow' ? 'warning' : 'error')}
+                color={systemDetail.is_expired ? 'error' : systemDetail.contract_batches_completed || systemDetail.status_color === 'green' ? 'success' : systemDetail.status_color === 'yellow' ? 'warning' : 'error'}
                 style={{ marginTop: 8, fontSize: 13, fontWeight: 600 }}
               >
                 {systemDetail.is_expired ? 'Đã hết hạn' : getStatusText(systemDetail.maintenance_status)}
@@ -766,6 +780,8 @@ const SystemDetails = () => {
               <span style={{ color: '#ff4d4f', fontWeight: 600 }}>
                 Hết hạn từ ngày {formatDate(systemDetail.plan_end_date)}
               </span>
+            ) : systemDetail.contract_batches_completed ? (
+              <span style={{ color: '#52c41a', fontWeight: 600 }}>Đã hoàn thành</span>
             ) : (
               <span style={{ color: getStatusColor(systemDetail.status_color), fontWeight: 600 }}>
                 {formatDate(systemDetail.next_maintenance_date)}

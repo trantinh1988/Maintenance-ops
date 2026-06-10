@@ -182,6 +182,83 @@ def _count_maintenance_dots_in_contract(start_date, end_date, cycle_months):
     return count
 
 
+def _resolve_next_maintenance_date(contract_plan_items, contract_start, contract_end, cycle_months, today=None):
+    """
+    Xác định ngày bảo trì kế tiếp trong HĐ hiện hành.
+    Trả về (next_date, all_batches_done).
+    Không cộng thêm chu kỳ sau đợt cuối cùng trong HĐ (tránh hiển thị ngày ảo sau khi hoàn thành hết đợt).
+    """
+    today = today or date.today()
+    contract_start = _to_date(contract_start)
+    contract_end = _to_date(contract_end)
+    cycle_months = int(cycle_months) if cycle_months else 0
+    if not contract_start or not contract_end or cycle_months <= 0:
+        return None, False
+
+    max_dots = _count_maintenance_dots_in_contract(contract_start, contract_end, cycle_months)
+    if max_dots <= 0:
+        return None, False
+
+    items_in_contract = [
+        item for item in (contract_plan_items or [])
+        if _plan_item_in_contract_period(item, contract_start, contract_end)
+        and item.so_thu_tu_dot
+        and int(item.so_thu_tu_dot) > 0
+        and int(item.so_thu_tu_dot) <= max_dots
+    ]
+
+    pending = [
+        item for item in items_in_contract
+        if item.trang_thai != 'done' and item.ngay_du_kien
+    ]
+    if pending:
+        pending.sort(key=lambda x: (int(x.so_thu_tu_dot), x.ngay_du_kien))
+        return _to_date(pending[0].ngay_du_kien), False
+
+    done_dots = {
+        int(item.so_thu_tu_dot)
+        for item in items_in_contract
+        if item.trang_thai == 'done'
+    }
+    if len(done_dots) >= max_dots:
+        return None, True
+
+    last_dot = max(done_dots) if done_dots else 0
+    if last_dot >= max_dots:
+        return None, True
+
+    next_dot = last_dot + 1
+    next_start = contract_start + relativedelta(months=cycle_months * (next_dot - 1))
+    if not next_start or next_start > contract_end:
+        return None, True
+    return next_start, False
+
+
+def _cap_next_maintenance_by_contract(next_date, contract_start, contract_end, cycle_months, completed_dots_count):
+    """Không trả ngày bảo trì kế tiếp nếu đã hoàn thành đủ số đợt trong HĐ."""
+    contract_start = _to_date(contract_start)
+    contract_end = _to_date(contract_end)
+    cycle_months = int(cycle_months) if cycle_months else 0
+    if not contract_start or not contract_end or cycle_months <= 0:
+        return next_date, False
+    max_dots = _count_maintenance_dots_in_contract(contract_start, contract_end, cycle_months)
+    if max_dots <= 0:
+        return None, False
+    if completed_dots_count >= max_dots:
+        return None, True
+    next_date = _to_date(next_date)
+    if next_date and next_date > contract_end:
+        return None, True
+    if next_date:
+        months_from_start = (next_date.year - contract_start.year) * 12 + (next_date.month - contract_start.month)
+        if next_date.day < contract_start.day:
+            months_from_start -= 1
+        implied_dot = (months_from_start // cycle_months) + 1
+        if implied_dot > max_dots:
+            return None, True
+    return next_date, False
+
+
 def _schedule_overlaps_operating_year(schedule, year):
     """Hợp đồng có giao với năm vận hành (cùng logic tab Danh sách công trình bảo trì)."""
     from .models import MaintenancePlan
@@ -497,6 +574,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
             plan = None
             contract_start = None
             contract_end = None
+            contract_batches_completed = False
 
             if maintenance:
                 # Lấy MaintenancePlan để lấy các MaintenancePlanItem
@@ -587,64 +665,16 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         last_item = sorted_by_date[0]
                         last_maintenance_date = last_item.ngay_du_kien
 
-                    # Tìm đợt bảo trì kế tiếp
-                    next_maintenance_date = None
-
-                    if completed_or_in_progress_items:
-                        last_item = sorted_by_date[0]
-                        last_dot = last_item.so_thu_tu_dot
-
-                        # Tìm đợt tiếp theo: so_thu_tu_dot > last_dot và chưa hoàn thành
-                        next_items_by_dot = [
-                            item for item in contract_plan_items
-                            if item.so_thu_tu_dot > last_dot
-                            and item.trang_thai != 'done'
-                            and item.ngay_du_kien
-                        ]
-
-                        if next_items_by_dot:
-                            sorted_by_dot = sorted(next_items_by_dot, key=lambda x: x.so_thu_tu_dot)
-                            next_maintenance_date = sorted_by_dot[0].ngay_du_kien
-                        else:
-                            # Nếu không có đợt theo so_thu_tu_dot, tìm đợt có ngay_du_kien trong tương lai
-                            future_items = [
-                                item for item in contract_plan_items
-                                if item.ngay_du_kien
-                                and item.ngay_du_kien > today_local
-                                and item.trang_thai != 'done'
-                            ]
-
-                            if future_items:
-                                sorted_future = sorted(future_items, key=lambda x: x.ngay_du_kien)
-                                next_maintenance_date = sorted_future[0].ngay_du_kien
-                            else:
-                                # Tính từ đợt cuối cùng + chu kỳ
-                                cycle_months = maintenance.cycle_months
-                                next_maintenance_date = last_item.ngay_du_kien + relativedelta(months=cycle_months)
-                    else:
-                        # Chưa có đợt nào hoàn thành, lấy đợt có ngay_du_kien sớm nhất
-                        all_future_items = [
-                            item for item in contract_plan_items
-                            if item.ngay_du_kien
-                            and item.ngay_du_kien >= today_local
-                            and item.trang_thai != 'done'
-                        ]
-
-                        if all_future_items:
-                            sorted_future = sorted(all_future_items, key=lambda x: x.ngay_du_kien)
-                            next_maintenance_date = sorted_future[0].ngay_du_kien
-                        else:
-                            # Nếu không có đợt nào trong tương lai, lấy đợt có so_thu_tu_dot nhỏ nhất chưa hoàn thành
-                            pending_items = [
-                                item for item in contract_plan_items
-                                if item.trang_thai != 'done' and item.ngay_du_kien
-                            ]
-
-                            if pending_items:
-                                sorted_pending = sorted(pending_items, key=lambda x: (x.so_thu_tu_dot, x.ngay_du_kien))
-                                next_maintenance_date = sorted_pending[0].ngay_du_kien
+                    next_maintenance_date, contract_batches_completed = _resolve_next_maintenance_date(
+                        contract_plan_items,
+                        contract_start,
+                        contract_end,
+                        maintenance.cycle_months,
+                        today=today_local,
+                    )
                 else:
-                    # Fallback: Nếu không có MaintenancePlan, dùng logic cũ từ PersonnelTask
+                    # Fallback: Nếu không có MaintenancePlan, dùng logic từ PersonnelTask
+                    contract_batches_completed = False
                     maintenance_tasks = _maintenance_tasks_in_contract_qs(
                         building,
                         system,
@@ -670,6 +700,18 @@ class BuildingViewSet(viewsets.ModelViewSet):
                                 first_exec = _to_date(first_pending.execution_date) or first_pending.execution_date
                                 if first_exec and next_maintenance_date and first_exec < next_maintenance_date:
                                     next_maintenance_date = first_exec
+                            completed_dots = len({
+                                _normalize_dot_key(t.so_thu_tu_dot)
+                                for t in completed_tasks
+                                if _normalize_dot_key(t.so_thu_tu_dot) is not None
+                            })
+                            next_maintenance_date, contract_batches_completed = _cap_next_maintenance_by_contract(
+                                next_maintenance_date,
+                                contract_start,
+                                contract_end,
+                                cycle_months,
+                                completed_dots,
+                            )
                         elif pending_tasks:
                             next_maintenance_date = _to_date(pending_tasks[0].execution_date) or pending_tasks[0].execution_date
                     else:
@@ -682,16 +724,23 @@ class BuildingViewSet(viewsets.ModelViewSet):
             # Kiểm tra nếu next_maintenance_date vượt quá end_date của plan
             plan_end_date = None
             is_expired = False
+            contract_end_for_status = _to_date(contract_end) if contract_end else None
             if plan and plan.end_date:
                 plan_end_date = plan.end_date
-                if next_maintenance_date and next_maintenance_date > plan.end_date:
-                    is_expired = True
+                contract_end_for_status = _to_date(plan_end_date)
+            if next_maintenance_date and contract_end_for_status and _to_date(next_maintenance_date) > contract_end_for_status:
+                is_expired = True
+            if contract_batches_completed and contract_end_for_status and today > contract_end_for_status:
+                is_expired = True
 
             # Tính toán status dựa trên next_maintenance_date (từ MaintenancePlan)
             if is_expired:
                 # Đã hết hạn hợp đồng
                 maintenance_status = 'expired'
                 status_color = 'red'
+            elif contract_batches_completed:
+                maintenance_status = 'completed'
+                status_color = 'green'
             elif next_maintenance_date:
                 days_until = (next_maintenance_date - today).days
                 if days_until < 0:
@@ -773,6 +822,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
             maintenance_batches = []  # Danh sách đợt bảo trì (tab Đợt bảo trì) cho Chi tiết hệ thống
             contract_start = None
             contract_end = None
+            contract_batches_completed = False
 
             if maintenance:
                 # Lấy MaintenancePlan để lấy các MaintenancePlanItem
@@ -866,65 +916,13 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         last_item = sorted_by_date[0]
                         last_maintenance_date = last_item.ngay_du_kien
                     
-                    # Tìm đợt bảo trì kế tiếp: đợt tiếp theo chưa hoàn thành
-                    # Ưu tiên: lấy đợt có so_thu_tu_dot lớn hơn đợt gần nhất, sau đó lấy đợt có ngay_du_kien sớm nhất trong tương lai
-                    next_maintenance_date = None
-                    
-                    if completed_or_in_progress_items:
-                        # Có đợt đã hoàn thành hoặc đang làm, tìm đợt tiếp theo
-                        last_item = sorted_by_date[0]
-                        last_dot = last_item.so_thu_tu_dot
-                        
-                        # Tìm đợt tiếp theo: so_thu_tu_dot > last_dot và chưa hoàn thành
-                        next_items_by_dot = [
-                            item for item in contract_plan_items
-                            if item.so_thu_tu_dot > last_dot 
-                            and item.trang_thai != 'done' 
-                            and item.ngay_du_kien
-                        ]
-                        
-                        if next_items_by_dot:
-                            # Lấy đợt có so_thu_tu_dot nhỏ nhất (đợt tiếp theo ngay sau đợt gần nhất)
-                            sorted_by_dot = sorted(next_items_by_dot, key=lambda x: x.so_thu_tu_dot)
-                            next_maintenance_date = sorted_by_dot[0].ngay_du_kien
-                        else:
-                            # Nếu không có đợt theo so_thu_tu_dot, tìm đợt có ngay_du_kien trong tương lai
-                            future_items = [
-                                item for item in contract_plan_items
-                                if item.ngay_du_kien 
-                                and item.ngay_du_kien > today 
-                                and item.trang_thai != 'done'
-                            ]
-                            
-                            if future_items:
-                                sorted_future = sorted(future_items, key=lambda x: x.ngay_du_kien)
-                                next_maintenance_date = sorted_future[0].ngay_du_kien
-                            else:
-                                # Tính từ đợt cuối cùng + chu kỳ
-                                cycle_months = maintenance.cycle_months
-                                next_maintenance_date = last_item.ngay_du_kien + relativedelta(months=cycle_months)
-                    else:
-                        # Chưa có đợt nào hoàn thành, lấy đợt có ngay_du_kien sớm nhất
-                        all_future_items = [
-                            item for item in contract_plan_items
-                            if item.ngay_du_kien 
-                            and item.ngay_du_kien >= today 
-                            and item.trang_thai != 'done'
-                        ]
-                        
-                        if all_future_items:
-                            sorted_future = sorted(all_future_items, key=lambda x: x.ngay_du_kien)
-                            next_maintenance_date = sorted_future[0].ngay_du_kien
-                        else:
-                            # Nếu không có đợt nào trong tương lai, lấy đợt có so_thu_tu_dot nhỏ nhất chưa hoàn thành
-                            pending_items = [
-                                item for item in contract_plan_items
-                                if item.trang_thai != 'done' and item.ngay_du_kien
-                            ]
-                            
-                            if pending_items:
-                                sorted_pending = sorted(pending_items, key=lambda x: (x.so_thu_tu_dot, x.ngay_du_kien))
-                                next_maintenance_date = sorted_pending[0].ngay_du_kien
+                    next_maintenance_date, contract_batches_completed = _resolve_next_maintenance_date(
+                        contract_plan_items,
+                        contract_start,
+                        contract_end,
+                        maintenance.cycle_months,
+                        today=today,
+                    )
                     # Danh sách đợt bảo trì — cùng logic tab "Đợt bảo trì" (neo theo ngày bắt đầu HĐ)
                     cycle_months = maintenance.cycle_months or 3
                     _sync_plan_contract_dates(plan, maintenance)
@@ -986,7 +984,8 @@ class BuildingViewSet(viewsets.ModelViewSet):
                             break
                         dot_num += 1
                 else:
-                    # Fallback: Nếu không có MaintenancePlan, dùng logic cũ từ PersonnelTask
+                    # Fallback: Nếu không có MaintenancePlan, dùng logic từ PersonnelTask
+                    contract_batches_completed = False
                     maintenance_tasks = _maintenance_tasks_in_contract_qs(
                         building,
                         system_type,
@@ -1012,6 +1011,18 @@ class BuildingViewSet(viewsets.ModelViewSet):
                                 first_exec = _to_date(first_pending.execution_date) or first_pending.execution_date
                                 if first_exec and next_maintenance_date and first_exec < next_maintenance_date:
                                     next_maintenance_date = first_exec
+                            completed_dots = len({
+                                _normalize_dot_key(t.so_thu_tu_dot)
+                                for t in completed_tasks
+                                if _normalize_dot_key(t.so_thu_tu_dot) is not None
+                            })
+                            next_maintenance_date, contract_batches_completed = _cap_next_maintenance_by_contract(
+                                next_maintenance_date,
+                                contract_start,
+                                contract_end,
+                                cycle_months,
+                                completed_dots,
+                            )
                         elif pending_tasks:
                             next_maintenance_date = _to_date(pending_tasks[0].execution_date) or pending_tasks[0].execution_date
                     else:
@@ -1024,18 +1035,23 @@ class BuildingViewSet(viewsets.ModelViewSet):
             # Kiểm tra nếu next_maintenance_date vượt quá end_date của plan
             plan_end_date = None
             is_expired = False
+            contract_end_for_status = _to_date(contract_end) if contract_end else None
             if plan and plan.end_date:
                 plan_end_date = plan.end_date
-                if next_maintenance_date and next_maintenance_date > plan.end_date:
-                    is_expired = True
-                    # Nếu đã hết hạn, set next_maintenance_date = None và trả về end_date
-                    # Frontend sẽ hiển thị "Đã hết hạn từ ngày {end_date}"
+                contract_end_for_status = _to_date(plan_end_date)
+            if next_maintenance_date and contract_end_for_status and _to_date(next_maintenance_date) > contract_end_for_status:
+                is_expired = True
+            if contract_batches_completed and contract_end_for_status and today > contract_end_for_status:
+                is_expired = True
             
             # Tính toán status dựa trên next_maintenance_date (từ MaintenancePlan)
             if is_expired:
                 # Đã hết hạn hợp đồng
                 maintenance_status = 'expired'
                 status_color = 'red'
+            elif contract_batches_completed:
+                maintenance_status = 'completed'
+                status_color = 'green'
             elif next_maintenance_date:
                 days_until = (next_maintenance_date - today).days
                 if days_until < 0:
@@ -1272,9 +1288,10 @@ class BuildingViewSet(viewsets.ModelViewSet):
                 'error_equipment': error_eq,
                 'maintenance_cycle_months': maintenance.cycle_months if maintenance else None,
                 'last_maintenance_date': last_maintenance_date,
-                'next_maintenance_date': next_maintenance_date if not is_expired else None,  # Set None nếu đã hết hạn
+                'next_maintenance_date': next_maintenance_date if not is_expired and not contract_batches_completed else None,
                 'plan_end_date': plan_end_date,  # Ngày hết hạn hợp đồng
                 'is_expired': is_expired,  # Flag để frontend biết đã hết hạn
+                'contract_batches_completed': contract_batches_completed,
                 'maintenance_status': maintenance_status,
                 'status_color': status_color,
                 'equipment': EquipmentSerializer(equipment, many=True).data,
