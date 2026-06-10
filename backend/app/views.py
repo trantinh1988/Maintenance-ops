@@ -123,6 +123,65 @@ def _task_for_dot(dot_lookup, dot_num):
     return None
 
 
+def _resolve_contract_dates(schedule, plan=None):
+    """
+    Lấy ngày bắt đầu/kết thúc HĐ — ưu tiên MaintenanceSchedule (nguồn người dùng nhập trên UI).
+    Fallback sang MaintenancePlan nếu schedule thiếu dữ liệu.
+    """
+    start_date_hd = None
+    end_date_hd = None
+    if schedule:
+        start_date_hd = _to_date(schedule.last_maintenance_date)
+        end_date_hd = _to_date(schedule.next_maintenance_date)
+    if plan:
+        if not start_date_hd:
+            start_date_hd = _to_date(plan.start_date)
+        if not end_date_hd:
+            end_date_hd = _to_date(plan.end_date)
+    return start_date_hd, end_date_hd
+
+
+def _sync_plan_contract_dates(plan, schedule):
+    """Đồng bộ plan.start_date/end_date từ schedule khi khác nhau (tránh lệch sinh thêm đợt)."""
+    if not plan or not schedule:
+        return
+    sched_start, sched_end = _resolve_contract_dates(schedule, plan=None)
+    if not sched_start and not sched_end:
+        return
+    dirty_fields = []
+    if sched_start and plan.start_date != sched_start:
+        plan.start_date = sched_start
+        dirty_fields.append('start_date')
+    if sched_end and plan.end_date != sched_end:
+        plan.end_date = sched_end
+        dirty_fields.append('end_date')
+    if dirty_fields:
+        plan.save(update_fields=dirty_fields)
+
+
+def _count_maintenance_dots_in_contract(start_date, end_date, cycle_months):
+    """
+    Đếm số đợt bảo trì tối đa trong khoảng HĐ [start_date, end_date] (inclusive).
+    Mỗi đợt neo tại start_date + (n-1)*cycle_months.
+    Ví dụ: 11/06/2025–10/06/2026, chu kỳ 4 tháng → 3 đợt (đợt 4 bắt đầu 11/06/2026 > ngày kết thúc HĐ).
+    """
+    start_date = _to_date(start_date)
+    end_date = _to_date(end_date)
+    if not start_date or not end_date or not cycle_months or cycle_months <= 0:
+        return 0
+    if end_date < start_date:
+        return 0
+    count = 0
+    dot_num = 1
+    while dot_num <= 500:
+        ngay_du_kien = start_date + relativedelta(months=cycle_months * (dot_num - 1))
+        if ngay_du_kien > end_date:
+            break
+        count += 1
+        dot_num += 1
+    return count
+
+
 def _get_from_schedules_cache_version():
     try:
         return int(cache.get('mo:from_schedules:ver') or 0)
@@ -736,27 +795,39 @@ class BuildingViewSet(viewsets.ModelViewSet):
                             if pending_items:
                                 sorted_pending = sorted(pending_items, key=lambda x: (x.so_thu_tu_dot, x.ngay_du_kien))
                                 next_maintenance_date = sorted_pending[0].ngay_du_kien
-                    # Danh sách đợt bảo trì đúng theo tab "Đợt bảo trì": cùng công trình + hệ thống, cùng logic ngày (đợt sau = ngày kết thúc đợt trước + 1 ngày)
+                    # Danh sách đợt bảo trì — cùng logic tab "Đợt bảo trì" (neo theo ngày bắt đầu HĐ)
                     cycle_months = maintenance.cycle_months or 3
-                    plan_start = plan.start_date
-                    plan_end = plan.end_date
+                    _sync_plan_contract_dates(plan, maintenance)
+                    plan_start, plan_end = _resolve_contract_dates(maintenance, plan)
+                    plan_start = _to_date(plan_start)
+                    plan_end = _to_date(plan_end)
+                    max_dots_in_contract = _count_maintenance_dots_in_contract(
+                        plan_start, plan_end, cycle_months
+                    )
                     # Chỉ lấy đợt trong hợp đồng (so_thu_tu_dot > 0), bỏ đợt cũ (âm)
                     plan_item_by_dot = {item.so_thu_tu_dot: item for item in plan_items if item.so_thu_tu_dot > 0}
                     maintenance_batches = []
                     dot_num = 1
                     prev_dot_end_date = None
-                    while True:
+                    custom_chain_mode = False
+                    while dot_num <= max_dots_in_contract:
                         existing_item = plan_item_by_dot.get(dot_num)
                         if existing_item and existing_item.ngay_du_kien:
-                            ngay_du_kien = existing_item.ngay_du_kien
+                            ngay_du_kien = _to_date(existing_item.ngay_du_kien)
+                            custom_chain_mode = True
+                        elif dot_num == 1:
+                            ngay_du_kien = plan_start
+                        elif custom_chain_mode and prev_dot_end_date:
+                            ngay_du_kien = _to_date(prev_dot_end_date) + timedelta(days=1)
                         else:
-                            if dot_num == 1:
-                                ngay_du_kien = plan_start
-                            else:
-                                ngay_du_kien = (prev_dot_end_date + timedelta(days=1)) if prev_dot_end_date else (plan_start + relativedelta(months=cycle_months * (dot_num - 1)))
-                        if ngay_du_kien > plan_end:
+                            ngay_du_kien = plan_start + relativedelta(months=cycle_months * (dot_num - 1))
+                        if not ngay_du_kien or ngay_du_kien > plan_end:
                             break
-                        ngay_ket_thuc = ngay_du_kien + relativedelta(months=cycle_months) - timedelta(days=1)
+                        if not custom_chain_mode:
+                            next_anchor_start = plan_start + relativedelta(months=cycle_months * dot_num)
+                            ngay_ket_thuc = next_anchor_start - timedelta(days=1)
+                        else:
+                            ngay_ket_thuc = ngay_du_kien + relativedelta(months=cycle_months) - timedelta(days=1)
                         if ngay_ket_thuc > plan_end:
                             ngay_ket_thuc = plan_end
                         prev_dot_end_date = ngay_ket_thuc
@@ -766,6 +837,8 @@ class BuildingViewSet(viewsets.ModelViewSet):
                             'start_date': ngay_du_kien,
                             'is_completed': is_completed,
                         })
+                        if plan_end and _to_date(ngay_ket_thuc) >= plan_end:
+                            break
                         dot_num += 1
                 else:
                     # Fallback: Nếu không có MaintenancePlan, dùng logic cũ từ PersonnelTask
@@ -1294,7 +1367,18 @@ class MaintenanceScheduleViewSet(viewsets.ModelViewSet):
             raise ValidationError({
                 'detail': 'Đã tồn tại công trình bảo trì với cùng Danh mục, Khu vực, Tên công trình, Chu kỳ, Hệ thống, Ngày bắt đầu HĐ và Ngày hết hạn HĐ. Vui lòng không tạo trùng.'
             })
-        serializer.save()
+        schedule = serializer.save()
+        plan = getattr(schedule, 'plan', None)
+        if plan:
+            _sync_plan_contract_dates(plan, schedule)
+            _bump_from_schedules_cache_version()
+
+    def perform_update(self, serializer):
+        schedule = serializer.save()
+        plan = getattr(schedule, 'plan', None)
+        if plan:
+            _sync_plan_contract_dates(plan, schedule)
+            _bump_from_schedules_cache_version()
 
 
 class MaintenanceLogViewSet(viewsets.ModelViewSet):
@@ -2595,12 +2679,12 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                     if not plan:
                         logger.info(f'[CREATE] No plan found for schedule {schedule.id}, creating new plan')
                         # Tạo MaintenancePlan từ schedule
-                        start_date = schedule.last_maintenance_date or task.execution_date
-                        end_date = schedule.next_maintenance_date
+                        start_date = _to_date(schedule.last_maintenance_date) or _to_date(task.execution_date)
+                        end_date = _to_date(schedule.next_maintenance_date)
                         
-                        if not end_date:
-                            # Nếu không có end_date, tính từ start_date + 1 năm
-                            end_date = start_date + relativedelta(years=1)
+                        if not end_date and start_date:
+                            # Fallback: hết HĐ = ngày trước kỷ niệm 1 năm (khớp nghiệp vụ 3 đợt/năm với chu kỳ 4 tháng)
+                            end_date = start_date + relativedelta(years=1) - timedelta(days=1)
                         
                         try:
                             plan = MaintenancePlan.objects.create(
@@ -3004,12 +3088,11 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                                 import logging
                                 logger = logging.getLogger(__name__)
                                 # Tạo MaintenancePlan từ schedule
-                                start_date = schedule.last_maintenance_date or task.execution_date
-                                end_date = schedule.next_maintenance_date
+                                start_date = _to_date(schedule.last_maintenance_date) or _to_date(task.execution_date)
+                                end_date = _to_date(schedule.next_maintenance_date)
                                 
-                                if not end_date:
-                                    # Nếu không có end_date, tính từ start_date + 1 năm
-                                    end_date = start_date + relativedelta(years=1)
+                                if not end_date and start_date:
+                                    end_date = start_date + relativedelta(years=1) - timedelta(days=1)
                                 
                                 try:
                                     plan = MaintenancePlan.objects.create(
@@ -3855,10 +3938,10 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 # Tìm hoặc tạo MaintenancePlan
                 plan = getattr(schedule, 'plan', None)
                 if not plan:
-                    start_date = schedule.last_maintenance_date or task.execution_date
-                    end_date = schedule.next_maintenance_date
-                    if not end_date:
-                        end_date = start_date + relativedelta(years=1)
+                    start_date = _to_date(schedule.last_maintenance_date) or _to_date(task.execution_date)
+                    end_date = _to_date(schedule.next_maintenance_date)
+                    if not end_date and start_date:
+                        end_date = start_date + relativedelta(years=1) - timedelta(days=1)
                     
                     try:
                         plan = MaintenancePlan.objects.create(
@@ -4182,21 +4265,10 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     zone = parent
                     zone_name = parent.name
             
-            # Lấy ngày bắt đầu và kết thúc hợp đồng
-            # Ưu tiên lấy từ MaintenancePlan nếu có, nếu không thì lấy từ MaintenanceSchedule
-            start_date_hd = None
-            end_date_hd = None
-            
+            # Lấy ngày bắt đầu/kết thúc HĐ — ưu tiên schedule (UI), đồng bộ sang plan nếu lệch
             if plan:
-                # Nếu đã có plan, lấy từ plan
-                start_date_hd = plan.start_date
-                end_date_hd = plan.end_date
-            else:
-                # Nếu chưa có plan, lấy từ schedule
-                # last_maintenance_date = Ngày bắt đầu hợp đồng
-                # next_maintenance_date = Ngày hết hạn hợp đồng
-                start_date_hd = schedule.last_maintenance_date
-                end_date_hd = schedule.next_maintenance_date
+                _sync_plan_contract_dates(plan, schedule)
+            start_date_hd, end_date_hd = _resolve_contract_dates(schedule, plan)
             
             # Kiểm tra và xử lý các trường hợp thiếu dữ liệu
             if not start_date_hd:
@@ -4204,9 +4276,9 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 start_date_hd = date.today()
             
             if not end_date_hd:
-                # Nếu không có ngày kết thúc, tính từ ngày bắt đầu + 1 năm
+                # Nếu không có ngày kết thúc, mặc định = ngày trước kỷ niệm 1 năm
                 if start_date_hd:
-                    end_date_hd = start_date_hd + relativedelta(years=1)
+                    end_date_hd = _to_date(start_date_hd) + relativedelta(years=1) - timedelta(days=1)
                 else:
                     continue  # Bỏ qua nếu không có cả hai ngày
             
@@ -4330,8 +4402,11 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             anchor_start_date = _to_date(start_date_hd)
             custom_chain_mode = False  # True nếu đã gặp đợt có ngày custom (existing_item.ngay_du_kien) hoặc phải chain theo prev_end
             anchor_end_date = _to_date(end_date_hd)
+            max_dots_in_contract = _count_maintenance_dots_in_contract(
+                anchor_start_date, anchor_end_date, cycle_months
+            )
 
-            while dot_num <= max_iter:
+            while dot_num <= max_iter and dot_num <= max_dots_in_contract:
                 # Tìm existing item nếu có (để giữ lại dữ liệu đã lập kế hoạch)
                 # CHỈ tìm các đợt có so_thu_tu_dot > 0 (đợt trong hợp đồng), bỏ qua đợt cũ (so_thu_tu_dot < 0)
                 existing_item = existing_contract_items_by_dot.get(dot_num) if existing_contract_items_by_dot else None
@@ -4373,9 +4448,8 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     ngay_du_kien = _to_date(prev_dot_end_date) + timedelta(days=1)
                     custom_chain_mode = True
                 
-                # Kiểm tra xem có vượt quá end_date không.
-                # Nếu có personnel_task tường minh cho đợt này, KHÔNG break dù vượt anchor_end_date.
-                if not ngay_du_kien or (not personnel_task and _to_date(ngay_du_kien) > anchor_end_date):
+                # Không sinh đợt khi ngày bắt đầu vượt quá ngày kết thúc HĐ (kể cả có PersonnelTask)
+                if not ngay_du_kien or _to_date(ngay_du_kien) > anchor_end_date:
                     break
                 
                 # Tính ngày kết thúc cho đợt này
@@ -4574,6 +4648,10 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     'assignments': assignments_data,
                     'personnel_task_id': personnel_task_id,
                 })
+
+                # Đợt hiện tại đã kết thúc đúng ngày hết HĐ → không sinh thêm đợt
+                if anchor_end_date and _to_date(ngay_ket_thuc) >= anchor_end_date:
+                    break
                 
                 # Tăng số đợt để tiếp tục vòng lặp
                 dot_num += 1
