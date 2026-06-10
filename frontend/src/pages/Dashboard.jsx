@@ -45,7 +45,9 @@ const Dashboard = () => {
   const [maintenanceDueTotal, setMaintenanceDueTotal] = useState(0)
   const [maintenanceDuePagination, setMaintenanceDuePagination] = useState({ current: 1, pageSize: 5 })
   const [maintenanceOverdue, setMaintenanceOverdue] = useState([])
-  const [recentIncidents, setRecentIncidents] = useState([])
+  const maintenanceOverdueAllRef = useRef([])
+  const [maintenanceOverdueTotal, setMaintenanceOverdueTotal] = useState(0)
+  const [maintenanceOverduePagination, setMaintenanceOverduePagination] = useState({ current: 1, pageSize: 5 })
   const [recentRepairs, setRecentRepairs] = useState([])
   const [scheduleTasks, setScheduleTasks] = useState([])
   const scheduleTasksAllRef = useRef([])
@@ -191,6 +193,15 @@ const Dashboard = () => {
     setMaintenanceDue(all.slice(start, end))
   }, [maintenanceDuePagination.current, maintenanceDuePagination.pageSize, maintenanceDueTotal])
 
+  // Phân trang in-memory cho card "Bảo trì quá hạn" (mặc định 5 items/trang)
+  useEffect(() => {
+    const all = Array.isArray(maintenanceOverdueAllRef.current) ? maintenanceOverdueAllRef.current : []
+    const { current, pageSize } = maintenanceOverduePagination
+    const start = (current - 1) * pageSize
+    const end = start + pageSize
+    setMaintenanceOverdue(all.slice(start, end))
+  }, [maintenanceOverduePagination.current, maintenanceOverduePagination.pageSize, maintenanceOverdueTotal])
+
   const fetchDashboardData = async (showLoading = true) => {
     if (dashboardFetchingRef.current) return
     dashboardFetchingRef.current = true
@@ -284,7 +295,6 @@ const Dashboard = () => {
         active_buildings: activeBuildings,
         inactive_buildings: inactiveBuildings,
       }))
-      setRecentIncidents(Array.isArray(incidents) ? incidents.slice(0, 5) : [])
       // Ẩn loading spinner ngay sau khi có số liệu cơ bản — không chờ from_schedules
       if (showLoading) setLoading(false)
       // Bật trạng thái loading riêng cho 2 card bảo trì (dữ liệu từ from_schedules)
@@ -619,10 +629,11 @@ const Dashboard = () => {
       // Thống kê: đếm theo (building + system) — khớp danh sách tab "Bảo trì quá hạn"
       maintenanceOverdueCount = overdueMap.size
 
-      // Danh sách (nếu cần hiển thị): vẫn giữ top 5 theo quá hạn nhiều nhất
-      maintenanceOverdueList = Array.from(overdueMap.values())
-        .sort((a, b) => (b.daysOverdue || 0) - (a.daysOverdue || 0))
-        .slice(0, 5)
+      maintenanceOverdueList = Array.from(overdueMap.values()).sort((a, b) => {
+        const daysDiff = (b.daysOverdue || 0) - (a.daysOverdue || 0)
+        if (daysDiff !== 0) return daysDiff
+        return (a.building_name || '').localeCompare(b.building_name || '', 'vi', { sensitivity: 'base' })
+      })
       
       const maintenanceTotal = maintenancePending + maintenanceOverdueCount
 
@@ -649,8 +660,12 @@ const Dashboard = () => {
         maintenance_total: maintenanceTotal,
       }))
 
-      // Giữ nguyên sort đã tính ở trên
-      setMaintenanceOverdue(maintenanceOverdueList)
+      maintenanceOverdueAllRef.current = maintenanceOverdueList
+      setMaintenanceOverdueTotal(maintenanceOverdueList.length)
+      const maxOverduePage = Math.max(1, Math.ceil((maintenanceOverdueList.length || 0) / maintenanceOverduePagination.pageSize))
+      if (maintenanceOverduePagination.current > maxOverduePage) {
+        setMaintenanceOverduePagination((p) => ({ ...p, current: maxOverduePage }))
+      }
       setMaintenanceBatchesLoading(false)
       
     } catch (error) {
@@ -665,6 +680,10 @@ const Dashboard = () => {
 
   const handleViewMaintenanceDetail = () => {
     navigate('/maintenance?tab=due')
+  }
+
+  const handleViewMaintenanceOverdueDetail = () => {
+    navigate('/maintenance?tab=overdue')
   }
 
   const handleViewIncidentDetail = () => {
@@ -1523,7 +1542,7 @@ const Dashboard = () => {
         </Col>
       </Row>
 
-      {/* Bảo trì tới hạn, Sự cố gần đây, Lịch sử bảo trì và Danh sách sửa chữa */}
+      {/* Bảo trì tới hạn, Bảo trì quá hạn, Lịch công tác và Danh sách sửa chữa */}
       <Row gutter={[16, 16]}>
         {/* Bảo trì tới hạn */}
         <Col xs={24} md={12} lg={6}>
@@ -1649,19 +1668,19 @@ const Dashboard = () => {
           </Card>
         </Col>
 
-        {/* Sự cố gần đây */}
+        {/* Bảo trì quá hạn */}
         <Col xs={24} md={12} lg={6}>
           <Card
             className="fade-in glass"
             title={
               <Space>
-                <AlertOutlined style={{ color: '#ff4d4f' }} />
-                <span>Sự cố gần đây</span>
-                <Badge count={recentIncidents.length} style={{ backgroundColor: '#ff4d4f' }} />
+                <ExclamationCircleOutlined style={{ color: '#ff7875' }} />
+                <span>Bảo trì quá hạn</span>
+                <Badge count={stats.maintenance_overdue} style={{ backgroundColor: '#ff7875' }} />
               </Space>
             }
             extra={
-              <Button type="link" onClick={handleViewIncidentDetail}>
+              <Button type="link" onClick={handleViewMaintenanceOverdueDetail}>
                 Xem tất cả <RightOutlined />
               </Button>
             }
@@ -1671,30 +1690,19 @@ const Dashboard = () => {
               height: '100%',
             }}
           >
-            {recentIncidents.length > 0 ? (
+            {maintenanceBatchesLoading ? (
+              <div style={{ textAlign: 'center', padding: '24px 0' }}>
+                <Spin tip="Đang tải lịch bảo trì..." />
+              </div>
+            ) : maintenanceOverdue.length > 0 ? (
+              <>
               <List
-                dataSource={recentIncidents}
+                dataSource={maintenanceOverdue}
                 renderItem={(item) => {
-                  const priorityColors = {
-                    low: '#1890ff',
-                    medium: '#faad14',
-                    high: '#ff7875',
-                    urgent: '#ff4d4f',
-                  }
-                  const color = priorityColors[item.priority] || '#666'
-                  // Trạng thái: ưu tiên từ Công việc đột xuất (urgent_work_status), không có thì dùng status sự cố
-                  const displayStatus = item.urgent_work_status || item.status
-                  const statusLabels = {
-                    open: 'Đang mở',
-                    in_progress: 'Đang xử lý',
-                    resolved: 'Đã xử lý',
-                    closed: 'Đã đóng',
-                    transferred: 'Đã chuyển',
-                    active: 'Đang thực hiện',
-                    completed: 'Hoàn thành',
-                  }
-                  const statusTagColor = displayStatus === 'completed' || displayStatus === 'closed' || displayStatus === 'resolved' ? 'success' : displayStatus === 'in_progress' || displayStatus === 'active' ? 'processing' : 'error'
-                  const employees = item.urgent_work_employees || []
+                  const days = item.daysOverdue ?? 0
+                  const isCritical = days >= 30
+                  const color = isCritical ? '#ff4d4f' : '#ff7875'
+                  const dueDateStr = item.dueDate || item.ngay_du_kien
 
                   return (
                     <List.Item
@@ -1706,31 +1714,27 @@ const Dashboard = () => {
                         background: `linear-gradient(90deg, ${color}08 0%, #fff 100%)`,
                         cursor: 'pointer',
                       }}
-                      onClick={() => openIncidentDetailModal(item.id)}
+                      onClick={handleViewMaintenanceOverdueDetail}
                     >
                       <List.Item.Meta
                         title={
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                            <span style={{ fontWeight: 600 }}>{item.title}</span>
-                            <Tag color={color}>
-                              {item.priority === 'urgent' ? 'Khẩn cấp' : 
-                               item.priority === 'high' ? 'Cao' :
-                               item.priority === 'medium' ? 'Trung bình' : 'Thấp'}
-                            </Tag>
+                          <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                            {item.building_name || '-'}
                           </div>
                         }
                         description={
                           <div>
                             <div style={{ fontSize: 13, color: '#666', marginBottom: 4 }}>
-                              {item.building_name || '-'} • {dayjs(item.reported_at).format('DD/MM/YYYY HH:mm')}
+                              {item.system_type_name || '-'}
+                              {item.so_thu_tu_dot ? ` • Đợt ${item.so_thu_tu_dot}` : ''}
                             </div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
-                              <Tag color={statusTagColor}>
-                                {statusLabels[displayStatus] || displayStatus}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <Tag color={isCritical ? 'error' : 'warning'}>
+                                Quá hạn {days} ngày
                               </Tag>
-                              {employees.length > 0 && (
-                                <span style={{ fontSize: 12, color: '#666' }}>
-                                  Nhân viên: {employees.join(', ')}
+                              {dueDateStr && (
+                                <span style={{ fontSize: 12, color: '#999' }}>
+                                  Ngày đến hạn: {dayjs(dueDateStr).format('DD/MM/YYYY')}
                                 </span>
                               )}
                             </div>
@@ -1741,8 +1745,44 @@ const Dashboard = () => {
                   )
                 }}
               />
+                {maintenanceOverdueTotal > maintenanceOverduePagination.pageSize && (
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginTop: 12,
+                    paddingTop: 12,
+                    borderTop: '1px solid #f0f0f0'
+                  }}>
+                    <span style={{ fontSize: 12, color: '#666' }}>
+                      {(maintenanceOverduePagination.current - 1) * maintenanceOverduePagination.pageSize + 1}-
+                      {Math.min(maintenanceOverduePagination.current * maintenanceOverduePagination.pageSize, maintenanceOverdueTotal)} / {maintenanceOverdueTotal}
+                    </span>
+                    <Space size="small">
+                      <Button
+                        size="small"
+                        disabled={maintenanceOverduePagination.current <= 1}
+                        onClick={() => {
+                          setMaintenanceOverduePagination(prev => ({ ...prev, current: prev.current - 1 }))
+                        }}
+                      >
+                        Trước
+                      </Button>
+                      <Button
+                        size="small"
+                        disabled={maintenanceOverduePagination.current >= Math.ceil(maintenanceOverdueTotal / maintenanceOverduePagination.pageSize)}
+                        onClick={() => {
+                          setMaintenanceOverduePagination(prev => ({ ...prev, current: prev.current + 1 }))
+                        }}
+                      >
+                        Sau
+                      </Button>
+                    </Space>
+                  </div>
+                )}
+              </>
             ) : (
-              <Empty description="Không có sự cố" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+              <Empty description="Không có bảo trì quá hạn" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             )}
           </Card>
         </Col>

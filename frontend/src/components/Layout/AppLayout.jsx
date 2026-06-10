@@ -57,8 +57,6 @@ const AppLayout = () => {
   // Auto logout after 20 minutes of inactivity
   useAutoLogout()
   const [overdueCount, setOverdueCount] = useState(0)
-  const [incidentsCount, setIncidentsCount] = useState(0)
-  const [repairsCount, setRepairsCount] = useState(0)
   const [overdueItems, setOverdueItems] = useState([])
   const [openIncidents, setOpenIncidents] = useState([])
   const [recentRepairs, setRecentRepairs] = useState([])
@@ -337,11 +335,6 @@ const AppLayout = () => {
       const incidents = incidentsResult.status === 'fulfilled' ? (getResponseData(incidentsResult.value) || []) : []
       const repairs = repairsResult.status === 'fulfilled' ? (getResponseData(repairsResult.value) || []) : []
 
-      setIncidentsCount(incidents.length)
-      setOpenIncidents(incidents.slice(0, 5))
-      setRepairsCount(repairs.length)
-      setRecentRepairs(repairs.slice(0, 5))
-
       const incidentTs = (obj) => {
         const created = obj?.created_at ? dayjs(obj.created_at) : null
         if (created && created.isValid()) return created.valueOf()
@@ -356,13 +349,17 @@ const AppLayout = () => {
         if (receive && receive.isValid()) return receive.valueOf()
         return 0
       }
-      const newUnreadIncidents = incidents.filter((it) => incidentTs(it) > lastSeenIncidentTs).length
-      const newUnreadRepairs = repairs.filter((it) => repairTs(it) > lastSeenRepairTs).length
+      const unreadIncidents = incidents.filter((it) => incidentTs(it) > lastSeenIncidentTs)
+      const unreadRepairs = repairs.filter((it) => repairTs(it) > lastSeenRepairTs)
+      const newUnreadIncidents = unreadIncidents.length
+      const newUnreadRepairs = unreadRepairs.length
       const prevUnreadTotal = unreadIncidentsCount + unreadRepairsCount
       const nextUnreadTotal = newUnreadIncidents + newUnreadRepairs
       if (nextUnreadTotal > prevUnreadTotal) tryBeep()
       setUnreadIncidentsCount(newUnreadIncidents)
       setUnreadRepairsCount(newUnreadRepairs)
+      setOpenIncidents(unreadIncidents.slice(0, 5))
+      setRecentRepairs(unreadRepairs.slice(0, 5))
     } catch (error) {
       const status = error?.response?.status
       const isTimeoutOrServerError = status === 504 || status === 502 || status === 503 || error?.code === 'ECONNABORTED'
@@ -373,9 +370,7 @@ const AppLayout = () => {
       } else {
         console.error('Error fetching notifications:', error?.response?.data || error?.message || error)
       }
-      setIncidentsCount(0)
       setOpenIncidents([])
-      setRepairsCount(0)
       setRecentRepairs([])
       setUnreadIncidentsCount(0)
       setUnreadRepairsCount(0)
@@ -501,7 +496,7 @@ const AppLayout = () => {
         navigate('/maintenance/projects?tab=overdue')
       },
     }] : []),
-    ...(incidentsCount > 0 ? [
+    ...(unreadIncidentsCount > 0 ? [
       {
         type: 'divider',
       },
@@ -511,9 +506,9 @@ const AppLayout = () => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontWeight: 600, color: '#ff4d4f' }}>
               <AlertOutlined style={{ marginRight: 8 }} />
-              Sự cố đang mở
+              Sự cố mới
             </span>
-            <Badge count={unreadIncidentsCount || incidentsCount} style={{ backgroundColor: '#ff4d4f' }} />
+            <Badge count={unreadIncidentsCount} style={{ backgroundColor: '#ff4d4f' }} />
           </div>
         ),
         disabled: true,
@@ -537,11 +532,11 @@ const AppLayout = () => {
         navigate('/incidents')
       },
     })),
-    ...(incidentsCount > 5 ? [{
+    ...(unreadIncidentsCount > 5 ? [{
       key: 'view-all-incidents',
       label: (
         <div style={{ textAlign: 'center', color: '#1890ff', cursor: 'pointer' }}>
-          Xem tất cả ({incidentsCount})
+          Xem tất cả ({unreadIncidentsCount})
         </div>
       ),
       onClick: () => {
@@ -549,7 +544,7 @@ const AppLayout = () => {
       },
     }] : []),
 
-    ...(repairsCount > 0 ? [
+    ...(unreadRepairsCount > 0 ? [
       {
         type: 'divider',
       },
@@ -559,9 +554,9 @@ const AppLayout = () => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontWeight: 600, color: '#1890ff' }}>
               <ToolOutlined style={{ marginRight: 8 }} />
-              Sửa chữa
+              Sửa chữa mới
             </span>
-            <Badge count={unreadRepairsCount || repairsCount} style={{ backgroundColor: '#1890ff' }} />
+            <Badge count={unreadRepairsCount} style={{ backgroundColor: '#1890ff' }} />
           </div>
         ),
         disabled: true,
@@ -584,18 +579,18 @@ const AppLayout = () => {
         navigate('/repairs')
       },
     })),
-    ...(repairsCount > 5 ? [{
+    ...(unreadRepairsCount > 5 ? [{
       key: 'view-all-repairs',
       label: (
         <div style={{ textAlign: 'center', color: '#1890ff', cursor: 'pointer' }}>
-          Xem tất cả ({repairsCount})
+          Xem tất cả ({unreadRepairsCount})
         </div>
       ),
       onClick: () => {
         navigate('/repairs')
       },
     }] : []),
-    ...(totalNotifications === 0 ? [{
+    ...(totalNotifications === 0 && overdueCount === 0 ? [{
       key: 'no-notifications',
       label: (
         <div style={{ textAlign: 'center', color: '#999', padding: '20px 0' }}>
