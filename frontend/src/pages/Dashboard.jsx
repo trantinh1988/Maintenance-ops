@@ -1237,6 +1237,33 @@ const Dashboard = () => {
     return colors[status] || 'default'
   }
 
+  // Lịch công tác: Sửa chữa + received → hiển thị "Đang thực hiện"
+  const getScheduleTaskStatusDisplay = (workType, status) => {
+    if (workType === 'repair' && status === 'received') {
+      return { label: 'Đang thực hiện', tagColor: 'processing', borderColor: '#1890ff' }
+    }
+    const label =
+      status === 'completed' || status === 'done' ? 'Hoàn thành' :
+      status === 'in_progress' || status === 'active' ? 'Đang thực hiện' :
+      status === 'pending' ? 'Chờ xử lý' :
+      status === 'received' ? 'Đã tiếp nhận' :
+      status === 'returned' ? 'Đã trả' :
+      status === 'cancelled' ? 'Đã hủy' :
+      status || '-'
+    const tagColor = ['completed', 'done'].includes(status) ? 'success'
+      : ['in_progress', 'active'].includes(status) ? 'processing'
+      : 'warning'
+    const borderColors = {
+      completed: '#52c41a',
+      done: '#52c41a',
+      in_progress: '#1890ff',
+      active: '#1890ff',
+      pending: '#faad14',
+      cancelled: '#ff4d4f',
+    }
+    return { label, tagColor, borderColor: borderColors[status] || '#666' }
+  }
+
   const openHistoryDetailModal = async (historyId) => {
     setHistoryDetailModalOpen(true)
     setHistoryDetailData(null)
@@ -1416,12 +1443,6 @@ const Dashboard = () => {
               <DashboardOutlined className="pulse" />
               Dashboard Tổng Quan
             </h1>
-            <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              Tổng hợp thông tin hệ thống và hoạt động
-              <span style={{ marginLeft: 12, fontSize: 12, opacity: 0.8 }}>
-                (Tự động cập nhật mỗi 30 giây)
-              </span>
-            </p>
           </Col>
         </Row>
       </div>
@@ -1753,16 +1774,9 @@ const Dashboard = () => {
                 <List
                   dataSource={scheduleTasks}
                   renderItem={(item) => {
-                    const statusColors = {
-                      completed: '#52c41a',
-                      done: '#52c41a',
-                      in_progress: '#1890ff',
-                      active: '#1890ff',
-                      pending: '#faad14',
-                      cancelled: '#ff4d4f',
-                    }
-                    const color = statusColors[item.status] || '#666'
-                    
+                    const { label: statusLabel, tagColor: statusTagColor, borderColor: color } =
+                      getScheduleTaskStatusDisplay(item.work_type, item.status)
+
                     const workTypeColors = {
                       maintenance: 'blue',
                       incident: 'red',
@@ -1818,10 +1832,8 @@ const Dashboard = () => {
                                 <Tag color={workTypeColors[item.work_type] || 'default'}>
                                   {workTypeLabels[item.work_type] || item.work_type}
                                 </Tag>
-                                <Tag color={['completed', 'done'].includes(item.status) ? 'success' : ['in_progress', 'active'].includes(item.status) ? 'processing' : 'warning'}>
-                                  {item.status === 'completed' || item.status === 'done' ? 'Hoàn thành' :
-                                   item.status === 'in_progress' || item.status === 'active' ? 'Đang thực hiện' :
-                                   item.status === 'pending' ? 'Chờ xử lý' : item.status || '-'}
+                                <Tag color={statusTagColor}>
+                                  {statusLabel}
                                 </Tag>
                               </div>
                               <div style={{ fontSize: 12, color: '#999', marginBottom: 4 }}>
@@ -2257,16 +2269,8 @@ const Dashboard = () => {
                 construction: 'Thi công',
                 repair: 'Sửa chữa',
               }
-              const statusLabels = {
-                completed: 'Hoàn thành',
-                done: 'Hoàn thành',
-                in_progress: 'Đang thực hiện',
-                active: 'Đang thực hiện',
-                pending: 'Chờ xử lý',
-                cancelled: 'Đã hủy',
-                received: 'Đã tiếp nhận',
-                returned: 'Đã trả',
-              }
+              const { label: scheduleStatusLabel, tagColor: scheduleStatusTagColor } =
+                getScheduleTaskStatusDisplay(r.work_type, r.status)
 
               const systems = Array.isArray(r.system_type_names) ? r.system_type_names : []
               const employees = Array.isArray(r.user_names) ? r.user_names : []
@@ -2282,7 +2286,7 @@ const Dashboard = () => {
                       <Tag color="blue">{workTypeLabels[r.work_type] || r.work_type || '-'}</Tag>
                     </Descriptions.Item>
                     <Descriptions.Item label="Trạng thái">
-                      <Tag color={getWorkStatusColor(r.status)}>{statusLabels[r.status] || r.status || '-'}</Tag>
+                      <Tag color={scheduleStatusTagColor}>{scheduleStatusLabel}</Tag>
                     </Descriptions.Item>
                     <Descriptions.Item label="Đợt">
                       {r.so_thu_tu_dot ? <Tag color="geekblue">Đợt {r.so_thu_tu_dot}</Tag> : '-'}
