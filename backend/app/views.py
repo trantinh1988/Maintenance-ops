@@ -182,6 +182,111 @@ def _count_maintenance_dots_in_contract(start_date, end_date, cycle_months):
     return count
 
 
+def _schedule_overlaps_operating_year(schedule, year):
+    """Hợp đồng có giao với năm vận hành (cùng logic tab Danh sách công trình bảo trì)."""
+    from .models import MaintenancePlan
+    plan = MaintenancePlan.objects.filter(schedule=schedule).first()
+    start_date_hd, end_date_hd = _resolve_contract_dates(schedule, plan)
+    start_date_hd = _to_date(start_date_hd)
+    end_date_hd = _to_date(end_date_hd)
+    year_start = date(year, 1, 1)
+    year_end = date(year, 12, 31)
+    if start_date_hd and end_date_hd:
+        return start_date_hd <= year_end and end_date_hd >= year_start
+    if end_date_hd:
+        return end_date_hd >= year_start
+    if start_date_hd:
+        return start_date_hd <= year_end
+    return True
+
+
+def _get_current_maintenance_schedule(building, system_type, operating_year=None):
+    """
+    Lấy hợp đồng bảo trì hiện hành cho công trình + hệ thống.
+    Khi gia hạn (tạo HĐ mới sau khi HĐ cũ hết hạn), ưu tiên HĐ chưa hết hạn và có ngày bắt đầu mới nhất.
+    """
+    from .models import MaintenancePlan
+    candidates = list(
+        MaintenanceSchedule.objects.filter(
+            building=building,
+            system_type=system_type,
+            status='active',
+        ).order_by('-id')
+    )
+    if operating_year is not None:
+        try:
+            year = int(operating_year)
+            candidates = [s for s in candidates if _schedule_overlaps_operating_year(s, year)]
+        except (ValueError, TypeError):
+            pass
+    if not candidates:
+        return None
+
+    today = date.today()
+    non_expired = []
+    for schedule in candidates:
+        plan = MaintenancePlan.objects.filter(schedule=schedule).first()
+        _, end_date = _resolve_contract_dates(schedule, plan)
+        end_date = _to_date(end_date)
+        if end_date is None or end_date >= today:
+            start_date, _ = _resolve_contract_dates(schedule, plan)
+            start_date = _to_date(start_date) or date.min
+            non_expired.append((start_date, schedule.id, schedule))
+
+    if non_expired:
+        non_expired.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        return non_expired[0][2]
+    return candidates[0]
+
+
+def _task_in_contract_period(task, contract_start, contract_end):
+    """Task có ngày thực hiện nằm trong khoảng HĐ [contract_start, contract_end]."""
+    exec_d = _to_date(task.execution_date)
+    if not exec_d:
+        return False
+    contract_start = _to_date(contract_start)
+    contract_end = _to_date(contract_end)
+    if contract_start and exec_d < contract_start:
+        return False
+    if contract_end and exec_d > contract_end:
+        return False
+    return True
+
+
+def _maintenance_tasks_in_contract_qs(building, system_type, contract_start, contract_end, **extra_filters):
+    """Query PersonnelTask bảo trì trong phạm vi HĐ hiện hành."""
+    from .models import PersonnelTask
+    qs = PersonnelTask.objects.filter(
+        building=building,
+        system_type=system_type,
+        work_type='maintenance',
+        **extra_filters,
+    )
+    contract_start = _to_date(contract_start)
+    contract_end = _to_date(contract_end)
+    if contract_start:
+        qs = qs.filter(execution_date__date__gte=contract_start)
+    if contract_end:
+        qs = qs.filter(execution_date__date__lte=contract_end)
+    return qs
+
+
+def _plan_item_in_contract_period(plan_item, contract_start, contract_end):
+    """Plan item thuộc HĐ hiện hành (bỏ đợt cũ / snapshot từ HĐ trước)."""
+    if not plan_item or not plan_item.so_thu_tu_dot or plan_item.so_thu_tu_dot <= 0:
+        return False
+    if not plan_item.ngay_du_kien:
+        return True
+    ngay = _to_date(plan_item.ngay_du_kien)
+    contract_start = _to_date(contract_start)
+    contract_end = _to_date(contract_end)
+    if contract_start and ngay < contract_start:
+        return False
+    if contract_end and ngay > contract_end:
+        return False
+    return True
+
+
 def _get_from_schedules_cache_version():
     try:
         return int(cache.get('mo:from_schedules:ver') or 0)
@@ -377,9 +482,8 @@ class BuildingViewSet(viewsets.ModelViewSet):
             error_eq = equipment.filter(status='error').aggregate(total=Sum('quantity'))['total'] or 0
             total_equipment += total_eq
 
-            maintenance = MaintenanceSchedule.objects.filter(
-                building=building, system_type=system, status='active'
-            ).first()
+            operating_year = request.query_params.get('operating_year')
+            maintenance = _get_current_maintenance_schedule(building, system, operating_year)
 
             # Mặc định trạng thái
             maintenance_status = 'ok'
@@ -391,10 +495,15 @@ class BuildingViewSet(viewsets.ModelViewSet):
             last_maintenance_date = None
             next_maintenance_date = None
             plan = None
+            contract_start = None
+            contract_end = None
 
             if maintenance:
                 # Lấy MaintenancePlan để lấy các MaintenancePlanItem
                 plan = MaintenancePlan.objects.filter(schedule=maintenance).first()
+                if plan:
+                    _sync_plan_contract_dates(plan, maintenance)
+                contract_start, contract_end = _resolve_contract_dates(maintenance, plan)
 
                 if plan:
                     # Lấy tất cả MaintenancePlanItem cho plan này, sắp xếp theo so_thu_tu_dot
@@ -406,23 +515,27 @@ class BuildingViewSet(viewsets.ModelViewSet):
 
                     # Đồng bộ trạng thái từ PersonnelTask trước khi sử dụng (real-time)
                     for plan_item in plan_items:
-                        # Tìm PersonnelTask tương ứng với plan_item này
+                        if not _plan_item_in_contract_period(plan_item, contract_start, contract_end):
+                            continue
+                        # Tìm PersonnelTask tương ứng với plan_item này (chỉ trong HĐ hiện hành)
                         # Match theo: building, system_type, so_thu_tu_dot
-                        matching_task = PersonnelTask.objects.filter(
-                            building=maintenance.building,
-                            system_type=maintenance.system_type,
+                        matching_task = _maintenance_tasks_in_contract_qs(
+                            maintenance.building,
+                            maintenance.system_type,
+                            contract_start,
+                            contract_end,
                             so_thu_tu_dot=plan_item.so_thu_tu_dot,
-                            work_type='maintenance',
-                            status='active'
+                            status='active',
                         ).first()
 
                         # Nếu không tìm thấy với so_thu_tu_dot, thử tìm theo ngày dự kiến gần nhất
                         if not matching_task and plan_item.ngay_du_kien:
-                            all_tasks = PersonnelTask.objects.filter(
-                                building=maintenance.building,
-                                system_type=maintenance.system_type,
-                                work_type='maintenance',
-                                status='active'
+                            all_tasks = _maintenance_tasks_in_contract_qs(
+                                maintenance.building,
+                                maintenance.system_type,
+                                contract_start,
+                                contract_end,
+                                status='active',
                             ).order_by('execution_date')
 
                             closest_task = None
@@ -454,9 +567,13 @@ class BuildingViewSet(viewsets.ModelViewSet):
                                     plan_item.trang_thai = 'in_progress'
                             # Nếu không match, giữ nguyên trang_thai từ database
 
+                    contract_plan_items = [
+                        item for item in plan_items
+                        if _plan_item_in_contract_period(item, contract_start, contract_end)
+                    ]
                     # Tìm đợt bảo trì gần nhất (đã hoàn thành hoặc đang làm)
                     completed_or_in_progress_items = [
-                        item for item in plan_items
+                        item for item in contract_plan_items
                         if item.trang_thai in ['done', 'in_progress'] and item.ngay_du_kien
                     ]
 
@@ -479,7 +596,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
 
                         # Tìm đợt tiếp theo: so_thu_tu_dot > last_dot và chưa hoàn thành
                         next_items_by_dot = [
-                            item for item in plan_items
+                            item for item in contract_plan_items
                             if item.so_thu_tu_dot > last_dot
                             and item.trang_thai != 'done'
                             and item.ngay_du_kien
@@ -491,7 +608,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         else:
                             # Nếu không có đợt theo so_thu_tu_dot, tìm đợt có ngay_du_kien trong tương lai
                             future_items = [
-                                item for item in plan_items
+                                item for item in contract_plan_items
                                 if item.ngay_du_kien
                                 and item.ngay_du_kien > today_local
                                 and item.trang_thai != 'done'
@@ -507,7 +624,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
                     else:
                         # Chưa có đợt nào hoàn thành, lấy đợt có ngay_du_kien sớm nhất
                         all_future_items = [
-                            item for item in plan_items
+                            item for item in contract_plan_items
                             if item.ngay_du_kien
                             and item.ngay_du_kien >= today_local
                             and item.trang_thai != 'done'
@@ -519,7 +636,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         else:
                             # Nếu không có đợt nào trong tương lai, lấy đợt có so_thu_tu_dot nhỏ nhất chưa hoàn thành
                             pending_items = [
-                                item for item in plan_items
+                                item for item in contract_plan_items
                                 if item.trang_thai != 'done' and item.ngay_du_kien
                             ]
 
@@ -528,11 +645,12 @@ class BuildingViewSet(viewsets.ModelViewSet):
                                 next_maintenance_date = sorted_pending[0].ngay_du_kien
                 else:
                     # Fallback: Nếu không có MaintenancePlan, dùng logic cũ từ PersonnelTask
-                    maintenance_tasks = PersonnelTask.objects.filter(
-                        building=building,
-                        system_type=system,
-                        work_type='maintenance',
-                        status='active'
+                    maintenance_tasks = _maintenance_tasks_in_contract_qs(
+                        building,
+                        system,
+                        contract_start,
+                        contract_end,
+                        status='active',
                     ).order_by('execution_date')
 
                     if maintenance_tasks.exists():
@@ -640,9 +758,8 @@ class BuildingViewSet(viewsets.ModelViewSet):
                 return Response({'detail': 'System type not found'}, status=http_status.HTTP_404_NOT_FOUND)
 
             equipment = Equipment.objects.filter(building=building, system_type=system_type)
-            maintenance = MaintenanceSchedule.objects.filter(
-                building=building, system_type=system_type, status='active'
-            ).first()
+            operating_year = request.query_params.get('operating_year')
+            maintenance = _get_current_maintenance_schedule(building, system_type, operating_year)
 
             today = date.today()
             maintenance_status = 'ok'
@@ -654,10 +771,15 @@ class BuildingViewSet(viewsets.ModelViewSet):
             next_maintenance_date = None
             plan = None  # Khởi tạo plan để tránh NameError khi truy cập ở ngoài khối if
             maintenance_batches = []  # Danh sách đợt bảo trì (tab Đợt bảo trì) cho Chi tiết hệ thống
+            contract_start = None
+            contract_end = None
 
             if maintenance:
                 # Lấy MaintenancePlan để lấy các MaintenancePlanItem
                 plan = MaintenancePlan.objects.filter(schedule=maintenance).first()
+                if plan:
+                    _sync_plan_contract_dates(plan, maintenance)
+                contract_start, contract_end = _resolve_contract_dates(maintenance, plan)
                 
                 if plan:
                     # Lấy tất cả MaintenancePlanItem cho plan này, sắp xếp theo so_thu_tu_dot
@@ -670,23 +792,27 @@ class BuildingViewSet(viewsets.ModelViewSet):
                     # Đồng bộ trạng thái từ PersonnelTask trước khi sử dụng (real-time)
                     # Logic tương tự như trong MaintenancePlanItemViewSet._sync_plan_item_status_from_personnel_task
                     for plan_item in plan_items:
-                        # Tìm PersonnelTask tương ứng với plan_item này
+                        if not _plan_item_in_contract_period(plan_item, contract_start, contract_end):
+                            continue
+                        # Tìm PersonnelTask tương ứng với plan_item này (chỉ trong HĐ hiện hành)
                         # Match theo: building, system_type, so_thu_tu_dot
-                        matching_task = PersonnelTask.objects.filter(
-                            building=maintenance.building,
-                            system_type=maintenance.system_type,
+                        matching_task = _maintenance_tasks_in_contract_qs(
+                            maintenance.building,
+                            maintenance.system_type,
+                            contract_start,
+                            contract_end,
                             so_thu_tu_dot=plan_item.so_thu_tu_dot,
-                            work_type='maintenance',
-                            status='active'
+                            status='active',
                         ).first()
                         
                         # Nếu không tìm thấy với so_thu_tu_dot, thử tìm theo ngày dự kiến gần nhất
                         if not matching_task and plan_item.ngay_du_kien:
-                            all_tasks = PersonnelTask.objects.filter(
-                                building=maintenance.building,
-                                system_type=maintenance.system_type,
-                                work_type='maintenance',
-                                status='active'
+                            all_tasks = _maintenance_tasks_in_contract_qs(
+                                maintenance.building,
+                                maintenance.system_type,
+                                contract_start,
+                                contract_end,
+                                status='active',
                             ).order_by('execution_date')
                             
                             closest_task = None
@@ -720,8 +846,12 @@ class BuildingViewSet(viewsets.ModelViewSet):
                     
                     # Tìm đợt bảo trì gần nhất: đợt đã hoàn thành (trang_thai = 'done') hoặc đang làm (trang_thai = 'in_progress')
                     # Lấy ngay_du_kien của đợt đó
+                    contract_plan_items = [
+                        item for item in plan_items
+                        if _plan_item_in_contract_period(item, contract_start, contract_end)
+                    ]
                     completed_or_in_progress_items = [
-                        item for item in plan_items 
+                        item for item in contract_plan_items
                         if item.trang_thai in ['done', 'in_progress'] and item.ngay_du_kien
                     ]
                     
@@ -747,7 +877,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         
                         # Tìm đợt tiếp theo: so_thu_tu_dot > last_dot và chưa hoàn thành
                         next_items_by_dot = [
-                            item for item in plan_items 
+                            item for item in contract_plan_items
                             if item.so_thu_tu_dot > last_dot 
                             and item.trang_thai != 'done' 
                             and item.ngay_du_kien
@@ -760,7 +890,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         else:
                             # Nếu không có đợt theo so_thu_tu_dot, tìm đợt có ngay_du_kien trong tương lai
                             future_items = [
-                                item for item in plan_items 
+                                item for item in contract_plan_items
                                 if item.ngay_du_kien 
                                 and item.ngay_du_kien > today 
                                 and item.trang_thai != 'done'
@@ -776,7 +906,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
                     else:
                         # Chưa có đợt nào hoàn thành, lấy đợt có ngay_du_kien sớm nhất
                         all_future_items = [
-                            item for item in plan_items 
+                            item for item in contract_plan_items
                             if item.ngay_du_kien 
                             and item.ngay_du_kien >= today 
                             and item.trang_thai != 'done'
@@ -788,7 +918,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         else:
                             # Nếu không có đợt nào trong tương lai, lấy đợt có so_thu_tu_dot nhỏ nhất chưa hoàn thành
                             pending_items = [
-                                item for item in plan_items 
+                                item for item in contract_plan_items
                                 if item.trang_thai != 'done' and item.ngay_du_kien
                             ]
                             
@@ -804,8 +934,18 @@ class BuildingViewSet(viewsets.ModelViewSet):
                     max_dots_in_contract = _count_maintenance_dots_in_contract(
                         plan_start, plan_end, cycle_months
                     )
-                    # Chỉ lấy đợt trong hợp đồng (so_thu_tu_dot > 0), bỏ đợt cũ (âm)
-                    plan_item_by_dot = {item.so_thu_tu_dot: item for item in plan_items if item.so_thu_tu_dot > 0}
+                    # Chỉ lấy đợt trong HĐ hiện hành (so_thu_tu_dot > 0), bỏ snapshot HĐ cũ
+                    plan_item_by_dot = {
+                        item.so_thu_tu_dot: item
+                        for item in plan_items
+                        if _plan_item_in_contract_period(item, plan_start, plan_end)
+                    }
+                    contract_active_tasks = list(
+                        _maintenance_tasks_in_contract_qs(
+                            building, system_type, plan_start, plan_end, status='active'
+                        ).order_by('execution_date')
+                    )
+                    contract_tasks_dot_map = _build_task_dot_lookup(contract_active_tasks)
                     maintenance_batches = []
                     dot_num = 1
                     prev_dot_end_date = None
@@ -831,7 +971,12 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         if ngay_ket_thuc > plan_end:
                             ngay_ket_thuc = plan_end
                         prev_dot_end_date = ngay_ket_thuc
+                        personnel_task = _task_for_dot(contract_tasks_dot_map, dot_num)
                         is_completed = (existing_item.trang_thai == 'done') if existing_item else False
+                        if personnel_task:
+                            task_status_str = str(personnel_task.status).lower().strip() if personnel_task.status else ''
+                            if task_status_str in ['completed', 'done'] or personnel_task.end_date:
+                                is_completed = True
                         maintenance_batches.append({
                             'so_thu_tu_dot': dot_num,
                             'start_date': ngay_du_kien,
@@ -842,11 +987,12 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         dot_num += 1
                 else:
                     # Fallback: Nếu không có MaintenancePlan, dùng logic cũ từ PersonnelTask
-                    maintenance_tasks = PersonnelTask.objects.filter(
-                        building=building,
-                        system_type=system_type,
-                        work_type='maintenance',
-                        status='active'
+                    maintenance_tasks = _maintenance_tasks_in_contract_qs(
+                        building,
+                        system_type,
+                        contract_start,
+                        contract_end,
+                        status='active',
                     ).order_by('execution_date')
                     
                     if maintenance_tasks.exists():
@@ -904,13 +1050,14 @@ class BuildingViewSet(viewsets.ModelViewSet):
                 status_color = 'red'
                 maintenance_status = 'error'
 
-            # Fallback: nếu chưa có đợt từ MaintenancePlanItem thì lấy từ PersonnelTask (công trình + hệ thống)
-            if not maintenance_batches:
+            # Fallback: nếu chưa có đợt từ MaintenancePlanItem thì lấy từ PersonnelTask (chỉ HĐ hiện hành)
+            if not maintenance_batches and contract_start and contract_end:
                 from django.db.models import Min, Max, Case, When, Value, IntegerField
-                tasks_by_dot = PersonnelTask.objects.filter(
-                    building=building,
-                    system_type=system_type,
-                    work_type='maintenance',
+                tasks_by_dot = _maintenance_tasks_in_contract_qs(
+                    building,
+                    system_type,
+                    contract_start,
+                    contract_end,
                     status='active',
                 ).exclude(so_thu_tu_dot__isnull=True).values('so_thu_tu_dot').annotate(
                     first_date=Min('execution_date'),
@@ -933,47 +1080,46 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         'is_completed': (row.get('has_completed') == 1),
                     })
 
-            # Lấy maintenance_history từ PersonnelTask (đồng bộ với trang Lịch sử bảo trì)
+            # Lấy maintenance_history từ PersonnelTask — chỉ HĐ hiện hành (bỏ lịch sử HĐ cũ)
             # Group theo đợt (so_thu_tu_dot) và hệ thống để tính ngày bắt đầu/hoàn thành
             maintenance_history_data = []
             try:
-                maintenance_tasks = PersonnelTask.objects.filter(
+                history_task_qs = PersonnelTask.objects.filter(
                     building=building,
                     system_type=system_type,
                     work_type='maintenance',
-                    from_execution_plan=False
-                ).select_related('leader', 'system_type').prefetch_related('assignments__user').exclude(so_thu_tu_dot__isnull=True).order_by('-execution_date')
+                    from_execution_plan=False,
+                ).select_related('leader', 'system_type').prefetch_related('assignments__user').exclude(
+                    so_thu_tu_dot__isnull=True
+                ).order_by('-execution_date')
+                if contract_start:
+                    history_task_qs = history_task_qs.filter(execution_date__date__gte=_to_date(contract_start))
+                if contract_end:
+                    history_task_qs = history_task_qs.filter(execution_date__date__lte=_to_date(contract_end))
+                maintenance_tasks = list(history_task_qs)
                 
                 # Group tasks theo so_thu_tu_dot (đợt)
                 tasks_by_dot = {}
                 for task in maintenance_tasks:
                     dot = task.so_thu_tu_dot
-                    if dot is not None:
+                    if dot is not None and dot > 0:
                         if dot not in tasks_by_dot:
                             tasks_by_dot[dot] = []
                         tasks_by_dot[dot].append(task)
                 
-                # Prefetch MaintenancePlanItem để tính trạng thái
+                # Prefetch MaintenancePlanItem của HĐ hiện hành để tính trạng thái
                 plan_items_dict = {}
-                if tasks_by_dot:
+                if tasks_by_dot and plan:
                     try:
                         plan_items = MaintenancePlanItem.objects.filter(
-                            plan__schedule__building=building,
-                            plan__schedule__system_type=system_type,
-                            so_thu_tu_dot__in=tasks_by_dot.keys()
-                        ).select_related('plan__schedule__building', 'plan__schedule__system_type')
-                        
+                            plan=plan,
+                            so_thu_tu_dot__in=tasks_by_dot.keys(),
+                        )
                         for item in plan_items:
-                            try:
-                                if item.plan and item.plan.schedule:
-                                    key = (item.plan.schedule.building_id, item.plan.schedule.system_type_id, item.so_thu_tu_dot)
-                                    if key not in plan_items_dict:
-                                        plan_items_dict[key] = item
-                            except Exception as e:
-                                # Bỏ qua lỗi khi xử lý từng item
-                                continue
-                    except Exception as e:
-                        # Nếu không lấy được plan_items, tiếp tục không có trang_thai
+                            if _plan_item_in_contract_period(item, contract_start, contract_end):
+                                key = (building.id, system_type.id, item.so_thu_tu_dot)
+                                plan_items_dict[key] = item
+                    except Exception:
                         pass
                 
                 # Chuyển đổi sang format tương thích với trang "Lịch sử bảo trì"

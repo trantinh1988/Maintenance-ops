@@ -31,6 +31,7 @@ import {
   SoundOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 
 const BuildingDashboard = () => {
   const { buildingId } = useParams()
@@ -87,7 +88,14 @@ const BuildingDashboard = () => {
   const fetchDashboard = async () => {
     try {
       setLoading(true)
-      const response = await api.get(`/buildings/${buildingId}/dashboard`)
+      const params = {}
+      try {
+        const operatingYear = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
+        if (Number.isFinite(operatingYear)) {
+          params.operating_year = operatingYear
+        }
+      } catch (_) {}
+      const response = await api.get(`/buildings/${buildingId}/dashboard`, { params })
       setDashboard(response.data)
     } catch (error) {
       message.error('Lỗi khi tải dashboard')

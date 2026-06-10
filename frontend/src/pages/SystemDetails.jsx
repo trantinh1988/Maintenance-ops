@@ -31,6 +31,7 @@ import {
 } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
+import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 
 const SystemDetails = () => {
@@ -44,7 +45,14 @@ const SystemDetails = () => {
       if (!silent) {
         setLoading(true)
       }
-      const response = await api.get(`/buildings/${buildingId}/systems/${systemTypeId}/details`)
+      const params = {}
+      try {
+        const operatingYear = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
+        if (Number.isFinite(operatingYear)) {
+          params.operating_year = operatingYear
+        }
+      } catch (_) {}
+      const response = await api.get(`/buildings/${buildingId}/systems/${systemTypeId}/details`, { params })
       setSystemDetail(response.data)
     } catch (error) {
       if (!silent) {
