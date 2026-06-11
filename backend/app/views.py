@@ -182,56 +182,118 @@ def _count_maintenance_dots_in_contract(start_date, end_date, cycle_months):
     return count
 
 
-def _resolve_next_maintenance_date(contract_plan_items, contract_start, contract_end, cycle_months, today=None):
+def _build_contract_maintenance_batches(plan_start, plan_end, cycle_months, plan_item_by_dot, contract_tasks_dot_map):
+    """
+    Sinh danh sách đợt bảo trì trong HĐ — cùng logic tab Đợt bảo trì / from_schedules.
+    Trả về [{so_thu_tu_dot, start_date, is_completed}, ...].
+    """
+    plan_start = _to_date(plan_start)
+    plan_end = _to_date(plan_end)
+    cycle_months = int(cycle_months) if cycle_months else 0
+    plan_item_by_dot = plan_item_by_dot or {}
+    if not plan_start or not plan_end or cycle_months <= 0:
+        return []
+
+    max_dots_in_contract = _count_maintenance_dots_in_contract(plan_start, plan_end, cycle_months)
+    maintenance_batches = []
+    dot_num = 1
+    prev_dot_end_date = None
+    custom_chain_mode = False
+    while dot_num <= max_dots_in_contract:
+        existing_item = plan_item_by_dot.get(dot_num)
+        personnel_task = _task_for_dot(contract_tasks_dot_map, dot_num)
+
+        if personnel_task and personnel_task.execution_date:
+            ngay_du_kien = _to_date(personnel_task.execution_date)
+            if ngay_du_kien:
+                custom_chain_mode = True
+        elif existing_item and existing_item.ngay_du_kien:
+            ngay_du_kien = _to_date(existing_item.ngay_du_kien)
+            if ngay_du_kien:
+                custom_chain_mode = True
+        elif dot_num == 1:
+            ngay_du_kien = plan_start
+        elif custom_chain_mode and prev_dot_end_date:
+            ngay_du_kien = _to_date(prev_dot_end_date) + timedelta(days=1)
+        else:
+            ngay_du_kien = plan_start + relativedelta(months=cycle_months * (dot_num - 1))
+
+        ngay_du_kien = _to_date(ngay_du_kien)
+        if not personnel_task and prev_dot_end_date and ngay_du_kien and ngay_du_kien <= _to_date(prev_dot_end_date):
+            ngay_du_kien = _to_date(prev_dot_end_date) + timedelta(days=1)
+            custom_chain_mode = True
+
+        if not ngay_du_kien or ngay_du_kien > plan_end:
+            break
+
+        if not custom_chain_mode:
+            next_anchor_start = plan_start + relativedelta(months=cycle_months * dot_num)
+            ngay_ket_thuc = next_anchor_start - timedelta(days=1)
+        else:
+            ngay_ket_thuc = ngay_du_kien + relativedelta(months=cycle_months) - timedelta(days=1)
+        if ngay_ket_thuc > plan_end:
+            ngay_ket_thuc = plan_end
+        prev_dot_end_date = ngay_ket_thuc
+
+        is_completed = (existing_item.trang_thai == 'done') if existing_item else False
+        if personnel_task:
+            task_status_str = str(personnel_task.status).lower().strip() if personnel_task.status else ''
+            if task_status_str in ['completed', 'done'] or personnel_task.end_date:
+                is_completed = True
+
+        maintenance_batches.append({
+            'so_thu_tu_dot': dot_num,
+            'start_date': ngay_du_kien,
+            'is_completed': is_completed,
+        })
+        if plan_end and _to_date(ngay_ket_thuc) >= plan_end:
+            break
+        dot_num += 1
+    return maintenance_batches
+
+
+def _next_maintenance_from_batches(batches):
+    """Lấy ngày bắt đầu đợt chưa hoàn thành đầu tiên."""
+    if not batches:
+        return None, False
+    for batch in batches:
+        if not batch.get('is_completed'):
+            return _to_date(batch.get('start_date')), False
+    return None, True
+
+
+def _resolve_next_maintenance_date(contract_plan_items, contract_start, contract_end, cycle_months, today=None, contract_tasks=None):
     """
     Xác định ngày bảo trì kế tiếp trong HĐ hiện hành.
     Trả về (next_date, all_batches_done).
-    Không cộng thêm chu kỳ sau đợt cuối cùng trong HĐ (tránh hiển thị ngày ảo sau khi hoàn thành hết đợt).
+    Dùng cùng logic sinh đợt với tab Đợt bảo trì (custom chain, PersonnelTask, anchor HĐ).
     """
-    today = today or date.today()
-    contract_start = _to_date(contract_start)
-    contract_end = _to_date(contract_end)
+    plan_start = _to_date(contract_start)
+    plan_end = _to_date(contract_end)
     cycle_months = int(cycle_months) if cycle_months else 0
-    if not contract_start or not contract_end or cycle_months <= 0:
+    if not plan_start or not plan_end or cycle_months <= 0:
         return None, False
 
-    max_dots = _count_maintenance_dots_in_contract(contract_start, contract_end, cycle_months)
-    if max_dots <= 0:
-        return None, False
+    plan_item_by_dot = {}
+    max_dots = _count_maintenance_dots_in_contract(plan_start, plan_end, cycle_months)
+    for item in (contract_plan_items or []):
+        if not item.so_thu_tu_dot:
+            continue
+        try:
+            dot = int(item.so_thu_tu_dot)
+        except (TypeError, ValueError):
+            continue
+        if dot <= 0 or dot > max_dots:
+            continue
+        if not _plan_item_in_contract_period(item, plan_start, plan_end):
+            continue
+        plan_item_by_dot[dot] = item
 
-    items_in_contract = [
-        item for item in (contract_plan_items or [])
-        if _plan_item_in_contract_period(item, contract_start, contract_end)
-        and item.so_thu_tu_dot
-        and int(item.so_thu_tu_dot) > 0
-        and int(item.so_thu_tu_dot) <= max_dots
-    ]
-
-    pending = [
-        item for item in items_in_contract
-        if item.trang_thai != 'done' and item.ngay_du_kien
-    ]
-    if pending:
-        pending.sort(key=lambda x: (int(x.so_thu_tu_dot), x.ngay_du_kien))
-        return _to_date(pending[0].ngay_du_kien), False
-
-    done_dots = {
-        int(item.so_thu_tu_dot)
-        for item in items_in_contract
-        if item.trang_thai == 'done'
-    }
-    if len(done_dots) >= max_dots:
-        return None, True
-
-    last_dot = max(done_dots) if done_dots else 0
-    if last_dot >= max_dots:
-        return None, True
-
-    next_dot = last_dot + 1
-    next_start = contract_start + relativedelta(months=cycle_months * (next_dot - 1))
-    if not next_start or next_start > contract_end:
-        return None, True
-    return next_start, False
+    tasks_dot_map = _build_task_dot_lookup(contract_tasks or [])
+    batches = _build_contract_maintenance_batches(
+        plan_start, plan_end, cycle_months, plan_item_by_dot, tasks_dot_map
+    )
+    return _next_maintenance_from_batches(batches)
 
 
 def _cap_next_maintenance_by_contract(next_date, contract_start, contract_end, cycle_months, completed_dots_count):
@@ -665,12 +727,22 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         last_item = sorted_by_date[0]
                         last_maintenance_date = last_item.ngay_du_kien
 
+                    contract_active_tasks = list(
+                        _maintenance_tasks_in_contract_qs(
+                            building,
+                            system,
+                            contract_start,
+                            contract_end,
+                            status='active',
+                        ).order_by('execution_date')
+                    )
                     next_maintenance_date, contract_batches_completed = _resolve_next_maintenance_date(
                         contract_plan_items,
                         contract_start,
                         contract_end,
                         maintenance.cycle_months,
                         today=today_local,
+                        contract_tasks=contract_active_tasks,
                     )
                 else:
                     # Fallback: Nếu không có MaintenancePlan, dùng logic từ PersonnelTask
@@ -915,74 +987,39 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         )
                         last_item = sorted_by_date[0]
                         last_maintenance_date = last_item.ngay_du_kien
-                    
-                    next_maintenance_date, contract_batches_completed = _resolve_next_maintenance_date(
-                        contract_plan_items,
-                        contract_start,
-                        contract_end,
-                        maintenance.cycle_months,
-                        today=today,
-                    )
+
                     # Danh sách đợt bảo trì — cùng logic tab "Đợt bảo trì" (neo theo ngày bắt đầu HĐ)
                     cycle_months = maintenance.cycle_months or 3
                     _sync_plan_contract_dates(plan, maintenance)
                     plan_start, plan_end = _resolve_contract_dates(maintenance, plan)
                     plan_start = _to_date(plan_start)
                     plan_end = _to_date(plan_end)
-                    max_dots_in_contract = _count_maintenance_dots_in_contract(
-                        plan_start, plan_end, cycle_months
-                    )
-                    # Chỉ lấy đợt trong HĐ hiện hành (so_thu_tu_dot > 0), bỏ snapshot HĐ cũ
-                    plan_item_by_dot = {
-                        item.so_thu_tu_dot: item
-                        for item in plan_items
-                        if _plan_item_in_contract_period(item, plan_start, plan_end)
-                    }
+                    plan_item_by_dot = {}
+                    for item in plan_items:
+                        if not _plan_item_in_contract_period(item, plan_start, plan_end):
+                            continue
+                        try:
+                            dot = int(item.so_thu_tu_dot)
+                        except (TypeError, ValueError):
+                            continue
+                        if dot > 0:
+                            plan_item_by_dot[dot] = item
                     contract_active_tasks = list(
                         _maintenance_tasks_in_contract_qs(
                             building, system_type, plan_start, plan_end, status='active'
                         ).order_by('execution_date')
                     )
                     contract_tasks_dot_map = _build_task_dot_lookup(contract_active_tasks)
-                    maintenance_batches = []
-                    dot_num = 1
-                    prev_dot_end_date = None
-                    custom_chain_mode = False
-                    while dot_num <= max_dots_in_contract:
-                        existing_item = plan_item_by_dot.get(dot_num)
-                        if existing_item and existing_item.ngay_du_kien:
-                            ngay_du_kien = _to_date(existing_item.ngay_du_kien)
-                            custom_chain_mode = True
-                        elif dot_num == 1:
-                            ngay_du_kien = plan_start
-                        elif custom_chain_mode and prev_dot_end_date:
-                            ngay_du_kien = _to_date(prev_dot_end_date) + timedelta(days=1)
-                        else:
-                            ngay_du_kien = plan_start + relativedelta(months=cycle_months * (dot_num - 1))
-                        if not ngay_du_kien or ngay_du_kien > plan_end:
-                            break
-                        if not custom_chain_mode:
-                            next_anchor_start = plan_start + relativedelta(months=cycle_months * dot_num)
-                            ngay_ket_thuc = next_anchor_start - timedelta(days=1)
-                        else:
-                            ngay_ket_thuc = ngay_du_kien + relativedelta(months=cycle_months) - timedelta(days=1)
-                        if ngay_ket_thuc > plan_end:
-                            ngay_ket_thuc = plan_end
-                        prev_dot_end_date = ngay_ket_thuc
-                        personnel_task = _task_for_dot(contract_tasks_dot_map, dot_num)
-                        is_completed = (existing_item.trang_thai == 'done') if existing_item else False
-                        if personnel_task:
-                            task_status_str = str(personnel_task.status).lower().strip() if personnel_task.status else ''
-                            if task_status_str in ['completed', 'done'] or personnel_task.end_date:
-                                is_completed = True
-                        maintenance_batches.append({
-                            'so_thu_tu_dot': dot_num,
-                            'start_date': ngay_du_kien,
-                            'is_completed': is_completed,
-                        })
-                        if plan_end and _to_date(ngay_ket_thuc) >= plan_end:
-                            break
-                        dot_num += 1
+                    maintenance_batches = _build_contract_maintenance_batches(
+                        plan_start,
+                        plan_end,
+                        cycle_months,
+                        plan_item_by_dot,
+                        contract_tasks_dot_map,
+                    )
+                    next_maintenance_date, contract_batches_completed = _next_maintenance_from_batches(
+                        maintenance_batches
+                    )
                 else:
                     # Fallback: Nếu không có MaintenancePlan, dùng logic từ PersonnelTask
                     contract_batches_completed = False
