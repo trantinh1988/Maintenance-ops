@@ -37,20 +37,20 @@ def _cache_set_safe(key, value, timeout):
 
 
 class PersonnelTaskPagination(PageNumberPagination):
-    """Phân trang cho Công việc đột xuất / định kỳ: cho phép page_size lớn để hiển thị nhiều dòng."""
-    page_size = 100
+    """Phân trang cho Công việc đột xuất / định kỳ."""
+    page_size = 50
     page_size_query_param = 'page_size'
-    max_page_size = 500
+    max_page_size = 100
 
 
 class LargeResultsPagination(PageNumberPagination):
     """
-    Cho phép frontend request page_size lớn (để tránh phải loop nhiều pages).
-    Giới hạn max để không "kéo sập" API với response quá to.
+    Phân trang cho danh sách lớn (báo cáo, lịch sử, sự cố...).
+    max_page_size=200 đủ cho hầu hết report; client cần nhiều hơn phải phân trang.
     """
-    page_size = 100
+    page_size = 50
     page_size_query_param = 'page_size'
-    max_page_size = 1000
+    max_page_size = 200
 
 
 class OptionalPaginationMixin:
@@ -3603,8 +3603,9 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         if operating_year is not None and str(operating_year).strip() != '':
             try:
                 y = int(operating_year)
-                year_start = date(y, 1, 1)
-                year_end = date(y, 12, 31)
+                _tz = timezone.get_current_timezone()
+                year_start = timezone.make_aware(datetime(y, 1, 1), _tz)
+                year_end = timezone.make_aware(datetime(y, 12, 31, 23, 59, 59, 999999), _tz)
             except (TypeError, ValueError):
                 year_start = year_end = None
 
@@ -5405,9 +5406,9 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             start_date = request.query_params.get('start_date')
             end_date = request.query_params.get('end_date')
             if start_date:
-                queryset = queryset.filter(execution_date__gte=start_date)
+                queryset = queryset.filter(execution_date__date__gte=start_date)
             if end_date:
-                queryset = queryset.filter(execution_date__lte=end_date)
+                queryset = queryset.filter(execution_date__date__lte=end_date)
             
             # Filter theo trang_thai (late/early/on_time) - là calculated field nên filter sau
             trang_thai = request.query_params.get('trang_thai')
@@ -5801,9 +5802,9 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
         start_date = request.query_params.get('start_date')
         end_date = request.query_params.get('end_date')
         if start_date:
-            queryset = queryset.filter(execution_date__gte=start_date)
+            queryset = queryset.filter(execution_date__date__gte=start_date)
         if end_date:
-            queryset = queryset.filter(execution_date__lte=end_date)
+            queryset = queryset.filter(execution_date__date__lte=end_date)
         
         total = queryset.count()
         
@@ -6078,9 +6079,9 @@ class ReportsViewSet(viewsets.ViewSet):
         ).prefetch_related('assignments__user')
         
         if start_date:
-            queryset = queryset.filter(execution_date__gte=start_date)
+            queryset = queryset.filter(execution_date__date__gte=start_date)
         if end_date:
-            queryset = queryset.filter(execution_date__lte=end_date)
+            queryset = queryset.filter(execution_date__date__lte=end_date)
         if user_id:
             queryset = queryset.filter(
                 Q(leader_id=user_id) | Q(assignments__user_id=user_id)

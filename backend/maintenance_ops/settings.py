@@ -193,7 +193,9 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    # Dùng class tùy chỉnh để bắt buộc giới hạn max_page_size toàn cục.
+    # ViewSet nào cần page_size lớn hơn phải khai báo pagination_class riêng.
+    'DEFAULT_PAGINATION_CLASS': 'app.pagination.StandardResultsPagination',
     'PAGE_SIZE': 20,
     'DEFAULT_FILTER_BACKENDS': (
         'django_filters.rest_framework.DjangoFilterBackend',
