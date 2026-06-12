@@ -45,6 +45,17 @@ import { findCategoryForBuilding, findZoneForBuilding, getCategories as getCateg
 
 const { TextArea } = Input
 
+const getTabBarItemStyle = (text, { hasIcon = true, hasBadge = false } = {}) => {
+  const charCount = text.length + (hasIcon ? 2 : 0) + (hasBadge ? 5 : 0) + 2
+  return {
+    minWidth: `${charCount}ch`,
+    width: `${charCount}ch`,
+    justifyContent: 'center',
+  }
+}
+
+const EQUIPMENT_TAB_ITEM_STYLE = getTabBarItemStyle('Danh mục thiết bị', { hasBadge: true })
+
 const Equipment = () => {
   const [equipment, setEquipment] = useState([])
   const [buildingsTree, setBuildingsTree] = useState([])
@@ -1097,6 +1108,78 @@ const Equipment = () => {
     },
   ]
 
+  const tabBarExtraContent = {
+    left:
+      activeTab === 'category' ? (
+        <Space size={0} align="stretch">
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={handleCreate}
+            className="equipment-tab-bar-btn equipment-tab-add-btn"
+            style={EQUIPMENT_TAB_ITEM_STYLE}
+          >
+            Thêm thiết bị
+          </Button>
+          <Button
+            icon={<FilterOutlined />}
+            onClick={() => setFilterVisible(!filterVisible)}
+            className={`equipment-tab-bar-btn${filterVisible ? ' equipment-tab-bar-btn-active' : ''}`}
+            style={EQUIPMENT_TAB_ITEM_STYLE}
+          >
+            Bộ lọc
+          </Button>
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={() => fetchEquipment(true)}
+            className="equipment-tab-bar-btn"
+            style={EQUIPMENT_TAB_ITEM_STYLE}
+          >
+            Làm mới
+          </Button>
+        </Space>
+      ) : (
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          onClick={handleCreateSystemType}
+          className="equipment-tab-bar-btn equipment-tab-add-btn"
+          style={EQUIPMENT_TAB_ITEM_STYLE}
+        >
+          Thêm hệ thống
+        </Button>
+      ),
+    right:
+      activeTab === 'category' ? (
+        <Space size="small">
+          <Button
+            icon={<PrinterOutlined />}
+            onClick={handlePrint}
+            loading={exportLoading}
+            size="small"
+          >
+            In
+          </Button>
+          <Button
+            icon={<FileExcelOutlined />}
+            onClick={handleExportExcel}
+            loading={exportLoading}
+            size="small"
+          >
+            Xuất Excel
+          </Button>
+          <Button
+            icon={<FilePdfOutlined />}
+            onClick={handleExportPDF}
+            loading={exportLoading}
+            size="small"
+          >
+            Xuất PDF
+          </Button>
+        </Space>
+      ) : undefined,
+  }
+
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
       {/* Tabs */}
@@ -1108,50 +1191,18 @@ const Equipment = () => {
         }}
       >
         <Tabs
+          className="equipment-tabs"
           activeKey={activeTab}
           onChange={setActiveTab}
-          tabBarExtraContent={
-            activeTab === 'category'
-              ? {
-                  right: (
-                    <Space size="small">
-                      <Button
-                        icon={<PrinterOutlined />}
-                        onClick={handlePrint}
-                        loading={exportLoading}
-                        size="small"
-                      >
-                        In
-                      </Button>
-                      <Button
-                        icon={<FileExcelOutlined />}
-                        onClick={handleExportExcel}
-                        loading={exportLoading}
-                        size="small"
-                      >
-                        Xuất Excel
-                      </Button>
-                      <Button
-                        icon={<FilePdfOutlined />}
-                        onClick={handleExportPDF}
-                        loading={exportLoading}
-                        size="small"
-                      >
-                        Xuất PDF
-                      </Button>
-                    </Space>
-                  ),
-                }
-              : undefined
-          }
+          tabBarExtraContent={tabBarExtraContent}
           items={[
             {
               key: 'category',
               label: (
-                <Space>
+                <Space style={EQUIPMENT_TAB_ITEM_STYLE}>
                   <ToolOutlined />
                   <span>Danh mục thiết bị</span>
-                  <Badge count={equipment.length} style={{ backgroundColor: '#1890ff' }} />
+                  <Badge count={allEquipment.length} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
                 </Space>
               ),
               children: (
@@ -1164,13 +1215,6 @@ const Equipment = () => {
                       borderRadius: 16,
                       boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
                     }}
-                    title={
-                      <Space>
-                        <ToolOutlined style={{ color: '#1890ff' }} />
-                        <span>Tổng số lượng thiết bị theo Hệ thống</span>
-                        <Badge count={Object.keys(statsByCategory).length} style={{ backgroundColor: '#1890ff' }} />
-                      </Space>
-                    }
                   >
                     <Row gutter={[12, 12]}>
                       {Object.entries(statsByCategory)
@@ -1217,9 +1261,6 @@ const Equipment = () => {
                                 <div style={{ fontSize: 20, fontWeight: 'bold', color: color, marginBottom: 4 }}>
                                   {stat.total}
                                 </div>
-                                <div style={{ color: '#999', fontSize: 10, marginBottom: 4 }}>
-                                  thiết bị
-                                </div>
                                 <div style={{ color: '#666', fontSize: 11 }}>
                                   {category}
                                 </div>
@@ -1239,48 +1280,27 @@ const Equipment = () => {
                     </Row>
                   </Card>
 
-                  {/* Bộ lọc + Actions */}
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Space>
-                      <Button
-                        icon={<FilterOutlined />}
-                        onClick={() => setFilterVisible(!filterVisible)}
+                  {/* Xóa đã chọn */}
+                  {selectedRowKeys.length > 0 && (
+                    <div style={{ marginBottom: 16 }}>
+                      <Popconfirm
+                        title="Xác nhận xóa"
+                        description={`Bạn có chắc chắn muốn xóa ${selectedRowKeys.length} thiết bị đã chọn?`}
+                        onConfirm={handleDeleteSelected}
+                        okText="Xóa"
+                        okType="danger"
+                        cancelText="Hủy"
                       >
-                        Bộ lọc
-                      </Button>
-                      <Button
-                        icon={<ReloadOutlined />}
-                        onClick={() => fetchEquipment(true)}
-                      >
-                        Làm mới
-                      </Button>
-                      <Button
-                        type="primary"
-                        icon={<PlusOutlined />}
-                        onClick={handleCreate}
-                      >
-                        Thêm thiết bị
-                      </Button>
-                      {selectedRowKeys.length > 0 && (
-                        <Popconfirm
-                          title="Xác nhận xóa"
-                          description={`Bạn có chắc chắn muốn xóa ${selectedRowKeys.length} thiết bị đã chọn?`}
-                          onConfirm={handleDeleteSelected}
-                          okText="Xóa"
-                          okType="danger"
-                          cancelText="Hủy"
+                        <Button
+                          danger
+                          icon={<DeleteOutlined />}
+                          loading={loading}
                         >
-                          <Button
-                            danger
-                            icon={<DeleteOutlined />}
-                            loading={loading}
-                          >
-                            Xóa đã chọn ({selectedRowKeys.length})
-                          </Button>
-                        </Popconfirm>
-                      )}
-                    </Space>
-                  </div>
+                          Xóa đã chọn ({selectedRowKeys.length})
+                        </Button>
+                      </Popconfirm>
+                    </div>
+                  )}
 
                   {filterVisible && (
                   <Card
@@ -1507,7 +1527,7 @@ const Equipment = () => {
             {
               key: 'system',
               label: (
-                <Space>
+                <Space style={EQUIPMENT_TAB_ITEM_STYLE}>
                   <ToolOutlined />
                   <span>Hệ thống</span>
                   <Badge count={systemTypes.length} style={{ backgroundColor: '#722ed1' }} />
@@ -1515,22 +1535,6 @@ const Equipment = () => {
               ),
               children: (
                 <div>
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <h3 style={{ margin: 0 }}>Quản lý Hệ thống Kỹ thuật</h3>
-                      <p style={{ color: '#666', margin: '4px 0 0 0', fontSize: 13 }}>
-                        Thêm, sửa, xóa các hệ thống kỹ thuật
-                      </p>
-                    </div>
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      onClick={handleCreateSystemType}
-                    >
-                      Thêm hệ thống
-                    </Button>
-                  </div>
-
                   {systemTypes.length > 0 ? (
                     <Table
                       dataSource={systemTypes}
