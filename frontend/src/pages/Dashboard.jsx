@@ -686,7 +686,7 @@ const Dashboard = () => {
   }
 
   const handleViewIncidentDetail = () => {
-    navigate('/incidents/list')
+    navigate('/incidents/list?status=open')
   }
 
   const handleViewRepairsDetail = () => {

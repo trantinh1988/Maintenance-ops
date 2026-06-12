@@ -768,66 +768,212 @@ const Assignments = () => {
     }
   }
 
+  const getZoneForItem = (item) => {
+    if (item.zone_name) return item.zone_name
+    const building = buildings.find((b) => b.id === item.building)
+    if (!building) return '-'
+    const findZone = (nodes) => {
+      if (!nodes || !Array.isArray(nodes)) return null
+      for (const node of nodes) {
+        if (node.building_type === 'zone' && node.children) {
+          if (node.children.some((child) => child.id === building.id)) return node.name
+        }
+        if (node.children) {
+          const found = findZone(node.children)
+          if (found) return found
+        }
+      }
+      return null
+    }
+    return findZone(buildingsTree) || '-'
+  }
+
+  const formatExportDateTime = (date) => (date ? dayjs(date).format('DD/MM/YYYY HH:mm') : '-')
+
+  const buildListExportRows = (data) => {
+    if (isIncidentPage) {
+      return data.map((item, index) => [
+        index + 1,
+        formatExportDateTime(item.execution_date),
+        formatExportDateTime(item.end_date),
+        getZoneForItem(item),
+        item.building_name || '-',
+        item.system_type_name || '-',
+        item.leader_name || '-',
+        item.assignments?.map((a) => a.user_name).join(', ') || '-',
+        getStatusLabel(item.status, item.work_type),
+      ])
+    }
+    if (isMaintenancePage) {
+      return data.map((item, index) => [
+        index + 1,
+        formatExportDateTime(item.execution_date),
+        formatExportDateTime(item.end_date),
+        item.leader_name || '-',
+        item.assignments?.map((a) => a.user_name).join(', ') || '-',
+        getZoneForItem(item),
+        item.building_name || '-',
+        item.system_type_name || '-',
+        item.so_thu_tu_dot ? `Đợt ${item.so_thu_tu_dot}` : '-',
+        getStatusLabel(item.status, item.work_type),
+      ])
+    }
+    return data.map((item) => [
+      item.created_at ? dayjs(item.created_at).format('DD/MM/YYYY') : '-',
+      getZoneForItem(item),
+      item.building_name || '-',
+      getWorkTypeLabel(item.work_type),
+      item.system_type_name || '-',
+      item.so_thu_tu_dot ? `Đợt ${item.so_thu_tu_dot}` : '-',
+      formatExportDateTime(item.execution_date),
+      formatExportDateTime(item.end_date),
+      item.leader_name || '-',
+      item.assignments?.map((a) => a.user_name).join(', ') || '-',
+      getStatusLabel(item.status, item.work_type),
+      item.description || '-',
+    ])
+  }
+
+  const getListExportHeaders = () => {
+    if (isIncidentPage) {
+      return [
+        'STT',
+        'Ngày thực hiện',
+        'Ngày kết thúc',
+        'Khu vực',
+        'Công trình',
+        'Hệ thống',
+        'Người phụ trách',
+        'Nhân viên',
+        'Trạng thái',
+      ]
+    }
+    if (isMaintenancePage) {
+      return [
+        'STT',
+        'Ngày thực hiện',
+        'Ngày kết thúc',
+        'Người phụ trách',
+        'Nhân viên',
+        'Khu vực',
+        'Công trình',
+        'Hệ thống',
+        'Đợt',
+        'Trạng thái',
+      ]
+    }
+    return [
+      'Ngày phân công',
+      'Khu vực',
+      'Công trình',
+      'Loại thực hiện',
+      'Hệ thống',
+      'Đợt',
+      'Ngày thực hiện',
+      'Ngày kết thúc',
+      'Người phụ trách',
+      'Nhân viên',
+      'Trạng thái',
+      'Mô tả',
+    ]
+  }
+
+  const getListExportMeta = () => {
+    if (isIncidentPage) {
+      return {
+        title: 'DANH SÁCH CÔNG VIỆC ĐỘT XUẤT (SỰ CỐ)',
+        filename: 'DanhSachCongViecDotXuat',
+      }
+    }
+    if (isMaintenancePage) {
+      return {
+        title: 'DANH SÁCH CÔNG VIỆC ĐỊNH KỲ (BẢO TRÌ)',
+        filename: 'DanhSachCongViecDinhKy',
+      }
+    }
+    return {
+      title: 'DANH SÁCH PHÂN CÔNG',
+      filename: 'DanhSachPhanCong',
+    }
+  }
+
+  const getSingleExportMeta = (assignment) => {
+    if (assignment.work_type === 'incident' || isIncidentPage) {
+      return {
+        title: 'CHI TIẾT CÔNG VIỆC ĐỘT XUẤT (SỰ CỐ)',
+        filename: 'ChiTietCongViecDotXuat',
+      }
+    }
+    if (assignment.work_type === 'maintenance' || isMaintenancePage) {
+      return {
+        title: 'CHI TIẾT CÔNG VIỆC ĐỊNH KỲ (BẢO TRÌ)',
+        filename: 'ChiTietCongViecDinhKy',
+      }
+    }
+    return {
+      title: 'CHI TIẾT PHÂN CÔNG',
+      filename: 'ChiTietPhanCong',
+    }
+  }
+
+  const buildSingleExportFields = (assignment) => {
+    const zone = getZoneForItem(assignment)
+    const userNames = assignment.assignments?.map((a) => a.user_name).join(', ') || '-'
+
+    if (assignment.work_type === 'incident' || isIncidentPage) {
+      return [
+        ['Ngày thực hiện', formatExportDateTime(assignment.execution_date)],
+        ['Ngày kết thúc', formatExportDateTime(assignment.end_date)],
+        ['Khu vực', zone],
+        ['Công trình', assignment.building_name || '-'],
+        ['Hệ thống', assignment.system_type_name || '-'],
+        ['Người phụ trách', assignment.leader_name || '-'],
+        ['Nhân viên', userNames],
+        ['Trạng thái', getStatusLabel(assignment.status, assignment.work_type)],
+        ['Mô tả', assignment.description || '-'],
+        ['Phương án khắc phục', assignment.phuong_an_khac_phuc || '-'],
+      ]
+    }
+    if (assignment.work_type === 'maintenance' || isMaintenancePage) {
+      return [
+        ['Ngày thực hiện', formatExportDateTime(assignment.execution_date)],
+        ['Ngày kết thúc', formatExportDateTime(assignment.end_date)],
+        ['Người phụ trách', assignment.leader_name || '-'],
+        ['Nhân viên', userNames],
+        ['Khu vực', zone],
+        ['Công trình', assignment.building_name || '-'],
+        ['Hệ thống', assignment.system_type_name || '-'],
+        ['Đợt', assignment.so_thu_tu_dot ? `Đợt ${assignment.so_thu_tu_dot}` : '-'],
+        ['Trạng thái', getStatusLabel(assignment.status, assignment.work_type)],
+        ['Mô tả', assignment.description || '-'],
+        ['Đề xuất', assignment.phuong_an_khac_phuc || '-'],
+      ]
+    }
+    return [
+      ['Ngày phân công', assignment.created_at ? dayjs(assignment.created_at).format('DD/MM/YYYY HH:mm') : '-'],
+      ['Khu vực', zone],
+      ['Công trình', assignment.building_name || '-'],
+      ['Loại thực hiện', getWorkTypeLabel(assignment.work_type)],
+      ['Hệ thống', assignment.system_type_name || '-'],
+      ['Ngày thực hiện', formatExportDateTime(assignment.execution_date)],
+      ['Ngày kết thúc', formatExportDateTime(assignment.end_date)],
+      ['Người phụ trách', assignment.leader_name || '-'],
+      ['Nhân viên', userNames],
+      ['Trạng thái', getStatusLabel(assignment.status, assignment.work_type)],
+      ['Mô tả', assignment.description || '-'],
+    ]
+  }
+
   const handleExportExcel = () => {
-    if (assignments.length === 0) {
+    if (sortedAssignments.length === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
     try {
-      const headers = [
-        'Ngày phân công',
-        'Khu vực',
-        'Công trình',
-        'Loại thực hiện',
-        'Hệ thống',
-        'Đợt',
-        'Ngày thực hiện',
-        'Ngày kết thúc',
-        'Người phụ trách',
-        'Nhân viên',
-        'Trạng thái',
-        'Mô tả',
-      ]
-
-      const getZoneForItem = (item) => {
-        if (item.zone_name) return item.zone_name
-        const building = buildings.find(b => b.id === item.building)
-        if (!building) return '-'
-        const findZone = (nodes) => {
-          if (!nodes || !Array.isArray(nodes)) return null
-          for (const node of nodes) {
-            if (node.building_type === 'zone' && node.children) {
-              if (node.children.some(child => child.id === building.id)) return node.name
-            }
-            if (node.children) {
-              const found = findZone(node.children)
-              if (found) return found
-            }
-          }
-          return null
-        }
-        return findZone(buildingsTree) || '-'
-      }
-
-      const rows = assignments.map(item => {
-        const zone = getZoneForItem(item)
-        return [
-          item.created_at ? dayjs(item.created_at).format('DD/MM/YYYY') : '-',
-          zone,
-          item.building_name || '-',
-          getWorkTypeLabel(item.work_type),
-          item.system_type_name || '-',
-          item.so_thu_tu_dot ? `Đợt ${item.so_thu_tu_dot}` : '-',
-          item.execution_date ? dayjs(item.execution_date).format('DD/MM/YYYY HH:mm') : '-',
-          item.end_date ? dayjs(item.end_date).format('DD/MM/YYYY HH:mm') : '-',
-          item.leader_name || '-',
-          item.assignments?.map(a => a.user_name).join(', ') || '-',
-          getStatusLabel(item.status, item.work_type),
-          item.description || '-',
-          item.phuong_an_khac_phuc || '-',
-        ]
-      })
+      const headers = getListExportHeaders()
+      const rows = buildListExportRows(sortedAssignments)
+      const { title, filename } = getListExportMeta()
 
       const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
       const hotline = '028 6264 8569'
@@ -835,7 +981,7 @@ const Assignments = () => {
       const csvContent = [
         `"${companyName}"`,
         `"Hotline: ${hotline}"`,
-        '"DANH SÁCH PHÂN CÔNG"',
+        `"${title}"`,
         `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
         '',
         headers.join(','),
@@ -846,7 +992,7 @@ const Assignments = () => {
       const link = document.createElement('a')
       const url = URL.createObjectURL(blob)
       link.setAttribute('href', url)
-      link.setAttribute('download', `DanhSachPhanCong_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
+      link.setAttribute('download', `${filename}_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
       link.style.visibility = 'hidden'
       document.body.appendChild(link)
       link.click()
@@ -858,8 +1004,23 @@ const Assignments = () => {
     }
   }
 
+  const buildListExportTableHtml = (data) => {
+    const headers = getListExportHeaders()
+    const rows = buildListExportRows(data)
+    const headerCells = headers.map((h) => `<th>${h}</th>`).join('')
+    const bodyRows = rows
+      .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)
+      .join('')
+    return `
+      <table>
+        <thead><tr>${headerCells}</tr></thead>
+        <tbody>${bodyRows}</tbody>
+      </table>
+    `
+  }
+
   const handleExportPDF = async () => {
-    if (assignments.length === 0) {
+    if (sortedAssignments.length === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
@@ -868,13 +1029,13 @@ const Assignments = () => {
       const printWindow = window.open('', '_blank')
       const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
       const hotline = '028 6264 8569'
+      const { title } = getListExportMeta()
       
-      // Load logo và generate header
       const logoHtml = await loadLogoHTML()
       const headerHtml = await generateHeaderHTML({
         companyName,
         hotline,
-        title: 'DANH SÁCH PHÂN CÔNG',
+        title,
         exportDate: dayjs().format('DD/MM/YYYY HH:mm')
       })
       
@@ -882,7 +1043,7 @@ const Assignments = () => {
         <!DOCTYPE html>
         <html>
         <head>
-          <title>Danh sách phân công</title>
+          <title>${title}</title>
           <style>
             @page { margin: 20mm; }
             body { font-family: Arial, sans-serif; margin: 0; padding: 0; font-size: 11px; }
@@ -898,67 +1059,9 @@ const Assignments = () => {
         </head>
         <body>
           ${headerHtml}
-          
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 8%;">Ngày phân công</th>
-                <th style="width: 10%;">Khu vực</th>
-                <th style="width: 12%;">Công trình</th>
-                <th style="width: 8%;">Loại thực hiện</th>
-                <th style="width: 10%;">Hệ thống</th>
-                <th style="width: 5%;">Đợt</th>
-                <th style="width: 8%;">Ngày thực hiện</th>
-                <th style="width: 8%;">Ngày kết thúc</th>
-                <th style="width: 10%;">Người phụ trách</th>
-                <th style="width: 7%;">Nhân viên</th>
-                <th style="width: 10%;">Trạng thái</th>
-                <th style="width: 12%;">Phương án khắc phục</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${assignments.map(item => {
-                const zone = item.zone_name || (() => {
-                  const building = buildings.find(b => b.id === item.building)
-                  if (!building) return '-'
-                  const findZone = (nodes) => {
-                    if (!nodes || !Array.isArray(nodes)) return null
-                    for (const node of nodes) {
-                      if (node.building_type === 'zone' && node.children) {
-                        if (node.children.some(child => child.id === building.id)) return node.name
-                      }
-                      if (node.children) {
-                        const found = findZone(node.children)
-                        if (found) return found
-                      }
-                    }
-                    return null
-                  }
-                  return findZone(buildingsTree) || '-'
-                })()
-
-                return `
-                  <tr>
-                    <td>${item.created_at ? dayjs(item.created_at).format('DD/MM/YYYY') : '-'}</td>
-                    <td>${zone}</td>
-                    <td>${item.building_name || '-'}</td>
-                    <td>${getWorkTypeLabel(item.work_type)}</td>
-                    <td>${item.system_type_name || '-'}</td>
-                    <td>${item.so_thu_tu_dot ? `Đợt ${item.so_thu_tu_dot}` : '-'}</td>
-                    <td>${item.execution_date ? dayjs(item.execution_date).format('DD/MM/YYYY HH:mm') : '-'}</td>
-                    <td>${item.end_date ? dayjs(item.end_date).format('DD/MM/YYYY HH:mm') : '-'}</td>
-                    <td>${item.leader_name || '-'}</td>
-                    <td>${item.assignments?.map(a => a.user_name).join(', ') || '-'}</td>
-                    <td>${getStatusLabel(item.status, item.work_type)}</td>
-                    <td>${item.phuong_an_khac_phuc || '-'}</td>
-                  </tr>
-                `
-              }).join('')}
-            </tbody>
-          </table>
-          
+          ${buildListExportTableHtml(sortedAssignments)}
           <div class="footer">
-            <p>Trang 1 | Tổng số bản ghi: ${assignments.length}</p>
+            <p>Trang 1 | Tổng số bản ghi: ${sortedAssignments.length}</p>
           </div>
         </body>
         </html>
@@ -982,35 +1085,20 @@ const Assignments = () => {
   const handleExportPDFSingle = async (assignment) => {
     try {
       const printWindow = window.open('', '_blank')
-      
-      const zone = assignment.zone_name || (() => {
-        const building = buildings.find(b => b.id === assignment.building)
-        if (!building) return '-'
-        const findZone = (nodes) => {
-          if (!nodes || !Array.isArray(nodes)) return null
-          for (const node of nodes) {
-            if (node.building_type === 'zone' && node.children) {
-              if (node.children.some(child => child.id === building.id)) return node.name
-            }
-            if (node.children) {
-              const found = findZone(node.children)
-              if (found) return found
-            }
-          }
-          return null
-        }
-        return findZone(buildingsTree) || '-'
-      })()
+      const { title } = getSingleExportMeta(assignment)
+      const fields = buildSingleExportFields(assignment)
+      const infoRows = fields
+        .map(([label, value]) => `<tr><td>${label}</td><td>${value}</td></tr>`)
+        .join('')
 
       const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
       const hotline = '028 6264 8569'
       
-      // Load logo và generate header
       const logoHtml = await loadLogoHTML()
       const headerHtml = await generateHeaderHTML({
         companyName,
         hotline,
-        title: 'CHI TIẾT PHÂN CÔNG',
+        title,
         exportDate: dayjs().format('DD/MM/YYYY HH:mm')
       })
       
@@ -1018,7 +1106,7 @@ const Assignments = () => {
         <!DOCTYPE html>
         <html>
         <head>
-          <title>Chi tiết phân công</title>
+          <title>${title}</title>
           <style>
             @page { 
               size: A4;
@@ -1077,61 +1165,7 @@ const Assignments = () => {
           ${headerHtml}
           
           <table class="info-table">
-            <tr>
-              <td>Ngày phân công</td>
-              <td>${assignment.created_at ? dayjs(assignment.created_at).format('DD/MM/YYYY HH:mm') : '-'}</td>
-            </tr>
-            <tr>
-              <td>Khu vực</td>
-              <td>${zone}</td>
-            </tr>
-            <tr>
-              <td>Công trình</td>
-              <td>${assignment.building_name || '-'}</td>
-            </tr>
-            <tr>
-              <td>Loại thực hiện</td>
-              <td>${getWorkTypeLabel(assignment.work_type)}</td>
-            </tr>
-            <tr>
-              <td>Hệ thống</td>
-              <td>${assignment.system_type_name || '-'}</td>
-            </tr>
-            <tr>
-              <td>Ngày thực hiện</td>
-              <td>${assignment.execution_date ? dayjs(assignment.execution_date).format('DD/MM/YYYY HH:mm') : '-'}</td>
-            </tr>
-            <tr>
-              <td>Ngày kết thúc</td>
-              <td>${assignment.end_date ? dayjs(assignment.end_date).format('DD/MM/YYYY HH:mm') : '-'}</td>
-            </tr>
-            <tr>
-              <td>Người phụ trách</td>
-              <td>${assignment.leader_name || '-'}</td>
-            </tr>
-            <tr>
-              <td>Trạng thái</td>
-              <td>${getStatusLabel(assignment.status, assignment.work_type)}</td>
-            </tr>
-            <tr>
-              <td>Nhân viên</td>
-              <td>${assignment.assignments?.map(a => a.user_name).join(', ') || '-'}</td>
-            </tr>
-            <tr>
-              <td>Mô tả</td>
-              <td>${assignment.description || '-'}</td>
-            </tr>
-            ${assignment.work_type === 'maintenance' ? `
-            <tr>
-              <td>Đề xuất</td>
-              <td>${assignment.phuong_an_khac_phuc || '-'}</td>
-            </tr>
-            ` : assignment.work_type === 'incident' ? `
-            <tr>
-              <td>Phương án khắc phục</td>
-              <td>${assignment.phuong_an_khac_phuc || '-'}</td>
-            </tr>
-            ` : ''}
+            ${infoRows}
           </table>
           
           <div class="footer">
@@ -1153,54 +1187,10 @@ const Assignments = () => {
 
   const handleExportExcelSingle = (assignment) => {
     try {
-      const zone = assignment.zone_name || (() => {
-        const building = buildings.find(b => b.id === assignment.building)
-        if (!building) return '-'
-        const findZone = (nodes) => {
-          if (!nodes || !Array.isArray(nodes)) return null
-          for (const node of nodes) {
-            if (node.building_type === 'zone' && node.children) {
-              if (node.children.some(child => child.id === building.id)) return node.name
-            }
-            if (node.children) {
-              const found = findZone(node.children)
-              if (found) return found
-            }
-          }
-          return null
-        }
-        return findZone(buildingsTree) || '-'
-      })()
-
-      const headers = [
-        'Ngày phân công',
-        'Khu vực',
-        'Công trình',
-        'Loại thực hiện',
-        'Hệ thống',
-        'Ngày thực hiện',
-        'Ngày kết thúc',
-        'Người phụ trách',
-        'Nhân viên',
-        'Trạng thái',
-        'Mô tả',
-        ...(assignment.work_type === 'maintenance' ? ['Đề xuất'] : assignment.work_type === 'incident' ? ['Phương án khắc phục'] : []),
-      ]
-
-      const row = [
-        assignment.created_at ? dayjs(assignment.created_at).format('DD/MM/YYYY HH:mm') : '-',
-        zone,
-        assignment.building_name || '-',
-        getWorkTypeLabel(assignment.work_type),
-        assignment.system_type_name || '-',
-        assignment.execution_date ? dayjs(assignment.execution_date).format('DD/MM/YYYY HH:mm') : '-',
-        assignment.end_date ? dayjs(assignment.end_date).format('DD/MM/YYYY HH:mm') : '-',
-        assignment.leader_name || '-',
-        assignment.assignments?.map(a => a.user_name).join(', ') || '-',
-        getStatusLabel(assignment.status, assignment.work_type),
-        assignment.description || '-',
-        ...(assignment.work_type === 'maintenance' || assignment.work_type === 'incident' ? [assignment.phuong_an_khac_phuc || '-'] : []),
-      ]
+      const { title, filename } = getSingleExportMeta(assignment)
+      const fields = buildSingleExportFields(assignment)
+      const headers = fields.map(([label]) => label)
+      const row = fields.map(([, value]) => value)
 
       const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
       const hotline = '028 6264 8569'
@@ -1208,7 +1198,7 @@ const Assignments = () => {
       const csvContent = [
         `"${companyName}"`,
         `"Hotline: ${hotline}"`,
-        '"CHI TIẾT PHÂN CÔNG"',
+        `"${title}"`,
         `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
         '',
         headers.join(','),
@@ -1219,7 +1209,7 @@ const Assignments = () => {
       const link = document.createElement('a')
       const url = URL.createObjectURL(blob)
       link.setAttribute('href', url)
-      link.setAttribute('download', `ChiTietPhanCong_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
+      link.setAttribute('download', `${filename}_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
       link.style.visibility = 'hidden'
       document.body.appendChild(link)
       link.click()
@@ -1902,6 +1892,20 @@ const Assignments = () => {
     actionColumn,
   ]
 
+  // Cột cho trang Công việc đột xuất (Sự cố)
+  const incidentColumns = [
+    sttColumn,
+    executionDateColumn,
+    endDateColumn,
+    zoneColumn,
+    buildingColumn,
+    systemColumn,
+    leaderColumn,
+    assignmentsColumn,
+    statusColumn,
+    actionColumn,
+  ]
+
   // Cột mặc định cho các trang khác (giữ cấu trúc cũ)
   const defaultColumns = [
     createdAtColumn,
@@ -1917,7 +1921,11 @@ const Assignments = () => {
     actionColumn,
   ]
 
-  const columns = isMaintenancePage ? maintenanceColumns : defaultColumns
+  const columns = isMaintenancePage
+    ? maintenanceColumns
+    : isIncidentPage
+      ? incidentColumns
+      : defaultColumns
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>

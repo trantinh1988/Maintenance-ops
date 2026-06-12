@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Table,
   Tag,
@@ -58,7 +59,10 @@ import { useBuildingsTree, useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from 
 const { TextArea } = Input
 const { RangePicker } = DatePicker
 
+const VALID_INCIDENT_STATUSES = ['open', 'in_progress', 'resolved', 'closed', 'transferred']
+
 const Incidents = () => {
+  const [searchParams] = useSearchParams()
   const [incidents, setIncidents] = useState([])
   const [loading, setLoading] = useState(false)
   const [modalVisible, setModalVisible] = useState(false)
@@ -80,13 +84,14 @@ const Incidents = () => {
   const [selectedZone, setSelectedZone] = useState(null)
   const [pendingEditIncident, setPendingEditIncident] = useState(null)
   
+  const statusFromUrl = searchParams.get('status')
   const [filters, setFilters] = useState({
     dateRange: null,
     category: null,
     zone: null,
     building: null,
     priority: null,
-    status: null,
+    status: statusFromUrl && VALID_INCIDENT_STATUSES.includes(statusFromUrl) ? statusFromUrl : null,
   })
   const [filteredIncidents, setFilteredIncidents] = useState([])
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
@@ -117,6 +122,13 @@ const Incidents = () => {
   useEffect(() => {
     fetchIncidents()
   }, [activeOperatingYear])
+
+  useEffect(() => {
+    const statusParam = searchParams.get('status')
+    if (statusParam && VALID_INCIDENT_STATUSES.includes(statusParam)) {
+      setFilters((prev) => ({ ...prev, status: statusParam }))
+    }
+  }, [searchParams])
 
   // Get available statuses from incidents
   const availableStatuses = useMemo(() => {
