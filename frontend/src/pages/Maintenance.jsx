@@ -80,6 +80,14 @@ import {
 
 const { TextArea } = Input
 
+const getTabBarItemStyle = (text, { hasIcon = true, hasBadge = false } = {}) => {
+  const charCount = text.length + (hasIcon ? 2 : 0) + (hasBadge ? 5 : 0) + 2
+  return {
+    minWidth: `${charCount}ch`,
+    justifyContent: 'flex-start',
+  }
+}
+
 const Maintenance = () => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -3189,243 +3197,61 @@ const Maintenance = () => {
     },
   ]
 
+  const tabExportActions = {
+    [TAB_KEYS.BUILDINGS]: { print: handlePrint, excel: handleExportExcel, pdf: handleExportPDF },
+    [TAB_KEYS.PLAN]: { print: handlePrintPlan, excel: handleExportPlanExcel, pdf: handleExportPlanPDF },
+    [TAB_KEYS.DUE]: { print: handlePrintDue, excel: handleExportDueExcel, pdf: handleExportDuePDF },
+    [TAB_KEYS.OVERDUE]: { print: handleExportOverduePDF, excel: handleExportOverdueExcel, pdf: handleExportOverduePDF },
+  }[activeTab]
+
+  const tabBarExtraContent =
+    activeTab === TAB_KEYS.BUILDINGS || tabExportActions
+      ? {
+          left:
+            activeTab === TAB_KEYS.BUILDINGS ? (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={handleCreate}
+                className="maintenance-tab-add-btn"
+                style={getTabBarItemStyle('Thêm Công Trình')}
+              >
+                Thêm Công Trình
+              </Button>
+            ) : undefined,
+          right: tabExportActions ? (
+            <Space size="small">
+              <Button
+                icon={<PrinterOutlined />}
+                onClick={tabExportActions.print}
+                loading={exportLoading}
+                size="small"
+              >
+                In
+              </Button>
+              <Button
+                icon={<FileExcelOutlined />}
+                onClick={tabExportActions.excel}
+                loading={exportLoading}
+                size="small"
+              >
+                Xuất Excel
+              </Button>
+              <Button
+                icon={<FilePdfOutlined />}
+                onClick={tabExportActions.pdf}
+                loading={exportLoading}
+                size="small"
+              >
+                Xuất PDF
+              </Button>
+            </Space>
+          ) : undefined,
+        }
+      : undefined
+
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Header */}
-      <div
-        className="fade-in"
-        style={{
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          padding: '24px 32px',
-          borderRadius: 16,
-          marginBottom: 24,
-          boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            top: -50,
-            right: -50,
-            width: 200,
-            height: 200,
-            background: 'rgba(255, 255, 255, 0.1)',
-            borderRadius: '50%',
-            filter: 'blur(40px)',
-            animation: 'float 6s ease-in-out infinite',
-          }}
-        />
-        <Row justify="space-between" align="middle" style={{ position: 'relative', zIndex: 1 }} gutter={16}>
-          <Col>
-            <h1 style={{ 
-              color: '#fff', 
-              margin: 0, 
-              fontSize: 24, 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}>
-              <ToolOutlined className="pulse" />
-              Quản lý Bảo trì
-            </h1>
-            <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              Lịch bảo trì và quản lý công trình bảo trì
-            </p>
-          </Col>
-          <Col>
-            <Space>
-              {activeTab === TAB_KEYS.BUILDINGS && (
-                <>
-                  <Button
-                    className="export-button-hover"
-                    icon={<PrinterOutlined />}
-                    onClick={handlePrint}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    In
-                  </Button>
-                  <Button
-                    className="export-button-hover"
-                    icon={<FileExcelOutlined />}
-                    onClick={handleExportExcel}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Xuất Excel
-                  </Button>
-                  <Button
-                    className="export-button-hover"
-                    icon={<FilePdfOutlined />}
-                    onClick={handleExportPDF}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Xuất PDF
-                  </Button>
-                </>
-              )}
-              {activeTab === TAB_KEYS.PLAN && (
-                <>
-                  <Button
-                    className="export-button-hover"
-                    icon={<PrinterOutlined />}
-                    onClick={handlePrintPlan}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    In
-                  </Button>
-                  <Button
-                    className="export-button-hover"
-                    icon={<FileExcelOutlined />}
-                    onClick={handleExportPlanExcel}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Xuất Excel
-                  </Button>
-                  <Button
-                    className="export-button-hover"
-                    icon={<FilePdfOutlined />}
-                    onClick={handleExportPlanPDF}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Xuất PDF
-                  </Button>
-                </>
-              )}
-              {activeTab === TAB_KEYS.DUE && (
-                <>
-                  <Button
-                    className="export-button-hover"
-                    icon={<PrinterOutlined />}
-                    onClick={handlePrintDue}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    In
-                  </Button>
-                  <Button
-                    className="export-button-hover"
-                    icon={<FileExcelOutlined />}
-                    onClick={handleExportDueExcel}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Xuất Excel
-                  </Button>
-                  <Button
-                    className="export-button-hover"
-                    icon={<FilePdfOutlined />}
-                    onClick={handleExportDuePDF}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Xuất PDF
-                  </Button>
-                </>
-              )}
-              {activeTab === TAB_KEYS.OVERDUE && (
-                <>
-                  <Button
-                    className="export-button-hover"
-                    icon={<PrinterOutlined />}
-                    onClick={handleExportOverduePDF}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    In
-                  </Button>
-                  <Button
-                    className="export-button-hover"
-                    icon={<FileExcelOutlined />}
-                    onClick={handleExportOverdueExcel}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Xuất Excel
-                  </Button>
-                  <Button
-                    className="export-button-hover"
-                    icon={<FilePdfOutlined />}
-                    onClick={handleExportOverduePDF}
-                    loading={exportLoading}
-                    style={{
-                      background: 'rgba(255,255,255,0.2)',
-                      border: 'none',
-                      color: '#fff',
-                      fontWeight: 600,
-                    }}
-                  >
-                    Xuất PDF
-                  </Button>
-                </>
-              )}
-            </Space>
-          </Col>
-        </Row>
-      </div>
-
       {/* Tabs */}
       <Card
         className="fade-in glass"
@@ -3435,19 +3261,21 @@ const Maintenance = () => {
         }}
       >
         <Tabs
+          className="maintenance-tabs"
           activeKey={activeTab}
           onChange={(key) => {
             setActiveTab(key)
             // Update URL query parameter
             setSearchParams({ tab: key })
           }}
+          tabBarExtraContent={tabBarExtraContent}
           items={[
             {
               key: TAB_KEYS.BUILDINGS,
               label: (
-                <Space>
+                <Space style={getTabBarItemStyle('Danh sách công trình', { hasBadge: true })}>
                   <HomeOutlined />
-                  <span>Danh sách công trình bảo trì</span>
+                  <span>Danh sách công trình</span>
                   {/* Tổng thống kê: đếm UNIQUE theo Tên công trình */}
                   <Badge count={uniqueBuildingsCount} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
                 </Space>
@@ -3484,13 +3312,6 @@ const Maintenance = () => {
                         onClick={() => refetchSchedules()}
                       >
                         Làm mới
-                      </Button>
-                      <Button
-                        type="primary"
-                        icon={<PlusOutlined />}
-                        onClick={handleCreate}
-                      >
-                        Thêm công trình bảo trì
                       </Button>
                       {selectedRowKeys.length > 0 && (
                         <Popconfirm
@@ -3808,7 +3629,7 @@ const Maintenance = () => {
             {
               key: TAB_KEYS.PLAN,
               label: (
-                <Space>
+                <Space style={getTabBarItemStyle('Đợt bảo trì', { hasBadge: true })}>
                   <CalendarOutlined />
                   <span>Đợt bảo trì</span>
                   <Badge count={planStatsForCurrentDotFiltered.total} overflowCount={999999} style={{ backgroundColor: '#52c41a' }} />
@@ -4425,9 +4246,9 @@ const Maintenance = () => {
             {
               key: TAB_KEYS.DUE,
               label: (
-                <Space>
+                <Space style={getTabBarItemStyle('Bảo tới hạn', { hasBadge: true })}>
                   <WarningOutlined />
-                  <span>Bảo trì tới hạn</span>
+                  <span>Bảo tới hạn</span>
                   <Badge count={dueStats.total} overflowCount={999999} style={{ backgroundColor: '#faad14' }} />
                 </Space>
               ),
@@ -4878,7 +4699,7 @@ const Maintenance = () => {
             {
               key: TAB_KEYS.OVERDUE,
               label: (
-                <Space>
+                <Space style={getTabBarItemStyle('Bảo trì quá hạn', { hasBadge: true })}>
                   <ExclamationCircleOutlined />
                   <span>Bảo trì quá hạn</span>
                   <Badge count={overdueStats.total} overflowCount={999999} style={{ backgroundColor: '#ff4d4f' }} />
@@ -5339,9 +5160,9 @@ const Maintenance = () => {
             {
               key: TAB_KEYS.CYCLES,
               label: (
-                <Space>
+                <Space style={getTabBarItemStyle('Chu kỳ', { hasBadge: true })}>
                   <ClockCircleOutlined />
-                  <span>Chu kỳ bảo trì</span>
+                  <span>Chu kỳ</span>
                   <Badge count={cycles.length} overflowCount={999999} style={{ backgroundColor: '#722ed1' }} />
                 </Space>
               ),

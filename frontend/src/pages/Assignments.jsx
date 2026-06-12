@@ -1939,7 +1939,8 @@ const Assignments = () => {
           }
         `}
       </style>
-      {/* Header */}
+      {/* Header - ẩn trên trang Bảo trì / Sự cố */}
+      {!isMaintenancePage && !isIncidentPage && (
       <div
         className="fade-in"
         style={{
@@ -1977,10 +1978,10 @@ const Assignments = () => {
               gap: 8,
             }}>
               <TeamOutlined className="pulse" />
-              {isIncidentPage ? 'Công việc đột xuất (Sự cố)' : isMaintenancePage ? 'Công việc định kỳ (Bảo trì)' : 'Quản lý Phân công'}
+              Quản lý Phân công
             </h1>
             <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              {isIncidentPage ? 'Quản lý công việc đột xuất và sự cố' : isMaintenancePage ? 'Quản lý công việc định kỳ và bảo trì' : 'Phân công công việc cho nhân viên'}
+              Phân công công việc cho nhân viên
             </p>
           </Col>
           <Col>
@@ -2025,6 +2026,7 @@ const Assignments = () => {
           </Col>
         </Row>
       </div>
+      )}
 
       {/* Bộ lọc + Actions - Card chung */}
       <Card
@@ -2037,6 +2039,15 @@ const Assignments = () => {
       >
         <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <Space wrap>
+            {(isMaintenancePage || isIncidentPage) && (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={handleCreate}
+              >
+                Thêm phân công
+              </Button>
+            )}
             <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm vận hành:</span>
             <Select
               value={activeOperatingYear}
@@ -2064,14 +2075,41 @@ const Assignments = () => {
             >
               Làm mới
             </Button>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleCreate}
-            >
-              Thêm phân công
-            </Button>
+            {!isMaintenancePage && !isIncidentPage && (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={handleCreate}
+              >
+                Thêm phân công
+              </Button>
+            )}
           </Space>
+          {(isMaintenancePage || isIncidentPage) && (
+            <Space wrap>
+              <Button
+                className="export-button-hover"
+                icon={<PrinterOutlined />}
+                onClick={handlePrint}
+              >
+                In
+              </Button>
+              <Button
+                className="export-button-hover"
+                icon={<FileExcelOutlined />}
+                onClick={handleExportExcel}
+              >
+                Xuất Excel
+              </Button>
+              <Button
+                className="export-button-hover"
+                icon={<FilePdfOutlined />}
+                onClick={handleExportPDF}
+              >
+                Xuất PDF
+              </Button>
+            </Space>
+          )}
         </div>
 
       {/* Advanced Filters - Chỉ hiển thị cho Công việc định kỳ */}

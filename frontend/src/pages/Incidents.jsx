@@ -1,5 +1,4 @@
 import { useEffect, useState, useMemo } from 'react'
-import { useLocation } from 'react-router-dom'
 import {
   Table,
   Tag,
@@ -60,7 +59,6 @@ const { TextArea } = Input
 const { RangePicker } = DatePicker
 
 const Incidents = () => {
-  const location = useLocation()
   const [incidents, setIncidents] = useState([])
   const [loading, setLoading] = useState(false)
   const [modalVisible, setModalVisible] = useState(false)
@@ -109,21 +107,6 @@ const Incidents = () => {
       localStorage.setItem(OPERATING_YEAR_STORAGE_KEY, String(activeOperatingYear))
     } catch (_) {}
   }, [activeOperatingYear])
-
-  // Determine page title based on route
-  const getPageTitle = () => {
-    if (location.pathname === '/incidents/history') {
-      return 'Sửa chữa'
-    }
-    return 'Sự cố'
-  }
-
-  const getPageDescription = () => {
-    if (location.pathname === '/incidents/history') {
-      return 'Xem lịch sử các sự cố đã xử lý'
-    }
-    return 'Ghi nhận, phân công và xử lý sự cố kỹ thuật'
-  }
 
   useEffect(() => {
     fetchBuildings()
@@ -947,97 +930,6 @@ const Incidents = () => {
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Header */}
-      <div
-        className="fade-in"
-        style={{
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          padding: '24px 32px',
-          borderRadius: 16,
-          marginBottom: 24,
-          boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            top: -50,
-            right: -50,
-            width: 200,
-            height: 200,
-            background: 'rgba(255, 255, 255, 0.1)',
-            borderRadius: '50%',
-            filter: 'blur(40px)',
-            animation: 'float 6s ease-in-out infinite',
-          }}
-        />
-        <Row justify="space-between" align="middle" style={{ position: 'relative', zIndex: 1 }}>
-          <Col>
-            <h1 style={{ 
-              color: '#fff', 
-              margin: 0, 
-              fontSize: 24, 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}>
-              <WarningOutlined className="pulse" />
-              {getPageTitle()}
-            </h1>
-            <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              {getPageDescription()}
-            </p>
-          </Col>
-          <Col>
-            <Space>
-              <Button
-                className="export-button-hover"
-                icon={<PrinterOutlined />}
-                onClick={handlePrint}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                  fontWeight: 600,
-                }}
-              >
-                In
-              </Button>
-              <Button
-                className="export-button-hover"
-                icon={<FileExcelOutlined />}
-                onClick={handleExportExcel}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                  fontWeight: 600,
-                }}
-              >
-                Xuất Excel
-              </Button>
-              <Button
-                className="export-button-hover"
-                icon={<FilePdfOutlined />}
-                onClick={handleExportPDF}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                  fontWeight: 600,
-                }}
-              >
-                Xuất PDF
-              </Button>
-            </Space>
-          </Col>
-        </Row>
-      </div>
-
-      {/* Nội dung chính */}
       <Card
         className="fade-in glass"
         style={{
@@ -1048,6 +940,13 @@ const Incidents = () => {
       >
         <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <Space wrap>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={handleCreate}
+            >
+              Ghi nhận sự cố
+            </Button>
             <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm vận hành:</span>
             <Select
               value={activeOperatingYear}
@@ -1075,12 +974,28 @@ const Incidents = () => {
             >
               Làm mới
             </Button>
+          </Space>
+          <Space wrap>
             <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleCreate}
+              className="export-button-hover"
+              icon={<PrinterOutlined />}
+              onClick={handlePrint}
             >
-              Ghi nhận sự cố
+              In
+            </Button>
+            <Button
+              className="export-button-hover"
+              icon={<FileExcelOutlined />}
+              onClick={handleExportExcel}
+            >
+              Xuất Excel
+            </Button>
+            <Button
+              className="export-button-hover"
+              icon={<FilePdfOutlined />}
+              onClick={handleExportPDF}
+            >
+              Xuất PDF
             </Button>
           </Space>
         </div>

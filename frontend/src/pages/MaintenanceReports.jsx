@@ -26,7 +26,6 @@ import {
   DeleteOutlined,
   EyeOutlined,
   ReloadOutlined,
-  FileOutlined,
   EditOutlined,
   FilterOutlined,
 } from '@ant-design/icons'
@@ -43,7 +42,7 @@ import {
 } from './Maintenance/utils'
 import { useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
 const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp']
 const MAX_FILE_SIZE_MB = 20
@@ -1012,13 +1011,12 @@ const MaintenanceReports = () => {
 
   return (
     <div style={{ padding: '0 8px' }}>
-      <Title level={4} style={{ marginBottom: 16 }}>
-        <FileOutlined style={{ marginRight: 8 }} />
-        Quản lý Biên Bản
-      </Title>
       <Card>
-        <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <Space wrap>
+            <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadModalVisible(true)}>
+              Thêm biên bản
+            </Button>
             <Button
               icon={<FilterOutlined />}
               onClick={() => setFilterVisible(!filterVisible)}
@@ -1027,9 +1025,6 @@ const MaintenanceReports = () => {
             </Button>
             <Button icon={<ReloadOutlined />} onClick={fetchReports} loading={reportsLoading}>
               Tải lại
-            </Button>
-            <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadModalVisible(true)}>
-              Import biên bảng
             </Button>
             {selectedRowKeys.length > 0 && (
               <Popconfirm

@@ -16,7 +16,6 @@ import {
   FilePdfOutlined,
   FilterOutlined,
   ReloadOutlined,
-  DollarOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
@@ -371,81 +370,6 @@ const RepairRevenue = () => {
 
   return (
     <div style={{ padding: 24 }}>
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #1890ff 0%, #096dd9 100%)',
-          borderRadius: 16,
-          padding: 24,
-          marginBottom: 24,
-          boxShadow: '0 4px 12px rgba(24,144,255,0.3)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 100,
-        }}
-      >
-        <Row justify="space-between" align="middle" style={{ position: 'relative', zIndex: 1 }}>
-          <Col>
-            <h1
-              style={{
-                color: '#fff',
-                margin: 0,
-                fontSize: 24,
-                fontWeight: 'bold',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              <DollarOutlined className="pulse" />
-              Doanh thu sửa chữa
-            </h1>
-            <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              Thống kê chi phí từ các sửa chữa đã trả (Chi phí thực tế)
-            </p>
-          </Col>
-          <Col>
-            <Space>
-              <Button
-                className="export-button-hover"
-                icon={<PrinterOutlined />}
-                onClick={handlePrint}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                }}
-              >
-                In
-              </Button>
-              <Button
-                className="export-button-hover"
-                icon={<FileExcelOutlined />}
-                onClick={handleExportExcel}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                }}
-              >
-                Xuất Excel
-              </Button>
-              <Button
-                className="export-button-hover"
-                icon={<FilePdfOutlined />}
-                onClick={handleExportPDF}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                }}
-              >
-                Xuất PDF
-              </Button>
-            </Space>
-          </Col>
-        </Row>
-      </div>
-
       <Card
         className="fade-in glass"
         style={{
@@ -479,6 +403,29 @@ const RepairRevenue = () => {
             <span style={{ color: 'rgba(0,0,0,0.65)', fontWeight: 600 }}>
               Tổng chi phí: {formatCost(totalCost)}
             </span>
+          </Space>
+          <Space wrap>
+            <Button
+              className="export-button-hover"
+              icon={<PrinterOutlined />}
+              onClick={handlePrint}
+            >
+              In
+            </Button>
+            <Button
+              className="export-button-hover"
+              icon={<FileExcelOutlined />}
+              onClick={handleExportExcel}
+            >
+              Xuất Excel
+            </Button>
+            <Button
+              className="export-button-hover"
+              icon={<FilePdfOutlined />}
+              onClick={handleExportPDF}
+            >
+              Xuất PDF
+            </Button>
           </Space>
         </div>
 

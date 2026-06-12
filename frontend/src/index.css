@@ -426,6 +426,59 @@ body {
   transform: translateX(2px) !important;
 }
 
+/* Warranty Projects: nút Thêm và tab cùng kích thước */
+.warranty-projects-tabs .ant-tabs-extra-content {
+  display: flex;
+  align-items: stretch;
+}
+
+.warranty-projects-tabs .warranty-tab-add-btn {
+  min-width: var(--warranty-tab-min-width, 280px) !important;
+  height: auto !important;
+  padding: 12px 20px !important;
+  border-radius: 8px 8px 0 0 !important;
+  margin: 0 4px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.warranty-projects-tabs .ant-tabs-tab {
+  min-width: var(--warranty-tab-min-width, 280px) !important;
+  justify-content: center !important;
+}
+
+.warranty-projects-tabs .ant-tabs-tab .ant-tabs-tab-btn {
+  width: 100%;
+  text-align: center;
+}
+
+/* Maintenance: nút Thêm và tab cùng kích thước */
+.maintenance-tabs .ant-tabs-extra-content {
+  display: flex;
+  align-items: stretch;
+}
+
+.maintenance-tabs .maintenance-tab-add-btn {
+  width: auto !important;
+  height: auto !important;
+  padding: 12px 20px !important;
+  border-radius: 8px 8px 0 0 !important;
+  margin: 0 4px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+}
+
+.maintenance-tabs .ant-tabs-tab {
+  width: auto !important;
+  justify-content: flex-start !important;
+}
+
+.maintenance-tabs .ant-tabs-tab .ant-tabs-tab-btn {
+  text-align: left;
+}
+
 .ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
   color: #667eea !important;
   font-weight: 500 !important;

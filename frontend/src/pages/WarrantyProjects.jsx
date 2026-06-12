@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Card,
+  Tabs,
   Table,
   Button,
   Space,
@@ -15,6 +16,7 @@ import {
   Tooltip,
   Row,
   Col,
+  Badge,
 } from 'antd'
 import {
   PlusOutlined,
@@ -33,6 +35,8 @@ import api, { getResponseData } from '../utils/api'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 
 const { TextArea } = Input
+
+const TAB_BAR_ITEM_MIN_WIDTH = 280
 
 const WARRANTY_OPTIONS = [
   { value: 6, label: '6 Tháng' },
@@ -606,200 +610,48 @@ const WarrantyProjects = () => {
     [pagination.current, pagination.pageSize]
   )
 
-  return (
-    <div>
-      {/* Header */}
-      <Row
-        gutter={[16, 16]}
-        style={{
-          marginBottom: 24,
-          padding: '24px',
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          borderRadius: 16,
-          color: '#fff',
-        }}
+  const tabBarExtraContent = {
+    left: (
+      <Button
+        type="primary"
+        icon={<PlusOutlined />}
+        onClick={handleAdd}
+        className="warranty-tab-add-btn"
       >
-        <Col flex="auto">
-          <h1
-            style={{
-              color: '#fff',
-              margin: 0,
-              fontSize: 24,
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}
-          >
-            <HomeOutlined className="pulse" />
-            Công Trình Bảo Hành
-          </h1>
-          <p
-            style={{
-              color: 'rgba(255,255,255,0.9)',
-              margin: '8px 0 0 0',
-              fontSize: 14,
-            }}
-          >
-            Quản lý danh sách công trình đang bảo hành (độc lập, không liên kết module khác)
-          </p>
-        </Col>
-        <Col>
-          <Space>
-            <Button
-              icon={<PrinterOutlined />}
-              onClick={handlePrint}
-              style={{
-                background: 'rgba(255,255,255,0.2)',
-                border: 'none',
-                color: '#fff',
-              }}
-            >
-              In
-            </Button>
-            <Button
-              icon={<FileExcelOutlined />}
-              onClick={handleExportExcel}
-              loading={exportLoading}
-              style={{
-                background: 'rgba(255,255,255,0.2)',
-                border: 'none',
-                color: '#fff',
-              }}
-            >
-              Xuất Excel
-            </Button>
-            <Button
-              icon={<FilePdfOutlined />}
-              onClick={handleExportPDF}
-              loading={exportLoading}
-              style={{
-                background: 'rgba(255,255,255,0.2)',
-                border: 'none',
-                color: '#fff',
-              }}
-            >
-              Xuất PDF
-            </Button>
-          </Space>
-        </Col>
-      </Row>
-
-      {/* Bộ lọc + Actions */}
-      <Card
-        className="fade-in glass"
-        style={{
-          marginBottom: 16,
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
-      >
-        <div
-          style={{
-            marginBottom: 16,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 12,
-          }}
+        Thêm Công Trình Bảo Hành
+      </Button>
+    ),
+    right: (
+      <Space size="small">
+        <Button
+          icon={<PrinterOutlined />}
+          onClick={handlePrint}
+          size="small"
         >
-          <Space wrap>
-            <Button
-              icon={<FilterOutlined />}
-              onClick={() => setFilterVisible(!filterVisible)}
-            >
-              Bộ lọc nâng cao
-            </Button>
-            <Button icon={<ReloadOutlined />} onClick={fetchProjects}>
-              Làm mới
-            </Button>
-          </Space>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={handleAdd}
-          >
-            Thêm Công Trình Bảo Hành
-          </Button>
-        </div>
+          In
+        </Button>
+        <Button
+          icon={<FileExcelOutlined />}
+          onClick={handleExportExcel}
+          loading={exportLoading}
+          size="small"
+        >
+          Xuất Excel
+        </Button>
+        <Button
+          icon={<FilePdfOutlined />}
+          onClick={handleExportPDF}
+          loading={exportLoading}
+          size="small"
+        >
+          Xuất PDF
+        </Button>
+      </Space>
+    ),
+  }
 
-        {filterVisible && (
-          <Card
-            size="small"
-            className="fade-in glass"
-            style={{
-              marginBottom: 0,
-              borderRadius: 12,
-              boxShadow: 'none',
-              backgroundColor: '#f5f5f5',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 12,
-              }}
-            >
-              <DatePicker.RangePicker
-                style={{ flex: 1, minWidth: 220 }}
-                placeholder={['Ngày bắt đầu', 'Ngày kết thúc']}
-                value={filters.date_range}
-                format="DD/MM/YYYY"
-                onChange={(dates) => {
-                  if (dates && dates.length === 2) {
-                    const [start, end] = dates
-                    if (start && end && start.isAfter(end, 'day')) {
-                      message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
-                      return
-                    }
-                  }
-                  handleFilterChange('date_range', dates)
-                }}
-              />
-              <Input
-                placeholder="Mã công trình"
-                value={filters.code}
-                onChange={(e) => handleFilterChange('code', e.target.value)}
-                allowClear
-                style={{ flex: 1, minWidth: 180 }}
-              />
-              <Input
-                placeholder="Tên công trình"
-                value={filters.name}
-                onChange={(e) => handleFilterChange('name', e.target.value)}
-                allowClear
-                style={{ flex: 1, minWidth: 220 }}
-              />
-              <Select
-                style={{ flex: 1, minWidth: 180 }}
-                placeholder="Thời gian bảo hành"
-                allowClear
-                value={filters.warranty_months || undefined}
-                options={WARRANTY_OPTIONS}
-                onChange={(value) => handleFilterChange('warranty_months', value)}
-              />
-              <Select
-                style={{ flex: 1, minWidth: 180 }}
-                placeholder="Trạng thái bảo hành"
-                allowClear
-                value={filters.status || undefined}
-                options={[
-                  { value: 'in_warranty', label: 'Còn bảo hành' },
-                  { value: 'expired', label: 'Hết bảo hành' },
-                ]}
-                onChange={(value) => handleFilterChange('status', value)}
-              />
-              <Button onClick={handleResetFilters} style={{ flex: '0 0 auto' }}>
-                Xóa bộ lọc
-              </Button>
-            </div>
-          </Card>
-        )}
-      </Card>
-
-      {/* Table */}
+  return (
+    <div style={{ background: 'transparent', minHeight: '100%' }}>
       <Card
         className="fade-in glass"
         style={{
@@ -807,22 +659,135 @@ const WarrantyProjects = () => {
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
       >
-        <Table
-          rowKey="id"
-          loading={loading}
-          sticky={{ offsetHeader: 64 }}
-          dataSource={projects}
-          columns={columns}
-          pagination={{
-            ...pagination,
-            total: projects.length,
-            showSizeChanger: true,
-            showTotal: (total, range) =>
-              `${range[0]}-${range[1]} / ${total} công trình`,
-            pageSizeOptions: ['10', '20', '50', '100'],
-          }}
-          scroll={{ x: 1200 }}
-          onChange={(pag) => setPagination(pag)}
+        <Tabs
+          className="warranty-projects-tabs"
+          style={{ '--warranty-tab-min-width': `${TAB_BAR_ITEM_MIN_WIDTH}px` }}
+          defaultActiveKey="projects"
+          tabBarExtraContent={tabBarExtraContent}
+          items={[
+            {
+              key: 'projects',
+              label: (
+                <Space style={{ width: '100%', justifyContent: 'center' }}>
+                  <HomeOutlined />
+                  <span>Công trình bảo hành</span>
+                  <Badge count={projects.length} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
+                </Space>
+              ),
+              children: (
+                <>
+                  {/* Bộ lọc */}
+                  <div style={{ marginBottom: 16 }}>
+                    <Space wrap>
+                      <Button
+                        icon={<FilterOutlined />}
+                        onClick={() => setFilterVisible(!filterVisible)}
+                      >
+                        Bộ lọc nâng cao
+                      </Button>
+                      <Button icon={<ReloadOutlined />} onClick={fetchProjects}>
+                        Làm mới
+                      </Button>
+                    </Space>
+
+                    {filterVisible && (
+                      <Card
+                        size="small"
+                        className="fade-in glass"
+                        style={{
+                          marginTop: 16,
+                          marginBottom: 0,
+                          borderRadius: 12,
+                          boxShadow: 'none',
+                          backgroundColor: '#f5f5f5',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: 12,
+                          }}
+                        >
+                          <DatePicker.RangePicker
+                            style={{ flex: 1, minWidth: 220 }}
+                            placeholder={['Ngày bắt đầu', 'Ngày kết thúc']}
+                            value={filters.date_range}
+                            format="DD/MM/YYYY"
+                            onChange={(dates) => {
+                              if (dates && dates.length === 2) {
+                                const [start, end] = dates
+                                if (start && end && start.isAfter(end, 'day')) {
+                                  message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
+                                  return
+                                }
+                              }
+                              handleFilterChange('date_range', dates)
+                            }}
+                          />
+                          <Input
+                            placeholder="Mã công trình"
+                            value={filters.code}
+                            onChange={(e) => handleFilterChange('code', e.target.value)}
+                            allowClear
+                            style={{ flex: 1, minWidth: 180 }}
+                          />
+                          <Input
+                            placeholder="Tên công trình"
+                            value={filters.name}
+                            onChange={(e) => handleFilterChange('name', e.target.value)}
+                            allowClear
+                            style={{ flex: 1, minWidth: 220 }}
+                          />
+                          <Select
+                            style={{ flex: 1, minWidth: 180 }}
+                            placeholder="Thời gian bảo hành"
+                            allowClear
+                            value={filters.warranty_months || undefined}
+                            options={WARRANTY_OPTIONS}
+                            onChange={(value) => handleFilterChange('warranty_months', value)}
+                          />
+                          <Select
+                            style={{ flex: 1, minWidth: 180 }}
+                            placeholder="Trạng thái bảo hành"
+                            allowClear
+                            value={filters.status || undefined}
+                            options={[
+                              { value: 'in_warranty', label: 'Còn bảo hành' },
+                              { value: 'expired', label: 'Hết bảo hành' },
+                            ]}
+                            onChange={(value) => handleFilterChange('status', value)}
+                          />
+                          <Button onClick={handleResetFilters} style={{ flex: '0 0 auto' }}>
+                            Xóa bộ lọc
+                          </Button>
+                        </div>
+                      </Card>
+                    )}
+                  </div>
+
+                  {/* Table */}
+                  <Table
+                    rowKey="id"
+                    loading={loading}
+                    sticky={{ offsetHeader: 64 }}
+                    dataSource={projects}
+                    columns={columns}
+                    pagination={{
+                      ...pagination,
+                      total: projects.length,
+                      showSizeChanger: true,
+                      showTotal: (total, range) =>
+                        `${range[0]}-${range[1]} / ${total} công trình`,
+                      pageSizeOptions: ['10', '20', '50', '100'],
+                    }}
+                    scroll={{ x: 1200 }}
+                    onChange={(pag) => setPagination(pag)}
+                  />
+                </>
+              ),
+            },
+          ]}
         />
       </Card>
 

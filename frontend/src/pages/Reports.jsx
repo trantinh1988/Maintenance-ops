@@ -34,7 +34,6 @@ import {
   FilterOutlined,
   ReloadOutlined,
   PrinterOutlined,
-  BarChartOutlined,
   PieChartOutlined,
   CalendarOutlined,
   UserOutlined,
@@ -2250,100 +2249,6 @@ const Reports = () => {
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Header */}
-      <div
-        className="fade-in"
-        style={{
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          padding: '24px 32px',
-          borderRadius: 16,
-          marginBottom: 24,
-          boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            top: -50,
-            right: -50,
-            width: 200,
-            height: 200,
-            background: 'rgba(255, 255, 255, 0.1)',
-            borderRadius: '50%',
-            filter: 'blur(40px)',
-            animation: 'float 6s ease-in-out infinite',
-          }}
-        />
-        <Row justify="space-between" align="middle" style={{ position: 'relative', zIndex: 1 }}>
-          <Col>
-            <h1 style={{ 
-              color: '#fff', 
-              margin: 0, 
-              fontSize: 24, 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}>
-              <BarChartOutlined className="pulse" />
-              Lịch công tác
-            </h1>
-            <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              Xem và xuất lịch công tác chi tiết theo nhiều tiêu chí
-            </p>
-          </Col>
-          <Col>
-            <Space>
-              <Button
-                className="export-button-hover"
-                icon={<PrinterOutlined />}
-                onClick={handleExportPDF}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                  fontWeight: 600,
-                }}
-              >
-                In
-              </Button>
-              <Button
-                className="export-button-hover"
-                type="primary"
-                icon={<FileExcelOutlined />}
-                onClick={handleExportExcel}
-                loading={exportLoading}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                  fontWeight: 600,
-                }}
-              >
-                Xuất Excel
-              </Button>
-              <Button
-                className="export-button-hover"
-                type="primary"
-                danger
-                icon={<FilePdfOutlined />}
-                onClick={handleExportPDF}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                  fontWeight: 600,
-                }}
-              >
-                Xuất PDF
-              </Button>
-            </Space>
-          </Col>
-        </Row>
-      </div>
-
       {/* Bộ lọc + Actions */}
       <Card
         className="fade-in glass"
@@ -2384,6 +2289,31 @@ const Reports = () => {
               onClick={fetchReportData}
             >
               Tìm kiếm
+            </Button>
+          </Space>
+          <Space wrap>
+            <Button
+              className="export-button-hover"
+              icon={<PrinterOutlined />}
+              onClick={handleExportPDF}
+            >
+              In
+            </Button>
+            <Button
+              className="export-button-hover"
+              icon={<FileExcelOutlined />}
+              onClick={handleExportExcel}
+              loading={exportLoading}
+            >
+              Xuất Excel
+            </Button>
+            <Button
+              className="export-button-hover"
+              icon={<FilePdfOutlined />}
+              onClick={handleExportPDF}
+              loading={exportLoading}
+            >
+              Xuất PDF
             </Button>
           </Space>
         </div>

@@ -7,7 +7,6 @@ import {
   CheckCircleOutlined,
   ClockCircleOutlined,
   AlertOutlined,
-  DashboardOutlined,
   RightOutlined,
   CloseCircleOutlined,
   ExclamationCircleOutlined,
@@ -1435,37 +1434,6 @@ const Dashboard = () => {
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Header */}
-      <div
-        className="fade-in"
-        style={{
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          padding: '24px 32px',
-          borderRadius: 16,
-          marginBottom: 24,
-          boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <Row justify="space-between" align="middle" style={{ position: 'relative', zIndex: 1 }}>
-          <Col>
-            <h1 style={{ 
-              color: '#fff', 
-              margin: 0, 
-              fontSize: 24, 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}>
-              <DashboardOutlined className="pulse" />
-              Dashboard Tổng Quan
-            </h1>
-          </Col>
-        </Row>
-      </div>
-
       {/* Main Statistics Cards */}
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }} className="stats-row">
         <Col 

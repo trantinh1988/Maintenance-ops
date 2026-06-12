@@ -36,7 +36,6 @@ import {
   EyeOutlined,
   FilterOutlined,
   ReloadOutlined,
-  BuildOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
@@ -825,77 +824,6 @@ const ConstructionWork = () => {
 
   return (
     <div>
-      {/* Header */}
-      <Row
-        gutter={[16, 16]}
-        style={{
-          marginBottom: 24,
-          padding: '24px',
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          borderRadius: 16,
-          color: '#fff',
-        }}
-      >
-        <Col flex="auto">
-          <h1
-            style={{
-              color: '#fff',
-              margin: 0,
-              fontSize: 24,
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}
-          >
-            <BuildOutlined className="pulse" />
-            Công việc Thi công
-          </h1>
-          <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-            Quản lý công việc thi công
-          </p>
-        </Col>
-        <Col>
-          <Space>
-            <Button
-              icon={<PrinterOutlined />}
-              onClick={handlePrint}
-              style={{
-                background: 'rgba(255,255,255,0.2)',
-                border: 'none',
-                color: '#fff',
-              }}
-            >
-              In
-            </Button>
-            <Button
-              icon={<FileExcelOutlined />}
-              onClick={handleExportExcel}
-              loading={exportLoading}
-              style={{
-                background: 'rgba(255,255,255,0.2)',
-                border: 'none',
-                color: '#fff',
-              }}
-            >
-              Xuất Excel
-            </Button>
-            <Button
-              icon={<FilePdfOutlined />}
-              onClick={handleExportPDF}
-              loading={exportLoading}
-              style={{
-                background: 'rgba(255,255,255,0.2)',
-                border: 'none',
-                color: '#fff',
-              }}
-            >
-              Xuất PDF
-            </Button>
-          </Space>
-        </Col>
-      </Row>
-
       {/* Bộ lọc + Actions */}
       <Card
         className="fade-in glass"
@@ -907,6 +835,13 @@ const ConstructionWork = () => {
       >
         <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <Space wrap>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={handleAdd}
+            >
+              Thêm công việc thi công
+            </Button>
             <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm vận hành:</span>
             <Select
               value={activeOperatingYear}
@@ -934,12 +869,30 @@ const ConstructionWork = () => {
             >
               Làm mới
             </Button>
+          </Space>
+          <Space wrap>
             <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleAdd}
+              className="export-button-hover"
+              icon={<PrinterOutlined />}
+              onClick={handlePrint}
             >
-              Thêm công việc thi công
+              In
+            </Button>
+            <Button
+              className="export-button-hover"
+              icon={<FileExcelOutlined />}
+              onClick={handleExportExcel}
+              loading={exportLoading}
+            >
+              Xuất Excel
+            </Button>
+            <Button
+              className="export-button-hover"
+              icon={<FilePdfOutlined />}
+              onClick={handleExportPDF}
+              loading={exportLoading}
+            >
+              Xuất PDF
             </Button>
           </Space>
         </div>

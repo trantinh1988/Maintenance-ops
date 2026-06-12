@@ -31,7 +31,6 @@ import {
   FilePdfOutlined,
   FilterOutlined,
   ReloadOutlined,
-  ToolOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { useAuthStore } from '../store/authStore'
@@ -1165,94 +1164,6 @@ const Repairs = () => {
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Header */}
-      <div
-        className="fade-in"
-        style={{
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          padding: '24px 32px',
-          borderRadius: 16,
-          marginBottom: 24,
-          boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            top: -50,
-            right: -50,
-            width: 200,
-            height: 200,
-            background: 'rgba(255, 255, 255, 0.1)',
-            borderRadius: '50%',
-            filter: 'blur(40px)',
-            animation: 'float 6s ease-in-out infinite',
-          }}
-        />
-        <Row justify="space-between" align="middle" style={{ position: 'relative', zIndex: 1 }}>
-          <Col>
-            <h1 style={{ 
-              color: '#fff', 
-              margin: 0, 
-              fontSize: 24, 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}>
-              <ToolOutlined className="pulse" />
-              Quản lý Sửa chữa
-            </h1>
-            <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              Module độc lập quản lý sửa chữa thiết bị
-            </p>
-          </Col>
-          <Col>
-            <Space>
-              <Button
-                className="export-button-hover"
-                icon={<PrinterOutlined />}
-                onClick={handlePrint}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                }}
-              >
-                In
-              </Button>
-              <Button
-                className="export-button-hover"
-                icon={<FileExcelOutlined />}
-                onClick={handleExportExcel}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                }}
-              >
-                Xuất Excel
-              </Button>
-              <Button
-                className="export-button-hover"
-                icon={<FilePdfOutlined />}
-                onClick={handleExportPDF}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                }}
-              >
-                Xuất PDF
-              </Button>
-            </Space>
-          </Col>
-        </Row>
-      </div>
-
-      {/* Content */}
       <Card
         className="fade-in glass"
         style={{
@@ -1262,6 +1173,13 @@ const Repairs = () => {
       >
         <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <Space wrap>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={handleAdd}
+            >
+              Thêm sửa chữa
+            </Button>
             <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm vận hành:</span>
             <Select
               value={activeOperatingYear}
@@ -1290,12 +1208,28 @@ const Repairs = () => {
             >
               Làm mới
             </Button>
+          </Space>
+          <Space wrap>
             <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleAdd}
+              className="export-button-hover"
+              icon={<PrinterOutlined />}
+              onClick={handlePrint}
             >
-              Thêm sửa chữa
+              In
+            </Button>
+            <Button
+              className="export-button-hover"
+              icon={<FileExcelOutlined />}
+              onClick={handleExportExcel}
+            >
+              Xuất Excel
+            </Button>
+            <Button
+              className="export-button-hover"
+              icon={<FilePdfOutlined />}
+              onClick={handleExportPDF}
+            >
+              Xuất PDF
             </Button>
           </Space>
         </div>

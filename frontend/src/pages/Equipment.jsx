@@ -1099,98 +1099,6 @@ const Equipment = () => {
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Header */}
-      <div
-        className="fade-in"
-        style={{
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          padding: '24px 32px',
-          borderRadius: 16,
-          marginBottom: 24,
-          boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            top: -50,
-            right: -50,
-            width: 200,
-            height: 200,
-            background: 'rgba(255, 255, 255, 0.1)',
-            borderRadius: '50%',
-            filter: 'blur(40px)',
-            animation: 'float 6s ease-in-out infinite',
-          }}
-        />
-        <Row justify="space-between" align="middle" style={{ position: 'relative', zIndex: 1 }}>
-          <Col>
-            <h1 style={{ 
-              color: '#fff', 
-              margin: 0, 
-              fontSize: 24, 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}>
-              <ToolOutlined className="pulse" />
-              Quản lý Thiết bị
-            </h1>
-            <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              Quản lý và theo dõi thiết bị kỹ thuật theo công trình và hệ thống
-            </p>
-          </Col>
-          <Col>
-            {activeTab === 'category' && (
-              <Space>
-                <Button
-                  icon={<PrinterOutlined />}
-                  onClick={handlePrint}
-                  loading={exportLoading}
-                  style={{
-                    background: 'rgba(255,255,255,0.2)',
-                    border: 'none',
-                    color: '#fff',
-                    fontWeight: 600,
-                  }}
-                >
-                  In
-                </Button>
-                <Button
-                  icon={<FileExcelOutlined />}
-                  onClick={handleExportExcel}
-                  loading={exportLoading}
-                  style={{
-                    background: 'rgba(255,255,255,0.2)',
-                    border: 'none',
-                    color: '#fff',
-                    fontWeight: 600,
-                  }}
-                >
-                  Xuất Excel
-                </Button>
-                <Button
-                  icon={<FilePdfOutlined />}
-                  onClick={handleExportPDF}
-                  loading={exportLoading}
-                  style={{
-                    background: 'rgba(255,255,255,0.2)',
-                    border: 'none',
-                    color: '#fff',
-                    fontWeight: 600,
-                  }}
-                >
-                  Xuất PDF
-                </Button>
-              </Space>
-            )}
-          </Col>
-        </Row>
-      </div>
-
       {/* Tabs */}
       <Card
         className="fade-in glass"
@@ -1202,6 +1110,40 @@ const Equipment = () => {
         <Tabs
           activeKey={activeTab}
           onChange={setActiveTab}
+          tabBarExtraContent={
+            activeTab === 'category'
+              ? {
+                  right: (
+                    <Space size="small">
+                      <Button
+                        icon={<PrinterOutlined />}
+                        onClick={handlePrint}
+                        loading={exportLoading}
+                        size="small"
+                      >
+                        In
+                      </Button>
+                      <Button
+                        icon={<FileExcelOutlined />}
+                        onClick={handleExportExcel}
+                        loading={exportLoading}
+                        size="small"
+                      >
+                        Xuất Excel
+                      </Button>
+                      <Button
+                        icon={<FilePdfOutlined />}
+                        onClick={handleExportPDF}
+                        loading={exportLoading}
+                        size="small"
+                      >
+                        Xuất PDF
+                      </Button>
+                    </Space>
+                  ),
+                }
+              : undefined
+          }
           items={[
             {
               key: 'category',

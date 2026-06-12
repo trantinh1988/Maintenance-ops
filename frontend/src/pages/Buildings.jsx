@@ -1281,71 +1281,7 @@ const Buildings = () => {
 
   return (
     <div style={{ background: '#f5f5f5', minHeight: '100%', padding: 0, margin: -24 }}>
-      {/* Header */}
-      <div
-        className="fade-in"
-        style={{
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          padding: '24px 32px',
-          borderRadius: 16,
-          marginBottom: 24,
-          boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            top: -50,
-            right: -50,
-            width: 200,
-            height: 200,
-            background: 'rgba(255, 255, 255, 0.1)',
-            borderRadius: '50%',
-            filter: 'blur(40px)',
-            animation: 'float 6s ease-in-out infinite',
-          }}
-        />
-        <div
-          style={{
-            position: 'absolute',
-            bottom: -30,
-            left: -30,
-            width: 150,
-            height: 150,
-            background: 'rgba(255, 255, 255, 0.1)',
-            borderRadius: '50%',
-            filter: 'blur(30px)',
-            animation: 'float 4s ease-in-out infinite',
-            animationDelay: '1s',
-          }}
-        />
-        <Row justify="space-between" align="middle" style={{ position: 'relative', zIndex: 1 }}>
-          <Col>
-            <h1 style={{
-              color: '#fff',
-              margin: 0,
-              fontSize: 24,
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}>
-              <HomeOutlined />
-              Quản lý Công trình
-            </h1>
-            <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              Quản lý cấu trúc: Danh mục → Khu vực → Công trình
-            </p>
-          </Col>
-          <Col>
-            <QuickAddButtons />
-          </Col>
-        </Row>
-      </div>
-
-      <div style={{ padding: '0 24px 24px' }}>
+      <div style={{ padding: '24px' }}>
         {/* Tabs */}
         <Card
           className="fade-in glass"
@@ -1361,6 +1297,9 @@ const Buildings = () => {
             tabBarExtraContent={
               activeTab === 'buildings' ? (
                 <Row gutter={12} align="middle" style={{ marginRight: 0 }}>
+                  <Col>
+                    <QuickAddButtons />
+                  </Col>
                   <Col>
                     <Select
                       placeholder="Danh mục"
