@@ -379,7 +379,6 @@ const RepairRevenue = () => {
       >
         <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <Space wrap>
-            <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm vận hành:</span>
             <Select
               value={activeOperatingYear}
               onChange={(year) => setActiveOperatingYear(year)}

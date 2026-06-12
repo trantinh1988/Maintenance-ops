@@ -478,29 +478,27 @@ const ConstructionWork = () => {
 
     try {
       const headers = [
-        'Ngày phân công',
+        'STT',
+        'Ngày bắt đầu',
+        'Ngày kết thúc',
         'Tên công việc',
         'Công trình',
         'Hệ thống',
         'Người phụ trách',
         'Nhân viên',
-        'Ngày bắt đầu',
-        'Ngày kết thúc',
         'Trạng thái',
-        'Mô tả',
       ]
 
-      const rows = constructionWorks.map((item) => [
-        item.created_at ? dayjs(item.created_at).format('DD/MM/YYYY') : '-',
+      const rows = constructionWorks.map((item, index) => [
+        index + 1,
+        item.start_date ? dayjs(item.start_date).format('DD/MM/YYYY HH:mm') : '-',
+        item.end_date ? dayjs(item.end_date).format('DD/MM/YYYY HH:mm') : '-',
         item.name || '-',
         item.building_name || '-',
         item.system || '-',
         item.leader_name || '-',
         getEmployeeNames(item),
-        item.start_date ? dayjs(item.start_date).format('DD/MM/YYYY HH:mm') : '-',
-        item.end_date ? dayjs(item.end_date).format('DD/MM/YYYY HH:mm') : '-',
         getStatusLabel(item.status),
-        item.description || '-',
       ])
 
       const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
@@ -575,33 +573,31 @@ const ConstructionWork = () => {
           <table>
             <thead>
               <tr>
-                <th style="width: 8%;">Ngày phân công</th>
+                <th style="width: 4%;">STT</th>
+                <th style="width: 10%;">Ngày bắt đầu</th>
+                <th style="width: 10%;">Ngày kết thúc</th>
                 <th style="width: 14%;">Tên công việc</th>
                 <th style="width: 12%;">Công trình</th>
                 <th style="width: 10%;">Hệ thống</th>
                 <th style="width: 10%;">Người phụ trách</th>
                 <th style="width: 14%;">Nhân viên</th>
-                <th style="width: 10%;">Ngày bắt đầu</th>
-                <th style="width: 10%;">Ngày kết thúc</th>
                 <th style="width: 8%;">Trạng thái</th>
-                <th style="width: 14%;">Mô tả</th>
               </tr>
             </thead>
             <tbody>
               ${constructionWorks
                 .map(
-                  (item) => `
+                  (item, index) => `
                   <tr>
-                    <td>${item.created_at ? dayjs(item.created_at).format('DD/MM/YYYY') : '-'}</td>
+                    <td>${index + 1}</td>
+                    <td>${item.start_date ? dayjs(item.start_date).format('DD/MM/YYYY HH:mm') : '-'}</td>
+                    <td>${item.end_date ? dayjs(item.end_date).format('DD/MM/YYYY HH:mm') : '-'}</td>
                     <td>${item.name || '-'}</td>
                     <td>${item.building_name || '-'}</td>
                     <td>${item.system || '-'}</td>
                     <td>${item.leader_name || '-'}</td>
                     <td>${getEmployeeNames(item)}</td>
-                    <td>${item.start_date ? dayjs(item.start_date).format('DD/MM/YYYY HH:mm') : '-'}</td>
-                    <td>${item.end_date ? dayjs(item.end_date).format('DD/MM/YYYY HH:mm') : '-'}</td>
                     <td>${getStatusLabel(item.status)}</td>
-                    <td>${item.description || '-'}</td>
                   </tr>
                 `
                 )
@@ -659,17 +655,26 @@ const ConstructionWork = () => {
       },
     },
     {
-      title: 'Ngày phân công',
-      dataIndex: 'created_at',
-      key: 'created_at',
-      width: 120,
-      render: (date) => date ? dayjs(date).format('DD/MM/YYYY') : '-',
+      title: 'Ngày bắt đầu',
+      dataIndex: 'start_date',
+      key: 'start_date',
+      width: 140,
+      render: (date) => (date ? dayjs(date).format('DD/MM/YYYY HH:mm') : '-'),
       sorter: (a, b) => {
-        if (!a.created_at && !b.created_at) return 0
-        if (!a.created_at) return 1
-        if (!b.created_at) return -1
-        return dayjs(b.created_at).valueOf() - dayjs(a.created_at).valueOf()
+        const aStart = a.start_date ? dayjs(a.start_date).valueOf() : null
+        const bStart = b.start_date ? dayjs(b.start_date).valueOf() : null
+        if (aStart == null && bStart == null) return 0
+        if (aStart == null) return 1
+        if (bStart == null) return -1
+        return bStart - aStart
       },
+    },
+    {
+      title: 'Ngày kết thúc',
+      dataIndex: 'end_date',
+      key: 'end_date',
+      width: 140,
+      render: (date) => (date ? dayjs(date).format('DD/MM/YYYY HH:mm') : '-'),
     },
     {
       title: 'Tên công việc',
@@ -680,6 +685,7 @@ const ConstructionWork = () => {
     {
       title: 'Công trình',
       dataIndex: 'building_name',
+      key: 'building_name',
       width: 150,
       render: (text) => text || '-',
     },
@@ -697,80 +703,46 @@ const ConstructionWork = () => {
       width: 150,
       render: (text) => text || '-',
     },
-      {
-        title: 'Nhân viên',
-        dataIndex: 'assignments',
-        key: 'employees',
-        width: 300,
-        render: (assignments, record) => {
-          const employeeNames = []
-          
-          // Debug log
-          if (record.id === constructionWorks[0]?.id) {
-            console.log('[ConstructionWork] Rendering employees for record:', record.id)
-            console.log('[ConstructionWork] assignments:', assignments)
-            console.log('[ConstructionWork] assignments detail:', JSON.stringify(assignments, null, 2))
-            console.log('[ConstructionWork] employee_ids:', record.employee_ids)
-            console.log('[ConstructionWork] employee_name:', record.employee_name)
-            console.log('[ConstructionWork] Full record:', record)
-          }
-          
-          // Ưu tiên 1: Lấy từ assignments (từ employee_ids JSONField) - cách mới
-          if (assignments && Array.isArray(assignments) && assignments.length > 0) {
-            assignments.forEach(a => {
-              const name = a.user_name || a.user?.full_name || a.name
-              if (name) {
-                employeeNames.push(name)
-              }
-            })
-          }
-          
-          // Ưu tiên 2: Lấy từ employee_ids nếu có (fallback)
-          if (employeeNames.length === 0 && record.employee_ids && Array.isArray(record.employee_ids) && record.employee_ids.length > 0) {
-            // Nếu có employee_ids nhưng chưa có assignments, cần map với users list
-            const userIds = record.employee_ids.filter(id => id)
-            userIds.forEach(userId => {
-              const user = users.find(u => u.id === userId)
-              if (user) {
-                employeeNames.push(user.full_name || user.username || `User ${userId}`)
-              }
-            })
-          }
-          
-          // Fallback: dùng employee_name (backward compatibility)
-          if (employeeNames.length === 0 && record.employee_name) {
-            employeeNames.push(record.employee_name)
-          }
-          
-          // Hiển thị tất cả nhân viên trong cùng 1 ô dưới dạng Tag
-          if (employeeNames.length > 0) {
-            return (
-              <Space size={[4, 4]} wrap>
-                {employeeNames.map((name, index) => (
-                  <Tag key={`${record.id}-${index}`} color="blue" icon={<UserOutlined />}>
-                    {name}
-                  </Tag>
-                ))}
-              </Space>
-            )
-          }
-          
-          return <span style={{ color: '#999' }}>-</span>
-        },
+    {
+      title: 'Nhân viên',
+      dataIndex: 'assignments',
+      key: 'employees',
+      width: 300,
+      render: (assignments, record) => {
+        const employeeNames = []
+
+        if (assignments && Array.isArray(assignments) && assignments.length > 0) {
+          assignments.forEach((a) => {
+            const name = a.user_name || a.user?.full_name || a.name
+            if (name) employeeNames.push(name)
+          })
+        }
+
+        if (employeeNames.length === 0 && record.employee_ids && Array.isArray(record.employee_ids) && record.employee_ids.length > 0) {
+          record.employee_ids.filter(Boolean).forEach((userId) => {
+            const user = users.find((u) => u.id === userId)
+            if (user) employeeNames.push(user.full_name || user.username || `User ${userId}`)
+          })
+        }
+
+        if (employeeNames.length === 0 && record.employee_name) {
+          employeeNames.push(record.employee_name)
+        }
+
+        if (employeeNames.length > 0) {
+          return (
+            <Space size={[4, 4]} wrap>
+              {employeeNames.map((name, idx) => (
+                <Tag key={`${record.id}-${idx}`} color="blue" icon={<UserOutlined />}>
+                  {name}
+                </Tag>
+              ))}
+            </Space>
+          )
+        }
+
+        return <span style={{ color: '#999' }}>-</span>
       },
-    {
-      title: 'Ngày bắt đầu',
-      dataIndex: 'start_date',
-      key: 'start_date',
-      width: 140,
-      render: (date) => (date ? dayjs(date).format('DD/MM/YYYY HH:mm') : '-'),
-    },
-    {
-      title: 'Ngày kết thúc',
-      dataIndex: 'end_date',
-      key: 'end_date',
-      width: 140,
-      render: (date) => (date ? dayjs(date).format('DD/MM/YYYY HH:mm') : '-'),
     },
     {
       title: 'Trạng thái',
@@ -842,7 +814,6 @@ const ConstructionWork = () => {
             >
               Thêm công việc thi công
             </Button>
-            <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm vận hành:</span>
             <Select
               value={activeOperatingYear}
               onChange={(year) => setActiveOperatingYear(year)}
@@ -1057,7 +1028,7 @@ const ConstructionWork = () => {
             },
           }}
           scroll={{ 
-            x: 1200,
+            x: 1400,
           }}
         />
       </Card>

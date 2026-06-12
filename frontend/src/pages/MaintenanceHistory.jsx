@@ -56,6 +56,8 @@ import * as MaintenanceUtils from './Maintenance/utils'
 
 const { RangePicker } = DatePicker
 
+const HISTORY_TAB_BAR_BTN_STYLE = { justifyContent: 'flex-start' }
+
 const MaintenanceHistory = () => {
   const navigate = useNavigate()
   const { id } = useParams()
@@ -901,36 +903,34 @@ const MaintenanceHistory = () => {
     },
   ]
 
-  const tabBarExtraContent = {
-    right: (
-      <Space size="small">
-        <Button
-          icon={<PrinterOutlined />}
-          onClick={handlePrint}
-          loading={exportLoading}
-          size="small"
-        >
-          In
-        </Button>
-        <Button
-          icon={<FileExcelOutlined />}
-          onClick={handleExportExcel}
-          loading={exportLoading}
-          size="small"
-        >
-          Xuất Excel
-        </Button>
-        <Button
-          icon={<FilePdfOutlined />}
-          onClick={handleExportPDF}
-          loading={exportLoading}
-          size="small"
-        >
-          Xuất PDF
-        </Button>
-      </Space>
-    ),
-  }
+  const tabBarExtraContent = (
+    <Space size="small">
+      <Button
+        icon={<PrinterOutlined />}
+        onClick={handlePrint}
+        loading={exportLoading}
+        size="small"
+      >
+        In
+      </Button>
+      <Button
+        icon={<FileExcelOutlined />}
+        onClick={handleExportExcel}
+        loading={exportLoading}
+        size="small"
+      >
+        Xuất Excel
+      </Button>
+      <Button
+        icon={<FilePdfOutlined />}
+        onClick={handleExportPDF}
+        loading={exportLoading}
+        size="small"
+      >
+        Xuất PDF
+      </Button>
+    </Space>
+  )
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
@@ -942,45 +942,54 @@ const MaintenanceHistory = () => {
         }}
       >
         <Tabs
+          className="equipment-tabs maintenance-history-tabs"
           defaultActiveKey="history"
           tabBarExtraContent={tabBarExtraContent}
           items={[
             {
               key: 'history',
               label: (
-                <Space>
-                  <CalendarOutlined />
-                  <span>Lịch sử bảo trì</span>
-                  <Badge count={filteredHistory.length} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
-                </Space>
+                <div className="maintenance-history-tab-bar-left">
+                  <Space className="maintenance-history-tab-label">
+                    <CalendarOutlined />
+                    <span>Lịch sử bảo trì</span>
+                    <Badge count={filteredHistory.length} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
+                  </Space>
+                  <Button
+                    icon={<FilterOutlined />}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setFilterVisible(!filterVisible)
+                    }}
+                    className={`equipment-tab-bar-btn${filterVisible ? ' equipment-tab-bar-btn-active' : ''}`}
+                    style={HISTORY_TAB_BAR_BTN_STYLE}
+                  >
+                    Bộ lọc
+                  </Button>
+                  <Button
+                    icon={<ReloadOutlined />}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      fetchHistory(true)
+                    }}
+                    className="equipment-tab-bar-btn"
+                    style={HISTORY_TAB_BAR_BTN_STYLE}
+                  >
+                    Làm mới
+                  </Button>
+                </div>
               ),
               children: (
                 <>
-      {/* Bộ lọc + Actions */}
       <div>
-        <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Space>
-            <Button
-              icon={<FilterOutlined />}
-              onClick={() => setFilterVisible(!filterVisible)}
-            >
-              Bộ lọc
-            </Button>
-            <Button
-              icon={<ReloadOutlined />}
-              onClick={() => fetchHistory(true)}
-            >
-              Làm mới
-            </Button>
-          </Space>
-        </div>
-
         {filterVisible && (
         <Card 
           size="small"
           className="fade-in glass"
           style={{ 
-            marginBottom: 0,
+            marginBottom: 16,
             borderRadius: 12,
             boxShadow: 'none',
             backgroundColor: '#f5f5f5',

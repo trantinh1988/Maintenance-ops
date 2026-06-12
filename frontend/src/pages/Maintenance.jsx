@@ -3281,7 +3281,6 @@ const Maintenance = () => {
                   {/* Bộ lọc + Actions - Tab Danh sách công trình bảo trì */}
                   <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <Space wrap size="middle">
-                      <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm vận hành:</span>
                       <Select
                         value={activeOperatingYear}
                         onChange={(year) => setActiveOperatingYear(year)}
@@ -3788,7 +3787,6 @@ const Maintenance = () => {
                   {/* Bộ lọc + Actions - Tab Kế hoạch bảo trì */}
                   <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <Space wrap size="middle">
-                      <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm vận hành:</span>
                       <Select
                         value={activeOperatingYear}
                         onChange={(year) => setActiveOperatingYear(year)}
