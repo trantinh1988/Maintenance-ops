@@ -66,6 +66,8 @@ import {
   getZonesByCategory,
   findCategoryForBuilding,
   filterBatchesExcludingStopped,
+  isMaintenanceContractExpired,
+  getMaintenanceScheduleStatus,
 } from './Maintenance/utils'
 import {
   useSchedules,
@@ -1896,6 +1898,8 @@ const Maintenance = () => {
         const cycleMonths = values.cycle_months
         const duplicates = systemTypeIds.filter((systemTypeId) =>
           (rawSchedules || []).some((s) => {
+            // HĐ đã hết hạn (ngày hiện tại > ngày hết hạn HĐ) — không chặn tạo mới (gia hạn)
+            if (isMaintenanceContractExpired(s)) return false
             const sBuildingId = s.building_id ?? s.building
             const sSystemTypeId = s.system_type_id ?? s.system_type
             const sLast = s.last_maintenance_date ? dayjs(s.last_maintenance_date).format('YYYY-MM-DD') : null
@@ -2147,7 +2151,7 @@ const Maintenance = () => {
         `${item.cycle_months} tháng`,
         item.last_maintenance_date ? dayjs(item.last_maintenance_date).format('DD/MM/YYYY') : 'Chưa có',
         item.next_maintenance_date ? dayjs(item.next_maintenance_date).format('DD/MM/YYYY') : '-',
-        (item.building_status === 'inactive' || item.status === 'not_started') ? 'Ngừng' : 'Đang hoạt động',
+        getMaintenanceScheduleStatus(item).label,
       ])
 
       const csvContent = [
@@ -2244,7 +2248,7 @@ const Maintenance = () => {
                 <td>${item.cycle_months || '-'} tháng</td>
                 <td>${item.last_maintenance_date ? dayjs(item.last_maintenance_date).format('DD/MM/YYYY') : 'Chưa có'}</td>
                 <td>${item.next_maintenance_date ? dayjs(item.next_maintenance_date).format('DD/MM/YYYY') : '-'}</td>
-                <td>${(item.building_status === 'inactive' || item.status === 'not_started') ? 'Ngừng' : 'Đang hoạt động'}</td>
+                <td>${getMaintenanceScheduleStatus(item).label}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -3143,20 +3147,18 @@ const Maintenance = () => {
       width: 150,
       render: (date) => {
         if (!date) return '-'
-        const daysUntil = dayjs(date).diff(dayjs(), 'days')
-        const isOverdue = daysUntil < 0
+        const endDate = dayjs(date).startOf('day')
+        const today = dayjs().startOf('day')
+        const daysUntil = endDate.diff(today, 'days')
         const isUrgent = daysUntil <= 7 && daysUntil >= 0
-        
+
         return (
           <Space direction="vertical" size="small">
             <Space>
               <CalendarOutlined style={{ color: '#1890ff' }} />
-              <span>{dayjs(date).format('DD/MM/YYYY')}</span>
+              <span>{endDate.format('DD/MM/YYYY')}</span>
             </Space>
-            {isOverdue && (
-              <Tag color="error" size="small">Quá hạn {Math.abs(daysUntil)} ngày</Tag>
-            )}
-            {isUrgent && !isOverdue && (
+            {isUrgent && (
               <Tag color="warning" size="small">Còn {daysUntil} ngày</Tag>
             )}
           </Space>
@@ -3168,15 +3170,9 @@ const Maintenance = () => {
       dataIndex: 'status',
       key: 'status',
       width: 150,
-      render: (status, record) => {
-        const buildingStatus = record.building_status || record.building?.status || 'active'
-        const isActive = buildingStatus === 'active'
-        
-        return (
-          <Tag color={isActive ? 'success' : 'default'}>
-            {isActive ? 'Đang hoạt động' : 'Ngừng'}
-          </Tag>
-        )
+      render: (_, record) => {
+        const { label, color } = getMaintenanceScheduleStatus(record)
+        return <Tag color={color}>{label}</Tag>
       },
     },
     {
@@ -3512,6 +3508,7 @@ const Maintenance = () => {
                         >
                           <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
                           <Select.Option value="active" label="Đang hoạt động">Đang hoạt động</Select.Option>
+                          <Select.Option value="expired" label="Hết hạn HĐ">Hết hạn HĐ</Select.Option>
                           <Select.Option value="inactive" label="Ngừng">Ngừng</Select.Option>
                         </Select>
                       </Col>

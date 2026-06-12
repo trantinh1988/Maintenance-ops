@@ -141,6 +141,24 @@ def _resolve_contract_dates(schedule, plan=None):
     return start_date_hd, end_date_hd
 
 
+def _is_contract_active(end_date, today=None):
+    """HĐ còn hiệu lực khi chưa có ngày hết hạn hoặc ngày hiện tại <= ngày hết hạn HĐ."""
+    if today is None:
+        today = date.today()
+    end_date = _to_date(end_date)
+    if end_date is None:
+        return True
+    return today <= end_date
+
+
+def _is_schedule_contract_active(schedule, plan=None, today=None):
+    """Kiểm tra HĐ của schedule còn hiệu lực (chưa hết hạn)."""
+    if today is None:
+        today = date.today()
+    _, end_date = _resolve_contract_dates(schedule, plan)
+    return _is_contract_active(end_date, today)
+
+
 def _sync_plan_contract_dates(plan, schedule):
     """Đồng bộ plan.start_date/end_date từ schedule khi khác nhau (tránh lệch sinh thêm đợt)."""
     if not plan or not schedule:
@@ -366,8 +384,7 @@ def _get_current_maintenance_schedule(building, system_type, operating_year=None
     for schedule in candidates:
         plan = MaintenancePlan.objects.filter(schedule=schedule).first()
         _, end_date = _resolve_contract_dates(schedule, plan)
-        end_date = _to_date(end_date)
-        if end_date is None or end_date >= today:
+        if _is_contract_active(end_date, today):
             start_date, _ = _resolve_contract_dates(schedule, plan)
             start_date = _to_date(start_date) or date.min
             non_expired.append((start_date, schedule.id, schedule))
@@ -793,16 +810,16 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         if maintenance.next_maintenance_date:
                             next_maintenance_date = maintenance.next_maintenance_date
 
-            # Kiểm tra nếu next_maintenance_date vượt quá end_date của plan
+            # Hết hạn HĐ: ngày hiện tại > ngày hết hạn HĐ, hoặc đợt kế tiếp vượt ngày hết hạn
             plan_end_date = None
             is_expired = False
-            contract_end_for_status = _to_date(contract_end) if contract_end else None
+            _, contract_end_for_status = _resolve_contract_dates(maintenance, plan)
+            contract_end_for_status = _to_date(contract_end_for_status)
             if plan and plan.end_date:
                 plan_end_date = plan.end_date
-                contract_end_for_status = _to_date(plan_end_date)
-            if next_maintenance_date and contract_end_for_status and _to_date(next_maintenance_date) > contract_end_for_status:
+            if contract_end_for_status and not _is_contract_active(contract_end_for_status, today):
                 is_expired = True
-            if contract_batches_completed and contract_end_for_status and today > contract_end_for_status:
+            elif next_maintenance_date and contract_end_for_status and _to_date(next_maintenance_date) > contract_end_for_status:
                 is_expired = True
 
             # Tính toán status dựa trên next_maintenance_date (từ MaintenancePlan)
@@ -1069,16 +1086,16 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         if maintenance.next_maintenance_date:
                             next_maintenance_date = maintenance.next_maintenance_date
 
-            # Kiểm tra nếu next_maintenance_date vượt quá end_date của plan
+            # Hết hạn HĐ: ngày hiện tại > ngày hết hạn HĐ, hoặc đợt kế tiếp vượt ngày hết hạn
             plan_end_date = None
             is_expired = False
-            contract_end_for_status = _to_date(contract_end) if contract_end else None
+            _, contract_end_for_status = _resolve_contract_dates(maintenance, plan)
+            contract_end_for_status = _to_date(contract_end_for_status)
             if plan and plan.end_date:
                 plan_end_date = plan.end_date
-                contract_end_for_status = _to_date(plan_end_date)
-            if next_maintenance_date and contract_end_for_status and _to_date(next_maintenance_date) > contract_end_for_status:
+            if contract_end_for_status and not _is_contract_active(contract_end_for_status, today):
                 is_expired = True
-            if contract_batches_completed and contract_end_for_status and today > contract_end_for_status:
+            elif next_maintenance_date and contract_end_for_status and _to_date(next_maintenance_date) > contract_end_for_status:
                 is_expired = True
             
             # Tính toán status dựa trên next_maintenance_date (từ MaintenancePlan)
@@ -1553,8 +1570,13 @@ class MaintenanceScheduleViewSet(viewsets.ModelViewSet):
             system_type_id=system_type_id,
             cycle_months=cycle_months,
         )
-        # Chỉ coi là trùng nếu còn hợp đồng chưa hết hạn (không có plan hoặc plan.end_date >= hôm nay)
-        qs = qs.filter(Q(plan__isnull=True) | Q(plan__end_date__gte=today))
+        # Chỉ coi là trùng nếu HĐ chưa hết hạn (ngày hiện tại <= ngày hết hạn HĐ).
+        # Ưu tiên next_maintenance_date trên schedule; fallback plan.end_date khi schedule thiếu.
+        qs = qs.filter(
+            Q(next_maintenance_date__isnull=False, next_maintenance_date__gte=today)
+            | Q(next_maintenance_date__isnull=True, plan__end_date__gte=today)
+            | Q(next_maintenance_date__isnull=True, plan__isnull=True)
+        )
         if last_maintenance_date is not None:
             qs = qs.filter(last_maintenance_date=last_maintenance_date)
         else:

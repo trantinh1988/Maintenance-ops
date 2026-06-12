@@ -258,11 +258,7 @@ export const filterSchedules = (schedules, filters, buildingsTree, getBuildingsB
   }
 
   if (filters.status) {
-    const buildingStatus = filters.status === 'active' ? 'active' : 'inactive'
-    filtered = filtered.filter(item => {
-      const status = item.building_status || item.building?.status || 'active'
-      return status === buildingStatus
-    })
+    filtered = filtered.filter(item => matchesMaintenanceScheduleStatusFilter(item, filters.status))
   }
 
   if (filters.search) {
@@ -281,6 +277,42 @@ export const filterSchedules = (schedules, filters, buildingsTree, getBuildingsB
 export const isMaintenanceBuildingStopped = (item) => {
   const buildingStatus = item?.building_status || item?.building?.status || 'active'
   return buildingStatus !== 'active'
+}
+
+/** Ngày hết hạn HĐ — ưu tiên next_maintenance_date (nguồn UI), fallback plan/end_date_hd */
+export const getMaintenanceContractEndDate = (item) => {
+  const raw = item?.next_maintenance_date || item?.plan_end_date || item?.end_date_hd
+  if (!raw) return null
+  const d = dayjs(raw).startOf('day')
+  return d.isValid() ? d : null
+}
+
+/** Hết hạn HĐ khi ngày hiện tại > ngày hết hạn HĐ */
+export const isMaintenanceContractExpired = (item, today = dayjs().startOf('day')) => {
+  const endDate = getMaintenanceContractEndDate(item)
+  if (!endDate) return false
+  return today.isAfter(endDate)
+}
+
+/** Nhãn trạng thái tab "Danh sách công trình bảo trì" */
+export const getMaintenanceScheduleStatus = (item) => {
+  if (isMaintenanceBuildingStopped(item)) {
+    return { label: 'Ngừng', color: 'default' }
+  }
+  if (isMaintenanceContractExpired(item)) {
+    return { label: 'Hết hạn HĐ', color: 'error' }
+  }
+  return { label: 'Đang hoạt động', color: 'success' }
+}
+
+/** Lọc theo trạng thái — khớp cột Trạng thái (active | inactive | expired) */
+export const matchesMaintenanceScheduleStatusFilter = (item, statusFilter) => {
+  if (!statusFilter || statusFilter === 'all') return true
+  const { label } = getMaintenanceScheduleStatus(item)
+  if (statusFilter === 'active') return label === 'Đang hoạt động'
+  if (statusFilter === 'inactive') return label === 'Ngừng'
+  if (statusFilter === 'expired') return label === 'Hết hạn HĐ'
+  return true
 }
 
 /** Set key `${buildingId}-${systemTypeId}` cho các schedule có công trình Ngừng */
