@@ -1,10 +1,26 @@
 import { useEffect, useState } from 'react'
 import { Table, Tag, Card, Row, Col, Statistic, Avatar, Space, Button, Empty, Input, Tabs, Badge, Modal, Form, Select, message, Popconfirm, Tooltip, DatePicker } from 'antd'
-import { UserOutlined, ReloadOutlined, SearchOutlined, TeamOutlined, SafetyOutlined, UsergroupAddOutlined, PlusOutlined, EditOutlined, DeleteOutlined, SettingOutlined, HistoryOutlined } from '@ant-design/icons'
+import { UserOutlined, ReloadOutlined, SearchOutlined, SafetyOutlined, UsergroupAddOutlined, PlusOutlined, EditOutlined, DeleteOutlined, SettingOutlined, HistoryOutlined } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
 
 const { RangePicker } = DatePicker
+
+const getTabBarItemWidthCh = (text, { hasIcon = true, hasBadge = false } = {}) =>
+  text.length + (hasIcon ? 2 : 0) + (hasBadge ? 5 : 0) + 4
+
+const TAB_BAR_ITEM_MIN_WIDTH_CH = Math.max(
+  getTabBarItemWidthCh('Thêm người dùng'),
+  getTabBarItemWidthCh('Quản trị', { hasBadge: true }),
+  getTabBarItemWidthCh('Nhân viên', { hasBadge: true }),
+  getTabBarItemWidthCh('Lịch sử đăng nhập', { hasBadge: true }),
+  getTabBarItemWidthCh('Vai trò', { hasBadge: true }),
+)
+
+const tabBarItemStyle = {
+  width: '100%',
+  justifyContent: 'center',
+}
 
 const Users = () => {
   const [users, setUsers] = useState([])
@@ -387,78 +403,24 @@ const Users = () => {
     }] : []),
   ]
 
-  return (
-    <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Header */}
-      <div
-        className="fade-in"
-        style={{
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          padding: '24px 32px',
-          borderRadius: 16,
-          marginBottom: 24,
-          boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            top: -50,
-            right: -50,
-            width: 200,
-            height: 200,
-            background: 'rgba(255, 255, 255, 0.1)',
-            borderRadius: '50%',
-            filter: 'blur(40px)',
-            animation: 'float 6s ease-in-out infinite',
-          }}
-        />
-        <Row justify="space-between" align="middle" style={{ position: 'relative', zIndex: 1 }}>
-          <Col>
-            <h1 style={{ 
-              color: '#fff', 
-              margin: 0, 
-              fontSize: 24, 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}>
-              <TeamOutlined className="pulse" />
-              Quản lý Người dùng
-            </h1>
-            <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              Quản lý tài khoản và phân quyền người dùng
-            </p>
-          </Col>
-          <Col>
+  const tabBarExtraContent =
+    activeTab === 'admin' || activeTab === 'employee'
+      ? {
+          left: (
             <Button
               type="primary"
-              icon={<ReloadOutlined />}
-              onClick={fetchUsers}
-              style={{
-                background: 'rgba(255,255,255,0.2)',
-                border: 'none',
-                color: '#fff',
-                fontWeight: 600,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'rgba(255,255,255,0.3)'
-                e.currentTarget.style.transform = 'rotate(180deg)'
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = 'rgba(255,255,255,0.2)'
-                e.currentTarget.style.transform = 'rotate(0deg)'
-              }}
+              icon={<PlusOutlined />}
+              className="users-tab-add-btn"
+              onClick={() => handleAddUser(activeTab === 'admin' ? 'admin' : null)}
             >
-              Làm mới
+              Thêm người dùng
             </Button>
-          </Col>
-        </Row>
-      </div>
+          ),
+        }
+      : undefined
 
+  return (
+    <div style={{ background: 'transparent', minHeight: '100%' }}>
       {/* Statistics */}
       <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
         <Col xs={12} sm={6}>
@@ -608,13 +570,16 @@ const Users = () => {
         }}
       >
         <Tabs
+          className="users-tabs"
+          style={{ '--users-tab-min-width': `${TAB_BAR_ITEM_MIN_WIDTH_CH}ch` }}
           activeKey={activeTab}
           onChange={setActiveTab}
+          tabBarExtraContent={tabBarExtraContent}
           items={[
             {
               key: 'admin',
               label: (
-                <Space>
+                <Space style={tabBarItemStyle}>
                   <SafetyOutlined />
                   <span>Quản trị</span>
                   <Badge count={adminUsers.length} style={{ backgroundColor: '#ff4d4f' }} />
@@ -622,17 +587,8 @@ const Users = () => {
               ),
               children: (
                 <div>
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ fontSize: 13, color: '#666' }}>
-                      Danh sách tài khoản quản trị viên dùng để đăng nhập App
-                    </div>
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      onClick={() => handleAddUser('admin')}
-                    >
-                      Thêm người dùng
-                    </Button>
+                  <div style={{ marginBottom: 16, fontSize: 13, color: '#666' }}>
+                    Danh sách tài khoản quản trị viên dùng để đăng nhập App
                   </div>
                   {adminUsers.length > 0 ? (
                     <Table
@@ -662,7 +618,7 @@ const Users = () => {
             {
               key: 'employee',
               label: (
-                <Space>
+                <Space style={tabBarItemStyle}>
                   <UsergroupAddOutlined />
                   <span>Nhân viên</span>
                   <Badge count={employeeUsers.length} style={{ backgroundColor: '#1890ff' }} />
@@ -670,17 +626,8 @@ const Users = () => {
               ),
               children: (
                 <div>
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ fontSize: 13, color: '#666' }}>
-                      Danh sách nhân viên dùng để phân công công việc
-                    </div>
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      onClick={() => handleAddUser()}
-                    >
-                      Thêm người dùng
-                    </Button>
+                  <div style={{ marginBottom: 16, fontSize: 13, color: '#666' }}>
+                    Danh sách nhân viên dùng để phân công công việc
                   </div>
                   {employeeUsers.length > 0 ? (
                     <Table
@@ -710,7 +657,7 @@ const Users = () => {
             {
               key: 'login-history',
               label: (
-                <Space>
+                <Space style={tabBarItemStyle}>
                   <HistoryOutlined />
                   <span>Lịch sử đăng nhập</span>
                   <Badge count={loginHistory.length} style={{ backgroundColor: '#13c2c2' }} />
@@ -860,7 +807,7 @@ const Users = () => {
             {
               key: 'roles',
               label: (
-                <Space>
+                <Space style={tabBarItemStyle}>
                   <SettingOutlined />
                   <span>Vai trò</span>
                   <Badge count={roles.length} style={{ backgroundColor: '#722ed1' }} />

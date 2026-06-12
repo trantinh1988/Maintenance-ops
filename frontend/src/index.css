@@ -479,6 +479,35 @@ body {
   text-align: left;
 }
 
+/* Users: nút Thêm và tab cùng kích thước */
+.users-tabs .ant-tabs-extra-content {
+  display: flex;
+  align-items: stretch;
+}
+
+.users-tabs .users-tab-add-btn {
+  min-width: var(--users-tab-min-width, 28ch) !important;
+  width: var(--users-tab-min-width, 28ch) !important;
+  height: auto !important;
+  padding: 12px 20px !important;
+  border-radius: 8px 8px 0 0 !important;
+  margin: 0 4px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.users-tabs .ant-tabs-tab {
+  min-width: var(--users-tab-min-width, 28ch) !important;
+  width: var(--users-tab-min-width, 28ch) !important;
+  justify-content: center !important;
+}
+
+.users-tabs .ant-tabs-tab .ant-tabs-tab-btn {
+  width: 100%;
+  text-align: center;
+}
+
 .ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
   color: #667eea !important;
   font-weight: 500 !important;
