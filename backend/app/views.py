@@ -1624,6 +1624,7 @@ class MaintenanceLogViewSet(viewsets.ModelViewSet):
 class IncidentViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     queryset = Incident.objects.select_related('building', 'system_type').prefetch_related(
         'assignments__user',
+        'equipment_list__equipment',
         Prefetch('personnel_tasks', queryset=PersonnelTask.objects.filter(work_type='incident').prefetch_related('assignments__user')),
     )
     serializer_class = IncidentSerializer

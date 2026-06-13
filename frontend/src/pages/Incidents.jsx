@@ -70,11 +70,13 @@ const Incidents = () => {
   const [transferModalVisible, setTransferModalVisible] = useState(false)
   const [selectedIncident, setSelectedIncident] = useState(null)
   const [buildings, setBuildings] = useState([])
-  const [systemTypes, setSystemTypes] = useState([])
+  const [buildingSystemTypes, setBuildingSystemTypes] = useState([])
   const [equipment, setEquipment] = useState([])
   const [users, setUsers] = useState([])
   const [form] = Form.useForm()
   const [transferForm] = Form.useForm()
+  const selectedBuildingInForm = Form.useWatch('building_id', form)
+  const selectedSystemTypeInForm = Form.useWatch('system_type_id', form)
   
   // Fetch buildings tree for cascade filter
   const { buildingsTree } = useBuildingsTree()
@@ -115,7 +117,6 @@ const Incidents = () => {
 
   useEffect(() => {
     fetchBuildings()
-    fetchSystemTypes()
     fetchUsers()
   }, [])
 
@@ -285,16 +286,6 @@ const Incidents = () => {
     }
   }
 
-  const fetchSystemTypes = async () => {
-    try {
-      const response = await api.get('/system-types')
-      setSystemTypes(getResponseData(response))
-    } catch (error) {
-      console.error('Error fetching system types:', error)
-      setSystemTypes([])
-    }
-  }
-
   const fetchUsers = async () => {
     try {
       const response = await api.get('/users')
@@ -312,21 +303,104 @@ const Incidents = () => {
   }
 
   const fetchEquipment = async (buildingId, systemTypeId) => {
+    if (!buildingId || !systemTypeId) {
+      setEquipment([])
+      return
+    }
     try {
       const response = await api.get('/equipment/', {
-        params: { building_id: buildingId, system_type_id: systemTypeId }
+        params: { building: buildingId, system_type: systemTypeId },
       })
-      setEquipment(getResponseData(response))
+      setEquipment(getResponseData(response) || [])
     } catch (error) {
       console.error('Error fetching equipment:', error)
       setEquipment([])
     }
   }
 
+  const fetchBuildingSystemTypes = async (buildingId) => {
+    if (!buildingId) {
+      setBuildingSystemTypes([])
+      return
+    }
+    try {
+      const response = await api.get(`/buildings/${buildingId}/`)
+      const types = response.data?.system_types || []
+      setBuildingSystemTypes(
+        types.map((st) => ({
+          id: st.id,
+          name: st.name || st.code || 'Unknown',
+          code: st.code || '',
+        }))
+      )
+    } catch (error) {
+      console.error('Error fetching building system types:', error)
+      setBuildingSystemTypes([])
+    }
+  }
+
+  // Lấy hệ thống theo công trình đã chọn trong modal
+  useEffect(() => {
+    if (!modalVisible) return
+    if (selectedBuildingInForm) {
+      fetchBuildingSystemTypes(selectedBuildingInForm)
+    } else {
+      setBuildingSystemTypes([])
+    }
+  }, [modalVisible, selectedBuildingInForm])
+
+  // Lấy thiết bị theo công trình + hệ thống đã chọn trong modal
+  useEffect(() => {
+    if (!modalVisible) return
+    if (selectedBuildingInForm && selectedSystemTypeInForm) {
+      fetchEquipment(selectedBuildingInForm, selectedSystemTypeInForm)
+    } else {
+      setEquipment([])
+    }
+  }, [modalVisible, selectedBuildingInForm, selectedSystemTypeInForm])
+
+  const formSystemTypeOptions = useMemo(() => {
+    const options = [...buildingSystemTypes]
+    if (modalVisible && selectedIncident) {
+      const systemTypeId = selectedIncident.system_type || selectedIncident.system_type_id
+      if (systemTypeId && !options.some((st) => st.id === systemTypeId)) {
+        options.push({
+          id: systemTypeId,
+          name: selectedIncident.system_type_name || `Hệ thống #${systemTypeId}`,
+          code: '',
+        })
+      }
+    }
+    return options
+  }, [buildingSystemTypes, selectedIncident, modalVisible])
+
+  const equipmentOptions = useMemo(() => {
+    const map = new Map()
+    ;(equipment || []).forEach((eq) => {
+      if (eq?.id != null) map.set(eq.id, eq)
+    })
+    if (modalVisible && selectedIncident?.equipment_list) {
+      selectedIncident.equipment_list.forEach((item) => {
+        const id = item.equipment ?? item.equipment_id
+        if (id != null && !map.has(id)) {
+          map.set(id, {
+            id,
+            name: item.equipment_name || `Thiết bị #${id}`,
+            model: item.equipment_model || null,
+          })
+        }
+      })
+    }
+    return Array.from(map.values())
+  }, [equipment, selectedIncident, modalVisible])
+
   const handleCreate = () => {
     setSelectedIncident(null)
     setSelectedCategory(null)
     setSelectedZone(null)
+    setPendingEditIncident(null)
+    setBuildingSystemTypes([])
+    setEquipment([])
     form.resetFields()
     setModalVisible(true)
   }
@@ -435,11 +509,28 @@ const Incidents = () => {
     }
   }
 
-  const handleEdit = (incident) => {
-    setSelectedIncident(incident)
-    setPendingEditIncident(incident)
-    const buildingId = incident.building || incident.building_id
-    const systemTypeId = incident.system_type || incident.system_type_id
+  const handleEdit = async (incident) => {
+    const incidentId = incident?.id
+    if (!incidentId) {
+      message.error('Không tìm thấy ID sự cố')
+      return
+    }
+
+    let fullIncident = incident
+    try {
+      const response = await api.get(`/incidents/${incidentId}/`)
+      fullIncident = response.data
+    } catch (error) {
+      console.error('Error fetching incident for edit:', error)
+    }
+
+    setSelectedIncident(fullIncident)
+    setPendingEditIncident(fullIncident)
+    const buildingId = fullIncident.building || fullIncident.building_id
+    const systemTypeId = fullIncident.system_type || fullIncident.system_type_id
+    const equipmentIds = (fullIncident.equipment_list || [])
+      .map((eq) => eq.equipment ?? eq.equipment_id)
+      .filter((id) => id != null)
     
     // Tìm category và zone từ building_id
     let categoryId = null
@@ -459,17 +550,12 @@ const Incidents = () => {
       zone_id: zoneId,
       building_id: buildingId,
       system_type_id: systemTypeId,
-      title: incident.title,
-      error_description: incident.error_description || null,
-      priority: incident.priority || 'medium',
-      status: incident.status || 'open',
-      is_chargeable: incident.is_chargeable || false,
-      equipment_ids: incident.equipment_list?.map(eq => eq.equipment || eq.equipment_id) || [],
+      title: fullIncident.title,
+      error_description: fullIncident.error_description || null,
+      priority: fullIncident.priority || 'medium',
+      equipment_ids: equipmentIds,
     })
-    
-    if (buildingId && systemTypeId) {
-      fetchEquipment(buildingId, systemTypeId)
-    }
+
     setModalVisible(true)
   }
 
@@ -525,23 +611,25 @@ const Incidents = () => {
 
   const handleSubmit = async (values) => {
     try {
-      // Prepare incident data with correct field names
       const incidentData = {
-        building: values.building_id, // Use 'building' not 'building_id' for serializer
-        system_type: values.system_type_id, // Use 'system_type' not 'system_type_id'
+        building: values.building_id,
+        system_type: values.system_type_id,
         title: values.title,
         error_description: values.error_description || null,
         priority: values.priority || 'medium',
-        status: values.status || 'open',
-        is_chargeable: values.is_chargeable || false,
-        equipment_ids: values.equipment_ids || [], // Include equipment_ids for backend to process
+        equipment_ids: values.equipment_ids || [],
       }
-      
+
       if (selectedIncident) {
+        // Chỉ cập nhật các trường trên form — không gửi status để giữ nguyên trạng thái hiện tại
         await api.put(`/incidents/${selectedIncident.id}/`, incidentData)
         message.success('Cập nhật thành công')
       } else {
-        await api.post('/incidents/', incidentData)
+        await api.post('/incidents/', {
+          ...incidentData,
+          status: 'open',
+          is_chargeable: false,
+        })
         message.success('Tạo sự cố thành công')
       }
       
@@ -550,6 +638,8 @@ const Incidents = () => {
       setSelectedIncident(null)
       setSelectedCategory(null)
       setSelectedZone(null)
+      setPendingEditIncident(null)
+      setBuildingSystemTypes([])
       setEquipment([])
       fetchIncidents()
     } catch (error) {
@@ -565,6 +655,7 @@ const Incidents = () => {
   const handleCategoryChange = (categoryId) => {
     setSelectedCategory(categoryId)
     setSelectedZone(null)
+    setBuildingSystemTypes([])
     form.setFieldsValue({ 
       zone_id: null,
       building_id: null,
@@ -576,6 +667,7 @@ const Incidents = () => {
 
   const handleZoneChange = (zoneId) => {
     setSelectedZone(zoneId)
+    setBuildingSystemTypes([])
     form.setFieldsValue({ 
       building_id: null,
       system_type_id: null,
@@ -584,15 +676,14 @@ const Incidents = () => {
     setEquipment([])
   }
 
-  const handleBuildingChange = (buildingId) => {
+  const handleBuildingChange = () => {
+    setBuildingSystemTypes([])
     form.setFieldsValue({ system_type_id: null, equipment_ids: [] })
     setEquipment([])
   }
 
-  const handleSystemChange = (buildingId, systemTypeId) => {
-    if (buildingId && systemTypeId) {
-      fetchEquipment(buildingId, systemTypeId)
-    }
+  const handleSystemChange = () => {
+    form.setFieldsValue({ equipment_ids: [] })
   }
 
   const handleExportExcel = () => {
@@ -1249,6 +1340,8 @@ const Incidents = () => {
           setSelectedCategory(null)
           setSelectedZone(null)
           setPendingEditIncident(null)
+          setBuildingSystemTypes([])
+          setEquipment([])
           form.resetFields()
         }}
         onOk={() => form.submit()}
@@ -1323,14 +1416,16 @@ const Incidents = () => {
             rules={[{ required: true, message: 'Vui lòng chọn hệ thống' }]}
           >
             <Select
-              placeholder="Chọn hệ thống"
-              onChange={(value) => {
-                const buildingId = form.getFieldValue('building_id')
-                handleSystemChange(buildingId, value)
-              }}
+              placeholder={selectedBuildingInForm ? 'Chọn hệ thống' : 'Vui lòng chọn công trình trước'}
+              onChange={handleSystemChange}
+              disabled={!selectedBuildingInForm || formSystemTypeOptions.length === 0}
+              showSearch
+              filterOption={(input, option) =>
+                (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
+              }
             >
-              {systemTypes.map((system) => (
-                <Select.Option key={system.id} value={system.id}>
+              {formSystemTypeOptions.map((system) => (
+                <Select.Option key={system.id} value={system.id} label={system.name}>
                   {system.name}
                 </Select.Option>
               ))}
@@ -1342,10 +1437,16 @@ const Incidents = () => {
           >
             <Select
               mode="multiple"
-              placeholder="Chọn thiết bị liên quan"
-              disabled={equipment.length === 0}
+              placeholder={
+                !selectedBuildingInForm || !selectedSystemTypeInForm
+                  ? 'Vui lòng chọn công trình và hệ thống trước'
+                  : equipmentOptions.length === 0
+                    ? 'Không có thiết bị cho hệ thống này'
+                    : 'Chọn thiết bị liên quan'
+              }
+              disabled={!selectedBuildingInForm || !selectedSystemTypeInForm || equipmentOptions.length === 0}
             >
-              {equipment.map((eq) => (
+              {equipmentOptions.map((eq) => (
                 <Select.Option key={eq.id} value={eq.id}>
                   {eq.name} - {eq.model || 'N/A'}
                 </Select.Option>
@@ -1397,6 +1498,25 @@ const Incidents = () => {
             <Descriptions bordered column={2} style={{ marginBottom: 24 }}>
               <Descriptions.Item label="Công trình">{selectedIncident.building_name || '-'}</Descriptions.Item>
               <Descriptions.Item label="Hệ thống">{selectedIncident.system_type_name || '-'}</Descriptions.Item>
+              <Descriptions.Item label="Thiết bị" span={2}>
+                {(() => {
+                  const list = selectedIncident.equipment_list || []
+                  if (list.length === 0) return '-'
+                  return (
+                    <Space wrap size={[4, 4]}>
+                      {list.map((item, index) => {
+                        const name = item.equipment_name || `Thiết bị #${item.equipment ?? item.equipment_id ?? index + 1}`
+                        const label = item.equipment_model ? `${name} - ${item.equipment_model}` : name
+                        return (
+                          <Tag key={item.id ?? item.equipment ?? index} icon={<ToolOutlined />}>
+                            {label}
+                          </Tag>
+                        )
+                      })}
+                    </Space>
+                  )
+                })()}
+              </Descriptions.Item>
               <Descriptions.Item label="Mức độ">
                 {(() => {
                   const priorityColors = {

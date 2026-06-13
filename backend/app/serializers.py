@@ -680,7 +680,7 @@ class IncidentListSerializer(serializers.ModelSerializer):
 class IncidentSerializer(serializers.ModelSerializer):
     building_name = serializers.CharField(source='building.name', read_only=True)
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
-    equipment_list = IncidentEquipmentSerializer(source='incident_equipment', many=True, read_only=True)
+    equipment_list = IncidentEquipmentSerializer(many=True, read_only=True)
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
     assigned_to_name = serializers.CharField(source='assigned_to.full_name', read_only=True)
     # Trạng thái và nhân viên từ Công việc đột xuất (PersonnelTask work_type='incident') nếu có
