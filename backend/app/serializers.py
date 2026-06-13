@@ -1216,6 +1216,11 @@ class BackupScheduleSerializer(serializers.ModelSerializer):
     created_by_name = serializers.SerializerMethodField()
     frequency_display = serializers.CharField(source='get_frequency_display', read_only=True)
     storage_path = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    days_of_week = serializers.ListField(
+        child=serializers.IntegerField(min_value=0, max_value=6),
+        required=False,
+        allow_empty=True,
+    )
     
     def get_created_by_name(self, obj):
         return obj.created_by.full_name if obj.created_by else None
@@ -1248,6 +1253,7 @@ class BackupScheduleSerializer(serializers.ModelSerializer):
                     'frequency_display': instance.get_frequency_display(),
                     'time': instance.time.strftime('%H:%M:%S') if instance.time else None,
                     'day_of_week': instance.day_of_week,
+                    'days_of_week': getattr(instance, 'days_of_week', []) or [],
                     'day_of_month': instance.day_of_month,
                     'is_active': instance.is_active,
                     'max_backups': instance.max_backups,
@@ -1269,6 +1275,50 @@ class BackupScheduleSerializer(serializers.ModelSerializer):
                     'name': getattr(instance, 'name', ''),
                     'error': 'Serialization error'
                 }
+
+
+class AutoBackupSettingsSerializer(serializers.ModelSerializer):
+    max_backups = serializers.IntegerField(read_only=True, default=5)
+    weekday_labels = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BackupSchedule
+        fields = [
+            'id',
+            'is_active',
+            'days_of_week',
+            'time',
+            'max_backups',
+            'last_run',
+            'next_run',
+            'weekday_labels',
+        ]
+        read_only_fields = ['id', 'max_backups', 'last_run', 'next_run', 'weekday_labels']
+
+    def get_weekday_labels(self, obj):
+        from .backup_schedule_utils import WEEKDAY_LABELS
+        return WEEKDAY_LABELS
+
+    def validate_days_of_week(self, value):
+        if value is None:
+            return []
+        normalized = sorted({int(d) for d in value if 0 <= int(d) <= 6})
+        return normalized
+
+    def validate(self, attrs):
+        is_active = attrs.get('is_active', getattr(self.instance, 'is_active', False))
+        days = attrs.get('days_of_week', getattr(self.instance, 'days_of_week', None) or [])
+        if is_active and not days:
+            raise serializers.ValidationError({
+                'days_of_week': 'Vui lòng chọn ít nhất một ngày trong tuần.',
+            })
+        return attrs
+
+    def update(self, instance, validated_data):
+        validated_data['max_backups'] = 5
+        validated_data['frequency'] = 'weekly'
+        validated_data['name'] = 'Backup tự động'
+        return super().update(instance, validated_data)
 
 
 class BackupSerializer(serializers.ModelSerializer):

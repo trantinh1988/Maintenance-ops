@@ -77,6 +77,13 @@ export const getResponseData = (response) => {
   return []
 }
 
+/** Lấy object từ API response (không dùng getResponseData — hàm đó trả [] với object). */
+export const getResponseObject = (response) => {
+  const data = response?.data
+  if (data && typeof data === 'object' && !Array.isArray(data)) return data
+  return null
+}
+
 /**
  * Lấy toàn bộ dữ liệu từ API có phân trang (lặp theo next/count).
  * Dùng khi backend trả { results, count, next } hoặc mảng trực tiếp.

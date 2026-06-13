@@ -19,12 +19,15 @@ import {
   Descriptions,
   Badge,
   Upload,
+  Switch,
+  Checkbox,
+  TimePicker,
+  Divider,
 } from 'antd'
 import {
   DatabaseOutlined,
   DownloadOutlined,
   DeleteOutlined,
-  ReloadOutlined,
   PlusOutlined,
   CloudDownloadOutlined,
   CloudUploadOutlined,
@@ -33,9 +36,46 @@ import {
   WarningOutlined,
   FileZipOutlined,
   HistoryOutlined,
+  ScheduleOutlined,
+  SaveOutlined,
 } from '@ant-design/icons'
-import api, { getResponseData } from '../utils/api'
+import api, { getResponseData, getResponseObject } from '../utils/api'
 import dayjs from 'dayjs'
+import customParseFormat from 'dayjs/plugin/customParseFormat'
+
+dayjs.extend(customParseFormat)
+
+const WEEKDAY_OPTIONS = [
+  { label: 'Thứ Hai', value: 0 },
+  { label: 'Thứ Ba', value: 1 },
+  { label: 'Thứ Tư', value: 2 },
+  { label: 'Thứ Năm', value: 3 },
+  { label: 'Thứ Sáu', value: 4 },
+  { label: 'Thứ Bảy', value: 5 },
+  { label: 'Chủ Nhật', value: 6 },
+]
+
+const parseAutoSettingsTime = (timeStr) => {
+  if (!timeStr) return dayjs('02:00', 'HH:mm')
+  const parsed = dayjs(timeStr, ['HH:mm:ss', 'HH:mm'], true)
+  return parsed.isValid() ? parsed : dayjs('02:00', 'HH:mm')
+}
+
+const applyAutoSettingsToForm = (form, data) => {
+  form.setFieldsValue({
+    is_active: Boolean(data?.is_active),
+    days_of_week: Array.isArray(data?.days_of_week) ? data.days_of_week : [0, 1, 2, 3, 4],
+    time: parseAutoSettingsTime(data?.time),
+  })
+}
+
+const getBackupDescriptionLabel = (record) => {
+  if (record?.status === 'failed' && record?.description?.startsWith('Lỗi:')) {
+    return record.description
+  }
+  if (record?.schedule) return 'Auto backup'
+  return 'Manual backup'
+}
 
 const Backup = () => {
   const [backups, setBackups] = useState([])
@@ -48,9 +88,14 @@ const Backup = () => {
   const [selectedBackup, setSelectedBackup] = useState(null)
   const [form] = Form.useForm()
   const [uploadForm] = Form.useForm()
+  const [autoSettings, setAutoSettings] = useState(null)
+  const [autoSettingsLoading, setAutoSettingsLoading] = useState(false)
+  const [autoSettingsSaving, setAutoSettingsSaving] = useState(false)
+  const [autoForm] = Form.useForm()
 
   useEffect(() => {
     fetchBackups()
+    fetchAutoSettings()
   }, [])
 
   const fetchBackups = async () => {
@@ -72,6 +117,55 @@ const Backup = () => {
       setBackups([])
     } finally {
       setLoading(false)
+    }
+  }
+
+  const fetchAutoSettings = async () => {
+    try {
+      setAutoSettingsLoading(true)
+      const response = await api.get('/backup-schedules/auto-settings/')
+      const data = getResponseObject(response)
+      if (!data) {
+        message.error('Không đọc được cấu hình backup tự động')
+        return
+      }
+      setAutoSettings(data)
+      applyAutoSettingsToForm(autoForm, data)
+    } catch (error) {
+      console.error('Error fetching auto backup settings:', error)
+      message.error('Lỗi khi tải cấu hình backup tự động')
+    } finally {
+      setAutoSettingsLoading(false)
+    }
+  }
+
+  const handleSaveAutoSettings = async () => {
+    try {
+      const values = await autoForm.validateFields()
+      setAutoSettingsSaving(true)
+      const payload = {
+        is_active: values.is_active,
+        days_of_week: values.days_of_week || [],
+        time: values.time ? values.time.format('HH:mm:ss') : '02:00:00',
+      }
+      const response = await api.put('/backup-schedules/auto-settings/', payload)
+      const data = getResponseObject(response)
+      if (!data) {
+        message.error('Lưu thành công nhưng không đọc được phản hồi từ server')
+        return
+      }
+      setAutoSettings(data)
+      applyAutoSettingsToForm(autoForm, data)
+      message.success('Đã lưu cấu hình backup tự động')
+    } catch (error) {
+      if (error?.errorFields) return
+      console.error('Error saving auto backup settings:', error)
+      const detail = error.response?.data?.days_of_week?.[0]
+        || error.response?.data?.detail
+        || 'Lỗi khi lưu cấu hình backup tự động'
+      message.error(detail)
+    } finally {
+      setAutoSettingsSaving(false)
     }
   }
 
@@ -277,7 +371,7 @@ const Backup = () => {
   const handleViewDetail = async (backupId) => {
     try {
       const response = await api.get(`/backups/${backupId}/`)
-      setSelectedBackup(getResponseData(response))
+      setSelectedBackup(getResponseObject(response))
       setDetailModalVisible(true)
     } catch (error) {
       console.error('Error fetching backup detail:', error)
@@ -354,7 +448,7 @@ const Backup = () => {
       title: 'Mô tả',
       dataIndex: 'description',
       key: 'description',
-      render: (text) => text || '-',
+      render: (_, record) => getBackupDescriptionLabel(record),
       ellipsis: true,
     },
     {
@@ -436,112 +530,128 @@ const Backup = () => {
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Header */}
-      <div
-        className="fade-in"
-        style={{
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          padding: '24px 32px',
-          borderRadius: 16,
-          marginBottom: 24,
-          boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)',
-          position: 'relative',
-          overflow: 'hidden',
+      {/* Backup tự động */}
+      <Card
+        className="fade-in glass"
+        styles={{
+          header: { width: '100%', padding: '16px 24px' },
+          title: { flex: 1, margin: 0, padding: 0, fontSize: 14, fontWeight: 'normal', lineHeight: 1 },
         }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            top: -50,
-            right: -50,
-            width: 200,
-            height: 200,
-            background: 'rgba(255, 255, 255, 0.1)',
-            borderRadius: '50%',
-            filter: 'blur(40px)',
-            animation: 'float 6s ease-in-out infinite',
-          }}
-        />
-        <Row justify="space-between" align="middle" style={{ position: 'relative', zIndex: 1 }}>
-          <Col>
-            <h1
-              style={{
-                color: '#fff',
-                margin: 0,
-                fontSize: 24,
-                fontWeight: 'bold',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              <DatabaseOutlined className="pulse" />
-              Backup Dữ Liệu
-            </h1>
-            <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              Sao lưu và khôi phục dữ liệu hệ thống
-            </p>
-          </Col>
-          <Col>
-            <Space>
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={fetchBackups}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                  fontWeight: 600,
-                }}
-              >
-                Làm mới
-              </Button>
+        title={
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              width: '100%',
+              gap: 16,
+              flexWrap: 'nowrap',
+            }}
+          >
+            <Space align="center" size="middle" style={{ flexWrap: 'nowrap' }}>
+              <ScheduleOutlined style={{ color: '#722ed1', fontSize: 16 }} />
+              <span style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>Backup tự động</span>
+              {autoSettings?.is_active && (
+                <Badge status="processing" text="Đang bật" style={{ whiteSpace: 'nowrap' }} />
+              )}
               <Button
                 type="primary"
+                size="middle"
+                icon={<SaveOutlined />}
+                loading={autoSettingsSaving}
+                onClick={handleSaveAutoSettings}
+              >
+                Lưu cấu hình
+              </Button>
+            </Space>
+            <Space align="center" size="middle" style={{ flexWrap: 'nowrap', flexShrink: 0 }}>
+              <Button
+                type="primary"
+                size="middle"
                 icon={<PlusOutlined />}
                 onClick={handleCreateBackup}
                 loading={creating}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                  fontWeight: 600,
-                }}
               >
                 Tạo Backup
               </Button>
               <Button
+                size="middle"
                 icon={<CloudUploadOutlined />}
                 onClick={() => setUploadModalVisible(true)}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                  fontWeight: 600,
-                }}
               >
                 Restore từ File
               </Button>
             </Space>
-          </Col>
-        </Row>
-      </div>
-
-      {/* Warning Alert */}
-      <Alert
-        message="Backup dữ liệu hệ thống (không gồm media)"
-        description={
-          <div>
-            <p style={{ marginBottom: 4 }}>Backup bao gồm: toàn bộ dữ liệu database (tổ chức, công trình, thiết bị, bảo trì, sự cố, sửa chữa, dự án, nhân sự, v.v.) và <strong>cấu hình lịch backup</strong>.</p>
-            <p style={{ marginBottom: 4 }}><strong>Không backup file media/đính kèm</strong> (PDF/ảnh) để giảm dung lượng file và giúp restore nhanh, ổn định hơn.</p>
-            <p style={{ marginBottom: 0 }}>Hãy tạo backup định kỳ để phòng ngừa mất mát dữ liệu khi hệ thống gặp sự cố.</p>
           </div>
         }
-        type="info"
-        showIcon
-        style={{ marginBottom: 24 }}
-        closable
-      />
+        style={{
+          borderRadius: 16,
+          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+          marginBottom: 24,
+        }}
+        loading={autoSettingsLoading}
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="Hệ thống chỉ giữ tối đa 5 file backup gần nhất (auto và manual gộp chung). File cũ hơn sẽ bị xóa tự động."
+        />
+        <Form form={autoForm} layout="vertical">
+          <Row gutter={[24, 0]} align="middle">
+            <Col xs={24} md={8}>
+              <Form.Item
+                name="is_active"
+                label="Bật backup tự động"
+                valuePropName="checked"
+              >
+                <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item
+                name="time"
+                label="Giờ chạy backup trong ngày"
+                rules={[{ required: true, message: 'Vui lòng chọn giờ' }]}
+              >
+                <TimePicker format="HH:mm" style={{ width: '100%' }} minuteStep={5} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Descriptions column={1} size="small">
+                <Descriptions.Item label="Lần chạy cuối">
+                  {autoSettings?.last_run
+                    ? dayjs(autoSettings.last_run).format('DD/MM/YYYY HH:mm')
+                    : 'Chưa có'}
+                </Descriptions.Item>
+                <Descriptions.Item label="Lần chạy tiếp theo">
+                  {autoSettings?.is_active && autoSettings?.next_run
+                    ? dayjs(autoSettings.next_run).format('DD/MM/YYYY HH:mm')
+                    : autoSettings?.is_active ? 'Đang tính...' : '—'}
+                </Descriptions.Item>
+              </Descriptions>
+            </Col>
+          </Row>
+          <Divider style={{ margin: '8px 0 16px' }} />
+          <Form.Item
+            name="days_of_week"
+            label="Chọn ngày trong tuần"
+            rules={[
+              {
+                validator: (_, value) => {
+                  const isActive = autoForm.getFieldValue('is_active')
+                  if (isActive && (!value || value.length === 0)) {
+                    return Promise.reject('Vui lòng chọn ít nhất một ngày')
+                  }
+                  return Promise.resolve()
+                },
+              },
+            ]}
+          >
+            <Checkbox.Group options={WEEKDAY_OPTIONS} />
+          </Form.Item>
+        </Form>
+      </Card>
 
       {/* Statistics */}
       <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
@@ -681,7 +791,7 @@ const Backup = () => {
               {getStatusTag(selectedBackup.status)}
             </Descriptions.Item>
             <Descriptions.Item label="Mô tả">
-              {selectedBackup.description || '-'}
+              {getBackupDescriptionLabel(selectedBackup)}
             </Descriptions.Item>
             {selectedBackup.status === 'completed' && (
               <>

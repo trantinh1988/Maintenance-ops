@@ -9,12 +9,16 @@ Hoặc Windows Task Scheduler:
 python manage.py run_scheduled_backups
 """
 import logging
-from datetime import datetime, timedelta
 from django.core.management.base import BaseCommand
 from django.utils import timezone
-from django.conf import settings
-from app.models import BackupSchedule, Backup
-from app.backup_views import BackupViewSet
+from app.models import BackupSchedule
+from app.backup_views import start_backup
+from app.backup_schedule_utils import (
+    calculate_next_run,
+    get_auto_backup_schedule,
+    refresh_schedule_next_run,
+    should_run_schedule,
+)
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
@@ -39,7 +43,8 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS('Kiểm tra scheduled backups...'))
         self.stdout.write('=' * 60)
         
-        # Lấy tất cả các schedule đang active
+        get_auto_backup_schedule()
+
         schedules = BackupSchedule.objects.filter(is_active=True)
         
         if not schedules.exists():
@@ -50,87 +55,61 @@ class Command(BaseCommand):
         self.stdout.write('')
         
         now = timezone.now()
-        backup_viewset = BackupViewSet()
         ran_count = 0
         
         for schedule in schedules:
             try:
-                # Kiểm tra xem có đến giờ chạy không
-                should_run = False
-                
                 if force:
                     should_run = True
-                    reason = "Force mode"
-                elif schedule.next_run and schedule.next_run <= now:
-                    should_run = True
-                    reason = f"Đã đến giờ (next_run: {schedule.next_run})"
-                elif not schedule.next_run:
-                    # Nếu chưa có next_run, tính toán lần đầu
-                    should_run = True
-                    reason = "Lần chạy đầu tiên"
+                    reason = 'Force mode'
+                else:
+                    should_run, reason = should_run_schedule(schedule, now)
                 
                 if not should_run:
                     self.stdout.write(
                         self.style.WARNING(
-                            f'⏭️  Bỏ qua: {schedule.name} - Chưa đến giờ (next_run: {schedule.next_run})'
+                            f'⏭️  Bỏ qua: {schedule.name} - {reason}'
                         )
                     )
                     continue
                 
                 self.stdout.write(f'🔄 Đang chạy: {schedule.name} - {reason}')
                 
-                # Tạo backup
                 try:
-                    # Tạo request object giả để gọi create_backup
-                    from unittest.mock import Mock
-                    mock_request = Mock()
-                    # Lấy user từ schedule hoặc tìm admin user đầu tiên
                     if schedule.created_by:
-                        mock_request.user = schedule.created_by
+                        user = schedule.created_by
                     else:
-                        # Tìm admin user đầu tiên
-                        admin_user = User.objects.filter(role='admin', status='active').first()
-                        mock_request.user = admin_user if admin_user else None
-                    mock_request.schedule = schedule  # Gán schedule để create_backup có thể lấy storage_path
-                    mock_request.data = {
-                        'description': f'Auto backup từ schedule: {schedule.name}',
-                        'storage_path': schedule.storage_path if schedule.storage_path else None
-                    }
-                    
-                    # Gọi create_backup
-                    response = backup_viewset.create_backup(mock_request)
-                    
-                    if response.status_code == 201:
+                        user = User.objects.filter(role='admin', status='active').first()
+                    if not user:
+                        raise RuntimeError('Không tìm thấy user admin để chạy backup tự động')
+
+                    backup = start_backup(
+                        user=user,
+                        schedule=schedule,
+                        storage_path=schedule.storage_path if schedule.storage_path else None,
+                        sync=True,
+                    )
+                    if backup.status == 'completed':
                         self.stdout.write(
-                            self.style.SUCCESS(f'✅ Backup thành công: {schedule.name}')
+                            self.style.SUCCESS(
+                                f'✅ Backup hoàn thành #{backup.id}: {backup.filename} ({backup.file_size} bytes)'
+                            )
                         )
-                        
-                        # Cập nhật last_run và tính next_run
                         schedule.last_run = now
-                        schedule.next_run = self._calculate_next_run(schedule, now)
-                        schedule.save()
-                        
+                        refresh_schedule_next_run(schedule, now)
                         ran_count += 1
-                        
-                        # Xóa các backup cũ nếu vượt quá max_backups
-                        if schedule.max_backups > 0:
-                            self._cleanup_old_backups(schedule)
                     else:
                         self.stdout.write(
-                            self.style.ERROR(f'❌ Backup thất bại: {schedule.name} - {response.data}')
+                            self.style.ERROR(
+                                f'❌ Backup thất bại #{backup.id}: {backup.description}'
+                            )
                         )
-                        schedule.last_run = now
-                        schedule.next_run = self._calculate_next_run(schedule, now)
-                        schedule.save()
                         
                 except Exception as e:
                     self.stdout.write(
                         self.style.ERROR(f'❌ Lỗi khi tạo backup: {schedule.name} - {str(e)}')
                     )
                     logger.error(f"Error running scheduled backup {schedule.id}: {str(e)}", exc_info=True)
-                    schedule.last_run = now
-                    schedule.next_run = self._calculate_next_run(schedule, now)
-                    schedule.save()
                 
                 self.stdout.write('')
                 
@@ -143,89 +122,3 @@ class Command(BaseCommand):
         self.stdout.write('=' * 60)
         self.stdout.write(self.style.SUCCESS(f'Hoàn thành! Đã chạy {ran_count} backup(s).'))
         self.stdout.write('=' * 60)
-
-    def _calculate_next_run(self, schedule, current_time):
-        """Tính toán thời gian chạy tiếp theo"""
-        from datetime import date
-        
-        # Lấy thời gian từ schedule.time
-        backup_time = schedule.time
-        
-        if schedule.frequency == 'daily':
-            # Hàng ngày: ngày mai cùng giờ
-            next_date = current_time.date() + timedelta(days=1)
-            next_run = datetime.combine(next_date, backup_time)
-            return timezone.make_aware(next_run)
-        
-        elif schedule.frequency == 'weekly':
-            # Hàng tuần: tuần sau cùng ngày trong tuần
-            if schedule.day_of_week is None:
-                # Nếu chưa set day_of_week, dùng ngày hiện tại
-                day_of_week = current_time.weekday()
-            else:
-                day_of_week = schedule.day_of_week
-            
-            days_ahead = day_of_week - current_time.weekday()
-            if days_ahead <= 0:  # Nếu đã qua ngày này trong tuần
-                days_ahead += 7
-            
-            next_date = current_time.date() + timedelta(days=days_ahead)
-            next_run = datetime.combine(next_date, backup_time)
-            return timezone.make_aware(next_run)
-        
-        elif schedule.frequency == 'monthly':
-            # Hàng tháng: tháng sau cùng ngày
-            if schedule.day_of_month is None:
-                # Nếu chưa set day_of_month, dùng ngày hiện tại
-                day_of_month = current_time.day
-            else:
-                day_of_month = schedule.day_of_month
-            
-            # Tính tháng tiếp theo
-            if current_time.month == 12:
-                next_month = 1
-                next_year = current_time.year + 1
-            else:
-                next_month = current_time.month + 1
-                next_year = current_time.year
-            
-            # Đảm bảo day_of_month hợp lệ cho tháng đó
-            try:
-                next_date = date(next_year, next_month, day_of_month)
-            except ValueError:
-                # Nếu ngày không hợp lệ (ví dụ: 31/2), dùng ngày cuối tháng
-                from calendar import monthrange
-                last_day = monthrange(next_year, next_month)[1]
-                next_date = date(next_year, next_month, last_day)
-            
-            next_run = datetime.combine(next_date, backup_time)
-            return timezone.make_aware(next_run)
-        
-        return None
-
-    def _cleanup_old_backups(self, schedule):
-        """Xóa các backup cũ nếu vượt quá max_backups (chỉ backup thuộc schedule này)."""
-        try:
-            import os
-            backups = Backup.objects.filter(
-                schedule_id=schedule.id,
-                status='completed',
-            ).order_by('-created_at')
-            if backups.count() <= schedule.max_backups:
-                return
-            backups_to_delete = list(backups[schedule.max_backups:])
-            deleted_count = 0
-            for backup in backups_to_delete:
-                try:
-                    if backup.file_path and os.path.exists(backup.file_path):
-                        os.remove(backup.file_path)
-                    backup.delete()
-                    deleted_count += 1
-                except Exception as e:
-                    logger.warning(f"Error deleting backup {backup.id}: {str(e)}")
-            if deleted_count > 0:
-                self.stdout.write(
-                    self.style.WARNING(f'🗑️  Đã xóa {deleted_count} backup(s) cũ.')
-                )
-        except Exception as e:
-            logger.warning(f"Error cleaning up old backups: {str(e)}")

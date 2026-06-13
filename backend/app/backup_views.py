@@ -49,10 +49,37 @@ def _sort_json_files_by_dependency(json_files):
     return sorted(json_files, key=sort_key)
 
 
+def _mysql_subprocess_env(password):
+    return {**os.environ, 'MYSQL_PWD': password}
+
+
+def _mysqldump_base_args(host, port, user):
+    return [
+        'mysqldump',
+        f'--host={host}',
+        f'--port={port}',
+        f'--user={user}',
+        '--skip-ssl',
+    ]
+
+
+def _mysql_base_args(host, port, user):
+    return [
+        'mysql',
+        f'--host={host}',
+        f'--port={port}',
+        f'--user={user}',
+        '--skip-ssl',
+    ]
+
+
 def _run_backup_sync(backup_id, storage_path):
     """
     Chạy backup thực tế (zip + DB) trong thread. Cập nhật bản ghi Backup khi xong.
     """
+    from django.db import close_old_connections
+
+    close_old_connections()
     try:
         backup = Backup.objects.get(pk=backup_id)
     except Backup.DoesNotExist:
@@ -110,19 +137,19 @@ def _run_backup_sync(backup_id, storage_path):
                     db_name, db_user, db_password = db_config['NAME'], db_config['USER'], db_config['PASSWORD']
                     db_host, db_port = db_config.get('HOST', 'localhost'), db_config.get('PORT', '3306')
                     temp_sql_file = os.path.join(tempfile.gettempdir(), f'mysql_backup_{timestamp}.sql')
-                    mysqldump_cmd = [
-                        'mysqldump', f'--host={db_host}', f'--port={db_port}',
-                        f'--user={db_user}', f'--password={db_password}',
+                    mysqldump_cmd = _mysqldump_base_args(db_host, db_port, db_user) + [
                         '--single-transaction', '--routines', '--triggers', '--events', '--add-drop-table', db_name
                     ]
                     with open(temp_sql_file, 'w', encoding='utf-8') as sql_file:
                         result = subprocess.run(
                             mysqldump_cmd, stdout=sql_file, stderr=subprocess.PIPE, text=True,
-                            env={**os.environ, 'MYSQL_PWD': db_password}
+                            env=_mysql_subprocess_env(db_password),
                         )
                     if result.returncode == 0:
                         zipf.write(temp_sql_file, 'database.sql')
                         logger.info(f"[BACKUP] ✓ Backed up MySQL database")
+                    else:
+                        logger.warning(f"[BACKUP] MySQL dump failed: {result.stderr.strip()}")
                     try:
                         os.remove(temp_sql_file)
                     except Exception:
@@ -137,6 +164,13 @@ def _run_backup_sync(backup_id, storage_path):
         backup.status = 'completed'
         backup.save()
         logger.info(f"[BACKUP] ✓ Backup completed: {filename} ({file_size} bytes)")
+        try:
+            from .backup_schedule_utils import cleanup_old_backups
+            deleted = cleanup_old_backups()
+            if deleted:
+                logger.info(f"[BACKUP] Cleaned up {deleted} old backup(s)")
+        except Exception as e:
+            logger.warning(f"[BACKUP] Cleanup failed: {e}")
     except Exception as e:
         logger.error(f"[BACKUP] Error: {str(e)}\n{traceback.format_exc()}")
         try:
@@ -145,6 +179,34 @@ def _run_backup_sync(backup_id, storage_path):
             backup.save()
         except Exception:
             pass
+    finally:
+        close_old_connections()
+
+
+def start_backup(*, user, description='', schedule=None, storage_path=None, sync=False):
+    """Tạo bản ghi backup và chạy xử lý trong thread nền (hoặc đồng bộ nếu sync=True)."""
+    if not description:
+        description = 'Auto backup' if schedule else 'Manual backup'
+    backup = Backup.objects.create(
+        status='in_progress',
+        created_by=user,
+        description=description,
+        schedule=schedule,
+    )
+    logger.info(f"[BACKUP] Created backup record: {backup.id}")
+    if not storage_path and schedule and getattr(schedule, 'storage_path', None):
+        storage_path = schedule.storage_path
+    if sync:
+        _run_backup_sync(backup.id, storage_path)
+        backup.refresh_from_db()
+        return backup
+    thread = threading.Thread(
+        target=_run_backup_sync,
+        args=(backup.id, storage_path),
+        daemon=True,
+    )
+    thread.start()
+    return backup
 
 
 def _restore_media_from_zip(zipf):
@@ -238,23 +300,13 @@ class BackupViewSet(viewsets.ModelViewSet):
         try:
             logger.info(f"[BACKUP] Creating backup - User: {request.user}")
             schedule = getattr(request, 'schedule', None)
-            backup = Backup.objects.create(
-                status='in_progress',
-                created_by=request.user,
+            backup = start_backup(
+                user=request.user,
                 description=request.data.get('description', ''),
                 schedule=schedule,
+                storage_path=request.data.get('storage_path', None),
             )
-            logger.info(f"[BACKUP] Created backup record: {backup.id}")
-            storage_path = request.data.get('storage_path', None)
-            if not storage_path and schedule and getattr(schedule, 'storage_path', None):
-                storage_path = schedule.storage_path
-            thread = threading.Thread(
-                target=_run_backup_sync,
-                args=(backup.id, storage_path),
-                daemon=True,
-            )
-            thread.start()
-            serializer = self.get_serializer(backup)
+            serializer = BackupSerializer(backup)
             return Response(
                 serializer.data,
                 status=status.HTTP_202_ACCEPTED,
@@ -340,24 +392,17 @@ class BackupViewSet(viewsets.ModelViewSet):
                                 backup_db_name = f"{db_name}_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
                                 
                                 # Tạo database mới và dump toàn bộ DB hiện tại vào đó (bản sao thật trước khi ghi đè)
-                                create_backup_db_cmd = [
-                                    'mysql',
-                                    f'--host={db_host}',
-                                    f'--port={db_port}',
-                                    f'--user={db_user}',
-                                    f'--password={db_password}',
+                                create_backup_db_cmd = _mysql_base_args(db_host, db_port, db_user) + [
                                     '-e', f'CREATE DATABASE IF NOT EXISTS `{backup_db_name}`;'
                                 ]
                                 subprocess.run(
                                     create_backup_db_cmd,
-                                    env={**os.environ, 'MYSQL_PWD': db_password},
+                                    env=_mysql_subprocess_env(db_password),
                                     stderr=subprocess.PIPE,
                                     check=False
                                 )
                                 dump_current = os.path.join(temp_dir, 'current_db_dump.sql')
-                                mysqldump_cmd = [
-                                    'mysqldump', f'--host={db_host}', f'--port={db_port}',
-                                    f'--user={db_user}', f'--password={db_password}',
+                                mysqldump_cmd = _mysqldump_base_args(db_host, db_port, db_user) + [
                                     '--single-transaction', '--routines', '--triggers', '--events',
                                     db_name
                                 ]
@@ -367,35 +412,24 @@ class BackupViewSet(viewsets.ModelViewSet):
                                         stdout=dump_file,
                                         stderr=subprocess.PIPE,
                                         text=True,
-                                        env={**os.environ, 'MYSQL_PWD': db_password}
+                                        env=_mysql_subprocess_env(db_password),
                                     )
                                 if r.returncode == 0 and os.path.getsize(dump_current) > 0:
-                                    import_cmd = [
-                                        'mysql', f'--host={db_host}', f'--port={db_port}',
-                                        f'--user={db_user}', f'--password={db_password}',
-                                        backup_db_name
-                                    ]
+                                    import_cmd = _mysql_base_args(db_host, db_port, db_user) + [backup_db_name]
                                     with open(dump_current, 'r', encoding='utf-8') as dump_file:
                                         subprocess.run(
                                             import_cmd,
                                             stdin=dump_file,
                                             stderr=subprocess.PIPE,
                                             text=True,
-                                            env={**os.environ, 'MYSQL_PWD': db_password}
+                                            env=_mysql_subprocess_env(db_password),
                                         )
                                     logger.info(f"[RESTORE] Current DB dumped to {backup_db_name}")
                                 else:
                                     logger.warning(f"[RESTORE] Could not dump current DB to {backup_db_name}: {r.stderr}")
                                 
                                 # Restore từ SQL file (từ backup zip) vào db chính
-                                mysql_cmd = [
-                                    'mysql',
-                                    f'--host={db_host}',
-                                    f'--port={db_port}',
-                                    f'--user={db_user}',
-                                    f'--password={db_password}',
-                                    db_name
-                                ]
+                                mysql_cmd = _mysql_base_args(db_host, db_port, db_user) + [db_name]
                                 
                                 with open(sql_file_path, 'r', encoding='utf-8') as sql_file:
                                     result = subprocess.run(
@@ -403,7 +437,7 @@ class BackupViewSet(viewsets.ModelViewSet):
                                         stdin=sql_file,
                                         stderr=subprocess.PIPE,
                                         text=True,
-                                        env={**os.environ, 'MYSQL_PWD': db_password}
+                                        env=_mysql_subprocess_env(db_password),
                                     )
                                 
                                 if result.returncode == 0:
@@ -668,24 +702,17 @@ class BackupViewSet(viewsets.ModelViewSet):
                                 backup_db_name = f"{db_name}_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
                                 
                                 # Tạo database mới và dump toàn bộ DB hiện tại vào đó (bản sao thật trước khi ghi đè)
-                                create_backup_db_cmd = [
-                                    'mysql',
-                                    f'--host={db_host}',
-                                    f'--port={db_port}',
-                                    f'--user={db_user}',
-                                    f'--password={db_password}',
+                                create_backup_db_cmd = _mysql_base_args(db_host, db_port, db_user) + [
                                     '-e', f'CREATE DATABASE IF NOT EXISTS `{backup_db_name}`;'
                                 ]
                                 subprocess.run(
                                     create_backup_db_cmd,
-                                    env={**os.environ, 'MYSQL_PWD': db_password},
+                                    env=_mysql_subprocess_env(db_password),
                                     stderr=subprocess.PIPE,
                                     check=False
                                 )
                                 dump_current = os.path.join(temp_dir, 'current_db_dump.sql')
-                                mysqldump_cmd = [
-                                    'mysqldump', f'--host={db_host}', f'--port={db_port}',
-                                    f'--user={db_user}', f'--password={db_password}',
+                                mysqldump_cmd = _mysqldump_base_args(db_host, db_port, db_user) + [
                                     '--single-transaction', '--routines', '--triggers', '--events',
                                     db_name
                                 ]
@@ -695,35 +722,24 @@ class BackupViewSet(viewsets.ModelViewSet):
                                         stdout=dump_file,
                                         stderr=subprocess.PIPE,
                                         text=True,
-                                        env={**os.environ, 'MYSQL_PWD': db_password}
+                                        env=_mysql_subprocess_env(db_password),
                                     )
                                 if r.returncode == 0 and os.path.getsize(dump_current) > 0:
-                                    import_cmd = [
-                                        'mysql', f'--host={db_host}', f'--port={db_port}',
-                                        f'--user={db_user}', f'--password={db_password}',
-                                        backup_db_name
-                                    ]
+                                    import_cmd = _mysql_base_args(db_host, db_port, db_user) + [backup_db_name]
                                     with open(dump_current, 'r', encoding='utf-8') as dump_file:
                                         subprocess.run(
                                             import_cmd,
                                             stdin=dump_file,
                                             stderr=subprocess.PIPE,
                                             text=True,
-                                            env={**os.environ, 'MYSQL_PWD': db_password}
+                                            env=_mysql_subprocess_env(db_password),
                                         )
                                     logger.info(f"[RESTORE FROM FILE] Current DB dumped to {backup_db_name}")
                                 else:
                                     logger.warning(f"[RESTORE FROM FILE] Could not dump current DB to {backup_db_name}: {r.stderr}")
                                 
                                 # Restore từ SQL file (từ backup zip) vào db chính
-                                mysql_cmd = [
-                                    'mysql',
-                                    f'--host={db_host}',
-                                    f'--port={db_port}',
-                                    f'--user={db_user}',
-                                    f'--password={db_password}',
-                                    db_name
-                                ]
+                                mysql_cmd = _mysql_base_args(db_host, db_port, db_user) + [db_name]
                                 
                                 with open(sql_file_path, 'r', encoding='utf-8') as sql_file:
                                     result = subprocess.run(
@@ -731,7 +747,7 @@ class BackupViewSet(viewsets.ModelViewSet):
                                         stdin=sql_file,
                                         stderr=subprocess.PIPE,
                                         text=True,
-                                        env={**os.environ, 'MYSQL_PWD': db_password}
+                                        env=_mysql_subprocess_env(db_password),
                                     )
                                 
                                 if result.returncode == 0:

@@ -97,6 +97,49 @@ services:
       "
 
   # =========================
+  # Backup Cron - Chạy backup tự động theo lịch
+  # =========================
+  backup-cron:
+    build: ./backend
+    container_name: maintenance_ops_backup_cron
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    environment:
+      MYSQL_DATABASE: maintenance_ops
+      MYSQL_USER: root
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      SECRET_KEY: your-secret-key-change-in-production
+      PYTHONUNBUFFERED: 1
+      DJANGO_SETTINGS_MODULE: maintenance_ops.settings
+      REDIS_URL: redis://redis:6379/1
+      DJANGO_DEBUG: "false"
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - ./backend:/app
+    networks:
+      - maintenance_net
+    command: >
+      sh -c "
+        echo 'Backup cron worker starting...' &&
+        until python -c 'import pymysql; pymysql.connect(host=\"mysql\", user=\"root\", password=\"root123\", database=\"maintenance_ops\", charset=\"utf8mb4\")' 2>/dev/null; do
+          echo 'MySQL not ready yet, waiting...' &&
+          sleep 3
+        done &&
+        echo 'MySQL is ready. Checking scheduled backups every 1 minute.' &&
+        while true; do
+          echo \"[$$(date -Iseconds)] run_scheduled_backups\" &&
+          python manage.py run_scheduled_backups || echo 'run_scheduled_backups failed, will retry' &&
+          sleep 60
+        done
+      "
+
+  # =========================
   # Frontend - React
   # =========================
   frontend:

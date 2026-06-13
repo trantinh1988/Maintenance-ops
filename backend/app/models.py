@@ -1574,6 +1574,11 @@ class BackupSchedule(models.Model):
     frequency = models.CharField(max_length=20, choices=FREQUENCY_CHOICES, default='daily', help_text='Tần suất backup')
     time = models.TimeField(help_text='Thời gian chạy backup (HH:MM)')
     day_of_week = models.IntegerField(choices=WEEKDAY_CHOICES, null=True, blank=True, help_text='Ngày trong tuần (chỉ dùng cho weekly)')
+    days_of_week = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Các ngày trong tuần chạy backup [0=Th2 … 6=CN]. Ưu tiên hơn day_of_week.',
+    )
     day_of_month = models.IntegerField(null=True, blank=True, help_text='Ngày trong tháng (1-31, chỉ dùng cho monthly)')
     is_active = models.BooleanField(default=True, help_text='Kích hoạt lịch backup')
     max_backups = models.IntegerField(default=30, help_text='Số lượng backup tối đa được giữ lại (0 = không giới hạn)')
