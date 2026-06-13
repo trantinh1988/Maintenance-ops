@@ -1374,7 +1374,7 @@ const Reports = () => {
         companyName,
         hotline,
         title: reportTitle,
-        subtitle: 'Hệ thống quản lý bảo trì & dự án kỹ thuật',
+        subtitle: 'Hệ thống quản lý bảo trì - sự cố - sửa chữa',
         exportDate: dayjs().format('DD/MM/YYYY HH:mm')
       })
       

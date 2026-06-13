@@ -342,6 +342,20 @@ export const filterBatchesExcludingStopped = (batches, schedules) => {
   )
 }
 
+/** Đếm UNIQUE công trình có ít nhất một đợt bảo trì với trạng thái chỉ định (khớp tab Đợt bảo trì) */
+export const countUniqueBuildingsWithBatchStatus = (batches, status) => {
+  const target = String(status || '').toLowerCase()
+  if (!target) return 0
+  const keys = new Set()
+  ;(Array.isArray(batches) ? batches : []).forEach((b) => {
+    if (!b || String(b?.trang_thai || '').toLowerCase() !== target) return
+    const buildingName = String(b?.building_name || '').trim()
+    const key = buildingName || (b?.building_id != null && b?.building_id !== '' ? `id:${String(b.building_id)}` : null)
+    if (key) keys.add(key)
+  })
+  return keys.size
+}
+
 /**
  * Process plan items to categorize as due or overdue
  */

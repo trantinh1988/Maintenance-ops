@@ -210,9 +210,37 @@ const Maintenance = () => {
   // all | in7 | in14 | in20
   const [dueStatsFilter, setDueStatsFilter] = useState('all')
 
-  // Base list cho tab DUE: UNIQUE theo (Tên công trình + Ngày đến hạn)
-  // để card thống kê và danh sách khi click card luôn khớp số lượng.
+  // Base list cho tab DUE: khớp dueItems (dedupe building_id + system_type_id — giống Dashboard)
   const dueItemsStatsBase = useMemo(() => {
+    const map = new Map()
+    ;(Array.isArray(dueItems) ? dueItems : []).forEach((item) => {
+      const buildingId = String(item?.building_id ?? '').trim()
+      const systemTypeId = String(item?.system_type_id ?? '').trim()
+      if (!buildingId || !systemTypeId) return
+      const key = `${buildingId}-${systemTypeId}`
+
+      if (!map.has(key)) {
+        map.set(key, item)
+        return
+      }
+
+      const existing = map.get(key)
+      const newDays = item?.daysUntil ?? 0
+      const existingDays = existing?.daysUntil ?? 0
+      if (newDays < existingDays) {
+        map.set(key, item)
+      } else if (
+        newDays === existingDays &&
+        Number(item?.so_thu_tu_dot || 0) < Number(existing?.so_thu_tu_dot || 0)
+      ) {
+        map.set(key, item)
+      }
+    })
+    return Array.from(map.values())
+  }, [dueItems])
+
+  // Nhóm đếm thống kê card: cùng công trình + cùng ngày đến hạn (đợt tiếp theo) = 1
+  const dueStatsGrouped = useMemo(() => {
     const normalizeDueDateKey = (raw) => {
       const v = raw || ''
       const d = dayjs(v)
@@ -221,42 +249,28 @@ const Maintenance = () => {
     }
 
     const map = new Map()
-    ;(Array.isArray(dueItems) ? dueItems : []).forEach((item) => {
-      const buildingName = String(item?.building_name || '').trim()
-      const dueDateRaw = item?.ngay_toi_han || item?.dueDate || item?.next_maintenance_date || null
-      const dueDateKey = normalizeDueDateKey(dueDateRaw)
-      if (!buildingName || !dueDateKey) return
-      const key = `${buildingName}|${dueDateKey}`
+    ;(Array.isArray(dueItemsStatsBase) ? dueItemsStatsBase : []).forEach((item) => {
+      const buildingId = String(item?.building_id ?? '').trim()
+      const buildingName = String(item?.building_name ?? '').trim()
+      const dueDateKey = normalizeDueDateKey(
+        item?.ngay_toi_han || item?.dueDate || item?.next_maintenance_date
+      )
+      if ((!buildingId && !buildingName) || !dueDateKey) return
+      const key = buildingId ? `${buildingId}|${dueDateKey}` : `${buildingName}|${dueDateKey}`
 
       if (!map.has(key)) {
-        map.set(key, {
-          representative: item,
-          systems: new Set(item?.system_type_name ? [String(item.system_type_name)] : []),
-          building_name: buildingName,
-          ngay_toi_han: dueDateKey,
-          daysUntil: item?.daysUntil ?? 0,
-        })
+        map.set(key, { daysUntil: item?.daysUntil ?? 0 })
         return
       }
 
-      const agg = map.get(key)
-      if (item?.system_type_name) agg.systems.add(String(item.system_type_name))
-
+      const existing = map.get(key)
       const newDays = item?.daysUntil ?? 0
-      if (newDays < (agg.daysUntil ?? 0)) {
-        agg.representative = item
-        agg.daysUntil = newDays
+      if (newDays < (existing?.daysUntil ?? 0)) {
+        map.set(key, { daysUntil: newDays })
       }
     })
-
-    return Array.from(map.values()).map((agg) => ({
-      ...agg.representative,
-      building_name: agg.building_name,
-      ngay_toi_han: agg.ngay_toi_han,
-      daysUntil: agg.daysUntil,
-      system_type_name: Array.from(agg.systems).filter(Boolean).join(', ') || (agg.representative?.system_type_name || '-'),
-    }))
-  }, [dueItems])
+    return Array.from(map.values())
+  }, [dueItemsStatsBase])
 
   // Danh sách DUE sau khi áp dụng filter theo card thống kê
   const dueItemsFiltered = useMemo(() => {
@@ -319,6 +333,27 @@ const Maintenance = () => {
     trang_thai: null,
     search: '',
   })
+
+  // Áp dụng bộ lọc trạng thái đợt bảo trì từ URL (vd: Dashboard -> ?tab=plan&trang_thai=in_progress&all_dots=1)
+  useEffect(() => {
+    const statusFromUrl = searchParams.get('trang_thai') || searchParams.get('status')
+    if (!statusFromUrl) return
+    const normalized = String(statusFromUrl).toLowerCase()
+    if (!['planned', 'in_progress', 'done'].includes(normalized)) return
+    setBatchFilters((prev) => {
+      if (prev.trang_thai === normalized) return prev
+      return { ...prev, trang_thai: normalized }
+    })
+  }, [searchParams])
+
+  const clearAllDotsSearchParam = () => {
+    const allDots = searchParams.get('all_dots')
+    if (!allDots) return
+    const next = new URLSearchParams(searchParams)
+    next.delete('all_dots')
+    setSearchParams(next, { replace: true })
+  }
+
   const [form] = Form.useForm()
 
   // Cycle management state
@@ -1126,9 +1161,9 @@ const Maintenance = () => {
     }
   }, [batchesFilteredByYear])
 
-  // Thống kê cho tab DUE — đếm theo từng dòng trong danh sách (dueItemsStatsBase)
+  // Thống kê cho tab DUE — đếm theo (công trình + ngày đến hạn), mỗi nhóm = 1
   const dueStats = useMemo(() => {
-    const base = Array.isArray(dueItemsStatsBase) ? dueItemsStatsBase : []
+    const base = Array.isArray(dueStatsGrouped) ? dueStatsGrouped : []
 
     let in7Days = 0
     let in14Days = 0
@@ -1151,17 +1186,11 @@ const Maintenance = () => {
       in14Days,
       in20Days,
     }
-  }, [dueItemsStatsBase])
+  }, [dueStatsGrouped])
 
-  // Thống kê cho tab OVERDUE
-  // Base list cho tab OVERDUE:
-  // Chỉ nhóm cột "Hệ thống" khi cùng:
-  // - Tên công trình
-  // - Chu kỳ
-  // - Ngày dự kiến
-  // để card thống kê và danh sách khi click card luôn khớp số lượng.
-  const overdueItemsStatsBase = useMemo(() => {
-    const normalizeNgayDuKienKey = (raw) => {
+  // Nhóm đếm thống kê card OVERDUE: cùng công trình + cùng ngày đến hạn = 1
+  const overdueStatsGrouped = useMemo(() => {
+    const normalizeDueDateKey = (raw) => {
       const v = raw || ''
       const d = dayjs(v)
       if (d.isValid()) return d.format('YYYY-MM-DD')
@@ -1170,51 +1199,36 @@ const Maintenance = () => {
 
     const map = new Map()
     ;(Array.isArray(overdueItems) ? overdueItems : []).forEach((item) => {
-      const buildingName = String(item?.building_name || '').trim()
-      const ngayDuKienRaw = item?.ngay_du_kien || item?.ngay_bat_dau || null
-      const ngayDuKienKey = normalizeNgayDuKienKey(ngayDuKienRaw)
-      if (!buildingName || !ngayDuKienKey) return
-      // Chỉ nhóm theo (Tên công trình + Ngày dự kiến), không nhóm hệ thống
-      const key = `${buildingName}|${ngayDuKienKey}`
+      const buildingId = String(item?.building_id ?? '').trim()
+      const buildingName = String(item?.building_name ?? '').trim()
+      const dueDateKey = normalizeDueDateKey(
+        item?.ngay_toi_han || item?.dueDate || item?.ngay_du_kien || item?.ngay_bat_dau
+      )
+      if ((!buildingId && !buildingName) || !dueDateKey) return
+      const key = buildingId ? `${buildingId}|${dueDateKey}` : `${buildingName}|${dueDateKey}`
 
       if (!map.has(key)) {
-        // Lấy item đầu tiên làm đại diện
-        map.set(key, {
-          representative: item,
-          building_name: buildingName,
-          ngay_du_kien: ngayDuKienKey,
-          daysOverdue: item?.daysOverdue || 0,
-        })
+        map.set(key, { daysOverdue: item?.daysOverdue ?? 0 })
         return
       }
 
-      // Nếu đã có, chỉ cập nhật nếu daysOverdue lớn hơn (giữ item có số ngày quá hạn lớn nhất)
-      const agg = map.get(key)
-      const newDays = item?.daysOverdue || 0
-      if (newDays > (agg.daysOverdue || 0)) {
-        agg.representative = item
-        agg.daysOverdue = newDays
+      const existing = map.get(key)
+      const newDays = item?.daysOverdue ?? 0
+      if (newDays > (existing?.daysOverdue ?? 0)) {
+        map.set(key, { daysOverdue: newDays })
       }
     })
-
-    return Array.from(map.values()).map((agg) => ({
-      ...agg.representative,
-      building_name: agg.building_name,
-      ngay_du_kien: agg.ngay_du_kien,
-      daysOverdue: agg.daysOverdue,
-      // Giữ nguyên system_type_name của item đại diện, không gộp
-      system_type_name: agg.representative?.system_type_name || '-',
-    }))
+    return Array.from(map.values())
   }, [overdueItems])
 
   const overdueStats = useMemo(() => {
-    const allItems = Array.isArray(overdueItems) ? overdueItems : []
+    const base = Array.isArray(overdueStatsGrouped) ? overdueStatsGrouped : []
 
     let under7Days = 0
     let between7And30Days = 0
     let over30Days = 0
 
-    allItems.forEach((item) => {
+    base.forEach((item) => {
       const d = item?.daysOverdue || 0
       if (d > 0 && d <= 7) {
         under7Days += 1
@@ -1226,12 +1240,12 @@ const Maintenance = () => {
     })
 
     return {
-      total: allItems.length,
+      total: base.length,
       under7Days,
       between7And30Days,
       over30Days,
     }
-  }, [overdueItems])
+  }, [overdueStatsGrouped])
 
   // Danh sách OVERDUE sau khi áp dụng filter theo card thống kê
   const overdueItemsFiltered = useMemo(() => {
@@ -1281,9 +1295,21 @@ const Maintenance = () => {
     return getBuildingsByZone(buildingsTree, zoneId)
   }
 
-  // Lấy batches của đợt hiện tại và áp dụng filter
+  // Chế độ gộp tất cả đợt: chỉ khi vào từ Dashboard (?all_dots=1), không tự bật khi lọc trên tab Đợt (n)
+  const isAllDotsBatchView = useMemo(() => {
+    const allDotsParam = searchParams.get('all_dots')
+    const enabled = allDotsParam === '1' || allDotsParam === 'true'
+    if (!enabled || batchFilters.dot) return false
+    return !!(batchFilters.trang_thai && batchFilters.trang_thai !== 'all')
+  }, [searchParams, batchFilters.trang_thai, batchFilters.dot])
+
+  const planBatchScopeLabel = isAllDotsBatchView ? 'tất cả đợt' : `đợt ${activeBatchTab}`
+
+  // Lấy batches của đợt hiện tại (hoặc tất cả đợt khi lọc trạng thái) và áp dụng filter
   const currentBatches = useMemo(() => {
-    let filtered = batchesByDot[activeBatchTab] || []
+    let filtered = isAllDotsBatchView
+      ? (Array.isArray(batchesFilteredByYear) ? [...batchesFilteredByYear] : [])
+      : (batchesByDot[activeBatchTab] || [])
     
     // Áp dụng các filter (chỉ filter nếu không phải "all")
     if (batchFilters.category) {
@@ -1318,12 +1344,13 @@ const Maintenance = () => {
     }
     
     return filtered
-  }, [batchesByDot, activeBatchTab, batchFilters])
+  }, [batchesByDot, activeBatchTab, batchFilters, batchesFilteredByYear, isAllDotsBatchView, buildingsTree])
 
   // Reset page khi đổi đợt hoặc đổi bộ lọc (để tránh rơi vào trang trống sau khi lọc)
   useEffect(() => {
     setPlanPagination((p) => ({ ...p, current: 1 }))
   }, [
+    isAllDotsBatchView,
     activeBatchTab,
     batchFilters.category,
     batchFilters.zone,
@@ -1387,15 +1414,18 @@ const Maintenance = () => {
 
   // Phân trang thủ công cho tab "Kế hoạch bảo trì"
   const paginatedCurrentBatches = useMemo(() => {
-    // Mặc định sắp xếp theo tên cột Công trình (building_name) A–Z
     const sorted = [...currentBatches].sort((a, b) => {
+      if (isAllDotsBatchView) {
+        const dotDiff = (Number(a?.so_thu_tu_dot) || 0) - (Number(b?.so_thu_tu_dot) || 0)
+        if (dotDiff !== 0) return dotDiff
+      }
       const nameA = (a.building_name || '').toLowerCase()
       const nameB = (b.building_name || '').toLowerCase()
       return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
     })
     const start = (planPagination.current - 1) * planPagination.pageSize
     return sorted.slice(start, start + planPagination.pageSize)
-  }, [currentBatches, planPagination.current, planPagination.pageSize])
+  }, [currentBatches, planPagination.current, planPagination.pageSize, isAllDotsBatchView])
 
   // Reset activeBatchTab khi batches thay đổi
   useEffect(() => {
@@ -3200,6 +3230,223 @@ const Maintenance = () => {
     [TAB_KEYS.OVERDUE]: { print: handleExportOverduePDF, excel: handleExportOverdueExcel, pdf: handleExportOverduePDF },
   }[activeTab]
 
+  const planBatchStatusFilterLabel = {
+    planned: 'Chưa làm',
+    in_progress: 'Đang làm',
+    done: 'Đã xong',
+  }[batchFilters.trang_thai] || batchFilters.trang_thai
+
+  const planBatchTableColumns = useMemo(() => {
+    const statusMap = {
+      planned: { color: 'default', text: 'Chưa làm' },
+      in_progress: { color: 'processing', text: 'Đang làm' },
+      done: { color: 'success', text: 'Đã xong' },
+    }
+    const cols = [
+      {
+        title: 'STT',
+        key: 'stt',
+        width: 60,
+        fixed: 'left',
+        render: (_value, _record, index) => {
+          const start = (planPagination.current - 1) * planPagination.pageSize
+          return start + index + 1
+        },
+      },
+    ]
+    if (isAllDotsBatchView) {
+      cols.push({
+        title: 'Đợt',
+        dataIndex: 'so_thu_tu_dot',
+        key: 'so_thu_tu_dot',
+        width: 90,
+        sorter: (a, b) => (Number(a?.so_thu_tu_dot) || 0) - (Number(b?.so_thu_tu_dot) || 0),
+        render: (dot) => (dot != null && dot !== '' ? `Đợt ${dot}` : '-'),
+      })
+    }
+    cols.push(
+      {
+        title: 'Danh mục',
+        dataIndex: 'category_name',
+        key: 'category_name',
+        width: 150,
+        render: (text, record) => {
+          let categoryName = text
+          if (!categoryName && record.building_id && buildingsTree) {
+            const category = findCategoryForBuilding(buildingsTree, record.building_id)
+            categoryName = category?.name || null
+          }
+          return (
+            <Space>
+              <AppstoreOutlined style={{ color: '#722ed1' }} />
+              <span>{categoryName || '-'}</span>
+            </Space>
+          )
+        },
+      },
+      {
+        title: 'Khu vực',
+        dataIndex: 'zone_name',
+        key: 'zone_name',
+        width: 150,
+        render: (text) => (
+          <Space>
+            <EnvironmentOutlined style={{ color: '#1890ff' }} />
+            <span>{text || '-'}</span>
+          </Space>
+        ),
+      },
+      {
+        title: 'Công trình',
+        dataIndex: 'building_name',
+        key: 'building_name',
+        width: 200,
+        sorter: (a, b) => {
+          const nameA = String(a?.building_name || '').toLowerCase()
+          const nameB = String(b?.building_name || '').toLowerCase()
+          return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
+        },
+        sortDirections: ['ascend', 'descend'],
+        defaultSortOrder: 'ascend',
+        render: (text) => (
+          <Space>
+            <HomeOutlined style={{ color: '#1890ff' }} />
+            <span style={{ fontWeight: 500 }}>{text}</span>
+          </Space>
+        ),
+      },
+      {
+        title: 'Hệ thống',
+        dataIndex: 'system_type_name',
+        key: 'system_type_name',
+        width: 150,
+        render: (text) => (
+          <Space>
+            <ToolOutlined style={{ color: '#722ed1' }} />
+            <span>{text}</span>
+          </Space>
+        ),
+      },
+      {
+        title: 'Ngày bắt đầu',
+        dataIndex: 'ngay_bat_dau',
+        key: 'ngay_bat_dau',
+        width: 150,
+        sorter: (a, b) => {
+          if (!a.ngay_bat_dau && !b.ngay_bat_dau) return 0
+          if (!a.ngay_bat_dau) return 1
+          if (!b.ngay_bat_dau) return -1
+          return dayjs(a.ngay_bat_dau).unix() - dayjs(b.ngay_bat_dau).unix()
+        },
+        render: (date) => {
+          if (!date) return '-'
+          return (
+            <Space>
+              <CalendarOutlined style={{ color: '#1890ff' }} />
+              <span>{dayjs(date).format('DD/MM/YYYY')}</span>
+            </Space>
+          )
+        },
+      },
+      {
+        title: 'Ngày kết thúc',
+        dataIndex: 'ngay_ket_thuc',
+        key: 'ngay_ket_thuc',
+        width: 150,
+        render: (date) => {
+          if (!date) return '-'
+          return (
+            <Space>
+              <CalendarOutlined style={{ color: '#52c41a' }} />
+              <span>{dayjs(date).format('DD/MM/YYYY')}</span>
+            </Space>
+          )
+        },
+      },
+      {
+        title: 'Trạng thái',
+        dataIndex: 'trang_thai',
+        key: 'trang_thai',
+        width: 150,
+        render: (status) => {
+          const currentStatus = status || 'planned'
+          const statusInfo = statusMap[currentStatus] || { color: 'default', text: currentStatus }
+          return <Tag color={statusInfo.color}>{statusInfo.text}</Tag>
+        },
+      }
+    )
+    return cols
+  }, [isAllDotsBatchView, buildingsTree, planPagination.current, planPagination.pageSize])
+
+  const renderPlanBatchesTable = (emptyDescription) => {
+    if (currentBatches.length === 0) {
+      return <Empty description={emptyDescription} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+    }
+    return (
+      <>
+        <Table
+          columns={planBatchTableColumns}
+          dataSource={paginatedCurrentBatches}
+          rowKey={(record) => `${record.schedule_id}-${record.so_thu_tu_dot}-${record.system_type_id || ''}`}
+          loading={loading}
+          sticky={{ offsetHeader: 64 }}
+          pagination={false}
+          scroll={{ x: 1200 }}
+        />
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            gap: 16,
+            marginTop: 16,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span style={{ color: 'rgba(0,0,0,0.65)' }}>
+            {(planPagination.current - 1) * planPagination.pageSize + 1}-
+            {Math.min(planPagination.current * planPagination.pageSize, currentBatches.length)} của {currentBatches.length}{' '}
+            {isAllDotsBatchView ? 'mục' : 'công trình'}
+          </span>
+          <Space>
+            <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
+            <Select
+              value={planPagination.pageSize}
+              onChange={(size) => setPlanPagination({ current: 1, pageSize: Number(size) })}
+              getPopupContainer={(node) => node?.parentElement || document.body}
+              options={[
+                { value: 10, label: '10 / trang' },
+                { value: 20, label: '20 / trang' },
+                { value: 50, label: '50 / trang' },
+                { value: 100, label: '100 / trang' },
+              ]}
+              style={{ width: 120 }}
+            />
+          </Space>
+          <Space>
+            <Button
+              size="small"
+              disabled={planPagination.current <= 1}
+              onClick={() => setPlanPagination((p) => ({ ...p, current: p.current - 1 }))}
+            >
+              Trước
+            </Button>
+            <span style={{ fontSize: 14 }}>
+              Trang {planPagination.current} / {Math.max(1, Math.ceil(currentBatches.length / planPagination.pageSize))}
+            </span>
+            <Button
+              size="small"
+              disabled={planPagination.current >= Math.ceil(currentBatches.length / planPagination.pageSize)}
+              onClick={() => setPlanPagination((p) => ({ ...p, current: p.current + 1 }))}
+            >
+              Sau
+            </Button>
+          </Space>
+        </div>
+      </>
+    )
+  }
+
   const tabBarExtraContent =
     activeTab === TAB_KEYS.BUILDINGS || tabExportActions
       ? {
@@ -3648,12 +3895,13 @@ const Maintenance = () => {
                           transition: 'all 0.3s ease',
                           cursor: 'pointer',
                         }}
-                        onClick={() =>
+                        onClick={() => {
                           setBatchFilters((prev) => ({
                             ...prev,
                             trang_thai: null, // Tổng = bỏ lọc trạng thái
                           }))
-                        }
+                          clearAllDotsSearchParam()
+                        }}
                         styles={{ body: { padding: '12px 16px' } }}
                         onMouseEnter={(e) => {
                           e.currentTarget.style.transform = 'translateY(-4px)'
@@ -3665,7 +3913,7 @@ const Maintenance = () => {
                         }}
                       >
                         <Statistic
-                          title={`Tổng đợt ${activeBatchTab}`}
+                          title={`Tổng ${planBatchScopeLabel}`}
                           value={planStatsForCurrentDotFiltered.total}
                           valueStyle={{ color: '#52c41a', fontSize: 24 }}
                         />
@@ -3684,12 +3932,13 @@ const Maintenance = () => {
                           transition: 'all 0.3s ease',
                           cursor: 'pointer',
                         }}
-                        onClick={() =>
-                          setBatchFilters((prev) => ({
-                            ...prev,
-                            trang_thai: prev.trang_thai === 'done' ? null : 'done',
-                          }))
-                        }
+                        onClick={() => {
+                          setBatchFilters((prev) => {
+                            const nextStatus = prev.trang_thai === 'done' ? null : 'done'
+                            if (!nextStatus) clearAllDotsSearchParam()
+                            return { ...prev, trang_thai: nextStatus }
+                          })
+                        }}
                         styles={{ body: { padding: '12px 16px' } }}
                         onMouseEnter={(e) => {
                           e.currentTarget.style.transform = 'translateY(-4px)'
@@ -3701,7 +3950,7 @@ const Maintenance = () => {
                         }}
                       >
                         <Statistic
-                          title={`Đã xong đợt ${activeBatchTab}`}
+                          title={`Đã xong ${planBatchScopeLabel}`}
                           value={planStatsForCurrentDotFiltered.done}
                           valueStyle={{ color: '#1890ff', fontSize: 24 }}
                           prefix={<CheckCircleOutlined />}
@@ -3721,12 +3970,13 @@ const Maintenance = () => {
                           transition: 'all 0.3s ease',
                           cursor: 'pointer',
                         }}
-                        onClick={() =>
-                          setBatchFilters((prev) => ({
-                            ...prev,
-                            trang_thai: prev.trang_thai === 'in_progress' ? null : 'in_progress',
-                          }))
-                        }
+                        onClick={() => {
+                          setBatchFilters((prev) => {
+                            const nextStatus = prev.trang_thai === 'in_progress' ? null : 'in_progress'
+                            if (!nextStatus) clearAllDotsSearchParam()
+                            return { ...prev, trang_thai: nextStatus }
+                          })
+                        }}
                         styles={{ body: { padding: '12px 16px' } }}
                         onMouseEnter={(e) => {
                           e.currentTarget.style.transform = 'translateY(-4px)'
@@ -3738,7 +3988,7 @@ const Maintenance = () => {
                         }}
                       >
                         <Statistic
-                          title={`Đang làm đợt ${activeBatchTab}`}
+                          title={`Đang làm ${planBatchScopeLabel}`}
                           value={planStatsForCurrentDotFiltered.inProgress}
                           valueStyle={{ color: '#faad14', fontSize: 24 }}
                           prefix={<ClockCircleOutlined />}
@@ -3758,12 +4008,13 @@ const Maintenance = () => {
                           transition: 'all 0.3s ease',
                           cursor: 'pointer',
                         }}
-                        onClick={() =>
-                          setBatchFilters((prev) => ({
-                            ...prev,
-                            trang_thai: prev.trang_thai === 'planned' ? null : 'planned',
-                          }))
-                        }
+                        onClick={() => {
+                          setBatchFilters((prev) => {
+                            const nextStatus = prev.trang_thai === 'planned' ? null : 'planned'
+                            if (!nextStatus) clearAllDotsSearchParam()
+                            return { ...prev, trang_thai: nextStatus }
+                          })
+                        }}
                         styles={{ body: { padding: '12px 16px' } }}
                         onMouseEnter={(e) => {
                           e.currentTarget.style.transform = 'translateY(-4px)'
@@ -3775,7 +4026,7 @@ const Maintenance = () => {
                         }}
                       >
                         <Statistic
-                          title={`Chưa làm đợt ${activeBatchTab}`}
+                          title={`Chưa làm ${planBatchScopeLabel}`}
                           value={planStatsForCurrentDotFiltered.planned}
                           valueStyle={{ color: '#999', fontSize: 24 }}
                           prefix={<CalendarOutlined />}
@@ -3968,7 +4219,11 @@ const Maintenance = () => {
                         <Select
                           placeholder="Chọn trạng thái"
                           value={batchFilters.trang_thai}
-                          onChange={(value) => setBatchFilters(prev => ({ ...prev, trang_thai: value === 'all' ? null : value }))}
+                          onChange={(value) => {
+                            const nextStatus = value === 'all' ? null : value
+                            setBatchFilters((prev) => ({ ...prev, trang_thai: nextStatus }))
+                            if (!nextStatus) clearAllDotsSearchParam()
+                          }}
                           style={{ width: '100%' }}
                           allowClear
                           showSearch
@@ -3995,6 +4250,7 @@ const Maintenance = () => {
                             trang_thai: null,
                             search: '',
                           })
+                          clearAllDotsSearchParam()
                         }} style={{ width: '100%' }}>
                           Đặt lại
                         </Button>
@@ -4004,8 +4260,31 @@ const Maintenance = () => {
                   )}
 
 
-                  {/* Tabs cho từng đợt */}
-                  {batchDots.length > 0 ? (
+                  {isAllDotsBatchView && (
+                    <Alert
+                      type="info"
+                      showIcon
+                      message={`Đang hiển thị công trình trạng thái "${planBatchStatusFilterLabel}" ở tất cả các đợt`}
+                      style={{ marginBottom: 16 }}
+                    />
+                  )}
+
+                  {/* Danh sách gộp tất cả đợt khi lọc theo trạng thái */}
+                  {isAllDotsBatchView ? (
+                    batchDots.length > 0 ? (
+                      <Card
+                        className="fade-in glass"
+                        style={{
+                          borderRadius: 16,
+                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+                        }}
+                      >
+                        {renderPlanBatchesTable('Không có công trình nào phù hợp bộ lọc')}
+                      </Card>
+                    ) : (
+                      <Empty description="Chưa có đợt bảo trì nào" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                    )
+                  ) : batchDots.length > 0 ? (
                     <Card
                       className="fade-in glass"
                       style={{
@@ -4024,211 +4303,7 @@ const Maintenance = () => {
                                 <Badge count={uniqueBuildingsCountByDot[dot] || 0} overflowCount={999999} style={{ backgroundColor: '#52c41a' }} />
                             </Space>
                           ),
-                          children: (
-                            <>
-                              {/* Table cho đợt hiện tại */}
-                              {currentBatches.length > 0 ? (
-                                <>
-                                <Table
-                                  columns={[
-                                    {
-                                      title: 'STT',
-                                      key: 'stt',
-                                      width: 60,
-                                      fixed: 'left',
-                                      render: (_value, _record, index) => {
-                                        const start = (planPagination.current - 1) * planPagination.pageSize
-                                        return start + index + 1
-                                      },
-                                    },
-                                    {
-                                      title: 'Danh mục',
-                                      dataIndex: 'category_name',
-                                      key: 'category_name',
-                                      width: 150,
-                                      render: (text, record) => {
-                                        // Nếu không có category_name trong record, tìm từ buildingsTree
-                                        let categoryName = text
-                                        if (!categoryName && record.building_id && buildingsTree) {
-                                          const category = findCategoryForBuilding(buildingsTree, record.building_id)
-                                          categoryName = category?.name || null
-                                        }
-                                        return (
-                                        <Space>
-                                          <AppstoreOutlined style={{ color: '#722ed1' }} />
-                                            <span>{categoryName || '-'}</span>
-                                        </Space>
-                                        )
-                                      },
-                                    },
-                                    {
-                                      title: 'Khu vực',
-                                      dataIndex: 'zone_name',
-                                      key: 'zone_name',
-                                      width: 150,
-                                      render: (text) => (
-                                        <Space>
-                                          <EnvironmentOutlined style={{ color: '#1890ff' }} />
-                                          <span>{text || '-'}</span>
-                                        </Space>
-                                      ),
-                                    },
-                                    {
-                                      title: 'Công trình',
-                                      dataIndex: 'building_name',
-                                      key: 'building_name',
-                                      width: 200,
-                                      sorter: (a, b) => {
-                                        const nameA = String(a?.building_name || '').toLowerCase()
-                                        const nameB = String(b?.building_name || '').toLowerCase()
-                                        return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-                                      },
-                                      sortDirections: ['ascend', 'descend'],
-                                      defaultSortOrder: 'ascend',
-                                      render: (text) => (
-                                        <Space>
-                                          <HomeOutlined style={{ color: '#1890ff' }} />
-                                          <span style={{ fontWeight: 500 }}>{text}</span>
-                                        </Space>
-                                      ),
-                                    },
-                                    {
-                                      title: 'Hệ thống',
-                                      dataIndex: 'system_type_name',
-                                      key: 'system_type_name',
-                                      width: 150,
-                                      render: (text) => (
-                                        <Space>
-                                          <ToolOutlined style={{ color: '#722ed1' }} />
-                                          <span>{text}</span>
-                                        </Space>
-                                      ),
-                                    },
-                                    {
-                                      title: 'Ngày bắt đầu',
-                                      dataIndex: 'ngay_bat_dau',
-                                      key: 'ngay_bat_dau',
-                                      width: 150,
-                                      sorter: (a, b) => {
-                                        if (!a.ngay_bat_dau && !b.ngay_bat_dau) return 0
-                                        if (!a.ngay_bat_dau) return 1
-                                        if (!b.ngay_bat_dau) return -1
-                                        return dayjs(a.ngay_bat_dau).unix() - dayjs(b.ngay_bat_dau).unix()
-                                      },
-                                      render: (date) => {
-                                        if (!date) return '-'
-                                        return (
-                                          <Space>
-                                            <CalendarOutlined style={{ color: '#1890ff' }} />
-                                            <span>{dayjs(date).format('DD/MM/YYYY')}</span>
-                                          </Space>
-                                        )
-                                      },
-                                    },
-                                    {
-                                      title: 'Ngày kết thúc',
-                                      dataIndex: 'ngay_ket_thuc',
-                                      key: 'ngay_ket_thuc',
-                                      width: 150,
-                                      render: (date) => {
-                                        if (!date) return '-'
-                                        return (
-                                          <Space>
-                                            <CalendarOutlined style={{ color: '#52c41a' }} />
-                                            <span>{dayjs(date).format('DD/MM/YYYY')}</span>
-                                          </Space>
-                                        )
-                                      },
-                                    },
-                                    {
-                                      title: 'Trạng thái',
-                                      dataIndex: 'trang_thai',
-                                      key: 'trang_thai',
-                                      width: 150,
-                                      render: (status) => {
-                                        const statusMap = {
-                                          planned: { color: 'default', text: 'Chưa làm' },
-                                          in_progress: { color: 'processing', text: 'Đang làm' },
-                                          done: { color: 'success', text: 'Đã xong' },
-                                        }
-                                        const currentStatus = status || 'planned'
-                                        const statusInfo = statusMap[currentStatus] || { color: 'default', text: currentStatus }
-                                        
-                                        return (
-                                          <Tag color={statusInfo.color}>
-                                            {statusInfo.text}
-                                          </Tag>
-                                        )
-                                      },
-                                    },
-                                  ]}
-                                  dataSource={paginatedCurrentBatches}
-                                  rowKey={(record) => `${record.schedule_id}-${record.so_thu_tu_dot}`}
-                                  loading={loading}
-                                  sticky={{ offsetHeader: 64 }}
-                                  pagination={false}
-                                  scroll={{ 
-                                    x: 1200,
-                                  }}
-                                />
-                                {/* Thanh phân trang tùy chỉnh cho tab Kế hoạch */}
-                                <div
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'flex-end',
-                                    gap: 16,
-                                    marginTop: 16,
-                                    flexWrap: 'wrap',
-                                  }}
-                                >
-                                  <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-                                    {(planPagination.current - 1) * planPagination.pageSize + 1}-{Math.min(
-                                      planPagination.current * planPagination.pageSize,
-                                      currentBatches.length
-                                    )} của {currentBatches.length} công trình
-                                  </span>
-                                  <Space>
-                                    <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
-                                    <Select
-                                      value={planPagination.pageSize}
-                                      onChange={(size) => setPlanPagination({ current: 1, pageSize: Number(size) })}
-                                      getPopupContainer={(node) => node?.parentElement || document.body}
-                                      options={[
-                                        { value: 10, label: '10 / trang' },
-                                        { value: 20, label: '20 / trang' },
-                                        { value: 50, label: '50 / trang' },
-                                        { value: 100, label: '100 / trang' },
-                                      ]}
-                                      style={{ width: 120 }}
-                                    />
-                                  </Space>
-                                  <Space>
-                                    <Button
-                                      size="small"
-                                      disabled={planPagination.current <= 1}
-                                      onClick={() => setPlanPagination((p) => ({ ...p, current: p.current - 1 }))}
-                                    >
-                                      Trước
-                                    </Button>
-                                    <span style={{ fontSize: 14 }}>
-                                      Trang {planPagination.current} / {Math.max(1, Math.ceil(currentBatches.length / planPagination.pageSize))}
-                                    </span>
-                                    <Button
-                                      size="small"
-                                      disabled={planPagination.current >= Math.ceil(currentBatches.length / planPagination.pageSize)}
-                                      onClick={() => setPlanPagination((p) => ({ ...p, current: p.current + 1 }))}
-                                    >
-                                      Sau
-                                    </Button>
-                                  </Space>
-                                </div>
-                                </>
-                              ) : (
-                                <Empty description={`Chưa có công trình nào trong Đợt ${dot}`} image={Empty.PRESENTED_IMAGE_SIMPLE} />
-                              )}
-                            </>
-                          ),
+                          children: renderPlanBatchesTable(`Chưa có công trình nào trong Đợt ${dot}`),
                         }))}
                       />
                     </Card>
@@ -4613,7 +4688,7 @@ const Maintenance = () => {
                         },
                       ]}
                       dataSource={paginatedDueItems}
-                      rowKey={(record) => `${record.building_id || record.building_name}-${record.ngay_toi_han || record.dueDate || ''}`}
+                      rowKey={(record) => `${record.building_id || record.building_name}-${record.system_type_id || record.system_type_name}-${record.ngay_toi_han || record.dueDate || ''}`}
                       loading={loading}
                       sticky={{ offsetHeader: 64 }}
                       pagination={false}

@@ -788,7 +788,7 @@ const AppLayout = () => {
                 display: isMobile ? 'none' : 'block',
               }}
             >
-              {isMobile ? 'MO' : 'Hệ thống quản lý bảo trì & dự án kỹ thuật'}
+              {isMobile ? 'MO' : 'Hệ thống quản lý bảo trì - sự cố - sửa chữa'}
             </div>
             {isMobile && (
               <div 

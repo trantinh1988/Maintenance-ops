@@ -1,6 +1,6 @@
 """
 Django Models - Chuyển đổi từ SQLAlchemy
-Hệ thống quản lý bảo trì & dự án kỹ thuật
+Hệ thống quản lý bảo trì - sự cố - sửa chữa
 """
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager
