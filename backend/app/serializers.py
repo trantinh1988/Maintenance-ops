@@ -743,12 +743,16 @@ class PersonnelTaskSerializer(serializers.ModelSerializer):
     category_name = serializers.SerializerMethodField()
     incident_id = serializers.SerializerMethodField()
     incident_title = serializers.SerializerMethodField()
+    incident_error_description = serializers.SerializerMethodField()
 
     def get_incident_id(self, obj):
         return obj.incident_id if obj.incident else None
 
     def get_incident_title(self, obj):
         return obj.incident.title if obj.incident else None
+
+    def get_incident_error_description(self, obj):
+        return obj.incident.error_description if obj.incident else None
 
     def get_system_type_name(self, obj):
         return obj.system_type.name if obj.system_type else None

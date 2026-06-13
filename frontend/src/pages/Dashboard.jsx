@@ -809,7 +809,7 @@ const Dashboard = () => {
             source: 'construction_work',
             leader_id: cw.leader_id || cw.leader,
             leader_name: cw.leader_name || null,
-            description: cw.description || null,
+            construction_description: cw.description || null,
           }
         })
         
@@ -850,6 +850,7 @@ const Dashboard = () => {
               r.equipment?.system_type?.name ||
               null,
             so_thu_tu_dot: null,
+            repair_description: r.description || null,
             assignments,
             status: r.status,
             work_type: 'repair',
@@ -1118,6 +1119,12 @@ const Dashboard = () => {
             building_name: buildingName,
             system_type_names: task.system_type_name ? [task.system_type_name] : [],
             so_thu_tu_dot: task.so_thu_tu_dot,
+            incident_error_description:
+              workType === 'incident' ? (task.incident_error_description || null) : null,
+            repair_description:
+              workType === 'repair' ? (task.repair_description || null) : null,
+            construction_description:
+              workType === 'construction' ? (task.construction_description || null) : null,
             user_names: userNames,
             status: task.status,
             work_type: workType,
@@ -1154,6 +1161,30 @@ const Dashboard = () => {
           if (leaderName && !existing.leader_name) {
             existing.leader_name = leaderName
             existing.leader_id = leaderId
+          }
+
+          if (
+            workType === 'incident' &&
+            !existing.incident_error_description &&
+            task.incident_error_description
+          ) {
+            existing.incident_error_description = task.incident_error_description
+          }
+
+          if (
+            workType === 'repair' &&
+            !existing.repair_description &&
+            task.repair_description
+          ) {
+            existing.repair_description = task.repair_description
+          }
+
+          if (
+            workType === 'construction' &&
+            !existing.construction_description &&
+            task.construction_description
+          ) {
+            existing.construction_description = task.construction_description
           }
           
           if (
@@ -2304,9 +2335,35 @@ const Dashboard = () => {
                     <Descriptions.Item label="Trạng thái">
                       <Tag color={scheduleStatusTagColor}>{scheduleStatusLabel}</Tag>
                     </Descriptions.Item>
-                    <Descriptions.Item label="Đợt">
-                      {r.so_thu_tu_dot ? <Tag color="geekblue">Đợt {r.so_thu_tu_dot}</Tag> : '-'}
-                    </Descriptions.Item>
+                    {r.work_type === 'incident' ? (
+                      <Descriptions.Item label="Mô tả lỗi">
+                        {r.incident_error_description ? (
+                          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', padding: 8, background: '#f5f5f5', borderRadius: 4, maxHeight: 120, overflowY: 'auto' }}>
+                            {r.incident_error_description}
+                          </div>
+                        ) : '-'}
+                      </Descriptions.Item>
+                    ) : r.work_type === 'repair' ? (
+                      <Descriptions.Item label="Mô tả">
+                        {r.repair_description ? (
+                          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', padding: 8, background: '#f5f5f5', borderRadius: 4, maxHeight: 120, overflowY: 'auto' }}>
+                            {r.repair_description}
+                          </div>
+                        ) : '-'}
+                      </Descriptions.Item>
+                    ) : r.work_type === 'construction' ? (
+                      <Descriptions.Item label="Mô tả">
+                        {r.construction_description ? (
+                          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', padding: 8, background: '#f5f5f5', borderRadius: 4, maxHeight: 120, overflowY: 'auto' }}>
+                            {r.construction_description}
+                          </div>
+                        ) : '-'}
+                      </Descriptions.Item>
+                    ) : (
+                      <Descriptions.Item label="Đợt">
+                        {r.so_thu_tu_dot ? <Tag color="geekblue">Đợt {r.so_thu_tu_dot}</Tag> : '-'}
+                      </Descriptions.Item>
+                    )}
                     <Descriptions.Item label="Hệ thống">
                       {systems.length > 0 ? (
                         <Space size={[4, 4]} wrap>
