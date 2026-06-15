@@ -1416,8 +1416,15 @@ const Maintenance = () => {
   const paginatedCurrentBatches = useMemo(() => {
     const sorted = [...currentBatches].sort((a, b) => {
       if (isAllDotsBatchView) {
-        const dotDiff = (Number(a?.so_thu_tu_dot) || 0) - (Number(b?.so_thu_tu_dot) || 0)
-        if (dotDiff !== 0) return dotDiff
+        const dA = a.ngay_bat_dau ? dayjs(a.ngay_bat_dau) : null
+        const dB = b.ngay_bat_dau ? dayjs(b.ngay_bat_dau) : null
+        const validA = dA && dA.isValid()
+        const validB = dB && dB.isValid()
+        if (validA && validB) {
+          const dateDiff = dA.valueOf() - dB.valueOf()
+          if (dateDiff !== 0) return dateDiff
+        } else if (validA && !validB) return -1
+        else if (!validA && validB) return 1
       }
       const nameA = (a.building_name || '').toLowerCase()
       const nameB = (b.building_name || '').toLowerCase()
@@ -2717,23 +2724,38 @@ const Maintenance = () => {
   }
 
   // Helper: sắp xếp dữ liệu ĐỢT BẢO TRÌ dùng chung cho In / Xuất Excel / Xuất PDF
-  // Mặc định sắp xếp theo "Tên công trình" (A–Z), sau đó theo "Ngày bắt đầu" (tăng dần)
   const getSortedPlanBatchesForExport = () => {
     const arr = Array.isArray(currentBatches) ? [...currentBatches] : []
     arr.sort((a, b) => {
+      if (isAllDotsBatchView) {
+        const dA = a.ngay_bat_dau ? dayjs(a.ngay_bat_dau) : null
+        const dB = b.ngay_bat_dau ? dayjs(b.ngay_bat_dau) : null
+        const validA = dA && dA.isValid()
+        const validB = dB && dB.isValid()
+        if (validA && validB) {
+          const dateDiff = dA.valueOf() - dB.valueOf()
+          if (dateDiff !== 0) return dateDiff
+        } else if (validA && !validB) return -1
+        else if (!validA && validB) return 1
+      } else {
+        const nameA = (a.building_name || '').toLowerCase()
+        const nameB = (b.building_name || '').toLowerCase()
+        const cmpName = nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
+        if (cmpName !== 0) return cmpName
+
+        const dA = a.ngay_bat_dau ? dayjs(a.ngay_bat_dau) : null
+        const dB = b.ngay_bat_dau ? dayjs(b.ngay_bat_dau) : null
+        const validA = dA && dA.isValid()
+        const validB = dB && dB.isValid()
+        if (validA && validB) return dA.valueOf() - dB.valueOf()
+        if (validA && !validB) return -1
+        if (!validA && validB) return 1
+        return 0
+      }
+
       const nameA = (a.building_name || '').toLowerCase()
       const nameB = (b.building_name || '').toLowerCase()
-      const cmpName = nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-      if (cmpName !== 0) return cmpName
-
-      const dA = a.ngay_bat_dau ? dayjs(a.ngay_bat_dau) : null
-      const dB = b.ngay_bat_dau ? dayjs(b.ngay_bat_dau) : null
-      const validA = dA && dA.isValid()
-      const validB = dB && dB.isValid()
-      if (validA && validB) return dA.valueOf() - dB.valueOf()
-      if (validA && !validB) return -1
-      if (!validA && validB) return 1
-      return 0
+      return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
     })
     return arr
   }
@@ -3307,7 +3329,7 @@ const Maintenance = () => {
           return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
         },
         sortDirections: ['ascend', 'descend'],
-        defaultSortOrder: 'ascend',
+        ...(isAllDotsBatchView ? {} : { defaultSortOrder: 'ascend' }),
         render: (text) => (
           <Space>
             <HomeOutlined style={{ color: '#1890ff' }} />
@@ -3338,6 +3360,8 @@ const Maintenance = () => {
           if (!b.ngay_bat_dau) return -1
           return dayjs(a.ngay_bat_dau).unix() - dayjs(b.ngay_bat_dau).unix()
         },
+        sortDirections: ['ascend', 'descend'],
+        ...(isAllDotsBatchView ? { defaultSortOrder: 'ascend' } : {}),
         render: (date) => {
           if (!date) return '-'
           return (
