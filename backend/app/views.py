@@ -74,6 +74,14 @@ def _to_date(val):
     return val
 
 
+def _safe_int(val, default=0):
+    """Chuyển val → int an toàn; trả default nếu không hợp lệ."""
+    try:
+        return int(val or default)
+    except (TypeError, ValueError):
+        return default
+
+
 def _dot_equals(a, b):
     """So sánh số thứ tự đợt (tránh lệch int/str từ API/form)."""
     if a is None or b is None:
@@ -4290,6 +4298,350 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 {'detail': str(e), 'hint': hint},
                 status=http_status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    @action(detail=False, methods=['get'], url_path='from_schedules/dashboard-summary')
+    def from_schedules_dashboard_summary(self, request):
+        """
+        Endpoint tóm tắt Dashboard — server-side aggregation.
+        Trả về vài KB thay vì ~1.4MB từ full from_schedules.
+        Cache dùng chung cơ chế version với from_schedules (_bump_from_schedules_cache_version).
+        """
+        operating_year = request.query_params.get('operating_year', '').strip()
+        cache_ver = _get_from_schedules_cache_version()
+        _year_slug = operating_year if operating_year else 'all'
+        summary_cache_key = f"mo:dash_summary:v{cache_ver}:{_year_slug}"
+
+        _cache_ttl_param = request.query_params.get('cache_ttl')
+        if _cache_ttl_param is not None:
+            try:
+                cache_ttl = int(_cache_ttl_param)
+            except (TypeError, ValueError):
+                cache_ttl = int(os.getenv('CACHE_FROM_SCHEDULES_TTL', '300'))
+        else:
+            cache_ttl = int(os.getenv('CACHE_FROM_SCHEDULES_TTL', '300'))
+
+        # Fast path: summary cache hit
+        if cache_ttl > 0:
+            cached_summary = _cache_get_safe(summary_cache_key)
+            if cached_summary is not None:
+                return Response(cached_summary)
+
+        try:
+            # Medium path: thử đọc full from_schedules từ Redis (tránh recompute + DB write)
+            batches = None
+            _paths_to_try = []
+            if operating_year:
+                _paths_to_try = [
+                    f'/api/maintenance/plans/from_schedules/?operating_year={operating_year}',
+                    f'/maintenance/plans/from_schedules/?operating_year={operating_year}',
+                ]
+            else:
+                _paths_to_try = [
+                    '/api/maintenance/plans/from_schedules/',
+                    '/maintenance/plans/from_schedules/',
+                ]
+            for _path in _paths_to_try:
+                _fkey = f"mo:from_schedules:v{cache_ver}:{hashlib.md5(_path.encode('utf-8')).hexdigest()}"
+                _cached_full = _cache_get_safe(_fkey)
+                if _cached_full is not None:
+                    batches = _cached_full
+                    logger.debug('[DASH_SUMMARY] from_schedules cache HIT via: %s', _path)
+                    break
+
+            # Slow path: gọi _from_schedules_impl (DB query + write, nhưng kết quả được cache)
+            if batches is None:
+                logger.debug('[DASH_SUMMARY] from_schedules cache MISS — calling _from_schedules_impl')
+                resp = self._from_schedules_impl(request)
+                batches = resp.data if isinstance(resp, Response) else []
+                if not isinstance(batches, list):
+                    batches = []
+                # Ghi vào full from_schedules cache để các caller khác tận dụng
+                if cache_ttl > 0 and batches:
+                    try:
+                        _rpath = request.get_full_path().replace(
+                            'from_schedules/dashboard-summary/', 'from_schedules/'
+                        )
+                        _rkey = f"mo:from_schedules:v{cache_ver}:{hashlib.md5(_rpath.encode('utf-8')).hexdigest()}"
+                        _cache_set_safe(_rkey, batches, timeout=cache_ttl)
+                    except Exception:
+                        pass
+
+            summary = self._compute_dashboard_summary(batches)
+            if cache_ttl > 0:
+                _cache_set_safe(summary_cache_key, summary, timeout=cache_ttl)
+            return Response(summary)
+
+        except Exception as e:
+            logger.exception('from_schedules_dashboard_summary failed')
+            return Response(
+                {'detail': str(e)},
+                status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def _compute_dashboard_summary(self, batches):
+        """
+        Tính toán tóm tắt Dashboard từ danh sách batches (from_schedules).
+        Logic hoàn toàn khớp với Dashboard.jsx — KHÔNG thay đổi nghiệp vụ.
+        """
+        today = date.today()
+        DUE_DAYS_THRESHOLD = 20
+        CUTOFF_DATE = date(2025, 12, 31)
+
+        def _pd(val):
+            """Parse val → date object an toàn (xử lý date, datetime, chuỗi YYYY-MM-DD)."""
+            if val is None:
+                return None
+            if isinstance(val, date) and not isinstance(val, datetime):
+                return val
+            if isinstance(val, datetime):
+                return val.date()
+            try:
+                d_str = str(val)[:10]
+                y, m, d_ = d_str.split('-')
+                return date(int(y), int(m), int(d_))
+            except Exception:
+                return None
+
+        # 1) Lọc công trình "Ngừng" (khớp filterBatchesExcludingStopped trong utils.js)
+        active_batches = [b for b in (batches or []) if b.get('building_status') == 'active']
+
+        # 2) in_progress_buildings: unique building keys có ít nhất 1 đợt in_progress
+        ip_keys = set()
+        for b in active_batches:
+            if str(b.get('trang_thai', '')).lower() == 'in_progress':
+                name = str(b.get('building_name') or '').strip()
+                key = name or (f"id:{b['building_id']}" if b.get('building_id') is not None else None)
+                if key:
+                    ip_keys.add(key)
+        in_progress_buildings = len(ip_keys)
+
+        # 3) Group by (schedule_id, building_id, system_type_id) — khớp bySchedule trong Dashboard.jsx
+        from collections import defaultdict
+        by_schedule = defaultdict(list)
+        for b in active_batches:
+            sk = f"{b.get('schedule_id', '?')}-{b.get('building_id')}-{b.get('system_type_id')}"
+            by_schedule[sk].append(b)
+
+        due_candidates = []
+        overdue_candidates = []
+
+        for items in by_schedule.values():
+            if not items:
+                continue
+
+            # cycle_months
+            cycle_months = 3
+            for x in items:
+                v = x.get('chu_ky_thang') or x.get('cycle_months')
+                try:
+                    cv = int(v)
+                    if cv > 0:
+                        cycle_months = cv
+                        break
+                except (TypeError, ValueError):
+                    pass
+
+            # lastDone: done item có ngày lớn nhất
+            done_items_lst = []
+            for x in items:
+                if str(x.get('trang_thai', '')).lower() != 'done':
+                    continue
+                for field in ('ngay_thuc_hien', 'ngay_du_kien', 'ngay_bat_dau'):
+                    d = _pd(x.get(field))
+                    if d:
+                        done_items_lst.append({'x': x, 'base_day': d})
+                        break
+            done_items_lst.sort(key=lambda r: r['base_day'], reverse=True)
+            last_done = done_items_lst[0] if done_items_lst else None
+
+            # maxContractDot: max(so_thu_tu_dot) > 0
+            positive_dots = [_safe_int(x.get('so_thu_tu_dot')) for x in items if _safe_int(x.get('so_thu_tu_dot')) > 0]
+            max_contract_dot = max(positive_dots) if positive_dots else 0
+            end_date_hd = _pd(items[0].get('end_date_hd')) if items else None
+
+            # === A) Bảo trì tới hạn (khớp Dashboard.jsx section A) ===
+            if last_done and last_done['base_day']:
+                due_date = last_done['base_day'] + relativedelta(months=cycle_months)
+                dot_num = _safe_int(last_done['x'].get('so_thu_tu_dot')) + 1
+                next_dot_item = next(
+                    (x for x in items if _safe_int(x.get('so_thu_tu_dot')) == dot_num), None
+                )
+                representative = next_dot_item or last_done['x'] or items[0]
+                next_out_of_contract = (
+                    (max_contract_dot > 0 and dot_num > max_contract_dot)
+                    or (end_date_hd and due_date > end_date_hd)
+                )
+                if not next_out_of_contract:
+                    days_until = (due_date - today).days
+                    if 0 <= days_until <= DUE_DAYS_THRESHOLD:
+                        due_candidates.append({
+                            'building_name': representative.get('building_name'),
+                            'building_id': representative.get('building_id'),
+                            'system_type_name': representative.get('system_type_name'),
+                            'system_type_id': representative.get('system_type_id'),
+                            'dueDate': str(due_date),
+                            'daysUntil': days_until,
+                            'so_thu_tu_dot': dot_num,
+                        })
+
+            # === B) Bảo trì quá hạn (khớp Dashboard.jsx section B) ===
+            overdue_due_date = None
+            overdue_representative = items[0] if items else None
+            overdue_dot_num = _safe_int((overdue_representative or {}).get('so_thu_tu_dot', 1)) or 1
+            skip_overdue = False
+
+            if last_done and last_done['base_day']:
+                overdue_due_date = last_done['base_day'] + relativedelta(months=cycle_months)
+                overdue_dot_num = _safe_int(last_done['x'].get('so_thu_tu_dot')) + 1
+                next_dot_item = next(
+                    (x for x in items if _safe_int(x.get('so_thu_tu_dot')) == overdue_dot_num), None
+                )
+                overdue_representative = next_dot_item or last_done['x'] or overdue_representative
+                if max_contract_dot > 0 and overdue_dot_num > max_contract_dot:
+                    skip_overdue = True
+                elif end_date_hd and overdue_due_date > end_date_hd:
+                    skip_overdue = True
+            else:
+                past_items = []
+                for x in items:
+                    if str(x.get('trang_thai', '')).lower() == 'done':
+                        continue
+                    for field in ('ngay_du_kien', 'ngay_bat_dau'):
+                        d = _pd(x.get(field))
+                        if d and (d - today).days < 0:
+                            past_items.append({'x': x, 'd': d})
+                            break
+                past_items.sort(key=lambda r: r['d'])
+                if not past_items:
+                    skip_overdue = True
+                else:
+                    overdue_due_date = past_items[0]['d']
+                    overdue_representative = past_items[0]['x']
+                    overdue_dot_num = _safe_int(overdue_representative.get('so_thu_tu_dot', 1)) or 1
+
+            if not skip_overdue and overdue_due_date:
+                overdue_days_until = (overdue_due_date - today).days
+                if overdue_days_until < 0:
+                    rep_status = str((overdue_representative or {}).get('trang_thai', '')).lower()
+                    if overdue_due_date <= CUTOFF_DATE and rep_status == 'done':
+                        pass  # bỏ qua đợt cũ đã done trước cutoff
+                    else:
+                        ngay_du_kien_val = (
+                            (overdue_representative or {}).get('ngay_du_kien')
+                            or (overdue_representative or {}).get('ngay_bat_dau')
+                        )
+                        _cy = _safe_int(
+                            (overdue_representative or {}).get('cycle_months')
+                            or (overdue_representative or {}).get('chu_ky_thang')
+                            or cycle_months
+                        ) or cycle_months
+                        overdue_candidates.append({
+                            'building_name': (overdue_representative or {}).get('building_name'),
+                            'building_id': (overdue_representative or {}).get('building_id'),
+                            'system_type_name': (overdue_representative or {}).get('system_type_name'),
+                            'system_type_id': (overdue_representative or {}).get('system_type_id'),
+                            'dueDate': str(overdue_due_date),
+                            'ngay_du_kien': str(ngay_du_kien_val or overdue_due_date),
+                            'daysOverdue': abs(overdue_days_until),
+                            'so_thu_tu_dot': overdue_dot_num,
+                            'cycle_months': _cy,
+                        })
+
+        # --- Dedupe due: (building_id + system_type_id), giữ soonest ---
+        unique_due = {}
+        for x in due_candidates:
+            bid = str(x.get('building_id') or '').strip()
+            sid = str(x.get('system_type_id') or '').strip()
+            if not bid or not sid:
+                continue
+            ukey = f"{bid}-{sid}"
+            ex = unique_due.get(ukey)
+            if ex is None:
+                unique_due[ukey] = x
+            elif x['daysUntil'] < ex['daysUntil']:
+                unique_due[ukey] = x
+            elif x['daysUntil'] == ex['daysUntil'] and _safe_int(x.get('so_thu_tu_dot')) < _safe_int(ex.get('so_thu_tu_dot')):
+                unique_due[ukey] = x
+
+        due_sorted = sorted(unique_due.values(), key=lambda x: (x['daysUntil'], x.get('building_name') or ''))
+
+        # due_count: nhóm theo (building_id + dueDate) — cùng logic Dashboard.jsx
+        due_stats = {}
+        for x in due_sorted:
+            bid = str(x.get('building_id') or '').strip()
+            bname = str(x.get('building_name') or '').strip()
+            ddate = str(x.get('dueDate') or '').strip()
+            if (not bid and not bname) or not ddate:
+                continue
+            gk = f"{bid}|{ddate}" if bid else f"{bname}|{ddate}"
+            if gk not in due_stats or x['daysUntil'] < due_stats[gk]:
+                due_stats[gk] = x['daysUntil']
+        due_count = len(due_stats)
+
+        # --- Dedupe overdue: (building_id + system_type_id), giữ most overdue ---
+        unique_overdue = {}
+        for x in overdue_candidates:
+            bid = str(x.get('building_id') or x.get('building_name') or '').strip()
+            sid = str(x.get('system_type_id') or x.get('system_type_name') or '').strip()
+            if not bid or not sid:
+                continue
+            okey = f"{bid}|{sid}"
+            ex = unique_overdue.get(okey)
+            if ex is None:
+                unique_overdue[okey] = x
+            elif x.get('daysOverdue', 0) > ex.get('daysOverdue', 0):
+                unique_overdue[okey] = x
+            elif x.get('daysOverdue', 0) == ex.get('daysOverdue', 0):
+                xd, ed = _safe_int(x.get('so_thu_tu_dot')), _safe_int(ex.get('so_thu_tu_dot'))
+                if xd > 0 and ed > 0 and xd < ed:
+                    unique_overdue[okey] = x
+
+        overdue_sorted = sorted(
+            unique_overdue.values(),
+            key=lambda x: (-x.get('daysOverdue', 0), x.get('building_name') or ''),
+        )
+
+        # overdue_count: nhóm theo (building_id + dueDate)
+        overdue_stats = {}
+        for x in overdue_sorted:
+            bid = str(x.get('building_id') or '').strip()
+            bname = str(x.get('building_name') or '').strip()
+            ddate = str(x.get('dueDate') or x.get('ngay_du_kien') or '').strip()
+            if (not bid and not bname) or not ddate:
+                continue
+            gk = f"{bid}|{ddate}" if bid else f"{bname}|{ddate}"
+            if gk not in overdue_stats or x.get('daysOverdue', 0) > overdue_stats[gk]:
+                overdue_stats[gk] = x.get('daysOverdue', 0)
+        overdue_count = len(overdue_stats)
+
+        # 4) Notification overdue cho AppLayout: non-done batches với ngay_ket_thuc < today
+        notif_overdue = []
+        for b in active_batches:
+            if str(b.get('trang_thai', '')).lower() == 'done':
+                continue
+            nkt = _pd(b.get('ngay_ket_thuc'))
+            if nkt and (nkt - today).days < 0:
+                notif_overdue.append({
+                    'id': b.get('id'),
+                    'building_name': b.get('building_name'),
+                    'building_id': b.get('building_id'),
+                    'system_type_name': b.get('system_type_name'),
+                    'system_type_id': b.get('system_type_id'),
+                    'so_thu_tu_dot': b.get('so_thu_tu_dot'),
+                    'ngay_ket_thuc': str(nkt),
+                    'daysOverdue': abs((nkt - today).days),
+                })
+        notif_overdue.sort(key=lambda x: (-(x.get('daysOverdue') or 0), _safe_int(x.get('so_thu_tu_dot'))))
+
+        return {
+            'in_progress_buildings': in_progress_buildings,
+            'due_count': due_count,
+            'overdue_count': overdue_count,
+            'due_items': due_sorted[:20],
+            'overdue_items': overdue_sorted[:20],
+            'notification_overdue_count': len(notif_overdue),
+            'notification_overdue_items': notif_overdue[:5],
+        }
 
     def _from_schedules_impl(self, request):
         from .models import Building

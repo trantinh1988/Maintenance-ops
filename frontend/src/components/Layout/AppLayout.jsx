@@ -39,7 +39,7 @@ import {
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import api, { getResponseData } from '../../utils/api'
-import { fetchFromSchedules, getStoredOperatingYear, peekFromSchedulesCache } from '../../utils/apiCache'
+import { fetchDashboardSummary, getStoredOperatingYear, peekDashboardSummaryCache } from '../../utils/apiCache'
 import dayjs from 'dayjs'
 import useAutoLogout from '../../hooks/useAutoLogout'
 
@@ -64,9 +64,8 @@ const AppLayout = () => {
   const [unreadRepairsCount, setUnreadRepairsCount] = useState(0)
   const soundArmedRef = useRef(false)
   const notificationsFetchingRef = useRef(false)
-  // Cache client-side cho from_schedules (endpoint nặng): dùng apiCache chung toàn app
-  const overdueCacheRef = useRef(null)
-  const overdueCacheFetchedAtRef = useRef(0)
+  // Ref để tránh ghi đè overdue count khi fetch mới đang chạy
+  const overdueLoadedRef = useRef(false)
 
   const LAST_SEEN_INCIDENT_TS_KEY = 'mo_last_seen_incident_ts'
   const LAST_SEEN_REPAIR_TS_KEY = 'mo_last_seen_repair_ts'
@@ -379,59 +378,33 @@ const AppLayout = () => {
       setNotificationLoading(false)
     }
 
-    // ─── Phần 2: Bảo trì quá hạn (from_schedules — nặng) ──────────────────
+    // ─── Phần 2: Bảo trì quá hạn — dùng dashboard-summary (vài KB) thay vì full from_schedules (~1.4MB)
     try {
       const operatingYear = getStoredOperatingYear()
-      const nowMs = Date.now()
-      const OVERDUE_CACHE_TTL_MS = 5 * 60 * 1000
-      let batches = overdueCacheRef.current
 
-      const sharedCached = peekFromSchedulesCache({ operating_year: operatingYear })
-      if (Array.isArray(sharedCached)) {
-        batches = sharedCached
-        overdueCacheRef.current = batches
-        overdueCacheFetchedAtRef.current = nowMs
-      } else if (!Array.isArray(batches) || nowMs - (overdueCacheFetchedAtRef.current || 0) > OVERDUE_CACHE_TTL_MS) {
-        if (sharedCached == null) {
-          await new Promise((r) => setTimeout(r, 8000))
-        }
-        const batchesRes = await fetchFromSchedules(api, {
-          operating_year: operatingYear,
-          timeout: 60000,
-        })
-        batches = getResponseData(batchesRes) || []
-        overdueCacheRef.current = batches
-        overdueCacheFetchedAtRef.current = nowMs
+      // SWR: hiển thị stale data ngay nếu cache còn hiệu lực
+      const cachedSummary = peekDashboardSummaryCache({ operating_year: operatingYear })
+      if (cachedSummary) {
+        setOverdueCount(cachedSummary.notification_overdue_count ?? 0)
+        setOverdueItems(Array.isArray(cachedSummary.notification_overdue_items) ? cachedSummary.notification_overdue_items : [])
+        overdueLoadedRef.current = true
       }
 
-      const today = dayjs().startOf('day')
-      const overdue = []
-      batches.forEach(batch => {
-        if (batch.trang_thai === 'done') return
-        if (batch.ngay_ket_thuc) {
-          const endDate = dayjs(batch.ngay_ket_thuc).startOf('day')
-          const daysUntil = endDate.diff(today, 'days')
-          if (daysUntil < 0) {
-            overdue.push({
-              ...batch,
-              daysOverdue: Math.abs(daysUntil),
-              daysUntil,
-            })
-          }
-        }
+      // Fetch mới ngầm để cập nhật (nếu cache cũ hoặc chưa có)
+      const summaryRes = await fetchDashboardSummary(api, {
+        operating_year: operatingYear,
+        timeout: 60000,
       })
-      overdue.sort((a, b) => {
-        if (a.daysOverdue !== b.daysOverdue) return (b.daysOverdue || 0) - (a.daysOverdue || 0)
-        return (a.so_thu_tu_dot || 0) - (b.so_thu_tu_dot || 0)
-      })
-      setOverdueCount(overdue.length)
-      setOverdueItems(overdue.slice(0, 5))
+      const summary = summaryRes?.data || {}
+      setOverdueCount(summary.notification_overdue_count ?? 0)
+      setOverdueItems(Array.isArray(summary.notification_overdue_items) ? summary.notification_overdue_items : [])
+      overdueLoadedRef.current = true
     } catch (e) {
       // Giữ nguyên giá trị overdue cũ khi API tạm lỗi (không reset về 0)
       if (process.env.NODE_ENV === 'development') {
         const status = e?.response?.status
         if (status === 504 || status === 502 || e?.code === 'ECONNABORTED') {
-          console.warn('Notifications: bảo trì quá hạn tạm không tải được (timeout/504)')
+          console.warn('Notifications: dashboard-summary tạm không tải được (timeout/504)')
         }
       }
     } finally {

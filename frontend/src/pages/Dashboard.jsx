@@ -16,11 +16,10 @@ import {
   CalendarOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
-import { fetchFromSchedules } from '../utils/apiCache'
+import { fetchDashboardSummary, peekDashboardSummaryCache } from '../utils/apiCache'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
 import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
-import { filterBatchesExcludingStopped, countUniqueBuildingsWithBatchStatus } from './Maintenance/utils'
 
 // Cùng key với trang Lịch công tác (Reports) để cột Nhân viên đồng bộ
 const WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY = 'work_schedule_employee_overrides_v1'
@@ -71,12 +70,6 @@ const Dashboard = () => {
   const [incidentDetailLoading, setIncidentDetailLoading] = useState(false)
   const [scheduleDetailModalOpen, setScheduleDetailModalOpen] = useState(false)
   const [scheduleDetailRecord, setScheduleDetailRecord] = useState(null)
-
-  // Cache endpoint nặng /maintenance/plans/from_schedules/ để tránh gọi mỗi 30s
-  const maintenanceBatchesCacheRef = useRef([])
-  const maintenanceBatchesFetchedAtRef = useRef(0)
-  const maintenanceSchedulesCacheRef = useRef([])
-  const maintenanceSchedulesFetchedAtRef = useRef(0)
 
   // Helper: sort by các field ngày theo thứ tự ưu tiên, mới nhất trước
   const sortByFieldsDesc = (fields) => (a, b) => {
@@ -133,21 +126,29 @@ const Dashboard = () => {
     let cancelled = false
     const load = async () => {
       await fetchDashboardData(true)
-      // Trì hoãn để ưu tiên API nặng của Dashboard, tránh tranh worker với from_schedules
-      await new Promise((r) => setTimeout(r, 5000))
+      // Trì hoãn nhẹ trước khi load Lịch công tác để không tranh worker
+      await new Promise((r) => setTimeout(r, 2000))
       if (!cancelled) await fetchScheduleTasks()
     }
     load()
 
-    // Auto-refresh every 2 minutes — tuần tự để tránh dồn request làm 504
-    const interval = setInterval(async () => {
-      await fetchDashboardData(false)
+    // Thống kê nhanh (buildings/incidents/repairs): refresh mỗi 2 phút
+    const lightInterval = setInterval(async () => {
+      if (!cancelled) await fetchDashboardData(false)
+    }, 120000)
+
+    // Lịch công tác: refresh mỗi 2 phút (nhẹ, không phụ thuộc from_schedules)
+    const scheduleInterval = setInterval(async () => {
       if (!cancelled) await fetchScheduleTasks()
     }, 120000)
 
+    // Dữ liệu bảo trì (dashboard-summary): client cache 5 phút — polling tự động qua fetchDashboardData
+    // Không cần interval riêng vì fetchDashboardSummary có SWR client-side cache
+
     return () => {
       cancelled = true
-      clearInterval(interval)
+      clearInterval(lightInterval)
+      clearInterval(scheduleInterval)
     }
   }, [])
 
@@ -258,420 +259,38 @@ const Dashboard = () => {
         active_buildings: activeBuildings,
         inactive_buildings: inactiveBuildings,
       }))
-      // Ẩn loading spinner ngay sau khi có số liệu cơ bản — không chờ from_schedules
+      // Ẩn loading spinner ngay sau khi có số liệu cơ bản — không chờ dashboard-summary
       if (showLoading) setLoading(false)
-      // Bật trạng thái loading riêng cho 2 card bảo trì (dữ liệu từ from_schedules)
-      setMaintenanceBatchesLoading(true)
 
-      // Tính toán "Bảo trì tới hạn" (Dashboard khớp tab "Bảo trì tới hạn"):
-      // Dedupe theo (building_id + system_type_id), loại trừ công trình "Ngừng"
-      let maintenanceDueList = []
-      let maintenancePending = 0
-
-      // "Bảo trì quá hạn" (Dashboard tuân thủ logic danh sách tab "Bảo trì quá hạn"):
-      // - Nếu đã có DONE: ngày đến hạn = ngày thực hiện gần nhất + chu kỳ, quá hạn nếu ngày đến hạn < hôm nay
-      // - Nếu chưa có DONE: quá hạn nếu có đợt planned/in_progress có ngày dự kiến < hôm nay
-      // - Dedupe theo (building + system) và giữ item quá hạn nhiều nhất
-      let maintenanceOverdueList = []
-      let maintenanceOverdueCount = 0
-
-      const today = dayjs().startOf('day')
-      const DUE_DAYS_THRESHOLD = 20
-      const operatingYear = (() => {
-        try {
-          const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
-          if (Number.isFinite(v)) return v
-        } catch (_) {}
-        return dayjs().year()
-      })()
-
-      // 1) Dashboard bảo trì: batches + schedules (để loại công trình "Ngừng")
-      const nowMs = Date.now()
-      const CACHE_TTL_MS = 2 * 60 * 1000 // 2 phút
-      const needsBatchesRefresh =
-        showLoading ||
-        !Array.isArray(maintenanceBatchesCacheRef.current) ||
-        maintenanceBatchesCacheRef.current.length === 0 ||
-        nowMs - (maintenanceBatchesFetchedAtRef.current || 0) > CACHE_TTL_MS
-      const needsSchedulesRefresh =
-        showLoading ||
-        !Array.isArray(maintenanceSchedulesCacheRef.current) ||
-        maintenanceSchedulesCacheRef.current.length === 0 ||
-        nowMs - (maintenanceSchedulesFetchedAtRef.current || 0) > CACHE_TTL_MS
-
-      const fetchMaintenanceSchedules = async () => {
-        if (!needsSchedulesRefresh) {
-          return maintenanceSchedulesCacheRef.current
-        }
-        try {
-          let allSchedules = []
-          let page = 1
-          let hasMore = true
-          while (hasMore && page <= 100) {
-            const res = await api.get('/maintenance/schedules/', {
-              timeout: 60000,
-              params: { operating_year: operatingYear, page, page_size: 1000, cache_ttl: 120 },
-            })
-            const responseData = res?.data
-            let pageSchedules = []
-            if (Array.isArray(responseData)) {
-              pageSchedules = responseData
-              hasMore = false
-            } else if (Array.isArray(responseData?.results)) {
-              pageSchedules = responseData.results
-              hasMore = !!responseData.next
-              if (hasMore) page += 1
-            } else {
-              const data = getResponseData(res)
-              pageSchedules = Array.isArray(data) ? data : []
-              hasMore = false
-            }
-            if (pageSchedules.length > 0) {
-              allSchedules = allSchedules.concat(pageSchedules)
-            }
-            if (pageSchedules.length === 0) hasMore = false
-          }
-          maintenanceSchedulesCacheRef.current = allSchedules
-          maintenanceSchedulesFetchedAtRef.current = nowMs
-          return allSchedules
-        } catch (e) {
-          console.warn('[Dashboard] Failed to fetch maintenance schedules, using cache fallback:', e?.message || e)
-          return Array.isArray(maintenanceSchedulesCacheRef.current) ? maintenanceSchedulesCacheRef.current : []
-        }
+      // ── SWR: hiển thị dữ liệu cũ ngay lập tức nếu cache còn hiệu lực ────────
+      const operatingYear = operatingYearParam
+      const cachedSummary = peekDashboardSummaryCache({ operating_year: operatingYear })
+      if (cachedSummary) {
+        // Hiển thị stale data ngay (không spinner), fetch mới sẽ chạy ngầm bên dưới
+        _applyDashboardSummary(cachedSummary)
+      } else {
+        // Chưa có cache: bật skeleton loader trên 2 card bảo trì
+        setMaintenanceBatchesLoading(true)
       }
 
-      const fetchMaintenanceBatches = async () => {
-        if (!needsBatchesRefresh) {
-          return maintenanceBatchesCacheRef.current
-        }
-        try {
-          const res = await fetchFromSchedules(api, {
-            operating_year: operatingYear,
-            timeout: 90000,
-          })
-          const data = getResponseData(res) || []
-          const batches = Array.isArray(data) ? data : []
-          maintenanceBatchesCacheRef.current = batches
-          maintenanceBatchesFetchedAtRef.current = nowMs
-          return batches
-        } catch (e) {
-          console.warn('[Dashboard] Failed to fetch maintenance batches (from_schedules), using cache fallback:', e?.message || e)
-          return Array.isArray(maintenanceBatchesCacheRef.current) ? maintenanceBatchesCacheRef.current : []
-        }
-      }
-
-      // Endpoint nặng: gọi tuần tự để không tranh worker Gunicorn
-      const maintenanceBatches = await fetchMaintenanceBatches()
-      const rawSchedules = await fetchMaintenanceSchedules()
-
-      const parseToStartOfDay = (v) => {
-        if (!v) return null
-        const d = dayjs(v).startOf('day')
-        return d.isValid() ? d : null
-      }
-
-      // Loại trừ công trình trạng thái "Ngừng" (giống tab Bảo trì tới hạn / quá hạn)
-      const activeMaintenanceBatches = filterBatchesExcludingStopped(maintenanceBatches, rawSchedules)
-
-      // "Bảo trì đang làm": UNIQUE công trình có đợt trạng thái in_progress (khớp tab Đợt bảo trì)
-      const maintenanceInProgress = countUniqueBuildingsWithBatchStatus(activeMaintenanceBatches, 'in_progress')
-
-      // Group theo schedule để tính "ngày đến hạn" duy nhất cho mỗi schedule
-      const bySchedule = new Map()
-      activeMaintenanceBatches.forEach((b) => {
-        const scheduleKey = `${b.schedule_id || 'no-schedule'}-${b.building_id}-${b.system_type_id}`
-        if (!bySchedule.has(scheduleKey)) bySchedule.set(scheduleKey, [])
-        bySchedule.get(scheduleKey).push(b)
-      })
-
-      const dueCandidates = []
-      const overdueCandidates = []
-
-      bySchedule.forEach((items) => {
-        if (!items || items.length === 0) return
-
-        const cycleMonthsRaw =
-          items.find((x) => Number(x?.chu_ky_thang) > 0)?.chu_ky_thang ??
-          items.find((x) => Number(x?.cycle_months) > 0)?.cycle_months ??
-          3
-        const cycleMonths = Number(cycleMonthsRaw) > 0 ? Number(cycleMonthsRaw) : 3
-
-        // lastDone: DONE + (ngay_thuc_hien || ngay_du_kien || ngay_bat_dau)
-        const doneItems = items
-          .filter((x) => String(x?.trang_thai || '').toLowerCase() === 'done')
-          .map((x) => {
-            const baseStr = x.ngay_thuc_hien || x.ngay_du_kien || x.ngay_bat_dau
-            const baseDay = parseToStartOfDay(baseStr)
-            return { x, baseStr, baseDay }
-          })
-          .filter((r) => !!r.baseDay)
-          .sort((a, b) => b.baseDay.valueOf() - a.baseDay.valueOf())
-
-        const lastDone = doneItems[0] || null
-
-        // =========================
-        // A) Bảo trì tới hạn (Dashboard rule): chỉ tính khi có DONE
-        // =========================
-        if (lastDone?.baseDay) {
-          const dueDate = lastDone.baseDay.add(cycleMonths, 'month').startOf('day')
-          const dotNum = Number(lastDone?.x?.so_thu_tu_dot || 0) + 1
-          const nextDotItem = items.find((x) => Number(x?.so_thu_tu_dot) === dotNum) || null
-          const representative = nextDotItem || lastDone.x || items[0]
-
-          const positiveDots = items
-            .map((x) => Number(x?.so_thu_tu_dot))
-            .filter((n) => Number.isFinite(n) && n > 0)
-          const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
-          const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
-          const nextOutOfContract =
-            (maxContractDot > 0 && dotNum > maxContractDot) || (endHd && dueDate.isAfter(endHd))
-
-          if (dueDate && dueDate.isValid() && !nextOutOfContract) {
-            const daysUntil = dueDate.diff(today, 'days')
-            if (daysUntil >= 0 && daysUntil <= DUE_DAYS_THRESHOLD) {
-              dueCandidates.push({
-                building_name: representative?.building_name || null,
-                building_id: representative?.building_id ?? null,
-                system_type_name: representative?.system_type_name || null,
-                system_type_id: representative?.system_type_id ?? null,
-                dueDate: dueDate.format('YYYY-MM-DD'),
-                daysUntil,
-                so_thu_tu_dot: dotNum,
-              })
-            }
-          }
-        }
-
-        // =========================
-        // B) Bảo trì quá hạn (Dashboard rule): giống tab "Bảo trì quá hạn"
-        // - Có DONE: ngày đến hạn = ngày thực hiện gần nhất + chu kỳ
-        // - Chưa có DONE: quá hạn nếu có non-done với ngày dự kiến < hôm nay
-        // =========================
-        let overdueDueDate = null
-        let overdueRepresentative = items[0]
-        let overdueDotNum = Number(overdueRepresentative?.so_thu_tu_dot || 1)
-
-        if (lastDone?.baseDay) {
-          overdueDueDate = lastDone.baseDay.add(cycleMonths, 'month').startOf('day')
-          overdueDotNum = Number(lastDone?.x?.so_thu_tu_dot || 0) + 1
-          const nextDotItem = items.find((x) => Number(x?.so_thu_tu_dot) === overdueDotNum) || null
-          overdueRepresentative = nextDotItem || lastDone.x || overdueRepresentative
-
-          const positiveDots = items
-            .map((x) => Number(x?.so_thu_tu_dot))
-            .filter((n) => Number.isFinite(n) && n > 0)
-          const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
-          const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
-          if (maxContractDot > 0 && overdueDotNum > maxContractDot) {
-            return
-          }
-          if (endHd && overdueDueDate.isAfter(endHd)) {
-            return
-          }
-        } else {
-          const candidatesPast = items
-            .filter((x) => String(x?.trang_thai || '').toLowerCase() !== 'done')
-            .map((x) => {
-              const dStr = x.ngay_du_kien || x.ngay_bat_dau
-              const d = parseToStartOfDay(dStr)
-              return { x, dStr, d }
-            })
-            .filter((r) => !!r.d)
-            .filter((r) => r.d.diff(today, 'days') < 0)
-            .sort((a, b) => a.d.valueOf() - b.d.valueOf())
-
-          const overdueCandidate = candidatesPast[0] || null
-          if (!overdueCandidate?.d) {
-            return
-          }
-          overdueDueDate = overdueCandidate.d
-          overdueRepresentative = overdueCandidate.x
-          overdueDotNum = Number(overdueCandidate?.x?.so_thu_tu_dot || 1)
-        }
-
-        if (!overdueDueDate || !overdueDueDate.isValid()) return
-
-        const overdueDaysUntil = overdueDueDate.diff(today, 'days')
-        if (overdueDaysUntil < 0) {
-          const cutoffDate = dayjs('2025-12-31').startOf('day')
-          if (
-            overdueDueDate.isBefore(cutoffDate.add(1, 'day')) &&
-            String(overdueRepresentative?.trang_thai || '').toLowerCase() === 'done'
-          ) {
-            return
-          }
-          overdueCandidates.push({
-            building_name: overdueRepresentative?.building_name || null,
-            building_id: overdueRepresentative?.building_id ?? null,
-            system_type_name: overdueRepresentative?.system_type_name || null,
-            system_type_id: overdueRepresentative?.system_type_id ?? null,
-            dueDate: overdueDueDate.format('YYYY-MM-DD'),
-            ngay_du_kien:
-              overdueRepresentative?.ngay_du_kien ||
-              overdueRepresentative?.ngay_bat_dau ||
-              overdueDueDate.format('YYYY-MM-DD'),
-            daysOverdue: Math.abs(overdueDaysUntil),
-            so_thu_tu_dot: overdueDotNum,
-            cycle_months: overdueRepresentative?.cycle_months || overdueRepresentative?.chu_ky_thang || cycleMonths,
-          })
-        }
-      })
-
-      // Dedupe theo (building_id + system_type_id) — khớp tab "Bảo trì tới hạn"
-      const uniqueDueMap = new Map()
-      dueCandidates.forEach((x) => {
-        const buildingId = String(x?.building_id ?? '').trim()
-        const systemTypeId = String(x?.system_type_id ?? '').trim()
-        if (!buildingId || !systemTypeId) return
-        const uniqueKey = `${buildingId}-${systemTypeId}`
-        if (!uniqueDueMap.has(uniqueKey)) {
-          uniqueDueMap.set(uniqueKey, {
-            building_id: x.building_id ?? null,
-            building_name: x.building_name,
-            system_type_name: x.system_type_name || '-',
-            dueDate: x.dueDate || '',
-            daysUntil: x.daysUntil ?? 0,
-            so_thu_tu_dot: x.so_thu_tu_dot ?? null,
-          })
-        } else {
-          const existing = uniqueDueMap.get(uniqueKey)
-          if ((x.daysUntil ?? 0) < (existing?.daysUntil ?? 0)) {
-            uniqueDueMap.set(uniqueKey, {
-              building_id: x.building_id ?? null,
-              building_name: x.building_name,
-              system_type_name: x.system_type_name || '-',
-              dueDate: x.dueDate || '',
-              daysUntil: x.daysUntil ?? 0,
-              so_thu_tu_dot: x.so_thu_tu_dot ?? null,
-            })
-          } else if (
-            (x.daysUntil ?? 0) === (existing?.daysUntil ?? 0) &&
-            Number(x?.so_thu_tu_dot || 0) < Number(existing?.so_thu_tu_dot || 0)
-          ) {
-            uniqueDueMap.set(uniqueKey, {
-              building_id: x.building_id ?? null,
-              building_name: x.building_name,
-              system_type_name: x.system_type_name || '-',
-              dueDate: x.dueDate || '',
-              daysUntil: x.daysUntil ?? 0,
-              so_thu_tu_dot: x.so_thu_tu_dot ?? null,
-            })
-          }
-        }
-      })
-
-      const maintenanceDueSorted = Array.from(uniqueDueMap.values()).sort((a, b) => {
-        const daysDiff = (a.daysUntil ?? 0) - (b.daysUntil ?? 0)
-        if (daysDiff !== 0) return daysDiff
-        return (a.building_name || '').localeCompare(b.building_name || '', 'vi', { sensitivity: 'base' })
-      })
-
-      // Thống kê card: cùng công trình + cùng ngày đến hạn = 1 (danh sách vẫn theo từng hệ thống)
-      const dueStatsGroupedMap = new Map()
-      maintenanceDueSorted.forEach((x) => {
-        const buildingId = String(x?.building_id ?? '').trim()
-        const buildingName = String(x?.building_name ?? '').trim()
-        const dueDateKey = String(x?.dueDate ?? '').trim()
-        if ((!buildingId && !buildingName) || !dueDateKey) return
-        const groupKey = buildingId ? `${buildingId}|${dueDateKey}` : `${buildingName}|${dueDateKey}`
-        if (!dueStatsGroupedMap.has(groupKey)) {
-          dueStatsGroupedMap.set(groupKey, { daysUntil: x?.daysUntil ?? 0 })
-          return
-        }
-        const existing = dueStatsGroupedMap.get(groupKey)
-        if ((x?.daysUntil ?? 0) < (existing?.daysUntil ?? 0)) {
-          dueStatsGroupedMap.set(groupKey, { daysUntil: x?.daysUntil ?? 0 })
-        }
-      })
-      maintenancePending = dueStatsGroupedMap.size
-      maintenanceDueAllRef.current = maintenanceDueSorted
-      setMaintenanceDueTotal(maintenanceDueSorted.length)
-      // Clamp current page nếu vượt maxPage sau khi dữ liệu thay đổi
-      const maxPage = Math.max(1, Math.ceil((maintenanceDueSorted.length || 0) / maintenanceDuePagination.pageSize))
-      if (maintenanceDuePagination.current > maxPage) {
-        setMaintenanceDuePagination((p) => ({ ...p, current: maxPage }))
-      }
-
-      // 2) Dashboard "Bảo trì quá hạn": dedupe theo (building + system), giữ item quá hạn nhiều nhất
-      const overdueMap = new Map()
-      overdueCandidates.forEach((x) => {
-        const bid = String(x?.building_id ?? x?.building_name ?? '').trim()
-        const sid = String(x?.system_type_id ?? x?.system_type_name ?? '').trim()
-        if (!bid || !sid) return
-        const key = `${bid}|${sid}`
-        if (!overdueMap.has(key)) {
-          overdueMap.set(key, x)
-        } else {
-          const existing = overdueMap.get(key)
-          if ((x.daysOverdue || 0) > (existing?.daysOverdue || 0)) {
-            overdueMap.set(key, x)
-          } else if ((x.daysOverdue || 0) === (existing?.daysOverdue || 0)) {
-            const xDot = Number(x?.so_thu_tu_dot || 0)
-            const eDot = Number(existing?.so_thu_tu_dot || 0)
-            if (xDot > 0 && eDot > 0 && xDot < eDot) overdueMap.set(key, x)
-          }
-        }
-      })
-
-      maintenanceOverdueList = Array.from(overdueMap.values()).sort((a, b) => {
-        const daysDiff = (b.daysOverdue || 0) - (a.daysOverdue || 0)
-        if (daysDiff !== 0) return daysDiff
-        return (a.building_name || '').localeCompare(b.building_name || '', 'vi', { sensitivity: 'base' })
-      })
-
-      // Thống kê card: cùng công trình + cùng ngày đến hạn = 1 (danh sách vẫn theo từng hệ thống)
-      const overdueStatsGroupedMap = new Map()
-      maintenanceOverdueList.forEach((x) => {
-        const buildingId = String(x?.building_id ?? '').trim()
-        const buildingName = String(x?.building_name ?? '').trim()
-        const dueDateKey = String(x?.dueDate ?? x?.ngay_du_kien ?? x?.ngay_bat_dau ?? '').trim()
-        if ((!buildingId && !buildingName) || !dueDateKey) return
-        const groupKey = buildingId ? `${buildingId}|${dueDateKey}` : `${buildingName}|${dueDateKey}`
-        if (!overdueStatsGroupedMap.has(groupKey)) {
-          overdueStatsGroupedMap.set(groupKey, { daysOverdue: x?.daysOverdue ?? 0 })
-          return
-        }
-        const existing = overdueStatsGroupedMap.get(groupKey)
-        if ((x?.daysOverdue ?? 0) > (existing?.daysOverdue ?? 0)) {
-          overdueStatsGroupedMap.set(groupKey, { daysOverdue: x?.daysOverdue ?? 0 })
-        }
-      })
-      maintenanceOverdueCount = overdueStatsGroupedMap.size
-
-      const maintenanceTotal = maintenancePending + maintenanceOverdueCount
-
-      // Debug (opt-in): bật bằng localStorage.setItem('debug_dashboard','1')
+      // Gọi dashboard-summary (vài KB) thay vì from_schedules (~1.4MB) + schedules
       try {
-        if (localStorage.getItem('debug_dashboard') === '1') {
-          console.log('[Dashboard][MaintenanceCounts]', {
-            operatingYear,
-            maintenancePending,
-            maintenanceOverdueCount,
-            dueCandidates: dueCandidates.length,
-            overdueCandidates: overdueCandidates.length,
-            overdueUniqueCount: maintenanceOverdueCount,
-          })
+        const summaryRes = await fetchDashboardSummary(api, {
+          operating_year: operatingYear,
+          timeout: 60000,
+        })
+        const summary = summaryRes?.data || {}
+        _applyDashboardSummary(summary)
+      } catch (summaryErr) {
+        console.warn('[Dashboard] dashboard-summary failed:', summaryErr?.message || summaryErr)
+        // Nếu đã có stale cache thì giữ nguyên, không hiển thị lỗi
+        if (!cachedSummary) {
+          setStats(prev => ({ ...prev, in_progress_by_batch: 0, upcoming_maintenance: 0, maintenance_pending: 0, maintenance_overdue: 0, maintenance_total: 0 }))
         }
-      } catch (_) {}
-
-      // Cập nhật số liệu bảo trì (đang làm / tới hạn / quá hạn) sau khi from_schedules trả về
-      setStats(prev => ({
-        ...prev,
-        in_progress_by_batch: maintenanceInProgress,
-        upcoming_maintenance: maintenancePending,
-        maintenance_pending: maintenancePending,
-        maintenance_overdue: maintenanceOverdueCount,
-        maintenance_total: maintenanceTotal,
-      }))
-
-      maintenanceOverdueAllRef.current = maintenanceOverdueList
-      setMaintenanceOverdueTotal(maintenanceOverdueList.length)
-      const maxOverduePage = Math.max(1, Math.ceil((maintenanceOverdueList.length || 0) / maintenanceOverduePagination.pageSize))
-      if (maintenanceOverduePagination.current > maxOverduePage) {
-        setMaintenanceOverduePagination((p) => ({ ...p, current: maxOverduePage }))
+      } finally {
+        setMaintenanceBatchesLoading(false)
       }
-      setMaintenanceBatchesLoading(false)
-      
+
     } catch (error) {
       console.error('Error fetching dashboard:', error)
     } finally {
@@ -680,6 +299,39 @@ const Dashboard = () => {
       setMaintenanceBatchesLoading(false)
       dashboardFetchingRef.current = false
     }
+  }
+
+  // Helper: áp dụng kết quả dashboard-summary vào state (dùng chung cho SWR stale + fresh)
+  const _applyDashboardSummary = (summary) => {
+    const maintenanceDueSorted = Array.isArray(summary?.due_items) ? summary.due_items : []
+    const maintenanceOverdueList = Array.isArray(summary?.overdue_items) ? summary.overdue_items : []
+    const maintenancePending = summary?.due_count ?? 0
+    const maintenanceOverdueCount = summary?.overdue_count ?? 0
+    const maintenanceInProgress = summary?.in_progress_buildings ?? 0
+    const maintenanceTotal = maintenancePending + maintenanceOverdueCount
+
+    setStats(prev => ({
+      ...prev,
+      in_progress_by_batch: maintenanceInProgress,
+      upcoming_maintenance: maintenancePending,
+      maintenance_pending: maintenancePending,
+      maintenance_overdue: maintenanceOverdueCount,
+      maintenance_total: maintenanceTotal,
+    }))
+
+    maintenanceDueAllRef.current = maintenanceDueSorted
+    setMaintenanceDueTotal(maintenanceDueSorted.length)
+    setMaintenanceDuePagination(prev => {
+      const maxPage = Math.max(1, Math.ceil(maintenanceDueSorted.length / prev.pageSize))
+      return prev.current > maxPage ? { ...prev, current: maxPage } : prev
+    })
+
+    maintenanceOverdueAllRef.current = maintenanceOverdueList
+    setMaintenanceOverdueTotal(maintenanceOverdueList.length)
+    setMaintenanceOverduePagination(prev => {
+      const maxPage = Math.max(1, Math.ceil(maintenanceOverdueList.length / prev.pageSize))
+      return prev.current > maxPage ? { ...prev, current: maxPage } : prev
+    })
   }
 
   const handleViewMaintenanceInProgressDetail = () => {
