@@ -17,6 +17,7 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
+from rest_framework.throttling import ScopedRateThrottle
 from django.core.management import call_command
 from io import StringIO
 
@@ -115,9 +116,9 @@ def _run_backup_sync(backup_id, storage_path):
             logger.info(f"[BACKUP] Starting backup of {len(models_to_backup)} models")
             for model_name in models_to_backup:
                 try:
-                    output = StringIO()
-                    call_command('dumpdata', model_name, format='json', stdout=output, indent=2, verbosity=0)
-                    json_data = output.getvalue()
+                    with StringIO() as output:
+                        call_command('dumpdata', model_name, format='json', stdout=output, indent=2, verbosity=0)
+                        json_data = output.getvalue()
                     if json_data.strip() and json_data.strip() != '[]':
                         zipf.writestr(f'{model_name.replace("app.", "")}.json', json_data)
                         logger.info(f"[BACKUP] ✓ Backed up {model_name}")
@@ -126,6 +127,9 @@ def _run_backup_sync(backup_id, storage_path):
                 except Exception as e:
                     logger.warning(f"[BACKUP] Could not backup {model_name}: {str(e)}")
                     continue
+                finally:
+                    from django.db import close_old_connections
+                    close_old_connections()
             if settings.DATABASES['default']['ENGINE'] == 'django.db.backends.sqlite3':
                 db_path = settings.DATABASES['default']['NAME']
                 if os.path.exists(db_path):
@@ -239,8 +243,10 @@ def _restore_media_from_zip(zipf):
 class BackupViewSet(viewsets.ModelViewSet):
     queryset = Backup.objects.all()
     serializer_class = BackupSerializer
-    permission_classes = [IsAdminUser]  # Chỉ admin mới có quyền backup
-    parser_classes = [MultiPartParser, FormParser, JSONParser]  # Cho phép upload file
+    permission_classes = [IsAdminUser]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'backup'
     
     @action(detail=False, methods=['get'], permission_classes=[IsAdminUser])
     def test(self, request):
@@ -264,28 +270,21 @@ class BackupViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         try:
-            queryset = Backup.objects.all().order_by('-created_at')
-            logger.info(f"[BACKUP] get_queryset: Found {queryset.count()} backups")
-            return queryset
+            return Backup.objects.all().order_by('-created_at')
         except Exception as e:
             error_trace = traceback.format_exc()
             logger.error(f"[BACKUP] Error in get_queryset: {str(e)}\n{error_trace}")
-            print(f"[BACKUP ERROR] get_queryset: {str(e)}\n{error_trace}")
-            # Nếu chưa migrate, trả về queryset rỗng
             return Backup.objects.none()
     
     def list(self, request, *args, **kwargs):
         try:
-            logger.info(f"[BACKUP] Listing backups - User: {request.user}, IsAuthenticated: {request.user.is_authenticated}")
+            logger.info(f"[BACKUP] Listing backups - User: {request.user}")
             queryset = self.get_queryset()
-            logger.info(f"[BACKUP] Queryset count: {queryset.count()}")
             serializer = self.get_serializer(queryset, many=True)
-            logger.info(f"[BACKUP] Serialized {len(serializer.data)} backups")
             return Response(serializer.data, status=status.HTTP_200_OK)
         except Exception as e:
             error_trace = traceback.format_exc()
             logger.error(f"[BACKUP] Error listing backups: {str(e)}\n{error_trace}")
-            print(f"[BACKUP ERROR] {str(e)}\n{error_trace}")  # Also print to console
             return Response(
                 {'detail': f'Lỗi khi tải danh sách backup: {str(e)}', 'traceback': error_trace if settings.DEBUG else None},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

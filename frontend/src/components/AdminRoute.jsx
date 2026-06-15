@@ -2,14 +2,14 @@ import { Navigate } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 
 const AdminRoute = ({ children }) => {
-  const { isAuthenticated, user } = useAuthStore()
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+  const userRole = useAuthStore((state) => state.user?.role)
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />
   }
 
-  // Kiểm tra quyền admin
-  if (user?.role !== 'admin') {
+  if (userRole !== 'admin') {
     return <Navigate to="/" replace />
   }
 

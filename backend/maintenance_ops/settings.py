@@ -202,6 +202,17 @@ REST_FRAMEWORK = {
         'rest_framework.filters.SearchFilter',
         'rest_framework.filters.OrderingFilter',
     ),
+    # Throttling: giới hạn tần suất gọi API để tránh spam
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.UserRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        # Giới hạn toàn cục: 2000 request/giờ/user (đủ cho tác vụ bình thường)
+        'user': '2000/hour',
+        # Giới hạn riêng cho backup endpoint: tối đa 20 request/phút/user
+        # Tránh trường hợp spam list backup gây quá tải DB
+        'backup': '20/minute',
+    },
 }
 
 # JWT Settings

@@ -52,8 +52,7 @@ const AppLayout = () => {
   const navigate = useNavigate()
   const location = useLocation()
   const user = useAuthStore((state) => state.user)
-  const logout = useAuthStore((state) => state.logout)
-  
+  const logout = useAuthStore((state) => state.logout)  
   // Auto logout after 20 minutes of inactivity
   useAutoLogout()
   const [overdueCount, setOverdueCount] = useState(0)

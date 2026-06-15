@@ -3557,7 +3557,9 @@ class MaintenanceCycleViewSet(viewsets.ModelViewSet):
 
 
 class MaintenancePlanViewSet(viewsets.ModelViewSet):
-    queryset = MaintenancePlan.objects.select_related('schedule', 'schedule__building', 'schedule__system_type').prefetch_related('items')
+    queryset = MaintenancePlan.objects.select_related(
+        'schedule', 'schedule__building', 'schedule__system_type'
+    ).prefetch_related('items').order_by('-id')
     serializer_class = MaintenancePlanSerializer
     permission_classes = [IsAuthenticated]
     filterset_fields = ['schedule', 'status']

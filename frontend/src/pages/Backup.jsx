@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
 import {
   Card,
   Table,
@@ -93,17 +93,35 @@ const Backup = () => {
   const [autoSettingsSaving, setAutoSettingsSaving] = useState(false)
   const [autoForm] = Form.useForm()
 
+  // Guard: tránh gọi fetchBackups() đồng thời nhiều lần (gây spam API)
+  const fetchingRef = useRef(false)
+  // AbortController ref: hủy request khi component unmount
+  const abortControllerRef = useRef(null)
+
   useEffect(() => {
     fetchBackups()
     fetchAutoSettings()
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const fetchBackups = async () => {
+  const fetchBackups = useCallback(async () => {
+    if (fetchingRef.current) return
+    fetchingRef.current = true
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+    }
+    abortControllerRef.current = new AbortController()
     try {
       setLoading(true)
-      const response = await api.get('/backups/')
+      const response = await api.get('/backups/', {
+        signal: abortControllerRef.current.signal,
+      })
       const list = getResponseData(response) || []
-      // Sắp xếp mới nhất lên đầu: theo created_at giảm dần, rồi id giảm dần
       const sorted = [...list].sort((a, b) => {
         const tA = a.created_at ? new Date(a.created_at).getTime() : 0
         const tB = b.created_at ? new Date(b.created_at).getTime() : 0
@@ -112,13 +130,15 @@ const Backup = () => {
       })
       setBackups(sorted)
     } catch (error) {
+      if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED') return
       console.error('Error fetching backups:', error)
       message.error('Lỗi khi tải danh sách backup')
       setBackups([])
     } finally {
       setLoading(false)
+      fetchingRef.current = false
     }
-  }
+  }, [])
 
   const fetchAutoSettings = async () => {
     try {
