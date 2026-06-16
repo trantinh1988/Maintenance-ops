@@ -485,3 +485,40 @@ export const flattenPlanItems = (plans) => {
   })
   return items
 }
+
+/** Giá trị sort cho cột "Ngày dự kiến" tab Bảo trì quá hạn */
+export const getOverdueDateSortValue = (record) => {
+  const candidates = [
+    record?.ngay_du_kien,
+    record?.ngay_bat_dau,
+    record?.ngay_toi_han,
+    record?.dueDate,
+  ]
+  for (const v of candidates) {
+    if (!v) continue
+    const d = dayjs(v).startOf('day')
+    if (d.isValid()) return d
+  }
+  return null
+}
+
+/** Sắp xếp danh sách quá hạn theo Ngày dự kiến tăng dần (dùng chung UI + export) */
+export const sortOverdueItemsByExpectedDate = (items) => {
+  const list = Array.isArray(items) ? [...items] : []
+  list.sort((a, b) => {
+    const dA = getOverdueDateSortValue(a)
+    const dB = getOverdueDateSortValue(b)
+    const validA = dA && dA.isValid()
+    const validB = dB && dB.isValid()
+    if (validA && validB) {
+      const dateDiff = dA.valueOf() - dB.valueOf()
+      if (dateDiff !== 0) return dateDiff
+    } else if (validA && !validB) return -1
+    else if (!validA && validB) return 1
+
+    const nameA = String(a?.building_name || '').toLowerCase()
+    const nameB = String(b?.building_name || '').toLowerCase()
+    return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
+  })
+  return list
+}

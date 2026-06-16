@@ -68,6 +68,7 @@ import {
   filterBatchesExcludingStopped,
   isMaintenanceContractExpired,
   getMaintenanceScheduleStatus,
+  sortOverdueItemsByExpectedDate,
 } from './Maintenance/utils'
 import {
   useSchedules,
@@ -867,27 +868,8 @@ const Maintenance = () => {
       
       console.log('[OVERDUE] After removing duplicates:', uniqueOverdue.length, '(removed', overdue.length - uniqueOverdue.length, 'duplicates)')
       
-      // Bước 7: Sắp xếp theo tên công trình (A–Z)
-      // (theo yêu cầu UI: danh sách "Bảo trì quá hạn" ưu tiên dễ tìm theo tên)
-      uniqueOverdue.sort((a, b) => {
-        const nameA = (a.building_name || '').toLowerCase()
-        const nameB = (b.building_name || '').toLowerCase()
-        const cmp = nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-        if (cmp !== 0) return cmp
-
-        const sysA = (a.system_type_name || '').toLowerCase()
-        const sysB = (b.system_type_name || '').toLowerCase()
-        const cmpSys = sysA.localeCompare(sysB, 'vi', { sensitivity: 'base' })
-        if (cmpSys !== 0) return cmpSys
-
-        // Tie-breaker: quá hạn nhiều hơn trước
-        if (a.daysOverdue !== b.daysOverdue) {
-          return (b.daysOverdue || 0) - (a.daysOverdue || 0)
-        }
-        return (a.so_thu_tu_dot || 0) - (b.so_thu_tu_dot || 0)
-      })
-      
-      setOverdueItems(uniqueOverdue)
+      // Bước 7: Sắp xếp theo Ngày dự kiến tăng dần
+      setOverdueItems(sortOverdueItemsByExpectedDate(uniqueOverdue))
     }
   }, [batchesExcludingStopped, activeTab, overdueFilters, buildingsTree, currentTime])
 
@@ -2378,6 +2360,10 @@ const Maintenance = () => {
     return list
   }
 
+  const getSortedOverdueReportItems = () => {
+    return sortOverdueItemsByExpectedDate(overdueItemsFiltered)
+  }
+
   // Export functions for due/overdue items
   const handleExportDueExcel = () => {
     if (dueItemsFiltered.length === 0) {
@@ -2424,7 +2410,7 @@ const Maintenance = () => {
 
   const handleExportOverdueExcel = () => {
     // Xuất theo đúng bộ lọc hiện tại (card thống kê + bộ lọc nâng cao)
-    const exportItems = Array.isArray(overdueItemsFiltered) ? overdueItemsFiltered : []
+    const exportItems = getSortedOverdueReportItems()
     if (exportItems.length === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
@@ -2635,7 +2621,7 @@ const Maintenance = () => {
 
   const handleExportOverduePDF = async () => {
     // Xuất theo đúng bộ lọc hiện tại (card thống kê + bộ lọc nâng cao)
-    const exportItems = Array.isArray(overdueItemsFiltered) ? overdueItemsFiltered : []
+    const exportItems = getSortedOverdueReportItems()
     if (exportItems.length === 0) {
       message.warning('Không có dữ liệu để xuất')
       return

@@ -964,9 +964,6 @@ const SystemDetails = () => {
                               {history.work_description}
                             </div>
                           )}
-                          <div style={{ fontSize: 11, color: '#999', marginTop: 4 }}>
-                            {formatDateTime(history.created_at)}
-                          </div>
                         </div>
                       ),
                     }
