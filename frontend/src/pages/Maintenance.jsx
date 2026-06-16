@@ -2337,6 +2337,17 @@ const Maintenance = () => {
     return dateStr
   }
 
+  const getDueDateSortValue = (record) => {
+    if (record?.ngay_toi_han && dayjs(record.ngay_toi_han).isValid()) {
+      return dayjs(record.ngay_toi_han)
+    }
+    if (record?.ngay_bat_dau_dot_cu && dayjs(record.ngay_bat_dau_dot_cu).isValid()) {
+      const cycleMonths = record.chu_ky_thang || record.cycle_months || 3
+      return dayjs(record.ngay_bat_dau_dot_cu).add(cycleMonths, 'month')
+    }
+    return null
+  }
+
   const mapDueItemToExportRow = (item, index) => [
     index + 1,
     item.category_name || '-',
@@ -2347,25 +2358,22 @@ const Maintenance = () => {
     item.system_type_name || '-',
   ]
 
-  // Sort chuẩn cho report tab "Bảo trì tới hạn":
-  // 1) Tên công trình A-Z
-  // 2) Ngày đến hạn tăng dần
   const getSortedDueReportItems = () => {
     const list = Array.isArray(dueItemsFiltered) ? [...dueItemsFiltered] : []
     list.sort((a, b) => {
+      const dA = getDueDateSortValue(a)
+      const dB = getDueDateSortValue(b)
+      const validA = dA && dA.isValid()
+      const validB = dB && dB.isValid()
+      if (validA && validB) {
+        const dateDiff = dA.valueOf() - dB.valueOf()
+        if (dateDiff !== 0) return dateDiff
+      } else if (validA && !validB) return -1
+      else if (!validA && validB) return 1
+
       const nameA = String(a?.building_name || '').toLowerCase()
       const nameB = String(b?.building_name || '').toLowerCase()
-      const byName = nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-      if (byName !== 0) return byName
-
-      const dateA = a?.ngay_toi_han || a?.ngay_bat_dau_dot_cu || null
-      const dateB = b?.ngay_toi_han || b?.ngay_bat_dau_dot_cu || null
-      const validA = dateA && dayjs(dateA).isValid()
-      const validB = dateB && dayjs(dateB).isValid()
-      if (validA && validB) return dayjs(dateA).valueOf() - dayjs(dateB).valueOf()
-      if (validA) return -1
-      if (validB) return 1
-      return 0
+      return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
     })
     return list
   }
