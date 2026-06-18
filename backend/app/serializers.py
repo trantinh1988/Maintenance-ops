@@ -208,8 +208,12 @@ class BuildingSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
     def get_children(self, obj):
+        children_map = self.context.get('children_map')
+        if children_map is not None:
+            children = children_map.get(obj.id, [])
+            return BuildingSerializer(children, many=True, context=self.context).data
         children = obj.children.all()
-        return BuildingSerializer(children, many=True).data
+        return BuildingSerializer(children, many=True, context=self.context).data
 
     def get_system_types(self, obj):
         """Get list of system types for this building"""
@@ -665,6 +669,7 @@ class IncidentListSerializer(serializers.ModelSerializer):
     """Serializer nhẹ cho list/dashboard — tránh prefetch nặng personnel_tasks + equipment."""
     building_name = serializers.CharField(source='building.name', read_only=True)
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
+    urgent_work_status = serializers.CharField(read_only=True, required=False, allow_null=True)
 
     class Meta:
         model = Incident
@@ -672,7 +677,7 @@ class IncidentListSerializer(serializers.ModelSerializer):
             'id', 'title', 'description', 'status', 'priority',
             'building', 'building_name', 'system_type', 'system_type_name',
             'reported_at', 'created_at', 'updated_at', 'started_at', 'resolved_at', 'closed_at',
-            'error_description', 'is_chargeable',
+            'error_description', 'is_chargeable', 'urgent_work_status',
         ]
         read_only_fields = fields
 
@@ -983,6 +988,45 @@ class MaintenanceCycleSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
+def _names_from_users_map(users_map, ids):
+    """Lấy tên user từ users_map (bulk load) — tránh N+1 query."""
+    if not ids:
+        return []
+    names = []
+    for uid in ids:
+        try:
+            user = users_map.get(int(uid))
+        except (TypeError, ValueError):
+            user = None
+        if user:
+            names.append(user.full_name)
+    return names
+
+
+class RepairListSerializer(serializers.ModelSerializer):
+    """Serializer nhẹ cho list — không trả ảnh / báo cáo kỹ thuật."""
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    assigned_to_names = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Repair
+        fields = [
+            'id', 'equipment', 'building_name', 'address', 'phone',
+            'system_type_name', 'equipment_name', 'repair_location',
+            'model', 'serial_number', 'warranty_status', 'warranty_start_date',
+            'warranty_period_months', 'is_chargeable', 'estimated_cost', 'actual_cost',
+            'receive_date', 'expected_return_date', 'actual_return_date',
+            'linked_incident', 'linked_maintenance', 'description', 'status',
+            'assigned_to_ids', 'assigned_to_names', 'created_at', 'updated_at', 'created_by',
+            'created_by_name',
+        ]
+        read_only_fields = fields
+
+    def get_assigned_to_names(self, obj):
+        users_map = self.context.get('users_map') or {}
+        return _names_from_users_map(users_map, obj.assigned_to_ids or [])
+
+
 class RepairSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
     assigned_to_names = serializers.SerializerMethodField()
@@ -993,7 +1037,9 @@ class RepairSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
     def get_assigned_to_names(self, obj):
-        """Danh sách tên người xử lý"""
+        users_map = self.context.get('users_map')
+        if users_map is not None:
+            return _names_from_users_map(users_map, obj.assigned_to_ids or [])
         ids = obj.assigned_to_ids or []
         if not ids:
             return []
@@ -1080,6 +1126,64 @@ class RepairSerializer(serializers.ModelSerializer):
         return super().to_internal_value(data)
 
 
+class ConstructionWorkListSerializer(serializers.ModelSerializer):
+    """Serializer nhẹ cho list — không load description dài."""
+    leader_name = serializers.SerializerMethodField()
+    employee_name = serializers.SerializerMethodField()
+    leader_id = serializers.SerializerMethodField()
+    employee_id = serializers.SerializerMethodField()
+    assignments = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ConstructionWork
+        fields = [
+            'id', 'name', 'building_name', 'system', 'leader', 'employee',
+            'employee_ids', 'start_date', 'end_date', 'status',
+            'created_at', 'updated_at',
+            'leader_name', 'employee_name', 'leader_id', 'employee_id', 'assignments',
+        ]
+        read_only_fields = fields
+
+    def get_leader_name(self, obj):
+        return obj.leader.full_name if obj.leader else None
+
+    def get_employee_name(self, obj):
+        return obj.employee.full_name if obj.employee else None
+
+    def get_leader_id(self, obj):
+        return obj.leader.id if obj.leader else None
+
+    def get_employee_id(self, obj):
+        return obj.employee.id if obj.employee else None
+
+    def get_assignments(self, obj):
+        users_map = self.context.get('users_map') or {}
+        employee_ids = obj.employee_ids
+        if isinstance(employee_ids, list) and employee_ids:
+            assignments = []
+            for eid in employee_ids:
+                if not eid:
+                    continue
+                try:
+                    user = users_map.get(int(eid))
+                except (TypeError, ValueError):
+                    user = None
+                if user:
+                    assignments.append({
+                        'user_id': user.id,
+                        'user_name': user.full_name or user.username or f'User {user.id}',
+                    })
+            if assignments:
+                return assignments
+        if obj.employee:
+            user = obj.employee
+            return [{
+                'user_id': user.id,
+                'user_name': user.full_name or user.username or f'User {user.id}',
+            }]
+        return []
+
+
 # Serializer cho ConstructionWorkAssignment (nếu dùng bảng trung gian)
 class ConstructionWorkAssignmentSerializer(serializers.ModelSerializer):
     user_id = serializers.IntegerField(source='user.id', read_only=True)
@@ -1131,6 +1235,22 @@ class ConstructionWorkSerializer(serializers.ModelSerializer):
             if employee_ids:
                 # Đảm bảo employee_ids là list và không rỗng
                 if isinstance(employee_ids, list) and len(employee_ids) > 0:
+                    users_map = self.context.get('users_map')
+                    if users_map is not None:
+                        for eid in employee_ids:
+                            if not eid:
+                                continue
+                            try:
+                                user = users_map.get(int(eid))
+                            except (TypeError, ValueError):
+                                user = None
+                            if user:
+                                assignments.append({
+                                    'user_id': user.id,
+                                    'user_name': user.full_name or user.username or f'User {user.id}',
+                                })
+                        if assignments:
+                            return assignments
                     # Lọc các giá trị hợp lệ (phải là số nguyên)
                     valid_ids = []
                     for eid in employee_ids:

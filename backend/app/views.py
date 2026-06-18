@@ -12,7 +12,7 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.pagination import PageNumberPagination
 from django.core.cache import cache
-from django.db.models import Q, Count, F, Avg, Sum, Prefetch
+from django.db.models import Q, Count, F, Avg, Sum, Prefetch, OuterRef, Subquery
 from django.utils import timezone
 from datetime import date, datetime, timedelta
 from dateutil.relativedelta import relativedelta
@@ -63,6 +63,83 @@ class OptionalPaginationMixin:
         if not (self.request.query_params.get('page') or self.request.query_params.get('page_size')):
             return None
         return super().paginate_queryset(queryset)
+
+
+def _wants_full_payload(request):
+    """Client gửi ?full=1 để lấy serializer đầy đủ (ảnh, nested relations...)."""
+    return request.query_params.get('full') in ('1', 'true', 'yes')
+
+
+def _collect_user_ids_from_json_lists(items, attr='assigned_to_ids'):
+    """Gom tất cả user id từ JSONField list trên nhiều bản ghi."""
+    all_ids = set()
+    for item in items:
+        for uid in (getattr(item, attr, None) or []):
+            try:
+                all_ids.add(int(uid))
+            except (TypeError, ValueError):
+                pass
+    return all_ids
+
+
+def _users_map_for_ids(user_ids):
+    if not user_ids:
+        return {}
+    return User.objects.filter(id__in=user_ids).in_bulk()
+
+
+REPAIR_LIST_DEFER_FIELDS = (
+    'before_image', 'before_image_2', 'before_image_3',
+    'after_image', 'after_image_2', 'after_image_3',
+    'technical_report', 'technician_notes', 'evaluation',
+)
+
+
+def _incident_list_queryset():
+    """Queryset nhẹ cho list incidents — annotate urgent_work_status bằng subquery."""
+    urgent_status_sq = PersonnelTask.objects.filter(
+        incident_id=OuterRef('pk'),
+        work_type='incident',
+    ).order_by('-id').values('status')[:1]
+    return Incident.objects.select_related('building', 'system_type').annotate(
+        urgent_work_status=Subquery(urgent_status_sq),
+    )
+
+
+def _repair_list_queryset():
+    return Repair.objects.select_related('created_by').defer(
+        *REPAIR_LIST_DEFER_FIELDS,
+    ).order_by('-receive_date', '-created_at')
+
+
+def _construction_work_list_queryset():
+    return ConstructionWork.objects.select_related(
+        'leader', 'employee',
+    ).defer('description').order_by('-start_date', '-created_at')
+
+
+def _apply_operating_year_filter(qs, request, date_field):
+    operating_year = request.query_params.get('operating_year')
+    if operating_year:
+        try:
+            year = int(operating_year)
+            qs = qs.filter(**{f'{date_field}__year': year})
+        except (ValueError, TypeError):
+            pass
+    return qs
+
+
+def _serialize_list_with_users_map(viewset, queryset, user_id_attr='assigned_to_ids'):
+    """List + bulk load users_map để serializer không N+1."""
+    queryset = viewset.filter_queryset(queryset)
+    page = viewset.paginate_queryset(queryset)
+    items = page if page is not None else list(queryset)
+    context = viewset.get_serializer_context()
+    context['users_map'] = _users_map_for_ids(_collect_user_ids_from_json_lists(items, user_id_attr))
+    serializer = viewset.get_serializer(items, many=True, context=context)
+    if page is not None:
+        return viewset.get_paginated_response(serializer.data)
+    return Response(serializer.data)
 
 
 def _to_date(val):
@@ -474,7 +551,7 @@ def _bump_from_schedules_cache_version():
 
 
 from .models import (
-    User, Organization, Building, SystemType, Equipment,
+    User, Organization, Building, BuildingSystemType, SystemType, Equipment,
     MaintenanceSchedule, MaintenanceLog, Incident, IncidentAssignment, IncidentEquipment,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
     UserBuildingAssignment, IncidentTransfer, PersonnelTask, WorkLog,
@@ -490,7 +567,8 @@ from .serializers import (
     UserBuildingAssignmentSerializer, IncidentAssignmentSerializer,
     PersonnelTaskSerializer, WorkLogSerializer, MaintenanceCycleSerializer,
     MaintenancePlanSerializer, MaintenancePlanItemSerializer, MaintenanceHistorySerializer, MaintenanceReportSerializer,
-    RepairSerializer, ConstructionWorkSerializer, WarrantyProjectSerializer,
+    RepairSerializer, RepairListSerializer,
+    ConstructionWorkSerializer, ConstructionWorkListSerializer, WarrantyProjectSerializer,
     BackupSerializer, LoginHistorySerializer, SystemLogSerializer
 )
 from .permissions import IsAdminUser, IsAdminOrReadOnly, IsAdminOrManager, IsAdminOrManagerOrReadOnly
@@ -609,7 +687,13 @@ class OrganizationViewSet(viewsets.ModelViewSet):
 
 
 class BuildingViewSet(viewsets.ModelViewSet):
-    queryset = Building.objects.select_related('organization', 'parent').prefetch_related('children', 'building_system_types', 'building_system_types__system_type')
+    queryset = Building.objects.select_related('organization', 'parent').prefetch_related(
+        'children',
+        Prefetch(
+            'building_system_types',
+            queryset=BuildingSystemType.objects.filter(is_active=True).select_related('system_type'),
+        ),
+    )
     serializer_class = BuildingSerializer
     permission_classes = [IsAuthenticated]
     filterset_fields = ['organization', 'parent', 'building_type', 'status', 'region']
@@ -622,6 +706,34 @@ class BuildingViewSet(viewsets.ModelViewSet):
         if tree == 'true':
             return queryset.filter(parent__isnull=True)
         return queryset
+
+    def list(self, request, *args, **kwargs):
+        if request.query_params.get('tree', 'false') != 'true':
+            return super().list(request, *args, **kwargs)
+
+        from .models import BuildingSystemType as _BST  # noqa: F811 — local alias tránh shadow import module
+        all_buildings = list(
+            Building.objects.select_related('organization', 'parent').prefetch_related(
+                Prefetch(
+                    'building_system_types',
+                    queryset=_BST.objects.filter(is_active=True).select_related('system_type'),
+                ),
+            )
+        )
+        children_map = {}
+        for building in all_buildings:
+            children_map.setdefault(building.parent_id, []).append(building)
+        for siblings in children_map.values():
+            siblings.sort(key=lambda b: b.id)
+
+        roots = children_map.get(None, [])
+        context = {
+            **self.get_serializer_context(),
+            'children_map': children_map,
+            'tree_mode': True,
+        }
+        serializer = self.get_serializer(roots, many=True, context=context)
+        return Response(serializer.data)
 
     @action(detail=True, methods=['get'])
     def dashboard(self, request, pk=None):
@@ -1648,24 +1760,16 @@ class IncidentViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     pagination_class = LargeResultsPagination
 
     def get_serializer_class(self):
-        if self.action == 'list' and self.request.query_params.get('slim') in ('1', 'true', 'yes'):
+        if self.action == 'list' and not _wants_full_payload(self.request):
             return IncidentListSerializer
         return IncidentSerializer
 
     def get_queryset(self):
-        slim = self.request.query_params.get('slim') in ('1', 'true', 'yes')
-        if slim and self.action == 'list':
-            qs = Incident.objects.select_related('building', 'system_type').prefetch_related('assignments__user')
+        if self.action == 'list' and not _wants_full_payload(self.request):
+            qs = _incident_list_queryset()
         else:
             qs = super().get_queryset()
-        operating_year = self.request.query_params.get('operating_year')
-        if operating_year:
-            try:
-                year = int(operating_year)
-                qs = qs.filter(reported_at__year=year)
-            except (ValueError, TypeError):
-                pass
-        return qs
+        return _apply_operating_year_filter(qs, self.request, 'reported_at')
 
     def list(self, request, *args, **kwargs):
         try:
@@ -1888,21 +1992,34 @@ class RepairViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     queryset = Repair.objects.select_related(
         'equipment', 'equipment__building', 'equipment__system_type',
         'created_by', 'linked_incident', 'linked_maintenance'
-    ).all().order_by('-created_at')
+    ).all().order_by('-receive_date', '-created_at')
     serializer_class = RepairSerializer
     permission_classes = [IsAuthenticated]
     parser_classes = (JSONParser, MultiPartParser, FormParser)
     filterset_fields = ['warranty_status', 'is_chargeable']
     search_fields = ['model', 'serial_number', 'description', 'equipment_name']
     pagination_class = LargeResultsPagination
+
+    def get_serializer_class(self):
+        if self.action == 'list' and not _wants_full_payload(self.request):
+            return RepairListSerializer
+        return RepairSerializer
     
     def get_serializer_context(self):
         context = super().get_serializer_context()
         context['request'] = self.request
         return context
+
+    def list(self, request, *args, **kwargs):
+        if _wants_full_payload(request):
+            return super().list(request, *args, **kwargs)
+        return _serialize_list_with_users_map(self, self.get_queryset())
     
     def get_queryset(self):
-        queryset = super().get_queryset()
+        if self.action == 'list' and not _wants_full_payload(self.request):
+            queryset = _repair_list_queryset()
+        else:
+            queryset = super().get_queryset()
         
         # Filter by receive_date range if provided
         start_date = self.request.query_params.get('start_date')
@@ -1941,7 +2058,6 @@ class RepairViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         if repair_location:
             queryset = queryset.filter(repair_location=repair_location)
 
-        # Năm vận hành: lọc theo năm của receive_date (ngày tiếp nhận)
         operating_year = self.request.query_params.get('operating_year')
         if operating_year:
             try:
@@ -6742,25 +6858,31 @@ class ReportsViewSet(viewsets.ViewSet):
         })
 
 
-class ConstructionWorkViewSet(viewsets.ModelViewSet):
-    queryset = ConstructionWork.objects.select_related('leader', 'employee').order_by('-created_at')
+class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
+    queryset = ConstructionWork.objects.select_related('leader', 'employee').order_by('-start_date', '-created_at')
     serializer_class = ConstructionWorkSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = LargeResultsPagination
     search_fields = ['name', 'building_name', 'description']
     filterset_fields = ['status', 'leader', 'employee']
 
+    def get_serializer_class(self):
+        if self.action == 'list' and not _wants_full_payload(self.request):
+            return ConstructionWorkListSerializer
+        return ConstructionWorkSerializer
+
+    def list(self, request, *args, **kwargs):
+        if _wants_full_payload(request):
+            return super().list(request, *args, **kwargs)
+        return _serialize_list_with_users_map(self, self.get_queryset(), user_id_attr='employee_ids')
+
     def get_queryset(self):
         """Override to safely prefetch assignments if model exists and apply filters"""
-        queryset = super().get_queryset()
-        
-        # Thử prefetch assignments nếu model đã được migrate
-        try:
+        if self.action == 'list' and not _wants_full_payload(self.request):
+            queryset = _construction_work_list_queryset()
+        else:
+            queryset = super().get_queryset()
             queryset = queryset.prefetch_related('assignments__user')
-        except Exception:
-            # Nếu model chưa tồn tại, bỏ qua prefetch
-            pass
-        
         # Filter logic
         building = self.request.query_params.get('building')
         if building:
@@ -6791,6 +6913,88 @@ class ConstructionWorkViewSet(viewsets.ModelViewSet):
             
         return queryset
 
+    def create(self, request, *args, **kwargs):
+        """Create construction work with multiple employee assignments"""
+        data = dict(request.data)
+        employee_ids = data.pop('employee_ids', [])
+        
+        if isinstance(employee_ids, str):
+            try:
+                import json
+                employee_ids = json.loads(employee_ids)
+            except Exception:
+                employee_ids = [e.strip() for e in employee_ids.split(',') if e.strip()]
+        elif not isinstance(employee_ids, list):
+            employee_ids = [employee_ids] if employee_ids else []
+        
+        if not employee_ids and 'employee' in data:
+            employee_ids = [data['employee']] if data['employee'] else []
+        
+        if 'system' in data:
+            if data['system'] == '':
+                data['system'] = None
+        else:
+            data['system'] = None
+        
+        data['employee_ids'] = employee_ids
+        
+        serializer = self.get_serializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        
+        if employee_ids:
+            instance.employee_ids = employee_ids
+            instance.save(update_fields=['employee_ids'])
+        
+        if employee_ids and employee_ids[0]:
+            instance.employee_id = employee_ids[0]
+            instance.save(update_fields=['employee'])
+        
+        if 'system' in data:
+            instance.system = data['system']
+            instance.save(update_fields=['system'])
+        
+        headers = self.get_success_headers(serializer.data)
+        return Response(serializer.data, status=http_status.HTTP_201_CREATED, headers=headers)
+
+    def update(self, request, *args, **kwargs):
+        """Update construction work with multiple employee assignments"""
+        instance = self.get_object()
+        data = dict(request.data)
+        employee_ids = data.pop('employee_ids', None)
+        
+        if employee_ids is not None:
+            if isinstance(employee_ids, str):
+                try:
+                    import json
+                    employee_ids = json.loads(employee_ids)
+                except Exception:
+                    employee_ids = [e.strip() for e in employee_ids.split(',') if e.strip()]
+            elif not isinstance(employee_ids, list):
+                employee_ids = [employee_ids] if employee_ids else []
+            data['employee_ids'] = employee_ids
+        
+        if 'system' in data and data['system'] == '':
+            data['system'] = None
+        
+        serializer = self.get_serializer(instance, data=data, partial=kwargs.get('partial', False))
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        
+        if employee_ids is not None:
+            instance.employee_ids = employee_ids
+            instance.save(update_fields=['employee_ids'])
+        
+        if employee_ids and employee_ids[0]:
+            instance.employee_id = employee_ids[0]
+            instance.save(update_fields=['employee'])
+        
+        if 'system' in data:
+            instance.system = data['system']
+            instance.save(update_fields=['system'])
+        
+        return Response(serializer.data)
+
 
 class WarrantyProjectViewSet(viewsets.ModelViewSet):
     """
@@ -6805,7 +7009,6 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = super().get_queryset()
 
-        # Lọc theo mã, tên (partial, không phân biệt hoa thường)
         code = self.request.query_params.get('code')
         if code:
             queryset = queryset.filter(code__icontains=code.strip())
@@ -6814,7 +7017,6 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
         if name:
             queryset = queryset.filter(name__icontains=name.strip())
 
-        # Lọc theo khoảng ngày bắt đầu / kết thúc (date_range[])
         date_range = self.request.query_params.getlist('date_range[]')
         if len(date_range) == 2:
             start_date, end_date = date_range
@@ -6823,7 +7025,6 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
             if end_date:
                 queryset = queryset.filter(end_date__lte=end_date)
 
-        # Lọc theo trạng thái bảo hành (in_warranty / expired) – tính theo ngày hiện tại
         status = self.request.query_params.get('status')
         if status in ('in_warranty', 'expired'):
             today = date.today()
@@ -6833,112 +7034,6 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
                 queryset = queryset.filter(end_date__lt=today)
 
         return queryset
-
-    def create(self, request, *args, **kwargs):
-        """Create construction work with multiple employee assignments"""
-        data = dict(request.data)
-        employee_ids = data.pop('employee_ids', [])
-        
-        # Xử lý employee_ids giống như user_ids trong PersonnelTask
-        # Có thể là list hoặc string, cần convert về list
-        if isinstance(employee_ids, str):
-            # Nếu là string, thử parse JSON hoặc split bằng comma
-            try:
-                import json
-                employee_ids = json.loads(employee_ids)
-            except:
-                employee_ids = [e.strip() for e in employee_ids.split(',') if e.strip()]
-        elif not isinstance(employee_ids, list):
-            employee_ids = [employee_ids] if employee_ids else []
-        
-        # Nếu không có employee_ids, thử lấy từ employee (backward compatibility)
-        if not employee_ids and 'employee' in data:
-            employee_ids = [data['employee']] if data['employee'] else []
-        
-        # Đảm bảo trường system được xử lý đúng cách (có thể là None hoặc empty string)
-        if 'system' in data:
-            system_value = data['system']
-            # Xử lý empty string thành None để đảm bảo consistency
-            if system_value == '':
-                data['system'] = None
-        else:
-            # Nếu không có trong request, set None để đảm bảo field được lưu
-            data['system'] = None
-        
-        # Lưu employee_ids vào data để serializer xử lý
-        data['employee_ids'] = employee_ids
-        
-        serializer = self.get_serializer(data=data)
-        serializer.is_valid(raise_exception=True)
-        instance = serializer.save()
-        
-        # Đảm bảo employee_ids được lưu vào JSONField
-        if employee_ids and len(employee_ids) > 0:
-            instance.employee_ids = employee_ids
-            instance.save(update_fields=['employee_ids'])
-        
-        # Cập nhật employee field đầu tiên để backward compatibility
-        if employee_ids and len(employee_ids) > 0 and employee_ids[0]:
-            instance.employee_id = employee_ids[0]
-            instance.save(update_fields=['employee'])
-        
-        # Đảm bảo trường system được lưu (nếu có trong data)
-        if 'system' in data:
-            instance.system = data['system']
-            instance.save(update_fields=['system'])
-        
-        headers = self.get_success_headers(serializer.data)
-        return Response(serializer.data, status=http_status.HTTP_201_CREATED, headers=headers)
-
-    def update(self, request, *args, **kwargs):
-        """Update construction work with multiple employee assignments"""
-        instance = self.get_object()
-        data = dict(request.data)
-        employee_ids = data.pop('employee_ids', None)
-        
-        # Xử lý employee_ids giống như user_ids trong PersonnelTask
-        if employee_ids is not None:
-            # Có thể là list hoặc string, cần convert về list
-            if isinstance(employee_ids, str):
-                # Nếu là string, thử parse JSON hoặc split bằng comma
-                try:
-                    import json
-                    employee_ids = json.loads(employee_ids)
-                except:
-                    employee_ids = [e.strip() for e in employee_ids.split(',') if e.strip()]
-            elif not isinstance(employee_ids, list):
-                employee_ids = [employee_ids] if employee_ids else []
-            
-            # Lưu employee_ids vào data để serializer xử lý
-            data['employee_ids'] = employee_ids
-        
-        # Đảm bảo trường system được xử lý đúng cách (có thể là None hoặc empty string)
-        if 'system' in data:
-            system_value = data['system']
-            # Xử lý empty string thành None để đảm bảo consistency
-            if system_value == '':
-                data['system'] = None
-        
-        serializer = self.get_serializer(instance, data=data, partial=kwargs.get('partial', False))
-        serializer.is_valid(raise_exception=True)
-        instance = serializer.save()
-        
-        # Đảm bảo employee_ids được lưu vào JSONField
-        if employee_ids is not None:
-            instance.employee_ids = employee_ids
-            instance.save(update_fields=['employee_ids'])
-        
-        # Cập nhật employee field đầu tiên để backward compatibility
-        if employee_ids and len(employee_ids) > 0 and employee_ids[0]:
-            instance.employee_id = employee_ids[0]
-            instance.save(update_fields=['employee'])
-        
-        # Đảm bảo trường system được lưu (nếu có trong data)
-        if 'system' in data:
-            instance.system = data['system']
-            instance.save(update_fields=['system'])
-        
-        return Response(serializer.data)
 
 
 class LoginHistoryViewSet(viewsets.ModelViewSet):

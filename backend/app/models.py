@@ -81,6 +81,7 @@ class Building(models.Model):
             models.Index(fields=['code']),
             models.Index(fields=['parent_id']),
             models.Index(fields=['building_type']),
+            models.Index(fields=['parent_id', 'building_type'], name='buildings_parent_type_idx'),
         ]
 
     def __str__(self):
@@ -560,6 +561,9 @@ class Incident(models.Model):
             models.Index(fields=['building_id']),
             models.Index(fields=['status']),
             models.Index(fields=['reported_at']),
+            models.Index(fields=['status', 'reported_at'], name='incidents_status_reported_idx'),
+            models.Index(fields=['building_id', 'status'], name='incidents_building_status_idx'),
+            models.Index(fields=['system_type_id', 'status'], name='incidents_system_status_idx'),
         ]
 
     def __str__(self):
@@ -1079,6 +1083,7 @@ class PersonnelTask(models.Model):
         ordering = ['-id']
         indexes = [
             models.Index(fields=['building_id', 'work_type']),
+            models.Index(fields=['incident_id', 'work_type'], name='personnel_incident_work_idx'),
             models.Index(fields=['execution_date']),
             models.Index(fields=['end_date']),
             models.Index(fields=['so_thu_tu_dot']),
@@ -1363,6 +1368,7 @@ class Repair(models.Model):
             models.Index(fields=['linked_incident_id']),
             models.Index(fields=['linked_maintenance_id']),
             models.Index(fields=['created_at']),
+            models.Index(fields=['status', 'receive_date'], name='repairs_status_receive_idx'),
         ]
         ordering = ['-receive_date', '-created_at']
 
@@ -1434,6 +1440,8 @@ class ConstructionWork(models.Model):
         indexes = [
             models.Index(fields=['status']),
             models.Index(fields=['start_date']),
+            models.Index(fields=['status', 'start_date'], name='constr_work_status_start_idx'),
+            models.Index(fields=['building_name'], name='constr_work_building_idx'),
         ]
         ordering = ['-created_at']
 
