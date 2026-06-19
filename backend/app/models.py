@@ -355,6 +355,8 @@ class MaintenancePlanItem(models.Model):
             models.Index(fields=['so_thu_tu_dot']),
             models.Index(fields=['trang_thai']),
             models.Index(fields=['ngay_du_kien']),
+            models.Index(fields=['plan_id', 'trang_thai'], name='planitem_plan_status_idx'),
+            models.Index(fields=['trang_thai', 'ngay_du_kien'], name='planitem_status_date_idx'),
         ]
         unique_together = [['plan', 'so_thu_tu_dot']]
         ordering = ['plan', 'so_thu_tu_dot']
@@ -564,6 +566,8 @@ class Incident(models.Model):
             models.Index(fields=['status', 'reported_at'], name='incidents_status_reported_idx'),
             models.Index(fields=['building_id', 'status'], name='incidents_building_status_idx'),
             models.Index(fields=['system_type_id', 'status'], name='incidents_system_status_idx'),
+            models.Index(fields=['priority', 'status'], name='incidents_priority_status_idx'),
+            models.Index(fields=['created_at'], name='incidents_created_at_idx'),
         ]
 
     def __str__(self):
@@ -1090,6 +1094,10 @@ class PersonnelTask(models.Model):
             models.Index(fields=['status']),
             models.Index(fields=['leader_id']),
             models.Index(fields=['system_type_id']),
+            models.Index(fields=['building_id', 'status'], name='personnel_building_status_idx'),
+            models.Index(fields=['status', 'execution_date'], name='personnel_status_exec_idx'),
+            models.Index(fields=['work_type', 'status'], name='personnel_work_status_idx'),
+            models.Index(fields=['created_at'], name='personnel_created_at_idx'),
         ]
 
     def __str__(self):
@@ -1369,6 +1377,8 @@ class Repair(models.Model):
             models.Index(fields=['linked_maintenance_id']),
             models.Index(fields=['created_at']),
             models.Index(fields=['status', 'receive_date'], name='repairs_status_receive_idx'),
+            models.Index(fields=['status', 'warranty_status'], name='repairs_status_warranty_idx'),
+            models.Index(fields=['created_by_id'], name='repairs_created_by_idx'),
         ]
         ordering = ['-receive_date', '-created_at']
 

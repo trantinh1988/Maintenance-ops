@@ -46,11 +46,11 @@ class PersonnelTaskPagination(PageNumberPagination):
 class LargeResultsPagination(PageNumberPagination):
     """
     Phân trang cho danh sách lớn (báo cáo, lịch sử, sự cố...).
-    max_page_size=200 đủ cho hầu hết report; client cần nhiều hơn phải phân trang.
+    max_page_size cứng ở 100 để ngăn client kéo quá nhiều dữ liệu một lần.
     """
     page_size = 50
     page_size_query_param = 'page_size'
-    max_page_size = 200
+    max_page_size = 100
 
 
 class OptionalPaginationMixin:
@@ -5357,6 +5357,7 @@ class MaintenancePlanItemViewSet(viewsets.ModelViewSet):
     serializer_class = MaintenancePlanItemSerializer
     permission_classes = [IsAuthenticated]
     filterset_fields = ['plan', 'trang_thai', 'chu_ky_thang']
+    pagination_class = LargeResultsPagination
     
     def create(self, request, *args, **kwargs):
         """Tạo đợt bảo trì mới với logic tính toán tự động"""
