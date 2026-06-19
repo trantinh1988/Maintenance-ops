@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { persist, createJSONStorage } from 'zustand/middleware'
 import api from '../utils/api'
 
 const useAuthStore = create(
@@ -8,6 +8,8 @@ const useAuthStore = create(
       token: null,
       user: null,
       isAuthenticated: false,
+      _hasHydrated: false,
+      setHasHydrated: (value) => set({ _hasHydrated: value }),
 
       login: async (username, password) => {
         try {
@@ -97,7 +99,7 @@ const useAuthStore = create(
         // Record logout time before clearing auth
         try {
           // Find the most recent login history without logout_time for current user
-          const stored = localStorage.getItem('auth-storage')
+          const stored = sessionStorage.getItem('auth-storage')
           if (stored) {
             const parsed = JSON.parse(stored)
             const userId = parsed?.state?.user?.id
@@ -121,7 +123,7 @@ const useAuthStore = create(
           isAuthenticated: false,
         })
         delete api.defaults.headers.common['Authorization']
-        localStorage.removeItem('auth-storage')
+        sessionStorage.removeItem('auth-storage')
       },
 
       setToken: (token) => {
@@ -133,13 +135,19 @@ const useAuthStore = create(
     }),
     {
       name: 'auth-storage',
+      storage: createJSONStorage(() => sessionStorage),
+      onRehydrateStorage: () => (state) => {
+        // Called after Zustand finishes restoring state from sessionStorage.
+        // Prevents ProtectedRoute from redirecting during the brief hydration window.
+        state?.setHasHydrated(true)
+      },
     }
   )
 )
 
 // Initialize token in axios if exists
 try {
-  const stored = localStorage.getItem('auth-storage')
+  const stored = sessionStorage.getItem('auth-storage')
   if (stored) {
     const parsed = JSON.parse(stored)
     if (parsed?.state?.token) {

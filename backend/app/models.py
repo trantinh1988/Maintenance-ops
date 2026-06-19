@@ -199,6 +199,9 @@ class User(AbstractBaseUser):
 # =====================================================
 # LOGIN HISTORY – Lịch sử đăng nhập
 # =====================================================
+LOGIN_HISTORY_MAX_ROWS = 15
+
+
 class LoginHistory(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='login_history')
     login_time = models.DateTimeField(auto_now_add=True, db_index=True, help_text='Thời gian đăng nhập')
@@ -225,6 +228,17 @@ class LoginHistory(models.Model):
         if self.logout_time and self.login_time:
             self.session_duration = self.logout_time - self.login_time
         super().save(*args, **kwargs)
+
+    @classmethod
+    def prune_to_max_rows(cls, max_rows=LOGIN_HISTORY_MAX_ROWS):
+        """Giữ tối đa max_rows bản ghi mới nhất trên toàn hệ thống (bulk delete)."""
+        ids_to_keep = list(
+            cls.objects.order_by('-login_time', '-id')
+            .values_list('id', flat=True)[:max_rows]
+        )
+        if not ids_to_keep:
+            return
+        cls.objects.exclude(id__in=ids_to_keep).delete()
 
 
 # =====================================================

@@ -146,8 +146,8 @@ api.interceptors.request.use(
     
     // First check if Authorization header is already set (from explicit header)
     if (!config.headers.Authorization) {
-      // Then check localStorage
-      const token = localStorage.getItem('auth-storage')
+      // Then check sessionStorage
+      const token = sessionStorage.getItem('auth-storage')
       if (token) {
         try {
           const parsed = JSON.parse(token)
@@ -186,7 +186,7 @@ api.interceptors.response.use(
       
       // Nếu không phải login request và không phải đang ở trang login, mới redirect
       if (!isLoginRequest && !isLoginPage) {
-        localStorage.removeItem('auth-storage')
+        sessionStorage.removeItem('auth-storage')
         window.location.href = '/login'
       }
     }

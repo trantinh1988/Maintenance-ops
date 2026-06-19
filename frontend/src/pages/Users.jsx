@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Table, Tag, Card, Row, Col, Statistic, Avatar, Space, Button, Empty, Input, Tabs, Badge, Modal, Form, Select, message, Popconfirm, Tooltip, DatePicker } from 'antd'
+import { Table, Tag, Card, Row, Col, Statistic, Avatar, Space, Button, Empty, Input, Tabs, Badge, Modal, Form, Select, message, Popconfirm, Tooltip } from 'antd'
 import { UserOutlined, ReloadOutlined, SearchOutlined, SafetyOutlined, UsergroupAddOutlined, PlusOutlined, EditOutlined, DeleteOutlined, SettingOutlined, HistoryOutlined } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
-
-const { RangePicker } = DatePicker
 
 const getTabBarItemWidthCh = (text, { hasIcon = true, hasBadge = false } = {}) =>
   text.length + (hasIcon ? 2 : 0) + (hasBadge ? 5 : 0) + 4
@@ -34,8 +32,6 @@ const Users = () => {
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
   const [loginHistory, setLoginHistory] = useState([])
   const [loginHistoryLoading, setLoginHistoryLoading] = useState(false)
-  const [loginHistoryPagination, setLoginHistoryPagination] = useState({ current: 1, pageSize: 20 })
-  const [dateRange, setDateRange] = useState(null)
   const [roles, setRoles] = useState([
     { id: 'admin', code: 'admin', name: 'Quản trị viên', description: 'Quyền quản trị cao nhất', color: 'red' },
     { id: 'manager', code: 'manager', name: 'Quản lý', description: 'Quyền quản lý và phân công công việc', color: 'orange' },
@@ -61,13 +57,6 @@ const Users = () => {
     setPagination({ current: 1, pageSize: 20 })
   }, [searchText])
 
-  useEffect(() => {
-    // Fetch login history when date range changes
-    if (activeTab === 'login-history') {
-      fetchLoginHistory()
-    }
-  }, [dateRange])
-
   const fetchUsers = async () => {
     try {
       setLoading(true)
@@ -84,23 +73,7 @@ const Users = () => {
   const fetchLoginHistory = async () => {
     try {
       setLoginHistoryLoading(true)
-      let url = '/login-history/'
-      const params = new URLSearchParams()
-      
-      if (dateRange && dateRange.length === 2) {
-        params.append('date_from', dateRange[0].format('YYYY-MM-DD'))
-        params.append('date_to', dateRange[1].format('YYYY-MM-DD'))
-      }
-      
-      if (searchText) {
-        params.append('search', searchText)
-      }
-      
-      if (params.toString()) {
-        url += `?${params.toString()}`
-      }
-      
-      const response = await api.get(url)
+      const response = await api.get('/login-history/')
       setLoginHistory(getResponseData(response))
     } catch (error) {
       console.error('Error fetching login history:', error)
@@ -542,6 +515,7 @@ const Users = () => {
       </Row>
 
       {/* Search */}
+      {activeTab !== 'login-history' && activeTab !== 'roles' && (
       <Card
         className="fade-in glass"
         style={{
@@ -560,6 +534,7 @@ const Users = () => {
           style={{ borderRadius: 8 }}
         />
       </Card>
+      )}
 
       {/* Tabs */}
       <Card
@@ -665,49 +640,13 @@ const Users = () => {
               ),
               children: (
                 <div>
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                    <div style={{ fontSize: 13, color: '#666' }}>
-                      Lịch sử đăng nhập và đăng xuất của người dùng trong tab "Quản trị" (Quản trị viên và Quản lý)
-                    </div>
-                    <Space>
-                      <RangePicker
-                        value={dateRange}
-                        onChange={(dates) => {
-                          if (dates && dates.length === 2) {
-                            const [startDate, endDate] = dates
-                            if (startDate && endDate && startDate.isAfter(endDate)) {
-                              message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
-                              return
-                            }
-                          }
-                          setDateRange(dates)
-                        }}
-                        disabledDate={(current) => {
-                          if (!dateRange || !dateRange[0]) return false
-                          if (dateRange[0] && !dateRange[1]) {
-                            return current && current.isBefore(dateRange[0], 'day')
-                          }
-                          return false
-                        }}
-                        format="DD/MM/YYYY"
-                        placeholder={['Từ ngày', 'Đến ngày']}
-                        allowClear
-                      />
-                      <Input
-                        placeholder="Tìm kiếm theo tên, username, IP..."
-                        prefix={<SearchOutlined />}
-                        value={searchText}
-                        onChange={(e) => setSearchText(e.target.value)}
-                        style={{ width: 250 }}
-                        allowClear
-                      />
-                      <Button
-                        icon={<ReloadOutlined />}
-                        onClick={fetchLoginHistory}
-                      >
-                        Làm mới
-                      </Button>
-                    </Space>
+                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end' }}>
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={fetchLoginHistory}
+                    >
+                      Làm mới
+                    </Button>
                   </div>
                   {loginHistory.length > 0 ? (
                     <Table
@@ -716,9 +655,7 @@ const Users = () => {
                           title: 'STT',
                           key: 'stt',
                           width: 60,
-                          render: (_, __, index) => {
-                            return (loginHistoryPagination.current - 1) * loginHistoryPagination.pageSize + index + 1
-                          },
+                          render: (_, __, index) => index + 1,
                         },
                         {
                           title: 'Người dùng',
@@ -785,18 +722,7 @@ const Users = () => {
                       dataSource={loginHistory}
                       rowKey="id"
                       loading={loginHistoryLoading}
-                      pagination={{
-                        current: loginHistoryPagination.current,
-                        pageSize: loginHistoryPagination.pageSize,
-                        showSizeChanger: true,
-                        showTotal: (total) => `Tổng ${total} phiên đăng nhập`,
-                        onChange: (page, pageSize) => {
-                          setLoginHistoryPagination({ current: page, pageSize: pageSize || 20 })
-                        },
-                        onShowSizeChange: (current, size) => {
-                          setLoginHistoryPagination({ current: 1, pageSize: size })
-                        },
-                      }}
+                      pagination={false}
                     />
                   ) : (
                     <Empty description="Không có lịch sử đăng nhập" image={Empty.PRESENTED_IMAGE_SIMPLE} />

@@ -76,6 +76,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
                                         ip_address=ip_address,
                                         user_agent=user_agent
                                     )
+                                    LoginHistory.prune_to_max_rows()
                                     logger.info("Login history recorded")
                                 except Exception as history_error:
                                     logger.warning(f"Error recording login history (non-critical): {history_error}")

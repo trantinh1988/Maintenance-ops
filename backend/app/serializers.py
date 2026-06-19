@@ -1450,6 +1450,24 @@ class BackupSerializer(serializers.ModelSerializer):
 
 class LoginHistorySerializer(serializers.ModelSerializer):
     user_name = serializers.CharField(source='user.full_name', read_only=True)
+    session_duration_display = serializers.SerializerMethodField()
+
+    def get_session_duration_display(self, obj):
+        if not obj.session_duration:
+            return None
+        total_seconds = int(obj.session_duration.total_seconds())
+        if total_seconds <= 0:
+            return None
+        hours = total_seconds // 3600
+        minutes = (total_seconds % 3600) // 60
+        seconds = total_seconds % 60
+        parts = []
+        if hours > 0:
+            parts.append(f"{hours} giờ")
+        if minutes > 0:
+            parts.append(f"{minutes} phút")
+        parts.append(f"{seconds} giây")
+        return " ".join(parts)
 
     class Meta:
         model = LoginHistory

@@ -12,7 +12,8 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.pagination import PageNumberPagination
 from django.core.cache import cache
-from django.db.models import Q, Count, F, Avg, Sum, Prefetch, OuterRef, Subquery
+from django.db.models import Q, Count, F, Avg, Sum, Prefetch, OuterRef, Subquery, ExpressionWrapper, DateTimeField as DjangoDateTimeField
+from django.conf import settings
 from django.utils import timezone
 from datetime import date, datetime, timedelta
 from dateutil.relativedelta import relativedelta
@@ -7035,6 +7036,22 @@ class LoginHistoryViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         try:
+            # Auto-expire sessions whose token lifetime has elapsed.
+            # ACCESS_TOKEN_LIFETIME = 8h → any session older than that without logout_time
+            # is definitely expired; set logout_time = login_time + token_lifetime.
+            access_lifetime = settings.SIMPLE_JWT.get('ACCESS_TOKEN_LIFETIME', timedelta(hours=8))
+            expiry_cutoff = timezone.now() - access_lifetime
+            LoginHistory.objects.filter(
+                logout_time__isnull=True,
+                login_time__lt=expiry_cutoff,
+            ).update(
+                logout_time=ExpressionWrapper(
+                    F('login_time') + access_lifetime,
+                    output_field=DjangoDateTimeField(),
+                ),
+                session_duration=access_lifetime,
+            )
+
             # Chỉ lấy lịch sử của người dùng trong tab "Quản trị" (admin và manager)
             queryset = LoginHistory.objects.select_related('user').filter(
                 user__role__in=['admin', 'manager']
@@ -7055,7 +7072,6 @@ class LoginHistoryViewSet(viewsets.ModelViewSet):
             
             return queryset.order_by('-login_time')
         except Exception as e:
-            # Return empty queryset if there's an error (e.g., table doesn't exist)
             import logging
             logger = logging.getLogger(__name__)
             logger.error(f"Error getting login history queryset: {e}")

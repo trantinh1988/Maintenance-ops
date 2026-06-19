@@ -215,10 +215,19 @@ REST_FRAMEWORK = {
     },
 }
 
+# Session Settings
+# Phiên sẽ hết hạn ngay khi đóng trình duyệt (không lưu cookie session lâu dài).
+# Áp dụng cho Django admin session (nếu dùng) - không ảnh hưởng JWT token.
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SECURE = not DEBUG  # True trên production (HTTPS), False trên dev (HTTP)
+
 # JWT Settings
+# ACCESS_TOKEN: 8h - đủ cho một ca làm việc, nếu token bị lộ vẫn hết hạn nhanh.
+# REFRESH_TOKEN: 1 ngày - frontend dùng sessionStorage nên token mất khi đóng browser anyway.
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(days=30),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=90),
+    'ACCESS_TOKEN_LIFETIME': timedelta(hours=8),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
     'ALGORITHM': 'HS256',

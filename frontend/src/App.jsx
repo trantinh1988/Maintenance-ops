@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect } from 'react'
 import AppLayout from './components/Layout/AppLayout'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -27,6 +28,31 @@ import AdminRoute from './components/AdminRoute'
 
 function App() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+
+  useEffect(() => {
+    // localStorage persists across F5 but sessionStorage does not.
+    // beforeunload always fires (both F5 and close), so we use this flag to tell them apart:
+    //   F5:    beforeunload sets flag → page reloads → flag found on mount → was reload, keep auth
+    //   Close: beforeunload sets flag → tab destroyed → next open is a fresh session,
+    //          sessionStorage is empty so user must login anyway; backend auto-expires after 8h.
+    const isReloading = localStorage.getItem('app_is_reloading')
+    if (isReloading) {
+      localStorage.removeItem('app_is_reloading')
+      // F5 confirmed — Zustand will restore auth from sessionStorage; nothing else to do.
+    }
+
+    const handleBeforeUnload = () => {
+      const { token, user } = useAuthStore.getState()
+      if (!token || !user?.id) return
+      // Mark as reloading. If this is F5, the flag survives to the next mount (above).
+      // If this is a real close, the flag stays in localStorage but sessionStorage is gone,
+      // so the user will just land on the login page naturally on next visit.
+      localStorage.setItem('app_is_reloading', 'true')
+    }
+
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [])
 
   return (
     <BrowserRouter>
