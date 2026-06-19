@@ -2693,33 +2693,32 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         if not cycle_months:
             return
 
-        next_items = MaintenancePlanItem.objects.filter(
+        next_items = list(MaintenancePlanItem.objects.filter(
             plan=plan_item.plan,
             so_thu_tu_dot__gt=plan_item.so_thu_tu_dot
-        ).order_by('so_thu_tu_dot')
+        ).order_by('so_thu_tu_dot'))
 
         current_base_date = base_date
+        to_update = []
         for next_item in next_items:
             next_date = current_base_date + relativedelta(months=cycle_months)
 
             if plan_item.plan.end_date and next_date > plan_item.plan.end_date:
-                logger.info(f'[SYNC_NEXT] Stop at dot={next_item.so_thu_tu_dot}: next_date={next_date} > plan.end_date={plan_item.plan.end_date}')
                 break
 
             if next_item.trang_thai != 'done':
-                old_date = next_item.ngay_du_kien
                 next_item.ngay_du_kien = next_date
                 next_item.chu_ky_thang = cycle_months
-                next_item.save()
-                logger.info(
-                    f'[SYNC_NEXT] Updated dot={next_item.so_thu_tu_dot}: '
-                    f'ngay_du_kien {old_date} -> {next_date}'
-                )
+                to_update.append(next_item)
 
             if next_item.trang_thai == 'done' and next_item.ngay_thuc_hien:
                 current_base_date = _to_date(next_item.ngay_thuc_hien) or next_date
             else:
                 current_base_date = next_date
+
+        if to_update:
+            MaintenancePlanItem.objects.bulk_update(to_update, ['ngay_du_kien', 'chu_ky_thang'])
+            logger.info(f'[SYNC_NEXT] bulk_update {len(to_update)} plan items after dot={plan_item.so_thu_tu_dot}')
 
     @action(detail=False, methods=['get'], url_path='in-progress-unique')
     def in_progress_unique(self, request):
@@ -3024,7 +3023,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                             
                             if exec_in_range and end_in_range:
                                 task.so_thu_tu_dot = plan_item.so_thu_tu_dot
-                                task.save()
+                                task.save(update_fields=['so_thu_tu_dot'])
                                 logger.info(f'[CREATE] Auto-detected so_thu_tu_dot={plan_item.so_thu_tu_dot} based on execution_date={execution_date_for_search} and end_date={end_date_for_search}')
                                 break
                     
@@ -3083,7 +3082,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                                 months_diff = (execution_date.year - start_date.year) * 12 + (execution_date.month - start_date.month)
                                 calculated_dot = (months_diff // cycle_months) + 1
                                 task.so_thu_tu_dot = calculated_dot
-                                task.save()
+                                task.save(update_fields=['so_thu_tu_dot'])
                                 logger.info(f'[CREATE] Calculated so_thu_tu_dot={calculated_dot} for old cycle PersonnelTask {task.id} (execution_date={execution_date} < 2026)')
                             else:
                                 # Đợt từ 2026 trở đi: tính từ chu kỳ tiếp theo của năm 2026
@@ -3112,8 +3111,9 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                                 if dot_start_date <= execution_date <= dot_end_date:
                                     task.execution_date = dot_start_date
                                     logger.info(f'[CREATE] Updated execution_date to dot start date: {dot_start_date} for PersonnelTask {task.id}')
-                                
-                                task.save()
+                                    task.save(update_fields=['so_thu_tu_dot', 'execution_date'])
+                                else:
+                                    task.save(update_fields=['so_thu_tu_dot'])
                                 logger.info(f'[CREATE] Calculated so_thu_tu_dot={calculated_dot} for 2026+ cycle PersonnelTask {task.id} (execution_date={execution_date}, dot_start_date={dot_start_date})')
                         
                         # Đảm bảo so_thu_tu_dot có giá trị (chuẩn hóa int)
@@ -3154,8 +3154,6 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                             
                             # Xác định trạng thái dựa trên PersonnelTask
                             today = date.today()
-                            # Refresh task từ DB một lần nữa để đảm bảo có status mới nhất
-                            task.refresh_from_db()
                             logger.info(f'[CREATE] PersonnelTask {task.id}: status={task.status} (type={type(task.status).__name__}), end_date={task.end_date}, execution_date={execution_date}, today={today}')
                             
                             # Ưu tiên kiểm tra status của PersonnelTask
@@ -3185,13 +3183,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                                 plan_item.ngay_thuc_hien = execution_date
                                 logger.info(f'[CREATE] Setting status to IN_PROGRESS (default, task_status_str={task_status_str})')
                             
-                            # Đảm bảo save được gọi và kiểm tra lại sau khi save
                             plan_item.save()
                             logger.info(f'[CREATE] Saved MaintenancePlanItem {plan_item.id} with trang_thai={plan_item.trang_thai}')
-                            
-                            # Refresh từ DB để đảm bảo có dữ liệu mới nhất
-                            plan_item.refresh_from_db()
-                            logger.info(f'[CREATE] After refresh: MaintenancePlanItem {plan_item.id} has trang_thai={plan_item.trang_thai}')
 
                             # Tự động cập nhật các đợt còn lại theo chu kỳ
                             next_base_date = plan_item.ngay_thuc_hien if plan_item.trang_thai == 'done' and plan_item.ngay_thuc_hien else plan_item.ngay_du_kien
@@ -3479,7 +3472,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                                     months_diff = (execution_date.year - start_date.year) * 12 + (execution_date.month - start_date.month)
                                     calculated_dot = (months_diff // cycle_months) + 1
                                     task.so_thu_tu_dot = calculated_dot
-                                    task.save()
+                                    task.save(update_fields=['so_thu_tu_dot'])
                                     logger.info(f'[UPDATE] Calculated so_thu_tu_dot={calculated_dot} for PersonnelTask {task.id}')
                                 
                                 try:
@@ -3516,8 +3509,6 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                                     
                                     # Xác định trạng thái dựa trên PersonnelTask
                                     today = date.today()
-                                    # Refresh task từ DB một lần nữa để đảm bảo có status mới nhất
-                                    task.refresh_from_db()
                                     logger.info(f'[UPDATE] PersonnelTask {task.id}: status={task.status} (type={type(task.status).__name__}), end_date={task.end_date}, execution_date={execution_date}, today={today}')
                                     
                                     # Ưu tiên kiểm tra status của PersonnelTask
@@ -3547,13 +3538,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                                         plan_item.ngay_thuc_hien = execution_date
                                         logger.info(f'[UPDATE] Setting status to IN_PROGRESS (default, task_status_str={task_status_str})')
                                     
-                                    # Đảm bảo save được gọi và kiểm tra lại sau khi save
                                     plan_item.save()
                                     logger.info(f'[UPDATE] Saved MaintenancePlanItem {plan_item.id} with trang_thai={plan_item.trang_thai}')
-                                    
-                                    # Refresh từ DB để đảm bảo có dữ liệu mới nhất
-                                    plan_item.refresh_from_db()
-                                    logger.info(f'[UPDATE] After refresh: MaintenancePlanItem {plan_item.id} has trang_thai={plan_item.trang_thai}')
 
                                     # Tự động cập nhật các đợt còn lại theo chu kỳ
                                     next_base_date = plan_item.ngay_thuc_hien if plan_item.trang_thai == 'done' and plan_item.ngay_thuc_hien else plan_item.ngay_du_kien
@@ -4321,7 +4307,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     months_diff = (execution_date.year - start_date.year) * 12 + (execution_date.month - start_date.month)
                     so_thu_tu_dot = (months_diff // cycle_months) + 1
                     task.so_thu_tu_dot = so_thu_tu_dot
-                    task.save()
+                    task.save(update_fields=['so_thu_tu_dot'])
                 
                 # Tìm hoặc tạo MaintenancePlanItem
                 plan_item, created = MaintenancePlanItem.objects.get_or_create(
