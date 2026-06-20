@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useAuthStore } from '../store/authStore'
 import { Row, Col, Card, Statistic, Tag, Spin, Progress, Badge, Empty, Button, Space, List, Divider, Modal, Descriptions, Avatar, Checkbox, Timeline } from 'antd'
 import {
   HomeOutlined,
@@ -26,6 +27,8 @@ const WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY = 'work_schedule_employee_overrides_v
 
 const Dashboard = () => {
   const navigate = useNavigate()
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+  const _hasHydrated = useAuthStore((state) => state._hasHydrated)
   const [loading, setLoading] = useState(true)
   const [stats, setStats] = useState({
     total_buildings: 0,
@@ -123,6 +126,9 @@ const Dashboard = () => {
   const scheduleTasksFetchingRef = useRef(false)
 
   useEffect(() => {
+    // Không fetch khi auth chưa sẵn sàng — tránh spam request trước khi Zustand rehydrate xong
+    if (!_hasHydrated || !isAuthenticated) return
+
     let cancelled = false
     const load = async () => {
       await fetchDashboardData(true)
@@ -142,15 +148,13 @@ const Dashboard = () => {
       if (!cancelled) await fetchScheduleTasks()
     }, 120000)
 
-    // Dữ liệu bảo trì (dashboard-summary): client cache 5 phút — polling tự động qua fetchDashboardData
-    // Không cần interval riêng vì fetchDashboardSummary có SWR client-side cache
-
     return () => {
       cancelled = true
       clearInterval(lightInterval)
       clearInterval(scheduleInterval)
     }
-  }, [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, _hasHydrated])
 
   // Phân trang in-memory cho card "Lịch công tác hôm nay"
   useEffect(() => {
