@@ -202,7 +202,9 @@ const Personnel = () => {
 
   const fetchIncidents = async () => {
     try {
-      const response = await api.get('/incidents')
+      const response = await api.get('/incidents', {
+        params: { page: 1, page_size: 20, cache_ttl: 60 },
+      })
       setIncidents(getResponseData(response))
     } catch (error) {
       console.error('Error fetching incidents:', error)
@@ -222,7 +224,9 @@ const Personnel = () => {
 
   const fetchAllIncidents = async () => {
     try {
-      const response = await api.get('/incidents')
+      const response = await api.get('/incidents', {
+        params: { page: 1, page_size: 20, cache_ttl: 60 },
+      })
       setAllIncidents(getResponseData(response))
     } catch (error) {
       console.error('Error fetching all incidents:', error)

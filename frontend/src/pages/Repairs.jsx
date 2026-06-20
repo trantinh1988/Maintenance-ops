@@ -33,6 +33,7 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../utils/incidentRepairQuery'
 import { useAuthStore } from '../store/authStore'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
@@ -64,7 +65,9 @@ const Repairs = () => {
   const [detailForm] = Form.useForm()
   const [filters, setFilters] = useState({})
   const [titleInput, setTitleInput] = useState('') // Local state cho Tiêu đề, debounce trước khi áp dụng filter
-  const [pagination, setPagination] = useState({ current: 1, pageSize: 50 })
+  const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
+  const [totalCount, setTotalCount] = useState(0)
+  const repairsFetchingRef = useRef(false)
 
   // Năm vận hành (cùng key với Bảo trì / Sự cố)
   const getInitialOperatingYear = () => {
@@ -94,20 +97,15 @@ const Repairs = () => {
   const user = useAuthStore((state) => state.user)
 
   useEffect(() => {
-    fetchAllRepairsForFilter() // Fetch tất cả để lấy filter options
-    fetchRepairs() // Fetch repairs ban đầu
     fetchBuildings()
     fetchSystemTypes()
     fetchUsers()
   }, [])
 
   useEffect(() => {
-    fetchRepairs() // Fetch với filter + năm vận hành
-  }, [filters, activeOperatingYear])
-
-  useEffect(() => {
     setPagination((p) => ({ ...p, current: 1 }))
-  }, [filters])
+    fetchRepairs(true, 1)
+  }, [filters, activeOperatingYear])
 
   // Debounce title filter (500ms)
   useEffect(() => {
@@ -117,85 +115,72 @@ const Repairs = () => {
     return () => clearTimeout(t)
   }, [titleInput])
 
-  // Fetch tất cả repairs để extract filter options
-  const fetchAllRepairsForFilter = async () => {
-    try {
-      const response = await api.get('/repairs')
-      const repairsData = getResponseData(response)
-      extractFilterOptions(repairsData)
-    } catch (error) {
-      console.error('Error fetching all repairs for filter:', error)
+  const buildRepairParams = (page, pageSize) => {
+    const params = {
+      page,
+      page_size: pageSize,
+      cache_ttl: 60,
     }
+    if (activeOperatingYear) params.operating_year = activeOperatingYear
+    if (filters.building_name) params.building_name = filters.building_name
+    if (filters.title) params.search = filters.title
+    if (filters.model) params.model = filters.model
+    if (filters.serial_number) params.serial_number = filters.serial_number
+    if (filters.start_date) params.start_date = filters.start_date
+    if (filters.end_date) params.end_date = filters.end_date
+    if (filters.repair_location) params.repair_location = filters.repair_location
+    return params
   }
 
-  const fetchRepairs = async () => {
+  const fetchRepairs = async (showLoading = true, overridePage = null, overridePageSize = null) => {
+    if (repairsFetchingRef.current) return
+    repairsFetchingRef.current = true
     try {
-      setLoading(true)
-      const params = {}
-
-      if (activeOperatingYear) params.operating_year = activeOperatingYear
-      if (filters.building_name) params.building_name = filters.building_name
-      if (filters.title) params.search = filters.title
-      if (filters.model) params.model = filters.model
-      if (filters.serial_number) params.serial_number = filters.serial_number
-      if (filters.start_date) params.start_date = filters.start_date
-      if (filters.end_date) params.end_date = filters.end_date
-      if (filters.repair_location) params.repair_location = filters.repair_location
-
-      const response = await api.get('/repairs', { params })
-      const repairsData = getResponseData(response)
-      setRepairs(repairsData)
+      if (showLoading) setLoading(true)
+      const page = overridePage ?? pagination.current
+      const pageSize = overridePageSize ?? pagination.pageSize
+      const response = await api.get('/repairs', {
+        params: buildRepairParams(page, pageSize),
+        timeout: 30000,
+      })
+      const { results, count } = parsePaginatedList(response)
+      setRepairs(results)
+      setTotalCount(count)
     } catch (error) {
-      message.error('Lỗi khi tải danh sách sửa chữa')
+      const status = error?.response?.status
+      if (status !== 504 && status !== 502 && error?.code !== 'ECONNABORTED') {
+        message.error('Lỗi khi tải danh sách sửa chữa')
+      }
       console.error(error)
       setRepairs([])
+      setTotalCount(0)
     } finally {
-      setLoading(false)
+      repairsFetchingRef.current = false
+      if (showLoading) setLoading(false)
     }
   }
 
-  const extractFilterOptions = (repairsData) => {
-    const buildingNames = new Set()
-    const systemTypeNames = new Set()
-    const equipmentNames = new Set()
-    const models = new Set()
-    const serialNumbers = new Set()
-    
-    repairsData.forEach(repair => {
-      // Lấy building_name từ repair (có thể từ building_name hoặc equipment)
-      const buildingName = repair.building_name || repair.equipment_building_name_display || 
-                          (repair.equipment?.building?.name)
-      if (buildingName) buildingNames.add(buildingName)
-      
-      // Lấy system_type_name từ repair
-      const systemTypeName = repair.system_type_name || repair.equipment_system_type_name_display ||
-                            (repair.equipment?.system_type?.name)
-      if (systemTypeName) systemTypeNames.add(systemTypeName)
-      
-      // Lấy equipment_name từ repair
-      const equipmentName = repair.equipment_name || repair.equipment_name_display ||
-                           (repair.equipment?.name)
-      if (equipmentName) equipmentNames.add(equipmentName)
-      
-      // Lấy model và serial_number
-      if (repair.model) models.add(repair.model)
-      if (repair.serial_number) serialNumbers.add(repair.serial_number)
-    })
-    
-    setFilterOptions({
-      buildingNames: Array.from(buildingNames).sort(),
-      systemTypeNames: Array.from(systemTypeNames).sort(),
-      equipmentNames: Array.from(equipmentNames).sort(),
-      models: Array.from(models).sort(),
-      serialNumbers: Array.from(serialNumbers).sort()
-    })
+  const handlePageChange = (nextPage, nextPageSize = pagination.pageSize) => {
+    setPagination((p) => ({
+      ...p,
+      current: nextPage,
+      pageSize: nextPageSize,
+    }))
+    fetchRepairs(true, nextPage, nextPageSize)
   }
 
   const fetchBuildings = async () => {
     try {
-      const response = await api.get('/buildings?building_type=building')
-      const list = getResponseData(response) || []
-      setBuildings((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
+      const response = await api.get('/buildings', {
+        params: { building_type: 'building', page: 1, page_size: 50 },
+      })
+      const list = parsePaginatedList(response).results
+      const sorted = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
+      setBuildings(sorted)
+      setFilterOptions((prev) => ({
+        ...prev,
+        buildingNames: sorted.map((b) => b.name).filter(Boolean).sort(),
+      }))
     } catch (error) {
       console.error('Error fetching buildings:', error)
       setBuildings([])
@@ -205,7 +190,12 @@ const Repairs = () => {
   const fetchSystemTypes = async () => {
     try {
       const response = await api.get('/system-types')
-      setSystemTypes(getResponseData(response))
+      const types = getResponseData(response) || []
+      setSystemTypes(types)
+      setFilterOptions((prev) => ({
+        ...prev,
+        systemTypeNames: types.map((s) => s.name).filter(Boolean).sort(),
+      }))
     } catch (error) {
       console.error('Error fetching system types:', error)
       setSystemTypes([])
@@ -286,7 +276,7 @@ const Repairs = () => {
       await api.delete(`/repairs/${repairId}/`)
       message.success('Xóa sửa chữa thành công')
       await fetchAllRepairsForFilter() // Cập nhật filter options
-      fetchRepairs()
+      fetchRepairs(true, pagination.current, pagination.pageSize)
     } catch (error) {
       console.error('Delete error:', error)
       const errorMessage = error.response?.data?.detail || 
@@ -458,7 +448,7 @@ const Repairs = () => {
 
       // Fetch lại dữ liệu
       await fetchAllRepairsForFilter()
-      fetchRepairs()
+      fetchRepairs(true, pagination.current, pagination.pageSize)
     } catch (error) {
       console.error('Save detail error:', error)
       const errorMessage = error.response?.data?.detail || 
@@ -812,7 +802,7 @@ const Repairs = () => {
       form.resetFields()
       setSelectedRepair(null)
       await fetchAllRepairsForFilter() // Cập nhật filter options
-      fetchRepairs()
+      fetchRepairs(true, pagination.current, pagination.pageSize)
     } catch (error) {
       console.error('Submit error:', error)
       const errorMessage = error.response?.data?.detail || 
@@ -1155,12 +1145,7 @@ const Repairs = () => {
     },
   ]
 
-  const paginatedData = useMemo(() => {
-    const start = (pagination.current - 1) * pagination.pageSize
-    return (repairs || []).slice(start, start + pagination.pageSize)
-  }, [repairs, pagination.current, pagination.pageSize])
-
-  const totalPages = Math.max(1, Math.ceil((repairs || []).length / pagination.pageSize))
+  const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
@@ -1203,7 +1188,7 @@ const Repairs = () => {
             <Button
               className="export-button-hover"
               icon={<ReloadOutlined />}
-              onClick={fetchRepairs}
+              onClick={() => fetchRepairs(true, pagination.current, pagination.pageSize)}
             >
               Làm mới
             </Button>
@@ -1330,7 +1315,7 @@ const Repairs = () => {
 
         <Table
           columns={columns}
-          dataSource={paginatedData}
+          dataSource={repairs}
           loading={loading}
           sticky={{ offsetHeader: 64 }}
           rowKey="id"
@@ -1351,25 +1336,23 @@ const Repairs = () => {
           }}
         >
           <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-            {repairs.length === 0
+            {totalCount === 0
               ? 'Không có sửa chữa nào'
               : `${(pagination.current - 1) * pagination.pageSize + 1}-${Math.min(
                   pagination.current * pagination.pageSize,
-                  repairs.length
-                )} của ${repairs.length} bản ghi`}
+                  totalCount
+                )} của ${totalCount} bản ghi`}
           </span>
           <Space>
             <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
             <Select
               value={pagination.pageSize}
-              onChange={(size) => setPagination((p) => ({ ...p, current: 1, pageSize: Number(size) }))}
+              onChange={(size) => handlePageChange(1, Number(size))}
               getPopupContainer={(node) => node?.parentElement || document.body}
               options={[
+                { value: 10, label: '10 / trang' },
                 { value: 20, label: '20 / trang' },
                 { value: 50, label: '50 / trang' },
-                { value: 100, label: '100 / trang' },
-                { value: 200, label: '200 / trang' },
-                { value: 9999, label: 'Tất cả' },
               ]}
               style={{ width: 120 }}
             />
@@ -1377,8 +1360,8 @@ const Repairs = () => {
           <Space>
             <Button
               size="small"
-              disabled={pagination.current <= 1 || repairs.length === 0}
-              onClick={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
+              disabled={pagination.current <= 1 || totalCount === 0}
+              onClick={() => handlePageChange(pagination.current - 1)}
             >
               Trước
             </Button>
@@ -1387,8 +1370,8 @@ const Repairs = () => {
             </span>
             <Button
               size="small"
-              disabled={pagination.current >= totalPages || repairs.length === 0}
-              onClick={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
+              disabled={pagination.current >= totalPages || totalCount === 0}
+              onClick={() => handlePageChange(pagination.current + 1)}
             >
               Sau
             </Button>

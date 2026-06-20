@@ -48,11 +48,11 @@ class PersonnelTaskPagination(PageNumberPagination):
 class LargeResultsPagination(PageNumberPagination):
     """
     Phân trang cho danh sách lớn (báo cáo, lịch sử, sự cố...).
-    max_page_size cứng ở 100 để ngăn client kéo quá nhiều dữ liệu một lần.
+    max_page_size cứng ở 50 để ngăn client kéo quá nhiều dữ liệu một lần.
     """
-    page_size = 50
+    page_size = 20
     page_size_query_param = 'page_size'
-    max_page_size = 100
+    max_page_size = 50
 
 
 class OptionalPaginationMixin:
@@ -65,6 +65,18 @@ class OptionalPaginationMixin:
         if not (self.request.query_params.get('page') or self.request.query_params.get('page_size')):
             return None
         return super().paginate_queryset(queryset)
+
+
+class StrictPaginationMixin:
+    """
+    Luôn phân trang list — không bao giờ trả toàn bộ bảng khi client quên gửi page_size.
+    Dùng cho Repairs / Incidents để tránh treo worker Gunicorn.
+    """
+    def paginate_queryset(self, queryset):
+        if not getattr(self, 'pagination_class', None):
+            return None
+        paginator = self.pagination_class()
+        return paginator.paginate_queryset(queryset, self.request, view=self)
 
 
 def _wants_full_payload(request):
@@ -103,9 +115,11 @@ def _incident_list_queryset():
         incident_id=OuterRef('pk'),
         work_type='incident',
     ).order_by('-id').values('status')[:1]
-    return Incident.objects.select_related('building', 'system_type').annotate(
+    return Incident.objects.select_related(
+        'building', 'building__parent', 'system_type',
+    ).annotate(
         urgent_work_status=Subquery(urgent_status_sq),
-    )
+    ).order_by('-reported_at', '-id')
 
 
 def _repair_list_queryset():
@@ -1850,7 +1864,7 @@ class MaintenanceLogViewSet(viewsets.ModelViewSet):
         return queryset
 
 
-class IncidentViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
+class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     queryset = Incident.objects.select_related('building', 'system_type').prefetch_related(
         'assignments__user',
         'equipment_list__equipment',
@@ -1872,7 +1886,25 @@ class IncidentViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             qs = _incident_list_queryset()
         else:
             qs = super().get_queryset()
-        return _apply_operating_year_filter(qs, self.request, 'reported_at')
+        qs = _apply_operating_year_filter(qs, self.request, 'reported_at')
+
+        building_ids = self.request.query_params.get('building_ids')
+        if building_ids:
+            try:
+                ids = [int(x.strip()) for x in building_ids.split(',') if x.strip().isdigit()]
+                if ids:
+                    qs = qs.filter(building_id__in=ids)
+            except (TypeError, ValueError):
+                pass
+
+        start_date = self.request.query_params.get('start_date')
+        end_date = self.request.query_params.get('end_date')
+        if start_date:
+            qs = qs.filter(reported_at__date__gte=start_date)
+        if end_date:
+            qs = qs.filter(reported_at__date__lte=end_date)
+
+        return qs
 
     def list(self, request, *args, **kwargs):
         try:
@@ -2091,7 +2123,7 @@ class IncidentViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 # REPAIR MODULE VIEWSET
 # =====================================================
 
-class RepairViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
+class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     queryset = Repair.objects.select_related(
         'equipment', 'equipment__building', 'equipment__system_type',
         'created_by', 'linked_incident', 'linked_maintenance'
@@ -2114,9 +2146,29 @@ class RepairViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         return context
 
     def list(self, request, *args, **kwargs):
+        cache_key = None
+        try:
+            cache_ttl = int(request.query_params.get('cache_ttl') or 0)
+        except Exception:
+            cache_ttl = 0
+        if cache_ttl > 0 and not _wants_full_payload(request):
+            try:
+                full_path = request.get_full_path()
+            except Exception:
+                full_path = '/repairs/'
+            cache_key = f"mo:repairs:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
+            cached = _cache_get_safe(cache_key)
+            if cached is not None:
+                return Response(cached)
+
         if _wants_full_payload(request):
-            return super().list(request, *args, **kwargs)
-        return _serialize_list_with_users_map(self, self.get_queryset())
+            resp = super().list(request, *args, **kwargs)
+        else:
+            resp = _serialize_list_with_users_map(self, self.get_queryset())
+
+        if cache_ttl > 0 and cache_key and not _wants_full_payload(request):
+            _cache_set_safe(cache_key, resp.data, timeout=cache_ttl)
+        return resp
     
     def get_queryset(self):
         if self.action == 'list' and not _wants_full_payload(self.request):

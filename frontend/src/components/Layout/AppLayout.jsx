@@ -40,6 +40,13 @@ import {
 import { useAuthStore } from '../../store/authStore'
 import api, { getResponseData } from '../../utils/api'
 import { fetchDashboardSummary, getStoredOperatingYear, peekDashboardSummaryCache } from '../../utils/apiCache'
+import {
+  NOTIFICATION_INCIDENT_PARAMS,
+  NOTIFICATION_REPAIR_PARAMS,
+  computeBackoffUntilMs,
+  shouldSkipFetchDueToBackoff,
+  parsePaginatedList,
+} from '../../utils/incidentRepairQuery'
 import dayjs from 'dayjs'
 import useAutoLogout from '../../hooks/useAutoLogout'
 
@@ -64,6 +71,7 @@ const AppLayout = () => {
   const [unreadRepairsCount, setUnreadRepairsCount] = useState(0)
   const soundArmedRef = useRef(false)
   const notificationsFetchingRef = useRef(false)
+  const notificationsBackoffUntilRef = useRef(0)
   // Ref để tránh ghi đè overdue count khi fetch mới đang chạy
   const overdueLoadedRef = useRef(false)
 
@@ -302,10 +310,10 @@ const AppLayout = () => {
     const initialDelay = setTimeout(() => {
       fetchNotifications()
     }, 4000)
-    // Refresh every minute (bỏ qua nếu request trước chưa xong để tránh 504/timeout)
+    // Refresh every 2 minutes (bỏ qua nếu request trước chưa xong / đang backoff 504)
     const interval = setInterval(() => {
       if (!notificationsFetchingRef.current) fetchNotifications()
-    }, 60000)
+    }, 120000)
     return () => {
       clearTimeout(initialDelay)
       clearInterval(interval)
@@ -314,24 +322,41 @@ const AppLayout = () => {
 
   const fetchNotifications = async () => {
     if (notificationsFetchingRef.current) return
+    if (shouldSkipFetchDueToBackoff(notificationsBackoffUntilRef.current)) return
     notificationsFetchingRef.current = true
 
-    // ─── Phần 1: Incidents + Repairs (nhanh, ~200ms) ───────────────────────
-    // Cập nhật badge và danh sách thông báo ngay lập tức, không chờ from_schedules
+    // ─── Phần 1: Incidents + Repairs (chỉ 20 bản ghi/trang — badge/thông báo) ─
     try {
       setNotificationLoading(true)
       const lastSeenIncidentTs = safeReadLastSeen(LAST_SEEN_INCIDENT_TS_KEY)
       const lastSeenRepairTs = safeReadLastSeen(LAST_SEEN_REPAIR_TS_KEY)
 
-      const [incidentsResult, repairsResult] = await Promise.allSettled([
-        api.get('/incidents', {
-          params: { status: 'open', slim: 1, page_size: 500, cache_ttl: 60 },
-        }),
-        api.get('/repairs', { params: { page: 1, page_size: 100 } }),
-      ])
-
-      const incidents = incidentsResult.status === 'fulfilled' ? (getResponseData(incidentsResult.value) || []) : []
-      const repairs = repairsResult.status === 'fulfilled' ? (getResponseData(repairsResult.value) || []) : []
+      // Tuần tự thay vì Promise.all — giảm tải worker Gunicorn
+      let incidents = []
+      let repairs = []
+      try {
+        const incidentsRes = await api.get('/incidents', {
+          params: NOTIFICATION_INCIDENT_PARAMS,
+          timeout: 20000,
+        })
+        incidents = parsePaginatedList(incidentsRes).results
+      } catch (err) {
+        const backoff = computeBackoffUntilMs(err)
+        if (backoff) notificationsBackoffUntilRef.current = backoff
+      }
+      try {
+        const repairsRes = await api.get('/repairs', {
+          params: NOTIFICATION_REPAIR_PARAMS,
+          timeout: 20000,
+        })
+        repairs = parsePaginatedList(repairsRes).results
+      } catch (err) {
+        const backoff = computeBackoffUntilMs(err)
+        if (backoff) notificationsBackoffUntilRef.current = Math.max(
+          notificationsBackoffUntilRef.current,
+          backoff,
+        )
+      }
 
       const incidentTs = (obj) => {
         const created = obj?.created_at ? dayjs(obj.created_at) : null

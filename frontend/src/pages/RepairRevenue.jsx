@@ -68,7 +68,7 @@ const RepairRevenue = () => {
 
   const fetchAllRepairsForFilter = async () => {
     try {
-      const params = {}
+      const params = { page: 1, page_size: 20, cache_ttl: 60 }
       if (activeOperatingYear) params.operating_year = activeOperatingYear
       const response = await api.get('/repairs', { params })
       const repairsData = getResponseData(response) || []
@@ -104,7 +104,7 @@ const RepairRevenue = () => {
   const fetchRepairs = async () => {
     try {
       setLoading(true)
-      const params = {}
+      const params = { page: 1, page_size: 20, cache_ttl: 60 }
       if (activeOperatingYear) params.operating_year = activeOperatingYear
       if (filters.building_name) params.building_name = filters.building_name
       if (filters.system_type_name) params.system_type_name = filters.system_type_name

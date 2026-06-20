@@ -308,7 +308,9 @@ const Assignments = () => {
   const fetchIncidents = async () => {
     try {
       // Fetch all incidents (not just open) để có thể chọn tiêu đề từ tất cả sự cố
-      const response = await api.get('/incidents')
+      const response = await api.get('/incidents', {
+        params: { page: 1, page_size: 20, cache_ttl: 60 },
+      })
       setIncidents(getResponseData(response))
     } catch (error) {
       console.error('Error fetching incidents:', error)

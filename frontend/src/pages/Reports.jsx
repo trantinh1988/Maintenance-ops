@@ -1173,7 +1173,9 @@ const Reports = () => {
         // Fetch schedules and incidents
         const [schedulesResponse, incidentsResponse] = await Promise.all([
           api.get('/maintenance/schedules', { params: scheduleParams }).catch(() => ({ data: [] })),
-          api.get('/incidents', { params: incidentParams }).catch(() => ({ data: [] }))
+          api.get('/incidents', {
+            params: { ...incidentParams, page: 1, page_size: 20, cache_ttl: 60 },
+          }).catch(() => ({ data: [] }))
         ])
         
         const schedules = getResponseData(schedulesResponse) || []

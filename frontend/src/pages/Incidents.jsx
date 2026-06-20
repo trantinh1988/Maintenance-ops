@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Table,
@@ -44,6 +44,7 @@ import {
   EnvironmentOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../utils/incidentRepairQuery'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { 
@@ -96,7 +97,9 @@ const Incidents = () => {
     status: statusFromUrl && VALID_INCIDENT_STATUSES.includes(statusFromUrl) ? statusFromUrl : null,
   })
   const [filteredIncidents, setFilteredIncidents] = useState([])
-  const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
+  const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
+  const [totalCount, setTotalCount] = useState(0)
+  const incidentsFetchingRef = useRef(false)
   const [filterVisible, setFilterVisible] = useState(false)
 
   // Năm vận hành (cùng key với Bảo trì để đồng bộ)
@@ -121,9 +124,79 @@ const Incidents = () => {
   }, [])
 
   useEffect(() => {
-    fetchIncidents()
-  }, [activeOperatingYear])
+    setPagination((p) => ({ ...p, current: 1 }))
+    fetchIncidents(true, 1)
+  }, [filters, activeOperatingYear])
 
+  const resolveBuildingIdsForFilters = () => {
+    if (filters.building && filters.building !== 'all') {
+      return [filters.building]
+    }
+    if (filters.zone && filters.zone !== 'all') {
+      return getBuildingsByZone(buildingsTree, filters.zone).map((b) => b.id)
+    }
+    if (filters.category && filters.category !== 'all') {
+      return getBuildingsByCategory(buildingsTree, filters.category).map((b) => b.id)
+    }
+    return []
+  }
+
+  const buildIncidentParams = (page, pageSize) => {
+    const params = {
+      page,
+      page_size: pageSize,
+      cache_ttl: 60,
+    }
+    if (activeOperatingYear) params.operating_year = activeOperatingYear
+    if (filters.status && filters.status !== 'all') params.status = filters.status
+    if (filters.priority && filters.priority !== 'all') params.priority = filters.priority
+    const buildingIds = resolveBuildingIdsForFilters()
+    if (buildingIds.length > 0) params.building_ids = buildingIds.join(',')
+    if (filters.dateRange && filters.dateRange.length === 2) {
+      params.start_date = filters.dateRange[0].format('YYYY-MM-DD')
+      params.end_date = filters.dateRange[1].format('YYYY-MM-DD')
+    }
+    return params
+  }
+
+  const fetchIncidents = async (showLoading = true, overridePage = null, overridePageSize = null) => {
+    if (incidentsFetchingRef.current) return
+    incidentsFetchingRef.current = true
+    try {
+      if (showLoading) setLoading(true)
+      const page = overridePage ?? pagination.current
+      const pageSize = overridePageSize ?? pagination.pageSize
+      const response = await api.get('/incidents', {
+        params: buildIncidentParams(page, pageSize),
+        timeout: 30000,
+      })
+      const { results, count } = parsePaginatedList(response)
+      setIncidents(results)
+      setFilteredIncidents(results)
+      setTotalCount(count)
+    } catch (error) {
+      const status = error?.response?.status
+      if (status !== 504 && status !== 502 && error?.code !== 'ECONNABORTED') {
+        message.error('Lỗi khi tải danh sách sự cố')
+      }
+      console.error(error)
+      setIncidents([])
+      setFilteredIncidents([])
+      setTotalCount(0)
+    } finally {
+      incidentsFetchingRef.current = false
+      if (showLoading) setLoading(false)
+    }
+  }
+
+  const handlePageChange = (nextPage, nextPageSize = pagination.pageSize) => {
+    setPagination((p) => ({
+      ...p,
+      current: nextPage,
+      pageSize: nextPageSize,
+    }))
+    fetchIncidents(true, nextPage, nextPageSize)
+  }
   useEffect(() => {
     const statusParam = searchParams.get('status')
     if (statusParam && VALID_INCIDENT_STATUSES.includes(statusParam)) {
@@ -131,16 +204,7 @@ const Incidents = () => {
     }
   }, [searchParams])
 
-  // Get available statuses from incidents
-  const availableStatuses = useMemo(() => {
-    const statusSet = new Set()
-    incidents.forEach(item => {
-      if (item.status) {
-        statusSet.add(item.status)
-      }
-    })
-    return Array.from(statusSet)
-  }, [incidents])
+  const availableStatuses = useMemo(() => [...VALID_INCIDENT_STATUSES], [])
 
   // Get filtered zones based on selected category
   const filteredZones = useMemo(() => {
@@ -194,86 +258,6 @@ const Incidents = () => {
     if (!buildingsTree || !selectedZone) return []
     return getBuildingsByZone(buildingsTree, selectedZone)
   }, [buildingsTree, selectedZone])
-
-  // Apply filters when incidents or filters change
-  useEffect(() => {
-    let filtered = [...incidents]
-
-    // Filter by category (cascade: affects zone and building)
-    if (filters.category && filters.category !== 'all') {
-      const categoryBuildings = getBuildingsByCategory(buildingsTree, filters.category).map(b => b.id)
-      filtered = filtered.filter(item => {
-        const buildingId = item.building || item.building_id
-        return categoryBuildings.includes(buildingId)
-      })
-    }
-
-    // Filter by zone (cascade: affects building)
-    if (filters.zone && filters.zone !== 'all') {
-      const zoneBuildings = getBuildingsByZone(buildingsTree, filters.zone).map(b => b.id)
-      filtered = filtered.filter(item => {
-        const buildingId = item.building || item.building_id
-        return zoneBuildings.includes(buildingId)
-      })
-    }
-
-    // Filter by building
-    if (filters.building && filters.building !== 'all') {
-      filtered = filtered.filter(item => {
-        const buildingId = item.building || item.building_id
-        return buildingId === filters.building
-      })
-    }
-
-    // Filter by priority
-    if (filters.priority && filters.priority !== 'all') {
-      filtered = filtered.filter(item => item.priority === filters.priority)
-    }
-
-    // Filter by status
-    if (filters.status && filters.status !== 'all') {
-      filtered = filtered.filter(item => item.status === filters.status)
-    }
-
-    // Filter by date range
-    if (filters.dateRange && filters.dateRange.length === 2) {
-      const startDate = filters.dateRange[0].startOf('day')
-      const endDate = filters.dateRange[1].endOf('day')
-      filtered = filtered.filter(item => {
-        if (!item.reported_at) return false
-        const reportedDate = dayjs(item.reported_at)
-        return reportedDate.isAfter(startDate.subtract(1, 'day')) && reportedDate.isBefore(endDate.add(1, 'day'))
-      })
-    }
-
-    // Mặc định sắp Thời gian báo giảm dần (mới nhất trước)
-    filtered.sort((a, b) => {
-      const tA = a.reported_at ? dayjs(a.reported_at).valueOf() : 0
-      const tB = b.reported_at ? dayjs(b.reported_at).valueOf() : 0
-      return tB - tA
-    })
-    setFilteredIncidents(filtered)
-  }, [incidents, filters, buildingsTree])
-
-  useEffect(() => {
-    setPagination((p) => ({ ...p, current: 1 }))
-  }, [filters])
-
-  const fetchIncidents = async () => {
-    try {
-      setLoading(true)
-      const params = {}
-      if (activeOperatingYear) params.operating_year = activeOperatingYear
-      const response = await api.get('/incidents', { params })
-      setIncidents(getResponseData(response))
-    } catch (error) {
-      message.error('Lỗi khi tải danh sách sự cố')
-      console.error(error)
-      setIncidents([])
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const fetchBuildings = async () => {
     try {
@@ -430,7 +414,7 @@ const Incidents = () => {
     try {
       await api.post(`/incidents/${incidentId}/assign`, { user_id: userId })
       message.success('Phân công thành công')
-      fetchIncidents()
+      fetchIncidents(true, pagination.current, pagination.pageSize)
       if (detailModalVisible) {
         handleViewDetail({ id: incidentId })
       }
@@ -451,7 +435,7 @@ const Incidents = () => {
         started_at: new Date().toISOString(),
       })
       message.success('Đã bắt đầu xử lý')
-      fetchIncidents()
+      fetchIncidents(true, pagination.current, pagination.pageSize)
       if (detailModalVisible) {
         handleViewDetail({ id: incidentId })
       }
@@ -475,7 +459,7 @@ const Incidents = () => {
       })
       message.success('Đã hoàn thành xử lý')
       setDetailModalVisible(false)
-      fetchIncidents()
+      fetchIncidents(true, pagination.current, pagination.pageSize)
     } catch (error) {
       console.error('Error completing incident:', error)
       const errorMessage = error.response?.data?.detail || 
@@ -495,7 +479,7 @@ const Incidents = () => {
       })
       message.success('Chuyển giao thành công')
       setTransferModalVisible(false)
-      fetchIncidents()
+      fetchIncidents(true, pagination.current, pagination.pageSize)
       if (detailModalVisible) {
         handleViewDetail({ id: incidentId })
       }
@@ -598,7 +582,7 @@ const Incidents = () => {
     try {
       await api.delete(`/incidents/${incidentId}/`)
       message.success('Xóa sự cố thành công')
-      fetchIncidents()
+      fetchIncidents(true, pagination.current, pagination.pageSize)
     } catch (error) {
       console.error('Delete error:', error)
       const errorMessage = error.response?.data?.detail || 
@@ -641,7 +625,7 @@ const Incidents = () => {
       setPendingEditIncident(null)
       setBuildingSystemTypes([])
       setEquipment([])
-      fetchIncidents()
+      fetchIncidents(true, pagination.current, pagination.pageSize)
     } catch (error) {
       console.error('Submit error:', error)
       const errorMessage = error.response?.data?.detail || 
@@ -1024,12 +1008,7 @@ const Incidents = () => {
     },
   ]
 
-  const paginatedData = useMemo(() => {
-    const start = (pagination.current - 1) * pagination.pageSize
-    return (filteredIncidents || []).slice(start, start + pagination.pageSize)
-  }, [filteredIncidents, pagination.current, pagination.pageSize])
-
-  const totalPages = Math.max(1, Math.ceil((filteredIncidents || []).length / pagination.pageSize))
+  const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
@@ -1267,7 +1246,7 @@ const Incidents = () => {
 
         <Table
           columns={columns}
-          dataSource={paginatedData}
+          dataSource={filteredIncidents}
           rowKey="id"
           loading={loading}
           sticky={{ offsetHeader: 64 }}
@@ -1286,24 +1265,23 @@ const Incidents = () => {
           }}
         >
           <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-            {filteredIncidents.length === 0
+            {totalCount === 0
               ? 'Không có sự cố nào'
               : `${(pagination.current - 1) * pagination.pageSize + 1}-${Math.min(
                   pagination.current * pagination.pageSize,
-                  filteredIncidents.length
-                )} của ${filteredIncidents.length} sự cố`}
+                  totalCount
+                )} của ${totalCount} sự cố`}
           </span>
           <Space>
             <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
             <Select
               value={pagination.pageSize}
-              onChange={(size) => setPagination((p) => ({ ...p, current: 1, pageSize: Number(size) }))}
+              onChange={(size) => handlePageChange(1, Number(size))}
               getPopupContainer={(node) => node?.parentElement || document.body}
               options={[
                 { value: 10, label: '10 / trang' },
                 { value: 20, label: '20 / trang' },
                 { value: 50, label: '50 / trang' },
-                { value: 100, label: '100 / trang' },
               ]}
               style={{ width: 120 }}
             />
@@ -1311,8 +1289,8 @@ const Incidents = () => {
           <Space>
             <Button
               size="small"
-              disabled={pagination.current <= 1 || filteredIncidents.length === 0}
-              onClick={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
+              disabled={pagination.current <= 1 || totalCount === 0}
+              onClick={() => handlePageChange(pagination.current - 1)}
             >
               Trước
             </Button>
@@ -1321,8 +1299,8 @@ const Incidents = () => {
             </span>
             <Button
               size="small"
-              disabled={pagination.current >= totalPages || filteredIncidents.length === 0}
-              onClick={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
+              disabled={pagination.current >= totalPages || totalCount === 0}
+              onClick={() => handlePageChange(pagination.current + 1)}
             >
               Sau
             </Button>

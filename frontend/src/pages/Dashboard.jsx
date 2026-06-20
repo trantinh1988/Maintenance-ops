@@ -18,6 +18,14 @@ import {
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { fetchDashboardSummary, peekDashboardSummaryCache } from '../utils/apiCache'
+import {
+  DASHBOARD_INCIDENT_COUNT_PARAMS,
+  DASHBOARD_INCIDENT_RECENT_PARAMS,
+  DASHBOARD_REPAIR_RECENT_PARAMS,
+  computeBackoffUntilMs,
+  shouldSkipFetchDueToBackoff,
+  parsePaginatedList,
+} from '../utils/incidentRepairQuery'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
 import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
@@ -124,6 +132,7 @@ const Dashboard = () => {
 
   const dashboardFetchingRef = useRef(false)
   const scheduleTasksFetchingRef = useRef(false)
+  const dashboardBackoffUntilRef = useRef(0)
 
   useEffect(() => {
     // Không fetch khi auth chưa sẵn sàng — tránh spam request trước khi Zustand rehydrate xong
@@ -185,6 +194,7 @@ const Dashboard = () => {
 
   const fetchDashboardData = async (showLoading = true) => {
     if (dashboardFetchingRef.current) return
+    if (shouldSkipFetchDueToBackoff(dashboardBackoffUntilRef.current)) return
     dashboardFetchingRef.current = true
     try {
       if (showLoading) {
@@ -200,16 +210,28 @@ const Dashboard = () => {
         return dayjs().year()
       })()
 
-      const [buildingsTotalRes, buildingsActiveRes, incidentsRes] = await Promise.all([
+      const [buildingsTotalRes, buildingsActiveRes, incidentsCountRes] = await Promise.all([
         api.get('/buildings/', { params: { building_type: 'building', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
         api.get('/buildings/', { params: { building_type: 'building', status: 'active', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
         api.get('/incidents/', {
-          params: { status: 'open', slim: 1, page_size: 500, cache_ttl: 60 },
-        }).catch(() => ({ data: [] })),
+          params: DASHBOARD_INCIDENT_COUNT_PARAMS,
+          timeout: 20000,
+        }).catch((err) => {
+          const backoff = computeBackoffUntilMs(err)
+          if (backoff) dashboardBackoffUntilRef.current = backoff
+          return { data: { count: 0, results: [] } }
+        }),
       ])
 
-      const [repairsRes, historyStatsRes] = await Promise.all([
-        api.get('/repairs/', { params: { page_size: 10 } }).catch(() => ({ data: [] })),
+      const [incidentsRecentRes, repairsRes, historyStatsRes] = await Promise.all([
+        api.get('/incidents/', {
+          params: DASHBOARD_INCIDENT_RECENT_PARAMS,
+          timeout: 20000,
+        }).catch(() => ({ data: { results: [] } })),
+        api.get('/repairs/', {
+          params: DASHBOARD_REPAIR_RECENT_PARAMS,
+          timeout: 20000,
+        }).catch(() => ({ data: { results: [] } })),
         api.get('/maintenance/history/statistics/', {
           params: { operating_year: operatingYearParam },
         }).catch(() => ({ data: {} })),
@@ -227,7 +249,7 @@ const Dashboard = () => {
       const activeBuildings = getBuildingCount(buildingsActiveRes)
       const inactiveBuildings = Math.max(0, totalBuildings - activeBuildings)
 
-      let incidents = getResponseData(incidentsRes) || []
+      let incidents = parsePaginatedList(incidentsRecentRes).results
       if (!Array.isArray(incidents)) incidents = []
       incidents = incidents.sort(sortByFieldsDesc(['created_at', 'reported_at']))
       // Sự cố gần đây: không hiển thị sự cố trạng thái "Hoàn thành" (resolved, closed, hoặc công việc đột xuất completed)
@@ -236,7 +258,9 @@ const Dashboard = () => {
         (i) => i && !completedStatuses.includes(i.status) && i.urgent_work_status !== 'completed'
       )
 
-      let repairsList = getResponseData(repairsRes) || []
+      const openIncidentsCount = parsePaginatedList(incidentsCountRes).count
+
+      let repairsList = parsePaginatedList(repairsRes).results
       repairsList = repairsList.sort((a, b) => {
         const aReceived = (a?.status === 'received') ? 1 : 0
         const bReceived = (b?.status === 'received') ? 1 : 0
@@ -259,7 +283,7 @@ const Dashboard = () => {
       setStats(prev => ({
         ...prev,
         total_buildings: totalBuildings,
-        open_incidents: incidents.length,
+        open_incidents: openIncidentsCount,
         active_buildings: activeBuildings,
         inactive_buildings: inactiveBuildings,
       }))
