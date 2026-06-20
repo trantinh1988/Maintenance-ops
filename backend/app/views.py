@@ -72,11 +72,29 @@ class StrictPaginationMixin:
     Luôn phân trang list — không bao giờ trả toàn bộ bảng khi client quên gửi page_size.
     Dùng cho Repairs / Incidents để tránh treo worker Gunicorn.
     """
+    # Tham số chỉ dùng cho cache/logic nội bộ — KHÔNG được truyền vào DjangoFilterBackend.
+    _NON_ORM_PARAMS = frozenset({'cache_ttl', 'full'})
+
     def paginate_queryset(self, queryset):
         if not getattr(self, 'pagination_class', None):
             return None
-        paginator = self.pagination_class()
-        return paginator.paginate_queryset(queryset, self.request, view=self)
+        # Lưu vào self._paginator để get_paginated_response() dùng đúng instance đã paginate.
+        self._paginator = self.pagination_class()
+        return self._paginator.paginate_queryset(queryset, self.request, view=self)
+
+    def filter_queryset(self, queryset):
+        """Loại bỏ các tham số nội bộ (cache_ttl, full...) trước khi DRF filter backends xử lý."""
+        orig_get = self.request._request.GET
+        if self._NON_ORM_PARAMS.isdisjoint(orig_get):
+            return super().filter_queryset(queryset)
+        mutable = orig_get.copy()
+        for key in self._NON_ORM_PARAMS:
+            mutable.pop(key, None)
+        self.request._request.GET = mutable
+        try:
+            return super().filter_queryset(queryset)
+        finally:
+            self.request._request.GET = orig_get
 
 
 def _wants_full_payload(request):
