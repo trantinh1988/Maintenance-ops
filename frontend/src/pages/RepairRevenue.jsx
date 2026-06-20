@@ -17,7 +17,7 @@ import {
   FilterOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
-import api, { getResponseData } from '../utils/api'
+import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
@@ -68,10 +68,10 @@ const RepairRevenue = () => {
 
   const fetchAllRepairsForFilter = async () => {
     try {
-      const params = { page: 1, page_size: 20, cache_ttl: 60 }
+      const params = { cache_ttl: 60 }
       if (activeOperatingYear) params.operating_year = activeOperatingYear
-      const response = await api.get('/repairs', { params })
-      const repairsData = getResponseData(response) || []
+      // Lấy toàn bộ repairs để populate filter options (không bị giới hạn page đầu)
+      const repairsData = await getAllPaginatedData('/repairs', params)
       extractFilterOptions(repairsData.filter(r => r.actual_cost != null && r.actual_cost > 0))
     } catch (error) {
       console.error('Error fetching repairs for filter:', error)
@@ -104,13 +104,13 @@ const RepairRevenue = () => {
   const fetchRepairs = async () => {
     try {
       setLoading(true)
-      const params = { page: 1, page_size: 20, cache_ttl: 60 }
+      const params = { cache_ttl: 60 }
       if (activeOperatingYear) params.operating_year = activeOperatingYear
       if (filters.building_name) params.building_name = filters.building_name
       if (filters.system_type_name) params.system_type_name = filters.system_type_name
       if (filters.equipment_name) params.equipment_name = filters.equipment_name
-      const response = await api.get('/repairs', { params })
-      const repairsData = getResponseData(response) || []
+      // Lấy toàn bộ repairs (không bị giới hạn page đầu) để lọc actual_cost > 0 đúng đầy đủ
+      const repairsData = await getAllPaginatedData('/repairs', params)
 
       // Chỉ lấy sửa chữa có chi phí thực tế
       let filtered = repairsData.filter((r) => r.actual_cost != null && Number(r.actual_cost) > 0)

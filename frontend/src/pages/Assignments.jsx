@@ -72,7 +72,8 @@ const Assignments = () => {
   const [selectedZoneInModal, setSelectedZoneInModal] = useState(null)
   const [selectedBuildingInModal, setSelectedBuildingInModal] = useState(null)
   const [form] = Form.useForm()
-  // Mặc định khoảng ngày: từ ngày hiện tại trở về trước (30 ngày gần nhất)
+  // Không giới hạn ngày mặc định — tránh ẩn dữ liệu cũ hơn 30 ngày khi mới mở trang.
+  // Người dùng có thể tự chọn khoảng ngày qua bộ lọc khi cần.
   const [filters, setFilters] = useState(() => ({
     work_type: isMaintenancePage ? 'maintenance' : isIncidentPage ? 'incident' : null,
     category: null,
@@ -84,8 +85,7 @@ const Assignments = () => {
     user: null,
     status: null,
     search: '',
-    // Trang sự cố: không giới hạn 30 ngày mặc định (tránh chỉ hiện vài chục bản ghi gần nhất)
-    date_range: isIncidentPage ? null : [dayjs().subtract(30, 'day'), dayjs()],
+    date_range: null,
   }))
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [viewingAssignment, setViewingAssignment] = useState(null)
@@ -104,7 +104,9 @@ const Assignments = () => {
       const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
       if (Number.isFinite(v)) return v
     } catch (_) {}
-    return dayjs().year()
+    // Trả null thay vì năm hiện tại: hiển thị toàn bộ dữ liệu mọi năm khi chưa có giá trị lưu.
+    // Người dùng chọn năm qua selector để lọc nếu cần.
+    return null
   }
   const [activeOperatingYear, setActiveOperatingYear] = useState(getInitialOperatingYear)
   const { years: operatingYearsList } = useOperatingYears()

@@ -37,7 +37,7 @@ import {
   FilterOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
-import api, { getResponseData } from '../utils/api'
+import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import dayjs from 'dayjs'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
@@ -119,16 +119,15 @@ const ConstructionWork = () => {
   const fetchConstructionWorks = async () => {
     try {
       setLoading(true)
-      const params = { page_size: 1000, ...filters }
+      const params = { ...filters }
       if (activeOperatingYear) params.operating_year = activeOperatingYear
       if (params.date_range && Array.isArray(params.date_range) && params.date_range.length === 2) {
         params['date_range[]'] = [params.date_range[0].format('YYYY-MM-DD'), params.date_range[1].format('YYYY-MM-DD')]
         delete params.date_range
       }
-      const response = await api.get('/construction-works/', { params })
-      let data = getResponseData(response) || []
+      // Dùng getAllPaginatedData để lấy TOÀN BỘ dữ liệu (không bị giới hạn bởi page_size của backend)
+      let data = await getAllPaginatedData('/construction-works/', params)
       console.log('[ConstructionWork] Fetched construction works:', data.length, 'records')
-      console.log('[ConstructionWork] Fetched data:', data)
       
       // Sắp xếp mặc định: Ngày thực hiện (start_date) giảm dần (mới nhất trước), fallback created_at
       data.sort((a, b) => {
