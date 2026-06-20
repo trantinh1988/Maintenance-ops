@@ -26,10 +26,12 @@ export function getStoredOperatingYear(fallbackToCurrent = true) {
 }
 
 function normalizeFromSchedulesParams(params = {}) {
+  // Ưu tiên tham số truyền vào; nếu không có thì đọc localStorage (không fallback về năm hiện tại).
+  // fallbackToCurrent=false đảm bảo khi người dùng chưa chọn năm, API trả toàn bộ dữ liệu mọi năm.
   const operatingYear =
     params.operating_year != null && params.operating_year !== ''
       ? params.operating_year
-      : getStoredOperatingYear()
+      : getStoredOperatingYear(false)
   const normalized = {}
   if (operatingYear != null && operatingYear !== '') {
     normalized.operating_year = operatingYear

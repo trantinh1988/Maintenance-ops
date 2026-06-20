@@ -95,13 +95,14 @@ const Maintenance = () => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   
-  // Năm vận hành active: đọc từ localStorage, mặc định năm hiện tại (toàn bộ hệ thống lọc theo năm đó)
+  // Năm vận hành active: đọc từ localStorage.
+  // Trả null khi chưa có giá trị hợp lệ — hiển thị toàn bộ dữ liệu mọi năm thay vì chỉ năm hiện tại.
   const getInitialOperatingYear = () => {
     try {
       const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
       if (Number.isFinite(v)) return v
     } catch (_) {}
-    return dayjs().year()
+    return null
   }
   const [activeOperatingYear, setActiveOperatingYear] = useState(getInitialOperatingYear)
 
@@ -147,8 +148,10 @@ const Maintenance = () => {
     }
   }, [activeTab, activeOperatingYear])
 
-  // Lưu năm vận hành đã chọn vào localStorage (toàn bộ hệ thống dùng chung)
+  // Lưu năm vận hành đã chọn vào localStorage (toàn bộ hệ thống dùng chung).
+  // Bỏ qua khi null để không ghi chuỗi "null" làm hỏng parseInt khi đọc lại.
   useEffect(() => {
+    if (activeOperatingYear == null) return
     try {
       localStorage.setItem(OPERATING_YEAR_STORAGE_KEY, String(activeOperatingYear))
     } catch (_) {}
