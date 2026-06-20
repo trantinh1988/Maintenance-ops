@@ -43,54 +43,37 @@ export const useSchedules = (filters) => {
       }
 
       if (!silent) setLoading(true)
-      
-      // Fetch tất cả các trang để lấy đầy đủ danh sách schedules
+
+      // Fetch page 1 để lấy count, sau đó fetch tất cả trang còn lại song song
+      const PAGE_SIZE = 100 // backend max_page_size=100
+      const firstRes = await api.get(API_ENDPOINTS.SCHEDULES, {
+        params: { ...params, page: 1, page_size: PAGE_SIZE },
+      })
+      const firstData = firstRes.data
+
       let allSchedules = []
-      let page = 1
-      let hasMore = true
-
-      while (hasMore) {
-        const response = await api.get(API_ENDPOINTS.SCHEDULES, { 
-          params: { ...params, page, page_size: 1000 } 
-        })
-        const responseData = response.data
-
-        let pageSchedules = []
-        if (Array.isArray(responseData)) {
-          // Non-paginated: trả về array trực tiếp
-          pageSchedules = responseData
-          hasMore = false
-        } else if (responseData?.results && Array.isArray(responseData.results)) {
-          // Paginated: lấy từ results
-          pageSchedules = responseData.results
-          // Kiểm tra xem còn page tiếp theo không
-          hasMore = !!responseData.next
-          if (hasMore) {
-            page++
-          }
-        } else {
-          // Fallback: thử getResponseData
-          const data = getResponseData(response)
-          if (Array.isArray(data)) {
-            pageSchedules = data
-          }
-          hasMore = false
+      if (Array.isArray(firstData)) {
+        allSchedules = firstData
+      } else if (firstData?.results) {
+        allSchedules = firstData.results
+        const totalCount = firstData.count ?? allSchedules.length
+        const totalPages = Math.ceil(totalCount / PAGE_SIZE)
+        if (totalPages > 1) {
+          // Fetch tất cả trang còn lại song song thay vì tuần tự
+          const remainingRequests = Array.from({ length: totalPages - 1 }, (_, i) =>
+            api.get(API_ENDPOINTS.SCHEDULES, { params: { ...params, page: i + 2, page_size: PAGE_SIZE } })
+          )
+          const remainingResponses = await Promise.all(remainingRequests)
+          remainingResponses.forEach(res => {
+            const d = res.data
+            const items = Array.isArray(d) ? d : (d?.results || [])
+            allSchedules = [...allSchedules, ...items]
+          })
         }
-        
-        if (pageSchedules.length > 0) {
-          allSchedules = [...allSchedules, ...pageSchedules]
-        }
-        
-        // Safety check: dừng nếu đã fetch quá nhiều pages hoặc không có thêm dữ liệu
-        if (page > 100 || pageSchedules.length === 0) {
-          if (page > 100) {
-            console.warn('[useSchedules] Stopped fetching after 100 pages')
-          }
-          hasMore = false
-        }
+      } else {
+        allSchedules = getResponseData(firstRes) || []
       }
-      
-      console.log('[useSchedules] Fetched schedules:', allSchedules.length, 'total schedules')
+
       setSchedules(allSchedules)
       cacheRef.current = { key, fetchedAt: nowMs, data: allSchedules }
     } catch (error) {
@@ -304,59 +287,39 @@ export const useAllBuildings = () => {
       }
 
       if (!silent) setLoading(true)
-      
-      // Fetch tất cả các trang để lấy đầy đủ danh sách công trình
-      // Filter server-side để chỉ lấy building_type='building'
+
+      // Fetch page 1 để lấy count, sau đó fetch tất cả trang còn lại song song
+      const PAGE_SIZE = 100
+      const baseParams = { page_size: PAGE_SIZE, building_type: 'building', cache_ttl: 120 }
+      const firstRes = await api.get(API_ENDPOINTS.BUILDINGS, { params: { ...baseParams, page: 1 } })
+      const firstData = firstRes.data
+
       let allBuildingsList = []
-      let page = 1
-      let hasMore = true
-
-      while (hasMore) {
-        const response = await api.get(API_ENDPOINTS.BUILDINGS, { 
-          params: { page, page_size: 1000, building_type: 'building', cache_ttl: 120 } 
-        })
-        const responseData = response.data
-
-        let pageBuildings = []
-        if (Array.isArray(responseData)) {
-          // Non-paginated: trả về array trực tiếp
-          pageBuildings = responseData
-          hasMore = false
-        } else if (responseData?.results && Array.isArray(responseData.results)) {
-          // Paginated: lấy từ results
-          pageBuildings = responseData.results
-          // Kiểm tra xem còn page tiếp theo không
-          hasMore = !!responseData.next
-          if (hasMore) {
-            page++
-          }
-        } else {
-          // Không có dữ liệu
-          hasMore = false
-        }
-        
-        if (pageBuildings.length > 0) {
-          allBuildingsList = [...allBuildingsList, ...pageBuildings]
-        }
-        
-        // Safety check: dừng nếu đã fetch quá nhiều pages hoặc không có thêm dữ liệu
-        if (page > 100 || pageBuildings.length === 0) {
-          if (page > 100) {
-            console.warn('[useAllBuildings] Stopped fetching after 100 pages')
-          }
-          hasMore = false
+      if (Array.isArray(firstData)) {
+        allBuildingsList = firstData
+      } else if (firstData?.results) {
+        allBuildingsList = firstData.results
+        const totalCount = firstData.count ?? allBuildingsList.length
+        const totalPages = Math.ceil(totalCount / PAGE_SIZE)
+        if (totalPages > 1) {
+          const remainingRequests = Array.from({ length: totalPages - 1 }, (_, i) =>
+            api.get(API_ENDPOINTS.BUILDINGS, { params: { ...baseParams, page: i + 2 } })
+          )
+          const remainingResponses = await Promise.all(remainingRequests)
+          remainingResponses.forEach(res => {
+            const d = res.data
+            const items = Array.isArray(d) ? d : (d?.results || [])
+            allBuildingsList = [...allBuildingsList, ...items]
+          })
         }
       }
-      
-      // Lọc chỉ lấy các công trình (building_type === 'building') - double check
-      // Sắp xếp theo ID tăng dần để UI nhất quán (backend có ordering = ['-id'])
+
       const buildings = allBuildingsList
         .filter(b => b && b.building_type === 'building')
         .sort((a, b) => (a.id || 0) - (b.id || 0))
-      
+
       setAllBuildings(buildings)
       cacheRef.current = { fetchedAt: nowMs, data: buildings }
-      console.log('[useAllBuildings] Fetched buildings:', buildings.length, 'total buildings (filtered)')
     } catch (error) {
       console.error('Error fetching buildings:', error)
       setAllBuildings([])

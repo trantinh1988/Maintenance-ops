@@ -75,6 +75,7 @@ const MaintenanceReports = () => {
     so_thu_tu_dot: null,
   })
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
+  const [reportsTotalCount, setReportsTotalCount] = useState(0)
   const [editModalVisible, setEditModalVisible] = useState(false)
   const [editingReport, setEditingReport] = useState(null)
   const [editStep, setEditStep] = useState({
@@ -296,34 +297,62 @@ const MaintenanceReports = () => {
     }
   }
 
-  const fetchReports = async () => {
+  const buildReportParams = () => {
+    const params = {}
+    if (filters.category_id) params.category_id = filters.category_id
+    if (filters.zone_id) params.zone_id = filters.zone_id
+    if (filters.building_id) params.building_id = filters.building_id
+    if (filters.system_type_id) params.system_type_id = filters.system_type_id
+    if (filters.so_thu_tu_dot != null && filters.so_thu_tu_dot !== '') params.so_thu_tu_dot = filters.so_thu_tu_dot
+    return params
+  }
+
+  const fetchReports = async (overridePage = null, overridePageSize = null) => {
     try {
       setReportsLoading(true)
-      const params = { page_size: 1000 }
-      if (filters.category_id) params.category_id = filters.category_id
-      if (filters.zone_id) params.zone_id = filters.zone_id
-      if (filters.building_id) params.building_id = filters.building_id
-      if (filters.system_type_id) params.system_type_id = filters.system_type_id
-      if (filters.so_thu_tu_dot != null && filters.so_thu_tu_dot !== '') params.so_thu_tu_dot = filters.so_thu_tu_dot
-      
-      // Đảm bảo không có operating_year trong params
-      if (params.operating_year !== undefined) {
-        delete params.operating_year
+      const params = buildReportParams()
+      const page = overridePage ?? pagination.current
+      const pageSize = overridePageSize ?? pagination.pageSize
+      const res = await api.get('/maintenance/reports/', { params: { ...params, page, page_size: pageSize } })
+      const data = res.data
+      let list = []
+      let count = 0
+      if (Array.isArray(data)) {
+        list = data
+        count = data.length
+      } else if (data?.results) {
+        list = data.results
+        count = data.count ?? list.length
       }
-      
-      console.log('[MaintenanceReports] Fetching reports with params (no operating_year):', params)
-      const res = await api.get('/maintenance/reports/', { params })
-      const data = getResponseData(res)
-      const list = Array.isArray(data) ? data : (data?.results ? data.results : [])
-      console.log('[MaintenanceReports] Fetched reports count:', list.length)
       setReports(list)
+      setReportsTotalCount(count)
     } catch (e) {
       console.error('[MaintenanceReports] Error fetching reports:', e)
       message.error('Không tải được danh sách biên bảng')
       setReports([])
+      setReportsTotalCount(0)
     } finally {
       setReportsLoading(false)
     }
+  }
+
+  // Fetch ALL pages — only for export/bulk operations
+  const fetchAllReportsForExport = async () => {
+    const params = buildReportParams()
+    let all = []
+    let page = 1
+    let hasMore = true
+    while (hasMore) {
+      const res = await api.get('/maintenance/reports/', { params: { ...params, page, page_size: 100 } })
+      const data = res.data
+      let results = []
+      if (Array.isArray(data)) { results = data; hasMore = false }
+      else if (data?.results) { results = data.results; hasMore = !!data.next; page++ }
+      else { hasMore = false }
+      all = [...all, ...results]
+      if (page > 200 || results.length === 0) break
+    }
+    return all
   }
 
   useEffect(() => {
@@ -331,18 +360,11 @@ const MaintenanceReports = () => {
   }, [])
 
   useEffect(() => {
-    // Không fetch nếu đang refresh sau upload để tránh race condition
     if (!isRefreshingAfterUpload) {
-      fetchReports()
+      setPagination(p => ({ ...p, current: 1 }))
+      fetchReports(1)
     }
   }, [filters, isRefreshingAfterUpload])
-
-  useEffect(() => {
-    const totalPages = Math.max(1, Math.ceil(reports.length / pagination.pageSize))
-    if (pagination.current > totalPages) {
-      setPagination((p) => ({ ...p, current: 1 }))
-    }
-  }, [reports.length, pagination.pageSize, pagination.current])
 
   useEffect(() => {
     if (uploadModalVisible) {
@@ -810,19 +832,13 @@ const MaintenanceReports = () => {
             
             console.log('[MaintenanceReports] Refreshing reports after upload with params (no operating_year filter):', params)
             
-            // Fetch tất cả reports không filter theo operating_year
-            const res = await api.get('/maintenance/reports/', { params })
-            const data = getResponseData(res)
-            const list = Array.isArray(data) ? data : (data?.results ? data.results : [])
-            console.log('[MaintenanceReports] Refreshed reports count (no operating_year filter):', list.length)
-            console.log('[MaintenanceReports] Refreshed reports:', list.map(r => ({
-              id: r.id,
-              original_name: r.original_name,
-              so_thu_tu_dot: r.so_thu_tu_dot,
-              building_name: r.building_name
-            })))
-            
+            // Fetch trang 1 reports không filter
+            const res = await api.get('/maintenance/reports/', { params: { ...params, page: 1, page_size: pagination.pageSize } })
+            const data = res.data
+            const list = Array.isArray(data) ? data : (data?.results || [])
+            const count = data?.count ?? list.length
             setReports(list)
+            setReportsTotalCount(count)
             
             // Refresh batches
             await fetchBatches()
@@ -1118,21 +1134,20 @@ const MaintenanceReports = () => {
             onChange: (keys) => setSelectedRowKeys(keys),
           }}
           columns={columns}
-          dataSource={reports.slice(
-            (pagination.current - 1) * pagination.pageSize,
-            pagination.current * pagination.pageSize
-          )}
+          dataSource={reports}
           loading={reportsLoading}
           sticky={{ offsetHeader: 64 }}
           pagination={{
             current: pagination.current,
             pageSize: pagination.pageSize,
-            total: reports.length,
+            total: reportsTotalCount,
             pageSizeOptions: [10, 20, 50, 100],
             showSizeChanger: true,
             showTotal: (total) => `Tổng ${total} dòng`,
-            onChange: (page, pageSize) =>
-              setPagination((p) => ({ ...p, current: page, pageSize: pageSize || p.pageSize })),
+            onChange: (page, pageSize) => {
+              setPagination({ current: page, pageSize: pageSize || pagination.pageSize })
+              fetchReports(page, pageSize || pagination.pageSize)
+            },
             locale: {
               items_per_page: 'Dòng / trang',
               prev_page: 'Trang trước',

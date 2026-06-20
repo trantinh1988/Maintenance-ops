@@ -304,6 +304,11 @@ class MaintenanceSchedule(models.Model):
             models.Index(fields=['building_id']),
             models.Index(fields=['next_maintenance_date']),
             models.Index(fields=['status']),
+            models.Index(fields=['system_type_id']),
+            models.Index(fields=['operating_year']),
+            models.Index(fields=['building_id', 'system_type_id'], name='schedule_bld_stype_idx'),
+            models.Index(fields=['operating_year', 'status'], name='schedule_year_status_idx'),
+            models.Index(fields=['building_id', 'operating_year'], name='schedule_bld_year_idx'),
         ]
 
     def __str__(self):
@@ -334,6 +339,7 @@ class MaintenancePlan(models.Model):
             models.Index(fields=['schedule_id']),
             models.Index(fields=['status']),
             models.Index(fields=['start_date', 'end_date']),
+            models.Index(fields=['schedule_id', 'status'], name='plan_schedule_status_idx'),
         ]
 
     def __str__(self):

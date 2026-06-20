@@ -1059,35 +1059,7 @@ const Equipment = () => {
 
   const tabBarExtraContent = {
     left:
-      activeTab === 'category' ? (
-        <Space size={0} align="stretch">
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={handleCreate}
-            className="equipment-tab-bar-btn equipment-tab-add-btn"
-            style={EQUIPMENT_TAB_ITEM_STYLE}
-          >
-            Thêm thiết bị
-          </Button>
-          <Button
-            icon={<FilterOutlined />}
-            onClick={() => setFilterVisible(!filterVisible)}
-            className={`equipment-tab-bar-btn${filterVisible ? ' equipment-tab-bar-btn-active' : ''}`}
-            style={EQUIPMENT_TAB_ITEM_STYLE}
-          >
-            Bộ lọc
-          </Button>
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={() => fetchEquipment(true)}
-            className="equipment-tab-bar-btn"
-            style={EQUIPMENT_TAB_ITEM_STYLE}
-          >
-            Làm mới
-          </Button>
-        </Space>
-      ) : (
+      activeTab === 'system' ? (
         <Button
           type="primary"
           icon={<PlusOutlined />}
@@ -1097,36 +1069,24 @@ const Equipment = () => {
         >
           Thêm hệ thống
         </Button>
-      ),
-    right:
-      activeTab === 'category' ? (
-        <Space size="small">
-          <Button
-            icon={<PrinterOutlined />}
-            onClick={handlePrint}
-            loading={exportLoading}
-            size="small"
-          >
-            In
-          </Button>
-          <Button
-            icon={<FileExcelOutlined />}
-            onClick={handleExportExcel}
-            loading={exportLoading}
-            size="small"
-          >
-            Xuất Excel
-          </Button>
-          <Button
-            icon={<FilePdfOutlined />}
-            onClick={handleExportPDF}
-            loading={exportLoading}
-            size="small"
-          >
-            Xuất PDF
-          </Button>
-        </Space>
-      ) : undefined,
+      ) : null,
+    right: (
+      <Space size="small">
+        <Button
+          icon={<ReloadOutlined />}
+          onClick={() => { fetchEquipment(true); fetchStats() }}
+          size="small"
+          title="Làm mới"
+        />
+        {activeTab === 'category' && (
+          <>
+            <Button icon={<PrinterOutlined />} onClick={handlePrint} loading={exportLoading} size="small">In</Button>
+            <Button icon={<FileExcelOutlined />} onClick={handleExportExcel} loading={exportLoading} size="small">Xuất Excel</Button>
+            <Button icon={<FilePdfOutlined />} onClick={handleExportPDF} loading={exportLoading} size="small">Xuất PDF</Button>
+          </>
+        )}
+      </Space>
+    ),
   }
 
   return (
@@ -1142,9 +1102,28 @@ const Equipment = () => {
         <Tabs
           className="equipment-tabs"
           activeKey={activeTab}
-          onChange={setActiveTab}
+          onChange={(key) => {
+            if (key === 'add') {
+              handleCreate()
+            } else if (key === 'filter') {
+              setActiveTab('category')
+              setFilterVisible(v => !v)
+            } else {
+              setActiveTab(key)
+            }
+          }}
           tabBarExtraContent={tabBarExtraContent}
           items={[
+            {
+              key: 'add',
+              label: (
+                <Space style={{ ...EQUIPMENT_TAB_ITEM_STYLE, color: '#1890ff', fontWeight: 600 }}>
+                  <PlusOutlined />
+                  <span>Thêm thiết bị</span>
+                </Space>
+              ),
+              children: <></>,
+            },
             {
               key: 'category',
               label: (
@@ -1552,6 +1531,19 @@ const Equipment = () => {
                   )}
                 </div>
               ),
+            },
+            {
+              key: 'filter',
+              label: (
+                <Space style={{ ...EQUIPMENT_TAB_ITEM_STYLE, color: filterVisible ? '#1890ff' : undefined, fontWeight: filterVisible ? 600 : undefined }}>
+                  <FilterOutlined />
+                  <span>Bộ lọc</span>
+                  {(filters.search || filters.category || filters.zone || (filters.building && filters.building.length > 0) || (filters.system_type && filters.system_type.length > 0) || filters.status) && (
+                    <Badge dot style={{ backgroundColor: '#ff4d4f' }} />
+                  )}
+                </Space>
+              ),
+              children: <></>,
             },
           ]}
         />
