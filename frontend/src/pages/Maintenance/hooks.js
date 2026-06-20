@@ -1,8 +1,24 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { message } from 'antd'
 import api, { getResponseData } from '../../utils/api'
+import { useAuthStore } from '../../store/authStore'
 import { API_ENDPOINTS, DEFAULT_CYCLES } from './constants'
 import { flattenPlanItems } from './utils'
+
+/** Chỉ gọi API bảo trì khi đã hydrate auth và có token hợp lệ. */
+const isMaintenanceApiAllowed = () => {
+  const { isAuthenticated, token, _hasHydrated } = useAuthStore.getState()
+  return Boolean(_hasHydrated && isAuthenticated && token)
+}
+
+/** Fetch các trang phân trang tuần tự — tránh Promise.all chiếm hết Gunicorn workers. */
+const fetchPaginatedPagesSequentially = async (requests) => {
+  const results = []
+  for (const req of requests) {
+    results.push(await req)
+  }
+  return results
+}
 
 /**
  * Hook for fetching schedules
@@ -13,6 +29,8 @@ export const useSchedules = (filters) => {
   const cacheRef = useRef({ key: null, fetchedAt: 0, data: [] })
 
   const fetchSchedules = useCallback(async (opts = {}) => {
+    if (!isMaintenanceApiAllowed()) return
+
     const { silent = false, force = false } = opts || {}
     try {
       const params = {}
@@ -44,10 +62,11 @@ export const useSchedules = (filters) => {
 
       if (!silent) setLoading(true)
 
-      // Fetch page 1 để lấy count, sau đó fetch tất cả trang còn lại song song
+      // Fetch page 1 để lấy count, sau đó fetch các trang còn lại tuần tự
       const PAGE_SIZE = 100 // backend max_page_size=100
       const firstRes = await api.get(API_ENDPOINTS.SCHEDULES, {
         params: { ...params, page: 1, page_size: PAGE_SIZE },
+        timeout: 30000,
       })
       const firstData = firstRes.data
 
@@ -59,11 +78,13 @@ export const useSchedules = (filters) => {
         const totalCount = firstData.count ?? allSchedules.length
         const totalPages = Math.ceil(totalCount / PAGE_SIZE)
         if (totalPages > 1) {
-          // Fetch tất cả trang còn lại song song thay vì tuần tự
           const remainingRequests = Array.from({ length: totalPages - 1 }, (_, i) =>
-            api.get(API_ENDPOINTS.SCHEDULES, { params: { ...params, page: i + 2, page_size: PAGE_SIZE } })
+            api.get(API_ENDPOINTS.SCHEDULES, {
+              params: { ...params, page: i + 2, page_size: PAGE_SIZE },
+              timeout: 30000,
+            })
           )
-          const remainingResponses = await Promise.all(remainingRequests)
+          const remainingResponses = await fetchPaginatedPagesSequentially(remainingRequests)
           remainingResponses.forEach(res => {
             const d = res.data
             const items = Array.isArray(d) ? d : (d?.results || [])
@@ -86,6 +107,7 @@ export const useSchedules = (filters) => {
   }, [filters.building, filters.system_type, filters.operating_year])
 
   useEffect(() => {
+    if (!isMaintenanceApiAllowed()) return
     // silent để UI lên nhanh hơn nếu có cache
     fetchSchedules({ silent: true })
   }, [fetchSchedules])
@@ -102,6 +124,8 @@ export const usePlanItems = () => {
   const cacheRef = useRef({ fetchedAt: 0, data: [], operatingYear: null })
 
   const fetchPlanItems = useCallback(async (opts = {}) => {
+    if (!isMaintenanceApiAllowed()) return
+
     const { silent = false, force = false } = opts || {}
     try {
       // Lọc theo năm vận hành để giảm dữ liệu và tăng tốc
@@ -130,7 +154,7 @@ export const usePlanItems = () => {
       if (!silent) setLoading(true)
 
       const response = await api.get(API_ENDPOINTS.PLANS_FROM_ASSIGNMENTS, {
-        timeout: 60000,
+        timeout: 30000,
         params: operating_year ? { operating_year, cache_ttl: 30 } : { cache_ttl: 30 },
       })
       const plans = getResponseData(response)
@@ -146,6 +170,7 @@ export const usePlanItems = () => {
   }, [])
 
   useEffect(() => {
+    if (!isMaintenanceApiAllowed()) return
     fetchPlanItems({ silent: true })
   }, [fetchPlanItems])
 
@@ -161,6 +186,8 @@ export const useCycles = () => {
   const cacheRef = useRef({ fetchedAt: 0, data: [] })
 
   const fetchCycles = useCallback(async (opts = {}) => {
+    if (!isMaintenanceApiAllowed()) return
+
     const { silent = false, force = false } = opts || {}
     try {
       const nowMs = Date.now()
@@ -179,7 +206,7 @@ export const useCycles = () => {
       }
 
       if (!silent) setLoading(true)
-      const response = await api.get(API_ENDPOINTS.CYCLES)
+      const response = await api.get(API_ENDPOINTS.CYCLES, { timeout: 20000 })
       const data = getResponseData(response) || DEFAULT_CYCLES
       setCycles(data)
       cacheRef.current = { fetchedAt: nowMs, data }
@@ -192,6 +219,7 @@ export const useCycles = () => {
   }, [])
 
   useEffect(() => {
+    if (!isMaintenanceApiAllowed()) return
     fetchCycles({ silent: true })
   }, [fetchCycles])
 
@@ -220,6 +248,8 @@ export const useBuildingsTree = () => {
   const cacheRef = useRef({ fetchedAt: 0, data: [] })
 
   const fetchBuildingsTree = useCallback(async (opts = {}) => {
+    if (!isMaintenanceApiAllowed()) return
+
     const { silent = false, force = false } = opts || {}
     try {
       const nowMs = Date.now()
@@ -240,6 +270,7 @@ export const useBuildingsTree = () => {
       if (!silent) setLoading(true)
       const response = await api.get(API_ENDPOINTS.BUILDINGS_TREE, {
         params: { cache_ttl: 120 },
+        timeout: 30000,
       })
       const rawData = getResponseData(response) || []
       const data = sortTreeByIdAsc(rawData)
@@ -254,6 +285,7 @@ export const useBuildingsTree = () => {
   }, [])
 
   useEffect(() => {
+    if (!isMaintenanceApiAllowed()) return
     fetchBuildingsTree({ silent: true })
   }, [fetchBuildingsTree])
 
@@ -269,6 +301,8 @@ export const useAllBuildings = () => {
   const cacheRef = useRef({ fetchedAt: 0, data: [] })
 
   const fetchAllBuildings = useCallback(async (opts = {}) => {
+    if (!isMaintenanceApiAllowed()) return
+
     const { silent = false, force = false } = opts || {}
     try {
       const nowMs = Date.now()
@@ -288,10 +322,13 @@ export const useAllBuildings = () => {
 
       if (!silent) setLoading(true)
 
-      // Fetch page 1 để lấy count, sau đó fetch tất cả trang còn lại song song
+      // Fetch page 1 để lấy count, sau đó fetch các trang còn lại tuần tự
       const PAGE_SIZE = 100
       const baseParams = { page_size: PAGE_SIZE, building_type: 'building', cache_ttl: 120 }
-      const firstRes = await api.get(API_ENDPOINTS.BUILDINGS, { params: { ...baseParams, page: 1 } })
+      const firstRes = await api.get(API_ENDPOINTS.BUILDINGS, {
+        params: { ...baseParams, page: 1 },
+        timeout: 30000,
+      })
       const firstData = firstRes.data
 
       let allBuildingsList = []
@@ -303,9 +340,12 @@ export const useAllBuildings = () => {
         const totalPages = Math.ceil(totalCount / PAGE_SIZE)
         if (totalPages > 1) {
           const remainingRequests = Array.from({ length: totalPages - 1 }, (_, i) =>
-            api.get(API_ENDPOINTS.BUILDINGS, { params: { ...baseParams, page: i + 2 } })
+            api.get(API_ENDPOINTS.BUILDINGS, {
+              params: { ...baseParams, page: i + 2 },
+              timeout: 30000,
+            })
           )
-          const remainingResponses = await Promise.all(remainingRequests)
+          const remainingResponses = await fetchPaginatedPagesSequentially(remainingRequests)
           remainingResponses.forEach(res => {
             const d = res.data
             const items = Array.isArray(d) ? d : (d?.results || [])
@@ -329,6 +369,7 @@ export const useAllBuildings = () => {
   }, [])
 
   useEffect(() => {
+    if (!isMaintenanceApiAllowed()) return
     fetchAllBuildings({ silent: true })
   }, [fetchAllBuildings])
 
@@ -344,6 +385,8 @@ export const useSystemTypes = () => {
   const cacheRef = useRef({ fetchedAt: 0, data: [] })
 
   const fetchSystemTypes = useCallback(async (opts = {}) => {
+    if (!isMaintenanceApiAllowed()) return
+
     const { silent = false, force = false } = opts || {}
     try {
       const nowMs = Date.now()
@@ -364,6 +407,7 @@ export const useSystemTypes = () => {
       if (!silent) setLoading(true)
       const response = await api.get(API_ENDPOINTS.SYSTEM_TYPES, {
         params: { cache_ttl: 300 },
+        timeout: 20000,
       })
       const data = getResponseData(response) || []
       setSystemTypes(data)
@@ -377,6 +421,7 @@ export const useSystemTypes = () => {
   }, [])
 
   useEffect(() => {
+    if (!isMaintenanceApiAllowed()) return
     fetchSystemTypes({ silent: true })
   }, [fetchSystemTypes])
 
@@ -408,6 +453,8 @@ export const useOperatingYears = () => {
   const cacheRef = useRef({ fetchedAt: 0, years: [], byBuilding: {} })
 
   const fetchOperatingYears = useCallback(async (opts = {}) => {
+    if (!isMaintenanceApiAllowed()) return
+
     const { silent = false, force = false } = opts || {}
     try {
       const nowMs = Date.now()
@@ -428,6 +475,7 @@ export const useOperatingYears = () => {
       if (!silent) setLoading(true)
       const response = await api.get(API_ENDPOINTS.OPERATING_YEARS, {
         params: { per_building: '1', cache_ttl: 300 },
+        timeout: 30000,
       })
       const data = getResponseData(response) || response?.data || {}
       const yearsData = Array.isArray(data.years) ? data.years : []
@@ -445,6 +493,7 @@ export const useOperatingYears = () => {
   }, [])
 
   useEffect(() => {
+    if (!isMaintenanceApiAllowed()) return
     fetchOperatingYears({ silent: true })
   }, [fetchOperatingYears])
 

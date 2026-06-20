@@ -181,6 +181,72 @@ def _normalize_dot_key(dot_val):
         return dot_val
 
 
+def _compute_maintenance_trang_thai(execution_date, ngay_du_kien):
+    """Tính trạng thái late/early/on_time từ ngày thực hiện và ngày dự kiến."""
+    if ngay_du_kien is None:
+        return None
+    exec_d = _to_date(execution_date)
+    if exec_d is None:
+        return None
+    if exec_d > ngay_du_kien:
+        return 'late'
+    if exec_d < ngay_du_kien:
+        return 'early'
+    return 'on_time'
+
+
+def _fetch_plan_dates_by_task_keys(task_keys):
+    """
+    Bulk lookup ngay_du_kien theo (building_id, system_type_id, so_thu_tu_dot).
+    Dùng IN-query thay correlated Subquery — tránh treo Gunicorn worker trên bảng lớn.
+    """
+    normalized = []
+    seen = set()
+    for key in task_keys:
+        if not key or len(key) != 3:
+            continue
+        building_id, system_type_id, so_thu_tu_dot = key
+        if not building_id or not system_type_id or so_thu_tu_dot is None:
+            continue
+        norm_key = (
+            int(building_id),
+            int(system_type_id),
+            _normalize_dot_key(so_thu_tu_dot),
+        )
+        if norm_key in seen:
+            continue
+        seen.add(norm_key)
+        normalized.append(norm_key)
+    if not normalized:
+        return {}
+
+    building_ids = {k[0] for k in normalized}
+    system_type_ids = {k[1] for k in normalized}
+    dot_ids = {k[2] for k in normalized if k[2] is not None}
+
+    rows = MaintenancePlanItem.objects.filter(
+        plan__schedule__building_id__in=building_ids,
+        plan__schedule__system_type_id__in=system_type_ids,
+        so_thu_tu_dot__in=dot_ids,
+    ).values(
+        'ngay_du_kien',
+        'so_thu_tu_dot',
+        'plan__schedule__building_id',
+        'plan__schedule__system_type_id',
+    )
+
+    result = {}
+    for row in rows:
+        key = (
+            row['plan__schedule__building_id'],
+            row['plan__schedule__system_type_id'],
+            _normalize_dot_key(row['so_thu_tu_dot']),
+        )
+        if key not in result:
+            result[key] = row['ngay_du_kien']
+    return result
+
+
 def _build_task_dot_lookup(tasks):
     """Map đợt -> task; task có execution_date MỚI NHẤT thắng.
     Tasks được sort by execution_date ASC, nên task sau (mới hơn) sẽ ghi đè task trước.
@@ -4944,12 +5010,8 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     import traceback
                     logger.error(traceback.format_exc())
         
-        if plan_items_to_update:
-            MaintenancePlanItem.objects.bulk_update(
-                plan_items_to_update,
-                ['trang_thai', 'ngay_thuc_hien', 'ngay_du_kien'],
-                batch_size=200,
-            )
+        # Không bulk_update trên GET read-only: ghi DB khi đọc gây lock/contention → treo worker.
+        # Đồng bộ plan items thực hiện khi tạo/cập nhật PersonnelTask (PersonnelTaskViewSet).
         
         # Chỉ lấy buildings có trong schedules hoặc là parent (zone) của building trong schedules → tránh load toàn bộ bảng
         building_ids = set()
@@ -5983,29 +6045,31 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                     Q(description__icontains=search)
                 )
             
-            # Annotate queryset với trang_thai tính toán hoàn toàn trong SQL (Subquery + Case/When).
-            # Loại bỏ việc load toàn bộ bảng vào memory để filter trang_thai.
-            _plan_date_subq = MaintenancePlanItem.objects.filter(
-                plan__schedule__building=OuterRef('building'),
-                plan__schedule__system_type=OuterRef('system_type'),
-                so_thu_tu_dot=OuterRef('so_thu_tu_dot'),
-            ).values('ngay_du_kien')[:1]
-
-            queryset = queryset.annotate(
-                _ngay_du_kien=Subquery(_plan_date_subq, output_field=DateField()),
-                _exec_date=TruncDate('execution_date'),
-            ).annotate(
-                trang_thai_db=Case(
-                    When(_ngay_du_kien__isnull=True, then=Value(None)),
-                    When(_exec_date__gt=F('_ngay_du_kien'), then=Value('late')),
-                    When(_exec_date__lt=F('_ngay_du_kien'), then=Value('early')),
-                    default=Value('on_time'),
-                    output_field=CharField(),
-                )
-            )
-
+            # Lọc trang_thai (late/early/on_time): bulk lookup thay Subquery correlated.
+            # Subquery + count() trên toàn bộ PersonnelTask gây treo worker → 504 toàn hệ thống.
             if trang_thai:
-                queryset = queryset.filter(trang_thai_db=trang_thai)
+                task_rows = list(queryset.values_list(
+                    'id', 'building_id', 'system_type_id', 'so_thu_tu_dot', 'execution_date',
+                ))
+                task_keys = [
+                    (b, s, d) for _, b, s, d in task_rows
+                    if b and s and d is not None
+                ]
+                plan_dates = _fetch_plan_dates_by_task_keys(task_keys)
+                matching_ids = []
+                for task_id, building_id, system_type_id, so_thu_tu_dot, execution_date in task_rows:
+                    norm_key = (
+                        building_id,
+                        system_type_id,
+                        _normalize_dot_key(so_thu_tu_dot),
+                    )
+                    status_calc = _compute_maintenance_trang_thai(
+                        execution_date,
+                        plan_dates.get(norm_key),
+                    )
+                    if status_calc == trang_thai:
+                        matching_ids.append(task_id)
+                queryset = queryset.filter(id__in=matching_ids)
 
             # Pagination
             try:
@@ -6025,6 +6089,13 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             offset = (page - 1) * page_size
             total_count = queryset.count()
             paginated_tasks = list(queryset[offset:offset + page_size])
+
+            page_task_keys = [
+                (t.building_id, t.system_type_id, t.so_thu_tu_dot)
+                for t in paginated_tasks
+                if t.building_id and t.system_type_id and t.so_thu_tu_dot is not None
+            ]
+            plan_dates = _fetch_plan_dates_by_task_keys(page_task_keys)
             
             # Chuyển đổi sang dữ liệu response
             data = []
@@ -6059,9 +6130,13 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                         'role': assignment.role or ''
                     })
                 
-                # Lấy ngày dự kiến và trang_thai từ annotation SQL (không cần query thêm)
-                ngay_du_kien = getattr(task, '_ngay_du_kien', None)
-                trang_thai_calc = getattr(task, 'trang_thai_db', None)
+                plan_key = (
+                    task.building_id,
+                    task.system_type_id,
+                    _normalize_dot_key(task.so_thu_tu_dot),
+                )
+                ngay_du_kien = plan_dates.get(plan_key) if task.so_thu_tu_dot is not None else None
+                trang_thai_calc = _compute_maintenance_trang_thai(task.execution_date, ngay_du_kien)
                 thoi_gian_tre = 0
                 if ngay_du_kien and task.execution_date:
                     exec_d = _to_date(task.execution_date)
@@ -6324,22 +6399,14 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
         total = queryset.count()
         
         # Prefetch MaintenancePlanItem để tránh N+1 queries
-        plan_items_dict = {}
-        if queryset.exists():
-            task_keys = queryset.values_list('building_id', 'system_type_id', 'so_thu_tu_dot').distinct()
-            task_keys = [(b, s, d) for b, s, d in task_keys if b and s and d]
-            
-            if task_keys:
-                plan_items = MaintenancePlanItem.objects.filter(
-                    plan__schedule__building_id__in=[k[0] for k in task_keys],
-                    plan__schedule__system_type_id__in=[k[1] for k in task_keys if k[1]],
-                    so_thu_tu_dot__in=[k[2] for k in task_keys if k[2]]
-                ).select_related('plan__schedule__building', 'plan__schedule__system_type')
-                
-                for item in plan_items:
-                    key = (item.plan.schedule.building_id, item.plan.schedule.system_type_id, item.so_thu_tu_dot)
-                    if key not in plan_items_dict:
-                        plan_items_dict[key] = item
+        task_keys = list(
+            queryset.filter(
+                building_id__isnull=False,
+                system_type_id__isnull=False,
+                so_thu_tu_dot__isnull=False,
+            ).values_list('building_id', 'system_type_id', 'so_thu_tu_dot').distinct()
+        )
+        plan_dates = _fetch_plan_dates_by_task_keys(task_keys)
         
         # Tính toán trạng thái cho mỗi task
         on_time = 0
@@ -6347,21 +6414,23 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
         early = 0
         total_delay = 0
         
-        for task in queryset:
-            if task.so_thu_tu_dot and task.building_id and task.system_type_id:
-                key = (task.building_id, task.system_type_id, task.so_thu_tu_dot)
-                plan_item = plan_items_dict.get(key)
-                
-                if plan_item and plan_item.ngay_du_kien and task.execution_date:
-                    exec_d = _to_date(task.execution_date)
-                    delay = (exec_d - plan_item.ngay_du_kien).days if exec_d else 0
-                    total_delay += delay
-                    if delay > 0:
-                        late += 1
-                    elif delay < 0:
-                        early += 1
-                    else:
-                        on_time += 1
+        for task in queryset.iterator(chunk_size=500):
+            if not task.so_thu_tu_dot or not task.building_id or not task.system_type_id:
+                continue
+            key = (task.building_id, task.system_type_id, _normalize_dot_key(task.so_thu_tu_dot))
+            ngay_du_kien = plan_dates.get(key)
+            if not ngay_du_kien or not task.execution_date:
+                continue
+            exec_d = _to_date(task.execution_date)
+            delay = (exec_d - ngay_du_kien).days if exec_d else 0
+            total_delay += delay
+            status_calc = _compute_maintenance_trang_thai(task.execution_date, ngay_du_kien)
+            if status_calc == 'late':
+                late += 1
+            elif status_calc == 'early':
+                early += 1
+            elif status_calc == 'on_time':
+                on_time += 1
         
         avg_delay = round(total_delay / total, 2) if total > 0 else 0
         
