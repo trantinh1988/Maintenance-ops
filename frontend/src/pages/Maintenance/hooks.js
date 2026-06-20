@@ -292,8 +292,22 @@ export const useBuildingsTree = () => {
   return { buildingsTree, loading, refetch: fetchBuildingsTree }
 }
 
+// Duyệt cây đệ quy, thu thập tất cả node thành mảng phẳng (không kèm children).
+const flattenTreeNodes = (nodes) => {
+  const result = []
+  const walk = (list) => {
+    list.forEach(({ children, ...nodeData }) => {
+      result.push(nodeData)
+      if (children?.length) walk(children)
+    })
+  }
+  walk(nodes)
+  return result
+}
+
 /**
- * Hook for fetching all buildings
+ * Hook for fetching all buildings (building_type === 'building').
+ * Dùng tree endpoint một lần duy nhất thay vì sequential pagination với page_size lớn.
  */
 export const useAllBuildings = () => {
   const [allBuildings, setAllBuildings] = useState([])
@@ -306,7 +320,7 @@ export const useAllBuildings = () => {
     const { silent = false, force = false } = opts || {}
     try {
       const nowMs = Date.now()
-      const ttlMs = 10 * 60 * 1000 // 10 minutes cache (cây công trình ít thay đổi)
+      const ttlMs = 10 * 60 * 1000 // 10 minutes cache
       const cached = cacheRef.current
       const canUseCache =
         !force &&
@@ -322,39 +336,15 @@ export const useAllBuildings = () => {
 
       if (!silent) setLoading(true)
 
-      // Fetch page 1 để lấy count, sau đó fetch các trang còn lại tuần tự
-      const PAGE_SIZE = 100
-      const baseParams = { page_size: PAGE_SIZE, building_type: 'building', cache_ttl: 120 }
-      const firstRes = await api.get(API_ENDPOINTS.BUILDINGS, {
-        params: { ...baseParams, page: 1 },
+      // Một request duy nhất tới tree endpoint — backend trả về toàn bộ cây không phân trang.
+      const response = await api.get(API_ENDPOINTS.BUILDINGS_TREE, {
+        params: { cache_ttl: 120 },
         timeout: 30000,
       })
-      const firstData = firstRes.data
+      const rawData = getResponseData(response) || []
 
-      let allBuildingsList = []
-      if (Array.isArray(firstData)) {
-        allBuildingsList = firstData
-      } else if (firstData?.results) {
-        allBuildingsList = firstData.results
-        const totalCount = firstData.count ?? allBuildingsList.length
-        const totalPages = Math.ceil(totalCount / PAGE_SIZE)
-        if (totalPages > 1) {
-          const remainingRequests = Array.from({ length: totalPages - 1 }, (_, i) =>
-            api.get(API_ENDPOINTS.BUILDINGS, {
-              params: { ...baseParams, page: i + 2 },
-              timeout: 30000,
-            })
-          )
-          const remainingResponses = await fetchPaginatedPagesSequentially(remainingRequests)
-          remainingResponses.forEach(res => {
-            const d = res.data
-            const items = Array.isArray(d) ? d : (d?.results || [])
-            allBuildingsList = [...allBuildingsList, ...items]
-          })
-        }
-      }
-
-      const buildings = allBuildingsList
+      // Flatten cây → lọc lấy building_type === 'building' → sort theo id
+      const buildings = flattenTreeNodes(rawData)
         .filter(b => b && b.building_type === 'building')
         .sort((a, b) => (a.id || 0) - (b.id || 0))
 

@@ -211,6 +211,20 @@ const Buildings = () => {
       }))
   }
 
+  // Duyệt cây đệ quy, thu thập tất cả node (category + zone + building) thành mảng phẳng.
+  // Dùng để tránh gọi thêm API phẳng — tree endpoint đã trả về đủ dữ liệu.
+  const flattenTreeNodes = (nodes) => {
+    const result = []
+    const walk = (list) => {
+      list.forEach(({ children, ...nodeData }) => {
+        result.push(nodeData)
+        if (children?.length) walk(children)
+      })
+    }
+    walk(nodes)
+    return result
+  }
+
   const fetchBuildings = async () => {
     try {
       setLoading(true)
@@ -219,69 +233,20 @@ const Buildings = () => {
       const rawTree = Array.isArray(treeData) ? treeData : (treeData?.results || [])
       setBuildingsTree(sortTreeByIdAsc(rawTree))
 
-      // Fetch tất cả buildings (bao gồm category, zone, building) để tính toán thống kê chính xác
-      // API có pagination với PAGE_SIZE = 20, cần fetch tất cả pages
-      let allBuildingsList = []
-      let page = 1
-      let hasMore = true
-      
-      while (hasMore) {
-        const listResponse = await api.get('/buildings', {
-          params: { page, page_size: 1000 } // Request page_size lớn để giảm số lần fetch
-        })
-        
-        // Kiểm tra pagination từ response.data trực tiếp, không dùng getResponseData
-        const responseData = listResponse.data
-        let pageBuildings = []
-        
-        if (Array.isArray(responseData)) {
-          // Non-paginated: trả về array trực tiếp
-          pageBuildings = responseData
-          hasMore = false
-        } else if (responseData?.results && Array.isArray(responseData.results)) {
-          // Paginated: lấy từ results
-          pageBuildings = responseData.results
-          // Kiểm tra xem còn page tiếp theo không
-          hasMore = !!responseData.next
-          if (hasMore) {
-            page++
-          }
-        } else {
-          // Không có dữ liệu
-          hasMore = false
-        }
-        
-        if (pageBuildings.length > 0) {
-          allBuildingsList = [...allBuildingsList, ...pageBuildings]
-          console.log(`[Buildings] Fetched page ${page - (hasMore ? 1 : 0)}:`, pageBuildings.length, 'items, total so far:', allBuildingsList.length)
-        }
-        
-        // Safety check: dừng nếu đã fetch quá nhiều pages hoặc không có thêm dữ liệu
-        if (page > 100 || pageBuildings.length === 0) {
-          if (page > 100) {
-            console.warn('[Buildings] Stopped fetching after 100 pages')
-          }
-          hasMore = false
-        }
-      }
-      
-      // Sắp xếp theo ID tăng dần để giữ thứ tự nhất quán cho UI
-      // (backend có ordering = ['-id'] trả về mới nhất trước, nhưng UI cần thứ tự ổn định)
-      allBuildingsList.sort((a, b) => (a.id || 0) - (b.id || 0))
+      // Flatten cây đã fetch — không cần gọi thêm API danh sách phẳng với page_size lớn.
+      const allBuildingsList = flattenTreeNodes(rawTree).sort((a, b) => (a.id || 0) - (b.id || 0))
       setBuildings(allBuildingsList)
-      
+
       const buildingCount = allBuildingsList.filter(b => b && b.building_type === 'building').length
       const categoryCount = allBuildingsList.filter(b => b && b.building_type === 'category').length
       const zoneCount = allBuildingsList.filter(b => b && b.building_type === 'zone').length
-      // Chỉ đếm các công trình (building_type === 'building') có trạng thái "Hoạt động"
       const activeCount = allBuildingsList.filter(b => b && b.building_type === 'building' && b.status === 'active').length
-      
-      console.log('[Buildings] Fetched buildings:', allBuildingsList.length, 'total items')
+
+      console.log('[Buildings] Tree flattened:', allBuildingsList.length, 'total nodes')
       console.log('[Buildings] Category count:', categoryCount)
       console.log('[Buildings] Zone count:', zoneCount)
       console.log('[Buildings] Building count:', buildingCount)
       console.log('[Buildings] Active count:', activeCount)
-      console.log('[Buildings] Buildings state will be set to:', allBuildingsList.length, 'items')
     } catch (error) {
       console.error('Error fetching buildings:', error)
       message.error('Lỗi khi tải danh sách công trình')
