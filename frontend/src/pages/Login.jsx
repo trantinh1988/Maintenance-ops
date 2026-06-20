@@ -89,6 +89,22 @@ const Login = () => {
         }}
       />
       
+      <div className="login-page-content" style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          position: 'relative',
+          zIndex: 1,
+          width: '100%',
+          maxWidth: 'min(900px, calc(100vw - 32px))',
+        }}
+      >
+        <div className="login-page-title-wrap">
+          <h2 className="login-page-title">
+            HỆ THỐNG QUẢN LÝ BẢO TRÌ - SỰ CỐ - SỬA CHỮA
+          </h2>
+        </div>
+
       <Card
         className="fade-in glass login-page-card"
         style={{
@@ -210,6 +226,7 @@ const Login = () => {
           </Form.Item>
         </Form>
       </Card>
+      </div>
       
       {/* Footer với phiên bản và thông tin triển khai */}
       <div
@@ -225,7 +242,7 @@ const Login = () => {
         }}
       >
         <div style={{ marginBottom: 4 }}>
-          Phiên bản: <strong>1.0.0</strong>
+          Phiên bản: <strong>3.1.1</strong>
         </div>
         <div>
           Bộ phận IT Công Ty Gia Bảo triển khai hệ thống
