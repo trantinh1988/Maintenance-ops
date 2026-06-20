@@ -12,7 +12,8 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.pagination import PageNumberPagination
 from django.core.cache import cache
-from django.db.models import Q, Count, F, Avg, Sum, Prefetch, OuterRef, Subquery, ExpressionWrapper, DateTimeField as DjangoDateTimeField
+from django.db.models import Q, Count, F, Avg, Sum, Prefetch, OuterRef, Subquery, ExpressionWrapper, DateTimeField as DjangoDateTimeField, Case, When, Value, CharField, DateField, IntegerField
+from django.db.models.functions import TruncDate
 from django.conf import settings
 from django.utils import timezone
 from datetime import date, datetime, timedelta
@@ -1533,6 +1534,41 @@ class EquipmentViewSet(viewsets.ModelViewSet):
         if st_ids:
             qs = qs.filter(system_type_id__in=st_ids)
         return qs
+
+    @action(detail=False, methods=['get'], url_path='stats')
+    def stats(self, request):
+        """
+        Thống kê số lượng thiết bị theo hệ thống (system_type).
+        Trả về aggregate từ DB — không cần load toàn bộ bảng về frontend.
+        Hỗ trợ đầy đủ các filter params giống list endpoint.
+        """
+        qs = self.filter_queryset(self.get_queryset())
+        result = (
+            qs.values('system_type__name')
+            .annotate(
+                total=Sum('quantity'),
+                active=Sum(
+                    Case(When(status='active', then=F('quantity')), default=Value(0), output_field=IntegerField())
+                ),
+                inactive=Sum(
+                    Case(When(status='inactive', then=F('quantity')), default=Value(0), output_field=IntegerField())
+                ),
+                error=Sum(
+                    Case(When(status='error', then=F('quantity')), default=Value(0), output_field=IntegerField())
+                ),
+            )
+            .order_by('system_type__name')
+        )
+        return Response([
+            {
+                'system_type_name': row['system_type__name'] or 'Khác',
+                'total': row['total'] or 0,
+                'active': row['active'] or 0,
+                'inactive': row['inactive'] or 0,
+                'error': row['error'] or 0,
+            }
+            for row in result
+        ])
 
 
 class MaintenanceScheduleViewSet(viewsets.ModelViewSet):
@@ -5947,30 +5983,31 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                     Q(description__icontains=search)
                 )
             
-            # Prefetch MaintenancePlanItem để tránh N+1 queries
-            # Build lookup dict: (building_id, system_type_id, so_thu_tu_dot) -> MaintenancePlanItem
-            plan_items_dict = {}
-            if queryset.exists():
-                # Lấy unique combinations của building_id, system_type_id, so_thu_tu_dot từ queryset
-                task_keys = queryset.values_list('building_id', 'system_type_id', 'so_thu_tu_dot').distinct()
-                task_keys = [(b, s, d) for b, s, d in task_keys if b and s and d]
-                
-                if task_keys:
-                    # Fetch all relevant MaintenancePlanItem in one query
-                    plan_items = MaintenancePlanItem.objects.filter(
-                        plan__schedule__building_id__in=[k[0] for k in task_keys],
-                        plan__schedule__system_type_id__in=[k[1] for k in task_keys if k[1]],
-                        so_thu_tu_dot__in=[k[2] for k in task_keys if k[2]]
-                    ).select_related('plan__schedule__building', 'plan__schedule__system_type')
-                    
-                    # Build lookup dict
-                    for item in plan_items:
-                        if item.plan and item.plan.schedule:
-                            key = (item.plan.schedule.building_id, item.plan.schedule.system_type_id, item.so_thu_tu_dot)
-                            if key not in plan_items_dict:
-                                plan_items_dict[key] = item
-            
-            # Lấy page và page_size từ request
+            # Annotate queryset với trang_thai tính toán hoàn toàn trong SQL (Subquery + Case/When).
+            # Loại bỏ việc load toàn bộ bảng vào memory để filter trang_thai.
+            _plan_date_subq = MaintenancePlanItem.objects.filter(
+                plan__schedule__building=OuterRef('building'),
+                plan__schedule__system_type=OuterRef('system_type'),
+                so_thu_tu_dot=OuterRef('so_thu_tu_dot'),
+            ).values('ngay_du_kien')[:1]
+
+            queryset = queryset.annotate(
+                _ngay_du_kien=Subquery(_plan_date_subq, output_field=DateField()),
+                _exec_date=TruncDate('execution_date'),
+            ).annotate(
+                trang_thai_db=Case(
+                    When(_ngay_du_kien__isnull=True, then=Value(None)),
+                    When(_exec_date__gt=F('_ngay_du_kien'), then=Value('late')),
+                    When(_exec_date__lt=F('_ngay_du_kien'), then=Value('early')),
+                    default=Value('on_time'),
+                    output_field=CharField(),
+                )
+            )
+
+            if trang_thai:
+                queryset = queryset.filter(trang_thai_db=trang_thai)
+
+            # Pagination
             try:
                 paginator = self.pagination_class()
                 page_size = paginator.get_page_size(request)
@@ -5979,47 +6016,15 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                 page_size = int(request.query_params.get('page_size', 100))
                 if page_size > 1000:
                     page_size = 1000
-            
+
             try:
                 page = int(request.query_params.get('page', 1))
             except (ValueError, TypeError):
                 page = 1
-            
-            # Nếu có filter trang_thai, cần tính toán cho tất cả tasks trước khi paginate
-            # (vì trang_thai là calculated field)
-            if trang_thai:
-                # Load tất cả tasks để tính trang_thai và filter
-                all_tasks = list(queryset)
-                filtered_tasks = []
-                for task in all_tasks:
-                    # Tính trang_thai
-                    trang_thai_calc = None
-                    if task.so_thu_tu_dot and task.building_id and task.system_type_id:
-                        key = (task.building_id, task.system_type_id, task.so_thu_tu_dot)
-                        plan_item = plan_items_dict.get(key)
-                        if plan_item and plan_item.ngay_du_kien and task.execution_date:
-                            exec_d = _to_date(task.execution_date)
-                            thoi_gian_tre = (exec_d - plan_item.ngay_du_kien).days if exec_d else 0
-                            if thoi_gian_tre > 0:
-                                trang_thai_calc = 'late'
-                            elif thoi_gian_tre < 0:
-                                trang_thai_calc = 'early'
-                            else:
-                                trang_thai_calc = 'on_time'
-                    
-                    # Filter theo trang_thai
-                    if trang_thai_calc == trang_thai:
-                        filtered_tasks.append(task)
-                
-                # Paginate filtered tasks
-                offset = (page - 1) * page_size
-                paginated_tasks = filtered_tasks[offset:offset + page_size]
-                total_count = len(filtered_tasks)
-            else:
-                # Pagination TRƯỚC KHI build data để tránh load tất cả vào memory
-                offset = (page - 1) * page_size
-                paginated_tasks = list(queryset[offset:offset + page_size])
-                total_count = queryset.count()
+
+            offset = (page - 1) * page_size
+            total_count = queryset.count()
+            paginated_tasks = list(queryset[offset:offset + page_size])
             
             # Chuyển đổi sang dữ liệu response
             data = []
@@ -6054,27 +6059,13 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                         'role': assignment.role or ''
                     })
                 
-                # Tính ngày dự kiến và thời gian trễ (nếu có plan_item)
-                ngay_du_kien = None
+                # Lấy ngày dự kiến và trang_thai từ annotation SQL (không cần query thêm)
+                ngay_du_kien = getattr(task, '_ngay_du_kien', None)
+                trang_thai_calc = getattr(task, 'trang_thai_db', None)
                 thoi_gian_tre = 0
-                trang_thai_calc = None
-                
-                # Tìm MaintenancePlanItem liên quan từ dict (tránh N+1 query)
-                if task.so_thu_tu_dot and task.building_id and task.system_type_id:
-                    key = (task.building_id, task.system_type_id, task.so_thu_tu_dot)
-                    plan_item = plan_items_dict.get(key)
-                    
-                    if plan_item:
-                        ngay_du_kien = plan_item.ngay_du_kien
-                        if ngay_du_kien and task.execution_date:
-                            exec_d = _to_date(task.execution_date)
-                            thoi_gian_tre = (exec_d - ngay_du_kien).days if exec_d else 0
-                            if thoi_gian_tre > 0:
-                                trang_thai_calc = 'late'
-                            elif thoi_gian_tre < 0:
-                                trang_thai_calc = 'early'
-                            else:
-                                trang_thai_calc = 'on_time'
+                if ngay_du_kien and task.execution_date:
+                    exec_d = _to_date(task.execution_date)
+                    thoi_gian_tre = (exec_d - ngay_du_kien).days if exec_d else 0
                 
                 data.append({
                     'id': task.id,

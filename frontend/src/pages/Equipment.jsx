@@ -88,11 +88,14 @@ const Equipment = () => {
     pageSize: 20,
   })
   const [allEquipment, setAllEquipment] = useState([])
+  const [totalCount, setTotalCount] = useState(0)
+  const [statsData, setStatsData] = useState([])
   const [selectedRowKeys, setSelectedRowKeys] = useState([])
   const [filterVisible, setFilterVisible] = useState(false)
 
   useEffect(() => {
     fetchEquipment(true)
+    fetchStats()
     fetchBuildingsTree()
     fetchAllBuildings()
     fetchSystemTypes()
@@ -106,152 +109,111 @@ const Equipment = () => {
   }, [filters])
 
   useEffect(() => {
-    fetchEquipment()
-    // Reset pagination when filters change
-    setPagination(prev => ({ current: 1, pageSize: prev.pageSize }))
+    setPagination(prev => ({ ...prev, current: 1 }))
+    fetchEquipment(true, 1)
+    fetchStats()
   }, [filters])
 
-  // Paginate data when pagination or allEquipment changes
-  useEffect(() => {
-    const start = (pagination.current - 1) * pagination.pageSize
-    const end = start + pagination.pageSize
-    setEquipment(allEquipment.slice(start, end))
-  }, [pagination, allEquipment])
+  // Build filter params used by both fetchEquipment and fetchAllForExport
+  const buildFilterParams = () => {
+    const params = {}
+    if (filters.status) params.status = filters.status
+    if (filters.search) params.search = filters.search
 
-  const fetchEquipment = async (showLoading = true) => {
+    const buildingIdsSet = new Set()
+    if (filters.category) {
+      try {
+        getZonesByCategory(filters.category).forEach(z => {
+          getBuildingsByZone(z.id).forEach(b => buildingIdsSet.add(b.id))
+        })
+      } catch (_) {}
+    }
+    if (filters.zone) {
+      try {
+        getBuildingsByZone(filters.zone).forEach(b => buildingIdsSet.add(b.id))
+      } catch (_) {}
+    }
+    if (filters.building && filters.building.length > 0) {
+      const ids = Array.isArray(filters.building) ? filters.building : [filters.building]
+      ids.forEach(id => buildingIdsSet.add(id))
+    }
+    if (buildingIdsSet.size > 0) params.building_ids = Array.from(buildingIdsSet).join(',')
+
+    if (filters.system_type && filters.system_type.length > 0) {
+      const ids = Array.isArray(filters.system_type) ? filters.system_type : [filters.system_type]
+      params.system_type_ids = ids.join(',')
+    }
+    return params
+  }
+
+  // Fetch a single page — used for table display (server-side pagination)
+  const fetchEquipment = async (showLoading = true, overridePage = null, overridePageSize = null) => {
     try {
       if (showLoading) setLoading(true)
-      const params = {}
-      // Lọc server-side để giảm tải (tránh kéo toàn bộ rồi filter client-side)
-      if (filters.status) params.status = filters.status
-      if (filters.search) params.search = filters.search
-
-      // building_ids: gom từ category/zone/building (multi-select)
-      const buildingIdsSet = new Set()
-      if (filters.category) {
-        try {
-          const categoryZones = getZonesByCategory(filters.category).map(z => z.id)
-          categoryZones.forEach(zoneId => {
-            const buildings = getBuildingsByZone(zoneId)
-            buildings.forEach(b => buildingIdsSet.add(b.id))
-          })
-        } catch (_) {}
+      const params = buildFilterParams()
+      const page = overridePage ?? pagination.current
+      const pageSize = overridePageSize ?? pagination.pageSize
+      const response = await api.get('/equipment/', { params: { ...params, page, page_size: pageSize } })
+      const responseData = response.data
+      let results = []
+      let count = 0
+      if (Array.isArray(responseData)) {
+        results = responseData
+        count = responseData.length
+      } else if (responseData?.results) {
+        results = responseData.results
+        count = responseData.count ?? results.length
       }
-      if (filters.zone) {
-        try {
-          const zoneBuildings = getBuildingsByZone(filters.zone)
-          zoneBuildings.forEach(b => buildingIdsSet.add(b.id))
-        } catch (_) {}
-      }
-      if (filters.building && filters.building.length > 0) {
-        const buildingIds = Array.isArray(filters.building) ? filters.building : [filters.building]
-        buildingIds.forEach(id => buildingIdsSet.add(id))
-      }
-      if (buildingIdsSet.size > 0) {
-        params.building_ids = Array.from(buildingIdsSet).join(',')
-      }
-
-      // system_type_ids: multi-select
-      if (filters.system_type && filters.system_type.length > 0) {
-        const systemTypeIds = Array.isArray(filters.system_type) ? filters.system_type : [filters.system_type]
-        params.system_type_ids = systemTypeIds.join(',')
-      }
-      
-      // Fetch tất cả pages để lấy đầy đủ danh sách thiết bị
-      let allEquipmentData = []
-      let page = 1
-      let hasMore = true
-      
-      while (hasMore) {
-        const response = await api.get('/equipment/', {
-          params: { ...params, page, page_size: 1000 }
-        })
-        
-        // Kiểm tra pagination từ response.data trực tiếp
-        const responseData = response.data
-        let pageEquipment = []
-        
-        if (Array.isArray(responseData)) {
-          // Non-paginated: trả về array trực tiếp
-          pageEquipment = responseData
-          hasMore = false
-        } else if (responseData?.results && Array.isArray(responseData.results)) {
-          // Paginated: lấy từ results
-          pageEquipment = responseData.results
-          // Kiểm tra xem còn page tiếp theo không
-          hasMore = !!responseData.next
-          if (hasMore) {
-            page++
-          }
-        } else {
-          // Fallback: dùng getResponseData
-          pageEquipment = getResponseData(response)
-          if (!Array.isArray(pageEquipment)) {
-            pageEquipment = []
-          }
-          hasMore = false
-        }
-        
-        if (pageEquipment.length > 0) {
-          allEquipmentData = [...allEquipmentData, ...pageEquipment]
-        }
-        
-        // Safety check: dừng nếu đã fetch quá nhiều pages hoặc không có thêm dữ liệu
-        if (page > 100 || pageEquipment.length === 0) {
-          if (page > 100) {
-            console.warn('[Equipment] Stopped fetching after 100 pages')
-          }
-          hasMore = false
-        }
-      }
-      
-      console.log('[Equipment] Fetched equipment:', allEquipmentData.length, 'total items')
-      
-      let data = allEquipmentData
-      
-      // Filter by category if selected
-      if (filters.category) {
-        const categoryZones = getZonesByCategory(filters.category).map(z => z.id)
-        const categoryBuildings = []
-        categoryZones.forEach(zoneId => {
-          const buildings = getBuildingsByZone(zoneId)
-          categoryBuildings.push(...buildings.map(b => b.id))
-        })
-        data = data.filter(item => categoryBuildings.includes(item.building))
-      }
-      
-      // Filter by zone if selected
-      if (filters.zone) {
-        const zoneBuildings = getBuildingsByZone(filters.zone).map(b => b.id)
-        data = data.filter(item => zoneBuildings.includes(item.building))
-      }
-      
-      // Filter by building (có thể chọn nhiều)
-      if (filters.building && filters.building.length > 0) {
-        const buildingIds = Array.isArray(filters.building) ? filters.building : [filters.building]
-        data = data.filter(item => buildingIds.includes(item.building || item.building_id))
-      }
-      
-      // Filter by system_type (có thể chọn nhiều)
-      if (filters.system_type && filters.system_type.length > 0) {
-        const systemTypeIds = Array.isArray(filters.system_type) ? filters.system_type : [filters.system_type]
-        data = data.filter(item => systemTypeIds.includes(item.system_type || item.system_type_id))
-      }
-      
-      // Mặc định sắp xếp theo tên công trình (A-Z)
-      data = [...data].sort((a, b) => {
-        const nameA = (a.building_name || '').toLowerCase()
-        const nameB = (b.building_name || '').toLowerCase()
-        return nameA.localeCompare(nameB, 'vi')
-      })
-      
-      setAllEquipment(data)
+      setEquipment(results)
+      setAllEquipment(results)
+      setTotalCount(count)
     } catch (error) {
       message.error('Lỗi khi tải danh sách thiết bị')
+      setEquipment([])
       setAllEquipment([])
+      setTotalCount(0)
     } finally {
-      setLoading(false)
+      if (showLoading) setLoading(false)
     }
+  }
+
+  // Fetch aggregate stats by system type — single GROUP BY query, respects current filters
+  const fetchStats = async () => {
+    try {
+      const params = buildFilterParams()
+      const response = await api.get('/equipment/stats/', { params })
+      const data = response.data
+      setStatsData(Array.isArray(data) ? data : [])
+    } catch (error) {
+      console.error('[Equipment] fetchStats error:', error)
+      setStatsData([])
+    }
+  }
+
+  // Fetch ALL pages — only used for export and bulk-delete (explicit user action)
+  const fetchAllForExport = async () => {
+    const params = buildFilterParams()
+    let allData = []
+    let page = 1
+    let hasMore = true
+    while (hasMore) {
+      const response = await api.get('/equipment/', { params: { ...params, page, page_size: 100 } })
+      const responseData = response.data
+      let results = []
+      if (Array.isArray(responseData)) {
+        results = responseData
+        hasMore = false
+      } else if (responseData?.results) {
+        results = responseData.results
+        hasMore = !!responseData.next
+        page++
+      } else {
+        hasMore = false
+      }
+      allData = [...allData, ...results]
+      if (page > 200 || results.length === 0) break
+    }
+    return allData
   }
 
   const sortTreeByIdAsc = (nodes) => {
@@ -534,12 +496,10 @@ const Equipment = () => {
   const handleDeleteAll = async () => {
     try {
       setLoading(true)
-      // Xóa từng thiết bị một
-      const deletePromises = allEquipment.map(item => 
-        api.delete(`/equipment/${item.id}/`)
-      )
+      const allData = await fetchAllForExport()
+      const deletePromises = allData.map(item => api.delete(`/equipment/${item.id}/`))
       await Promise.all(deletePromises)
-      message.success(`Đã xóa thành công ${allEquipment.length} thiết bị`)
+      message.success(`Đã xóa thành công ${allData.length} thiết bị`)
       fetchEquipment()
     } catch (error) {
       message.error('Lỗi khi xóa thiết bị')
@@ -636,31 +596,16 @@ const Equipment = () => {
     }
   }
 
-  // Statistics by category (system type)
-  const getStatsByCategory = () => {
-    const stats = {}
-    allEquipment.forEach(item => {
-      const category = item.system_type_name || 'Khác'
-      const quantity = item.quantity || 1 // Lấy số lượng từ cột quantity, mặc định là 1
-      
-      if (!stats[category]) {
-        stats[category] = {
-          total: 0,
-          active: 0,
-          inactive: 0,
-          error: 0,
-        }
-      }
-      // Cộng số lượng thay vì chỉ đếm số dòng
-      stats[category].total += quantity
-      if (item.status === 'active') stats[category].active += quantity
-      else if (item.status === 'inactive') stats[category].inactive += quantity
-      else if (item.status === 'error') stats[category].error += quantity
-    })
-    return stats
-  }
-
-  const statsByCategory = getStatsByCategory()
+  // Statistics by category (system type) — built from server-side aggregate (statsData)
+  const statsByCategory = statsData.reduce((acc, row) => {
+    acc[row.system_type_name] = {
+      total: row.total,
+      active: row.active,
+      inactive: row.inactive,
+      error: row.error,
+    }
+    return acc
+  }, {})
 
   // Export functions
   const getZoneAndCategoryByBuilding = (buildingValue) => {
@@ -697,14 +642,15 @@ const Equipment = () => {
     return walk(buildingsTree) || { zoneName: '-', categoryName: '-' }
   }
 
-  const handleExportExcel = () => {
-    if (allEquipment.length === 0) {
+  const handleExportExcel = async () => {
+    if (totalCount === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
     try {
       setExportLoading(true)
+      const exportData = await fetchAllForExport()
       
       const headers = [
         'STT',
@@ -719,7 +665,7 @@ const Equipment = () => {
         'Tình trạng',
       ]
 
-      const rows = allEquipment.map((item, index) => {
+      const rows = exportData.map((item, index) => {
         const { zoneName } = getZoneAndCategoryByBuilding(item.building)
 
         return [
@@ -736,7 +682,7 @@ const Equipment = () => {
         ]
       })
 
-      const totalQuantity = allEquipment.reduce((sum, item) => sum + (item.quantity || 1), 0)
+      const totalQuantity = exportData.reduce((sum, item) => sum + (item.quantity || 1), 0)
       const sumRow = ['Tổng số thiết bị', '', '', '', '', '', totalQuantity, '', '', '']
 
       const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
@@ -772,11 +718,13 @@ const Equipment = () => {
   }
 
   const handleExportPDF = async () => {
-    if (allEquipment.length === 0) {
+    if (totalCount === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
+    setExportLoading(true)
+    const exportData = await fetchAllForExport()
     const printWindow = window.open('', '_blank')
     const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
     const hotline = '028 6264 8569'
@@ -826,7 +774,7 @@ const Equipment = () => {
             </tr>
           </thead>
           <tbody>
-            ${allEquipment.map((item, index) => {
+            ${exportData.map((item, index) => {
               const { zoneName } = getZoneAndCategoryByBuilding(item.building)
               return `
               <tr>
@@ -845,7 +793,7 @@ const Equipment = () => {
             }).join('')}
             <tr style="background-color: #f0f0f0; font-weight: bold;">
               <td colspan="6" style="text-align: center;">Tổng số thiết bị</td>
-              <td style="text-align: center;">${allEquipment.reduce((sum, item) => sum + (item.quantity || 1), 0)}</td>
+              <td style="text-align: center;">${exportData.reduce((sum, item) => sum + (item.quantity || 1), 0)}</td>
               <td colspan="3"></td>
             </tr>
           </tbody>
@@ -860,6 +808,7 @@ const Equipment = () => {
     setTimeout(() => {
       printWindow.print()
     }, 250)
+    setExportLoading(false)
   }
 
   const handlePrint = () => {
@@ -1202,7 +1151,7 @@ const Equipment = () => {
                 <Space style={EQUIPMENT_TAB_ITEM_STYLE}>
                   <ToolOutlined />
                   <span>Danh mục thiết bị</span>
-                  <Badge count={allEquipment.length} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
+                  <Badge count={totalCount} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
                 </Space>
               ),
               children: (
@@ -1444,7 +1393,7 @@ const Equipment = () => {
                             <p style={{ marginBottom: 8, fontWeight: 600, color: '#ff4d4f' }}>
                               Cảnh báo: Hành động này không thể hoàn tác!
                             </p>
-                            <p>Bạn có chắc chắn muốn xóa <strong>{allEquipment.length}</strong> thiết bị?</p>
+                            <p>Bạn có chắc chắn muốn xóa <strong>{totalCount}</strong> thiết bị (tất cả kết quả lọc)?</p>
                             <p style={{ marginTop: 8, fontSize: 12, color: '#999' }}>
                               Tất cả thiết bị sẽ bị xóa vĩnh viễn khỏi hệ thống.
                             </p>
@@ -1460,7 +1409,7 @@ const Equipment = () => {
                           danger
                           icon={<DeleteOutlined />}
                           loading={loading}
-                          disabled={allEquipment.length === 0}
+                          disabled={totalCount === 0}
                         >
                           Xóa toàn bộ thiết bị
                         </Button>
@@ -1504,17 +1453,17 @@ const Equipment = () => {
                     pagination={{
                       current: pagination.current,
                       pageSize: pagination.pageSize,
-                      total: allEquipment.length,
+                      total: totalCount,
                       showSizeChanger: true,
                       showTotal: (total, range) => `${range[0]}-${range[1]} của ${total} thiết bị`,
                       pageSizeOptions: ['10', '20', '50', '100'],
                       onChange: (page, pageSize) => {
-                        console.log('[Equipment] Pagination onChange:', { page, pageSize })
                         setPagination({ current: page, pageSize })
+                        fetchEquipment(true, page, pageSize)
                       },
                       onShowSizeChange: (current, size) => {
-                        console.log('[Equipment] Pagination onShowSizeChange:', { current, size })
                         setPagination({ current: 1, pageSize: size })
+                        fetchEquipment(true, 1, size)
                       },
                     }}
                     scroll={{ 

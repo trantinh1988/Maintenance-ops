@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useRef } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   Card,
@@ -83,6 +83,7 @@ const MaintenanceHistory = () => {
     current: 1,
     pageSize: 20,
   })
+  const [totalCount, setTotalCount] = useState(0)
   const [filterVisible, setFilterVisible] = useState(false)
   const [filters, setFilters] = useState({
     category_id: null,
@@ -109,7 +110,8 @@ const MaintenanceHistory = () => {
   }, [])
 
   useEffect(() => {
-    fetchHistory()
+    setPagination(prev => ({ ...prev, current: 1 }))
+    fetchHistory(1)
   }, [filters])
 
   useEffect(() => {
@@ -125,132 +127,76 @@ const MaintenanceHistory = () => {
     }
   }, [id])
 
-  // Client-side cache cho history list
-  const historyCacheRef = useRef({ data: null, timestamp: 0, ttl: 120000 }) // 2 minutes TTL
+  // Build filter params shared between fetchHistory and fetchAllForExport
+  const buildHistoryParams = () => {
+    const params = { cache_ttl: 60 }
+    if (filters.category_id && filters.category_id !== 'all') params.category_id = filters.category_id
+    if (filters.zone_id && filters.zone_id !== 'all') params.zone_id = filters.zone_id
+    if (filters.building_id && filters.building_id !== 'all') params.building_id = filters.building_id
+    if (filters.system_type_id && filters.system_type_id !== 'all') params.system_type_id = filters.system_type_id
+    if (filters.trang_thai) params.trang_thai = filters.trang_thai
+    if (filters.so_thu_tu_dot && filters.so_thu_tu_dot !== 'all') params.so_thu_tu_dot = filters.so_thu_tu_dot
+    if (filters.leader_id) params.leader_id = filters.leader_id
+    if (filters.start_date) params.start_date = filters.start_date.format('YYYY-MM-DD')
+    if (filters.end_date) params.end_date = filters.end_date.format('YYYY-MM-DD')
+    if (filters.search) params.search = filters.search
+    return params
+  }
 
-  const fetchHistory = async (force = false) => {
+  // Fetch a single page — used for table display (server-side pagination)
+  const fetchHistory = async (overridePage = null, overridePageSize = null) => {
     try {
-      const baseParams = {
-        page_size: 1000, // Sử dụng LargeResultsPagination để fetch nhiều records một lần
-        cache_ttl: 60, // Cache 60s ở backend
-      }
-      if (filters.category_id && filters.category_id !== 'all') baseParams.category_id = filters.category_id
-      if (filters.zone_id && filters.zone_id !== 'all') baseParams.zone_id = filters.zone_id
-      if (filters.building_id && filters.building_id !== 'all') baseParams.building_id = filters.building_id
-      if (filters.system_type_id && filters.system_type_id !== 'all') baseParams.system_type_id = filters.system_type_id
-      if (filters.trang_thai) baseParams.trang_thai = filters.trang_thai
-      if (filters.so_thu_tu_dot && filters.so_thu_tu_dot !== 'all') baseParams.so_thu_tu_dot = filters.so_thu_tu_dot
-      if (filters.leader_id) baseParams.leader_id = filters.leader_id
-      if (filters.start_date) baseParams.start_date = filters.start_date.format('YYYY-MM-DD')
-      if (filters.end_date) baseParams.end_date = filters.end_date.format('YYYY-MM-DD')
-      if (filters.search) baseParams.search = filters.search
-
-      // Check cache
-      const cacheKey = JSON.stringify(baseParams)
-      const now = Date.now()
-      if (!force && historyCacheRef.current.data && historyCacheRef.current.cacheKey === cacheKey) {
-        const age = now - historyCacheRef.current.timestamp
-        if (age < historyCacheRef.current.ttl) {
-          // Return cached data immediately
-          setHistoryList(historyCacheRef.current.data)
-          setLoading(false)
-          
-          // Silent refresh in background if cache is getting old (>50% TTL)
-          if (age > historyCacheRef.current.ttl * 0.5) {
-            // Fetch fresh data in background
-            api.get('/maintenance/history/', { params: baseParams })
-              .then(response => {
-                const responseData = response.data
-                const historyData = Array.isArray(responseData) ? responseData : (responseData?.results || [])
-                historyCacheRef.current = {
-                  data: historyData,
-                  timestamp: Date.now(),
-                  cacheKey,
-                  ttl: 120000
-                }
-                setHistoryList(historyData)
-              })
-              .catch(err => {
-                console.warn('[fetchHistory] Silent refresh failed:', err)
-              })
-          }
-          return
-        }
-      }
-
       setLoading(true)
-      
-      // Fetch tất cả các trang để lấy đầy đủ danh sách lịch sử bảo trì
-      let allHistory = []
-      let page = 1
-      let hasMore = true
-
-      while (hasMore) {
-        const params = { ...baseParams, page }
-        const response = await api.get('/maintenance/history/', { params })
-        const responseData = response.data
-
-        let pageHistory = []
-        if (Array.isArray(responseData)) {
-          // Non-paginated: trả về array trực tiếp
-          pageHistory = responseData
-          hasMore = false
-        } else if (responseData?.results && Array.isArray(responseData.results)) {
-          // Paginated: lấy từ results
-          pageHistory = responseData.results
-          // Kiểm tra xem còn page tiếp theo không
-          hasMore = !!responseData.next
-          if (hasMore) {
-            page++
-          }
-        } else {
-          // Fallback: thử getResponseData
-          const data = getResponseData(response)
-          if (Array.isArray(data)) {
-            pageHistory = data
-          } else if (data?.results && Array.isArray(data.results)) {
-            pageHistory = data.results
-            hasMore = !!data.next
-            if (hasMore) {
-              page++
-            }
-          }
-          if (!Array.isArray(data) && !data?.results) {
-            hasMore = false
-          }
-        }
-
-        if (pageHistory.length > 0) {
-          allHistory = [...allHistory, ...pageHistory]
-        }
-
-        // Safety check: dừng nếu đã fetch quá nhiều pages hoặc không có thêm dữ liệu
-        if (page > 100 || pageHistory.length === 0) {
-          if (page > 100) {
-            console.warn('[fetchHistory] Stopped fetching after 100 pages')
-          }
-          hasMore = false
-        }
+      const params = buildHistoryParams()
+      const page = overridePage ?? pagination.current
+      const pageSize = overridePageSize ?? pagination.pageSize
+      const response = await api.get('/maintenance/history/', { params: { ...params, page, page_size: pageSize } })
+      const responseData = response.data
+      let results = []
+      let count = 0
+      if (Array.isArray(responseData)) {
+        results = responseData
+        count = responseData.length
+      } else if (responseData?.results) {
+        results = responseData.results
+        count = responseData.count ?? results.length
       }
-
-      console.log('[fetchHistory] Fetched history:', allHistory.length, 'total records')
-      
-      // Update cache
-      historyCacheRef.current = {
-        data: allHistory,
-        timestamp: Date.now(),
-        cacheKey,
-        ttl: 120000
-      }
-      
-      setHistoryList(allHistory)
+      setHistoryList(results)
+      setTotalCount(count)
     } catch (error) {
       message.error('Lỗi khi tải lịch sử bảo trì')
       console.error(error)
       setHistoryList([])
+      setTotalCount(0)
     } finally {
       setLoading(false)
     }
+  }
+
+  // Fetch ALL pages — only used for export (explicit user action)
+  const fetchAllForExport = async () => {
+    const params = buildHistoryParams()
+    let allData = []
+    let page = 1
+    let hasMore = true
+    while (hasMore) {
+      const response = await api.get('/maintenance/history/', { params: { ...params, page, page_size: 100 } })
+      const responseData = response.data
+      let results = []
+      if (Array.isArray(responseData)) {
+        results = responseData
+        hasMore = false
+      } else if (responseData?.results) {
+        results = responseData.results
+        hasMore = !!responseData.next
+        page++
+      } else {
+        hasMore = false
+      }
+      allData = [...allData, ...results]
+      if (page > 200 || results.length === 0) break
+    }
+    return allData
   }
 
   const fetchStatistics = async () => {
@@ -495,111 +441,21 @@ const MaintenanceHistory = () => {
     return MaintenanceUtils.getCategories(buildingsTree)
   }, [buildingsTree])
 
-  // Filter data based on all filters (client-side filtering for export)
-  // Note: API already filters by category_id, zone_id, building_id, etc., but we also apply client-side
-  // filtering to ensure export uses the exact filtered data shown in the table
-  const filteredHistory = useMemo(() => {
-    let filtered = [...historyList]
-    
-    // Filter by category (if buildingsTree is available)
-    if (filters.category_id && buildingsTree && Array.isArray(buildingsTree)) {
-      const categoryBuildings = MaintenanceUtils.getBuildingsByCategory(buildingsTree, filters.category_id).map(b => b.id)
-      filtered = filtered.filter(item => {
-        const buildingId = item.building_id || item.building
-        return categoryBuildings.includes(buildingId)
-      })
-    }
-    
-    // Filter by zone
-    if (filters.zone_id && filters.zone_id !== 'all') {
-      if (buildingsTree && Array.isArray(buildingsTree)) {
-        const zoneBuildings = MaintenanceUtils.getBuildingsByZone(buildingsTree, filters.zone_id).map(b => b.id)
-        filtered = filtered.filter(item => {
-          const buildingId = item.building_id || item.building
-          return zoneBuildings.includes(buildingId)
-        })
-      } else {
-        filtered = filtered.filter(item => {
-          const zoneId = item.zone_id || item.zone
-          return zoneId === filters.zone_id
-        })
-      }
-    }
-    
-    // Filter by building
-    if (filters.building_id && filters.building_id !== 'all') {
-      filtered = filtered.filter(item => {
-        const buildingId = item.building_id || item.building
-        return buildingId === filters.building_id
-      })
-    }
-    
-    // Filter by system type
-    if (filters.system_type_id && filters.system_type_id !== 'all') {
-      filtered = filtered.filter(item => {
-        const systemTypeId = item.system_type_id || item.system_type
-        return systemTypeId === filters.system_type_id
-      })
-    }
-    
-    // Filter by status
-    if (filters.trang_thai) {
-      filtered = filtered.filter(item => item.trang_thai === filters.trang_thai)
-    }
-    
-    // Filter by dot (đợt)
-    if (filters.so_thu_tu_dot && filters.so_thu_tu_dot !== 'all') {
-      filtered = filtered.filter(item => item.so_thu_tu_dot === filters.so_thu_tu_dot)
-    }
-    
-    // Filter by leader
-    if (filters.leader_id) {
-      filtered = filtered.filter(item => {
-        const leaderId = item.leader_id || item.leader
-        return leaderId === filters.leader_id
-      })
-    }
-    
-    // Filter by date range
-    if (filters.start_date || filters.end_date) {
-      filtered = filtered.filter(item => {
-        if (!item.ngay_thuc_hien) return false
-        const itemDate = dayjs(item.ngay_thuc_hien)
-        if (filters.start_date && itemDate.isBefore(filters.start_date, 'day')) return false
-        if (filters.end_date && itemDate.isAfter(filters.end_date, 'day')) return false
-        return true
-      })
-    }
-    
-    // Filter by search (text search)
-    if (filters.search) {
-      const searchLower = filters.search.toLowerCase()
-      filtered = filtered.filter(item =>
-        (item.building_name && item.building_name.toLowerCase().includes(searchLower)) ||
-        (item.system_type_name && item.system_type_name.toLowerCase().includes(searchLower)) ||
-        (item.leader_name && item.leader_name.toLowerCase().includes(searchLower)) ||
-        (item.zone_name && item.zone_name.toLowerCase().includes(searchLower))
-      )
-    }
-    
-    return filtered
-  }, [historyList, filters, buildingsTree])
-
-  // Phân trang thủ công
-  const paginatedHistory = useMemo(() => {
-    const start = (pagination.current - 1) * pagination.pageSize
-    return filteredHistory.slice(start, start + pagination.pageSize)
-  }, [filteredHistory, pagination.current, pagination.pageSize])
+  // Server already filters and paginates — historyList IS the current page.
+  // filteredHistory kept as alias for export functions that reference it.
+  const filteredHistory = historyList
+  const paginatedHistory = historyList
 
   // Export functions
-  const handleExportExcel = () => {
-    if (filteredHistory.length === 0) {
+  const handleExportExcel = async () => {
+    if (totalCount === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
     try {
       setExportLoading(true)
+      const exportData = await fetchAllForExport()
       
       const headers = [
         'Ngày thực hiện',
@@ -613,7 +469,7 @@ const MaintenanceHistory = () => {
         'Ngày dự kiến',
       ]
 
-      const rows = filteredHistory.map(item => [
+      const rows = exportData.map(item => [
         formatDate(item.ngay_thuc_hien),
         formatDate(item.ngay_ket_thuc) || '',
         item.zone_name || '',
@@ -659,11 +515,13 @@ const MaintenanceHistory = () => {
   }
 
   const handleExportPDF = async () => {
-    if (filteredHistory.length === 0) {
+    if (totalCount === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
+    setExportLoading(true)
+    const exportData = await fetchAllForExport()
     const printWindow = window.open('', '_blank')
     const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
     const hotline = '028 6264 8569'
@@ -712,7 +570,7 @@ const MaintenanceHistory = () => {
             </tr>
           </thead>
           <tbody>
-            ${filteredHistory.map((item, index) => `
+            ${exportData.map((item, index) => `
               <tr>
                 <td>${index + 1}</td>
                 <td>${formatDate(item.ngay_thuc_hien)}</td>
@@ -740,6 +598,7 @@ const MaintenanceHistory = () => {
       printWindow.print()
     }, 250)
     message.success('Đang mở cửa sổ in PDF...')
+    setExportLoading(false)
   }
 
   const handlePrint = () => {
@@ -953,7 +812,7 @@ const MaintenanceHistory = () => {
                   <Space className="maintenance-history-tab-label">
                     <CalendarOutlined />
                     <span>Lịch sử bảo trì</span>
-                    <Badge count={filteredHistory.length} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
+                    <Badge count={totalCount} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
                   </Space>
                   <Button
                     icon={<FilterOutlined />}
@@ -1189,18 +1048,21 @@ const MaintenanceHistory = () => {
           }}
         >
           <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-            {filteredHistory.length === 0
+            {totalCount === 0
               ? 'Không có bản ghi nào'
               : `${(pagination.current - 1) * pagination.pageSize + 1}-${Math.min(
                   pagination.current * pagination.pageSize,
-                  filteredHistory.length
-                )} của ${filteredHistory.length} bản ghi`}
+                  totalCount
+                )} của ${totalCount} bản ghi`}
           </span>
           <Space>
             <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
             <Select
               value={pagination.pageSize}
-              onChange={(size) => setPagination({ current: 1, pageSize: Number(size) })}
+              onChange={(size) => {
+                setPagination({ current: 1, pageSize: Number(size) })
+                fetchHistory(1, Number(size))
+              }}
               getPopupContainer={(node) => node?.parentElement || document.body}
               options={[
                 { value: 10, label: '10 / trang' },
@@ -1214,18 +1076,26 @@ const MaintenanceHistory = () => {
           <Space>
             <Button
               size="small"
-              disabled={pagination.current <= 1 || filteredHistory.length === 0}
-              onClick={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
+              disabled={pagination.current <= 1 || totalCount === 0}
+              onClick={() => {
+                const prev = pagination.current - 1
+                setPagination((p) => ({ ...p, current: prev }))
+                fetchHistory(prev)
+              }}
             >
               Trước
             </Button>
             <span style={{ fontSize: 14 }}>
-              Trang {pagination.current} / {Math.max(1, Math.ceil(filteredHistory.length / pagination.pageSize))}
+              Trang {pagination.current} / {Math.max(1, Math.ceil(totalCount / pagination.pageSize))}
             </span>
             <Button
               size="small"
-              disabled={pagination.current >= Math.ceil(filteredHistory.length / pagination.pageSize) || filteredHistory.length === 0}
-              onClick={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
+              disabled={pagination.current >= Math.ceil(totalCount / pagination.pageSize) || totalCount === 0}
+              onClick={() => {
+                const next = pagination.current + 1
+                setPagination((p) => ({ ...p, current: next }))
+                fetchHistory(next)
+              }}
             >
               Sau
             </Button>

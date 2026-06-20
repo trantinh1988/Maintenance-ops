@@ -265,6 +265,10 @@ class Equipment(models.Model):
             models.Index(fields=['building_id']),
             models.Index(fields=['system_type_id']),
             models.Index(fields=['serial_number']),
+            models.Index(fields=['status']),
+            models.Index(fields=['building_id', 'status'], name='equipment_building_status_idx'),
+            models.Index(fields=['building_id', 'system_type_id'], name='equipment_bld_stype_idx'),
+            models.Index(fields=['building_id', 'system_type_id', 'status'], name='equipment_bld_stype_status_idx'),
         ]
 
     def __str__(self):
@@ -1112,6 +1116,9 @@ class PersonnelTask(models.Model):
             models.Index(fields=['status', 'execution_date'], name='personnel_status_exec_idx'),
             models.Index(fields=['work_type', 'status'], name='personnel_work_status_idx'),
             models.Index(fields=['created_at'], name='personnel_created_at_idx'),
+            # Composite index for the exact base filter used by MaintenanceHistoryViewSet
+            models.Index(fields=['work_type', 'from_execution_plan'], name='personnel_work_exec_plan_idx'),
+            models.Index(fields=['work_type', 'from_execution_plan', 'execution_date'], name='personnel_history_list_idx'),
         ]
 
     def __str__(self):
