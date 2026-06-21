@@ -26,6 +26,10 @@ echo "=== Nginx logs (20 dòng cuối, lỗi 504) ==="
 $DC logs nginx --tail=20 2>/dev/null || true
 
 echo ""
+echo "=== Gunicorn workers (mong đợi = WEB_CONCURRENCY + 1 master) ==="
+$DC exec backend sh -c 'echo "WEB_CONCURRENCY=$WEB_CONCURRENCY GUNICORN_THREADS=$GUNICORN_THREADS"; ps aux | grep "[g]unicorn"'
+
+echo ""
 echo "=== RAM / CPU (host) ==="
 free -h 2>/dev/null || true
 uptime 2>/dev/null || true

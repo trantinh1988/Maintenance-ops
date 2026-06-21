@@ -93,7 +93,7 @@ services:
         python manage.py migrate --noinput &&
         python manage.py init_db 2>/dev/null || echo 'Database already seeded' &&
         python manage.py collectstatic --noinput &&
-        gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers ${WEB_CONCURRENCY:-4} --worker-class gthread --threads ${GUNICORN_THREADS:-2} --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests 5000 --max-requests-jitter 500 --worker-tmp-dir /dev/shm --log-level info
+        gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers $${WEB_CONCURRENCY:-4} --worker-class gthread --threads $${GUNICORN_THREADS:-2} --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests 5000 --max-requests-jitter 500 --worker-tmp-dir /dev/shm --log-level info
       "
 
   # =========================
@@ -131,7 +131,7 @@ services:
           echo 'MySQL not ready yet, waiting...' &&
           sleep 3
         done &&
-        echo 'MySQL is ready. Checking scheduled backups every 1 minute.' &&
+        echo 'MySQL is ready. Checking scheduled backups every 5 minutes.' &&
         while true; do
           echo \"[$$(date -Iseconds)] run_scheduled_backups\" &&
           python manage.py run_scheduled_backups || echo 'run_scheduled_backups failed, will retry' &&
