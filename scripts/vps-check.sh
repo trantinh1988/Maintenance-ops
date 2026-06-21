@@ -14,7 +14,9 @@ echo "=== Container status ==="
 $DC ps
 
 echo ""
-echo "=== Backend health ==="
+echo "=== Frontend + Backend health ==="
+curl -sf -o /dev/null -w "index via nginx: HTTP %{http_code}\n" http://127.0.0.1:3001/ || echo "index via nginx: FAILED"
+curl -sf -o /dev/null -w "index direct frontend: HTTP %{http_code}\n" http://127.0.0.1:3000/ || echo "index direct: FAILED"
 curl -sf http://127.0.0.1:3001/api/health/ && echo || echo "health check FAILED"
 
 echo ""

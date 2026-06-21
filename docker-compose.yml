@@ -92,7 +92,7 @@ services:
         echo 'MySQL is ready!' &&
         python manage.py migrate --noinput &&
         python manage.py init_db 2>/dev/null || echo 'Database already seeded' &&
-        python manage.py collectstatic --noinput &&
+        (python manage.py collectstatic --noinput -v 0 2>/dev/null || true) &&
         gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers $${WEB_CONCURRENCY:-4} --worker-class gthread --threads $${GUNICORN_THREADS:-2} --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests 5000 --max-requests-jitter 500 --worker-tmp-dir /dev/shm --log-level info
       "
 
@@ -153,6 +153,12 @@ services:
       - "3000:80"
     networks:
       - maintenance_net
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /usr/share/nginx/html/index.html && test -f /usr/share/nginx/html/healthcheck.html"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
 
   # =========================
   # Nginx - Reverse Proxy
@@ -163,7 +169,7 @@ services:
     restart: always
     depends_on:
       frontend:
-        condition: service_started
+        condition: service_healthy
       backend:
         condition: service_healthy
     ports:
