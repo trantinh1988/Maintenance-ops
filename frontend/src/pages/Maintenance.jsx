@@ -46,6 +46,7 @@ import {
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import api, { getResponseData } from '../utils/api'
 import { fetchFromSchedules } from '../utils/apiCache'
+import { setVisibleInterval } from '../utils/visibilityPoll'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { 
@@ -397,17 +398,20 @@ const Maintenance = () => {
     return sortedSchedules.slice(start, end)
   }, [sortedSchedules, buildingsPagination.current, buildingsPagination.pageSize])
 
-  // Cập nhật thời gian hiện tại mỗi phút để tính toán real-time
+  // Cập nhật thời gian hiện tại mỗi phút; refresh batches tối đa 5 phút/lần (chỉ khi tab hiển thị).
+  // Trước đây 60s + force bypass cache → gọi from_schedules liên tục, làm VPS quá tải sau 1–2h.
   useEffect(() => {
-    const interval = setInterval(() => {
-      setCurrentTime(dayjs())
-      // Tự động refresh batches khi đang ở tab PLAN (bỏ qua nếu request trước chưa xong để tránh 504)
+    const clearClock = setInterval(() => setCurrentTime(dayjs()), 60000)
+    const clearBatchPoll = setVisibleInterval(() => {
       if (activeTab === TAB_KEYS.PLAN || activeTab === TAB_KEYS.DUE || activeTab === TAB_KEYS.OVERDUE) {
         if (!batchesFetchingRef.current) fetchBatches({ silent: true })
       }
-    }, 60000) // Cập nhật mỗi 1 phút
+    }, 5 * 60 * 1000)
 
-    return () => clearInterval(interval)
+    return () => {
+      clearInterval(clearClock)
+      clearBatchPoll()
+    }
   }, [activeTab])
 
   // Công trình "Ngừng" (tab Danh sách công trình bảo trì) — ẩn khỏi Đợt / Tới hạn / Quá hạn
@@ -879,7 +883,7 @@ const Maintenance = () => {
   // Fetch batches when plan tab, due tab, or overdue tab is active
   useEffect(() => {
     if (activeTab === TAB_KEYS.PLAN || activeTab === TAB_KEYS.DUE || activeTab === TAB_KEYS.OVERDUE) {
-      fetchBatches()
+      fetchBatches({ silent: true })
     }
   }, [activeTab])
 
@@ -1462,7 +1466,7 @@ const Maintenance = () => {
       const response = await fetchFromSchedules(api, {
         operating_year: activeOperatingYear,
         timeout: 90000,
-        force: force || !silent,
+        force,
       })
       const data = getResponseData(response)
       const arr = Array.isArray(data) ? data : []
@@ -1589,7 +1593,7 @@ const Maintenance = () => {
       setEditBatchModalVisible(false)
       setEditingBatch(null)
       batchForm.resetFields()
-      await fetchBatches()
+      await fetchBatches({ force: true })
     } catch (error) {
       console.error('Error saving batch:', error)
       const errMsg = error.response?.data?.ngay_du_kien?.[0] || error.response?.data?.error || error.response?.data?.detail || error.message || 'Không thể lưu kế hoạch'
@@ -1742,7 +1746,7 @@ const Maintenance = () => {
         message.success(`Đã cập nhật trạng thái thành "${statusText}"`)
       }
       
-      fetchBatches()
+      fetchBatches({ force: true })
     } catch (error) {
       console.error('Error changing status:', error)
       const errorMessage = error.response?.data?.error || 
@@ -4082,7 +4086,7 @@ const Maintenance = () => {
                       </Button>
                       <Button
                         icon={<ReloadOutlined />}
-                        onClick={() => { refetchPlanItems(); refetchCycles(); fetchBatches(); }}
+                        onClick={() => { refetchPlanItems(); refetchCycles(); fetchBatches({ force: true }); }}
                       >
                         Làm mới
                       </Button>

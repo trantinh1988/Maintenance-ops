@@ -18,6 +18,7 @@ import {
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { fetchDashboardSummary, peekDashboardSummaryCache } from '../utils/apiCache'
+import { setVisibleInterval } from '../utils/visibilityPoll'
 import {
   DASHBOARD_INCIDENT_COUNT_PARAMS,
   DASHBOARD_INCIDENT_RECENT_PARAMS,
@@ -147,20 +148,19 @@ const Dashboard = () => {
     }
     load()
 
-    // Thống kê nhanh (buildings/incidents/repairs): refresh mỗi 2 phút
-    const lightInterval = setInterval(async () => {
+    // Thống kê nhanh: refresh mỗi 5 phút (chỉ khi tab hiển thị)
+    const lightInterval = setVisibleInterval(async () => {
       if (!cancelled) await fetchDashboardData(false)
-    }, 120000)
+    }, 5 * 60 * 1000)
 
-    // Lịch công tác: refresh mỗi 2 phút (nhẹ, không phụ thuộc from_schedules)
-    const scheduleInterval = setInterval(async () => {
+    const scheduleInterval = setVisibleInterval(async () => {
       if (!cancelled) await fetchScheduleTasks()
-    }, 120000)
+    }, 5 * 60 * 1000)
 
     return () => {
       cancelled = true
-      clearInterval(lightInterval)
-      clearInterval(scheduleInterval)
+      lightInterval()
+      scheduleInterval()
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, _hasHydrated])
@@ -207,7 +207,7 @@ const Dashboard = () => {
           const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
           if (Number.isFinite(v)) return v
         } catch (_) {}
-        return dayjs().year()
+        return null
       })()
 
       const [buildingsTotalRes, buildingsActiveRes, incidentsCountRes] = await Promise.all([

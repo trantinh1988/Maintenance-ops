@@ -40,6 +40,7 @@ import {
 import { useAuthStore } from '../../store/authStore'
 import api, { getResponseData } from '../../utils/api'
 import { fetchDashboardSummary, getStoredOperatingYear, peekDashboardSummaryCache } from '../../utils/apiCache'
+import { setVisibleInterval } from '../../utils/visibilityPoll'
 import {
   NOTIFICATION_INCIDENT_PARAMS,
   NOTIFICATION_REPAIR_PARAMS,
@@ -305,18 +306,17 @@ const AppLayout = () => {
     }
   }
 
-  // Fetch notification data — trì hoãn lần đầu để Dashboard ưu tiên worker backend
+  // Fetch notification — trì hoãn lần đầu; refresh mỗi 5 phút (chỉ khi tab hiển thị)
   useEffect(() => {
     const initialDelay = setTimeout(() => {
       fetchNotifications()
     }, 4000)
-    // Refresh every 2 minutes (bỏ qua nếu request trước chưa xong / đang backoff 504)
-    const interval = setInterval(() => {
+    const clearPoll = setVisibleInterval(() => {
       if (!notificationsFetchingRef.current) fetchNotifications()
-    }, 120000)
+    }, 5 * 60 * 1000)
     return () => {
       clearTimeout(initialDelay)
-      clearInterval(interval)
+      clearPoll()
     }
   }, [])
 
@@ -405,7 +405,7 @@ const AppLayout = () => {
 
     // ─── Phần 2: Bảo trì quá hạn — dùng dashboard-summary (vài KB) thay vì full from_schedules (~1.4MB)
     try {
-      const operatingYear = getStoredOperatingYear()
+      const operatingYear = getStoredOperatingYear(false)
 
       // SWR: hiển thị stale data ngay nếu cache còn hiệu lực
       const cachedSummary = peekDashboardSummaryCache({ operating_year: operatingYear })

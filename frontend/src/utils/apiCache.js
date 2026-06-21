@@ -1,12 +1,12 @@
 const OPERATING_YEAR_STORAGE_KEY = 'mo_operating_year'
 
 export const FROM_SCHEDULES_URL = '/maintenance/plans/from_schedules/'
-/** Cache client-side 5 phút — dữ liệu bảo trì không cần realtime từng giây */
-export const FROM_SCHEDULES_CLIENT_TTL_MS = 5 * 60 * 1000
+/** Cache client-side 10 phút — giảm số lần gọi from_schedules/dashboard-summary trên VPS */
+export const FROM_SCHEDULES_CLIENT_TTL_MS = 10 * 60 * 1000
 
 export const DASHBOARD_SUMMARY_URL = '/maintenance/plans/from_schedules/dashboard-summary/'
-/** Cache client-side 5 phút cho dashboard summary (vài KB, tính toán server-side) */
-export const DASHBOARD_SUMMARY_CLIENT_TTL_MS = 5 * 60 * 1000
+/** Cache client-side 10 phút cho dashboard summary */
+export const DASHBOARD_SUMMARY_CLIENT_TTL_MS = 10 * 60 * 1000
 
 const fromSchedulesStore = new Map()
 const fromSchedulesInflight = new Map()
@@ -65,7 +65,7 @@ function normalizeDashboardSummaryParams(params = {}) {
   const year =
     params.operating_year != null && params.operating_year !== ''
       ? params.operating_year
-      : getStoredOperatingYear()
+      : getStoredOperatingYear(false)
   return year != null && year !== '' ? { operating_year: year } : {}
 }
 
@@ -97,7 +97,7 @@ export async function fetchDashboardSummary(apiClient, opts = {}) {
     operating_year,
     force = false,
     timeout = 60000,
-    cache_ttl = 300,
+    cache_ttl = 600,
   } = opts
 
   const params = normalizeDashboardSummaryParams({ operating_year })

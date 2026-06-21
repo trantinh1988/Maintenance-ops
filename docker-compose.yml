@@ -135,7 +135,7 @@ services:
         while true; do
           echo \"[$$(date -Iseconds)] run_scheduled_backups\" &&
           python manage.py run_scheduled_backups || echo 'run_scheduled_backups failed, will retry' &&
-          sleep 60
+          sleep 300
         done
       "
 
