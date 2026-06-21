@@ -47,6 +47,57 @@ def health_check(request):
 
     return Response({'status': 'ok'}, status=200)
 
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def health_deep(request):
+    """
+    Probe nặng hơn health/ — dùng cho watchdog phát hiện DB chậm / worker pool cạn.
+    """
+    import time
+    from django.db import connection, close_old_connections
+    from django.core.cache import cache
+
+    started = time.monotonic()
+    close_old_connections()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT 1')
+            cursor.fetchone()
+        # Query thật (giống endpoint buildings) — phát hiện lock/chậm DB
+        with connection.cursor() as cursor:
+            cursor.execute(
+                'SELECT COUNT(*) FROM buildings WHERE building_type = %s',
+                ['building'],
+            )
+            cursor.fetchone()
+    except Exception as exc:
+        return Response(
+            {'status': 'degraded', 'db': str(exc)},
+            status=503,
+        )
+    finally:
+        close_old_connections()
+
+    redis_ok = True
+    try:
+        cache.set('mo:health_probe', '1', 5)
+        redis_ok = cache.get('mo:health_probe') == '1'
+    except Exception:
+        redis_ok = False
+
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    if elapsed_ms > 8000:
+        return Response(
+            {'status': 'slow', 'elapsed_ms': elapsed_ms, 'redis_ok': redis_ok},
+            status=503,
+        )
+
+    return Response(
+        {'status': 'ok', 'elapsed_ms': elapsed_ms, 'redis_ok': redis_ok},
+        status=200,
+    )
+
 router = DefaultRouter()
 router.register(r'roles', RoleViewSet, basename='role')
 router.register(r'users', UserViewSet, basename='user')
@@ -83,6 +134,7 @@ router.register(r'login-history', LoginHistoryViewSet, basename='login-history')
 router.register(r'system-logs', SystemLogViewSet, basename='system-log')
 
 urlpatterns = [
+    path('health/deep/', health_deep, name='health_deep'),
     path('health/', health_check, name='health_check'),
     path('auth/login/', CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
