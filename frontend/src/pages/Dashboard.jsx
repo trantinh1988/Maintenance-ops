@@ -20,12 +20,8 @@ import api, { getResponseData } from '../utils/api'
 import { fetchDashboardSummary, peekDashboardSummaryCache } from '../utils/apiCache'
 import { setVisibleInterval } from '../utils/visibilityPoll'
 import {
-  DASHBOARD_INCIDENT_COUNT_PARAMS,
-  DASHBOARD_INCIDENT_RECENT_PARAMS,
-  DASHBOARD_REPAIR_RECENT_PARAMS,
   computeBackoffUntilMs,
   shouldSkipFetchDueToBackoff,
-  parsePaginatedList,
 } from '../utils/incidentRepairQuery'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
@@ -202,7 +198,7 @@ const Dashboard = () => {
         setLoading(true)
       }
 
-      // Gọi theo 2 đợt (tối đa 3 song song/đợt) — tránh dồn request làm 504 trên VPS
+      // Một API thay cho 6 request rời — giảm cạn worker Gunicorn (502/504)
       const operatingYearParam = (() => {
         try {
           const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
@@ -211,57 +207,32 @@ const Dashboard = () => {
         return null
       })()
 
-      const [buildingsTotalRes, buildingsActiveRes, incidentsCountRes] = await Promise.all([
-        api.get('/buildings/', { params: { building_type: 'building', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
-        api.get('/buildings/', { params: { building_type: 'building', status: 'active', page: 1, page_size: 1 } }).catch(() => ({ data: { count: 0 } })),
-        api.get('/incidents/', {
-          params: DASHBOARD_INCIDENT_COUNT_PARAMS,
-          timeout: 20000,
-        }).catch((err) => {
-          const backoff = computeBackoffUntilMs(err)
-          if (backoff) dashboardBackoffUntilRef.current = backoff
-          return { data: { count: 0, results: [] } }
-        }),
-      ])
+      const homeParams = { cache_ttl: 60 }
+      if (operatingYearParam != null) homeParams.operating_year = operatingYearParam
 
-      const [incidentsRecentRes, repairsRes, historyStatsRes] = await Promise.all([
-        api.get('/incidents/', {
-          params: DASHBOARD_INCIDENT_RECENT_PARAMS,
-          timeout: 20000,
-        }).catch(() => ({ data: { results: [] } })),
-        api.get('/repairs/', {
-          params: DASHBOARD_REPAIR_RECENT_PARAMS,
-          timeout: 20000,
-        }).catch(() => ({ data: { results: [] } })),
-        api.get('/maintenance/history/statistics/', {
-          params: { operating_year: operatingYearParam },
-        }).catch(() => ({ data: {} })),
-      ])
+      const homeRes = await api.get('/dashboard/home/', {
+        params: homeParams,
+        timeout: 45000,
+      }).catch((err) => {
+        const backoff = computeBackoffUntilMs(err)
+        if (backoff) dashboardBackoffUntilRef.current = backoff
+        return null
+      })
 
-      // Lấy số lượng công trình từ pagination (count) — không cần fetch toàn bộ danh sách
-      const getBuildingCount = (res) => {
-        const d = res?.data
-        if (typeof d?.count === 'number') return d.count
-        if (Array.isArray(d)) return d.length
-        if (Array.isArray(d?.results)) return d.count ?? d.results.length
-        return 0
-      }
-      const totalBuildings = getBuildingCount(buildingsTotalRes)
-      const activeBuildings = getBuildingCount(buildingsActiveRes)
-      const inactiveBuildings = Math.max(0, totalBuildings - activeBuildings)
+      const home = homeRes?.data || {}
+      const totalBuildings = home.total_buildings ?? 0
+      const activeBuildings = home.active_buildings ?? 0
+      const inactiveBuildings = home.inactive_buildings ?? Math.max(0, totalBuildings - activeBuildings)
+      const openIncidentsCount = home.open_incidents_count ?? 0
 
-      let incidents = parsePaginatedList(incidentsRecentRes).results
-      if (!Array.isArray(incidents)) incidents = []
+      let incidents = Array.isArray(home.recent_incidents) ? home.recent_incidents : []
       incidents = incidents.sort(sortByFieldsDesc(['created_at', 'reported_at']))
-      // Sự cố gần đây: không hiển thị sự cố trạng thái "Hoàn thành" (resolved, closed, hoặc công việc đột xuất completed)
       const completedStatuses = ['resolved', 'closed']
       incidents = incidents.filter(
         (i) => i && !completedStatuses.includes(i.status) && i.urgent_work_status !== 'completed'
       )
 
-      const openIncidentsCount = parsePaginatedList(incidentsCountRes).count
-
-      let repairsList = parsePaginatedList(repairsRes).results
+      let repairsList = Array.isArray(home.recent_repairs) ? home.recent_repairs : []
       repairsList = repairsList.sort((a, b) => {
         const aReceived = (a?.status === 'received') ? 1 : 0
         const bReceived = (b?.status === 'received') ? 1 : 0
@@ -270,10 +241,9 @@ const Dashboard = () => {
       })
       setRecentRepairs(repairsList.slice(0, 5))
 
-      const historyStatsData = historyStatsRes?.data
-      const historyStatsPayload = Array.isArray(historyStatsData) ? {} : (historyStatsData || {})
+      const historyStatsPayload = home.history_stats || {}
       setHistoryStats({
-        total: historyStatsPayload?.total ?? historyStatsPayload?.total_count ?? 0,
+        total: historyStatsPayload?.total ?? 0,
         on_time: historyStatsPayload?.on_time ?? 0,
         late: historyStatsPayload?.late ?? 0,
         early: historyStatsPayload?.early ?? 0,

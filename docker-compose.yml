@@ -66,10 +66,11 @@ services:
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
       REDIS_URL: redis://redis:6379/1
       DJANGO_DEBUG: "false"
-      WEB_CONCURRENCY: "6"
+      USE_PYMYSQL: "false"
+      WEB_CONCURRENCY: "4"
       GUNICORN_WORKER_CLASS: "sync"
-      GUNICORN_MAX_REQUESTS: "500"
-      GUNICORN_MAX_REQUESTS_JITTER: "50"
+      GUNICORN_MAX_REQUESTS: "2000"
+      GUNICORN_MAX_REQUESTS_JITTER: "200"
       MYSQL_READ_TIMEOUT: "30"
       MYSQL_WRITE_TIMEOUT: "30"
     volumes:
@@ -95,35 +96,8 @@ services:
         python manage.py migrate --noinput &&
         python manage.py init_db 2>/dev/null || echo 'Database already seeded' &&
         (python manage.py collectstatic --noinput -v 0 2>/dev/null || true) &&
-        gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers $${WEB_CONCURRENCY:-4} --worker-class $${GUNICORN_WORKER_CLASS:-sync} --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests $${GUNICORN_MAX_REQUESTS:-500} --max-requests-jitter $${GUNICORN_MAX_REQUESTS_JITTER:-50} --worker-tmp-dir /dev/shm --log-level info
+        gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers $${WEB_CONCURRENCY:-4} --worker-class $${GUNICORN_WORKER_CLASS:-sync} --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests $${GUNICORN_MAX_REQUESTS:-2000} --max-requests-jitter $${GUNICORN_MAX_REQUESTS_JITTER:-200} --worker-tmp-dir /dev/shm --preload --log-level info
       "
-
-  # =========================
-  # Backend Watchdog - Tự restart backend khi health fail (worker treo)
-  # =========================
-  backend-watchdog:
-    image: docker:24-cli
-    container_name: maintenance_ops_watchdog
-    restart: always
-    depends_on:
-      backend:
-        condition: service_healthy
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ./scripts/backend-watchdog.sh:/watchdog.sh:ro
-    networks:
-      - maintenance_net
-    environment:
-      WATCHDOG_LIGHT_PROBE_URL: http://nginx/api/health/
-      WATCHDOG_DEEP_PROBE_URL: http://nginx/api/health/deep/
-      WATCHDOG_BACKEND_CONTAINER: maintenance_ops_backend
-      WATCHDOG_INTERVAL_SEC: "30"
-      WATCHDOG_FAIL_THRESHOLD: "3"
-      WATCHDOG_POST_RESTART_WAIT_SEC: "120"
-      WATCHDOG_CURL_TIMEOUT_SEC: "15"
-      WATCHDOG_MAX_RESTARTS_PER_HOUR: "4"
-      WATCHDOG_DEEP_EVERY_N: "6"
-    command: ["sh", "/watchdog.sh"]
 
   # =========================
   # Backup Cron - Chạy backup tự động theo lịch
@@ -148,6 +122,7 @@ services:
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
       REDIS_URL: redis://redis:6379/1
       DJANGO_DEBUG: "false"
+      USE_PYMYSQL: "false"
       TZ: Asia/Ho_Chi_Minh
     volumes:
       - ./backend:/app

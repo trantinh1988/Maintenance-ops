@@ -6046,6 +6046,101 @@ class DashboardView(viewsets.ViewSet):
             _cache_set_safe(cache_key, payload, timeout=cache_ttl)
         return Response(payload)
 
+    def home(self, request):
+        """
+        Một request thay cho 6+ API rời trên Dashboard — giảm cạn Gunicorn worker.
+        """
+        operating_year = request.query_params.get('operating_year')
+        cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(
+            os.getenv('CACHE_DASHBOARD_HOME_TTL', '60')
+        )
+        cache_key = (
+            f"mo:dashboard_home:{request.user.id}:{getattr(request.user, 'role', '')}:"
+            f"{operating_year or 'all'}"
+        )
+        if cache_ttl > 0:
+            cached = _cache_get_safe(cache_key)
+            if cached is not None:
+                return Response(cached)
+
+        building_qs = Building.objects.filter(building_type='building')
+        total_buildings = building_qs.count()
+        active_buildings = building_qs.filter(status='active').count()
+
+        open_incidents_qs = Incident.objects.filter(status='open')
+        open_incidents_count = open_incidents_qs.count()
+        recent_incidents = []
+        for inc in open_incidents_qs.select_related('building', 'system_type').order_by(
+            '-created_at', '-reported_at'
+        )[:5]:
+            recent_incidents.append({
+                'id': inc.id,
+                'title': inc.title,
+                'status': inc.status,
+                'priority': inc.priority,
+                'created_at': inc.created_at,
+                'reported_at': inc.reported_at,
+                'urgent_work_status': getattr(inc, 'urgent_work_status', None),
+                'building_name': inc.building.name if inc.building_id else None,
+                'system_type_name': inc.system_type.name if inc.system_type_id else None,
+            })
+
+        recent_repairs = []
+        for rep in Repair.objects.order_by(
+            '-created_at', '-receive_date', '-updated_at'
+        )[:5]:
+            recent_repairs.append({
+                'id': rep.id,
+                'status': rep.status,
+                'created_at': rep.created_at,
+                'receive_date': rep.receive_date,
+                'updated_at': rep.updated_at,
+                'building_name': rep.building_name,
+                'system_type_name': rep.system_type_name,
+            })
+
+        history_stats = {'total': 0, 'on_time': 0, 'late': 0, 'early': 0}
+        try:
+            stats_path = f'/maintenance/history/statistics/?operating_year={operating_year or ""}'
+            stats_cache_key = (
+                f"mo:history_stats:{request.user.id}:{getattr(request.user, 'role', '')}:"
+                f"{hashlib.md5(stats_path.encode('utf-8')).hexdigest()}"
+            )
+            cached_stats = _cache_get_safe(stats_cache_key)
+            if cached_stats is not None:
+                history_stats = {
+                    k: cached_stats.get(k, 0)
+                    for k in ('total', 'on_time', 'late', 'early')
+                }
+            else:
+                hist_qs = PersonnelTask.objects.filter(work_type='maintenance')
+                user = request.user
+                if user.role == 'technician':
+                    hist_qs = hist_qs.filter(
+                        Q(leader=user) | Q(assignments__user=user)
+                    ).distinct()
+                if operating_year:
+                    try:
+                        hist_qs = hist_qs.filter(execution_date__year=int(operating_year))
+                    except (ValueError, TypeError):
+                        pass
+                history_stats['total'] = hist_qs.count()
+        except Exception as exc:
+            logger.warning('[dashboard.home] history_stats skip: %s', exc)
+
+        payload = {
+            'total_buildings': total_buildings,
+            'active_buildings': active_buildings,
+            'inactive_buildings': max(0, total_buildings - active_buildings),
+            'open_incidents_count': open_incidents_count,
+            'recent_incidents': recent_incidents,
+            'recent_repairs': recent_repairs,
+            'history_stats': history_stats,
+        }
+        if cache_ttl > 0:
+            _cache_set_safe(cache_key, payload, timeout=cache_ttl)
+        return Response(payload)
+
 
 class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
     """

@@ -4,8 +4,10 @@ Django settings for maintenance_ops project.
 import os
 from pathlib import Path
 from datetime import timedelta
-import pymysql
-pymysql.install_as_MySQLdb()
+
+from .db_driver import configure_mysql_driver
+
+DB_DRIVER = configure_mysql_driver()
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent

@@ -1,6 +1,3 @@
-# Cài đặt PyMySQL để dùng với Django
-try:
-    import pymysql
-    pymysql.install_as_MySQLdb()
-except ImportError:
-    pass
+from .db_driver import configure_mysql_driver
+
+configure_mysql_driver()

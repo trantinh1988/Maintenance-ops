@@ -138,6 +138,7 @@ urlpatterns = [
     path('health/', health_check, name='health_check'),
     path('auth/login/', CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('dashboard/home/', DashboardView.as_view({'get': 'home'}), name='dashboard-home'),
     path('dashboard/', DashboardView.as_view({'get': 'list'}), name='dashboard'),
     path('users/me/', UserViewSet.as_view({'get': 'me'}), name='user-me'),
     path('', include(router.urls)),
