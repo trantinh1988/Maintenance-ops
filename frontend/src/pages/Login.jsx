@@ -1,13 +1,18 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Form, Input, Button, Card, message } from 'antd'
 import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import { useAuthStore } from '../store/authStore'
 import { useNavigate } from 'react-router-dom'
+import { cancelAllPendingRequests } from '../utils/api'
 
 const Login = () => {
   const [loading, setLoading] = useState(false)
   const { login } = useAuthStore()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    cancelAllPendingRequests()
+  }, [])
 
   const onFinish = async (values) => {
     setLoading(true)

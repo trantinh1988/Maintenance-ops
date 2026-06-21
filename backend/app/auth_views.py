@@ -64,9 +64,9 @@ class CustomTokenObtainPairView(TokenObtainPairView):
                             # If can't serialize user, just return token without user info
                             pass
                         
-                        # Record login history - chỉ ghi nhận cho admin và manager
+                        # Ghi login history (admin/manager) — không chặn response; prune chỉ khi vượt ngưỡng.
                         try:
-                            from .models import LoginHistory
+                            from .models import LoginHistory, LOGIN_HISTORY_MAX_ROWS
                             if user.role in ['admin', 'manager']:
                                 try:
                                     ip_address = self.get_client_ip(request)
@@ -76,7 +76,8 @@ class CustomTokenObtainPairView(TokenObtainPairView):
                                         ip_address=ip_address,
                                         user_agent=user_agent
                                     )
-                                    LoginHistory.prune_to_max_rows()
+                                    if LoginHistory.objects.count() > LOGIN_HISTORY_MAX_ROWS:
+                                        LoginHistory.prune_to_max_rows()
                                     logger.info("Login history recorded")
                                 except Exception as history_error:
                                     logger.warning(f"Error recording login history (non-critical): {history_error}")

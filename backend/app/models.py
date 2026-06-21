@@ -231,14 +231,17 @@ class LoginHistory(models.Model):
 
     @classmethod
     def prune_to_max_rows(cls, max_rows=LOGIN_HISTORY_MAX_ROWS):
-        """Giữ tối đa max_rows bản ghi mới nhất trên toàn hệ thống (bulk delete)."""
-        ids_to_keep = list(
-            cls.objects.order_by('-login_time', '-id')
-            .values_list('id', flat=True)[:max_rows]
+        """Giữ tối đa max_rows bản ghi mới nhất — chỉ xóa phần vượt ngưỡng (O(excess), không quét cả bảng)."""
+        excess = cls.objects.count() - max_rows
+        if excess <= 0:
+            return 0
+        ids_to_delete = list(
+            cls.objects.order_by('login_time', 'id')
+            .values_list('id', flat=True)[:excess]
         )
-        if not ids_to_keep:
-            return
-        cls.objects.exclude(id__in=ids_to_keep).delete()
+        if ids_to_delete:
+            cls.objects.filter(id__in=ids_to_delete).delete()
+        return len(ids_to_delete)
 
 
 # =====================================================

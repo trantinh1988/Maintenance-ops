@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import api from '../utils/api'
+import api, { cancelAllPendingRequests } from '../utils/api'
 
 const useAuthStore = create(
   persist(
@@ -14,10 +14,14 @@ const useAuthStore = create(
       login: async (username, password) => {
         try {
           console.log('[AuthStore] Attempting login for username:', username)
-          // Login request
+          cancelAllPendingRequests()
+          // Login ưu tiên: không xếp hàng, timeout 25s (nginx auth block ~30s)
           const response = await api.post('/auth/login/', {
             username,
             password,
+          }, {
+            timeout: 85000,
+            skipConcurrencyQueue: true,
           })
           
           console.log('[AuthStore] Login response:', response.status, response.data)
@@ -72,6 +76,8 @@ const useAuthStore = create(
               errorMessage = data?.detail || data?.message || 'Tên đăng nhập hoặc mật khẩu không đúng'
             } else if (status === 500) {
               errorMessage = data?.detail || data?.message || 'Lỗi server. Vui lòng thử lại sau.'
+            } else if (status === 504 || status === 502) {
+              errorMessage = 'Server đang quá tải hoặc không phản hồi kịp thời. Vui lòng đợi 1–2 phút rồi thử đăng nhập lại.'
             } else {
               errorMessage = data?.detail || data?.message || `Lỗi: ${status}`
             }
@@ -82,7 +88,11 @@ const useAuthStore = create(
             }
           } else if (error.request) {
             // Request được gửi nhưng không có response
-            errorMessage = 'Không thể kết nối đến server. Vui lòng kiểm tra kết nối mạng.'
+            if (error.code === 'ECONNABORTED') {
+              errorMessage = 'Server không phản hồi kịp thời. Vui lòng đợi 1–2 phút rồi thử lại.'
+            } else {
+              errorMessage = 'Không thể kết nối đến server. Vui lòng kiểm tra kết nối mạng.'
+            }
           } else {
             // Lỗi khi setup request
             errorMessage = error.message || 'Đăng nhập thất bại'

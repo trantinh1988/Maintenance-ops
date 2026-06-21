@@ -46,6 +46,24 @@ const MAX_CONCURRENT_REQUESTS = 4
 let inFlightRequests = 0
 const requestWaitQueue = []
 
+/** Auth/health không xếp hàng — login phải luôn được gửi ngay dù các request nặng đang chạy. */
+const PRIORITY_PATH_RE = /^\/?(?:auth\/|health\/)/
+
+const isPriorityRequest = (config) => {
+  if (config?.skipConcurrencyQueue || config?.__priority) return true
+  const url = String(config?.url || '').split('?')[0]
+  return PRIORITY_PATH_RE.test(url)
+}
+
+const resetRequestQueue = () => {
+  inFlightRequests = 0
+  requestWaitQueue.length = 0
+}
+
+export const cancelAllPendingRequests = () => {
+  resetRequestQueue()
+}
+
 const acquireRequestSlot = () =>
   new Promise((resolve) => {
     if (inFlightRequests < MAX_CONCURRENT_REQUESTS) {
@@ -89,7 +107,7 @@ export const getResponseObject = (response) => {
  * Dùng khi backend trả { results, count, next } hoặc mảng trực tiếp.
  */
 export const getAllPaginatedData = async (url, params = {}, options = {}) => {
-  const pageSize = options.pageSize ?? 1000
+  const pageSize = options.pageSize ?? 50
   const maxPages = options.maxPages ?? 100
   const all = []
   let page = 1
@@ -127,8 +145,12 @@ export const getAllPaginatedData = async (url, params = {}, options = {}) => {
 // Request interceptor
 api.interceptors.request.use(
   async (config) => {
-    await acquireRequestSlot()
-    config.__slotAcquired = true
+    if (!isPriorityRequest(config)) {
+      await acquireRequestSlot()
+      config.__slotAcquired = true
+    } else {
+      config.__priority = true
+    }
 
     // Nếu data là FormData, xóa Content-Type header để axios tự động set multipart/form-data với boundary
     if (config.data instanceof FormData) {
@@ -186,6 +208,7 @@ api.interceptors.response.use(
       
       // Nếu không phải login request và không phải đang ở trang login, mới redirect
       if (!isLoginRequest && !isLoginPage) {
+        cancelAllPendingRequests()
         sessionStorage.removeItem('auth-storage')
         window.location.href = '/login'
       }
