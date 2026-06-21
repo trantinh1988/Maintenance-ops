@@ -24,7 +24,7 @@ services:
       timeout: 3s
       retries: 10
       start_period: 30s
-    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-buffer-pool-size=512M --performance-schema=OFF --max-connections=100
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-buffer-pool-size=512M --performance-schema=OFF --max-connections=100 --wait-timeout=600 --interactive-timeout=600
 
   # =========================
   # Redis - Cache
@@ -67,7 +67,9 @@ services:
       REDIS_URL: redis://redis:6379/1
       DJANGO_DEBUG: "false"
       WEB_CONCURRENCY: "6"
-      GUNICORN_THREADS: "2"
+      GUNICORN_THREADS: "1"
+      GUNICORN_MAX_REQUESTS: "1000"
+      GUNICORN_MAX_REQUESTS_JITTER: "100"
       MYSQL_READ_TIMEOUT: "30"
       MYSQL_WRITE_TIMEOUT: "30"
     volumes:
@@ -77,11 +79,11 @@ services:
     networks:
       - maintenance_net
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health/"]
-      interval: 30s
-      timeout: 3s
+      test: ["CMD", "curl", "-f", "--max-time", "8", "http://localhost:8000/api/health/"]
+      interval: 15s
+      timeout: 10s
       retries: 3
-      start_period: 60s
+      start_period: 90s
     command: >
       sh -c "
         echo 'Waiting for MySQL to be ready...' &&
@@ -93,8 +95,31 @@ services:
         python manage.py migrate --noinput &&
         python manage.py init_db 2>/dev/null || echo 'Database already seeded' &&
         (python manage.py collectstatic --noinput -v 0 2>/dev/null || true) &&
-        gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers $${WEB_CONCURRENCY:-4} --worker-class gthread --threads $${GUNICORN_THREADS:-2} --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests 5000 --max-requests-jitter 500 --worker-tmp-dir /dev/shm --log-level info
+        gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers $${WEB_CONCURRENCY:-4} --worker-class gthread --threads $${GUNICORN_THREADS:-1} --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests $${GUNICORN_MAX_REQUESTS:-1000} --max-requests-jitter $${GUNICORN_MAX_REQUESTS_JITTER:-100} --worker-tmp-dir /dev/shm --log-level info
       "
+
+  # =========================
+  # Backend Watchdog - Tự restart backend khi health fail (worker treo)
+  # =========================
+  backend-watchdog:
+    image: docker:24-cli
+    container_name: maintenance_ops_watchdog
+    restart: always
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./scripts/backend-watchdog.sh:/watchdog.sh:ro
+    networks:
+      - maintenance_net
+    environment:
+      WATCHDOG_HEALTH_URL: http://backend:8000/api/health/
+      WATCHDOG_BACKEND_CONTAINER: maintenance_ops_backend
+      WATCHDOG_INTERVAL_SEC: "30"
+      WATCHDOG_FAIL_THRESHOLD: "3"
+      WATCHDOG_RESTART_COOLDOWN_SEC: "90"
+    command: ["sh", "/watchdog.sh"]
 
   # =========================
   # Backup Cron - Chạy backup tự động theo lịch

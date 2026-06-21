@@ -38,6 +38,8 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'django.middleware.gzip.GZipMiddleware',  # Nén tất cả API response (577KB → ~80KB)
     'django.middleware.security.SecurityMiddleware',
+    # Phải đặt sớm — đóng stale DB socket trước mọi view (gthread + pymysql)
+    'app.middleware.db_connection.DatabaseConnectionMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',  # Serve static files nhanh từ gunicorn
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',

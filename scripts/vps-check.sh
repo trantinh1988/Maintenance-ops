@@ -28,6 +28,10 @@ echo "=== Nginx logs (20 dòng cuối, lỗi 504) ==="
 $DC logs nginx --tail=20 2>/dev/null || true
 
 echo ""
+echo "=== Watchdog logs (20 dòng cuối) ==="
+$DC logs backend-watchdog --tail=20 2>/dev/null || echo "(chưa có service backend-watchdog — chạy docker compose up -d backend-watchdog)"
+
+echo ""
 echo "=== 502/504 gần đây (nginx error log) ==="
 $DC exec nginx sh -c 'tail -30 /var/log/nginx/error.log 2>/dev/null | grep -E "502|504|upstream" || echo "(không có lỗi upstream gần đây)"'
 

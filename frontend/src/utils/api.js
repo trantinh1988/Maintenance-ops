@@ -37,6 +37,8 @@ const getApiBaseURL = () => {
 
 const api = axios.create({
   baseURL: getApiBaseURL(),
+  // Mặc định 55s — nhỏ hơn nginx proxy_read_timeout (60s) để giải phóng slot queue khi backend treo
+  timeout: 55000,
   // Không set Content-Type mặc định - để axios tự động detect dựa trên data type
   // FormData sẽ tự động set multipart/form-data, JSON sẽ set application/json
 })

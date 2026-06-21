@@ -22,11 +22,29 @@ from .views import (
 from .backup_views import BackupViewSet
 from .backup_schedule_views import BackupScheduleViewSet
 
-# Health check endpoint for Docker
+# Health check endpoint for Docker / watchdog
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def health_check(request):
-    """Simple health check endpoint for Docker healthcheck"""
+    """
+    Kiểm tra DB thực sự phản hồi — tránh báo healthy khi worker đã treo hết.
+    Dùng SELECT 1 với timeout client (MYSQL_CONNECT_TIMEOUT) để fail nhanh.
+    """
+    from django.db import connection, close_old_connections
+
+    close_old_connections()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT 1')
+            cursor.fetchone()
+    except Exception as exc:
+        return Response(
+            {'status': 'degraded', 'db': str(exc)},
+            status=503,
+        )
+    finally:
+        close_old_connections()
+
     return Response({'status': 'ok'}, status=200)
 
 router = DefaultRouter()
