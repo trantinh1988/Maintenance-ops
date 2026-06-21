@@ -31,7 +31,22 @@ $DC exec nginx sh -c 'tail -30 /var/log/nginx/error.log 2>/dev/null | grep -E "5
 
 echo ""
 echo "=== Gunicorn workers ==="
-$DC exec backend sh -c 'echo "WEB_CONCURRENCY=$WEB_CONCURRENCY GUNICORN_THREADS=$GUNICORN_THREADS"; ps aux | grep "[g]unicorn"'
+$DC exec backend sh -c '
+  echo "WEB_CONCURRENCY=$WEB_CONCURRENCY GUNICORN_THREADS=$GUNICORN_THREADS"
+  if command -v ps >/dev/null 2>&1; then
+    ps aux | grep "[g]unicorn"
+  else
+    count=0
+    for p in /proc/[0-9]*; do
+      if tr "\0" " " < "$p/cmdline" 2>/dev/null | grep -q gunicorn; then
+        count=$((count + 1))
+        tr "\0" " " < "$p/cmdline" 2>/dev/null
+        echo
+      fi
+    done
+    echo "gunicorn processes: $count (mong đợi: WEB_CONCURRENCY + 1 master = $((${WEB_CONCURRENCY:-4} + 1)))"
+  fi
+'
 
 echo ""
 echo "=== RAM / CPU (host) ==="
