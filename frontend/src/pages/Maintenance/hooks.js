@@ -11,6 +11,10 @@ const isMaintenanceApiAllowed = () => {
   return Boolean(_hasHydrated && isAuthenticated && token)
 }
 
+/** Subscribe auth state — refetch khi hydrate xong (tránh tab trống do race condition). */
+const useMaintenanceAuthReady = () =>
+  useAuthStore((s) => Boolean(s._hasHydrated && s.isAuthenticated && s.token))
+
 /** Fetch các trang phân trang tuần tự — tránh Promise.all chiếm hết Gunicorn workers. */
 const fetchPaginatedPagesSequentially = async (requests) => {
   const results = []
@@ -24,6 +28,7 @@ const fetchPaginatedPagesSequentially = async (requests) => {
  * Hook for fetching schedules
  */
 export const useSchedules = (filters) => {
+  const authReady = useMaintenanceAuthReady()
   const [schedules, setSchedules] = useState([])
   const [loading, setLoading] = useState(false)
   const cacheRef = useRef({ key: null, fetchedAt: 0, data: [] })
@@ -107,10 +112,10 @@ export const useSchedules = (filters) => {
   }, [filters.building, filters.system_type, filters.operating_year])
 
   useEffect(() => {
-    if (!isMaintenanceApiAllowed()) return
+    if (!authReady) return
     // silent để UI lên nhanh hơn nếu có cache
     fetchSchedules({ silent: true })
-  }, [fetchSchedules])
+  }, [fetchSchedules, authReady])
 
   return { schedules, loading, refetch: fetchSchedules }
 }
@@ -128,12 +133,8 @@ export const usePlanItems = () => {
 
     const { silent = false, force = false } = opts || {}
     try {
-      // Lọc theo năm vận hành để giảm dữ liệu và tăng tốc
-      let operating_year = null
-      try {
-        const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
-        if (Number.isFinite(v)) operating_year = v
-      } catch (_) {}
+      // Lọc theo năm vận hành — không fallback năm hiện tại khi chưa chọn
+      const operating_year = getStoredOperatingYear(false)
 
       const nowMs = Date.now()
       const ttlMs = 30 * 1000 // 30s cache

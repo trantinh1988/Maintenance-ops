@@ -120,6 +120,16 @@ const Maintenance = () => {
   const { planItems, refetch: refetchPlanItems } = usePlanItems()
   const { years: operatingYearsList, byBuilding: operatingYearsByBuilding, refetch: refetchOperatingYears } = useOperatingYears()
 
+  const operatingYearSelectOptions = useMemo(() => {
+    const currentYear = dayjs().year()
+    const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
+    const fallbackRange = Array.from({ length: 8 }, (_, i) => currentYear - 5 + i)
+    const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
+      (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
+    )
+    return merged.sort((a, b) => b - a).map((y) => ({ value: y, label: `Năm ${y}` }))
+  }, [operatingYearsList, activeOperatingYear])
+
   // Local state
   const [schedules, setSchedules] = useState([])
   const [dueItems, setDueItems] = useState([])
@@ -372,15 +382,39 @@ const Maintenance = () => {
     return roleCode !== 'admin' && roleCode !== 'manager'
   }
 
+  // Bổ sung Danh mục / Khu vực từ buildingsTree khi API chưa trả đủ
+  const getCategoryNameByBuildingId = (buildingId) => {
+    if (!buildingId || !buildingsTree || !Array.isArray(buildingsTree)) return null
+    const category = findCategoryForBuilding(buildingsTree, buildingId)
+    return category?.name || null
+  }
+
+  const getZoneNameByBuildingId = (buildingId) => {
+    if (!buildingId || !buildingsTree || !Array.isArray(buildingsTree)) return null
+    const zoneId = findZoneForBuilding(buildingsTree, buildingId)
+    if (!zoneId) return null
+    return getZones(buildingsTree).find((z) => z.id === zoneId)?.name || null
+  }
+
+  const enrichedRawSchedules = useMemo(() => {
+    const base = Array.isArray(rawSchedules) ? rawSchedules : []
+    if (!buildingsTree?.length) return base
+    return base.map((item) => ({
+      ...item,
+      category_name: item.category_name || getCategoryNameByBuildingId(item.building),
+      zone_name: item.zone_name || getZoneNameByBuildingId(item.building),
+    }))
+  }, [rawSchedules, buildingsTree])
+
   // Filter schedules when filters change
   useEffect(() => {
     if (!buildingsTree || !Array.isArray(buildingsTree)) {
-      setSchedules(rawSchedules)
+      setSchedules(enrichedRawSchedules)
       return
     }
-    const filtered = filterSchedules(rawSchedules, filters, buildingsTree, getBuildingsByZone)
+    const filtered = filterSchedules(enrichedRawSchedules, filters, buildingsTree, getBuildingsByZone)
     setSchedules(filtered)
-  }, [rawSchedules, filters, buildingsTree])
+  }, [enrichedRawSchedules, filters, buildingsTree])
 
   // Sort 1 lần theo schedules (không sort lại khi user chỉ đổi page)
   const sortedSchedules = useMemo(() => {
@@ -417,16 +451,8 @@ const Maintenance = () => {
   // Công trình "Ngừng" (tab Danh sách công trình bảo trì) — ẩn khỏi Đợt / Tới hạn / Quá hạn
   const batchesExcludingStopped = useMemo(() => {
     if (!batches?.length) return []
-    return filterBatchesExcludingStopped(batches, rawSchedules)
-  }, [batches, rawSchedules])
-
-  // Helper dùng chung: lấy tên Danh mục theo building_id từ buildingsTree
-  // (backend from_schedules chưa trả category_name)
-  const getCategoryNameByBuildingId = (buildingId) => {
-    if (!buildingId || !buildingsTree || !Array.isArray(buildingsTree)) return null
-    const category = findCategoryForBuilding(buildingsTree, buildingId)
-    return category?.name || null
-  }
+    return filterBatchesExcludingStopped(batches, enrichedRawSchedules)
+  }, [batches, enrichedRawSchedules])
 
   // Process batches for due tab - cập nhật từ kế hoạch bảo trì theo thời gian thực
   // Logic chuẩn hóa: Tính toán "Bảo trì tới hạn" dựa trên từng đợt (so_thu_tu_dot) theo thời gian thực
@@ -3554,19 +3580,12 @@ const Maintenance = () => {
                   <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <Space wrap size="middle">
                       <Select
-                        value={activeOperatingYear}
-                        onChange={(year) => setActiveOperatingYear(year)}
+                        value={activeOperatingYear ?? undefined}
+                        onChange={(year) => setActiveOperatingYear(year ?? null)}
+                        allowClear
                         style={{ minWidth: 130 }}
-                        placeholder="Chọn năm"
-                        options={(() => {
-                          const currentYear = dayjs().year()
-                          const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
-                          const fallbackRange = Array.from({ length: 8 }, (_, i) => currentYear - 5 + i)
-                          const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
-                            (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
-                          )
-                          return merged.sort((a, b) => b - a).map((y) => ({ value: y, label: `Năm ${y}` }))
-                        })()}
+                        placeholder="Tất cả năm"
+                        options={operatingYearSelectOptions}
                       />
                       <Button
                         icon={<FilterOutlined />}
@@ -3783,6 +3802,16 @@ const Maintenance = () => {
                           <Select.Option value="inactive" label="Ngừng">Ngừng</Select.Option>
                         </Select>
                       </Col>
+                      <Col flex="1 1 0" style={{ minWidth: 0 }}>
+                        <div style={{ marginBottom: 4, fontSize: 12, color: '#666' }}>Tìm kiếm</div>
+                        <Input
+                          allowClear
+                          placeholder="Tên công trình, hệ thống, danh mục..."
+                          prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
+                          value={filters.search}
+                          onChange={(e) => handleFilterChange('search', e.target.value)}
+                        />
+                      </Col>
                       <Col xs={24} sm={12} md={8} lg={0} flex="0 0 auto" style={{ minWidth: 120 }}>
                         <div style={{ marginBottom: 4, fontSize: 12, color: 'transparent' }}>Đặt lại</div>
                         <Button icon={<ReloadOutlined />} onClick={handleResetFilters} style={{ width: '100%' }}>
@@ -3799,7 +3828,7 @@ const Maintenance = () => {
                     columns={buildingColumns}
                     dataSource={paginatedSchedules}
                     rowKey="id"
-                    loading={loading}
+                    loading={schedulesLoading || loading}
                     sticky={{ offsetHeader: 64 }}
                     rowSelection={{
                       selectedRowKeys,
@@ -4064,19 +4093,12 @@ const Maintenance = () => {
                   <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <Space wrap size="middle">
                       <Select
-                        value={activeOperatingYear}
-                        onChange={(year) => setActiveOperatingYear(year)}
+                        value={activeOperatingYear ?? undefined}
+                        onChange={(year) => setActiveOperatingYear(year ?? null)}
+                        allowClear
                         style={{ minWidth: 130 }}
-                        placeholder="Chọn năm"
-                        options={(() => {
-                          const currentYear = dayjs().year()
-                          const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
-                          const fallbackRange = Array.from({ length: 8 }, (_, i) => currentYear - 5 + i)
-                          const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
-                            (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
-                          )
-                          return merged.sort((a, b) => b - a).map((y) => ({ value: y, label: `Năm ${y}` }))
-                        })()}
+                        placeholder="Tất cả năm"
+                        options={operatingYearSelectOptions}
                       />
                       <Button
                         icon={<FilterOutlined />}
