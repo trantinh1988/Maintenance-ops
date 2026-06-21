@@ -87,7 +87,7 @@ def health_deep(request):
         redis_ok = False
 
     elapsed_ms = int((time.monotonic() - started) * 1000)
-    if elapsed_ms > 8000:
+    if elapsed_ms > 15000:
         return Response(
             {'status': 'slow', 'elapsed_ms': elapsed_ms, 'redis_ok': redis_ok},
             status=503,

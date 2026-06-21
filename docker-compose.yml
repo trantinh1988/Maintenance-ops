@@ -114,13 +114,15 @@ services:
     networks:
       - maintenance_net
     environment:
-      WATCHDOG_PROBE_URL: http://nginx/api/health/deep/
+      WATCHDOG_LIGHT_PROBE_URL: http://nginx/api/health/
+      WATCHDOG_DEEP_PROBE_URL: http://nginx/api/health/deep/
       WATCHDOG_BACKEND_CONTAINER: maintenance_ops_backend
-      WATCHDOG_INTERVAL_SEC: "20"
-      WATCHDOG_FAIL_THRESHOLD: "2"
-      WATCHDOG_RESTART_COOLDOWN_SEC: "60"
-      WATCHDOG_CURL_TIMEOUT_SEC: "12"
-      WATCHDOG_CONCURRENT_PROBES: "8"
+      WATCHDOG_INTERVAL_SEC: "30"
+      WATCHDOG_FAIL_THRESHOLD: "3"
+      WATCHDOG_POST_RESTART_WAIT_SEC: "120"
+      WATCHDOG_CURL_TIMEOUT_SEC: "15"
+      WATCHDOG_MAX_RESTARTS_PER_HOUR: "4"
+      WATCHDOG_DEEP_EVERY_N: "6"
     command: ["sh", "/watchdog.sh"]
 
   # =========================
