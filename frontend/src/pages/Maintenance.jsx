@@ -53,7 +53,8 @@ import {
   DUE_DAYS_THRESHOLD, 
   TAB_KEYS, 
   API_ENDPOINTS,
-  EXPORT_FILENAMES 
+  EXPORT_FILENAMES,
+  OPERATING_YEAR_ALL,
 } from './Maintenance/constants'
 import { 
   getZones, 
@@ -127,7 +128,10 @@ const Maintenance = () => {
     const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
       (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
     )
-    return merged.sort((a, b) => b - a).map((y) => ({ value: y, label: `Năm ${y}` }))
+    return [
+      { value: OPERATING_YEAR_ALL, label: 'Tất cả năm' },
+      ...merged.sort((a, b) => b - a).map((y) => ({ value: y, label: `Năm ${y}` })),
+    ]
   }, [operatingYearsList, activeOperatingYear])
 
   // Local state
@@ -3580,11 +3584,11 @@ const Maintenance = () => {
                   <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <Space wrap size="middle">
                       <Select
-                        value={activeOperatingYear ?? undefined}
-                        onChange={(year) => setActiveOperatingYear(year ?? null)}
-                        allowClear
-                        style={{ minWidth: 130 }}
-                        placeholder="Tất cả năm"
+                        value={activeOperatingYear ?? OPERATING_YEAR_ALL}
+                        onChange={(year) =>
+                          setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)
+                        }
+                        style={{ minWidth: 140 }}
                         options={operatingYearSelectOptions}
                       />
                       <Button
@@ -4093,11 +4097,11 @@ const Maintenance = () => {
                   <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <Space wrap size="middle">
                       <Select
-                        value={activeOperatingYear ?? undefined}
-                        onChange={(year) => setActiveOperatingYear(year ?? null)}
-                        allowClear
-                        style={{ minWidth: 130 }}
-                        placeholder="Tất cả năm"
+                        value={activeOperatingYear ?? OPERATING_YEAR_ALL}
+                        onChange={(year) =>
+                          setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)
+                        }
+                        style={{ minWidth: 140 }}
                         options={operatingYearSelectOptions}
                       />
                       <Button

@@ -27,6 +27,9 @@ export const DEFAULT_CYCLES = [
   { id: 3, ten_chu_ky: 'Chu kỳ 6 tháng', so_thang_moi_dot: 6, so_dot_trong_nam: 2 },
 ]
 
+/** Giá trị Select năm vận hành = hiển thị toàn bộ dữ liệu mọi năm */
+export const OPERATING_YEAR_ALL = 'all'
+
 export const TAB_KEYS = {
   BUILDINGS: 'buildings',
   CYCLES: 'cycles',

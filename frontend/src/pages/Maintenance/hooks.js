@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { message } from 'antd'
-import api, { getResponseData } from '../../utils/api'
+import api, { getAllPaginatedData, getResponseData } from '../../utils/api'
 import { useAuthStore } from '../../store/authStore'
 import { API_ENDPOINTS, DEFAULT_CYCLES } from './constants'
 import { flattenPlanItems } from './utils'
@@ -14,15 +14,6 @@ const isMaintenanceApiAllowed = () => {
 /** Subscribe auth state — refetch khi hydrate xong (tránh tab trống do race condition). */
 const useMaintenanceAuthReady = () =>
   useAuthStore((s) => Boolean(s._hasHydrated && s.isAuthenticated && s.token))
-
-/** Fetch các trang phân trang tuần tự — tránh Promise.all chiếm hết Gunicorn workers. */
-const fetchPaginatedPagesSequentially = async (requests) => {
-  const results = []
-  for (const req of requests) {
-    results.push(await req)
-  }
-  return results
-}
 
 /**
  * Hook for fetching schedules
@@ -47,7 +38,7 @@ export const useSchedules = (filters) => {
       // Hint backend cache TTL (không đổi logic, chỉ tăng tốc)
       params.cache_ttl = 120
 
-      const key = JSON.stringify(params)
+      const key = JSON.stringify({ v: 2, ...params })
       const nowMs = Date.now()
       const ttlMs = 2 * 60 * 1000
       const cached = cacheRef.current
@@ -67,38 +58,11 @@ export const useSchedules = (filters) => {
 
       if (!silent) setLoading(true)
 
-      // Fetch page 1 để lấy count, sau đó fetch các trang còn lại tuần tự
-      const PAGE_SIZE = 100 // backend max_page_size=100
-      const firstRes = await api.get(API_ENDPOINTS.SCHEDULES, {
-        params: { ...params, page: 1, page_size: PAGE_SIZE },
-        timeout: 30000,
+      // LargeResultsPagination max_page_size=50 — lấy đủ mọi trang (trước đây page_size=100 → thiếu PCCC và hệ khác)
+      const allSchedules = await getAllPaginatedData(API_ENDPOINTS.SCHEDULES, params, {
+        pageSize: 50,
+        maxPages: 200,
       })
-      const firstData = firstRes.data
-
-      let allSchedules = []
-      if (Array.isArray(firstData)) {
-        allSchedules = firstData
-      } else if (firstData?.results) {
-        allSchedules = firstData.results
-        const totalCount = firstData.count ?? allSchedules.length
-        const totalPages = Math.ceil(totalCount / PAGE_SIZE)
-        if (totalPages > 1) {
-          const remainingRequests = Array.from({ length: totalPages - 1 }, (_, i) =>
-            api.get(API_ENDPOINTS.SCHEDULES, {
-              params: { ...params, page: i + 2, page_size: PAGE_SIZE },
-              timeout: 30000,
-            })
-          )
-          const remainingResponses = await fetchPaginatedPagesSequentially(remainingRequests)
-          remainingResponses.forEach(res => {
-            const d = res.data
-            const items = Array.isArray(d) ? d : (d?.results || [])
-            allSchedules = [...allSchedules, ...items]
-          })
-        }
-      } else {
-        allSchedules = getResponseData(firstRes) || []
-      }
 
       setSchedules(allSchedules)
       cacheRef.current = { key, fetchedAt: nowMs, data: allSchedules }
