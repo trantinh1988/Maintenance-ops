@@ -145,18 +145,12 @@ const Dashboard = () => {
     }
     load()
 
-    // Thống kê nhanh: refresh mỗi 5 phút (chỉ khi tab hiển thị)
-    const lightInterval = setVisibleInterval(async () => {
-      if (!cancelled) await fetchDashboardData(false)
-    }, 5 * 60 * 1000)
-
     const scheduleInterval = setVisibleInterval(async () => {
       if (!cancelled) await fetchScheduleTasks()
     }, 10 * 60 * 1000)
 
     return () => {
       cancelled = true
-      lightInterval()
       scheduleInterval()
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
