@@ -164,17 +164,14 @@ const Reports = () => {
     }
   }, [location.pathname, location.search])
 
-  // Cập nhật thời gian hiện tại mỗi phút để tính toán real-time và tự động refresh dữ liệu
+  // Cập nhật thời gian hiện tại mỗi phút (chỉ để render — KHÔNG trigger fetchReportData)
   useEffect(() => {
     const interval = setInterval(() => {
-      const now = dayjs()
-      setCurrentTime(now)
-      // Không tự động cập nhật dateRange, để người dùng tự chọn
-      // Nhưng dữ liệu vẫn được lọc theo ngày hiện tại nếu dateRange là null
-    }, 60000) // Cập nhật mỗi 1 phút
+      setCurrentTime(dayjs())
+    }, 60000)
 
     return () => clearInterval(interval)
-  }, [currentTime])
+  }, [])
 
   // Auto-refresh dữ liệu khi bật tính năng
   useEffect(() => {
@@ -191,7 +188,7 @@ const Reports = () => {
     if (activeTab) {
       fetchReportData()
     }
-  }, [activeTab, dateRange, selectedCategory, selectedZone, selectedBuilding, selectedUser, selectedSystem, selectedWorkType, activeOperatingYear, currentTime])
+  }, [activeTab, dateRange, selectedCategory, selectedZone, selectedBuilding, selectedUser, selectedSystem, selectedWorkType, activeOperatingYear])
 
   // Sắp xếp đệ quy các node trong tree theo ID tăng dần
   const sortTreeByIdAsc = (nodes) => {
@@ -349,7 +346,7 @@ const Reports = () => {
         // Ngày -> Lấy từ ngày bắt đầu (execution_date cho PersonnelTask, start_date cho ConstructionWork)
         
         endpoint = '/personnel/tasks'
-        params.page_size = 500 // Lấy nhiều dòng (API max 500/trang)
+        params.page_size = 100 // Khớp backend max_page_size=100
         // Không lấy dữ liệu được tạo từ trang "Kế hoạch thực hiện"
         params.exclude_from_execution_plan = 1
         if (selectedUser) {
@@ -376,7 +373,7 @@ const Reports = () => {
           const cacheBust = { _t: Date.now() }
           // Fetch tất cả trang để lấy đủ dữ liệu từ Công việc định kỳ (Bảo trì)
           const allTasks = []
-          const pageSize = params.page_size || 500
+          const pageSize = params.page_size || 100
           let page = 1
           let hasMore = true
           while (hasMore) {

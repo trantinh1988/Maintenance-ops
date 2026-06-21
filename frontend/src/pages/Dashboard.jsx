@@ -134,6 +134,7 @@ const Dashboard = () => {
   const dashboardFetchingRef = useRef(false)
   const scheduleTasksFetchingRef = useRef(false)
   const dashboardBackoffUntilRef = useRef(0)
+  const scheduleTasksBackoffUntilRef = useRef(0)
 
   useEffect(() => {
     // Không fetch khi auth chưa sẵn sàng — tránh spam request trước khi Zustand rehydrate xong
@@ -155,7 +156,7 @@ const Dashboard = () => {
 
     const scheduleInterval = setVisibleInterval(async () => {
       if (!cancelled) await fetchScheduleTasks()
-    }, 5 * 60 * 1000)
+    }, 10 * 60 * 1000)
 
     return () => {
       cancelled = true
@@ -385,6 +386,7 @@ const Dashboard = () => {
   // Fetch Lịch công tác cho ngày hiện tại (theo thời gian thực)
   const fetchScheduleTasks = async () => {
     if (scheduleTasksFetchingRef.current) return
+    if (shouldSkipFetchDueToBackoff(scheduleTasksBackoffUntilRef.current)) return
     scheduleTasksFetchingRef.current = true
     try {
       const today = dayjs().startOf('day')
@@ -395,26 +397,26 @@ const Dashboard = () => {
       // =========================
       let rawData = []
 
-      // 1.1. PersonnelTask: Bảo trì + Sự cố (exclude_from_execution_plan)
+      // 1.1. PersonnelTask: Bảo trì + Sự cố — phân trang nhỏ, lọc theo ngày trên server
       try {
       const endpoint = '/personnel/tasks/'
       const params = {
         exclude_from_execution_plan: 1,
         page: 1,
-        page_size: 500,
-        cache_ttl: 60,
-        // Lọc theo ngày hiển thị (bao gồm multi-day tasks) để không mất danh sách theo ngày
+        page_size: 100,
+        cache_ttl: 120,
         active_on: todayStr,
       }
 
         const allTasks = []
         let page = 1
         let hasMore = true
+        const maxPages = 5
 
-        while (hasMore) {
+        while (hasMore && page <= maxPages) {
           const response = await api.get(endpoint, {
             params: { ...params, page },
-            timeout: 90000,
+            timeout: 30000,
           })
           if (!response || !response.data) break
 
@@ -433,7 +435,6 @@ const Dashboard = () => {
             hasMore = !!respData?.next
           }
           page += 1
-          if (page > 20) break
         }
         
         // Chỉ lấy maintenance + incident, loại bỏ từ execution plan
@@ -446,13 +447,23 @@ const Dashboard = () => {
 
         rawData.push(...personnelData)
       } catch (err) {
+        const backoff = computeBackoffUntilMs(err)
+        if (backoff) scheduleTasksBackoffUntilRef.current = backoff
         console.error('Error fetching personnel tasks:', err)
       }
       
-      // 1.2. ConstructionWork
+      // 1.2. ConstructionWork — chỉ lấy công việc trong ngày (date_range), có phân trang
       try {
         const constructionResponse = await api
-          .get('/construction-works/', { params: {} })
+          .get('/construction-works/', {
+            params: {
+              page: 1,
+              page_size: 50,
+              'date_range[]': [todayStr, todayStr],
+              cache_ttl: 120,
+            },
+            timeout: 30000,
+          })
           .catch(() => ({ data: [] }))
         const constructionData = getResponseData(constructionResponse) || []
         
@@ -498,11 +509,16 @@ const Dashboard = () => {
         console.error('Error fetching construction works:', error)
       }
       
-      // 1.3. Repairs "Sửa tại công trình"
+      // 1.3. Repairs "Sửa tại công trình" — phân trang, không lấy full bảng
       try {
-        const repairParams = { repair_location: 'at_site' }
+        const repairParams = {
+          repair_location: 'at_site',
+          page: 1,
+          page_size: 50,
+          cache_ttl: 120,
+        }
         const repairsResponse = await api
-          .get('/repairs/', { params: repairParams })
+          .get('/repairs/', { params: repairParams, timeout: 30000 })
           .catch(() => ({ data: [] }))
         const repairsList = getResponseData(repairsResponse) || []
         
