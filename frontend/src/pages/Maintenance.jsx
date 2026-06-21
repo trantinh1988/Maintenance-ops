@@ -30,6 +30,7 @@ import {
   CalendarOutlined,
   FilterOutlined,
   ReloadOutlined,
+  SyncOutlined,
   HomeOutlined,
   EditOutlined,
   DeleteOutlined,
@@ -45,6 +46,7 @@ import {
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import api, { getResponseData } from '../utils/api'
+import { useAuthStore } from '../store/authStore'
 import { fetchFromSchedules } from '../utils/apiCache'
 import { setVisibleInterval } from '../utils/visibilityPoll'
 import dayjs from 'dayjs'
@@ -96,6 +98,8 @@ const getTabBarItemStyle = (text, { hasIcon = true, hasBadge = false } = {}) => 
 const Maintenance = () => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  const userRole = useAuthStore((s) => s.user?.role)
+  const canManageMaintenance = userRole === 'admin' || userRole === 'manager'
   
   // Năm vận hành active: đọc từ localStorage.
   // Trả null khi chưa có giá trị hợp lệ — hiển thị toàn bộ dữ liệu mọi năm thay vì chỉ năm hiện tại.
@@ -183,6 +187,7 @@ const Maintenance = () => {
   const [selectedBuildingInModal, setSelectedBuildingInModal] = useState(null)
   const [buildingSystemTypes, setBuildingSystemTypes] = useState([])
   const [exportLoading, setExportLoading] = useState(false)
+  const [syncSchedulesLoading, setSyncSchedulesLoading] = useState(false)
   const [filterVisible, setFilterVisible] = useState(false)
   const [dueDaysThreshold] = useState(DUE_DAYS_THRESHOLD)
   const [filters, setFilters] = useState({
@@ -2059,6 +2064,37 @@ const Maintenance = () => {
     setBuildingsPagination({ current: 1, pageSize: 20 })
   }
 
+  /** Tạo MaintenanceSchedule từ hệ đã gán trên công trình nhưng chưa có lịch (vd. PCCC thiếu). */
+  const handleSyncMissingSchedules = async () => {
+    try {
+      setSyncSchedulesLoading(true)
+      const body = {}
+      if (filters.category) body.category_id = filters.category
+      const stFilter = Array.isArray(filters.system_type) ? filters.system_type.filter(Boolean) : []
+      if (stFilter.length === 1) {
+        body.system_type_id = stFilter[0]
+      }
+      const res = await api.post('/maintenance/schedules/sync-from-building-systems/', body)
+      const data = res.data || {}
+      const created = Number(data.created) || 0
+      const missing = Number(data.missing) || 0
+      if (created > 0) {
+        message.success(`Đã bổ sung ${created} dòng lịch bảo trì còn thiếu (phát hiện ${missing})`)
+        await refetchSchedules({ force: true })
+        setBuildingsPagination((p) => ({ ...p, current: 1 }))
+      } else if (missing === 0) {
+        message.info('Mọi hệ đã gán trên công trình đều có lịch bảo trì trong phạm vi lọc')
+      } else {
+        message.warning(`Có ${missing} hệ thiếu lịch nhưng chưa tạo được bản ghi mới`)
+      }
+    } catch (error) {
+      console.error('[Maintenance] sync missing schedules:', error)
+      message.error(error.response?.data?.detail || 'Không thể đồng bộ lịch bảo trì thiếu')
+    } finally {
+      setSyncSchedulesLoading(false)
+    }
+  }
+
   const handleDueFilterChange = (key, value) => {
     setDueFilters(prev => {
       const newFilters = { ...prev, [key]: value === 'all' ? undefined : value }
@@ -3599,10 +3635,21 @@ const Maintenance = () => {
                       </Button>
                       <Button
                         icon={<ReloadOutlined />}
-                        onClick={() => refetchSchedules()}
+                        onClick={() => refetchSchedules({ force: true })}
                       >
                         Làm mới
                       </Button>
+                      {canManageMaintenance && (
+                        <Tooltip title="Tạo lịch bảo trì cho các hệ đã gán trên công trình (vd. PCCC) nhưng chưa có trong danh sách. Áp dụng theo bộ lọc Danh mục / Hệ thống hiện tại.">
+                          <Button
+                            icon={<SyncOutlined />}
+                            loading={syncSchedulesLoading}
+                            onClick={handleSyncMissingSchedules}
+                          >
+                            Đồng bộ hệ thiếu
+                          </Button>
+                        </Tooltip>
+                      )}
                       {selectedRowKeys.length > 0 && (
                         <Popconfirm
                           title="Xác nhận xóa"

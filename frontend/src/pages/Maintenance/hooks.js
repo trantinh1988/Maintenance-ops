@@ -38,7 +38,7 @@ export const useSchedules = (filters) => {
       // Hint backend cache TTL (không đổi logic, chỉ tăng tốc)
       params.cache_ttl = 120
 
-      const key = JSON.stringify({ v: 2, ...params })
+      const key = JSON.stringify({ v: 3, ...params })
       const nowMs = Date.now()
       const ttlMs = 2 * 60 * 1000
       const cached = cacheRef.current

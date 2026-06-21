@@ -240,7 +240,16 @@ export const filterSchedules = (schedules, filters, buildingsTree, getBuildingsB
   } else if (filters.category) {
     // Nếu chỉ chọn danh mục, filter theo tất cả công trình trong danh mục đó
     const categoryBuildings = getBuildingsByCategory(buildingsTree, filters.category).map(b => b.id)
-    filtered = filtered.filter(item => categoryBuildings.includes(item.building))
+    const categoryObj = getCategories(buildingsTree).find((c) => c.id === filters.category)
+    const categoryNameNorm = (categoryObj?.name || '').trim().toLowerCase()
+    filtered = filtered.filter((item) => {
+      if (categoryBuildings.includes(item.building)) return true
+      // Fallback: dùng category_name từ API khi cây công trình thiếu node
+      if (categoryNameNorm && (item.category_name || '').trim().toLowerCase() === categoryNameNorm) {
+        return true
+      }
+      return false
+    })
   }
 
   if (filters.system_type) {

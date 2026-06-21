@@ -1735,6 +1735,51 @@ class MaintenanceScheduleViewSet(viewsets.ModelViewSet):
                     raise
         return qs
 
+    @action(detail=False, methods=['post'], url_path='sync-from-building-systems')
+    def sync_from_building_systems(self, request):
+        """
+        Tạo MaintenanceSchedule còn thiếu từ BuildingSystemType (hệ đã gán trên công trình).
+        Body: category_id (optional), system_type_id / system_type_code (optional), dry_run (bool).
+        """
+        from .maintenance_sync import sync_missing_schedules_from_building_systems
+
+        dry_run = str(request.data.get('dry_run', False)).lower() in ('1', 'true', 'yes')
+        category_id = request.data.get('category_id')
+        system_type_id = request.data.get('system_type_id')
+        system_type_code = request.data.get('system_type_code')
+
+        if category_id is not None and str(category_id).strip() != '':
+            try:
+                category_id = int(category_id)
+            except (TypeError, ValueError):
+                return Response(
+                    {'detail': 'category_id không hợp lệ'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            category_id = None
+
+        if system_type_id is not None and str(system_type_id).strip() != '':
+            try:
+                system_type_id = int(system_type_id)
+            except (TypeError, ValueError):
+                return Response(
+                    {'detail': 'system_type_id không hợp lệ'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            system_type_id = None
+
+        result = sync_missing_schedules_from_building_systems(
+            category_id=category_id,
+            system_type_id=system_type_id,
+            system_type_code=system_type_code,
+            dry_run=dry_run,
+        )
+        if not dry_run and result.get('created', 0) > 0:
+            _bump_from_schedules_cache_version()
+        return Response(result)
+
     @action(detail=False, methods=['get'], url_path='operating-years')
     def operating_years(self, request):
         """
