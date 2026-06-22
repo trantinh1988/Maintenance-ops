@@ -616,7 +616,7 @@ const WarrantyProjects = () => {
         onClick={handleAdd}
         className="warranty-tab-add-btn equipment-tab-btn equipment-tab-btn-add btn-ripple"
       >
-        Thêm Công Trình Bảo Hành
+        Thêm Công Trình
       </Button>
     ),
     right: (
@@ -665,39 +665,44 @@ const WarrantyProjects = () => {
             {
               key: 'projects',
               label: (
-                <div className="equipment-tab-btn warranty-tab-btn-main btn-ripple">
-                  <HomeOutlined />
-                  <span>Công trình bảo hành</span>
-                  <Badge count={projects.length} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
+                <div className="warranty-tab-bar-left">
+                  <div className="equipment-tab-btn warranty-tab-btn-main btn-ripple">
+                    <HomeOutlined />
+                    <span>Công Trình</span>
+                    <Badge count={projects.length} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
+                  </div>
+                  <Button
+                    icon={<FilterOutlined />}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setFilterVisible(!filterVisible)
+                    }}
+                    className={`equipment-tab-btn equipment-tab-btn-filter btn-ripple page-pill-btn${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+                  >
+                    Bộ Lọc
+                  </Button>
+                  <Button
+                    icon={<ReloadOutlined />}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      fetchProjects()
+                    }}
+                    className="equipment-tab-btn page-pill-btn page-pill-btn-reload btn-ripple"
+                  >
+                    Làm Mới
+                  </Button>
                 </div>
               ),
               children: (
                 <>
-                  {/* Bộ lọc */}
-                  <div className="page-pill-toolbar" style={{ marginBottom: 16 }}>
-                      <Button
-                        icon={<FilterOutlined />}
-                        onClick={() => setFilterVisible(!filterVisible)}
-                        className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-                      >
-                        Bộ lọc nâng cao
-                      </Button>
-                      <Button
-                        icon={<ReloadOutlined />}
-                        onClick={fetchProjects}
-                        className="page-pill-btn page-pill-btn-reload btn-ripple"
-                      >
-                        Làm mới
-                      </Button>
-                  </div>
-
                     {filterVisible && (
                       <Card
                         size="small"
                         className="fade-in glass"
                         style={{
-                          marginTop: 16,
-                          marginBottom: 0,
+                          marginBottom: 16,
                           borderRadius: 12,
                           boxShadow: 'none',
                           backgroundColor: '#f5f5f5',

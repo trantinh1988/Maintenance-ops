@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
   Card,
-  Tabs,
   DatePicker,
   Select,
   Button,
@@ -2648,7 +2647,6 @@ const Reports = () => {
         )}
       </Card>
 
-      {/* Report Tabs */}
       <Card
         className="fade-in glass"
         style={{
@@ -2657,25 +2655,7 @@ const Reports = () => {
         }}
         bodyStyle={{ padding: '24px' }}
       >
-        <Tabs
-          className="reports-page-tabs"
-          activeKey={activeTab}
-          onChange={(key) => {
-            setActiveTab(key)
-          }}
-          items={[
-            {
-              key: 'employee',
-              label: (
-                <div className="equipment-tab-btn reports-tab-btn-main btn-ripple">
-                  <UserOutlined />
-                  <span>Lịch công tác</span>
-                </div>
-              ),
-            },
-          ]}
-        />
-        <div style={{ marginTop: 16 }}>
+        <div>
           {reportData.length > 0 ? (
             <>
               {activeTab === 'employee' && selectedRowKeys.length > 0 && (
