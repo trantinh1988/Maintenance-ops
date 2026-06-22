@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Table, Tag, Card, Row, Col, Statistic, Avatar, Space, Button, Empty, Input, Tabs, Badge, Modal, Form, Select, message, Popconfirm, Tooltip } from 'antd'
-import { UserOutlined, ReloadOutlined, SearchOutlined, SafetyOutlined, UsergroupAddOutlined, PlusOutlined, EditOutlined, DeleteOutlined, SettingOutlined, HistoryOutlined } from '@ant-design/icons'
+import { UserOutlined, ReloadOutlined, SafetyOutlined, UsergroupAddOutlined, PlusOutlined, EditOutlined, DeleteOutlined, SettingOutlined, HistoryOutlined } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
 
 const Users = () => {
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(false)
-  const [searchText, setSearchText] = useState('')
   const [activeTab, setActiveTab] = useState('admin')
   const [userModalVisible, setUserModalVisible] = useState(false)
   const [editingUser, setEditingUser] = useState(null)
@@ -35,11 +34,6 @@ const Users = () => {
       fetchLoginHistory()
     }
   }, [activeTab])
-
-  useEffect(() => {
-    // Reset pagination khi search thay đổi
-    setPagination({ current: 1, pageSize: 20 })
-  }, [searchText])
 
   const fetchUsers = async () => {
     try {
@@ -92,22 +86,10 @@ const Users = () => {
     return role?.name || roleCode
   }
 
-  const filteredUsers = users.filter(user => {
-    if (!searchText) return true
-    const searchLower = searchText.toLowerCase()
-    return (
-      user.username?.toLowerCase().includes(searchLower) ||
-      user.full_name?.toLowerCase().includes(searchLower) ||
-      user.email?.toLowerCase().includes(searchLower) ||
-      user.department?.toLowerCase().includes(searchLower)
-    )
-  })
-
-  // Filter users by role
   // Tab "Quản trị": Hiển thị user có vai trò "admin" hoặc "manager"
-  const adminUsers = filteredUsers.filter(user => user.role === 'admin' || user.role === 'manager')
+  const adminUsers = users.filter(user => user.role === 'admin' || user.role === 'manager')
   // Tab "Nhân viên": Hiển thị các user còn lại (chủ yếu là "technician")
-  const employeeUsers = filteredUsers.filter(user => user.role !== 'admin' && user.role !== 'manager')
+  const employeeUsers = users.filter(user => user.role !== 'admin' && user.role !== 'manager')
 
   const handleAddUser = (defaultRole = null) => {
     setEditingUser(null)
@@ -497,28 +479,6 @@ const Users = () => {
           </Card>
         </Col>
       </Row>
-
-      {/* Search */}
-      {activeTab !== 'login-history' && activeTab !== 'roles' && (
-      <Card
-        className="fade-in glass"
-        style={{
-          marginBottom: 24,
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
-      >
-        <Input
-          placeholder="Tìm kiếm theo tên, username, email..."
-          prefix={<SearchOutlined />}
-          value={searchText}
-          onChange={(e) => setSearchText(e.target.value)}
-          allowClear
-          size="large"
-          style={{ borderRadius: 8 }}
-        />
-      </Card>
-      )}
 
       {/* Tabs */}
       <Card
