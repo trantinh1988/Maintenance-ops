@@ -4,22 +4,6 @@ import { UserOutlined, ReloadOutlined, SearchOutlined, SafetyOutlined, Usergroup
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
 
-const getTabBarItemWidthCh = (text, { hasIcon = true, hasBadge = false } = {}) =>
-  text.length + (hasIcon ? 2 : 0) + (hasBadge ? 5 : 0) + 4
-
-const TAB_BAR_ITEM_MIN_WIDTH_CH = Math.max(
-  getTabBarItemWidthCh('Thêm người dùng'),
-  getTabBarItemWidthCh('Quản trị', { hasBadge: true }),
-  getTabBarItemWidthCh('Nhân viên', { hasBadge: true }),
-  getTabBarItemWidthCh('Lịch sử đăng nhập', { hasBadge: true }),
-  getTabBarItemWidthCh('Vai trò', { hasBadge: true }),
-)
-
-const tabBarItemStyle = {
-  width: '100%',
-  justifyContent: 'center',
-}
-
 const Users = () => {
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(false)
@@ -383,7 +367,7 @@ const Users = () => {
             <Button
               type="primary"
               icon={<PlusOutlined />}
-              className="users-tab-add-btn"
+              className="users-tab-add-btn equipment-tab-btn equipment-tab-btn-add btn-ripple"
               onClick={() => handleAddUser(activeTab === 'admin' ? 'admin' : null)}
             >
               Thêm người dùng
@@ -545,8 +529,7 @@ const Users = () => {
         }}
       >
         <Tabs
-          className="users-tabs"
-          style={{ '--users-tab-min-width': `${TAB_BAR_ITEM_MIN_WIDTH_CH}ch` }}
+          className="users-tabs users-page-tabs"
           activeKey={activeTab}
           onChange={setActiveTab}
           tabBarExtraContent={tabBarExtraContent}
@@ -554,11 +537,11 @@ const Users = () => {
             {
               key: 'admin',
               label: (
-                <Space style={tabBarItemStyle}>
+                <div className="equipment-tab-btn users-tab-btn-admin btn-ripple">
                   <SafetyOutlined />
                   <span>Quản trị</span>
                   <Badge count={adminUsers.length} style={{ backgroundColor: '#ff4d4f' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <div>
@@ -593,11 +576,11 @@ const Users = () => {
             {
               key: 'employee',
               label: (
-                <Space style={tabBarItemStyle}>
+                <div className="equipment-tab-btn users-tab-btn-employee btn-ripple">
                   <UsergroupAddOutlined />
                   <span>Nhân viên</span>
                   <Badge count={employeeUsers.length} style={{ backgroundColor: '#1890ff' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <div>
@@ -632,11 +615,11 @@ const Users = () => {
             {
               key: 'login-history',
               label: (
-                <Space style={tabBarItemStyle}>
+                <div className="equipment-tab-btn users-tab-btn-login-history btn-ripple">
                   <HistoryOutlined />
                   <span>Lịch sử đăng nhập</span>
                   <Badge count={loginHistory.length} style={{ backgroundColor: '#13c2c2' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <div>
@@ -644,6 +627,7 @@ const Users = () => {
                     <Button
                       icon={<ReloadOutlined />}
                       onClick={fetchLoginHistory}
+                      className="page-pill-btn page-pill-btn-reload btn-ripple"
                     >
                       Làm mới
                     </Button>
@@ -733,11 +717,11 @@ const Users = () => {
             {
               key: 'roles',
               label: (
-                <Space style={tabBarItemStyle}>
+                <div className="equipment-tab-btn users-tab-btn-roles btn-ripple">
                   <SettingOutlined />
                   <span>Vai trò</span>
                   <Badge count={roles.length} style={{ backgroundColor: '#722ed1' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <div>
@@ -749,6 +733,7 @@ const Users = () => {
                       type="primary"
                       icon={<PlusOutlined />}
                       onClick={handleAddRole}
+                      className="page-pill-btn page-pill-btn-add btn-ripple"
                     >
                       Thêm vai trò
                     </Button>

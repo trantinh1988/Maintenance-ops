@@ -522,13 +522,13 @@ body {
   text-align: left;
 }
 
-/* Users: nút Thêm và tab cùng kích thước */
+/* Users: layout tab bar (legacy — pill style dùng .users-page-tabs) */
 .users-tabs .ant-tabs-extra-content {
   display: flex;
   align-items: stretch;
 }
 
-.users-tabs .users-tab-add-btn {
+.users-tabs:not(.users-page-tabs) .users-tab-add-btn {
   min-width: var(--users-tab-min-width, 28ch) !important;
   width: var(--users-tab-min-width, 28ch) !important;
   height: auto !important;
@@ -540,13 +540,13 @@ body {
   justify-content: center !important;
 }
 
-.users-tabs .ant-tabs-tab {
+.users-tabs:not(.users-page-tabs) .ant-tabs-tab {
   min-width: var(--users-tab-min-width, 28ch) !important;
   width: var(--users-tab-min-width, 28ch) !important;
   justify-content: center !important;
 }
 
-.users-tabs .ant-tabs-tab .ant-tabs-tab-btn {
+.users-tabs:not(.users-page-tabs) .ant-tabs-tab .ant-tabs-tab-btn {
   width: 100%;
   text-align: center;
 }
@@ -574,35 +574,45 @@ body {
 .equipment-page-tabs,
 .maintenance-page-tabs,
 .maintenance-history-page-tabs,
-.warranty-page-tabs {
+.warranty-page-tabs,
+.users-page-tabs,
+.reports-page-tabs {
   --pill-tab-accent: #1890ff;
 }
 
 .equipment-page-tabs .ant-tabs-nav,
 .maintenance-page-tabs .ant-tabs-nav,
 .maintenance-history-page-tabs .ant-tabs-nav,
-.warranty-page-tabs .ant-tabs-nav {
+.warranty-page-tabs .ant-tabs-nav,
+.users-page-tabs .ant-tabs-nav,
+.reports-page-tabs .ant-tabs-nav {
   margin-bottom: 16px;
 }
 
 .equipment-page-tabs .ant-tabs-nav::before,
 .maintenance-page-tabs .ant-tabs-nav::before,
 .maintenance-history-page-tabs .ant-tabs-nav::before,
-.warranty-page-tabs .ant-tabs-nav::before {
+.warranty-page-tabs .ant-tabs-nav::before,
+.users-page-tabs .ant-tabs-nav::before,
+.reports-page-tabs .ant-tabs-nav::before {
   border-bottom: none !important;
 }
 
 .equipment-page-tabs .ant-tabs-ink-bar,
 .maintenance-page-tabs .ant-tabs-ink-bar,
 .maintenance-history-page-tabs .ant-tabs-ink-bar,
-.warranty-page-tabs .ant-tabs-ink-bar {
+.warranty-page-tabs .ant-tabs-ink-bar,
+.users-page-tabs .ant-tabs-ink-bar,
+.reports-page-tabs .ant-tabs-ink-bar {
   display: none !important;
 }
 
 .equipment-page-tabs .ant-tabs-tab,
 .maintenance-page-tabs .ant-tabs-tab,
 .maintenance-history-page-tabs .ant-tabs-tab,
-.warranty-page-tabs .ant-tabs-tab {
+.warranty-page-tabs .ant-tabs-tab,
+.users-page-tabs .ant-tabs-tab,
+.reports-page-tabs .ant-tabs-tab {
   padding: 0 !important;
   margin: 0 5px !important;
   border: none !important;
@@ -612,7 +622,9 @@ body {
 .equipment-page-tabs .ant-tabs-tab .ant-tabs-tab-btn,
 .maintenance-page-tabs .ant-tabs-tab .ant-tabs-tab-btn,
 .maintenance-history-page-tabs .ant-tabs-tab .ant-tabs-tab-btn,
-.warranty-page-tabs .ant-tabs-tab .ant-tabs-tab-btn {
+.warranty-page-tabs .ant-tabs-tab .ant-tabs-tab-btn,
+.users-page-tabs .ant-tabs-tab .ant-tabs-tab-btn,
+.reports-page-tabs .ant-tabs-tab .ant-tabs-tab-btn {
   padding: 0 !important;
   width: auto !important;
   text-align: center;
@@ -621,7 +633,9 @@ body {
 .equipment-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn,
 .maintenance-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn,
 .maintenance-history-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn,
-.warranty-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
+.warranty-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn,
+.users-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn,
+.reports-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
   color: inherit !important;
   font-weight: inherit !important;
 }
@@ -630,6 +644,8 @@ body {
 .maintenance-page-tabs .equipment-tab-btn,
 .maintenance-history-page-tabs .equipment-tab-btn,
 .warranty-page-tabs .equipment-tab-btn,
+.users-page-tabs .equipment-tab-btn,
+.reports-page-tabs .equipment-tab-btn,
 .page-pill-toolbar .ant-btn.page-pill-btn {
   display: inline-flex;
   align-items: center;
@@ -650,10 +666,16 @@ body {
   height: auto !important;
 }
 
+.ant-btn.page-pill-btn {
+  height: auto !important;
+}
+
 .equipment-page-tabs .equipment-tab-btn:hover,
 .maintenance-page-tabs .equipment-tab-btn:hover,
 .maintenance-history-page-tabs .equipment-tab-btn:hover,
 .warranty-page-tabs .equipment-tab-btn:hover,
+.users-page-tabs .equipment-tab-btn:hover,
+.reports-page-tabs .equipment-tab-btn:hover,
 .page-pill-toolbar .ant-btn.page-pill-btn:hover {
   transform: translateY(-2px);
 }
@@ -662,6 +684,8 @@ body {
 .maintenance-page-tabs .equipment-tab-btn:active,
 .maintenance-history-page-tabs .equipment-tab-btn:active,
 .warranty-page-tabs .equipment-tab-btn:active,
+.users-page-tabs .equipment-tab-btn:active,
+.reports-page-tabs .equipment-tab-btn:active,
 .page-pill-toolbar .ant-btn.page-pill-btn:active {
   transform: translateY(0);
 }
@@ -671,7 +695,9 @@ body {
 .maintenance-page-tabs .equipment-tab-btn-add,
 .maintenance-history-page-tabs .equipment-tab-btn-add,
 .warranty-page-tabs .equipment-tab-btn-add,
-.page-pill-toolbar .page-pill-btn-add {
+.users-page-tabs .equipment-tab-btn-add,
+.page-pill-toolbar .page-pill-btn-add,
+.page-pill-btn.page-pill-btn-add {
   background: linear-gradient(135deg, #1890ff 0%, #096dd9 100%) !important;
   color: #fff !important;
   border-color: #1890ff !important;
@@ -683,7 +709,9 @@ body {
 .maintenance-page-tabs .equipment-tab-btn-add:hover,
 .maintenance-history-page-tabs .equipment-tab-btn-add:hover,
 .warranty-page-tabs .equipment-tab-btn-add:hover,
-.page-pill-toolbar .page-pill-btn-add:hover {
+.users-page-tabs .equipment-tab-btn-add:hover,
+.page-pill-toolbar .page-pill-btn-add:hover,
+.page-pill-btn.page-pill-btn-add:hover {
   box-shadow: 0 6px 16px rgba(24, 144, 255, 0.45) !important;
   filter: brightness(1.05);
 }
@@ -762,7 +790,8 @@ body {
 
 .page-pill-toolbar .page-pill-btn-reload,
 .maintenance-history-page-tabs .page-pill-btn-reload,
-.warranty-page-tabs .page-pill-btn-reload {
+.warranty-page-tabs .page-pill-btn-reload,
+.page-pill-btn.page-pill-btn-reload {
   background: #fff !important;
   color: rgba(0, 0, 0, 0.88) !important;
   border-color: #d9d9d9 !important;
@@ -771,7 +800,8 @@ body {
 
 .page-pill-toolbar .page-pill-btn-reload:hover,
 .maintenance-history-page-tabs .page-pill-btn-reload:hover,
-.warranty-page-tabs .page-pill-btn-reload:hover {
+.warranty-page-tabs .page-pill-btn-reload:hover,
+.page-pill-btn.page-pill-btn-reload:hover {
   border-color: #1890ff !important;
   color: #1890ff !important;
   box-shadow: 0 4px 12px rgba(24, 144, 255, 0.18) !important;
@@ -796,6 +826,46 @@ body {
   align-items: center;
   gap: 8px;
   margin-bottom: 16px;
+}
+
+.page-action-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.page-action-bar .page-pill-toolbar {
+  margin-bottom: 0;
+}
+
+.page-pill-toolbar .page-pill-btn-export {
+  background: #fff !important;
+  color: rgba(0, 0, 0, 0.88) !important;
+  border-color: #d9d9d9 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06) !important;
+}
+
+.page-pill-toolbar .page-pill-btn-export:hover {
+  border-color: #667eea !important;
+  color: #667eea !important;
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.18) !important;
+}
+
+.page-pill-toolbar .page-pill-btn-warning,
+.page-pill-btn.page-pill-btn-warning {
+  background: linear-gradient(135deg, #fa8c16 0%, #d46b08 100%) !important;
+  color: #fff !important;
+  border-color: #fa8c16 !important;
+  box-shadow: 0 3px 10px rgba(250, 140, 22, 0.35) !important;
+}
+
+.page-pill-toolbar .page-pill-btn-warning:hover,
+.page-pill-btn.page-pill-btn-warning:hover {
+  box-shadow: 0 6px 16px rgba(250, 140, 22, 0.45) !important;
+  filter: brightness(1.05);
 }
 
 .equipment-page-tabs .equipment-tab-btn-filter {
@@ -943,6 +1013,71 @@ body {
 }
 
 .warranty-page-tabs .warranty-tab-add-btn {
+  border-radius: 10px !important;
+  margin: 0 0 0 8px !important;
+  padding: 10px 18px !important;
+  font-weight: 600 !important;
+  height: auto !important;
+}
+
+/* Quản lý người dùng: màu từng tab */
+.users-page-tabs .users-tab-btn-admin {
+  --pill-tab-accent: #ff4d4f;
+}
+
+.users-page-tabs .users-tab-btn-employee {
+  --pill-tab-accent: #1890ff;
+}
+
+.users-page-tabs .users-tab-btn-login-history {
+  --pill-tab-accent: #13c2c2;
+}
+
+.users-page-tabs .users-tab-btn-roles {
+  --pill-tab-accent: #722ed1;
+}
+
+.users-page-tabs .users-tab-btn-admin,
+.users-page-tabs .users-tab-btn-employee,
+.users-page-tabs .users-tab-btn-login-history,
+.users-page-tabs .users-tab-btn-roles,
+.reports-page-tabs .reports-tab-btn-main {
+  background: #fff;
+  color: rgba(0, 0, 0, 0.88);
+  border-color: #d9d9d9;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.users-page-tabs .users-tab-btn-admin:hover,
+.users-page-tabs .users-tab-btn-employee:hover,
+.users-page-tabs .users-tab-btn-login-history:hover,
+.users-page-tabs .users-tab-btn-roles:hover,
+.reports-page-tabs .reports-tab-btn-main:hover {
+  border-color: var(--pill-tab-accent);
+  color: var(--pill-tab-accent);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--pill-tab-accent) 22%, transparent);
+}
+
+.users-page-tabs .ant-tabs-tab-active .users-tab-btn-admin,
+.users-page-tabs .ant-tabs-tab-active .users-tab-btn-employee,
+.users-page-tabs .ant-tabs-tab-active .users-tab-btn-login-history,
+.users-page-tabs .ant-tabs-tab-active .users-tab-btn-roles,
+.reports-page-tabs .ant-tabs-tab-active .reports-tab-btn-main {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--pill-tab-accent) 14%, transparent) 0%,
+    color-mix(in srgb, var(--pill-tab-accent) 10%, transparent) 100%
+  );
+  color: var(--pill-tab-accent) !important;
+  border-color: var(--pill-tab-accent);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--pill-tab-accent) 22%, transparent);
+}
+
+.reports-page-tabs .reports-tab-btn-main {
+  --pill-tab-accent: #1890ff;
+}
+
+.users-page-tabs .users-tab-add-btn {
   border-radius: 10px !important;
   margin: 0 0 0 8px !important;
   padding: 10px 18px !important;

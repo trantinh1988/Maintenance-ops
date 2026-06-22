@@ -2242,8 +2242,8 @@ const Reports = () => {
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
       >
-        <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-          <Space wrap>
+        <div className="page-action-bar">
+          <div className="page-pill-toolbar">
             <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
             <Select
               value={availableYearsFromData.length > 0 && availableYearsFromData.includes(activeOperatingYear) ? activeOperatingYear : (availableYearsFromData[0] ?? dayjs().year())}
@@ -2258,12 +2258,14 @@ const Reports = () => {
             <Button
               icon={<FilterOutlined />}
               onClick={() => setFilterVisible(!filterVisible)}
+              className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
             >
               Bộ lọc
             </Button>
             <Button
               icon={<ReloadOutlined />}
               onClick={fetchReportData}
+              className="page-pill-btn page-pill-btn-reload btn-ripple"
             >
               Làm mới
             </Button>
@@ -2271,20 +2273,21 @@ const Reports = () => {
               type="primary"
               icon={<SearchOutlined />}
               onClick={fetchReportData}
+              className="page-pill-btn page-pill-btn-add btn-ripple"
             >
               Tìm kiếm
             </Button>
-          </Space>
-          <Space wrap>
+          </div>
+          <div className="page-pill-toolbar">
             <Button
-              className="export-button-hover"
+              className="page-pill-btn page-pill-btn-export btn-ripple"
               icon={<PrinterOutlined />}
               onClick={handleExportPDF}
             >
               In
             </Button>
             <Button
-              className="export-button-hover"
+              className="page-pill-btn page-pill-btn-export btn-ripple"
               icon={<FileExcelOutlined />}
               onClick={handleExportExcel}
               loading={exportLoading}
@@ -2292,14 +2295,14 @@ const Reports = () => {
               Xuất Excel
             </Button>
             <Button
-              className="export-button-hover"
+              className="page-pill-btn page-pill-btn-export btn-ripple"
               icon={<FilePdfOutlined />}
               onClick={handleExportPDF}
               loading={exportLoading}
             >
               Xuất PDF
             </Button>
-          </Space>
+          </div>
         </div>
 
         {/* Quick stats cards */}
@@ -2653,6 +2656,7 @@ const Reports = () => {
         bodyStyle={{ padding: '24px' }}
       >
         <Tabs
+          className="reports-page-tabs"
           activeKey={activeTab}
           onChange={(key) => {
             setActiveTab(key)
@@ -2661,10 +2665,10 @@ const Reports = () => {
             {
               key: 'employee',
               label: (
-                <Space>
+                <div className="equipment-tab-btn reports-tab-btn-main btn-ripple">
                   <UserOutlined />
                   <span>Lịch công tác</span>
-                </Space>
+                </div>
               ),
             },
           ]}
@@ -2690,7 +2694,7 @@ const Reports = () => {
                       type="primary"
                       icon={<PauseCircleOutlined />}
                       loading={pauseLoading}
-                      style={{ background: '#fa8c16', borderColor: '#fa8c16' }}
+                      className="page-pill-btn page-pill-btn-warning btn-ripple"
                     >
                       Tạm ngưng
                     </Button>

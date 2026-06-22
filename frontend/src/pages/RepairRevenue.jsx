@@ -377,8 +377,8 @@ const RepairRevenue = () => {
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
       >
-        <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-          <Space wrap>
+        <div className="page-action-bar">
+          <div className="page-pill-toolbar">
             <Select
               value={activeOperatingYear}
               onChange={(year) => setActiveOperatingYear(year)}
@@ -393,39 +393,47 @@ const RepairRevenue = () => {
                 return merged.map((y) => ({ label: String(y), value: y }))
               })()}
             />
-            <Button icon={<FilterOutlined />} onClick={() => setFilterVisible(!filterVisible)}>
+            <Button
+              icon={<FilterOutlined />}
+              onClick={() => setFilterVisible(!filterVisible)}
+              className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+            >
               Bộ lọc
             </Button>
-            <Button className="export-button-hover" icon={<ReloadOutlined />} onClick={fetchRepairs}>
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={fetchRepairs}
+              className="page-pill-btn page-pill-btn-reload btn-ripple"
+            >
               Làm mới
             </Button>
             <span style={{ color: 'rgba(0,0,0,0.65)', fontWeight: 600 }}>
               Tổng chi phí: {formatCost(totalCost)}
             </span>
-          </Space>
-          <Space wrap>
+          </div>
+          <div className="page-pill-toolbar">
             <Button
-              className="export-button-hover"
+              className="page-pill-btn page-pill-btn-export btn-ripple"
               icon={<PrinterOutlined />}
               onClick={handlePrint}
             >
               In
             </Button>
             <Button
-              className="export-button-hover"
+              className="page-pill-btn page-pill-btn-export btn-ripple"
               icon={<FileExcelOutlined />}
               onClick={handleExportExcel}
             >
               Xuất Excel
             </Button>
             <Button
-              className="export-button-hover"
+              className="page-pill-btn page-pill-btn-export btn-ripple"
               icon={<FilePdfOutlined />}
               onClick={handleExportPDF}
             >
               Xuất PDF
             </Button>
-          </Space>
+          </div>
         </div>
 
         {filterVisible && (
