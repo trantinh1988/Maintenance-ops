@@ -2143,6 +2143,13 @@ const Maintenance = () => {
     navigate(`/maintenance/plans?schedule_id=${item.schedule_id}&dot=${item.so_thu_tu_dot}`)
   }
 
+  const handleViewSystemDetails = (record) => {
+    const buildingId = record?.building ?? record?.building_id
+    const systemTypeId = record?.system_type ?? record?.system_type_id
+    if (!buildingId || !systemTypeId) return
+    navigate(`/buildings/${buildingId}/systems/${systemTypeId}`)
+  }
+
   // Cycle management handlers
   const handleCreateCycle = () => {
     setEditingCycle(null)
@@ -3296,7 +3303,10 @@ const Maintenance = () => {
             <Button
               type="link"
               icon={<EditOutlined />}
-              onClick={() => handleEdit(record)}
+              onClick={(e) => {
+                e.stopPropagation()
+                handleEdit(record)
+              }}
             />
           </Tooltip>
         </Space>
@@ -3913,6 +3923,19 @@ const Maintenance = () => {
                     scroll={{ 
                       x: 1000,
                     }}
+                    onRow={(record) => ({
+                      onClick: (e) => {
+                        if (
+                          e.target.closest('.ant-checkbox-wrapper') ||
+                          e.target.closest('button') ||
+                          e.target.closest('a')
+                        ) {
+                          return
+                        }
+                        handleViewSystemDetails(record)
+                      },
+                      style: { cursor: 'pointer' },
+                    })}
                   />
                   {/* Thanh phân trang tùy chỉnh */}
                   {schedules.length > 0 && (
