@@ -646,7 +646,8 @@ body {
 .warranty-page-tabs .equipment-tab-btn,
 .users-page-tabs .equipment-tab-btn,
 .reports-page-tabs .equipment-tab-btn,
-.page-pill-toolbar .ant-btn.page-pill-btn {
+.page-pill-toolbar .ant-btn.page-pill-btn,
+.ant-btn.page-pill-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -676,7 +677,8 @@ body {
 .warranty-page-tabs .equipment-tab-btn:hover,
 .users-page-tabs .equipment-tab-btn:hover,
 .reports-page-tabs .equipment-tab-btn:hover,
-.page-pill-toolbar .ant-btn.page-pill-btn:hover {
+.page-pill-toolbar .ant-btn.page-pill-btn:hover,
+.ant-btn.page-pill-btn:hover {
   transform: translateY(-2px);
 }
 
@@ -686,7 +688,8 @@ body {
 .warranty-page-tabs .equipment-tab-btn:active,
 .users-page-tabs .equipment-tab-btn:active,
 .reports-page-tabs .equipment-tab-btn:active,
-.page-pill-toolbar .ant-btn.page-pill-btn:active {
+.page-pill-toolbar .ant-btn.page-pill-btn:active,
+.ant-btn.page-pill-btn:active {
   transform: translateY(0);
 }
 
@@ -848,7 +851,7 @@ body {
   flex-wrap: nowrap;
 }
 
-.page-action-bar-with-year > .page-pill-toolbar:first-child {
+.page-action-bar-with-year > .page-pill-toolbar-left {
   justify-self: start;
 }
 
@@ -856,7 +859,7 @@ body {
   justify-self: center;
 }
 
-.page-action-bar-with-year > .page-pill-toolbar:last-child {
+.page-action-bar-with-year > .page-pill-toolbar-right {
   justify-self: end;
 }
 
@@ -875,9 +878,9 @@ body {
     justify-items: stretch;
   }
 
-  .page-action-bar-with-year > .page-pill-toolbar:first-child,
+  .page-action-bar-with-year > .page-pill-toolbar-left,
   .page-action-bar-with-year > .page-pill-toolbar-center,
-  .page-action-bar-with-year > .page-pill-toolbar:last-child {
+  .page-action-bar-with-year > .page-pill-toolbar-right {
     justify-self: stretch;
   }
 
@@ -886,14 +889,16 @@ body {
   }
 }
 
-.page-pill-toolbar .page-pill-btn-export {
+.page-pill-toolbar .page-pill-btn-export,
+.page-pill-btn.page-pill-btn-export {
   background: #fff !important;
   color: rgba(0, 0, 0, 0.88) !important;
   border-color: #d9d9d9 !important;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06) !important;
 }
 
-.page-pill-toolbar .page-pill-btn-export:hover {
+.page-pill-toolbar .page-pill-btn-export:hover,
+.page-pill-btn.page-pill-btn-export:hover {
   border-color: #667eea !important;
   color: #667eea !important;
   box-shadow: 0 4px 12px rgba(102, 126, 234, 0.18) !important;

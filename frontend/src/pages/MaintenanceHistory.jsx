@@ -766,7 +766,7 @@ const MaintenanceHistory = () => {
         icon={<PrinterOutlined />}
         onClick={handlePrint}
         loading={exportLoading}
-        size="small"
+        className="page-pill-btn page-pill-btn-export btn-ripple"
       >
         In
       </Button>
@@ -774,7 +774,7 @@ const MaintenanceHistory = () => {
         icon={<FileExcelOutlined />}
         onClick={handleExportExcel}
         loading={exportLoading}
-        size="small"
+        className="page-pill-btn page-pill-btn-export btn-ripple"
       >
         Xuất Excel
       </Button>
@@ -782,7 +782,7 @@ const MaintenanceHistory = () => {
         icon={<FilePdfOutlined />}
         onClick={handleExportPDF}
         loading={exportLoading}
-        size="small"
+        className="page-pill-btn page-pill-btn-export btn-ripple"
       >
         Xuất PDF
       </Button>

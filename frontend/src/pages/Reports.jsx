@@ -2242,19 +2242,8 @@ const Reports = () => {
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
       >
-        <div className="page-action-bar">
-          <div className="page-pill-toolbar">
-            <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-            <Select
-              value={availableYearsFromData.length > 0 && availableYearsFromData.includes(activeOperatingYear) ? activeOperatingYear : (availableYearsFromData[0] ?? dayjs().year())}
-              onChange={(year) => setActiveOperatingYear(year)}
-              style={{ minWidth: 130 }}
-              options={
-                availableYearsFromData.length > 0
-                  ? availableYearsFromData.map((y) => ({ label: String(y), value: y }))
-                  : [{ label: String(dayjs().year()), value: dayjs().year() }]
-              }
-            />
+        <div className="page-action-bar page-action-bar-with-year">
+          <div className="page-pill-toolbar page-pill-toolbar-left">
             <Button
               icon={<FilterOutlined />}
               onClick={() => setFilterVisible(!filterVisible)}
@@ -2278,7 +2267,20 @@ const Reports = () => {
               Tìm kiếm
             </Button>
           </div>
-          <div className="page-pill-toolbar">
+          <div className="page-pill-toolbar page-pill-toolbar-center">
+            <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+            <Select
+              value={availableYearsFromData.length > 0 && availableYearsFromData.includes(activeOperatingYear) ? activeOperatingYear : (availableYearsFromData[0] ?? dayjs().year())}
+              onChange={(year) => setActiveOperatingYear(year)}
+              style={{ minWidth: 130 }}
+              options={
+                availableYearsFromData.length > 0
+                  ? availableYearsFromData.map((y) => ({ label: String(y), value: y }))
+                  : [{ label: String(dayjs().year()), value: dayjs().year() }]
+              }
+            />
+          </div>
+          <div className="page-pill-toolbar page-pill-toolbar-right">
             <Button
               className="page-pill-btn page-pill-btn-export btn-ripple"
               icon={<PrinterOutlined />}

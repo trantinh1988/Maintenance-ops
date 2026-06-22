@@ -624,7 +624,7 @@ const WarrantyProjects = () => {
         <Button
           icon={<PrinterOutlined />}
           onClick={handlePrint}
-          size="small"
+          className="page-pill-btn page-pill-btn-export btn-ripple"
         >
           In
         </Button>
@@ -632,7 +632,7 @@ const WarrantyProjects = () => {
           icon={<FileExcelOutlined />}
           onClick={handleExportExcel}
           loading={exportLoading}
-          size="small"
+          className="page-pill-btn page-pill-btn-export btn-ripple"
         >
           Xuất Excel
         </Button>
@@ -640,7 +640,7 @@ const WarrantyProjects = () => {
           icon={<FilePdfOutlined />}
           onClick={handleExportPDF}
           loading={exportLoading}
-          size="small"
+          className="page-pill-btn page-pill-btn-export btn-ripple"
         >
           Xuất PDF
         </Button>

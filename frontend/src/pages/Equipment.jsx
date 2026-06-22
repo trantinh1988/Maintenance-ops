@@ -1019,9 +1019,9 @@ const Equipment = () => {
         />
         {activeTab === 'category' && (
           <>
-            <Button icon={<PrinterOutlined />} onClick={handlePrint} loading={exportLoading} size="small">In</Button>
-            <Button icon={<FileExcelOutlined />} onClick={handleExportExcel} loading={exportLoading} size="small">Xuất Excel</Button>
-            <Button icon={<FilePdfOutlined />} onClick={handleExportPDF} loading={exportLoading} size="small">Xuất PDF</Button>
+            <Button icon={<PrinterOutlined />} onClick={handlePrint} loading={exportLoading} className="page-pill-btn page-pill-btn-export btn-ripple">In</Button>
+            <Button icon={<FileExcelOutlined />} onClick={handleExportExcel} loading={exportLoading} className="page-pill-btn page-pill-btn-export btn-ripple">Xuất Excel</Button>
+            <Button icon={<FilePdfOutlined />} onClick={handleExportPDF} loading={exportLoading} className="page-pill-btn page-pill-btn-export btn-ripple">Xuất PDF</Button>
           </>
         )}
       </Space>

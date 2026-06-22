@@ -3550,7 +3550,7 @@ const Maintenance = () => {
                 icon={<PrinterOutlined />}
                 onClick={tabExportActions.print}
                 loading={exportLoading}
-                size="small"
+                className="page-pill-btn page-pill-btn-export btn-ripple"
               >
                 In
               </Button>
@@ -3558,7 +3558,7 @@ const Maintenance = () => {
                 icon={<FileExcelOutlined />}
                 onClick={tabExportActions.excel}
                 loading={exportLoading}
-                size="small"
+                className="page-pill-btn page-pill-btn-export btn-ripple"
               >
                 Xuất Excel
               </Button>
@@ -3566,7 +3566,7 @@ const Maintenance = () => {
                 icon={<FilePdfOutlined />}
                 onClick={tabExportActions.pdf}
                 loading={exportLoading}
-                size="small"
+                className="page-pill-btn page-pill-btn-export btn-ripple"
               >
                 Xuất PDF
               </Button>

@@ -804,8 +804,8 @@ const ConstructionWork = () => {
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
       >
-        <div className="page-action-bar">
-          <div className="page-pill-toolbar">
+        <div className="page-action-bar page-action-bar-with-year">
+          <div className="page-pill-toolbar page-pill-toolbar-left">
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -814,20 +814,6 @@ const ConstructionWork = () => {
             >
               Thêm công việc thi công
             </Button>
-            <Select
-              value={activeOperatingYear}
-              onChange={(year) => setActiveOperatingYear(year)}
-              style={{ minWidth: 130 }}
-              options={(() => {
-                const currentYear = dayjs().year()
-                const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
-                const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
-                const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
-                  (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
-                ).sort((a, b) => b - a)
-                return merged.map((y) => ({ label: String(y), value: y }))
-              })()}
-            />
             <Button
               icon={<FilterOutlined />}
               onClick={() => setFilterVisible(!filterVisible)}
@@ -843,7 +829,24 @@ const ConstructionWork = () => {
               Làm mới
             </Button>
           </div>
-          <div className="page-pill-toolbar">
+          <div className="page-pill-toolbar page-pill-toolbar-center">
+            <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+            <Select
+              value={activeOperatingYear}
+              onChange={(year) => setActiveOperatingYear(year)}
+              style={{ minWidth: 130 }}
+              options={(() => {
+                const currentYear = dayjs().year()
+                const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
+                const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
+                const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
+                  (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
+                ).sort((a, b) => b - a)
+                return merged.map((y) => ({ label: String(y), value: y }))
+              })()}
+            />
+          </div>
+          <div className="page-pill-toolbar page-pill-toolbar-right">
             <Button
               className="page-pill-btn page-pill-btn-export btn-ripple"
               icon={<PrinterOutlined />}

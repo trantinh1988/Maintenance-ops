@@ -378,7 +378,7 @@ const RepairRevenue = () => {
         }}
       >
         <div className="page-action-bar page-action-bar-with-year">
-          <div className="page-pill-toolbar">
+          <div className="page-pill-toolbar page-pill-toolbar-left">
             <Button
               icon={<FilterOutlined />}
               onClick={() => setFilterVisible(!filterVisible)}
@@ -414,7 +414,7 @@ const RepairRevenue = () => {
               })()}
             />
           </div>
-          <div className="page-pill-toolbar">
+          <div className="page-pill-toolbar page-pill-toolbar-right">
             <Button
               className="page-pill-btn page-pill-btn-export btn-ripple"
               icon={<PrinterOutlined />}
