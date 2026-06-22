@@ -49,6 +49,9 @@ const { TextArea } = Input
 const { RangePicker } = DatePicker
 const { Panel } = Collapse
 
+/** 7 ngày liền kề: 2 ngày trước + hôm nay + 4 ngày sau */
+const getDefaultMaintenanceDateRange = () => [dayjs().subtract(2, 'day'), dayjs().add(4, 'day')]
+
 const Assignments = () => {
   const location = useLocation()
   const isMaintenancePage = location.pathname === '/assignments/add'
@@ -72,8 +75,6 @@ const Assignments = () => {
   const [selectedZoneInModal, setSelectedZoneInModal] = useState(null)
   const [selectedBuildingInModal, setSelectedBuildingInModal] = useState(null)
   const [form] = Form.useForm()
-  // Không giới hạn ngày mặc định — tránh ẩn dữ liệu cũ hơn 30 ngày khi mới mở trang.
-  // Người dùng có thể tự chọn khoảng ngày qua bộ lọc khi cần.
   const [filters, setFilters] = useState(() => ({
     work_type: isMaintenancePage ? 'maintenance' : isIncidentPage ? 'incident' : null,
     category: null,
@@ -85,7 +86,7 @@ const Assignments = () => {
     user: null,
     status: null,
     search: '',
-    date_range: null,
+    date_range: isMaintenancePage ? getDefaultMaintenanceDateRange() : null,
   }))
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [viewingAssignment, setViewingAssignment] = useState(null)
@@ -133,11 +134,14 @@ const Assignments = () => {
   useEffect(() => {
     // Cập nhật work_type khi route thay đổi.
     // Guard: trả về cùng object prev nếu work_type không đổi → không trigger fetchAssignments dư thừa.
-    // (filters đã được khởi tạo đúng work_type trong useState(() => {...}))
     const newWorkType = isMaintenancePage ? 'maintenance' : isIncidentPage ? 'incident' : null
     setFilters(prev => {
       if (prev.work_type === newWorkType) return prev
-      return { ...prev, work_type: newWorkType }
+      return {
+        ...prev,
+        work_type: newWorkType,
+        date_range: isMaintenancePage ? getDefaultMaintenanceDateRange() : prev.date_range,
+      }
     })
   }, [location.pathname, isMaintenancePage, isIncidentPage])
 
@@ -2296,7 +2300,7 @@ const Assignments = () => {
                     dot: null,
                     status: null,
                     search: '',
-                    date_range: null,
+                    date_range: getDefaultMaintenanceDateRange(),
                   })
                 }}
                 size="small"

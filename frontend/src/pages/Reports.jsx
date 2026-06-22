@@ -49,7 +49,7 @@ import {
   PlusOutlined,
   PauseCircleOutlined,
 } from '@ant-design/icons'
-import api, { getResponseData } from '../utils/api'
+import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML, LOGO_CONFIG, preloadLogo } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
@@ -371,27 +371,12 @@ const Reports = () => {
           if (refreshAfterPauseRef.current) refreshAfterPauseRef.current = false
           // Cache-bust: tránh browser cache khi Refresh trang (đảm bảo excluded_dates mới từ server)
           const cacheBust = { _t: Date.now() }
-          // Fetch tất cả trang để lấy đủ dữ liệu từ Công việc định kỳ (Bảo trì)
-          const allTasks = []
-          const pageSize = params.page_size || 100
-          let page = 1
-          let hasMore = true
-          while (hasMore) {
-            const response = await api.get(endpoint, { params: { ...params, page, ...refreshParam, ...cacheBust } })
-            const respData = response?.data
-            // Backend PersonnelTaskViewSet có pagination_class=None → trả về flat array (không phải {results,next,count})
-            // Khi respData là array → không có pagination → dừng sau trang đầu tiên để tránh infinite loop
-            const isPaginatedResponse = respData != null && !Array.isArray(respData) &&
-              (respData.results !== undefined || respData.next !== undefined || respData.count !== undefined)
-            const pageResults = respData?.results ?? respData?.data ?? (Array.isArray(respData) ? respData : [])
-            const items = Array.isArray(pageResults) ? pageResults : []
-            allTasks.push(...items)
-            // Chỉ tiếp tục khi backend TRẢ VỀ paginated response VÀ còn trang kế
-            const hasNext = isPaginatedResponse && (respData.next != null && respData.next !== '')
-            hasMore = hasNext || (isPaginatedResponse && items.length >= pageSize)
-            page += 1
-            if (page > 100) break // Giới hạn tối đa 100 trang (50.000 bản ghi)
-          }
+          // Fetch tất cả trang — dùng count/next từ backend, không đoán thêm trang khi trang cuối đủ page_size
+          const allTasks = await getAllPaginatedData(
+            endpoint,
+            { ...params, ...refreshParam, ...cacheBust },
+            { pageSize: params.page_size || 100, maxPages: 100 },
+          )
           const result = { data: allTasks }
           
           // Nếu không có selectedWorkType, lọc để chỉ lấy maintenance và incident
