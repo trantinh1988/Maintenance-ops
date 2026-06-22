@@ -87,14 +87,6 @@ import {
 
 const { TextArea } = Input
 
-const getTabBarItemStyle = (text, { hasIcon = true, hasBadge = false } = {}) => {
-  const charCount = text.length + (hasIcon ? 2 : 0) + (hasBadge ? 5 : 0) + 2
-  return {
-    minWidth: `${charCount}ch`,
-    justifyContent: 'flex-start',
-  }
-}
-
 const Maintenance = () => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -3547,8 +3539,7 @@ const Maintenance = () => {
                 type="primary"
                 icon={<PlusOutlined />}
                 onClick={handleCreate}
-                className="maintenance-tab-add-btn"
-                style={getTabBarItemStyle('Thêm Công Trình')}
+                className="maintenance-tab-add-btn equipment-tab-btn equipment-tab-btn-add btn-ripple"
               >
                 Thêm Công Trình
               </Button>
@@ -3595,7 +3586,7 @@ const Maintenance = () => {
         }}
       >
         <Tabs
-          className="maintenance-tabs"
+          className="maintenance-tabs maintenance-page-tabs"
           activeKey={activeTab}
           onChange={(key) => {
             setActiveTab(key)
@@ -3607,12 +3598,11 @@ const Maintenance = () => {
             {
               key: TAB_KEYS.BUILDINGS,
               label: (
-                <Space style={getTabBarItemStyle('Danh sách công trình', { hasBadge: true })}>
+                <div className="equipment-tab-btn maintenance-tab-btn-buildings btn-ripple">
                   <HomeOutlined />
                   <span>Danh sách công trình</span>
-                  {/* Tổng thống kê: đếm UNIQUE theo Tên công trình */}
                   <Badge count={uniqueBuildingsCount} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <>
@@ -3977,11 +3967,11 @@ const Maintenance = () => {
             {
               key: TAB_KEYS.PLAN,
               label: (
-                <Space style={getTabBarItemStyle('Đợt bảo trì', { hasBadge: true })}>
+                <div className="equipment-tab-btn maintenance-tab-btn-plan btn-ripple">
                   <CalendarOutlined />
                   <span>Đợt bảo trì</span>
                   <Badge count={planStatsForCurrentDotFiltered.total} overflowCount={999999} style={{ backgroundColor: '#52c41a' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <>
@@ -4414,11 +4404,11 @@ const Maintenance = () => {
             {
               key: TAB_KEYS.DUE,
               label: (
-                <Space style={getTabBarItemStyle('Bảo tới hạn', { hasBadge: true })}>
+                <div className="equipment-tab-btn maintenance-tab-btn-due btn-ripple">
                   <WarningOutlined />
                   <span>Bảo tới hạn</span>
                   <Badge count={dueStats.total} overflowCount={999999} style={{ backgroundColor: '#faad14' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <>
@@ -4867,11 +4857,11 @@ const Maintenance = () => {
             {
               key: TAB_KEYS.OVERDUE,
               label: (
-                <Space style={getTabBarItemStyle('Bảo trì quá hạn', { hasBadge: true })}>
+                <div className="equipment-tab-btn maintenance-tab-btn-overdue btn-ripple">
                   <ExclamationCircleOutlined />
                   <span>Bảo trì quá hạn</span>
                   <Badge count={overdueStats.total} overflowCount={999999} style={{ backgroundColor: '#ff4d4f' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <>
@@ -5328,11 +5318,11 @@ const Maintenance = () => {
             {
               key: TAB_KEYS.CYCLES,
               label: (
-                <Space style={getTabBarItemStyle('Chu kỳ', { hasBadge: true })}>
+                <div className="equipment-tab-btn maintenance-tab-btn-cycles btn-ripple">
                   <ClockCircleOutlined />
                   <span>Chu kỳ</span>
                   <Badge count={cycles.length} overflowCount={999999} style={{ backgroundColor: '#722ed1' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <>

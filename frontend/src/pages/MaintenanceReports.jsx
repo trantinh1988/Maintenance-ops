@@ -1028,18 +1028,28 @@ const MaintenanceReports = () => {
   return (
     <div style={{ padding: '0 8px' }}>
       <Card>
-        <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <Space wrap>
-            <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadModalVisible(true)}>
+        <div className="page-pill-toolbar">
+            <Button
+              type="primary"
+              icon={<UploadOutlined />}
+              onClick={() => setUploadModalVisible(true)}
+              className="page-pill-btn page-pill-btn-add btn-ripple"
+            >
               Thêm biên bản
             </Button>
             <Button
               icon={<FilterOutlined />}
               onClick={() => setFilterVisible(!filterVisible)}
+              className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
             >
               Bộ lọc
             </Button>
-            <Button icon={<ReloadOutlined />} onClick={fetchReports} loading={reportsLoading}>
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={fetchReports}
+              loading={reportsLoading}
+              className="page-pill-btn page-pill-btn-reload btn-ripple"
+            >
               Tải lại
             </Button>
             {selectedRowKeys.length > 0 && (
@@ -1047,12 +1057,16 @@ const MaintenanceReports = () => {
                 title={`Xóa ${selectedRowKeys.length} biên bảng đã chọn?`}
                 onConfirm={handleBatchDelete}
               >
-                <Button danger icon={<DeleteOutlined />} loading={deletingSelected}>
+                <Button
+                  danger
+                  icon={<DeleteOutlined />}
+                  loading={deletingSelected}
+                  className="page-pill-btn page-pill-btn-danger btn-ripple"
+                >
                   Xóa đã chọn ({selectedRowKeys.length})
                 </Button>
               </Popconfirm>
             )}
-          </Space>
         </div>
 
         {filterVisible && (

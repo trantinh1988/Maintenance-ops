@@ -36,8 +36,6 @@ import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportL
 
 const { TextArea } = Input
 
-const TAB_BAR_ITEM_MIN_WIDTH = 280
-
 const WARRANTY_OPTIONS = [
   { value: 6, label: '6 Tháng' },
   { value: 12, label: '12 Tháng' },
@@ -616,7 +614,7 @@ const WarrantyProjects = () => {
         type="primary"
         icon={<PlusOutlined />}
         onClick={handleAdd}
-        className="warranty-tab-add-btn"
+        className="warranty-tab-add-btn equipment-tab-btn equipment-tab-btn-add btn-ripple"
       >
         Thêm Công Trình Bảo Hành
       </Button>
@@ -660,35 +658,38 @@ const WarrantyProjects = () => {
         }}
       >
         <Tabs
-          className="warranty-projects-tabs"
-          style={{ '--warranty-tab-min-width': `${TAB_BAR_ITEM_MIN_WIDTH}px` }}
+          className="warranty-projects-tabs warranty-page-tabs"
           defaultActiveKey="projects"
           tabBarExtraContent={tabBarExtraContent}
           items={[
             {
               key: 'projects',
               label: (
-                <Space style={{ width: '100%', justifyContent: 'center' }}>
+                <div className="equipment-tab-btn warranty-tab-btn-main btn-ripple">
                   <HomeOutlined />
                   <span>Công trình bảo hành</span>
                   <Badge count={projects.length} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <>
                   {/* Bộ lọc */}
-                  <div style={{ marginBottom: 16 }}>
-                    <Space wrap>
+                  <div className="page-pill-toolbar" style={{ marginBottom: 16 }}>
                       <Button
                         icon={<FilterOutlined />}
                         onClick={() => setFilterVisible(!filterVisible)}
+                        className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
                       >
                         Bộ lọc nâng cao
                       </Button>
-                      <Button icon={<ReloadOutlined />} onClick={fetchProjects}>
+                      <Button
+                        icon={<ReloadOutlined />}
+                        onClick={fetchProjects}
+                        className="page-pill-btn page-pill-btn-reload btn-ripple"
+                      >
                         Làm mới
                       </Button>
-                    </Space>
+                  </div>
 
                     {filterVisible && (
                       <Card
@@ -764,7 +765,6 @@ const WarrantyProjects = () => {
                         </div>
                       </Card>
                     )}
-                  </div>
 
                   {/* Table */}
                   <Table

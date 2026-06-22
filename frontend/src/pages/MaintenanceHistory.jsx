@@ -56,8 +56,6 @@ import * as MaintenanceUtils from './Maintenance/utils'
 
 const { RangePicker } = DatePicker
 
-const HISTORY_TAB_BAR_BTN_STYLE = { justifyContent: 'flex-start' }
-
 const MaintenanceHistory = () => {
   const navigate = useNavigate()
   const { id } = useParams()
@@ -801,7 +799,7 @@ const MaintenanceHistory = () => {
         }}
       >
         <Tabs
-          className="equipment-tabs maintenance-history-tabs"
+          className="equipment-tabs maintenance-history-tabs maintenance-history-page-tabs"
           defaultActiveKey="history"
           tabBarExtraContent={tabBarExtraContent}
           items={[
@@ -809,11 +807,11 @@ const MaintenanceHistory = () => {
               key: 'history',
               label: (
                 <div className="maintenance-history-tab-bar-left">
-                  <Space className="maintenance-history-tab-label">
+                  <div className="equipment-tab-btn maintenance-history-tab-btn-main btn-ripple">
                     <CalendarOutlined />
                     <span>Lịch sử bảo trì</span>
                     <Badge count={totalCount} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
-                  </Space>
+                  </div>
                   <Button
                     icon={<FilterOutlined />}
                     onClick={(e) => {
@@ -821,8 +819,7 @@ const MaintenanceHistory = () => {
                       e.stopPropagation()
                       setFilterVisible(!filterVisible)
                     }}
-                    className={`equipment-tab-bar-btn${filterVisible ? ' equipment-tab-bar-btn-active' : ''}`}
-                    style={HISTORY_TAB_BAR_BTN_STYLE}
+                    className={`equipment-tab-btn equipment-tab-btn-filter btn-ripple page-pill-btn${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
                   >
                     Bộ lọc
                   </Button>
@@ -833,8 +830,7 @@ const MaintenanceHistory = () => {
                       e.stopPropagation()
                       fetchHistory(true)
                     }}
-                    className="equipment-tab-bar-btn"
-                    style={HISTORY_TAB_BAR_BTN_STYLE}
+                    className="equipment-tab-btn page-pill-btn page-pill-btn-reload btn-ripple"
                   >
                     Làm mới
                   </Button>
