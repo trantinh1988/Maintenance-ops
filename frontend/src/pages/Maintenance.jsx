@@ -4139,9 +4139,11 @@ const Maintenance = () => {
                     </Col>
                   </Row>
 
-                  {/* Bộ lọc + Actions - Tab Kế hoạch bảo trì */}
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                    <Space wrap size="middle">
+                  {/* Bộ lọc + Actions - Tab Đợt bảo trì */}
+                  <div className="page-action-bar page-action-bar-with-year">
+                    <div className="page-pill-toolbar page-pill-toolbar-left" />
+                    <div className="page-pill-toolbar page-pill-toolbar-center">
+                      <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
                       <Select
                         value={activeOperatingYear ?? OPERATING_YEAR_ALL}
                         onChange={(year) =>
@@ -4150,19 +4152,24 @@ const Maintenance = () => {
                         style={{ minWidth: 140 }}
                         options={operatingYearSelectOptions}
                       />
-                      <Button
-                        icon={<FilterOutlined />}
-                        onClick={() => setFilterVisible(!filterVisible)}
-                      >
-                        Bộ lọc
-                      </Button>
+                      <Tooltip title="Bộ lọc">
+                        <Button
+                          icon={<FilterOutlined />}
+                          onClick={() => setFilterVisible(!filterVisible)}
+                          className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+                          aria-label="Bộ lọc"
+                        />
+                      </Tooltip>
+                    </div>
+                    <div className="page-pill-toolbar page-pill-toolbar-right">
                       <Button
                         icon={<ReloadOutlined />}
                         onClick={() => { refetchPlanItems(); refetchCycles(); fetchBatches({ force: true }); }}
+                        className="page-pill-btn page-pill-btn-reload btn-ripple"
                       >
                         Làm mới
                       </Button>
-                    </Space>
+                    </div>
                   </div>
 
                   {filterVisible && (
@@ -4552,21 +4559,26 @@ const Maintenance = () => {
                   </Row>
 
                   {/* Bộ lọc + Actions - Tab Bảo trì tới hạn */}
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Space>
-                      <Button
-                        icon={<FilterOutlined />}
-                        onClick={() => setFilterVisible(!filterVisible)}
-                      >
-                        Bộ lọc
-                      </Button>
+                  <div className="page-action-bar">
+                    <div className="page-pill-toolbar page-pill-toolbar-left">
                       <Button
                         icon={<ReloadOutlined />}
                         onClick={() => { refetchSchedules(); refetchCycles(); }}
+                        className="page-pill-btn page-pill-btn-reload btn-ripple"
                       >
                         Làm mới
                       </Button>
-                    </Space>
+                    </div>
+                    <div className="page-pill-toolbar page-pill-toolbar-right">
+                      <Tooltip title="Bộ lọc">
+                        <Button
+                          icon={<FilterOutlined />}
+                          onClick={() => setFilterVisible(!filterVisible)}
+                          className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+                          aria-label="Bộ lọc"
+                        />
+                      </Tooltip>
+                    </div>
                   </div>
 
                   {filterVisible && (
@@ -5014,21 +5026,26 @@ const Maintenance = () => {
                   </Row>
 
                   {/* Bộ lọc + Actions - Tab Bảo trì quá hạn */}
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Space>
-                      <Button
-                        icon={<FilterOutlined />}
-                        onClick={() => setFilterVisible(!filterVisible)}
-                      >
-                        Bộ lọc
-                      </Button>
+                  <div className="page-action-bar">
+                    <div className="page-pill-toolbar page-pill-toolbar-left">
                       <Button
                         icon={<ReloadOutlined />}
                         onClick={() => { refetchSchedules(); refetchCycles(); }}
+                        className="page-pill-btn page-pill-btn-reload btn-ripple"
                       >
                         Làm mới
                       </Button>
-                    </Space>
+                    </div>
+                    <div className="page-pill-toolbar page-pill-toolbar-right">
+                      <Tooltip title="Bộ lọc">
+                        <Button
+                          icon={<FilterOutlined />}
+                          onClick={() => setFilterVisible(!filterVisible)}
+                          className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+                          aria-label="Bộ lọc"
+                        />
+                      </Tooltip>
+                    </div>
                   </div>
 
                   {filterVisible && (
