@@ -841,6 +841,51 @@ body {
   margin-bottom: 0;
 }
 
+.page-action-bar-with-year {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.page-action-bar-with-year > .page-pill-toolbar:first-child {
+  justify-self: start;
+}
+
+.page-action-bar-with-year > .page-pill-toolbar-center {
+  justify-self: center;
+}
+
+.page-action-bar-with-year > .page-pill-toolbar:last-child {
+  justify-self: end;
+}
+
+.page-pill-toolbar-center .ant-select .ant-select-selector {
+  text-align: center;
+}
+
+.page-pill-toolbar-center .ant-select-selection-item {
+  text-align: center;
+  padding-inline-end: 18px !important;
+}
+
+@media (max-width: 992px) {
+  .page-action-bar-with-year {
+    grid-template-columns: 1fr;
+    justify-items: stretch;
+  }
+
+  .page-action-bar-with-year > .page-pill-toolbar:first-child,
+  .page-action-bar-with-year > .page-pill-toolbar-center,
+  .page-action-bar-with-year > .page-pill-toolbar:last-child {
+    justify-self: stretch;
+  }
+
+  .page-action-bar-with-year > .page-pill-toolbar-center {
+    justify-content: center;
+  }
+}
+
 .page-pill-toolbar .page-pill-btn-export {
   background: #fff !important;
   color: rgba(0, 0, 0, 0.88) !important;
