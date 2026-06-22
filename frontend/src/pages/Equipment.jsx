@@ -45,17 +45,6 @@ import { findCategoryForBuilding, findZoneForBuilding, getCategories, getZones, 
 
 const { TextArea } = Input
 
-const getTabBarItemStyle = (text, { hasIcon = true, hasBadge = false } = {}) => {
-  const charCount = text.length + (hasIcon ? 2 : 0) + (hasBadge ? 5 : 0) + 2
-  return {
-    minWidth: `${charCount}ch`,
-    width: `${charCount}ch`,
-    justifyContent: 'center',
-  }
-}
-
-const EQUIPMENT_TAB_ITEM_STYLE = getTabBarItemStyle('Danh mục thiết bị', { hasBadge: true })
-
 const Equipment = () => {
   const [equipment, setEquipment] = useState([])
   const [buildingsTree, setBuildingsTree] = useState([])
@@ -1015,8 +1004,7 @@ const Equipment = () => {
           type="primary"
           icon={<PlusOutlined />}
           onClick={handleCreateSystemType}
-          className="equipment-tab-bar-btn equipment-tab-add-btn"
-          style={EQUIPMENT_TAB_ITEM_STYLE}
+          className="equipment-tab-bar-btn equipment-tab-add-btn equipment-tab-btn equipment-tab-btn-add-system btn-ripple"
         >
           Thêm hệ thống
         </Button>
@@ -1051,7 +1039,7 @@ const Equipment = () => {
         }}
       >
         <Tabs
-          className="equipment-tabs"
+          className="equipment-tabs equipment-page-tabs"
           activeKey={activeTab}
           onChange={(key) => {
             if (key === 'add') {
@@ -1068,21 +1056,20 @@ const Equipment = () => {
             {
               key: 'add',
               label: (
-                <Space style={{ ...EQUIPMENT_TAB_ITEM_STYLE, color: '#1890ff', fontWeight: 600 }}>
+                <div className="equipment-tab-btn equipment-tab-btn-add btn-ripple">
                   <PlusOutlined />
                   <span>Thêm thiết bị</span>
-                </Space>
+                </div>
               ),
               children: <></>,
             },
             {
               key: 'category',
               label: (
-                <Space style={EQUIPMENT_TAB_ITEM_STYLE}>
+                <div className="equipment-tab-btn equipment-tab-btn-category btn-ripple">
                   <ToolOutlined />
                   <span>Danh mục thiết bị</span>
-                  <Badge count={totalCount} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <>
@@ -1406,11 +1393,10 @@ const Equipment = () => {
             {
               key: 'system',
               label: (
-                <Space style={EQUIPMENT_TAB_ITEM_STYLE}>
+                <div className="equipment-tab-btn equipment-tab-btn-system btn-ripple">
                   <ToolOutlined />
                   <span>Hệ thống</span>
-                  <Badge count={systemTypes.length} style={{ backgroundColor: '#722ed1' }} />
-                </Space>
+                </div>
               ),
               children: (
                 <div>
@@ -1486,13 +1472,13 @@ const Equipment = () => {
             {
               key: 'filter',
               label: (
-                <Space style={{ ...EQUIPMENT_TAB_ITEM_STYLE, color: filterVisible ? '#1890ff' : undefined, fontWeight: filterVisible ? 600 : undefined }}>
+                <div className={`equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}>
                   <FilterOutlined />
                   <span>Bộ lọc</span>
                   {(filters.search || filters.category || filters.zone || (filters.building && filters.building.length > 0) || (filters.system_type && filters.system_type.length > 0) || filters.status) && (
                     <Badge dot style={{ backgroundColor: '#ff4d4f' }} />
                   )}
-                </Space>
+                </div>
               ),
               children: <></>,
             },
