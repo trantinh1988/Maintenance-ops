@@ -3607,39 +3607,8 @@ const Maintenance = () => {
               children: (
                 <>
                   {/* Bộ lọc + Actions - Tab Danh sách công trình bảo trì */}
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                    <Space wrap size="middle">
-                      <Select
-                        value={activeOperatingYear ?? OPERATING_YEAR_ALL}
-                        onChange={(year) =>
-                          setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)
-                        }
-                        style={{ minWidth: 140 }}
-                        options={operatingYearSelectOptions}
-                      />
-                      <Button
-                        icon={<FilterOutlined />}
-                        onClick={() => setFilterVisible(!filterVisible)}
-                      >
-                        Bộ lọc
-                      </Button>
-                      <Button
-                        icon={<ReloadOutlined />}
-                        onClick={() => refetchSchedules({ force: true })}
-                      >
-                        Làm mới
-                      </Button>
-                      {canManageMaintenance && (
-                        <Tooltip title="Tạo lịch bảo trì cho các hệ đã gán trên công trình (vd. PCCC) nhưng chưa có trong danh sách. Áp dụng theo bộ lọc Danh mục / Hệ thống hiện tại.">
-                          <Button
-                            icon={<SyncOutlined />}
-                            loading={syncSchedulesLoading}
-                            onClick={handleSyncMissingSchedules}
-                          >
-                            Đồng bộ hệ thiếu
-                          </Button>
-                        </Tooltip>
-                      )}
+                  <div className="page-action-bar page-action-bar-with-year">
+                    <div className="page-pill-toolbar page-pill-toolbar-left">
                       {selectedRowKeys.length > 0 && (
                         <Popconfirm
                           title="Xác nhận xóa"
@@ -3653,12 +3622,52 @@ const Maintenance = () => {
                             danger
                             icon={<DeleteOutlined />}
                             loading={loading}
+                            className="page-pill-btn page-pill-btn-danger btn-ripple"
                           >
                             Xóa đã chọn ({selectedRowKeys.length})
                           </Button>
                         </Popconfirm>
                       )}
-                    </Space>
+                    </div>
+                    <div className="page-pill-toolbar page-pill-toolbar-center">
+                      <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+                      <Select
+                        value={activeOperatingYear ?? OPERATING_YEAR_ALL}
+                        onChange={(year) =>
+                          setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)
+                        }
+                        style={{ minWidth: 140 }}
+                        options={operatingYearSelectOptions}
+                      />
+                      <Tooltip title="Bộ lọc">
+                        <Button
+                          icon={<FilterOutlined />}
+                          onClick={() => setFilterVisible(!filterVisible)}
+                          className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+                          aria-label="Bộ lọc"
+                        />
+                      </Tooltip>
+                      {canManageMaintenance && (
+                        <Tooltip title="Đồng bộ hệ thiếu — Tạo lịch bảo trì cho các hệ đã gán trên công trình (vd. PCCC) nhưng chưa có trong danh sách. Áp dụng theo bộ lọc Danh mục / Hệ thống hiện tại.">
+                          <Button
+                            icon={<SyncOutlined />}
+                            loading={syncSchedulesLoading}
+                            onClick={handleSyncMissingSchedules}
+                            className="page-pill-btn btn-ripple"
+                            aria-label="Đồng bộ hệ thiếu"
+                          />
+                        </Tooltip>
+                      )}
+                    </div>
+                    <div className="page-pill-toolbar page-pill-toolbar-right">
+                      <Button
+                        icon={<ReloadOutlined />}
+                        onClick={() => refetchSchedules({ force: true })}
+                        className="page-pill-btn page-pill-btn-reload btn-ripple"
+                      >
+                        Làm mới
+                      </Button>
+                    </div>
                   </div>
 
                   {filterVisible && (
