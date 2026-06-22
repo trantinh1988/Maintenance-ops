@@ -1,6 +1,8 @@
 import dayjs from 'dayjs'
 import { DUE_DAYS_THRESHOLD } from './constants'
 
+const idsMatch = (a, b) => a != null && b != null && String(a) === String(b)
+
 /**
  * Get categories from buildings tree
  */
@@ -49,7 +51,7 @@ export const getBuildingsByZone = (buildingsTree, zoneId) => {
   const findZone = (nodes) => {
     if (!nodes || !Array.isArray(nodes)) return null
     for (const node of nodes) {
-      if (node.id === zoneId && node.building_type === 'zone') return node
+      if (idsMatch(node.id, zoneId) && node.building_type === 'zone') return node
       if (node.children) {
         const found = findZone(node.children)
         if (found) return found
@@ -93,7 +95,7 @@ export const findZoneForBuilding = (buildingsTree, buildingId) => {
     if (!nodes || !Array.isArray(nodes)) return null
     for (const node of nodes) {
       if (node.building_type === 'zone' && node.children) {
-        if (node.children.some(child => child.id === buildingId)) {
+        if (node.children.some(child => idsMatch(child.id, buildingId))) {
           return node.id
         }
       }
@@ -120,7 +122,7 @@ export const findCategoryForBuilding = (buildingsTree, buildingId) => {
     
     for (const node of nodes) {
       // Nếu tìm thấy building
-      if (node.building_type === 'building' && node.id === buildingId) {
+      if (node.building_type === 'building' && idsMatch(node.id, buildingId)) {
         return parentCategory
       }
       
@@ -161,7 +163,7 @@ export const getZonesByCategory = (buildingsTree, categoryId) => {
   const findCategory = (nodes) => {
     if (!nodes || !Array.isArray(nodes)) return null
     for (const node of nodes) {
-      if (node.id === categoryId && node.building_type === 'category') return node
+      if (idsMatch(node.id, categoryId) && node.building_type === 'category') return node
       if (node.children) {
         const found = findCategory(node.children)
         if (found) return found
@@ -194,7 +196,7 @@ export const getBuildingsByCategory = (buildingsTree, categoryId) => {
   const findCategory = (nodes) => {
     if (!nodes || !Array.isArray(nodes)) return null
     for (const node of nodes) {
-      if (node.id === categoryId && node.building_type === 'category') return node
+      if (idsMatch(node.id, categoryId) && node.building_type === 'category') return node
       if (node.children) {
         const found = findCategory(node.children)
         if (found) return found
@@ -240,7 +242,7 @@ export const filterSchedules = (schedules, filters, buildingsTree, getBuildingsB
   } else if (filters.category) {
     // Nếu chỉ chọn danh mục, filter theo tất cả công trình trong danh mục đó
     const categoryBuildings = getBuildingsByCategory(buildingsTree, filters.category).map(b => b.id)
-    const categoryObj = getCategories(buildingsTree).find((c) => c.id === filters.category)
+    const categoryObj = getCategories(buildingsTree).find((c) => idsMatch(c.id, filters.category))
     const categoryNameNorm = (categoryObj?.name || '').trim().toLowerCase()
     filtered = filtered.filter((item) => {
       if (categoryBuildings.includes(item.building)) return true

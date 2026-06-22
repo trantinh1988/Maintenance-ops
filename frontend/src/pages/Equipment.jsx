@@ -41,7 +41,7 @@ import {
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
-import { findCategoryForBuilding, findZoneForBuilding, getCategories as getCategoriesUtil } from './Maintenance/utils'
+import { findCategoryForBuilding, findZoneForBuilding, getCategories, getZones, getZonesByCategory, getBuildingsByZone, getBuildingsByCategory } from './Maintenance/utils'
 
 const { TextArea } = Input
 
@@ -112,7 +112,24 @@ const Equipment = () => {
     setPagination(prev => ({ ...prev, current: 1 }))
     fetchEquipment(true, 1)
     fetchStats()
-  }, [filters])
+  }, [filters, buildingsTree])
+
+  const resolveBuildingIdsForFilters = () => {
+    const buildingFilter = filters.building
+    const buildingIds = Array.isArray(buildingFilter)
+      ? buildingFilter.filter(Boolean)
+      : (buildingFilter ? [buildingFilter] : [])
+    if (buildingIds.length > 0) {
+      return buildingIds
+    }
+    if (filters.zone) {
+      return getBuildingsByZone(buildingsTree, filters.zone).map(b => b.id)
+    }
+    if (filters.category) {
+      return getBuildingsByCategory(buildingsTree, filters.category).map(b => b.id)
+    }
+    return []
+  }
 
   // Build filter params used by both fetchEquipment and fetchAllForExport
   const buildFilterParams = () => {
@@ -120,24 +137,8 @@ const Equipment = () => {
     if (filters.status) params.status = filters.status
     if (filters.search) params.search = filters.search
 
-    const buildingIdsSet = new Set()
-    if (filters.category) {
-      try {
-        getZonesByCategory(filters.category).forEach(z => {
-          getBuildingsByZone(z.id).forEach(b => buildingIdsSet.add(b.id))
-        })
-      } catch (_) {}
-    }
-    if (filters.zone) {
-      try {
-        getBuildingsByZone(filters.zone).forEach(b => buildingIdsSet.add(b.id))
-      } catch (_) {}
-    }
-    if (filters.building && filters.building.length > 0) {
-      const ids = Array.isArray(filters.building) ? filters.building : [filters.building]
-      ids.forEach(id => buildingIdsSet.add(id))
-    }
-    if (buildingIdsSet.size > 0) params.building_ids = Array.from(buildingIdsSet).join(',')
+    const buildingIds = resolveBuildingIdsForFilters()
+    if (buildingIds.length > 0) params.building_ids = buildingIds.join(',')
 
     if (filters.system_type && filters.system_type.length > 0) {
       const ids = Array.isArray(filters.system_type) ? filters.system_type : [filters.system_type]
@@ -345,61 +346,8 @@ const Equipment = () => {
     }
   }, [modalVisible, editingEquipment, selectedCategoryInModal, selectedZoneInModal, form])
 
-  // Helper functions for tree
-  const getCategories = () => {
-    const categories = []
-    const collectCategories = (nodes) => {
-      nodes.forEach(node => {
-        if (node.building_type === 'category') categories.push(node)
-        if (node.children) collectCategories(node.children)
-      })
-    }
-    collectCategories(buildingsTree)
-    return categories
-  }
-
-  const getZonesByCategory = (categoryId) => {
-    const findCategory = (nodes) => {
-      for (const node of nodes) {
-        if (node.id === categoryId && node.building_type === 'category') return node
-        if (node.children) {
-          const found = findCategory(node.children)
-          if (found) return found
-        }
-      }
-      return null
-    }
-    const category = findCategory(buildingsTree)
-    if (!category || !category.children) return []
-    return category.children.filter(child => child.building_type === 'zone')
-  }
-
-  const getZones = () => {
-    const zones = []
-    const collectZones = (nodes) => {
-      nodes.forEach(node => {
-        if (node.building_type === 'zone') zones.push(node)
-        if (node.children) collectZones(node.children)
-      })
-    }
-    collectZones(buildingsTree)
-    return zones
-  }
-
-  const getBuildingsByZone = (zoneId) => {
-    const findZone = (nodes) => {
-      for (const node of nodes) {
-        if (node.id === zoneId && node.building_type === 'zone') return node
-        if (node.children) {
-          const found = findZone(node.children)
-          if (found) return found
-        }
-      }
-      return null
-    }
-    const zone = findZone(buildingsTree)
-    return zone?.children || []
-  }
+  // Helper functions for tree — dùng utils dùng chung (cùng logic với Sự cố / Bảo trì)
+  const getBuildingsByZoneId = (zoneId) => getBuildingsByZone(buildingsTree, zoneId)
 
   const handleCreate = () => {
     setEditingEquipment(null)
@@ -419,7 +367,7 @@ const Equipment = () => {
     // Category: ưu tiên từ record.category_name, fallback từ buildingsTree
     let finalCategoryId = null
     if (record.category_name) {
-      const categories = getCategories()
+      const categories = getCategories(buildingsTree)
       const foundCategory = categories.find(c => (c.name || '').trim() === (record.category_name || '').trim())
       if (foundCategory) {
         finalCategoryId = foundCategory.id
@@ -434,7 +382,7 @@ const Equipment = () => {
     // Zone: ưu tiên từ record.zone_name, fallback từ buildingsTree
     let zoneId = null
     if (record.zone_name && finalCategoryId) {
-      const zones = getZonesByCategory(finalCategoryId)
+      const zones = getZonesByCategory(buildingsTree, finalCategoryId)
       const foundZone = zones.find(z => (z.name || '').trim() === (record.zone_name || '').trim())
       if (foundZone) {
         zoneId = foundZone.id
@@ -548,7 +496,15 @@ const Equipment = () => {
   const handleFilterChange = (key, value) => {
     setFilters(prev => {
       const normalized = value === 'all' ? null : value
-      return { ...prev, [key]: normalized }
+      const newFilters = { ...prev, [key]: normalized }
+      if (key === 'category') {
+        newFilters.zone = null
+        newFilters.building = []
+      }
+      if (key === 'zone') {
+        newFilters.building = []
+      }
+      return newFilters
     })
   }
 
@@ -567,15 +523,10 @@ const Equipment = () => {
   // Danh sách công trình cho dropdown: có thể lọc theo bất kỳ (category/zone) hoặc hiển thị tất cả
   const getBuildingsForFilter = () => {
     if (filters.zone) {
-      return getBuildingsByZone(filters.zone)
+      return getBuildingsByZone(buildingsTree, filters.zone)
     }
     if (filters.category) {
-      const categoryZones = getZonesByCategory(filters.category).map(z => z.id)
-      const buildings = []
-      categoryZones.forEach(zoneId => {
-        buildings.push(...getBuildingsByZone(zoneId))
-      })
-      return buildings
+      return getBuildingsByCategory(buildingsTree, filters.category)
     }
     return allBuildings || []
   }
@@ -1265,7 +1216,7 @@ const Equipment = () => {
                           }
                         >
                           <Select.Option value="all">Tất cả</Select.Option>
-                          {getCategories().map(category => (
+                          {getCategories(buildingsTree).map(category => (
                             <Select.Option key={category.id} value={category.id} label={category.name}>
                               {category.name}
                             </Select.Option>
@@ -1285,7 +1236,7 @@ const Equipment = () => {
                           }
                         >
                           <Select.Option value="all">Tất cả</Select.Option>
-                          {(filters.category ? getZonesByCategory(filters.category) : getZones()).map(zone => (
+                          {(filters.category ? getZonesByCategory(buildingsTree, filters.category) : getZones(buildingsTree)).map(zone => (
                             <Select.Option key={zone.id} value={zone.id} label={zone.name}>
                               {zone.name}
                             </Select.Option>
@@ -1593,7 +1544,7 @@ const Equipment = () => {
                 (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
               }
             >
-              {getCategories().map(category => (
+              {getCategories(buildingsTree).map(category => (
                 <Select.Option key={category.id} value={category.id} label={category.name}>
                   {category.name}
                 </Select.Option>
@@ -1622,7 +1573,7 @@ const Equipment = () => {
               }
             >
               {selectedCategoryInModal
-                ? getZonesByCategory(selectedCategoryInModal).map(zone => (
+                ? getZonesByCategory(buildingsTree, selectedCategoryInModal).map(zone => (
                     <Select.Option key={zone.id} value={zone.id} label={zone.name}>
                   {zone.name}
                 </Select.Option>
@@ -1650,7 +1601,7 @@ const Equipment = () => {
               }
             >
               {selectedZoneInModal
-                ? getBuildingsByZone(selectedZoneInModal).map(building => (
+                ? getBuildingsByZoneId(selectedZoneInModal).map(building => (
                     <Select.Option key={building.id} value={building.id} label={building.name}>
                       {building.name}
                     </Select.Option>
