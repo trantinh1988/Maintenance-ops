@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '../store/authStore'
-import { Row, Col, Card, Statistic, Tag, Spin, Progress, Badge, Empty, Button, Space, List, Divider, Modal, Descriptions, Avatar, Checkbox, Timeline } from 'antd'
+import { Row, Col, Card, Statistic, Tag, Spin, Progress, Badge, Empty, Button, Space, List, Divider, Modal, Descriptions, Avatar, Checkbox, Timeline, Tooltip } from 'antd'
 import {
   HomeOutlined,
   ToolOutlined,
@@ -15,6 +15,7 @@ import {
   UserOutlined,
   DownloadOutlined,
   CalendarOutlined,
+  SyncOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { fetchDashboardSummary, peekDashboardSummaryCache } from '../utils/apiCache'
@@ -990,6 +991,33 @@ const Dashboard = () => {
     return { label, tagColor, borderColor: borderColors[status] || '#666' }
   }
 
+  const renderScheduleStatusTag = (label, tagColor) => {
+    const compactTagStyle = { margin: 0, padding: '0 6px', lineHeight: '20px' }
+    if (label === 'Hoàn thành') {
+      return (
+        <Tooltip title="Hoàn thành">
+          <Tag color={tagColor} style={compactTagStyle} aria-label="Hoàn thành">
+            <CheckCircleOutlined />
+          </Tag>
+        </Tooltip>
+      )
+    }
+    if (label === 'Đang thực hiện') {
+      return (
+        <Tooltip title="Đang thực hiện">
+          <Tag color={tagColor} style={compactTagStyle} aria-label="Đang thực hiện">
+            <SyncOutlined spin />
+          </Tag>
+        </Tooltip>
+      )
+    }
+    return (
+      <Tag color={tagColor} style={{ margin: 0 }}>
+        {label}
+      </Tag>
+    )
+  }
+
   const openHistoryDetailModal = async (historyId) => {
     setHistoryDetailModalOpen(true)
     setHistoryDetailData(null)
@@ -1549,9 +1577,7 @@ const Dashboard = () => {
                                 <span style={{ color: '#bbb' }}>|</span>
                                 <span>{systemDisplay}</span>
                                 <span style={{ color: '#bbb' }}>|</span>
-                                <Tag color={statusTagColor} style={{ margin: 0 }}>
-                                  {statusLabel}
-                                </Tag>
+                                {renderScheduleStatusTag(statusLabel, statusTagColor)}
                               </div>
                               <div style={{ fontSize: 12, color: '#999', marginBottom: 4 }}>
                                 {dateDisplay}
