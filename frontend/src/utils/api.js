@@ -111,12 +111,20 @@ export const getResponseObject = (response) => {
 export const getAllPaginatedData = async (url, params = {}, options = {}) => {
   const pageSize = options.pageSize ?? 50
   const maxPages = options.maxPages ?? 100
+  const signal = options.signal
   const all = []
   let page = 1
   let hasMore = true
 
   while (hasMore) {
-    const response = await api.get(url, { params: { ...params, page, page_size: pageSize } })
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
+
+    const response = await api.get(url, {
+      params: { ...params, page, page_size: pageSize },
+      signal,
+    })
     const respData = response.data
 
     if (Array.isArray(respData)) {
@@ -129,12 +137,20 @@ export const getAllPaginatedData = async (url, params = {}, options = {}) => {
     all.push(...items)
 
     const totalCount = typeof respData?.count === 'number' ? respData.count : null
-    if (items.length === 0) {
-      hasMore = false
-    } else if (totalCount != null) {
+    const hasNext = !!respData?.next
+
+    // Ưu tiên count từ server; không dừng sớm khi count còn thiếu dù trang hiện tại rỗng (transient)
+    if (totalCount != null) {
       hasMore = all.length < totalCount
+    } else if (items.length === 0) {
+      hasMore = false
     } else {
-      hasMore = !!respData?.next
+      hasMore = hasNext
+    }
+
+    // Tránh lặp vô hạn khi count sai nhưng không còn trang next
+    if (items.length === 0 && !hasNext) {
+      hasMore = false
     }
 
     page += 1

@@ -121,6 +121,8 @@ const Assignments = () => {
   const [inspectionImageRemovedSlots, setInspectionImageRemovedSlots] = useState([])
   const inspectionImageFilesRef = useRef([])
   const inspectionImageInputRef = useRef(null)
+  const assignmentsFetchIdRef = useRef(0)
+  const assignmentsAbortRef = useRef(null)
 
   useEffect(() => {
     fetchBuildings()
@@ -154,6 +156,14 @@ const Assignments = () => {
     fetchAssignments()
   }, [filters, activeOperatingYear])
 
+  useEffect(() => {
+    return () => {
+      if (assignmentsAbortRef.current) {
+        assignmentsAbortRef.current.abort()
+      }
+    }
+  }, [])
+
   // Khi mở modal "Sửa phân công" (bảo trì), đảm bảo công trình có system_types trong allBuildings để dropdown "Hệ thống" hiển thị
   useEffect(() => {
     if (!modalVisible || !editingAssignment || !isMaintenancePage || !editingAssignment.building) return
@@ -179,8 +189,22 @@ const Assignments = () => {
   }, [modalVisible, editingAssignment?.id, editingAssignment?.building, isMaintenancePage])
 
   const fetchAssignments = async () => {
+    const fetchId = assignmentsFetchIdRef.current + 1
+    assignmentsFetchIdRef.current = fetchId
+
+    if (assignmentsAbortRef.current) {
+      assignmentsAbortRef.current.abort()
+    }
+    const abortController = new AbortController()
+    assignmentsAbortRef.current = abortController
+
+    const isStale = () =>
+      fetchId !== assignmentsFetchIdRef.current || abortController.signal.aborted
+
     try {
       setLoading(true)
+      setPagination(prev => ({ ...prev, current: 1 }))
+
       const params = {
         work_type: filters.work_type,
         building: filters.building,
@@ -208,7 +232,13 @@ const Assignments = () => {
       if (filters.dot) params.so_thu_tu_dot = filters.dot
       if (filters.user) params.user = filters.user
       
-      let data = await getAllPaginatedData('/personnel/tasks/', params)
+      let data = await getAllPaginatedData('/personnel/tasks/', params, {
+        pageSize: 50,
+        maxPages: 200,
+        signal: abortController.signal,
+      })
+
+      if (isStale()) return
       
       // Safety net: loại bỏ bản ghi từ "Kế hoạch thực hiện" (backend đã lọc, đây là double-check)
       data = (Array.isArray(data) ? data : []).filter(item => !item.from_execution_plan)
@@ -248,15 +278,22 @@ const Assignments = () => {
         }
         return 0
       })
-      
+
+      if (isStale()) return
+
       setAssignments(data)
-      // Reset về trang 1 khi filter thay đổi
       setPagination(prev => ({ ...prev, current: 1 }))
     } catch (error) {
+      if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED' || error?.name === 'AbortError') {
+        return
+      }
+      if (isStale()) return
       message.error('Lỗi khi tải danh sách phân công')
       setAssignments([])
     } finally {
-      setLoading(false)
+      if (!isStale()) {
+        setLoading(false)
+      }
     }
   }
 
