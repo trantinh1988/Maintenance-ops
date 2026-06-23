@@ -127,6 +127,16 @@ const Dashboard = () => {
     return labels[status] || status || 'Không xác định'
   }
 
+  // Tiêu đề task — cùng logic cột "Tiêu đề" tại trang Sửa chữa
+  const getRepairTaskTitle = (item) => {
+    const fullDesc = item?.description || ''
+    if (fullDesc) {
+      const parts = String(fullDesc).split('\n\n')
+      return (parts[0] || fullDesc.split('\n')[0] || fullDesc).trim() || 'Sửa chữa'
+    }
+    return `${item?.equipment?.name || item?.equipment_name || 'Sửa chữa'} - ${item?.model || item?.serial_number || ''}`
+  }
+
   const dashboardFetchingRef = useRef(false)
   const scheduleTasksFetchingRef = useRef(false)
   const dashboardBackoffUntilRef = useRef(0)
@@ -1502,8 +1512,12 @@ const Dashboard = () => {
                     const endDt = item.incident_end_datetime || item.end_date
                     const hasTime = startDt && String(startDt).includes('T')
                     const dateDisplay = hasTime && startDt
-                      ? `${dayjs(startDt).format('DD/MM/YYYY')} | ${dayjs(startDt).format('HH:mm')}${endDt ? `-${dayjs(endDt).format('HH:mm')}` : ''}`
+                      ? `${dayjs(startDt).format('DD/MM/YYYY')} | ${dayjs(startDt).format('HH:mm')}${endDt ? ` - ${dayjs(endDt).format('HH:mm')}` : ''}`
                       : (item.execution_date ? dayjs(item.execution_date).format('DD/MM/YYYY') : '-')
+
+                    const systemDisplay = Array.isArray(item.system_type_names) && item.system_type_names.length > 0
+                      ? item.system_type_names.join(', ')
+                      : '-'
                     
                     return (
                       <List.Item
@@ -1525,21 +1539,17 @@ const Dashboard = () => {
                           }
                           description={
                             <div>
-                              <div style={{ fontSize: 13, color: '#666', marginBottom: 4 }}>
-                                {Array.isArray(item.system_type_names) && item.system_type_names.length > 0
-                                  ? item.system_type_names.map((name, idx) => (
-                                      <Tag key={idx} color="geekblue" style={{ marginRight: 4 }}>
-                                        {name}
-                                      </Tag>
-                                    ))
-                                  : '-'}
-                                {item.so_thu_tu_dot ? ` • Đợt ${item.so_thu_tu_dot}` : ''}
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-                                <Tag color={workTypeColors[item.work_type] || 'default'}>
-                                  {workTypeLabels[item.work_type] || item.work_type}
-                                </Tag>
-                                <Tag color={statusTagColor}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4, fontSize: 13, color: '#666' }}>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                                  <Tag color={workTypeColors[item.work_type] || 'default'} style={{ margin: 0 }}>
+                                    {workTypeLabels[item.work_type] || item.work_type || '-'}
+                                  </Tag>
+                                  {item.so_thu_tu_dot ? <span>{` - Đợt (${item.so_thu_tu_dot})`}</span> : null}
+                                </span>
+                                <span style={{ color: '#bbb' }}>|</span>
+                                <span>{systemDisplay}</span>
+                                <span style={{ color: '#bbb' }}>|</span>
+                                <Tag color={statusTagColor} style={{ margin: 0 }}>
                                   {statusLabel}
                                 </Tag>
                               </div>
@@ -1640,10 +1650,7 @@ const Dashboard = () => {
               <List
                 dataSource={recentRepairs}
                 renderItem={(item) => {
-                  const title =
-                    item?.description
-                      ? String(item.description).split('\n')[0] || 'Sửa chữa'
-                      : `${item?.equipment_name || item?.equipment?.name || 'Sửa chữa'}${item?.model ? ` - ${item.model}` : ''}`
+                  const title = getRepairTaskTitle(item)
 
                   const buildingName = item?.equipment_building_name_display || item?.building_name || item?.equipment?.building_name || '-'
                   const systemTypeName = item?.equipment_system_type_name_display || item?.system_type_name || item?.equipment?.system_type_name || '-'

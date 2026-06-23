@@ -6085,18 +6085,53 @@ class DashboardView(viewsets.ViewSet):
                 'system_type_name': inc.system_type.name if inc.system_type_id else None,
             })
 
+        repairs_qs = Repair.objects.select_related(
+            'equipment', 'equipment__building', 'equipment__system_type',
+        ).order_by('-created_at', '-receive_date', '-updated_at')[:5]
+        repair_assigned_ids = set()
+        for rep in repairs_qs:
+            for uid in (rep.assigned_to_ids or []):
+                try:
+                    repair_assigned_ids.add(int(uid))
+                except (TypeError, ValueError):
+                    pass
+        repair_users_map = _users_map_for_ids(repair_assigned_ids)
+
         recent_repairs = []
-        for rep in Repair.objects.order_by(
-            '-created_at', '-receive_date', '-updated_at'
-        )[:5]:
+        for rep in repairs_qs:
+            building_name = rep.building_name
+            if not building_name and rep.equipment_id and rep.equipment.building_id:
+                building_name = rep.equipment.building.name
+            system_type_name = rep.system_type_name
+            if not system_type_name and rep.equipment_id and rep.equipment.system_type_id:
+                system_type_name = rep.equipment.system_type.name
+            equipment_name = rep.equipment_name
+            if not equipment_name and rep.equipment_id:
+                equipment_name = rep.equipment.name
+
+            assigned_names = []
+            for uid in (rep.assigned_to_ids or []):
+                try:
+                    user = repair_users_map.get(int(uid))
+                except (TypeError, ValueError):
+                    user = None
+                if user:
+                    assigned_names.append(user.full_name)
+
             recent_repairs.append({
                 'id': rep.id,
                 'status': rep.status,
+                'description': rep.description,
+                'equipment_name': equipment_name,
+                'model': rep.model,
+                'serial_number': rep.serial_number,
+                'warranty_status': rep.warranty_status,
+                'assigned_to_names': assigned_names,
                 'created_at': rep.created_at,
                 'receive_date': rep.receive_date,
                 'updated_at': rep.updated_at,
-                'building_name': rep.building_name,
-                'system_type_name': rep.system_type_name,
+                'building_name': building_name,
+                'system_type_name': system_type_name,
             })
 
         history_stats = {'total': 0, 'on_time': 0, 'late': 0, 'early': 0}
