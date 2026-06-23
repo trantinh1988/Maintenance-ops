@@ -14,6 +14,7 @@ from .views import (
     EquipmentViewSet, MaintenanceScheduleViewSet, MaintenanceLogViewSet,
     IncidentViewSet, RepairViewSet, ProjectViewSet, ProjectPhaseViewSet, ProjectItemViewSet,
     ProjectTaskViewSet, ProjectTaskAssignmentViewSet, ProjectAssignmentViewSet, ProjectAcceptanceViewSet,
+    ProjectTaskDocumentViewSet,
     DashboardView, UserBuildingAssignmentViewSet,
     PersonnelTaskViewSet, WorkLogViewSet, MaintenanceCycleViewSet,
     MaintenancePlanViewSet, MaintenancePlanItemViewSet, MaintenanceHistoryViewSet, MaintenanceReportViewSet,
@@ -115,6 +116,7 @@ router.register(r'project-items', ProjectItemViewSet, basename='project-item')
 router.register(r'project-tasks', ProjectTaskViewSet, basename='project-task')
 router.register(r'project-task-assignments', ProjectTaskAssignmentViewSet, basename='project-task-assignment')
 router.register(r'project-assignments', ProjectAssignmentViewSet, basename='project-assignment')
+router.register(r'project-task-documents', ProjectTaskDocumentViewSet, basename='project-task-document')
 router.register(r'project-acceptances', ProjectAcceptanceViewSet, basename='project-acceptance')
 router.register(r'projects', ProjectViewSet, basename='project')
 router.register(r'personnel/assignments', UserBuildingAssignmentViewSet, basename='personnel-assignment')

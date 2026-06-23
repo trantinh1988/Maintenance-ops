@@ -1,0 +1,52 @@
+export const PROJECT_STATUS_OPTIONS = [
+  { value: 'planning', label: 'Lập kế hoạch', color: 'default' },
+  { value: 'in_progress', label: 'Đang thực hiện', color: 'processing' },
+  { value: 'pending_acceptance', label: 'Chờ nghiệm thu', color: 'warning' },
+  { value: 'accepted', label: 'Đã nghiệm thu', color: 'success' },
+  { value: 'closed', label: 'Đã đóng', color: 'default' },
+  { value: 'cancelled', label: 'Đã hủy', color: 'error' },
+]
+
+export const TASK_STATUS_OPTIONS = [
+  { value: 'pending', label: 'Chưa bắt đầu', color: 'default' },
+  { value: 'in_progress', label: 'Đang làm', color: 'processing' },
+  { value: 'completed', label: 'Hoàn thành', color: 'success' },
+  { value: 'overdue', label: 'Quá hạn', color: 'error' },
+  { value: 'on_hold', label: 'Trì hoãn', color: 'warning' },
+]
+
+export const TASK_PRIORITY_OPTIONS = [
+  { value: 'low', label: 'Thấp', color: 'default' },
+  { value: 'medium', label: 'Trung bình', color: 'blue' },
+  { value: 'high', label: 'Cao', color: 'orange' },
+  { value: 'urgent', label: 'Khẩn cấp', color: 'red' },
+]
+
+export const PROJECT_ROLE_OPTIONS = [
+  { value: 'manager', label: 'Quản lý dự án' },
+  { value: 'supervisor', label: 'Giám sát' },
+  { value: 'technician', label: 'Thành viên thực hiện' },
+  { value: 'coordinator', label: 'Điều phối' },
+  { value: 'observer', label: 'Người quan sát' },
+]
+
+export const DOC_TYPE_OPTIONS = [
+  { value: 'link', label: 'Liên kết' },
+  { value: 'file', label: 'Tập tin' },
+  { value: 'meeting_minutes', label: 'Biên bản họp' },
+]
+
+export const WORKLOAD_THRESHOLDS = { medium: 8, high: 10 }
+
+export const ITEM_STATUS_OPTIONS = [
+  { value: 'pending', label: 'Chưa bắt đầu', color: 'default' },
+  { value: 'in_progress', label: 'Đang thực hiện', color: 'processing' },
+  { value: 'completed', label: 'Hoàn thành', color: 'success' },
+  { value: 'on_hold', label: 'Tạm dừng', color: 'warning' },
+]
+
+export const getOptionLabel = (options, value) =>
+  options.find((o) => o.value === value)?.label || value || '-'
+
+export const getOptionColor = (options, value) =>
+  options.find((o) => o.value === value)?.color || 'default'

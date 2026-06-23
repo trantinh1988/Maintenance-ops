@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { useEffect } from 'react'
+import { useEffect, lazy, Suspense } from 'react'
+import { Spin } from 'antd'
 import AppLayout from './components/Layout/AppLayout'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -25,6 +26,15 @@ import Backup from './pages/Backup'
 import { useAuthStore } from './store/authStore'
 import ProtectedRoute from './components/ProtectedRoute'
 import AdminRoute from './components/AdminRoute'
+
+const Projects = lazy(() => import('./pages/Projects'))
+const ProjectDetail = lazy(() => import('./pages/ProjectDetail'))
+
+const PageLoader = () => (
+  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 240 }}>
+    <Spin size="large" />
+  </div>
+)
 
 function App() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
@@ -120,6 +130,24 @@ function App() {
           {/* Legacy Lịch công tác URL dưới Điều phối → redirect sang báo cáo */}
           <Route path="assignments/schedule" element={<Navigate to="/reports/employee" replace />} />
           
+          {/* Project Management Routes — Công trình dự án */}
+          <Route
+            path="projects"
+            element={
+              <Suspense fallback={<PageLoader />}>
+                <Projects />
+              </Suspense>
+            }
+          />
+          <Route
+            path="projects/:id"
+            element={
+              <Suspense fallback={<PageLoader />}>
+                <ProjectDetail />
+              </Suspense>
+            }
+          />
+
           {/* Buildings/Project Management Routes */}
           <Route path="buildings" element={<Buildings />} />
           <Route path="buildings/category" element={<Buildings />} />

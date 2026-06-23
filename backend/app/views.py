@@ -654,6 +654,7 @@ from .models import (
     User, Organization, Building, BuildingSystemType, SystemType, Equipment,
     MaintenanceSchedule, MaintenanceLog, Incident, IncidentAssignment, IncidentEquipment,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
+    ProjectTaskDocument,
     UserBuildingAssignment, IncidentTransfer, PersonnelTask, WorkLog,
     MaintenanceCycle, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory, MaintenanceReport, Repair, Role,
     ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
@@ -664,6 +665,7 @@ from .serializers import (
     EquipmentSerializer, MaintenanceScheduleSerializer, MaintenanceLogSerializer,
     IncidentSerializer, IncidentListSerializer, ProjectSerializer, ProjectPhaseSerializer, ProjectItemSerializer,
     ProjectAssignmentSerializer, ProjectTaskSerializer, ProjectTaskAssignmentSerializer, ProjectAcceptanceSerializer,
+    ProjectTaskDocumentSerializer,
     UserBuildingAssignmentSerializer, IncidentAssignmentSerializer,
     PersonnelTaskSerializer, WorkLogSerializer, MaintenanceCycleSerializer,
     MaintenancePlanSerializer, MaintenancePlanItemSerializer, MaintenanceHistorySerializer, MaintenanceReportSerializer,
@@ -2610,6 +2612,200 @@ class ProjectViewSet(viewsets.ModelViewSet):
             'project': ProjectSerializer(project).data
         })
 
+    @action(detail=False, methods=['get'], url_path='kpi-summary')
+    def kpi_summary(self, request):
+        """KPI tổng hợp toàn bộ module dự án"""
+        today = date.today()
+        active_statuses = ['planning', 'in_progress', 'pending_acceptance']
+
+        projects_qs = Project.objects.all()
+        tasks_qs = ProjectTask.objects.all()
+
+        total_projects = projects_qs.count()
+        in_progress = projects_qs.filter(status='in_progress').count()
+        total_tasks = tasks_qs.count()
+        completed_tasks = tasks_qs.filter(status='completed').count()
+        in_progress_tasks = tasks_qs.filter(status='in_progress').count()
+
+        overdue_tasks = tasks_qs.filter(
+            Q(status='overdue') |
+            (Q(due_date__lt=today) & ~Q(status='completed'))
+        ).count()
+
+        completion_rate = round((completed_tasks / total_tasks * 100), 1) if total_tasks else 0.0
+        avg_progress = projects_qs.aggregate(avg=Avg('overall_progress'))['avg'] or 0
+
+        by_status = {}
+        for row in projects_qs.values('status').annotate(count=Count('id')):
+            by_status[row['status']] = row['count']
+
+        return Response({
+            'total_projects': total_projects,
+            'in_progress': in_progress,
+            'active_projects': projects_qs.filter(status__in=active_statuses).count(),
+            'total_tasks': total_tasks,
+            'completed_tasks': completed_tasks,
+            'in_progress_tasks': in_progress_tasks,
+            'overdue_tasks': overdue_tasks,
+            'completion_rate': completion_rate,
+            'avg_progress': round(float(avg_progress), 1),
+            'by_status': by_status,
+        })
+
+    @action(detail=False, methods=['get'])
+    def workload(self, request):
+        """Khối lượng công việc theo nhân sự (task chưa hoàn thành)"""
+        today = date.today()
+        active_task_statuses = ['pending', 'in_progress', 'overdue', 'on_hold']
+
+        assignments = ProjectTaskAssignment.objects.filter(
+            task__status__in=active_task_statuses,
+        ).select_related('user', 'task', 'task__project')
+
+        user_map = {}
+        for assignment in assignments:
+            user = assignment.user
+            task = assignment.task
+            uid = user.id
+            if uid not in user_map:
+                user_map[uid] = {
+                    'user_id': uid,
+                    'full_name': user.full_name or user.username,
+                    'active_tasks': 0,
+                    'overdue_tasks': 0,
+                    'by_project': {},
+                }
+            entry = user_map[uid]
+            entry['active_tasks'] += 1
+            if task.due_date and task.due_date < today:
+                entry['overdue_tasks'] += 1
+
+            pid = task.project_id
+            if pid not in entry['by_project']:
+                entry['by_project'][pid] = {
+                    'project_id': pid,
+                    'project_name': task.project.name,
+                    'project_code': task.project.code,
+                    'count': 0,
+                }
+            entry['by_project'][pid]['count'] += 1
+
+        result = []
+        for entry in user_map.values():
+            active = entry['active_tasks']
+            if active > 10:
+                entry['overload_level'] = 'high'
+            elif active > 8:
+                entry['overload_level'] = 'medium'
+            else:
+                entry['overload_level'] = 'normal'
+            entry['by_project'] = list(entry['by_project'].values())
+            result.append(entry)
+
+        result.sort(key=lambda x: (-x['active_tasks'], x['full_name']))
+        return Response(result)
+
+    @action(detail=False, methods=['get'], url_path='reports/weekly')
+    def reports_weekly(self, request):
+        """Báo cáo khối lượng công việc theo tuần"""
+        week_param = request.query_params.get('week')
+        start_date_param = request.query_params.get('start_date')
+        if start_date_param:
+            try:
+                start = date.fromisoformat(start_date_param)
+                start = start - timedelta(days=start.weekday())
+            except ValueError:
+                return Response({'detail': 'Invalid start_date. Use YYYY-MM-DD'}, status=http_status.HTTP_400_BAD_REQUEST)
+        elif week_param:
+            try:
+                if 'W' in week_param:
+                    year_str, week_str = week_param.upper().split('W')[:2]
+                    year, week = int(year_str), int(week_str)
+                    start = date.fromisocalendar(year, week, 1)
+                else:
+                    return Response({'detail': 'Invalid week format. Use YYYY-Www'}, status=http_status.HTTP_400_BAD_REQUEST)
+            except (ValueError, TypeError):
+                return Response({'detail': 'Invalid week format. Use YYYY-Www'}, status=http_status.HTTP_400_BAD_REQUEST)
+        else:
+            today = date.today()
+            start = today - timedelta(days=today.weekday())
+
+        end = start + timedelta(days=6)
+
+        tasks_created = ProjectTask.objects.filter(created_at__date__gte=start, created_at__date__lte=end)
+        tasks_completed = ProjectTask.objects.filter(completed_date__gte=start, completed_date__lte=end)
+        tasks_due = ProjectTask.objects.filter(due_date__gte=start, due_date__lte=end)
+
+        by_user = {}
+        for ta in ProjectTaskAssignment.objects.filter(
+            task__completed_date__gte=start, task__completed_date__lte=end
+        ).select_related('user', 'task'):
+            uid = ta.user_id
+            if uid not in by_user:
+                by_user[uid] = {'user_id': uid, 'full_name': ta.user.full_name, 'completed': 0}
+            by_user[uid]['completed'] += 1
+
+        return Response({
+            'period': 'weekly',
+            'start_date': start.isoformat(),
+            'end_date': end.isoformat(),
+            'tasks_created': tasks_created.count(),
+            'tasks_completed': tasks_completed.count(),
+            'tasks_due_this_week': tasks_due.count(),
+            'overdue_at_end': ProjectTask.objects.filter(
+                due_date__lte=end,
+            ).exclude(status='completed').count(),
+            'by_user_completed': list(by_user.values()),
+        })
+
+    @action(detail=False, methods=['get'], url_path='reports/monthly')
+    def reports_monthly(self, request):
+        """Báo cáo khối lượng công việc theo tháng"""
+        month_param = request.query_params.get('month')
+        if month_param:
+            try:
+                parts = month_param.split('-')
+                year, month = int(parts[0]), int(parts[1])
+                start = date(year, month, 1)
+            except (ValueError, IndexError):
+                return Response({'detail': 'Invalid month format. Use YYYY-MM'}, status=http_status.HTTP_400_BAD_REQUEST)
+        else:
+            today = date.today()
+            start = date(today.year, today.month, 1)
+
+        if start.month == 12:
+            end = date(start.year + 1, 1, 1) - timedelta(days=1)
+        else:
+            end = date(start.year, start.month + 1, 1) - timedelta(days=1)
+
+        tasks_created = ProjectTask.objects.filter(created_at__date__gte=start, created_at__date__lte=end)
+        tasks_completed = ProjectTask.objects.filter(completed_date__gte=start, completed_date__lte=end)
+
+        by_project = []
+        for row in ProjectTask.objects.filter(
+            completed_date__gte=start, completed_date__lte=end
+        ).values('project_id', 'project__name', 'project__code').annotate(completed=Count('id')):
+            by_project.append({
+                'project_id': row['project_id'],
+                'project_name': row['project__name'],
+                'project_code': row['project__code'],
+                'completed': row['completed'],
+            })
+
+        total_tasks = ProjectTask.objects.count()
+        completed_all = ProjectTask.objects.filter(status='completed').count()
+        completion_rate = round((completed_all / total_tasks * 100), 1) if total_tasks else 0.0
+
+        return Response({
+            'period': 'monthly',
+            'start_date': start.isoformat(),
+            'end_date': end.isoformat(),
+            'tasks_created': tasks_created.count(),
+            'tasks_completed': tasks_completed.count(),
+            'completion_rate_overall': completion_rate,
+            'by_project': by_project,
+        })
+
 
 class ProjectPhaseViewSet(viewsets.ModelViewSet):
     queryset = ProjectPhase.objects.select_related('project').prefetch_related('items')
@@ -2661,15 +2857,33 @@ class ProjectItemViewSet(viewsets.ModelViewSet):
 
 class ProjectTaskViewSet(viewsets.ModelViewSet):
     queryset = ProjectTask.objects.select_related(
-        'project', 'phase', 'item', 'created_by'
-    ).prefetch_related('assignments')
+        'project', 'phase', 'item', 'created_by', 'parent_task'
+    ).prefetch_related('assignments', 'subtasks')
     serializer_class = ProjectTaskSerializer
     permission_classes = [IsAuthenticated]
-    filterset_fields = ['project', 'phase', 'item', 'status', 'priority']
+    filterset_fields = ['project', 'phase', 'item', 'status', 'priority', 'parent_task']
     search_fields = ['name', 'description']
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        root_only = self.request.query_params.get('root_only')
+        if root_only and str(root_only).lower() in ('1', 'true', 'yes'):
+            queryset = queryset.filter(parent_task__isnull=True)
+        return queryset
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+
+class ProjectTaskDocumentViewSet(viewsets.ModelViewSet):
+    queryset = ProjectTaskDocument.objects.select_related('task', 'uploaded_by', 'task__project')
+    serializer_class = ProjectTaskDocumentSerializer
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    filterset_fields = ['task', 'doc_type']
+
+    def perform_create(self, serializer):
+        serializer.save(uploaded_by=self.request.user)
 
 
 class ProjectTaskAssignmentViewSet(viewsets.ModelViewSet):

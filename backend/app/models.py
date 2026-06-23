@@ -861,6 +861,7 @@ class ProjectAssignment(models.Model):
         ('supervisor', 'Giám sát'),
         ('technician', 'Kỹ thuật viên'),
         ('coordinator', 'Điều phối'),
+        ('observer', 'Người quan sát'),
     ]
     
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='assignments')
@@ -905,6 +906,10 @@ class ProjectTask(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='tasks')
     phase = models.ForeignKey(ProjectPhase, on_delete=models.CASCADE, null=True, blank=True, related_name='tasks', help_text='Giai đoạn liên quan')
     item = models.ForeignKey(ProjectItem, on_delete=models.CASCADE, null=True, blank=True, related_name='tasks', help_text='Hạng mục liên quan')
+    parent_task = models.ForeignKey(
+        'self', on_delete=models.CASCADE, null=True, blank=True,
+        related_name='subtasks', help_text='Nhiệm vụ cha (subtask)'
+    )
     
     name = models.CharField(max_length=255, db_index=True, help_text='Tên công việc')
     description = models.TextField(blank=True, null=True, help_text='Mô tả công việc')
@@ -929,6 +934,7 @@ class ProjectTask(models.Model):
             models.Index(fields=['project_id']),
             models.Index(fields=['phase_id']),
             models.Index(fields=['item_id']),
+            models.Index(fields=['parent_task_id']),
             models.Index(fields=['status']),
             models.Index(fields=['priority']),
             models.Index(fields=['due_date']),
@@ -969,6 +975,39 @@ class ProjectTaskAssignment(models.Model):
 
     def __str__(self):
         return f"{self.task.name} - {self.user.full_name}"
+
+
+# =====================================================
+# PROJECT TASK DOCUMENT – Tài liệu gắn nhiệm vụ dự án
+# =====================================================
+class ProjectTaskDocument(models.Model):
+    DOC_TYPE_CHOICES = [
+        ('file', 'Tập tin'),
+        ('link', 'Liên kết'),
+        ('meeting_minutes', 'Biên bản họp'),
+    ]
+
+    task = models.ForeignKey(ProjectTask, on_delete=models.CASCADE, related_name='documents')
+    doc_type = models.CharField(max_length=50, default='link', db_index=True, choices=DOC_TYPE_CHOICES)
+    name = models.CharField(max_length=255, help_text='Tên tài liệu')
+    url = models.TextField(blank=True, null=True, help_text='URL liên kết hoặc đường dẫn file')
+    file = models.FileField(upload_to='project_tasks/%Y/%m/', blank=True, null=True)
+    notes = models.TextField(blank=True, null=True)
+    uploaded_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='uploaded_project_task_documents'
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'project_task_documents'
+        indexes = [
+            models.Index(fields=['task_id']),
+            models.Index(fields=['doc_type']),
+        ]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.task.name} - {self.name}"
 
 
 # =====================================================

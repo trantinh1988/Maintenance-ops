@@ -8,6 +8,7 @@ from .models import (
     MaintenanceReport,
     Equipment, Incident, IncidentEquipment, IncidentAssignment, UserBuildingAssignment, PersonnelTask, WorkLog,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
+    ProjectTaskDocument,
     MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
     Backup, BackupSchedule, LoginHistory, SystemLog
 )
@@ -947,12 +948,44 @@ class ProjectTaskSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source='project.name', read_only=True)
     phase_name = serializers.CharField(source='phase.name', read_only=True)
     item_name = serializers.CharField(source='item.name', read_only=True)
+    parent_task_name = serializers.CharField(source='parent_task.name', read_only=True)
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    subtasks_count = serializers.SerializerMethodField()
 
     class Meta:
         model = ProjectTask
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_subtasks_count(self, obj):
+        if hasattr(obj, '_subtasks_count'):
+            return obj._subtasks_count
+        return obj.subtasks.count()
+
+
+class ProjectTaskDocumentSerializer(serializers.ModelSerializer):
+    uploaded_by_name = serializers.CharField(source='uploaded_by.full_name', read_only=True)
+    task_name = serializers.CharField(source='task.name', read_only=True)
+    file_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProjectTaskDocument
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'uploaded_by']
+
+    def get_file_url(self, obj):
+        if obj.file:
+            request = self.context.get('request')
+            if request:
+                return request.build_absolute_uri(obj.file.url)
+            return obj.file.url
+        return obj.url or None
+
+    def create(self, validated_data):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            validated_data['uploaded_by'] = request.user
+        return super().create(validated_data)
 
 
 class ProjectTaskAssignmentSerializer(serializers.ModelSerializer):

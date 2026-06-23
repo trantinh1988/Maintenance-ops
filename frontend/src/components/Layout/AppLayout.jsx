@@ -36,6 +36,7 @@ import {
   DatabaseOutlined,
   ExclamationCircleOutlined,
   MenuOutlined,
+  ProjectOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import api, { getResponseData } from '../../utils/api'
@@ -176,6 +177,11 @@ const AppLayout = () => {
       key: '/buildings/list',
       icon: <HomeOutlined />,
       label: 'Công Trình Bảo Trì',
+    },
+    {
+      key: '/projects',
+      icon: <ProjectOutlined />,
+      label: 'Công Trình Dự Án',
     },
     {
       key: '/equipment',
@@ -681,6 +687,7 @@ const AppLayout = () => {
           selectedKeys={[
             location.pathname,
             ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
+            ...(location.pathname.startsWith('/projects') ? ['/projects'] : []),
             ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') ? ['/users-menu'] : []),
             ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
           ]}
@@ -718,6 +725,7 @@ const AppLayout = () => {
             selectedKeys={[
               location.pathname,
               ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
+              ...(location.pathname.startsWith('/projects') ? ['/projects'] : []),
               ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') ? ['/users-menu'] : []),
               ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
             ]}
