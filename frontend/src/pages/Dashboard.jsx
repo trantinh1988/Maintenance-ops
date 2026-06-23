@@ -16,6 +16,8 @@ import {
   DownloadOutlined,
   CalendarOutlined,
   SyncOutlined,
+  SafetyCertificateOutlined,
+  QuestionCircleOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { fetchDashboardSummary, peekDashboardSummaryCache } from '../utils/apiCache'
@@ -126,6 +128,12 @@ const Dashboard = () => {
       unknown: 'Không xác định',
     }
     return labels[status] || status || 'Không xác định'
+  }
+
+  const getWarrantyStatusColor = (status) => {
+    if (status === 'in_warranty') return 'green'
+    if (status === 'out_of_warranty') return 'red'
+    return 'default'
   }
 
   // Tiêu đề task — cùng logic cột "Tiêu đề" tại trang Sửa chữa
@@ -991,25 +999,55 @@ const Dashboard = () => {
     return { label, tagColor, borderColor: borderColors[status] || '#666' }
   }
 
+  const renderCompactIconTag = (title, tagColor, icon) => (
+    <Tooltip title={title}>
+      <Tag color={tagColor} style={{ margin: 0, padding: '0 6px', lineHeight: '20px' }} aria-label={title}>
+        {icon}
+      </Tag>
+    </Tooltip>
+  )
+
   const renderScheduleStatusTag = (label, tagColor) => {
-    const compactTagStyle = { margin: 0, padding: '0 6px', lineHeight: '20px' }
     if (label === 'Hoàn thành') {
-      return (
-        <Tooltip title="Hoàn thành">
-          <Tag color={tagColor} style={compactTagStyle} aria-label="Hoàn thành">
-            <CheckCircleOutlined />
-          </Tag>
-        </Tooltip>
-      )
+      return renderCompactIconTag('Hoàn thành', tagColor, <CheckCircleOutlined />)
     }
     if (label === 'Đang thực hiện') {
-      return (
-        <Tooltip title="Đang thực hiện">
-          <Tag color={tagColor} style={compactTagStyle} aria-label="Đang thực hiện">
-            <SyncOutlined spin />
-          </Tag>
-        </Tooltip>
-      )
+      return renderCompactIconTag('Đang thực hiện', tagColor, <SyncOutlined spin />)
+    }
+    return (
+      <Tag color={tagColor} style={{ margin: 0 }}>
+        {label}
+      </Tag>
+    )
+  }
+
+  const renderRepairStatusTag = (status) => {
+    const label = getRepairStatusLabel(status)
+    const tagColor = getRepairStatusColor(status)
+    if (label === 'Hoàn thành') {
+      return renderCompactIconTag('Hoàn thành', tagColor, <CheckCircleOutlined />)
+    }
+    if (label === 'Đang sửa chữa') {
+      return renderCompactIconTag('Đang sửa chữa', tagColor, <SyncOutlined spin />)
+    }
+    return (
+      <Tag color={tagColor} style={{ margin: 0 }}>
+        {label}
+      </Tag>
+    )
+  }
+
+  const renderRepairWarrantyTag = (warrantyStatus) => {
+    const label = getWarrantyStatusLabel(warrantyStatus)
+    const tagColor = getWarrantyStatusColor(warrantyStatus)
+    if (warrantyStatus === 'in_warranty') {
+      return renderCompactIconTag('Còn bảo hành', tagColor, <SafetyCertificateOutlined />)
+    }
+    if (warrantyStatus === 'out_of_warranty') {
+      return renderCompactIconTag('Hết bảo hành', tagColor, <CloseCircleOutlined />)
+    }
+    if (warrantyStatus === 'unknown') {
+      return renderCompactIconTag('Không xác định', tagColor, <QuestionCircleOutlined />)
     }
     return (
       <Tag color={tagColor} style={{ margin: 0 }}>
@@ -1707,16 +1745,8 @@ const Dashboard = () => {
                               </div>
                             )}
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              {item.status && (
-                                <Tag color={getRepairStatusColor(item.status)}>
-                                  {getRepairStatusLabel(item.status)}
-                                </Tag>
-                              )}
-                              {item.warranty_status && (
-                                <Tag color={item.warranty_status === 'in_warranty' ? 'green' : item.warranty_status === 'out_of_warranty' ? 'red' : 'default'}>
-                                  {getWarrantyStatusLabel(item.warranty_status)}
-                                </Tag>
-                              )}
+                              {item.status && renderRepairStatusTag(item.status)}
+                              {item.warranty_status && renderRepairWarrantyTag(item.warranty_status)}
                               <span style={{ fontSize: 12, color: '#999' }}>
                                 {createdAt ? dayjs(createdAt).format('DD/MM/YYYY HH:mm') : '-'}
                               </span>
