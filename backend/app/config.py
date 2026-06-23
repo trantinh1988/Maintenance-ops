@@ -10,7 +10,7 @@ class AppConfig:
     """Application configuration constants"""
     
     # Default user passwords (should be changed in production)
-    DEFAULT_ADMIN_PASSWORD = os.getenv('DEFAULT_ADMIN_PASSWORD', 'admin123')
+    DEFAULT_ADMIN_PASSWORD = os.getenv('DEFAULT_ADMIN_PASSWORD', 'Admin123')
     DEFAULT_MANAGER_PASSWORD = os.getenv('DEFAULT_MANAGER_PASSWORD', 'manager123')
     DEFAULT_TECHNICIAN_PASSWORD = os.getenv('DEFAULT_TECHNICIAN_PASSWORD', 'tech123')
     

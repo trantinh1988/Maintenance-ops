@@ -32,4 +32,4 @@ RUN chmod +x /app/entrypoint.sh
 EXPOSE 8000
 
 #ENTRYPOINT ["/app/entrypoint.sh"]
-CMD ["sh", "-c", "python manage.py migrate && python manage.py init_db && python manage.py collectstatic --noinput && gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers 4 --worker-class sync --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests 2000 --max-requests-jitter 200 --worker-tmp-dir /dev/shm --preload --log-level info"]
+CMD ["sh", "-c", "python manage.py migrate && python manage.py init_db && python manage.py ensure_default_admin && python manage.py collectstatic --noinput && gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers 4 --worker-class sync --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests 2000 --max-requests-jitter 200 --worker-tmp-dir /dev/shm --preload --log-level info"]

@@ -67,6 +67,7 @@ services:
       REDIS_URL: redis://redis:6379/1
       DJANGO_DEBUG: "false"
       USE_PYMYSQL: "false"
+      DEFAULT_ADMIN_PASSWORD: "Admin123"
       WEB_CONCURRENCY: "4"
       GUNICORN_WORKER_CLASS: "sync"
       GUNICORN_MAX_REQUESTS: "2000"
@@ -95,6 +96,7 @@ services:
         echo 'MySQL is ready!' &&
         python manage.py migrate --noinput &&
         python manage.py init_db 2>/dev/null || echo 'Database already seeded' &&
+        python manage.py ensure_default_admin &&
         (python manage.py collectstatic --noinput -v 0 2>/dev/null || true) &&
         gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers $${WEB_CONCURRENCY:-4} --worker-class $${GUNICORN_WORKER_CLASS:-sync} --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests $${GUNICORN_MAX_REQUESTS:-2000} --max-requests-jitter $${GUNICORN_MAX_REQUESTS_JITTER:-200} --worker-tmp-dir /dev/shm --preload --log-level info
       "

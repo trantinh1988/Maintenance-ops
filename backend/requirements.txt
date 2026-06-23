@@ -1,4 +1,5 @@
 setuptools
+python-dotenv>=1.0.0
 Django==4.2.13
 djangorestframework==3.14.0
 django-cors-headers==4.3.1
