@@ -93,7 +93,7 @@ const Assignments = () => {
   const [viewForm] = Form.useForm()
   const [pagination, setPagination] = useState({
     current: 1,
-    pageSize: 50, // Hiển thị nhiều dòng hơn cho Sự cố đột xuất / Công việc định kỳ
+    pageSize: 10,
   })
   const [filterVisible, setFilterVisible] = useState(false)
   const [sortState, setSortState] = useState({
@@ -1723,7 +1723,7 @@ const Assignments = () => {
     return list
   }, [assignments, sortState.field, sortState.order])
 
-  const tablePageSize = Number(pagination.pageSize) || 50
+  const tablePageSize = Number(pagination.pageSize) || 10
   const tableCurrent = Number(pagination.current) || 1
 
   // Định nghĩa các cột dùng lại cho nhiều chế độ
