@@ -111,7 +111,8 @@ const Projects = () => {
       setTotal(typeof data?.count === 'number' ? data.count : list.length)
     } catch (error) {
       console.error('[Projects] fetch error:', error)
-      message.error('Lỗi khi tải danh sách dự án')
+      const detail = error.response?.data?.detail || error.response?.data?.error
+      message.error(detail || 'Lỗi khi tải danh sách dự án')
       setProjects([])
       setTotal(0)
     } finally {

@@ -21,6 +21,24 @@ from dateutil.relativedelta import relativedelta
 
 logger = logging.getLogger(__name__)
 
+
+def _project_tasks_schema_extended():
+    """Kiểm tra migration 0065 đã apply (parent_task_id trên project_tasks)."""
+    from django.db import connection
+    from .models import ProjectTask
+    try:
+        with connection.cursor() as cursor:
+            table = ProjectTask._meta.db_table
+            columns = {
+                col.name
+                for col in connection.introspection.get_table_description(cursor, table)
+            }
+            return 'parent_task_id' in columns
+    except Exception as exc:
+        logger.warning('[projects] schema check failed: %s', exc)
+        return False
+
+
 def _cache_get_safe(key):
     """Cache get nhưng không để lỗi cache làm hỏng request (redis down/misconfig)."""
     try:
@@ -665,7 +683,7 @@ from .serializers import (
     EquipmentSerializer, MaintenanceScheduleSerializer, MaintenanceLogSerializer,
     IncidentSerializer, IncidentListSerializer, ProjectSerializer, ProjectPhaseSerializer, ProjectItemSerializer,
     ProjectAssignmentSerializer, ProjectTaskSerializer, ProjectTaskAssignmentSerializer, ProjectAcceptanceSerializer,
-    ProjectTaskDocumentSerializer,
+    ProjectTaskDocumentSerializer, ProjectListSerializer,
     UserBuildingAssignmentSerializer, IncidentAssignmentSerializer,
     PersonnelTaskSerializer, WorkLogSerializer, MaintenanceCycleSerializer,
     MaintenancePlanSerializer, MaintenancePlanItemSerializer, MaintenanceHistorySerializer, MaintenanceReportSerializer,
@@ -2407,24 +2425,48 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
 class ProjectViewSet(viewsets.ModelViewSet):
     queryset = Project.objects.select_related(
-        'organization', 'building', 'created_by', 'project_manager', 
+        'organization', 'building', 'created_by', 'project_manager',
         'accepted_by', 'closed_by'
-    ).prefetch_related('phases', 'assignments', 'tasks')
+    )
     serializer_class = ProjectSerializer
     permission_classes = [IsAuthenticated]
     filterset_fields = ['organization', 'building', 'status', 'converted_to_maintenance']
     search_fields = ['name', 'code', 'description']
 
+    def get_serializer_class(self):
+        if self.action == 'list':
+            return ProjectListSerializer
+        return ProjectSerializer
+
     def get_queryset(self):
         queryset = super().get_queryset()
-        # Filter by organization if user has limited access
-        # Add custom filtering logic here if needed
+        if self.action == 'retrieve':
+            queryset = queryset.prefetch_related(
+                Prefetch('phases', queryset=ProjectPhase.objects.prefetch_related('items')),
+                'assignments',
+            )
         return queryset
 
     def perform_create(self, serializer):
         """Override create to set created_by"""
         # Set created_by to current user
         serializer.save(created_by=self.request.user)
+
+    def list(self, request, *args, **kwargs):
+        try:
+            return super().list(request, *args, **kwargs)
+        except Exception as exc:
+            logger.exception('[ProjectViewSet.list] %s', exc)
+            return Response(
+                {
+                    'detail': (
+                        'Không tải được danh sách dự án. '
+                        'Vui lòng chạy migration: python manage.py migrate (migration 0009 + 0065).'
+                    ),
+                    'error': str(exc),
+                },
+                status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
     @action(detail=True, methods=['get'])
     def dashboard(self, request, pk=None):
@@ -2619,18 +2661,26 @@ class ProjectViewSet(viewsets.ModelViewSet):
         active_statuses = ['planning', 'in_progress', 'pending_acceptance']
 
         projects_qs = Project.objects.all()
-        tasks_qs = ProjectTask.objects.all()
 
         total_projects = projects_qs.count()
         in_progress = projects_qs.filter(status='in_progress').count()
-        total_tasks = tasks_qs.count()
-        completed_tasks = tasks_qs.filter(status='completed').count()
-        in_progress_tasks = tasks_qs.filter(status='in_progress').count()
 
-        overdue_tasks = tasks_qs.filter(
-            Q(status='overdue') |
-            (Q(due_date__lt=today) & ~Q(status='completed'))
-        ).count()
+        total_tasks = 0
+        completed_tasks = 0
+        in_progress_tasks = 0
+        overdue_tasks = 0
+
+        try:
+            tasks_qs = ProjectTask.objects.all()
+            total_tasks = tasks_qs.count()
+            completed_tasks = tasks_qs.filter(status='completed').count()
+            in_progress_tasks = tasks_qs.filter(status='in_progress').count()
+            overdue_tasks = tasks_qs.filter(
+                Q(status='overdue') |
+                (Q(due_date__lt=today) & ~Q(status='completed'))
+            ).count()
+        except Exception as exc:
+            logger.error('[ProjectViewSet.kpi_summary] task query failed: %s', exc)
 
         completion_rate = round((completed_tasks / total_tasks * 100), 1) if total_tasks else 0.0
         avg_progress = projects_qs.aggregate(avg=Avg('overall_progress'))['avg'] or 0
@@ -2658,9 +2708,13 @@ class ProjectViewSet(viewsets.ModelViewSet):
         today = date.today()
         active_task_statuses = ['pending', 'in_progress', 'overdue', 'on_hold']
 
-        assignments = ProjectTaskAssignment.objects.filter(
-            task__status__in=active_task_statuses,
-        ).select_related('user', 'task', 'task__project')
+        try:
+            assignments = ProjectTaskAssignment.objects.filter(
+                task__status__in=active_task_statuses,
+            ).select_related('user', 'task', 'task__project')
+        except Exception as exc:
+            logger.error('[ProjectViewSet.workload] query failed: %s', exc)
+            return Response([])
 
         user_map = {}
         for assignment in assignments:
@@ -2856,16 +2910,18 @@ class ProjectItemViewSet(viewsets.ModelViewSet):
 
 
 class ProjectTaskViewSet(viewsets.ModelViewSet):
-    queryset = ProjectTask.objects.select_related(
-        'project', 'phase', 'item', 'created_by', 'parent_task'
-    ).prefetch_related('assignments', 'subtasks')
     serializer_class = ProjectTaskSerializer
     permission_classes = [IsAuthenticated]
     filterset_fields = ['project', 'phase', 'item', 'status', 'priority', 'parent_task']
     search_fields = ['name', 'description']
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        related = ['project', 'phase', 'item', 'created_by']
+        prefetch = ['assignments']
+        if _project_tasks_schema_extended():
+            related.append('parent_task')
+            prefetch.append('subtasks')
+        queryset = ProjectTask.objects.select_related(*related).prefetch_related(*prefetch)
         root_only = self.request.query_params.get('root_only')
         if root_only and str(root_only).lower() in ('1', 'true', 'yes'):
             queryset = queryset.filter(parent_task__isnull=True)

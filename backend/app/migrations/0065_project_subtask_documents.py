@@ -24,10 +24,6 @@ class Migration(migrations.Migration):
                 to='app.projecttask',
             ),
         ),
-        migrations.AddIndex(
-            model_name='projecttask',
-            index=models.Index(fields=['parent_task_id'], name='project_tasks_parent_idx'),
-        ),
         migrations.CreateModel(
             name='ProjectTaskDocument',
             fields=[

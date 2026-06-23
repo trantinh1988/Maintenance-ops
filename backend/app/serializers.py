@@ -900,6 +900,35 @@ class ProjectPhaseSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
+class ProjectListSerializer(serializers.ModelSerializer):
+    """Serializer gọn cho danh sách — không nested phases/tasks."""
+    organization_name = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+    project_manager_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Project
+        fields = [
+            'id', 'code', 'name', 'description', 'work_scope',
+            'organization', 'organization_name', 'building',
+            'start_date', 'planned_end_date', 'actual_end_date',
+            'overall_progress', 'status',
+            'project_manager', 'project_manager_name',
+            'created_by', 'created_by_name',
+            'converted_to_maintenance', 'maintenance_schedule_id',
+            'created_at', 'updated_at',
+        ]
+
+    def get_organization_name(self, obj):
+        return obj.organization.name if getattr(obj, 'organization', None) else None
+
+    def get_created_by_name(self, obj):
+        return obj.created_by.full_name if getattr(obj, 'created_by', None) else None
+
+    def get_project_manager_name(self, obj):
+        return obj.project_manager.full_name if getattr(obj, 'project_manager', None) else None
+
+
 class ProjectSerializer(serializers.ModelSerializer):
     phases = ProjectPhaseSerializer(many=True, read_only=True)
     organization_name = serializers.CharField(source='organization.name', read_only=True)
@@ -960,7 +989,10 @@ class ProjectTaskSerializer(serializers.ModelSerializer):
     def get_subtasks_count(self, obj):
         if hasattr(obj, '_subtasks_count'):
             return obj._subtasks_count
-        return obj.subtasks.count()
+        try:
+            return obj.subtasks.count()
+        except Exception:
+            return 0
 
 
 class ProjectTaskDocumentSerializer(serializers.ModelSerializer):
