@@ -2524,7 +2524,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         project = self.get_object()
 
         phases = project.phases.prefetch_related('items').order_by('order')
-        tasks = project.tasks.select_related('phase', 'item', 'created_by').prefetch_related('assignments__user').filter(parent_task__isnull=True).order_by('status', 'due_date')
+        tasks_qs = project.tasks.select_related('phase', 'item', 'created_by').prefetch_related('assignments__user').order_by('start_date', 'due_date', 'name')
         assignments = project.assignments.select_related('user').filter(status='active').order_by('role', 'user__full_name')
 
         today = date.today()
@@ -2577,7 +2577,8 @@ class ProjectViewSet(viewsets.ModelViewSet):
             'on_hold': 'Tạm dừng',
         }
         tasks_by_status = {}
-        for task in tasks:
+        tasks_flat = []
+        for task in tasks_qs:
             assignee_names = [a.user.full_name for a in task.assignments.all() if a.user]
             entry = {
                 'id': task.id,
@@ -2592,7 +2593,9 @@ class ProjectViewSet(viewsets.ModelViewSet):
                 'progress_percent': task.progress_percent,
                 'assignees': assignee_names,
                 'notes': task.notes or '',
+                'parent_task_id': task.parent_task_id,
             }
+            tasks_flat.append(entry)
             status_key = task.status
             if task.due_date and task.due_date < today and task.status != 'completed':
                 status_key = 'overdue'
@@ -2658,6 +2661,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
             },
             'phases': phases_data,
             'tasks_grouped': tasks_grouped,
+            'tasks_flat': tasks_flat,
             'assignments': assignments_data,
             'generated_at': today.isoformat(),
         })
