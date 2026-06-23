@@ -783,6 +783,18 @@ const Buildings = () => {
     return buildingsTree
   }
 
+  const handleBuildingRowClick = (building, e) => {
+    if (building.building_type !== 'building') return
+    if (
+      e.target.closest('button') ||
+      e.target.closest('a') ||
+      e.target.closest('.ant-popconfirm')
+    ) {
+      return
+    }
+    navigate(`/buildings/${building.id}/dashboard`)
+  }
+
   // Handle filter change
   const handleFilterChange = (key, value) => {
     setFilters(prev => {
@@ -837,9 +849,11 @@ const Buildings = () => {
             borderRadius: 12,
             boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
             animationDelay: `${level * 0.05}s`,
+            cursor: building.building_type === 'building' ? 'pointer' : 'default',
           }}
           bodyStyle={{ padding: '12px 16px' }}
           hoverable
+          onClick={(e) => handleBuildingRowClick(building, e)}
           onMouseEnter={(e) => {
             e.currentTarget.style.boxShadow = `0 8px 24px ${getTypeColor(building.building_type)}40`
             e.currentTarget.style.transform = 'translateX(4px)'
@@ -1501,7 +1515,9 @@ const Buildings = () => {
                                   background: '#fafafa',
                                   borderRadius: 8,
                                   borderLeft: `3px solid ${getTypeColor(building.building_type)}`,
+                                  cursor: building.building_type === 'building' ? 'pointer' : 'default',
                                 }}
+                                onClick={(e) => handleBuildingRowClick(building, e)}
                               >
                                 <Space style={{ flex: 1 }}>
                                   {getTypeIcon(building.building_type)}
