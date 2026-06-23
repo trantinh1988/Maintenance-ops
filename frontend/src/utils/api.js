@@ -111,53 +111,90 @@ export const getResponseObject = (response) => {
 export const getAllPaginatedData = async (url, params = {}, options = {}) => {
   const pageSize = options.pageSize ?? 50
   const maxPages = options.maxPages ?? 100
+  const maxRetries = options.maxRetries ?? 0
   const signal = options.signal
-  const all = []
-  let page = 1
-  let hasMore = true
+  const skipConcurrencyQueue = options.skipConcurrencyQueue ?? false
+  const retryDelayMs = options.retryDelayMs ?? 400
 
-  while (hasMore) {
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError')
+  const fetchAllPages = async () => {
+    const all = []
+    let page = 1
+    let hasMore = true
+    let expectedCount = null
+
+    while (hasMore) {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError')
+      }
+
+      const response = await api.get(url, {
+        params: { ...params, page, page_size: pageSize },
+        signal,
+        skipConcurrencyQueue,
+      })
+      const respData = response.data
+
+      if (Array.isArray(respData)) {
+        all.push(...respData)
+        break
+      }
+
+      const pageResults = respData?.results ?? respData?.data ?? []
+      const items = Array.isArray(pageResults) ? pageResults : []
+      all.push(...items)
+
+      const totalCount = typeof respData?.count === 'number' ? respData.count : null
+      const hasNext = !!respData?.next
+      if (totalCount != null) {
+        expectedCount = totalCount
+      }
+
+      if (totalCount != null) {
+        hasMore = all.length < totalCount
+      } else if (items.length === 0) {
+        hasMore = false
+      } else {
+        hasMore = hasNext
+      }
+
+      if (items.length === 0 && !hasNext) {
+        hasMore = false
+      }
+
+      page += 1
+      if (page > maxPages) break
     }
 
-    const response = await api.get(url, {
-      params: { ...params, page, page_size: pageSize },
-      signal,
-    })
-    const respData = response.data
-
-    if (Array.isArray(respData)) {
-      all.push(...respData)
-      break
-    }
-
-    const pageResults = respData?.results ?? respData?.data ?? []
-    const items = Array.isArray(pageResults) ? pageResults : []
-    all.push(...items)
-
-    const totalCount = typeof respData?.count === 'number' ? respData.count : null
-    const hasNext = !!respData?.next
-
-    // Ưu tiên count từ server; không dừng sớm khi count còn thiếu dù trang hiện tại rỗng (transient)
-    if (totalCount != null) {
-      hasMore = all.length < totalCount
-    } else if (items.length === 0) {
-      hasMore = false
-    } else {
-      hasMore = hasNext
-    }
-
-    // Tránh lặp vô hạn khi count sai nhưng không còn trang next
-    if (items.length === 0 && !hasNext) {
-      hasMore = false
-    }
-
-    page += 1
-    if (page > maxPages) break
+    return { all, expectedCount }
   }
 
-  return all
+  let lastError = null
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      const { all, expectedCount } = await fetchAllPages()
+      const incomplete = expectedCount != null && all.length < expectedCount
+      if (incomplete && attempt < maxRetries) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs * (attempt + 1)))
+        continue
+      }
+      if (incomplete) {
+        throw new Error(`Incomplete pagination: received ${all.length} of ${expectedCount}`)
+      }
+      return all
+    } catch (error) {
+      lastError = error
+      if (signal?.aborted || error?.name === 'AbortError' || error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED') {
+        throw error
+      }
+      if (attempt < maxRetries) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs * (attempt + 1)))
+        continue
+      }
+      throw error
+    }
+  }
+
+  throw lastError || new Error('getAllPaginatedData failed')
 }
 
 // Request interceptor

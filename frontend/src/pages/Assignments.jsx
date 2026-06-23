@@ -122,15 +122,18 @@ const Assignments = () => {
   const inspectionImageFilesRef = useRef([])
   const inspectionImageInputRef = useRef(null)
   const assignmentsFetchIdRef = useRef(0)
-  const assignmentsAbortRef = useRef(null)
 
+  // Ưu tiên tải danh sách phân công; dữ liệu phụ (dropdown/filter) defer để tránh nghẽn queue API
   useEffect(() => {
-    fetchBuildings()
-    fetchBuildingsTree()
-    fetchAllBuildings()
-    fetchUsers()
-    fetchIncidents()
-    fetchSystemTypes()
+    const deferTimer = setTimeout(() => {
+      fetchBuildings()
+      fetchBuildingsTree()
+      fetchAllBuildings()
+      fetchUsers()
+      fetchIncidents()
+      fetchSystemTypes()
+    }, 150)
+    return () => clearTimeout(deferTimer)
   }, [])
 
   useEffect(() => {
@@ -155,14 +158,6 @@ const Assignments = () => {
   useEffect(() => {
     fetchAssignments()
   }, [filters, activeOperatingYear])
-
-  useEffect(() => {
-    return () => {
-      if (assignmentsAbortRef.current) {
-        assignmentsAbortRef.current.abort()
-      }
-    }
-  }, [])
 
   // Khi mở modal "Sửa phân công" (bảo trì), đảm bảo công trình có system_types trong allBuildings để dropdown "Hệ thống" hiển thị
   useEffect(() => {
@@ -192,14 +187,7 @@ const Assignments = () => {
     const fetchId = assignmentsFetchIdRef.current + 1
     assignmentsFetchIdRef.current = fetchId
 
-    if (assignmentsAbortRef.current) {
-      assignmentsAbortRef.current.abort()
-    }
-    const abortController = new AbortController()
-    assignmentsAbortRef.current = abortController
-
-    const isStale = () =>
-      fetchId !== assignmentsFetchIdRef.current || abortController.signal.aborted
+    const isStale = () => fetchId !== assignmentsFetchIdRef.current
 
     try {
       setLoading(true)
@@ -235,7 +223,8 @@ const Assignments = () => {
       let data = await getAllPaginatedData('/personnel/tasks/', params, {
         pageSize: 50,
         maxPages: 200,
-        signal: abortController.signal,
+        maxRetries: 2,
+        skipConcurrencyQueue: true,
       })
 
       if (isStale()) return
@@ -284,9 +273,6 @@ const Assignments = () => {
       setAssignments(data)
       setPagination(prev => ({ ...prev, current: 1 }))
     } catch (error) {
-      if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED' || error?.name === 'AbortError') {
-        return
-      }
       if (isStale()) return
       message.error('Lỗi khi tải danh sách phân công')
       setAssignments([])
