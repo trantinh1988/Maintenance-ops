@@ -33,7 +33,9 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   SwapOutlined,
+  FilePdfOutlined,
 } from '@ant-design/icons'
+import { exportProjectReport } from './projects/ProjectReportExport'
 import dayjs from 'dayjs'
 import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../utils/api'
 import { useAuthStore } from '../store/authStore'
@@ -1021,6 +1023,13 @@ const ProjectDetail = () => {
           <Space wrap>
             <Button icon={<ReloadOutlined />} onClick={loadAll}>
               Tải lại
+            </Button>
+            <Button
+              type="primary"
+              icon={<FilePdfOutlined />}
+              onClick={() => exportProjectReport(project.id, project.name)}
+            >
+              Xuất báo cáo
             </Button>
             {project.status === 'accepted' && !project.converted_to_maintenance && access.canEditProject && (
               <Button icon={<SwapOutlined />} onClick={openConvertModal}>

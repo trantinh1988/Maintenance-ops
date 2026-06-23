@@ -2518,6 +2518,150 @@ class ProjectViewSet(viewsets.ModelViewSet):
             'phases': phases_data,
         })
 
+    @action(detail=True, methods=['get'], url_path='full-report')
+    def full_report(self, request, pk=None):
+        """Xuất toàn bộ dữ liệu dự án để sinh báo cáo PDF phía client"""
+        project = self.get_object()
+
+        phases = project.phases.prefetch_related('items').order_by('order')
+        tasks = project.tasks.select_related('phase', 'item', 'created_by').prefetch_related('assignments__user').filter(parent_task__isnull=True).order_by('status', 'due_date')
+        assignments = project.assignments.select_related('user').filter(status='active').order_by('role', 'user__full_name')
+
+        today = date.today()
+
+        # --- KPI ---
+        all_tasks = project.tasks.all()
+        tasks_total = all_tasks.count()
+        tasks_completed = all_tasks.filter(status='completed').count()
+        tasks_in_progress = all_tasks.filter(status='in_progress').count()
+        tasks_overdue = all_tasks.filter(
+            Q(status='overdue') | (Q(due_date__lt=today) & ~Q(status='completed'))
+        ).count()
+
+        days_remaining = None
+        if project.planned_end_date:
+            delta = (project.planned_end_date - today).days
+            days_remaining = delta if delta > 0 else 0
+
+        # --- Phases + Items ---
+        phases_data = []
+        for phase in phases:
+            items_data = []
+            for item in phase.items.order_by('order'):
+                items_data.append({
+                    'id': item.id,
+                    'name': item.name,
+                    'status': item.status,
+                    'progress_percent': item.progress_percent,
+                    'start_date': item.start_date,
+                    'planned_end_date': item.planned_end_date,
+                    'notes': item.notes or '',
+                })
+            phases_data.append({
+                'id': phase.id,
+                'name': phase.name,
+                'status': phase.status,
+                'progress_percent': phase.progress_percent,
+                'weight': phase.weight,
+                'start_date': phase.start_date,
+                'planned_end_date': phase.planned_end_date,
+                'items': items_data,
+            })
+
+        # --- Tasks grouped by status ---
+        STATUS_LABELS = {
+            'completed': 'Hoàn thành',
+            'in_progress': 'Đang thực hiện',
+            'overdue': 'Quá hạn',
+            'pending': 'Chưa bắt đầu',
+            'on_hold': 'Tạm dừng',
+        }
+        tasks_by_status = {}
+        for task in tasks:
+            assignee_names = [a.user.full_name for a in task.assignments.all() if a.user]
+            entry = {
+                'id': task.id,
+                'name': task.name,
+                'priority': task.priority,
+                'status': task.status,
+                'phase_name': task.phase.name if task.phase else '',
+                'item_name': task.item.name if task.item else '',
+                'start_date': task.start_date,
+                'due_date': task.due_date,
+                'completed_date': task.completed_date,
+                'progress_percent': task.progress_percent,
+                'assignees': assignee_names,
+                'notes': task.notes or '',
+            }
+            status_key = task.status
+            if task.due_date and task.due_date < today and task.status != 'completed':
+                status_key = 'overdue'
+            tasks_by_status.setdefault(status_key, []).append(entry)
+
+        tasks_grouped = [
+            {'status': k, 'label': STATUS_LABELS.get(k, k), 'tasks': v}
+            for k, v in tasks_by_status.items()
+        ]
+        # Sắp xếp: overdue trước, completed sau
+        order_map = {'overdue': 0, 'in_progress': 1, 'pending': 2, 'on_hold': 3, 'completed': 4}
+        tasks_grouped.sort(key=lambda g: order_map.get(g['status'], 9))
+
+        # --- Assignments (nhân sự) ---
+        ROLE_LABELS = dict(ProjectAssignment.ROLE_CHOICES)
+        assignments_data = []
+        for a in assignments:
+            task_count = project.tasks.filter(assignments__user=a.user).count()
+            assignments_data.append({
+                'id': a.id,
+                'user_name': a.user.full_name if a.user else '',
+                'role': a.role or '',
+                'role_label': ROLE_LABELS.get(a.role, a.role or ''),
+                'assigned_at': a.assigned_at,
+                'task_count': task_count,
+            })
+
+        # --- Project info ---
+        manager_name = project.project_manager.full_name if project.project_manager else ''
+        created_by_name = project.created_by.full_name if project.created_by else ''
+        building_name = project.building.name if project.building else ''
+        org_name = project.organization.name if project.organization else ''
+
+        return Response({
+            'project': {
+                'id': project.id,
+                'code': project.code,
+                'name': project.name,
+                'description': project.description or '',
+                'work_scope': project.work_scope or '',
+                'status': project.status,
+                'overall_progress': project.overall_progress,
+                'start_date': project.start_date,
+                'planned_end_date': project.planned_end_date,
+                'actual_end_date': project.actual_end_date,
+                'acceptance_date': project.acceptance_date,
+                'acceptance_notes': project.acceptance_notes or '',
+                'manager_name': manager_name,
+                'created_by_name': created_by_name,
+                'building_name': building_name,
+                'org_name': org_name,
+                'days_remaining': days_remaining,
+                'converted_to_maintenance': project.converted_to_maintenance,
+            },
+            'kpi': {
+                'tasks_total': tasks_total,
+                'tasks_completed': tasks_completed,
+                'tasks_in_progress': tasks_in_progress,
+                'tasks_overdue': tasks_overdue,
+                'completion_rate': round(tasks_completed / tasks_total * 100, 1) if tasks_total else 0,
+                'phases_total': phases.count(),
+                'phases_completed': phases.filter(status='completed').count(),
+            },
+            'phases': phases_data,
+            'tasks_grouped': tasks_grouped,
+            'assignments': assignments_data,
+            'generated_at': today.isoformat(),
+        })
+
     @action(detail=True, methods=['post'])
     def update_progress(self, request, pk=None):
         """Update project overall progress"""
