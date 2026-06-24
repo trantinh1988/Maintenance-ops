@@ -14,10 +14,12 @@ const InlineEditCell = forwardRef(({
   isFocused = false,
   editSignal = 0,
   onEditingChange,
+  quickEdit = false,
 }, ref) => {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
   const inputRef = useRef(null)
+  const committing = useRef(false)
 
   useImperativeHandle(ref, () => ({
     startEdit: () => {
@@ -50,9 +52,15 @@ const InlineEditCell = forwardRef(({
   }, [editSignal, isFocused, editable, editing])
 
   const commit = async () => {
+    if (committing.current) return
+    committing.current = true
     setEditing(false)
-    if (draft !== value && onSave) {
-      await onSave(draft)
+    try {
+      if (draft !== value && onSave) {
+        await onSave(draft)
+      }
+    } finally {
+      committing.current = false
     }
   }
 
@@ -64,6 +72,7 @@ const InlineEditCell = forwardRef(({
   const handleKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault()
+      e.stopPropagation()
       commit()
     }
     if (e.key === 'Escape') {
@@ -73,12 +82,17 @@ const InlineEditCell = forwardRef(({
     }
   }
 
+  const beginEdit = (e) => {
+    e?.stopPropagation?.()
+    if (editable) setEditing(true)
+  }
+
   if (!editable) {
     return (
       <span
         className="wbs-cell-readonly"
         style={{ color: '#000000' }}
-        title={nodeTitle(displayValue ?? value)}
+        title={displayValue ?? value ?? undefined}
       >
         {displayValue ?? value ?? '—'}
       </span>
@@ -90,34 +104,32 @@ const InlineEditCell = forwardRef(({
       <span
         className={`wbs-cell-display${isFocused ? ' wbs-cell-focused' : ''}`}
         style={{ color: '#000000' }}
-        onDoubleClick={(e) => {
-          e.stopPropagation()
-          setEditing(true)
+        onDoubleClick={beginEdit}
+        onClick={(e) => {
+          if (quickEdit && isFocused) beginEdit(e)
         }}
-        title="Enter hoặc double-click để sửa"
+        title="Double-click hoặc Enter để sửa"
       >
         {displayValue ?? value ?? '—'}
       </span>
     )
   }
 
-  const commonProps = {
-    ref: inputRef,
-    size: 'small',
-    className: 'wbs-inline-input',
-    onBlur: commit,
-    onKeyDown: handleKeyDown,
-  }
-
   if (type === 'date') {
     return (
       <DatePicker
-        {...commonProps}
+        size="small"
+        className="wbs-inline-input"
         value={draft ? dayjs(draft) : null}
         format={format}
         style={{ width: '100%' }}
         open
+        autoFocus
         onChange={(d) => setDraft(d ? d.format('YYYY-MM-DD') : null)}
+        onOpenChange={(open) => {
+          if (!open) commit()
+        }}
+        onKeyDown={handleKeyDown}
       />
     )
   }
@@ -125,12 +137,18 @@ const InlineEditCell = forwardRef(({
   if (type === 'number') {
     return (
       <InputNumber
-        {...commonProps}
+        ref={inputRef}
+        size="small"
+        className="wbs-inline-input"
         min={0}
         max={100}
         value={draft}
         style={{ width: '100%' }}
+        autoFocus
         onChange={(v) => setDraft(v ?? 0)}
+        onBlur={commit}
+        onKeyDown={handleKeyDown}
+        onClick={(e) => e.stopPropagation()}
       />
     )
   }
@@ -138,28 +156,36 @@ const InlineEditCell = forwardRef(({
   if (type === 'select') {
     return (
       <Select
-        {...commonProps}
+        ref={inputRef}
+        size="small"
+        className="wbs-inline-input"
         mode={multi ? 'multiple' : undefined}
         value={draft}
         options={options}
         style={{ width: '100%' }}
         open
+        autoFocus
         onChange={(v) => setDraft(v)}
+        onBlur={commit}
+        onKeyDown={handleKeyDown}
       />
     )
   }
 
   return (
     <Input
-      {...commonProps}
+      ref={inputRef}
+      size="small"
+      className="wbs-inline-input"
       value={draft ?? ''}
+      autoFocus
       onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={handleKeyDown}
     />
   )
 })
 
 InlineEditCell.displayName = 'InlineEditCell'
-
-const nodeTitle = (v) => (v != null && v !== '' ? String(v) : undefined)
 
 export default InlineEditCell

@@ -48,6 +48,9 @@ import {
 import { resolveProjectAccess, canEditTask } from './projects/permissions'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
+import { buildWbsTree } from './projects/workspace/buildWbsTree'
+import { collectRollupBackendPatches, applyRollupBackendPatches } from './projects/workspace/rollupSync'
+import { applyTaskStatusProgressSync } from './projects/workspace/taskStatusProgress'
 import './projects/projectWorkspace.css'
 
 const { TextArea } = Input
@@ -343,11 +346,14 @@ const ProjectDetail = () => {
   const deleteItem = async (itemId) => {
     try {
       await api.delete(`/project-items/${itemId}/`)
-      message.success('Đã xóa hạng mục')
-      loadPhases()
-      loadDashboard()
+      message.success('Đã xóa hạng mục và các công việc liên quan')
+      await loadPhases()
+      await loadTasks()
+      await syncRollupToBackend()
+      await loadDashboard()
     } catch (error) {
       message.error('Không thể xóa hạng mục')
+      throw error
     }
   }
 
@@ -393,6 +399,10 @@ const ProjectDetail = () => {
   }
 
   const saveTask = async (values) => {
+    const synced = applyTaskStatusProgressSync({
+      status: values.status || 'pending',
+      progress_percent: values.progress_percent ?? 0,
+    })
     const payload = {
       project: Number(id),
       phase: values.phase || null,
@@ -401,8 +411,8 @@ const ProjectDetail = () => {
       name: values.name?.trim(),
       description: values.description || '',
       priority: values.priority || 'medium',
-      status: values.status || 'pending',
-      progress_percent: values.progress_percent ?? 0,
+      status: synced.status,
+      progress_percent: synced.progress_percent,
       start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
       due_date: values.due_date ? values.due_date.format('YYYY-MM-DD') : null,
       notes: values.notes || '',
@@ -423,8 +433,9 @@ const ProjectDetail = () => {
       }
       setTaskModalOpen(false)
       setTaskModalParent(null)
-      loadTasks()
-      loadDashboard()
+      await loadTasks()
+      await syncRollupToBackend()
+      await loadDashboard()
     } catch (error) {
       message.error('Lỗi khi lưu công việc')
     }
@@ -435,12 +446,58 @@ const ProjectDetail = () => {
       await api.delete(`/project-tasks/${taskId}/`)
       message.success('Đã xóa công việc')
       await loadTasks()
+      await syncRollupToBackend()
       await loadDashboard()
     } catch (error) {
       message.error('Không thể xóa công việc')
       throw error
     }
   }
+
+  const syncRollupToBackend = useCallback(async () => {
+    if (!project) return
+    try {
+      const [phRes, taskRes] = await Promise.all([
+        api.get('/project-phases/', { params: { project: id } }),
+        api.get('/project-tasks/', { params: { project: id, page: 1, page_size: 200 } }),
+      ])
+      const freshPhases = getResponseData(phRes) || []
+      let freshTasks = getResponseData(taskRes) || []
+      if (freshTasks.length > 0) {
+        const taskIds = new Set(freshTasks.map((t) => t.id))
+        let allAssignments = []
+        try {
+          allAssignments = await getAllPaginatedData('/project-task-assignments/', {}, { maxPages: 20 })
+        } catch {
+          allAssignments = []
+        }
+        const byTask = {}
+        allAssignments.forEach((a) => {
+          if (!taskIds.has(a.task)) return
+          if (!byTask[a.task]) byTask[a.task] = []
+          byTask[a.task].push(a)
+        })
+        freshTasks = freshTasks.map((t) => ({ ...t, assignments: byTask[t.id] || [] }))
+      }
+      const tree = buildWbsTree({
+        project: { ...project, overall_progress: stats?.overall_progress },
+        phases: freshPhases,
+        tasks: freshTasks,
+        users,
+      })
+      const patches = collectRollupBackendPatches(tree)
+      if (patches.length) {
+        await applyRollupBackendPatches(patches, {
+          patchItem: (itemId, fields) => api.patch(`/project-items/${itemId}/`, fields),
+          patchPhase: (phaseId, fields) => api.patch(`/project-phases/${phaseId}/`, fields),
+          patchTask: (taskId, fields) => api.patch(`/project-tasks/${taskId}/`, fields),
+          patchProject: (projectId, fields) => api.patch(`/projects/${projectId}/`, fields),
+        })
+      }
+    } catch (e) {
+      console.error('[syncRollupToBackend]', e)
+    }
+  }, [project, id, users, stats?.overall_progress])
 
   // --- Member CRUD ---
   const patchPhase = useCallback(async (phaseId, fields) => {
@@ -455,11 +512,25 @@ const ProjectDetail = () => {
     await loadDashboard()
   }, [loadPhases, loadDashboard])
 
-  const patchTask = useCallback(async (taskId, fields) => {
-    await api.patch(`/project-tasks/${taskId}/`, fields)
-    await loadTasks()
-    await loadDashboard()
-  }, [loadTasks, loadDashboard])
+  const patchTask = useCallback(
+    async (taskId, fields) => {
+      let payload = { ...fields }
+      if ('status' in fields || 'progress_percent' in fields) {
+        payload = {
+          ...fields,
+          ...applyTaskStatusProgressSync({
+            status: fields.status,
+            progress_percent: fields.progress_percent ?? 0,
+          }),
+        }
+      }
+      await api.patch(`/project-tasks/${taskId}/`, payload)
+      await loadTasks()
+      await syncRollupToBackend()
+      await loadDashboard()
+    },
+    [loadTasks, loadDashboard, syncRollupToBackend]
+  )
 
   const handleSyncTaskAssigneesOnly = useCallback(
     async (taskId, assigneeIds) => {
@@ -471,7 +542,30 @@ const ProjectDetail = () => {
 
   const refreshWorkspace = useCallback(async () => {
     await Promise.all([loadPhases(), loadTasks(), loadDashboard()])
-  }, [loadPhases, loadTasks, loadDashboard])
+    await syncRollupToBackend()
+    await Promise.all([loadPhases(), loadTasks(), loadDashboard()])
+  }, [loadPhases, loadTasks, loadDashboard, syncRollupToBackend])
+
+  const onTaskFormValuesChange = (changedValues, allValues) => {
+    if (!('status' in changedValues) && !('progress_percent' in changedValues)) return
+    const fromStatus = 'status' in changedValues
+    const fromProgress = 'progress_percent' in changedValues
+    const synced = applyTaskStatusProgressSync(
+      {
+        status: allValues.status,
+        progress_percent: allValues.progress_percent ?? 0,
+      },
+      { fromStatus, fromProgress }
+    )
+    const updates = {}
+    if (synced.status !== allValues.status) updates.status = synced.status
+    if (synced.progress_percent !== allValues.progress_percent) {
+      updates.progress_percent = synced.progress_percent
+    }
+    if (Object.keys(updates).length) {
+      taskForm.setFieldsValue(updates)
+    }
+  }
 
   // --- Member CRUD ---
   const openMemberModal = (member = null) => {
@@ -637,6 +731,7 @@ const ProjectDetail = () => {
           onOpenItemModal={openItemModal}
           onOpenTaskModal={openTaskModal}
           onDeleteTask={deleteTask}
+          onDeleteItem={deleteItem}
           onSavePhase={patchPhase}
           onSaveItem={patchItem}
           onSaveTask={patchTask}
@@ -952,7 +1047,12 @@ const ProjectDetail = () => {
         width={640}
         destroyOnClose
       >
-        <Form form={taskForm} layout="vertical" onFinish={saveTask}>
+        <Form
+          form={taskForm}
+          layout="vertical"
+          onFinish={saveTask}
+          onValuesChange={onTaskFormValuesChange}
+        >
           <Form.Item name="name" label="Tên công việc" rules={[{ required: true }]}>
             <Input />
           </Form.Item>

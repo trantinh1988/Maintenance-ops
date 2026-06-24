@@ -1,7 +1,7 @@
 import { useMemo, useEffect, useRef, useState, useCallback } from 'react'
 import { Table, Button, Popconfirm, Tooltip } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
-import { NODE_TYPES, flattenVisibleRows, isMetricFieldEditable, ROW_HEIGHT } from './buildWbsTree'
+import { NODE_TYPES, flattenVisibleRows, isMetricFieldEditable } from './buildWbsTree'
 import InlineEditCell from './InlineEditCell'
 import { formatDisplayDate } from './ganttUtils'
 import {
@@ -9,8 +9,6 @@ import {
   ITEM_STATUS_OPTIONS,
   getOptionLabel,
 } from '../constants'
-
-const COLUMN_KEYS = ['name', 'assignees', 'startDate', 'finishDate', 'progressPercent', 'status']
 
 const nameClass = (nodeType) => {
   if (nodeType === NODE_TYPES.PROJECT) return 'project'
@@ -32,8 +30,18 @@ const canAddChild = (node) => {
   return [NODE_TYPES.PHASE, NODE_TYPES.ITEM, NODE_TYPES.TASK].includes(node.nodeType)
 }
 
-const canDeleteRow = (node) =>
-  node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK
+const canDeleteRow = (node) => {
+  if (node.nodeType === NODE_TYPES.ITEM && node.entityId) return true
+  return node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK
+}
+
+const deleteConfirmTitle = (node) => {
+  if (node.nodeType === NODE_TYPES.ITEM) {
+    const childCount = node.children?.length ?? 0
+    return `Xóa hạng mục "${node.name}"? Toàn bộ ${childCount} công việc bên trong cũng sẽ bị xóa.`
+  }
+  return 'Xóa công việc này?'
+}
 
 const WbsTreeTable = ({
   treeData,
@@ -169,9 +177,10 @@ const WbsTreeTable = ({
         )}
         {showDelete && (
           <Popconfirm
-            title="Xóa công việc này?"
+            title={deleteConfirmTitle(record)}
             okText="Xóa"
             cancelText="Hủy"
+            okButtonProps={{ danger: true }}
             onConfirm={() => onDeleteNode?.(record)}
           >
             <Tooltip title="Xóa">
@@ -187,6 +196,11 @@ const WbsTreeTable = ({
         )}
       </span>
     )
+  }
+
+  const focusCell = (rowKey, col) => {
+    setFocusedCell({ rowKey, col })
+    tableWrapRef.current?.focus()
   }
 
   const columns = useMemo(
@@ -261,7 +275,7 @@ const WbsTreeTable = ({
         width: 100,
         onCell: (record) => ({
           className: isCellFocused(record.key, 'startDate') ? 'wbs-td-focused' : '',
-          onClick: () => setFocusedCell({ rowKey: record.key, col: 'startDate' }),
+          onClick: () => focusCell(record.key, 'startDate'),
         }),
         render: (_, record) => (
           <InlineEditCell
@@ -270,6 +284,7 @@ const WbsTreeTable = ({
             displayValue={formatDisplayDate(record.startDate)}
             type="date"
             editable={fieldEditable(record, 'startDate')}
+            quickEdit
             isFocused={isCellFocused(record.key, 'startDate')}
             editSignal={editSignal}
             onEditingChange={setIsEditing}
@@ -284,7 +299,7 @@ const WbsTreeTable = ({
         width: 100,
         onCell: (record) => ({
           className: isCellFocused(record.key, 'finishDate') ? 'wbs-td-focused' : '',
-          onClick: () => setFocusedCell({ rowKey: record.key, col: 'finishDate' }),
+          onClick: () => focusCell(record.key, 'finishDate'),
         }),
         render: (_, record) => {
           const field =
@@ -298,6 +313,7 @@ const WbsTreeTable = ({
               displayValue={formatDisplayDate(record.finishDate)}
               type="date"
               editable={fieldEditable(record, 'finishDate')}
+              quickEdit
               isFocused={isCellFocused(record.key, 'finishDate')}
               editSignal={editSignal}
               onEditingChange={setIsEditing}
@@ -314,7 +330,7 @@ const WbsTreeTable = ({
         align: 'center',
         onCell: (record) => ({
           className: isCellFocused(record.key, 'progressPercent') ? 'wbs-td-focused' : '',
-          onClick: () => setFocusedCell({ rowKey: record.key, col: 'progressPercent' }),
+          onClick: () => focusCell(record.key, 'progressPercent'),
         }),
         render: (_, record) => (
           <InlineEditCell
@@ -323,6 +339,7 @@ const WbsTreeTable = ({
             displayValue={`${record.progressPercent ?? 0}%${record.isRollup ? ' ↑' : ''}`}
             type="number"
             editable={fieldEditable(record, 'progressPercent')}
+            quickEdit
             isFocused={isCellFocused(record.key, 'progressPercent')}
             editSignal={editSignal}
             onEditingChange={setIsEditing}

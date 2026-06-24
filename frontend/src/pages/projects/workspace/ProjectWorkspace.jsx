@@ -11,8 +11,11 @@ import GanttPanel from './GanttPanel'
 import SplitPane from './SplitPane'
 import useScrollSync from './useScrollSync'
 import { NODE_TYPES } from './buildWbsTree'
+import { buildSyncedTaskPatch } from './taskStatusProgress'
 import { canEditTask } from '../permissions'
 import '../projectWorkspace.css'
+
+const TASK_METRIC_FIELDS = new Set(['start_date', 'due_date', 'progress_percent', 'status'])
 
 const ProjectWorkspace = ({
   project,
@@ -26,6 +29,7 @@ const ProjectWorkspace = ({
   onOpenItemModal,
   onOpenTaskModal,
   onDeleteTask,
+  onDeleteItem,
   onSavePhase,
   onSaveItem,
   onSaveTask,
@@ -81,11 +85,17 @@ const ProjectWorkspace = ({
         } else if (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) {
           if (field === 'assignee_ids') {
             await onSyncTaskAssignees?.(node.entityId, value)
+            await onRefresh?.()
           } else {
-            await onSaveTask?.(node.entityId, { [field]: value })
+            const patch = buildSyncedTaskPatch(node, field, value)
+            await onSaveTask?.(node.entityId, patch)
           }
+        } else {
+          return
         }
-        await onRefresh?.()
+        if (node.nodeType !== NODE_TYPES.TASK && node.nodeType !== NODE_TYPES.SUBTASK) {
+          await onRefresh?.()
+        }
         message.success('Đã cập nhật')
       } catch {
         message.error('Không cập nhật được')
@@ -96,6 +106,7 @@ const ProjectWorkspace = ({
 
   const handleSelectNode = useCallback(
     (node) => {
+      if (node.nodeType === NODE_TYPES.PROJECT) return
       if (node.nodeType === NODE_TYPES.PHASE) onOpenPhaseModal?.(node.raw)
       else if (node.nodeType === NODE_TYPES.ITEM && node.entityId) onOpenItemModal?.(node.phaseId, node.raw)
       else if (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) {
@@ -120,14 +131,17 @@ const ProjectWorkspace = ({
 
   const handleDeleteNode = useCallback(
     async (node) => {
-      if (node.nodeType !== NODE_TYPES.TASK && node.nodeType !== NODE_TYPES.SUBTASK) return
       try {
-        await onDeleteTask?.(node.entityId)
+        if (node.nodeType === NODE_TYPES.ITEM && node.entityId) {
+          await onDeleteItem?.(node.entityId)
+        } else if (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) {
+          await onDeleteTask?.(node.entityId)
+        }
       } catch {
-        message.error('Không thể xóa công việc')
+        /* thông báo lỗi đã xử lý ở ProjectDetail */
       }
     },
-    [onDeleteTask]
+    [onDeleteTask, onDeleteItem]
   )
 
   const expandAll = () => setExpandedRowKeys(allExpandableKeys)
