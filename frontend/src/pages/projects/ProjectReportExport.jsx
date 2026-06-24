@@ -38,11 +38,15 @@ const buildDateRange = (project, rows, reportDate) => {
   if (!min) min = reportDate.startOf('month')
   if (!max) max = min.add(30, 'day')
 
-  min = min.startOf('day')
-  max = max.add(3, 'day').startOf('day')
+  // Căn về đầu tháng để thanh Gantt bắt đầu từ đầu tháng — gọn hơn
+  min = min.startOf('month')
+  // Căn về cuối tháng để kết thúc tại cuối tháng
+  max = max.endOf('month').startOf('day')
 
-  if (max.diff(min, 'day') > 90) {
-    max = min.add(90, 'day')
+  // Giới hạn tối đa 365 ngày để tránh bảng quá rộng; đủ cho dự án 1 năm
+  const MAX_DAYS = 365
+  if (max.diff(min, 'day') > MAX_DAYS) {
+    max = min.add(MAX_DAYS, 'day')
   }
 
   return { min, max }
@@ -56,6 +60,35 @@ const buildTimelineDays = (min, max) => {
     cur = cur.add(1, 'day')
   }
   return days
+}
+
+/** Nhóm các ngày theo tháng để tạo ô colspan tháng trên header */
+const buildMonthSpans = (days) => {
+  if (!days.length) return []
+  const spans = []
+  let curKey = days[0].format('YYYY-MM')
+  let count = 0
+  days.forEach((d) => {
+    const key = d.format('YYYY-MM')
+    if (key === curKey) {
+      count += 1
+    } else {
+      spans.push({ label: dayjs(curKey + '-01').format('MM/YYYY'), count, key: curKey })
+      curKey = key
+      count = 1
+    }
+  })
+  spans.push({ label: dayjs(curKey + '-01').format('MM/YYYY'), count, key: curKey })
+  return spans
+}
+
+/** Chọn độ rộng ô Gantt theo số ngày trên timeline */
+const calcCellWidth = (totalDays) => {
+  if (totalDays <= 60) return 20
+  if (totalDays <= 90) return 16
+  if (totalDays <= 150) return 13
+  if (totalDays <= 240) return 10
+  return 8
 }
 
 const getGanttCellStyle = (day, node, reportDate) => {
@@ -116,8 +149,18 @@ export const exportProjectReport = async (projectId) => {
     const projectStartStr = project.start_date ? fmtShort(project.start_date) : fmtShort(min)
 
     const logoHtml = await loadLogoHTML()
-    const cellW = timelineDays.length > 60 ? 14 : timelineDays.length > 45 ? 16 : 20
+    const cellW = calcCellWidth(timelineDays.length)
+    const monthSpans = buildMonthSpans(timelineDays)
 
+    // Hàng 1: Tháng (colspan = số ngày trong tháng)
+    const monthHeaderCells = monthSpans
+      .map(
+        (m) =>
+          `<th colspan="${m.count}" style="background:#D9E1F2;color:#000;border:1px solid #000;font-size:10px;font-weight:bold;text-align:center;">${m.label}</th>`,
+      )
+      .join('')
+
+    // Hàng 2: Số ngày (DD)
     const dayHeaderCells = timelineDays
       .map((d) => {
         const isReportDay = d.isSame(reportDate, 'day')
@@ -126,11 +169,13 @@ export const exportProjectReport = async (projectId) => {
       })
       .join('')
 
+    // Hàng 3: Thứ (CN, 2, 3, ...)
     const dowHeaderCells = timelineDays
       .map((d) => {
         const isReportDay = d.isSame(reportDate, 'day')
-        const bg = isReportDay ? '#FFF2CC' : '#F0F0F0'
-        return `<th class="day-col" style="width:${cellW}px;min-width:${cellW}px;background:${bg};font-weight:normal;color:#000;border:1px solid #000;">${getDow(d)}</th>`
+        const isWeekend = d.day() === 0 || d.day() === 6
+        const bg = isReportDay ? '#FFF2CC' : isWeekend ? '#E8E8E8' : '#F0F0F0'
+        return `<th class="day-col" style="width:${cellW}px;min-width:${cellW}px;background:${bg};font-weight:normal;color:${isWeekend ? '#C00000' : '#000'};border:1px solid #000;">${getDow(d)}</th>`
       })
       .join('')
 
@@ -141,15 +186,25 @@ export const exportProjectReport = async (projectId) => {
               .map((d) => {
                 const style = getGanttCellStyle(d, node, reportDate)
                 const isReportDay = d.isSame(reportDate, 'day')
-                const border = isReportDay ? 'border-left:2px solid #FF6600;border-right:2px solid #FF6600;' : ''
-                return `<td class="gantt-cell" style="${style}${border}"></td>`
+                const isWeekend = d.day() === 0 || d.day() === 6
+                // Ô cuối tuần tô nền xám nhạt nếu không có màu Gantt
+                const weekendBg = !style && isWeekend ? 'background:#F5F5F5;' : ''
+                const todayBorder = isReportDay
+                  ? 'border-left:2px solid #FF6600;border-right:2px solid #FF6600;'
+                  : ''
+                return `<td class="gantt-cell" style="${style}${weekendBg}${todayBorder}"></td>`
               })
               .join('')
 
             const nameStyle = node.isSummary ? 'font-weight:bold;' : ''
+            // Nền hàng: Project = xanh nhạt, Phase = xám nhạt, Item = trắng xám
+            let rowBg = ''
+            if (node.nodeType === NODE_TYPES.PROJECT) rowBg = 'background:#D9E1F2;'
+            else if (node.nodeType === NODE_TYPES.PHASE) rowBg = 'background:#F2F2F2;'
+            else if (node.nodeType === NODE_TYPES.ITEM) rowBg = 'background:#FAFAFA;'
             const pad = indentPx(node.depth)
 
-            return `<tr>
+            return `<tr style="${rowBg}">
           <td class="col-name" style="padding-left:${8 + pad}px;${nameStyle}">${escapeHtml(node.name)}</td>
           <td class="col-owner">${escapeHtml(node.assignees || '—')}</td>
           <td class="col-date">${fmtShort(node.startDate)}</td>
@@ -283,11 +338,14 @@ export const exportProjectReport = async (projectId) => {
     <table class="gantt-table">
       <thead>
         <tr>
-          <th rowspan="2">Tên WBS</th>
-          <th rowspan="2">Phụ<br>trách</th>
-          <th rowspan="2">Start</th>
-          <th rowspan="2">Finish</th>
-          <th rowspan="2">%</th>
+          <th rowspan="3">Tên WBS</th>
+          <th rowspan="3">Phụ<br>trách</th>
+          <th rowspan="3">Start</th>
+          <th rowspan="3">Finish</th>
+          <th rowspan="3">%</th>
+          ${monthHeaderCells}
+        </tr>
+        <tr>
           ${dayHeaderCells}
         </tr>
         <tr>

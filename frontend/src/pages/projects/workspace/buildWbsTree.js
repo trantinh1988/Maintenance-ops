@@ -84,33 +84,68 @@ const maxDate = (dates) => {
   return valid.reduce((latest, d) => (dayjs(d).isAfter(dayjs(latest), 'day') ? d : latest))
 }
 
-/** Trung bình có trọng số (weight) nếu có, không thì trung bình cộng */
+/**
+ * Tính % tổng hợp (roll-up) từ danh sách node con.
+ *
+ * Quy tắc:
+ *  - Node VIRTUAL (raw = null) bị loại khỏi mọi phép tính — chúng không
+ *    đại diện cho thực thể thực và không có trọng số.
+ *  - Nếu ít nhất một node thực có weight > 0 → dùng trung bình có trọng số
+ *    (khớp với logic backend ProjectPhase.calculate_progress).
+ *  - Nếu không node nào có weight → dùng trung bình cộng giản đơn (fallback
+ *    thân thiện hơn giá trị 0 của backend khi chưa gán trọng số).
+ */
 const rollupProgress = (children) => {
-  if (!children.length) return 0
-  const weights = children.map((c) => c.raw?.weight)
-  const hasWeights = weights.some((w) => w != null && w > 0)
+  // Lọc bỏ Virtual nodes (Chưa phân giai đoạn / Chưa phân hạng mục)
+  const real = children.filter((c) => c.nodeType !== NODE_TYPES.VIRTUAL)
+  if (!real.length) {
+    // Nếu chỉ có virtual children, tính trung bình cộng của toàn bộ
+    if (!children.length) return 0
+    const sum = children.reduce((s, c) => s + (c.progressPercent ?? 0), 0)
+    return Math.round(sum / children.length)
+  }
+
+  // Kiểm tra trọng số trên real children
+  const hasWeights = real.some((c) => (c.raw?.weight ?? 0) > 0)
   if (hasWeights) {
-    const totalWeight = children.reduce((s, c) => s + (c.raw?.weight ?? 0), 0)
+    const totalWeight = real.reduce((s, c) => s + (c.raw?.weight ?? 0), 0)
     if (totalWeight > 0) {
-      const weighted = children.reduce(
+      const weighted = real.reduce(
         (s, c) => s + (c.progressPercent ?? 0) * (c.raw?.weight ?? 0),
-        0
+        0,
       )
       return Math.round(weighted / totalWeight)
     }
   }
-  const sum = children.reduce((s, c) => s + (c.progressPercent ?? 0), 0)
-  return Math.round(sum / children.length)
+
+  // Fallback: trung bình cộng giản đơn
+  const sum = real.reduce((s, c) => s + (c.progressPercent ?? 0), 0)
+  return Math.round(sum / real.length)
 }
 
-/** Tính ngược Start / Finish / % từ các node con (bottom-up) */
+/**
+ * Tính ngược Start / Finish / % từ các node con (bottom-up).
+ *
+ * - PROJECT node: chỉ cập nhật progressPercent, KHÔNG ghi đè ngày
+ *   (start_date / planned_end_date của dự án do PM đặt, không phải rollup).
+ * - TASK có subtask: chỉ cập nhật progressPercent, KHÔNG ghi đè ngày task
+ *   (task dates do người dùng nhập trực tiếp).
+ * - PHASE / ITEM: cập nhật cả dates lẫn progressPercent từ node con.
+ */
 const applyRollup = (node) => {
   if (node.children?.length) {
     node.children.forEach(applyRollup)
-    const starts = node.children.map((c) => c.startDate).filter(Boolean)
-    const finishes = node.children.map((c) => c.finishDate).filter(Boolean)
-    if (starts.length) node.startDate = minDate(starts)
-    if (finishes.length) node.finishDate = maxDate(finishes)
+
+    const skipDateRollup =
+      node.nodeType === NODE_TYPES.PROJECT || node.nodeType === NODE_TYPES.TASK
+
+    if (!skipDateRollup) {
+      const starts = node.children.map((c) => c.startDate).filter(Boolean)
+      const finishes = node.children.map((c) => c.finishDate).filter(Boolean)
+      if (starts.length) node.startDate = minDate(starts)
+      if (finishes.length) node.finishDate = maxDate(finishes)
+    }
+
     node.progressPercent = rollupProgress(node.children)
     node.isRollup = true
   }
