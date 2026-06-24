@@ -1,0 +1,200 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Button, Space, message } from 'antd'
+import {
+  PlusOutlined,
+  ExpandAltOutlined,
+  ShrinkOutlined,
+} from '@ant-design/icons'
+import { buildWbsTree, collectExpandableKeys } from './buildWbsTree'
+import WbsTreeTable from './WbsTreeTable'
+import GanttPanel from './GanttPanel'
+import SplitPane from './SplitPane'
+import useScrollSync from './useScrollSync'
+import { NODE_TYPES } from './buildWbsTree'
+import { canEditTask } from '../permissions'
+import '../projectWorkspace.css'
+
+const ProjectWorkspace = ({
+  project,
+  phases,
+  tasks,
+  users,
+  access,
+  userId,
+  onRefresh,
+  onOpenPhaseModal,
+  onOpenItemModal,
+  onOpenTaskModal,
+  onDeleteTask,
+  onSavePhase,
+  onSaveItem,
+  onSaveTask,
+  onSyncTaskAssignees,
+}) => {
+  const leftScrollRef = useRef(null)
+  const rightScrollRef = useRef(null)
+  useScrollSync(leftScrollRef, rightScrollRef)
+
+  const treeData = useMemo(
+    () => buildWbsTree({ project, phases, tasks, users }),
+    [project, phases, tasks, users]
+  )
+
+  const allExpandableKeys = useMemo(() => collectExpandableKeys(treeData), [treeData])
+  const [expandedRowKeys, setExpandedRowKeys] = useState([])
+  const initialized = useRef(false)
+
+  useEffect(() => {
+    if (treeData.length && !initialized.current) {
+      setExpandedRowKeys(collectExpandableKeys(treeData))
+      initialized.current = true
+    }
+  }, [treeData])
+
+  const userOptions = useMemo(
+    () => users.map((u) => ({ value: u.id, label: u.full_name || u.username })),
+    [users]
+  )
+
+  const canEditNode = useCallback(
+    (node) => {
+      if (access?.isObserver) return false
+      if (node.nodeType === NODE_TYPES.PROJECT || node.nodeType === NODE_TYPES.VIRTUAL) return false
+      if (node.nodeType === NODE_TYPES.PHASE || node.nodeType === NODE_TYPES.ITEM) {
+        return access?.canEditProject
+      }
+      if (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) {
+        return canEditTask(access, node.raw, userId)
+      }
+      return false
+    },
+    [access, userId]
+  )
+
+  const handleSaveNode = useCallback(
+    async (node, field, value) => {
+      try {
+        if (node.nodeType === NODE_TYPES.PHASE) {
+          await onSavePhase?.(node.entityId, { [field]: value })
+        } else if (node.nodeType === NODE_TYPES.ITEM) {
+          await onSaveItem?.(node.entityId, { [field]: value })
+        } else if (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) {
+          if (field === 'assignee_ids') {
+            await onSyncTaskAssignees?.(node.entityId, value)
+          } else {
+            await onSaveTask?.(node.entityId, { [field]: value })
+          }
+        }
+        await onRefresh?.()
+        message.success('Đã cập nhật')
+      } catch {
+        message.error('Không cập nhật được')
+      }
+    },
+    [onSavePhase, onSaveItem, onSaveTask, onSyncTaskAssignees, onRefresh]
+  )
+
+  const handleSelectNode = useCallback(
+    (node) => {
+      if (node.nodeType === NODE_TYPES.PHASE) onOpenPhaseModal?.(node.raw)
+      else if (node.nodeType === NODE_TYPES.ITEM && node.entityId) onOpenItemModal?.(node.phaseId, node.raw)
+      else if (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) {
+        onOpenTaskModal?.(node.raw)
+      }
+    },
+    [onOpenPhaseModal, onOpenItemModal, onOpenTaskModal]
+  )
+
+  const handleAddChild = useCallback(
+    (node) => {
+      if (node.nodeType === NODE_TYPES.PHASE) {
+        onOpenItemModal?.(node.entityId || node.phaseId)
+      } else if (node.nodeType === NODE_TYPES.ITEM) {
+        onOpenTaskModal?.(null, null, { phase: node.phaseId, item: node.entityId })
+      } else if (node.nodeType === NODE_TYPES.TASK) {
+        onOpenTaskModal?.(null, node.raw)
+      }
+    },
+    [onOpenItemModal, onOpenTaskModal]
+  )
+
+  const handleDeleteNode = useCallback(
+    async (node) => {
+      if (node.nodeType !== NODE_TYPES.TASK && node.nodeType !== NODE_TYPES.SUBTASK) return
+      try {
+        await onDeleteTask?.(node.entityId)
+      } catch {
+        message.error('Không thể xóa công việc')
+      }
+    },
+    [onDeleteTask]
+  )
+
+  const expandAll = () => setExpandedRowKeys(allExpandableKeys)
+  const collapseAll = () => setExpandedRowKeys([treeData[0]?.key].filter(Boolean))
+
+  return (
+    <div className="project-workspace">
+      <div className="project-workspace-toolbar">
+        <Space wrap size={4}>
+          {access?.canEditProject && (
+            <>
+              <Button size="small" icon={<PlusOutlined />} onClick={() => onOpenPhaseModal?.()}>
+                Giai đoạn
+              </Button>
+              <Button
+                size="small"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  const firstPhase = phases[0]
+                  if (firstPhase) onOpenItemModal?.(firstPhase.id)
+                  else message.warning('Thêm giai đoạn trước')
+                }}
+              >
+                Hạng mục
+              </Button>
+            </>
+          )}
+          {(access?.canEditProject || access?.role === 'member') && (
+            <Button size="small" icon={<PlusOutlined />} onClick={() => onOpenTaskModal?.()}>
+              Công việc
+            </Button>
+          )}
+          <Button size="small" icon={<ExpandAltOutlined />} onClick={expandAll}>
+            Mở rộng
+          </Button>
+          <Button size="small" icon={<ShrinkOutlined />} onClick={collapseAll}>
+            Thu gọn
+          </Button>
+        </Space>
+      </div>
+      <SplitPane
+        defaultRatio={0.48}
+        left={
+          <WbsTreeTable
+            treeData={treeData}
+            expandedRowKeys={expandedRowKeys}
+            onExpandedRowsChange={setExpandedRowKeys}
+            scrollRef={leftScrollRef}
+            canEditNode={canEditNode}
+            onSaveNode={handleSaveNode}
+            onDeleteNode={handleDeleteNode}
+            onAddChild={handleAddChild}
+            userOptions={userOptions}
+          />
+        }
+        right={
+          <GanttPanel
+            treeData={treeData}
+            project={project}
+            expandedRowKeys={expandedRowKeys}
+            scrollRef={rightScrollRef}
+            onSelectNode={handleSelectNode}
+          />
+        }
+      />
+    </div>
+  )
+}
+
+export default ProjectWorkspace

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  Card,
   Tabs,
   Table,
   Button,
@@ -16,9 +15,6 @@ import {
   Popconfirm,
   Row,
   Col,
-  Progress,
-  Statistic,
-  Descriptions,
   InputNumber,
   Empty,
   Spin,
@@ -49,16 +45,12 @@ import {
   getOptionLabel,
   getOptionColor,
 } from './projects/constants'
-import { resolveProjectAccess, canEditTask, canCreateTask } from './projects/permissions'
-import ProjectCalendar from './projects/ProjectCalendar'
-import ProjectGantt from './projects/ProjectGantt'
+import { resolveProjectAccess, canEditTask } from './projects/permissions'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
+import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
+import './projects/projectWorkspace.css'
 
 const { TextArea } = Input
-
-const KANBAN_COLUMNS = TASK_STATUS_OPTIONS.filter((s) =>
-  ['pending', 'in_progress', 'on_hold', 'completed', 'overdue'].includes(s.value)
-)
 
 const ProjectDetail = () => {
   const { id } = useParams()
@@ -71,7 +63,7 @@ const ProjectDetail = () => {
   const [tasks, setTasks] = useState([])
   const [assignments, setAssignments] = useState([])
   const [users, setUsers] = useState([])
-  const [activeTab, setActiveTab] = useState('overview')
+  const [activeTab, setActiveTab] = useState('workspace')
 
   const [phaseModalOpen, setPhaseModalOpen] = useState(false)
   const [itemModalOpen, setItemModalOpen] = useState(false)
@@ -238,19 +230,6 @@ const ProjectDetail = () => {
     if (tasks.length) loadProjectDocuments()
   }, [tasks, loadProjectDocuments])
 
-  const tasksByStatus = useMemo(() => {
-    const grouped = {}
-    KANBAN_COLUMNS.forEach((col) => {
-      grouped[col.value] = []
-    })
-    tasks.forEach((task) => {
-      const key = grouped[task.status] ? task.status : 'pending'
-      if (!grouped[key]) grouped[key] = []
-      grouped[key].push(task)
-    })
-    return grouped
-  }, [tasks])
-
   // --- Phase CRUD ---
   const openPhaseModal = (phase = null) => {
     setEditingPhase(phase)
@@ -373,7 +352,7 @@ const ProjectDetail = () => {
   }
 
   // --- Task CRUD ---
-  const openTaskModal = (task = null, parentTask = null) => {
+  const openTaskModal = (task = null, parentTask = null, preset = null) => {
     setEditingTask(task)
     setTaskModalParent(parentTask)
     taskForm.resetFields()
@@ -391,6 +370,8 @@ const ProjectDetail = () => {
         priority: 'medium',
         status: 'pending',
         parent_task: parentTask?.id || undefined,
+        phase: preset?.phase || undefined,
+        item: preset?.item || undefined,
       })
     }
     setTaskModalOpen(true)
@@ -453,22 +434,44 @@ const ProjectDetail = () => {
     try {
       await api.delete(`/project-tasks/${taskId}/`)
       message.success('Đã xóa công việc')
-      loadTasks()
-      loadDashboard()
+      await loadTasks()
+      await loadDashboard()
     } catch (error) {
       message.error('Không thể xóa công việc')
+      throw error
     }
   }
 
-  const updateTaskStatus = async (taskId, status) => {
-    try {
-      await api.patch(`/project-tasks/${taskId}/`, { status })
-      loadTasks()
-      loadDashboard()
-    } catch (error) {
-      message.error('Không cập nhật được trạng thái')
-    }
-  }
+  // --- Member CRUD ---
+  const patchPhase = useCallback(async (phaseId, fields) => {
+    await api.patch(`/project-phases/${phaseId}/`, fields)
+    await loadPhases()
+    await loadDashboard()
+  }, [loadPhases, loadDashboard])
+
+  const patchItem = useCallback(async (itemId, fields) => {
+    await api.patch(`/project-items/${itemId}/`, fields)
+    await loadPhases()
+    await loadDashboard()
+  }, [loadPhases, loadDashboard])
+
+  const patchTask = useCallback(async (taskId, fields) => {
+    await api.patch(`/project-tasks/${taskId}/`, fields)
+    await loadTasks()
+    await loadDashboard()
+  }, [loadTasks, loadDashboard])
+
+  const handleSyncTaskAssigneesOnly = useCallback(
+    async (taskId, assigneeIds) => {
+      await syncTaskAssignees(taskId, assigneeIds || [])
+      await loadTasks()
+    },
+    [loadTasks]
+  )
+
+  const refreshWorkspace = useCallback(async () => {
+    await Promise.all([loadPhases(), loadTasks(), loadDashboard()])
+  }, [loadPhases, loadTasks, loadDashboard])
 
   // --- Member CRUD ---
   const openMemberModal = (member = null) => {
@@ -589,73 +592,6 @@ const ProjectDetail = () => {
     )
   }
 
-  const taskColumns = [
-    { title: 'Tên công việc', dataIndex: 'name', key: 'name', ellipsis: true },
-    {
-      title: 'Sub',
-      key: 'sub',
-      width: 56,
-      render: (_, record) => {
-        const n = tasks.filter((t) => t.parent_task === record.id).length
-        return n ? <Tag color="purple">{n}</Tag> : '-'
-      },
-    },
-    {
-      title: 'Ưu tiên',
-      dataIndex: 'priority',
-      width: 100,
-      render: (p) => (
-        <Tag color={getOptionColor(TASK_PRIORITY_OPTIONS, p)}>
-          {getOptionLabel(TASK_PRIORITY_OPTIONS, p)}
-        </Tag>
-      ),
-    },
-    {
-      title: 'Trạng thái',
-      dataIndex: 'status',
-      width: 120,
-      render: (s) => (
-        <Tag color={getOptionColor(TASK_STATUS_OPTIONS, s)}>
-          {getOptionLabel(TASK_STATUS_OPTIONS, s)}
-        </Tag>
-      ),
-    },
-    {
-      title: 'Hạn',
-      dataIndex: 'due_date',
-      width: 110,
-      render: (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '-'),
-    },
-    {
-      title: 'Tiến độ',
-      dataIndex: 'progress_percent',
-      width: 100,
-      render: (v) => `${v || 0}%`,
-    },
-    {
-      title: '',
-      key: 'actions',
-      width: 90,
-      render: (_, record) => (
-        <Space>
-          {canEditTask(access, record, user?.id) && (
-            <>
-              <Button type="text" icon={<EditOutlined />} onClick={() => openTaskModal(record)} />
-              <Popconfirm title="Xóa?" onConfirm={() => deleteTask(record.id)}>
-                <Button type="text" danger icon={<DeleteOutlined />} />
-              </Popconfirm>
-            </>
-          )}
-          {access.canEditProject && (
-            <Button type="link" size="small" onClick={() => openTaskModal(null, record)}>
-              + Sub
-            </Button>
-          )}
-        </Space>
-      ),
-    },
-  ]
-
   const memberColumns = [
     { title: 'Họ tên', dataIndex: 'user_name', key: 'user_name' },
     {
@@ -666,7 +602,7 @@ const ProjectDetail = () => {
     {
       title: 'Trạng thái',
       dataIndex: 'status',
-      render: (s) => <Tag>{s === 'active' ? 'Đang tham gia' : 'Ngừng'}</Tag>,
+      render: (s) => (s === 'active' ? 'Đang tham gia' : 'Ngừng'),
     },
     {
       title: '',
@@ -686,203 +622,114 @@ const ProjectDetail = () => {
 
   const tabItems = [
     {
+      key: 'workspace',
+      label: 'Workspace',
+      children: (
+        <ProjectWorkspace
+          project={{ ...project, overall_progress: stats?.overall_progress }}
+          phases={phases}
+          tasks={tasks}
+          users={users}
+          access={access}
+          userId={user?.id}
+          onRefresh={refreshWorkspace}
+          onOpenPhaseModal={openPhaseModal}
+          onOpenItemModal={openItemModal}
+          onOpenTaskModal={openTaskModal}
+          onDeleteTask={deleteTask}
+          onSavePhase={patchPhase}
+          onSaveItem={patchItem}
+          onSaveTask={patchTask}
+          onSyncTaskAssignees={handleSyncTaskAssigneesOnly}
+        />
+      ),
+    },
+    {
       key: 'overview',
       label: 'Tổng quan',
       children: (
-        <div>
+        <div className="project-overview-compact">
           {access.isObserver && (
-            <Alert type="info" showIcon message="Chế độ xem (Người quan sát)" style={{ marginBottom: 16 }} />
+            <Alert
+              type="info"
+              showIcon
+              message="Chế độ xem (Người quan sát)"
+              style={{ marginBottom: 12, color: '#000000' }}
+            />
           )}
-          <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-            <Col xs={12} sm={8} md={4}>
-              <Statistic title="Tiến độ" value={stats?.overall_progress || 0} suffix="%" />
-            </Col>
-            <Col xs={12} sm={8} md={4}>
-              <Statistic title="Tổng CV" value={stats?.tasks_total || 0} />
-            </Col>
-            <Col xs={12} sm={8} md={4}>
-              <Statistic title="Hoàn thành" value={stats?.tasks_completed || 0} />
-            </Col>
-            <Col xs={12} sm={8} md={4}>
-              <Statistic title="Đang làm" value={stats?.tasks_in_progress || 0} />
-            </Col>
-            <Col xs={12} sm={8} md={4}>
-              <Statistic title="Quá hạn" value={stats?.tasks_overdue || 0} valueStyle={{ color: '#cf1322' }} />
-            </Col>
-            <Col xs={12} sm={8} md={4}>
-              <Statistic title="Còn lại (ngày)" value={stats?.days_remaining ?? '-'} />
-            </Col>
-          </Row>
-          <Progress percent={stats?.overall_progress || 0} strokeWidth={12} />
-          <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} style={{ marginTop: 24 }}>
-            <Descriptions.Item label="Mã">{project.code}</Descriptions.Item>
-            <Descriptions.Item label="Trạng thái">
-              <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, project.status)}>
-                {getOptionLabel(PROJECT_STATUS_OPTIONS, project.status)}
-              </Tag>
-            </Descriptions.Item>
-            <Descriptions.Item label="Bắt đầu">
-              {project.start_date ? dayjs(project.start_date).format('DD/MM/YYYY') : '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Kết thúc DK">
-              {project.planned_end_date ? dayjs(project.planned_end_date).format('DD/MM/YYYY') : '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="QL dự án">{project.project_manager_name || '-'}</Descriptions.Item>
-            <Descriptions.Item label="Thành viên">{stats?.assignments_count || 0}</Descriptions.Item>
-            <Descriptions.Item label="Phạm vi" span={2}>
-              {project.work_scope || '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Mô tả" span={2}>
-              {project.description || '-'}
-            </Descriptions.Item>
-          </Descriptions>
+          <div className="project-overview-section-title">Chỉ số KPI</div>
+          <table className="project-overview-kpi-table">
+            <tbody>
+              <tr>
+                <th>Tiến độ tổng</th>
+                <td>{stats?.overall_progress ?? 0}%</td>
+                <th>Tổng công việc</th>
+                <td>{stats?.tasks_total ?? 0}</td>
+              </tr>
+              <tr>
+                <th>Hoàn thành</th>
+                <td>{stats?.tasks_completed ?? 0}</td>
+                <th>Đang làm</th>
+                <td>{stats?.tasks_in_progress ?? 0}</td>
+              </tr>
+              <tr>
+                <th>Quá hạn</th>
+                <td style={{ color: stats?.tasks_overdue ? '#C00000' : '#000000' }}>
+                  {stats?.tasks_overdue ?? 0}
+                </td>
+                <th>Còn lại (ngày)</th>
+                <td>{stats?.days_remaining ?? '—'}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div className="project-overview-section-title">Thông tin dự án</div>
+          <table className="project-overview-meta-table">
+            <tbody>
+              <tr>
+                <th>Mã dự án</th>
+                <td>{project.code}</td>
+                <th>Trạng thái</th>
+                <td>{getOptionLabel(PROJECT_STATUS_OPTIONS, project.status)}</td>
+              </tr>
+              <tr>
+                <th>Ngày bắt đầu</th>
+                <td>{project.start_date ? dayjs(project.start_date).format('DD/MM/YYYY') : '—'}</td>
+                <th>Kết thúc dự kiến</th>
+                <td>
+                  {project.planned_end_date ? dayjs(project.planned_end_date).format('DD/MM/YYYY') : '—'}
+                </td>
+              </tr>
+              <tr>
+                <th>Quản lý dự án</th>
+                <td>{project.project_manager_name || '—'}</td>
+                <th>Thành viên</th>
+                <td>{stats?.assignments_count ?? 0}</td>
+              </tr>
+              <tr>
+                <th>Phạm vi</th>
+                <td colSpan={3}>{project.work_scope || '—'}</td>
+              </tr>
+              <tr>
+                <th>Mô tả</th>
+                <td colSpan={3}>{project.description || '—'}</td>
+              </tr>
+            </tbody>
+          </table>
           {workloadByUser.length > 0 && (
-            <Card size="small" title="Khối lượng công việc (task chưa hoàn thành)" style={{ marginTop: 16 }}>
-              <Space wrap>
-                {workloadByUser.map(({ user, count }) => (
-                  <Tag key={user.id} color={count > 8 ? 'red' : count > 5 ? 'orange' : 'blue'}>
-                    {user.full_name || user.username}: {count} task
-                  </Tag>
-                ))}
-              </Space>
-            </Card>
+            <>
+              <div className="project-overview-section-title">Khối lượng công việc (chưa hoàn thành)</div>
+              <table className="project-overview-meta-table">
+                <tbody>
+                  {workloadByUser.map(({ user: u, count }) => (
+                    <tr key={u.id}>
+                      <th>{u.full_name || u.username}</th>
+                      <td>{count} công việc</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
           )}
-        </div>
-      ),
-    },
-    {
-      key: 'phases',
-      label: 'Giai đoạn & Hạng mục',
-      children: (
-        <div>
-          {access.canEditProject && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => openPhaseModal()} style={{ marginBottom: 16 }}>
-              Thêm giai đoạn
-            </Button>
-          )}
-          {phases.length === 0 ? (
-            <Empty description="Chưa có giai đoạn" />
-          ) : (
-            phases.map((phase) => (
-              <Card
-                key={phase.id}
-                size="small"
-                style={{ marginBottom: 12 }}
-                title={
-                  <Space>
-                    <span>{phase.name}</span>
-                    <Tag>{phase.progress_percent || 0}%</Tag>
-                  </Space>
-                }
-                extra={
-                  access.canEditProject ? (
-                    <Space>
-                      <Button size="small" onClick={() => openItemModal(phase.id)}>
-                        + Hạng mục
-                      </Button>
-                      <Button size="small" icon={<EditOutlined />} onClick={() => openPhaseModal(phase)} />
-                      <Popconfirm title="Xóa giai đoạn?" onConfirm={() => deletePhase(phase.id)}>
-                        <Button size="small" danger icon={<DeleteOutlined />} />
-                      </Popconfirm>
-                    </Space>
-                  ) : null
-                }
-              >
-                {(phase.items || itemsByPhase[phase.id] || []).length === 0 ? (
-                  <span style={{ color: '#999' }}>Chưa có hạng mục</span>
-                ) : (
-                  <Table
-                    size="small"
-                    rowKey="id"
-                    pagination={false}
-                    dataSource={phase.items || itemsByPhase[phase.id] || []}
-                    columns={[
-                      { title: 'Hạng mục', dataIndex: 'name' },
-                      {
-                        title: 'Trạng thái',
-                        dataIndex: 'status',
-                        render: (s) => (
-                          <Tag color={getOptionColor(ITEM_STATUS_OPTIONS, s)}>
-                            {getOptionLabel(ITEM_STATUS_OPTIONS, s)}
-                          </Tag>
-                        ),
-                      },
-                      { title: 'Tiến độ', dataIndex: 'progress_percent', render: (v) => `${v || 0}%` },
-                      {
-                        title: '',
-                        width: 80,
-                        render: (_, item) => (
-                          <Space>
-                            <Button
-                              type="text"
-                              size="small"
-                              icon={<EditOutlined />}
-                              onClick={() => openItemModal(phase.id, item)}
-                            />
-                            <Popconfirm title="Xóa?" onConfirm={() => deleteItem(item.id)}>
-                              <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-                            </Popconfirm>
-                          </Space>
-                        ),
-                      },
-                    ]}
-                  />
-                )}
-              </Card>
-            ))
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'tasks',
-      label: 'Công việc',
-      children: (
-        <div>
-          {canCreateTask(access) && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => openTaskModal()} style={{ marginBottom: 16 }}>
-              Thêm công việc
-            </Button>
-          )}
-          <Table
-            rowKey="id"
-            columns={taskColumns}
-            dataSource={rootTasks}
-            pagination={{ pageSize: 20 }}
-            expandable={{
-              rowExpandable: (record) => tasks.some((t) => t.parent_task === record.id),
-              expandedRowRender: (record) => (
-                <Table
-                  size="small"
-                  rowKey="id"
-                  pagination={false}
-                  dataSource={tasks.filter((t) => t.parent_task === record.id)}
-                  columns={[
-                    { title: 'Subtask', dataIndex: 'name' },
-                    {
-                      title: 'Trạng thái',
-                      dataIndex: 'status',
-                      render: (s) => (
-                        <Tag color={getOptionColor(TASK_STATUS_OPTIONS, s)}>
-                          {getOptionLabel(TASK_STATUS_OPTIONS, s)}
-                        </Tag>
-                      ),
-                    },
-                    { title: 'Hạn', dataIndex: 'due_date', render: (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '-') },
-                    {
-                      title: '',
-                      render: (_, row) =>
-                        canEditTask(access, row, user?.id) ? (
-                          <Button type="link" size="small" onClick={() => openTaskModal(row)}>
-                            Sửa
-                          </Button>
-                        ) : null,
-                    },
-                  ]}
-                />
-              ),
-            }}
-          />
         </div>
       ),
     },
@@ -892,79 +739,25 @@ const ProjectDetail = () => {
       children: (
         <div>
           {access.canManageTeam && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => openMemberModal()} style={{ marginBottom: 16 }}>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => openMemberModal()}
+              style={{ marginBottom: 12 }}
+            >
               Thêm thành viên
             </Button>
           )}
-          <Table rowKey="id" columns={memberColumns} dataSource={assignments} pagination={false} />
+          <Table
+            className="project-data-table"
+            rowKey="id"
+            columns={memberColumns}
+            dataSource={assignments}
+            pagination={false}
+            size="small"
+            bordered
+          />
         </div>
-      ),
-    },
-    {
-      key: 'kanban',
-      label: 'Kanban',
-      children: (
-        <Row gutter={12} style={{ overflowX: 'auto', flexWrap: 'nowrap' }}>
-          {KANBAN_COLUMNS.map((col) => (
-            <Col key={col.value} flex="0 0 220px">
-              <Card
-                size="small"
-                title={
-                  <Space>
-                    <Tag color={col.color}>{col.label}</Tag>
-                    <span>({(tasksByStatus[col.value] || []).length})</span>
-                  </Space>
-                }
-                bodyStyle={{ maxHeight: 480, overflowY: 'auto', padding: 8 }}
-              >
-                {(tasksByStatus[col.value] || []).map((task) => (
-                  <Card
-                    key={task.id}
-                    size="small"
-                    style={{ marginBottom: 8, cursor: 'pointer' }}
-                    onClick={() => openTaskModal(task)}
-                  >
-                    <div style={{ fontWeight: 500, marginBottom: 4 }}>{task.name}</div>
-                    <Space size={4} wrap>
-                      <Tag color={getOptionColor(TASK_PRIORITY_OPTIONS, task.priority)}>
-                        {getOptionLabel(TASK_PRIORITY_OPTIONS, task.priority)}
-                      </Tag>
-                      {task.due_date && (
-                        <Tag>{dayjs(task.due_date).format('DD/MM')}</Tag>
-                      )}
-                    </Space>
-                    <Select
-                      size="small"
-                      style={{ width: '100%', marginTop: 8 }}
-                      value={task.status}
-                      options={TASK_STATUS_OPTIONS}
-                      disabled={!canEditTask(access, task, user?.id)}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(v) => updateTaskStatus(task.id, v)}
-                    />
-                  </Card>
-                ))}
-              </Card>
-            </Col>
-          ))}
-        </Row>
-      ),
-    },
-    {
-      key: 'calendar',
-      label: 'Lịch',
-      children: <ProjectCalendar tasks={tasks} onSelectTask={(t) => openTaskModal(t)} />,
-    },
-    {
-      key: 'gantt',
-      label: 'Gantt',
-      children: (
-        <ProjectGantt
-          tasks={tasks}
-          projectStart={project.start_date}
-          projectEnd={project.planned_end_date}
-          onSelectTask={(t) => openTaskModal(t)}
-        />
       ),
     },
     {
@@ -972,8 +765,10 @@ const ProjectDetail = () => {
       label: 'Tài liệu',
       children: (
         <Table
+          className="project-data-table"
           size="small"
           rowKey="id"
+          bordered
           dataSource={allDocuments}
           pagination={{ pageSize: 20 }}
           columns={[
@@ -983,17 +778,17 @@ const ProjectDetail = () => {
               render: (t) => getOptionLabel(DOC_TYPE_OPTIONS, t),
             },
             { title: 'Tên', dataIndex: 'name' },
-            { title: 'Task', dataIndex: 'task_name' },
+            { title: 'Công việc', dataIndex: 'task_name' },
             {
               title: 'Link',
               render: (_, row) => {
                 const href = row.file_url || row.url
                 return href ? (
-                  <a href={href} target="_blank" rel="noreferrer">
+                  <a href={href} target="_blank" rel="noreferrer" style={{ color: '#000000' }}>
                     Mở
                   </a>
                 ) : (
-                  '-'
+                  '—'
                 )
               },
             },
@@ -1004,53 +799,48 @@ const ProjectDetail = () => {
   ]
 
   return (
-    <div style={{ padding: '0 4px' }}>
-      <Card
-        title={
-          <Space>
-            <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/projects')}>
-              Danh sách
+    <div className="project-detail-page" style={{ padding: '0 4px' }}>
+      <div className="project-detail-header">
+        <Space wrap>
+          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/projects')}>
+            Danh sách
+          </Button>
+          <span className="project-detail-header-title">
+            {project.code} — {project.name}
+          </span>
+          <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, project.status)}>
+            {getOptionLabel(PROJECT_STATUS_OPTIONS, project.status)}
+          </Tag>
+        </Space>
+        <Space wrap>
+          <Button icon={<ReloadOutlined />} onClick={loadAll}>
+            Tải lại
+          </Button>
+          <Button
+            type="primary"
+            icon={<FilePdfOutlined />}
+            onClick={() => exportProjectReport(project.id, project.name)}
+          >
+            Xuất báo cáo
+          </Button>
+          {project.status === 'accepted' && !project.converted_to_maintenance && access.canEditProject && (
+            <Button icon={<SwapOutlined />} onClick={openConvertModal}>
+              Chuyển bảo trì
             </Button>
-            <span>
-              {project.code} — {project.name}
-            </span>
-            <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, project.status)}>
-              {getOptionLabel(PROJECT_STATUS_OPTIONS, project.status)}
-            </Tag>
-          </Space>
-        }
-        extra={
-          <Space wrap>
-            <Button icon={<ReloadOutlined />} onClick={loadAll}>
-              Tải lại
+          )}
+          {['in_progress', 'pending_acceptance'].includes(project.status) && access.canEditProject && (
+            <Button icon={<CheckCircleOutlined />} onClick={handleAcceptProject}>
+              Nghiệm thu
             </Button>
-            <Button
-              type="primary"
-              icon={<FilePdfOutlined />}
-              onClick={() => exportProjectReport(project.id, project.name)}
-            >
-              Xuất báo cáo
+          )}
+          {project.status === 'accepted' && access.canEditProject && (
+            <Button icon={<CloseCircleOutlined />} onClick={handleCloseProject}>
+              Đóng dự án
             </Button>
-            {project.status === 'accepted' && !project.converted_to_maintenance && access.canEditProject && (
-              <Button icon={<SwapOutlined />} onClick={openConvertModal}>
-                Chuyển bảo trì
-              </Button>
-            )}
-            {['in_progress', 'pending_acceptance'].includes(project.status) && access.canEditProject && (
-              <Button icon={<CheckCircleOutlined />} onClick={handleAcceptProject}>
-                Nghiệm thu
-              </Button>
-            )}
-            {project.status === 'accepted' && access.canEditProject && (
-              <Button icon={<CloseCircleOutlined />} onClick={handleCloseProject}>
-                Đóng dự án
-              </Button>
-            )}
-          </Space>
-        }
-      >
-        <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
-      </Card>
+          )}
+        </Space>
+      </div>
+      <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} style={{ color: '#000000' }} />
 
       {/* Phase modal */}
       <Modal
