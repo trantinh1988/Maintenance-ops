@@ -36,41 +36,53 @@ const GanttPanel = ({
 
   return (
     <div className="gantt-panel">
-      <div className="gantt-timeline-fixed" style={{ width: chartWidth, minWidth: '100%' }}>
-        <GanttTimeline days={days} monthSpans={monthSpans} weekSpans={weekSpans} />
-      </div>
-      <div ref={scrollRef} className="gantt-panel-scroll">
-        <div
-          className="gantt-rows-container"
-          style={{
-            width: chartWidth,
-            minWidth: '100%',
-            position: 'relative',
-            '--day-width': `${DAY_WIDTH}px`,
-          }}
-        >
-          {todayPos != null && (
-            <>
-              <div className="gantt-today-line" style={{ left: `${todayPos}%` }} />
-              <div className="gantt-today-label" style={{ left: `${todayPos}%` }}>
-                Hôm nay
-              </div>
-            </>
-          )}
-          {visibleRows.map((node) => {
-            const bar = calcBarPosition(node, rangeStart, totalDays)
-            return (
-              <div
-                key={node.key}
-                className="gantt-row"
-                style={{ width: chartWidth, height: ROW_HEIGHT, minHeight: ROW_HEIGHT, maxHeight: ROW_HEIGHT }}
-              >
-                <div className="gantt-row-track" style={{ width: chartWidth, height: ROW_HEIGHT }}>
-                  <GanttBar node={node} bar={bar} onSelect={onSelectNode} />
-                </div>
-              </div>
-            )
-          })}
+      {/* Cuộn ngang chung: Timeline + Rows trượt cùng nhau */}
+      <div className="gantt-h-scroll">
+        <div className="gantt-chart-inner" style={{ width: chartWidth, minWidth: '100%' }}>
+          <div className="gantt-timeline-fixed">
+            <GanttTimeline days={days} monthSpans={monthSpans} weekSpans={weekSpans} />
+          </div>
+          <div ref={scrollRef} className="gantt-panel-scroll">
+            <div
+              className="gantt-rows-container"
+              style={{
+                width: chartWidth,
+                position: 'relative',
+                '--day-width': `${DAY_WIDTH}px`,
+              }}
+            >
+              {todayPos != null && (
+                <>
+                  <div className="gantt-today-line" style={{ left: `${todayPos}%` }} />
+                  <div className="gantt-today-label" style={{ left: `${todayPos}%` }}>
+                    Hôm nay
+                  </div>
+                </>
+              )}
+              {visibleRows.map((node) => {
+                const bar = calcBarPosition(node, rangeStart, totalDays)
+                return (
+                  <div
+                    key={node.key}
+                    className="gantt-row"
+                    style={{
+                      width: chartWidth,
+                      height: ROW_HEIGHT,
+                      minHeight: ROW_HEIGHT,
+                      maxHeight: ROW_HEIGHT,
+                    }}
+                  >
+                    <div
+                      className="gantt-row-track"
+                      style={{ width: chartWidth, height: ROW_HEIGHT }}
+                    >
+                      <GanttBar node={node} bar={bar} onSelect={onSelectNode} />
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
         </div>
       </div>
     </div>

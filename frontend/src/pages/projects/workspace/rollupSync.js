@@ -3,13 +3,10 @@ import { NODE_TYPES } from './buildWbsTree'
 /**
  * Thu thập các PATCH cần gửi lên Backend sau khi roll-up.
  *
- * Chính sách đồng bộ:
- *  - ITEM / PHASE : PATCH cả progress_percent + start_date + planned_end_date
- *    (ngày của Item/Phase được dẫn xuất từ các task con — rollup là nguồn tin cậy).
- *  - TASK cha (có subtask) : chỉ PATCH progress_percent, KHÔNG đè ngày
- *    (ngày task do người dùng nhập trực tiếp).
- *  - PROJECT : chỉ PATCH overall_progress, KHÔNG đè start_date / planned_end_date
- *    (ngày dự án do PM đặt theo hợp đồng, không phải tính từ task).
+ * Chính sách đồng bộ (chỉ gửi sau khi logic roll-up đã tính xong):
+ *  - ITEM / PHASE : progress_percent + status + start_date + planned_end_date
+ *  - TASK cha (có subtask) : progress_percent + status (không đè ngày)
+ *  - PROJECT : chỉ overall_progress (ngày hợp đồng do PM quản lý riêng)
  */
 export const collectRollupBackendPatches = (tree) => {
   const patches = []
@@ -22,6 +19,7 @@ export const collectRollupBackendPatches = (tree) => {
           id: node.entityId,
           data: {
             progress_percent: node.progressPercent ?? 0,
+            status: node.status || 'pending',
             start_date: node.startDate || null,
             planned_end_date: node.finishDate || null,
           },
@@ -32,17 +30,18 @@ export const collectRollupBackendPatches = (tree) => {
           id: node.entityId,
           data: {
             progress_percent: node.progressPercent ?? 0,
+            status: node.status || 'pending',
             start_date: node.startDate || null,
             planned_end_date: node.finishDate || null,
           },
         })
       } else if (node.nodeType === NODE_TYPES.TASK) {
-        // Task cha: chỉ đồng bộ tiến độ, không đè ngày do người dùng nhập
         patches.push({
           type: 'task',
           id: node.entityId,
           data: {
             progress_percent: node.progressPercent ?? 0,
+            status: node.status || 'pending',
           },
         })
       } else if (node.nodeType === NODE_TYPES.PROJECT) {

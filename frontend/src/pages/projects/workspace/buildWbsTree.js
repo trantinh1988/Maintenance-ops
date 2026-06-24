@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import { applyTaskStatusProgressSync } from './taskStatusProgress'
 
 export const ROW_HEIGHT = 32
 
@@ -124,29 +125,32 @@ const rollupProgress = (children) => {
 }
 
 /**
- * Tính ngược Start / Finish / % từ các node con (bottom-up).
+ * Trạng thái tổng hợp (Project / Phase / Item / Task cha) suy ra từ % HT sau roll-up.
+ */
+export const deriveRollupStatus = (progressPercent) => {
+  const p = Math.min(100, Math.max(0, Math.round(Number(progressPercent) || 0)))
+  if (p >= 100) return 'completed'
+  if (p >= 1) return 'in_progress'
+  return 'pending'
+}
+
+/**
+ * Tính ngược Start / Finish / % / Trạng thái từ các node con (bottom-up).
  *
- * - PROJECT node: chỉ cập nhật progressPercent, KHÔNG ghi đè ngày
- *   (start_date / planned_end_date của dự án do PM đặt, không phải rollup).
- * - TASK có subtask: chỉ cập nhật progressPercent, KHÔNG ghi đè ngày task
- *   (task dates do người dùng nhập trực tiếp).
- * - PHASE / ITEM: cập nhật cả dates lẫn progressPercent từ node con.
+ * Quy tắc ngày: Start = Min(con), Finish = Max(con) — áp dụng cho MỌI node có con,
+ * kể cả Project và Task cha, để UI luôn phản ánh đúng phạm vi thực tế của WBS.
  */
 const applyRollup = (node) => {
   if (node.children?.length) {
     node.children.forEach(applyRollup)
 
-    const skipDateRollup =
-      node.nodeType === NODE_TYPES.PROJECT || node.nodeType === NODE_TYPES.TASK
-
-    if (!skipDateRollup) {
-      const starts = node.children.map((c) => c.startDate).filter(Boolean)
-      const finishes = node.children.map((c) => c.finishDate).filter(Boolean)
-      if (starts.length) node.startDate = minDate(starts)
-      if (finishes.length) node.finishDate = maxDate(finishes)
-    }
+    const starts = node.children.map((c) => c.startDate).filter(Boolean)
+    const finishes = node.children.map((c) => c.finishDate).filter(Boolean)
+    if (starts.length) node.startDate = minDate(starts)
+    if (finishes.length) node.finishDate = maxDate(finishes)
 
     node.progressPercent = rollupProgress(node.children)
+    node.status = deriveRollupStatus(node.progressPercent)
     node.isRollup = true
   }
   return node
@@ -165,6 +169,12 @@ const buildTaskNodes = (task, subtasksByParent, usersById, depth) => {
     buildTaskNodes(st, subtasksByParent, usersById, depth + 1)
   )
 
+  // Chuẩn hóa % ↔ Trạng thái trước khi roll-up (vd: completed → 100%)
+  const synced = applyTaskStatusProgressSync({
+    status: task.status || 'pending',
+    progress_percent: task.progress_percent ?? 0,
+  })
+
   return makeNode({
     key: `task-${task.id}`,
     nodeType: task.parent_task ? NODE_TYPES.SUBTASK : NODE_TYPES.TASK,
@@ -173,8 +183,8 @@ const buildTaskNodes = (task, subtasksByParent, usersById, depth) => {
     assignees: formatAssignees(task, usersById),
     startDate: task.start_date || null,
     finishDate: task.due_date || null,
-    progressPercent: task.progress_percent ?? 0,
-    status: resolveTaskStatus(task),
+    progressPercent: synced.progress_percent,
+    status: resolveTaskStatus({ ...task, status: synced.status }),
     depth,
     isSummary: false,
     showGanttBar: true,
