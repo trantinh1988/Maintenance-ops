@@ -67,7 +67,27 @@ class ProjectRollupIntegrationTests(TestCase):
             phase=self.phase, name='Item 1', order=1, weight=100,
         )
 
-    def test_recalculate_from_tasks(self):
+    def test_recalculate_from_tasks_equal_effort_simple_average(self):
+        """Equal planned_effort → equal weights → arithmetic mean of progress."""
+        ProjectTask.objects.create(
+            project=self.project, phase=self.phase, item=self.item,
+            name='Task A', progress_percent=100, planned_effort=100,
+            start_date=date.today() - timedelta(days=10),
+            due_date=date.today() + timedelta(days=10),
+        )
+        ProjectTask.objects.create(
+            project=self.project, phase=self.phase, item=self.item,
+            name='Task B', progress_percent=0, planned_effort=100,
+            start_date=date.today() - timedelta(days=5),
+            due_date=date.today() + timedelta(days=15),
+        )
+        result = recalculate_project(self.project.id)
+        self.assertEqual(result.overall_progress, 50)
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.progress_percent, 50)
+
+    def test_recalculate_from_tasks_weighted_by_planned_effort(self):
+        """Different planned_effort → auto weights 67/33 → weighted rollup."""
         ProjectTask.objects.create(
             project=self.project, phase=self.phase, item=self.item,
             name='Task A', progress_percent=100, planned_effort=100,
@@ -81,9 +101,9 @@ class ProjectRollupIntegrationTests(TestCase):
             due_date=date.today() + timedelta(days=15),
         )
         result = recalculate_project(self.project.id)
-        self.assertEqual(result.overall_progress, 50)
+        self.assertEqual(result.overall_progress, 67)
         self.item.refresh_from_db()
-        self.assertEqual(self.item.progress_percent, 50)
+        self.assertEqual(self.item.progress_percent, 67)
 
     def test_subtask_rollup(self):
         parent = ProjectTask.objects.create(
