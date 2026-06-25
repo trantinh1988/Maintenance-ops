@@ -7,6 +7,7 @@ import { formatDisplayDate } from './ganttUtils'
 import {
   TASK_STATUS_OPTIONS,
   ITEM_STATUS_OPTIONS,
+  PROJECT_STATUS_OPTIONS,
   getOptionLabel,
 } from '../constants'
 
@@ -18,6 +19,7 @@ const nameClass = (nodeType) => {
 }
 
 const statusOptionsFor = (nodeType) => {
+  if (nodeType === NODE_TYPES.PROJECT) return PROJECT_STATUS_OPTIONS
   if (nodeType === NODE_TYPES.TASK || nodeType === NODE_TYPES.SUBTASK) return TASK_STATUS_OPTIONS
   if (nodeType === NODE_TYPES.ITEM) return ITEM_STATUS_OPTIONS
   if (nodeType === NODE_TYPES.PHASE) return ITEM_STATUS_OPTIONS

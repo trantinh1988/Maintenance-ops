@@ -33,6 +33,19 @@ class ProjectProgressTests(TestCase):
         self.assertGreater(planned, 45)
         self.assertLess(planned, 55)
 
+    def test_planned_progress_single_day_on_due_date(self):
+        """One-day task on its scheduled day should be 100% planned, not 0%."""
+        task_day = date(2026, 6, 25)
+        self.assertEqual(calc_planned_progress(task_day, task_day, task_day), 100)
+
+    def test_planned_progress_single_day_before_start(self):
+        task_day = date(2026, 6, 25)
+        self.assertEqual(calc_planned_progress(task_day, task_day, date(2026, 6, 24)), 0)
+
+    def test_planned_progress_single_day_after_finish(self):
+        task_day = date(2026, 6, 24)
+        self.assertEqual(calc_planned_progress(task_day, task_day, date(2026, 6, 25)), 100)
+
     def test_variance_and_spi(self):
         self.assertEqual(calc_variance(40, 50), -10)
         self.assertEqual(calc_spi(40, 50), 0.8)
@@ -85,3 +98,20 @@ class ProjectRollupIntegrationTests(TestCase):
         parent.refresh_from_db()
         self.assertEqual(parent.progress_percent, 100)
         self.assertEqual(result.overall_progress, 100)
+
+    def test_recalculate_single_day_task_planned_progress(self):
+        task_day = date(2026, 6, 25)
+        task = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='Same-day task',
+            progress_percent=100,
+            start_date=task_day,
+            due_date=task_day,
+        )
+        result = recalculate_project(self.project.id, as_of=task_day)
+        task.refresh_from_db()
+        self.assertEqual(task.planned_progress, 100)
+        self.assertEqual(calc_variance(task.progress_percent, task.planned_progress), 0)
+        self.assertEqual(result.planned_progress, 100)

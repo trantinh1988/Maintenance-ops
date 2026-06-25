@@ -23,7 +23,7 @@ def calc_planned_progress(
     if not start_date or not finish_date:
         return 0
     as_of = as_of or date.today()
-    if as_of <= start_date:
+    if as_of < start_date:
         return 0
     if as_of >= finish_date:
         return 100
