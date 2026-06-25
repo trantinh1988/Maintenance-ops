@@ -30,7 +30,7 @@ def apply_project_extensions(apps, schema_editor):
 
     if not _column_exists('project_tasks', 'parent_task_id'):
         parent_task_field = models.ForeignKey(
-            'app.ProjectTask',
+            ProjectTask,
             on_delete=django.db.models.deletion.CASCADE,
             null=True,
             blank=True,
