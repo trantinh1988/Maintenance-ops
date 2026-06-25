@@ -5,7 +5,7 @@ import {
   ExpandAltOutlined,
   ShrinkOutlined,
 } from '@ant-design/icons'
-import { buildWbsTree, collectExpandableKeys } from './buildWbsTree'
+import { collectExpandableKeys } from './buildWbsTree'
 import WbsTreeTable from './WbsTreeTable'
 import GanttPanel from './GanttPanel'
 import SplitPane from './SplitPane'
@@ -22,6 +22,7 @@ const ProjectWorkspace = ({
   phases,
   tasks,
   users,
+  treeData: treeDataProp,
   access,
   userId,
   onRefresh,
@@ -39,10 +40,10 @@ const ProjectWorkspace = ({
   const rightScrollRef = useRef(null)
   useScrollSync(leftScrollRef, rightScrollRef)
 
-  const treeData = useMemo(
-    () => buildWbsTree({ project, phases, tasks, users }),
-    [project, phases, tasks, users]
-  )
+  const treeData = useMemo(() => {
+    if (treeDataProp?.length) return treeDataProp
+    return []
+  }, [treeDataProp])
 
   const allExpandableKeys = useMemo(() => collectExpandableKeys(treeData), [treeData])
   const [expandedRowKeys, setExpandedRowKeys] = useState([])

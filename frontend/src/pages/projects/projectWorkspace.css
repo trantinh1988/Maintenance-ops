@@ -485,3 +485,12 @@
     min-height: 360px;
   }
 }
+
+.project-schedule-kpi {
+  margin-bottom: 8px;
+}
+
+.wbs-planned-col {
+  color: #8c8c8c;
+  font-size: 12px;
+}

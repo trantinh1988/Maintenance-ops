@@ -1,0 +1,63 @@
+"""Planned progress, variance, SPI — schedule performance metrics."""
+from __future__ import annotations
+
+from datetime import date
+from typing import Optional, Tuple
+
+
+SCHEDULE_STATUS_THRESHOLD = 5
+
+
+def calc_duration_days(start_date, finish_date) -> Optional[int]:
+    if not start_date or not finish_date:
+        return None
+    days = (finish_date - start_date).days + 1
+    return max(days, 1)
+
+
+def calc_planned_progress(
+    start_date,
+    finish_date,
+    as_of: Optional[date] = None,
+) -> int:
+    if not start_date or not finish_date:
+        return 0
+    as_of = as_of or date.today()
+    if as_of <= start_date:
+        return 0
+    if as_of >= finish_date:
+        return 100
+    total_days = (finish_date - start_date).days
+    if total_days <= 0:
+        return 100
+    elapsed = (as_of - start_date).days
+    return min(100, max(0, round(elapsed / total_days * 100)))
+
+
+def calc_variance(actual: int, planned: int) -> int:
+    return int(actual or 0) - int(planned or 0)
+
+
+def calc_spi(actual: int, planned: int) -> Optional[float]:
+    if not planned or planned <= 0:
+        return None
+    return round(float(actual or 0) / float(planned), 2)
+
+
+def calc_schedule_status(variance: int, threshold: int = SCHEDULE_STATUS_THRESHOLD) -> str:
+    if variance > threshold:
+        return 'ahead'
+    if variance < -threshold:
+        return 'behind'
+    return 'on_track'
+
+
+def schedule_metrics(actual: int, planned: int) -> dict:
+    variance = calc_variance(actual, planned)
+    return {
+        'planned_progress': int(planned or 0),
+        'actual_progress': int(actual or 0),
+        'variance_percent': variance,
+        'spi': calc_spi(actual, planned),
+        'schedule_status': calc_schedule_status(variance),
+    }

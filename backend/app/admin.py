@@ -124,7 +124,7 @@ class ProjectItemAdmin(admin.ModelAdmin):
 
 @admin.register(ProjectTask)
 class ProjectTaskAdmin(admin.ModelAdmin):
-    list_display = ['name', 'project', 'priority', 'status', 'progress_percent', 'due_date']
+    list_display = ['name', 'project', 'priority', 'status', 'progress_percent', 'planned_progress', 'planned_effort', 'weight', 'due_date']
     search_fields = ['name', 'description']
     list_filter = ['status', 'priority', 'project']
     raw_id_fields = ['project', 'phase', 'item', 'created_by']

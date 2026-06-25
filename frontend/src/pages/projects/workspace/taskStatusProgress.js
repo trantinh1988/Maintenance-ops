@@ -43,6 +43,7 @@ export const buildSyncedTaskPatch = (node, field, value) => {
   if (field === 'name') return { name: value }
   if (field === 'start_date') return { start_date: value }
   if (field === 'due_date') return { due_date: value }
+  if (field === 'planned_effort') return { planned_effort: value, weight_override: false }
 
   const status = field === 'status' ? value : node.raw?.status ?? node.status
   const progress =

@@ -1,0 +1,87 @@
+"""Unit tests for project rollup services."""
+from datetime import date, timedelta
+
+from django.test import TestCase
+
+from app.models import Project, ProjectItem, ProjectPhase, ProjectTask
+from app.services.project_effort_weight import distribute_integer_weights, recalculate_sibling_task_weights
+from app.services.project_planned_progress import calc_planned_progress, calc_spi, calc_variance
+from app.services.project_progress import rollup_progress
+from app.services.project_rollup import recalculate_project
+
+
+class ProjectProgressTests(TestCase):
+    def test_rollup_simple_average_when_no_weight(self):
+        children = [
+            {'progress_percent': 40, 'weight': 0},
+            {'progress_percent': 60, 'weight': 0},
+        ]
+        self.assertEqual(rollup_progress(children), 50)
+
+    def test_rollup_weighted(self):
+        children = [
+            {'progress_percent': 100, 'weight': 70},
+            {'progress_percent': 0, 'weight': 30},
+        ]
+        self.assertEqual(rollup_progress(children), 70)
+
+    def test_planned_progress_midpoint(self):
+        start = date(2026, 1, 1)
+        finish = date(2026, 12, 31)
+        mid = date(2026, 6, 30)
+        planned = calc_planned_progress(start, finish, mid)
+        self.assertGreater(planned, 45)
+        self.assertLess(planned, 55)
+
+    def test_variance_and_spi(self):
+        self.assertEqual(calc_variance(40, 50), -10)
+        self.assertEqual(calc_spi(40, 50), 0.8)
+
+    def test_distribute_integer_weights(self):
+        weights = distribute_integer_weights([100, 50])
+        self.assertEqual(sum(weights), 100)
+        self.assertEqual(weights[0], 67)
+        self.assertEqual(weights[1], 33)
+
+
+class ProjectRollupIntegrationTests(TestCase):
+    def setUp(self):
+        self.project = Project.objects.create(code='T01', name='Test Project')
+        self.phase = ProjectPhase.objects.create(
+            project=self.project, name='Phase 1', order=1, weight=100,
+        )
+        self.item = ProjectItem.objects.create(
+            phase=self.phase, name='Item 1', order=1, weight=100,
+        )
+
+    def test_recalculate_from_tasks(self):
+        ProjectTask.objects.create(
+            project=self.project, phase=self.phase, item=self.item,
+            name='Task A', progress_percent=100, planned_effort=100,
+            start_date=date.today() - timedelta(days=10),
+            due_date=date.today() + timedelta(days=10),
+        )
+        ProjectTask.objects.create(
+            project=self.project, phase=self.phase, item=self.item,
+            name='Task B', progress_percent=0, planned_effort=50,
+            start_date=date.today() - timedelta(days=5),
+            due_date=date.today() + timedelta(days=15),
+        )
+        result = recalculate_project(self.project.id)
+        self.assertEqual(result.overall_progress, 50)
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.progress_percent, 50)
+
+    def test_subtask_rollup(self):
+        parent = ProjectTask.objects.create(
+            project=self.project, phase=self.phase, item=self.item,
+            name='Parent', progress_percent=0,
+        )
+        ProjectTask.objects.create(
+            project=self.project, phase=self.phase, item=self.item,
+            parent_task=parent, name='Sub 1', progress_percent=100,
+        )
+        result = recalculate_project(self.project.id)
+        parent.refresh_from_db()
+        self.assertEqual(parent.progress_percent, 100)
+        self.assertEqual(result.overall_progress, 100)

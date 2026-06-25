@@ -905,6 +905,9 @@ class ProjectListSerializer(serializers.ModelSerializer):
     organization_name = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
     project_manager_name = serializers.SerializerMethodField()
+    variance_percent = serializers.SerializerMethodField()
+    spi = serializers.SerializerMethodField()
+    schedule_status = serializers.SerializerMethodField()
 
     class Meta:
         model = Project
@@ -912,7 +915,8 @@ class ProjectListSerializer(serializers.ModelSerializer):
             'id', 'code', 'name', 'description', 'work_scope',
             'organization', 'organization_name', 'building',
             'start_date', 'planned_end_date', 'actual_end_date',
-            'overall_progress', 'status',
+            'overall_progress', 'planned_progress', 'variance_percent', 'spi', 'schedule_status',
+            'status',
             'project_manager', 'project_manager_name',
             'created_by', 'created_by_name',
             'converted_to_maintenance', 'maintenance_schedule_id',
@@ -927,6 +931,19 @@ class ProjectListSerializer(serializers.ModelSerializer):
 
     def get_project_manager_name(self, obj):
         return obj.project_manager.full_name if getattr(obj, 'project_manager', None) else None
+
+    def _schedule_metrics(self, obj):
+        from app.services.project_planned_progress import schedule_metrics
+        return schedule_metrics(obj.overall_progress, obj.planned_progress)
+
+    def get_variance_percent(self, obj):
+        return self._schedule_metrics(obj)['variance_percent']
+
+    def get_spi(self, obj):
+        return self._schedule_metrics(obj)['spi']
+
+    def get_schedule_status(self, obj):
+        return self._schedule_metrics(obj)['schedule_status']
 
 
 class ProjectSerializer(serializers.ModelSerializer):
@@ -984,7 +1001,7 @@ class ProjectTaskSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProjectTask
         fields = '__all__'
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'planned_progress', 'duration_days']
 
     def get_subtasks_count(self, obj):
         if hasattr(obj, '_subtasks_count'):
@@ -993,6 +1010,13 @@ class ProjectTaskSerializer(serializers.ModelSerializer):
             return obj.subtasks.count()
         except Exception:
             return 0
+
+    def update(self, instance, validated_data):
+        if 'weight' in validated_data:
+            validated_data['weight_override'] = True
+        if 'planned_effort' in validated_data and 'weight_override' not in validated_data:
+            validated_data['weight_override'] = False
+        return super().update(instance, validated_data)
 
 
 class ProjectTaskDocumentSerializer(serializers.ModelSerializer):

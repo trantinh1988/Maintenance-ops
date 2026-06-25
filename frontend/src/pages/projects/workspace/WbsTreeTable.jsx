@@ -326,7 +326,7 @@ const WbsTreeTable = ({
         title: '% HT',
         dataIndex: 'progressPercent',
         key: 'progressPercent',
-        width: 60,
+        width: 56,
         align: 'center',
         onCell: (record) => ({
           className: isCellFocused(record.key, 'progressPercent') ? 'wbs-td-focused' : '',
@@ -344,6 +344,57 @@ const WbsTreeTable = ({
             editSignal={editSignal}
             onEditingChange={setIsEditing}
             onSave={(v) => onSaveNode?.(record, 'progress_percent', v)}
+          />
+        ),
+      },
+      {
+        title: 'KH %',
+        dataIndex: 'plannedProgress',
+        key: 'plannedProgress',
+        width: 52,
+        align: 'center',
+        render: (_, record) => (
+          <span className="wbs-cell-readonly wbs-planned-col">{record.plannedProgress ?? 0}%</span>
+        ),
+      },
+      {
+        title: 'Lệch',
+        dataIndex: 'variancePercent',
+        key: 'variancePercent',
+        width: 48,
+        align: 'center',
+        render: (_, record) => {
+          const v = record.variancePercent ?? 0
+          const color = v < 0 ? '#cf1322' : v > 0 ? '#389e0d' : undefined
+          return (
+            <span className="wbs-cell-readonly" style={{ color }}>
+              {v > 0 ? `+${v}` : v}%
+            </span>
+          )
+        },
+      },
+      {
+        title: 'Giờ KH',
+        dataIndex: 'plannedEffort',
+        key: 'plannedEffort',
+        width: 58,
+        align: 'center',
+        onCell: (record) => ({
+          className: isCellFocused(record.key, 'plannedEffort') ? 'wbs-td-focused' : '',
+          onClick: () => focusCell(record.key, 'plannedEffort'),
+        }),
+        render: (_, record) => (
+          <InlineEditCell
+            ref={bindCellRef(record.key, 'plannedEffort')}
+            value={record.plannedEffort}
+            displayValue={record.plannedEffort != null ? record.plannedEffort : '—'}
+            type="number"
+            editable={fieldEditable(record, 'plannedEffort')}
+            quickEdit
+            isFocused={isCellFocused(record.key, 'plannedEffort')}
+            editSignal={editSignal}
+            onEditingChange={setIsEditing}
+            onSave={(v) => onSaveNode?.(record, 'planned_effort', v)}
           />
         ),
       },

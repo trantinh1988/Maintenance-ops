@@ -2479,8 +2479,15 @@ class ProjectViewSet(viewsets.ModelViewSet):
         assignments = project.assignments.filter(status='active')
         
         # Statistics
+        from app.services.project_planned_progress import schedule_metrics
+        schedule = schedule_metrics(project.overall_progress, project.planned_progress)
+
         stats = {
             'overall_progress': project.overall_progress,
+            'planned_progress': project.planned_progress,
+            'variance_percent': schedule['variance_percent'],
+            'spi': schedule['spi'],
+            'schedule_status': schedule['schedule_status'],
             'phases_total': phases.count(),
             'phases_completed': phases.filter(status='completed').count(),
             'items_total': items.count(),
@@ -2507,6 +2514,9 @@ class ProjectViewSet(viewsets.ModelViewSet):
                 'id': phase.id,
                 'name': phase.name,
                 'progress': phase.progress_percent,
+                'planned_progress': phase.planned_progress,
+                'variance_percent': schedule_metrics(phase.progress_percent, phase.planned_progress)['variance_percent'],
+                'spi': schedule_metrics(phase.progress_percent, phase.planned_progress)['spi'],
                 'status': phase.status,
                 'items_total': phase_items.count(),
                 'items_completed': phase_items.filter(status='completed').count(),
@@ -2666,14 +2676,53 @@ class ProjectViewSet(viewsets.ModelViewSet):
             'generated_at': today.isoformat(),
         })
 
+    @action(detail=True, methods=['get'], url_path='wbs-tree')
+    def wbs_tree(self, request, pk=None):
+        """WBS tree with backend rollup — single source of truth for Workspace."""
+        from app.services.project_wbs_tree import build_wbs_tree
+        project = self.get_object()
+        as_of = request.query_params.get('as_of')
+        include_baseline = request.query_params.get('include_baseline', '').lower() in ('1', 'true', 'yes')
+        parsed_as_of = None
+        if as_of:
+            try:
+                parsed_as_of = date.fromisoformat(as_of)
+            except ValueError:
+                return Response(
+                    {'detail': 'as_of must be ISO date YYYY-MM-DD'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+        return Response(build_wbs_tree(project.id, as_of=parsed_as_of, include_baseline=include_baseline))
+
+    @action(detail=True, methods=['post'])
+    def recalculate(self, request, pk=None):
+        """Recalculate full project rollup (progress, planned progress, weights)."""
+        from app.services.project_rollup import recalculate_project
+        project = self.get_object()
+        result = recalculate_project(project.id)
+        return Response({
+            'project_id': project.id,
+            'recalculated': True,
+            'overall_progress': result.overall_progress,
+            'planned_progress': result.planned_progress,
+            'variance_percent': result.variance_percent,
+            'spi': result.spi,
+            'affected_entities': [e.to_dict() for e in result.affected_entities],
+            'weights_recalculated': result.weights_recalculated,
+        })
+
     @action(detail=True, methods=['post'])
     def update_progress(self, request, pk=None):
-        """Update project overall progress"""
+        """Update project overall progress via full recalculate."""
+        from app.services.project_rollup import recalculate_project
         project = self.get_object()
-        project.update_progress()
+        result = recalculate_project(project.id)
         return Response({
             'message': 'Progress updated',
-            'overall_progress': project.overall_progress
+            'overall_progress': result.overall_progress,
+            'planned_progress': result.planned_progress,
+            'variance_percent': result.variance_percent,
+            'spi': result.spi,
         })
 
     @action(detail=True, methods=['post'])
@@ -2832,6 +2881,14 @@ class ProjectViewSet(viewsets.ModelViewSet):
 
         completion_rate = round((completed_tasks / total_tasks * 100), 1) if total_tasks else 0.0
         avg_progress = projects_qs.aggregate(avg=Avg('overall_progress'))['avg'] or 0
+        avg_planned = projects_qs.aggregate(avg=Avg('planned_progress'))['avg'] or 0
+
+        from app.services.project_planned_progress import calc_spi, calc_schedule_status, calc_variance
+        avg_spi = calc_spi(int(round(float(avg_progress))), int(round(float(avg_planned))))
+        behind_schedule_count = 0
+        for p in projects_qs.only('overall_progress', 'planned_progress'):
+            if calc_schedule_status(calc_variance(p.overall_progress, p.planned_progress)) == 'behind':
+                behind_schedule_count += 1
 
         by_status = {}
         for row in projects_qs.values('status').annotate(count=Count('id')):
@@ -2847,6 +2904,9 @@ class ProjectViewSet(viewsets.ModelViewSet):
             'overdue_tasks': overdue_tasks,
             'completion_rate': completion_rate,
             'avg_progress': round(float(avg_progress), 1),
+            'avg_planned_progress': round(float(avg_planned), 1),
+            'avg_spi': avg_spi,
+            'behind_schedule_count': behind_schedule_count,
             'by_status': by_status,
         })
 
@@ -3018,12 +3078,16 @@ class ProjectPhaseViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def update_progress(self, request, pk=None):
-        """Update phase progress"""
+        """Update phase progress via full project recalculate."""
+        from app.services.project_rollup import recalculate_project
         phase = self.get_object()
-        phase.update_progress()
+        result = recalculate_project(phase.project_id)
+        phase.refresh_from_db()
         return Response({
             'message': 'Progress updated',
-            'progress_percent': phase.progress_percent
+            'progress_percent': phase.progress_percent,
+            'planned_progress': phase.planned_progress,
+            'overall_progress': result.overall_progress,
         })
 
 
@@ -3036,25 +3100,17 @@ class ProjectItemViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def update_progress(self, request, pk=None):
-        """Update item progress"""
+        """Recalculate item progress from tasks (backend rollup)."""
+        from app.services.project_rollup import recalculate_project
         item = self.get_object()
-        progress = request.data.get('progress_percent', item.progress_percent)
-        if 0 <= progress <= 100:
-            item.progress_percent = progress
-            if progress == 100:
-                item.status = 'completed'
-                item.actual_end_date = date.today()
-            elif progress > 0:
-                item.status = 'in_progress'
-            item.update_progress()
-            return Response({
-                'message': 'Progress updated',
-                'progress_percent': item.progress_percent
-            })
-        return Response(
-            {'detail': 'Progress must be between 0 and 100'},
-            status=http_status.HTTP_400_BAD_REQUEST
-        )
+        result = recalculate_project(item.phase.project_id)
+        item.refresh_from_db()
+        return Response({
+            'message': 'Progress updated',
+            'progress_percent': item.progress_percent,
+            'planned_progress': item.planned_progress,
+            'overall_progress': result.overall_progress,
+        })
 
 
 class ProjectTaskViewSet(viewsets.ModelViewSet):

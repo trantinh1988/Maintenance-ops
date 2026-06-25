@@ -85,80 +85,18 @@ const maxDate = (dates) => {
   return valid.reduce((latest, d) => (dayjs(d).isAfter(dayjs(latest), 'day') ? d : latest))
 }
 
-/**
- * Tính % tổng hợp (roll-up) từ danh sách node con.
- *
- * Quy tắc:
- *  - Node VIRTUAL (raw = null) bị loại khỏi mọi phép tính — chúng không
- *    đại diện cho thực thể thực và không có trọng số.
- *  - Nếu ít nhất một node thực có weight > 0 → dùng trung bình có trọng số
- *    (khớp với logic backend ProjectPhase.calculate_progress).
- *  - Nếu không node nào có weight → dùng trung bình cộng giản đơn (fallback
- *    thân thiện hơn giá trị 0 của backend khi chưa gán trọng số).
- */
-const rollupProgress = (children) => {
-  // Lọc bỏ Virtual nodes (Chưa phân giai đoạn / Chưa phân hạng mục)
-  const real = children.filter((c) => c.nodeType !== NODE_TYPES.VIRTUAL)
-  if (!real.length) {
-    // Nếu chỉ có virtual children, tính trung bình cộng của toàn bộ
-    if (!children.length) return 0
-    const sum = children.reduce((s, c) => s + (c.progressPercent ?? 0), 0)
-    return Math.round(sum / children.length)
-  }
-
-  // Kiểm tra trọng số trên real children
-  const hasWeights = real.some((c) => (c.raw?.weight ?? 0) > 0)
-  if (hasWeights) {
-    const totalWeight = real.reduce((s, c) => s + (c.raw?.weight ?? 0), 0)
-    if (totalWeight > 0) {
-      const weighted = real.reduce(
-        (s, c) => s + (c.progressPercent ?? 0) * (c.raw?.weight ?? 0),
-        0,
-      )
-      return Math.round(weighted / totalWeight)
-    }
-  }
-
-  // Fallback: trung bình cộng giản đơn
-  const sum = real.reduce((s, c) => s + (c.progressPercent ?? 0), 0)
-  return Math.round(sum / real.length)
-}
-
-/**
- * Trạng thái tổng hợp (Project / Phase / Item / Task cha) suy ra từ % HT sau roll-up.
- */
-export const deriveRollupStatus = (progressPercent) => {
-  const p = Math.min(100, Math.max(0, Math.round(Number(progressPercent) || 0)))
-  if (p >= 100) return 'completed'
-  if (p >= 1) return 'in_progress'
-  return 'pending'
-}
-
-/**
- * Tính ngược Start / Finish / % / Trạng thái từ các node con (bottom-up).
- *
- * Quy tắc ngày: Start = Min(con), Finish = Max(con) — áp dụng cho MỌI node có con,
- * kể cả Project và Task cha, để UI luôn phản ánh đúng phạm vi thực tế của WBS.
- */
-const applyRollup = (node) => {
+/** Mark parent nodes for read-only rollup display (values from backend). */
+const markRollupNodes = (node) => {
   if (node.children?.length) {
-    node.children.forEach(applyRollup)
-
-    const starts = node.children.map((c) => c.startDate).filter(Boolean)
-    const finishes = node.children.map((c) => c.finishDate).filter(Boolean)
-    if (starts.length) node.startDate = minDate(starts)
-    if (finishes.length) node.finishDate = maxDate(finishes)
-
-    node.progressPercent = rollupProgress(node.children)
-    node.status = deriveRollupStatus(node.progressPercent)
+    node.children.forEach(markRollupNodes)
     node.isRollup = true
   }
   return node
 }
 
-/** Chỉ Task/Subtask lá mới sửa được Start, Finish, % (không phải rollup) */
+/** Chỉ Task/Subtask lá mới sửa được Start, Finish, %, effort (không phải rollup) */
 export const isMetricFieldEditable = (node, field) => {
-  const metricFields = ['startDate', 'finishDate', 'progressPercent']
+  const metricFields = ['startDate', 'finishDate', 'progressPercent', 'plannedEffort']
   if (!metricFields.includes(field)) return true
   if (node.isRollup) return false
   return node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK
@@ -272,6 +210,7 @@ const buildPhaseNode = (phase, allTasks, subtasksByParent, usersById, depth) => 
 
 /**
  * Build WBS tree: Project → Phase → Item → Task → Subtask
+ * @deprecated Prefer GET /projects/{id}/wbs-tree/ from backend (mapWbsTreeResponse).
  */
 export const buildWbsTree = ({ project, phases = [], tasks = [], users = [] }) => {
   if (!project) return []
@@ -337,11 +276,10 @@ export const buildWbsTree = ({ project, phases = [], tasks = [], users = [] }) =
     isRollup: false,
   })
 
-  applyRollup(root)
+  markRollupNodes(root)
   return [root]
 }
 
-/** Collect all expandable keys (all nodes with children) */
 export const collectExpandableKeys = (nodes) => {
   const keys = []
   const walk = (list) => {

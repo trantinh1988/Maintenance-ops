@@ -48,8 +48,9 @@ import {
 import { resolveProjectAccess, canEditTask } from './projects/permissions'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
-import { buildWbsTree } from './projects/workspace/buildWbsTree'
-import { collectRollupBackendPatches, applyRollupBackendPatches } from './projects/workspace/rollupSync'
+import { mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
+import { fetchWbsTree } from './projects/api/projectApi'
+import DashboardScheduleKpi from './projects/DashboardScheduleKpi'
 import { applyTaskStatusProgressSync } from './projects/workspace/taskStatusProgress'
 import './projects/projectWorkspace.css'
 
@@ -89,6 +90,7 @@ const ProjectDetail = () => {
   const [buildingsList, setBuildingsList] = useState([])
   const [taskModalParent, setTaskModalParent] = useState(null)
   const [allDocuments, setAllDocuments] = useState([])
+  const [wbsTree, setWbsTree] = useState([])
 
   const access = useMemo(
     () => resolveProjectAccess(user, assignments),
@@ -111,6 +113,54 @@ const ProjectDetail = () => {
       setLoading(false)
     }
   }, [id])
+
+  const loadWbsTree = useCallback(
+    async ({ phases: phasesIn, tasks: tasksIn, project: projectIn } = {}) => {
+      if (!id) return
+      try {
+        const data = await fetchWbsTree(id)
+        setWbsTree(
+          mapWbsTreeResponse(data, {
+            project: projectIn ?? project,
+            phases: phasesIn ?? phases,
+            tasks: tasksIn ?? tasks,
+          })
+        )
+      } catch (error) {
+        console.error('[loadWbsTree]', error)
+      }
+    },
+    [id, project, phases, tasks]
+  )
+
+  const refreshAfterMutation = useCallback(async () => {
+    const [phRes, taskRes] = await Promise.all([
+      api.get('/project-phases/', { params: { project: id } }),
+      api.get('/project-tasks/', { params: { project: id, page: 1, page_size: 200 } }),
+    ])
+    const freshPhases = getResponseData(phRes) || []
+    let freshTasks = getResponseData(taskRes) || []
+    if (freshTasks.length > 0) {
+      const taskIds = new Set(freshTasks.map((t) => t.id))
+      let allAssignments = []
+      try {
+        allAssignments = await getAllPaginatedData('/project-task-assignments/', {}, { maxPages: 20 })
+      } catch {
+        allAssignments = []
+      }
+      const byTask = {}
+      allAssignments.forEach((a) => {
+        if (!taskIds.has(a.task)) return
+        if (!byTask[a.task]) byTask[a.task] = []
+        byTask[a.task].push(a)
+      })
+      freshTasks = freshTasks.map((t) => ({ ...t, assignments: byTask[t.id] || [] }))
+    }
+    setPhases(freshPhases)
+    setTasks(freshTasks)
+    await loadDashboard()
+    await loadWbsTree({ phases: freshPhases, tasks: freshTasks })
+  }, [id, loadDashboard, loadWbsTree])
 
   const loadPhases = useCallback(async () => {
     try {
@@ -160,8 +210,9 @@ const ProjectDetail = () => {
   }, [id])
 
   const loadAll = useCallback(async () => {
-    await Promise.all([loadDashboard(), loadPhases(), loadTasks(), loadAssignments()])
-  }, [loadDashboard, loadPhases, loadTasks, loadAssignments])
+    await Promise.all([loadDashboard(), loadAssignments()])
+    await refreshAfterMutation()
+  }, [loadDashboard, loadAssignments, refreshAfterMutation])
 
   useEffect(() => {
     const loadUsers = async () => {
@@ -349,8 +400,7 @@ const ProjectDetail = () => {
       message.success('Đã xóa hạng mục và các công việc liên quan')
       await loadPhases()
       await loadTasks()
-      await syncRollupToBackend()
-      await loadDashboard()
+      await refreshAfterMutation()
     } catch (error) {
       message.error('Không thể xóa hạng mục')
       throw error
@@ -433,9 +483,7 @@ const ProjectDetail = () => {
       }
       setTaskModalOpen(false)
       setTaskModalParent(null)
-      await loadTasks()
-      await syncRollupToBackend()
-      await loadDashboard()
+      await refreshAfterMutation()
     } catch (error) {
       message.error('Lỗi khi lưu công việc')
     }
@@ -445,72 +493,22 @@ const ProjectDetail = () => {
     try {
       await api.delete(`/project-tasks/${taskId}/`)
       message.success('Đã xóa công việc')
-      await loadTasks()
-      await syncRollupToBackend()
-      await loadDashboard()
+      await refreshAfterMutation()
     } catch (error) {
       message.error('Không thể xóa công việc')
       throw error
     }
   }
 
-  const syncRollupToBackend = useCallback(async () => {
-    if (!project) return
-    try {
-      const [phRes, taskRes] = await Promise.all([
-        api.get('/project-phases/', { params: { project: id } }),
-        api.get('/project-tasks/', { params: { project: id, page: 1, page_size: 200 } }),
-      ])
-      const freshPhases = getResponseData(phRes) || []
-      let freshTasks = getResponseData(taskRes) || []
-      if (freshTasks.length > 0) {
-        const taskIds = new Set(freshTasks.map((t) => t.id))
-        let allAssignments = []
-        try {
-          allAssignments = await getAllPaginatedData('/project-task-assignments/', {}, { maxPages: 20 })
-        } catch {
-          allAssignments = []
-        }
-        const byTask = {}
-        allAssignments.forEach((a) => {
-          if (!taskIds.has(a.task)) return
-          if (!byTask[a.task]) byTask[a.task] = []
-          byTask[a.task].push(a)
-        })
-        freshTasks = freshTasks.map((t) => ({ ...t, assignments: byTask[t.id] || [] }))
-      }
-      const tree = buildWbsTree({
-        project: { ...project, overall_progress: stats?.overall_progress },
-        phases: freshPhases,
-        tasks: freshTasks,
-        users,
-      })
-      const patches = collectRollupBackendPatches(tree)
-      if (patches.length) {
-        await applyRollupBackendPatches(patches, {
-          patchItem: (itemId, fields) => api.patch(`/project-items/${itemId}/`, fields),
-          patchPhase: (phaseId, fields) => api.patch(`/project-phases/${phaseId}/`, fields),
-          patchTask: (taskId, fields) => api.patch(`/project-tasks/${taskId}/`, fields),
-          patchProject: (projectId, fields) => api.patch(`/projects/${projectId}/`, fields),
-        })
-      }
-    } catch (e) {
-      console.error('[syncRollupToBackend]', e)
-    }
-  }, [project, id, users, stats?.overall_progress])
-
-  // --- Member CRUD ---
   const patchPhase = useCallback(async (phaseId, fields) => {
     await api.patch(`/project-phases/${phaseId}/`, fields)
-    await loadPhases()
-    await loadDashboard()
-  }, [loadPhases, loadDashboard])
+    await refreshAfterMutation()
+  }, [refreshAfterMutation])
 
   const patchItem = useCallback(async (itemId, fields) => {
     await api.patch(`/project-items/${itemId}/`, fields)
-    await loadPhases()
-    await loadDashboard()
-  }, [loadPhases, loadDashboard])
+    await refreshAfterMutation()
+  }, [refreshAfterMutation])
 
   const patchTask = useCallback(
     async (taskId, fields) => {
@@ -525,11 +523,9 @@ const ProjectDetail = () => {
         }
       }
       await api.patch(`/project-tasks/${taskId}/`, payload)
-      await loadTasks()
-      await syncRollupToBackend()
-      await loadDashboard()
+      await refreshAfterMutation()
     },
-    [loadTasks, loadDashboard, syncRollupToBackend]
+    [refreshAfterMutation]
   )
 
   const handleSyncTaskAssigneesOnly = useCallback(
@@ -541,10 +537,8 @@ const ProjectDetail = () => {
   )
 
   const refreshWorkspace = useCallback(async () => {
-    await Promise.all([loadPhases(), loadTasks(), loadDashboard()])
-    await syncRollupToBackend()
-    await Promise.all([loadPhases(), loadTasks(), loadDashboard()])
-  }, [loadPhases, loadTasks, loadDashboard, syncRollupToBackend])
+    await refreshAfterMutation()
+  }, [refreshAfterMutation])
 
   const onTaskFormValuesChange = (changedValues, allValues) => {
     if (!('status' in changedValues) && !('progress_percent' in changedValues)) return
@@ -724,6 +718,7 @@ const ProjectDetail = () => {
           phases={phases}
           tasks={tasks}
           users={users}
+          treeData={wbsTree}
           access={access}
           userId={user?.id}
           onRefresh={refreshWorkspace}
@@ -753,7 +748,8 @@ const ProjectDetail = () => {
             />
           )}
           <div className="project-overview-section-title">Chỉ số KPI</div>
-          <table className="project-overview-kpi-table">
+          <DashboardScheduleKpi stats={stats} loading={loading} />
+          <table className="project-overview-kpi-table" style={{ marginTop: 16 }}>
             <tbody>
               <tr>
                 <th>Tiến độ tổng</th>

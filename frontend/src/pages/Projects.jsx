@@ -460,6 +460,25 @@ const Projects = () => {
             <Statistic loading={summaryLoading} title="Tiến độ TB" value={kpi?.avg_progress ?? 0} suffix="%" />
           </Col>
           <Col xs={12} sm={8} md={4}>
+            <Statistic loading={summaryLoading} title="KH TB" value={kpi?.avg_planned_progress ?? 0} suffix="%" />
+          </Col>
+          <Col xs={12} sm={8} md={4}>
+            <Statistic
+              loading={summaryLoading}
+              title="SPI TB"
+              value={kpi?.avg_spi ?? '—'}
+              valueStyle={{ color: kpi?.avg_spi != null && kpi.avg_spi < 1 ? '#cf1322' : undefined }}
+            />
+          </Col>
+          <Col xs={12} sm={8} md={4}>
+            <Statistic
+              loading={summaryLoading}
+              title="Dự án chậm"
+              value={kpi?.behind_schedule_count ?? 0}
+              valueStyle={{ color: kpi?.behind_schedule_count > 0 ? '#cf1322' : undefined }}
+            />
+          </Col>
+          <Col xs={12} sm={8} md={4}>
             <Statistic loading={summaryLoading} title="Tổng task" value={kpi?.total_tasks ?? '-'} />
           </Col>
         </Row>

@@ -1,0 +1,317 @@
+"""Build WBS tree JSON from backend rollup data."""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, datetime
+from typing import Any, Dict, List, Optional
+
+from django.utils import timezone
+
+from app.models import Project, ProjectTask, ProjectTaskAssignment
+from app.services.project_planned_progress import calc_spi, calc_variance, schedule_metrics
+
+
+UNASSIGNED_PHASE_KEY = 'virtual-unassigned-phase'
+UNASSIGNED_ITEM_KEY = 'virtual-unassigned-item'
+
+
+def _assignee_names(task: ProjectTask) -> str:
+    names = []
+    for a in task.assignments.all():
+        if a.user:
+            names.append(a.user.full_name or a.user.username)
+    return ', '.join(names)
+
+
+def _node_metrics(progress: int, planned: int) -> dict:
+    variance = calc_variance(progress, planned)
+    spi = calc_spi(progress, planned)
+    return {
+        'progress_percent': progress,
+        'planned_progress': planned,
+        'variance_percent': variance,
+        'spi': spi,
+    }
+
+
+def _build_task_node(
+    task: ProjectTask,
+    subtasks_by_parent: Dict[int, List[ProjectTask]],
+    depth: int,
+    as_of: date,
+) -> dict:
+    subtasks = subtasks_by_parent.get(task.id, [])
+    children = [
+        _build_task_node(st, subtasks_by_parent, depth + 1, as_of)
+        for st in sorted(subtasks, key=lambda t: t.name or '')
+    ]
+    is_rollup = len(children) > 0
+    node_type = 'subtask' if task.parent_task_id else 'task'
+
+    metrics = _node_metrics(task.progress_percent, task.planned_progress)
+
+    return {
+        'key': f'task-{task.id}',
+        'node_type': node_type,
+        'entity_id': task.id,
+        'name': task.name,
+        'depth': depth,
+        'is_summary': False,
+        'show_gantt_bar': True,
+        'is_rollup': is_rollup,
+        'start_date': task.start_date.isoformat() if task.start_date else None,
+        'finish_date': task.due_date.isoformat() if task.due_date else None,
+        'status': task.status,
+        'weight': task.weight,
+        'planned_effort': float(task.planned_effort) if task.planned_effort else None,
+        'weight_override': task.weight_override,
+        'assignees': _assignee_names(task),
+        'phase_id': task.phase_id,
+        'item_id': task.item_id,
+        'parent_task_id': task.parent_task_id,
+        'is_critical': False,
+        'baseline_start': None,
+        'baseline_finish': None,
+        **metrics,
+        'children': children,
+    }
+
+
+def _build_item_node(
+    item,
+    phase_id: int,
+    phase_tasks: List[ProjectTask],
+    subtasks_by_parent: Dict[int, List[ProjectTask]],
+    depth: int,
+    as_of: date,
+) -> dict:
+    root_tasks = [t for t in phase_tasks if t.item_id == item.id and not t.parent_task_id]
+    children = [
+        _build_task_node(t, subtasks_by_parent, depth + 1, as_of)
+        for t in root_tasks
+    ]
+    metrics = _node_metrics(item.progress_percent, item.planned_progress)
+
+    return {
+        'key': f'item-{item.id}',
+        'node_type': 'item',
+        'entity_id': item.id,
+        'name': item.name,
+        'depth': depth,
+        'is_summary': True,
+        'show_gantt_bar': False,
+        'is_rollup': True,
+        'start_date': item.start_date.isoformat() if item.start_date else None,
+        'finish_date': item.planned_end_date.isoformat() if item.planned_end_date else None,
+        'status': item.status,
+        'weight': item.weight,
+        'planned_effort': None,
+        'weight_override': False,
+        'assignees': '',
+        'phase_id': phase_id,
+        'item_id': item.id,
+        'parent_task_id': None,
+        'is_critical': False,
+        'baseline_start': None,
+        'baseline_finish': None,
+        **metrics,
+        'children': children,
+    }
+
+
+def _build_virtual_item_node(
+    phase_id: int,
+    tasks: List[ProjectTask],
+    subtasks_by_parent: Dict[int, List[ProjectTask]],
+    depth: int,
+    as_of: date,
+) -> dict:
+    children = [
+        _build_task_node(t, subtasks_by_parent, depth + 1, as_of)
+        for t in tasks
+    ]
+    if children:
+        from app.services.project_progress import rollup_planned_progress, rollup_progress
+        progress = rollup_progress(children)
+        planned = rollup_planned_progress(children)
+    else:
+        progress, planned = 0, 0
+    metrics = _node_metrics(progress, planned)
+
+    return {
+        'key': f'{UNASSIGNED_ITEM_KEY}-phase-{phase_id}',
+        'node_type': 'virtual',
+        'entity_id': None,
+        'name': 'Chưa phân hạng mục',
+        'depth': depth,
+        'is_summary': True,
+        'show_gantt_bar': False,
+        'is_rollup': True,
+        'start_date': None,
+        'finish_date': None,
+        'status': '',
+        'weight': None,
+        'planned_effort': None,
+        'weight_override': False,
+        'assignees': '',
+        'phase_id': phase_id,
+        'item_id': None,
+        'parent_task_id': None,
+        'is_critical': False,
+        'baseline_start': None,
+        'baseline_finish': None,
+        **metrics,
+        'children': children,
+    }
+
+
+def _build_phase_node(
+    phase,
+    all_tasks: List[ProjectTask],
+    subtasks_by_parent: Dict[int, List[ProjectTask]],
+    depth: int,
+    as_of: date,
+) -> dict:
+    phase_tasks = [t for t in all_tasks if t.phase_id == phase.id]
+    items = sorted(phase.items.all(), key=lambda i: i.order or 0)
+    children = [
+        _build_item_node(item, phase.id, phase_tasks, subtasks_by_parent, depth + 1, as_of)
+        for item in items
+    ]
+    orphan = [t for t in phase_tasks if not t.item_id and not t.parent_task_id]
+    if orphan:
+        children.append(
+            _build_virtual_item_node(phase.id, orphan, subtasks_by_parent, depth + 1, as_of)
+        )
+    metrics = _node_metrics(phase.progress_percent, phase.planned_progress)
+
+    return {
+        'key': f'phase-{phase.id}',
+        'node_type': 'phase',
+        'entity_id': phase.id,
+        'name': phase.name,
+        'depth': depth,
+        'is_summary': True,
+        'show_gantt_bar': True,
+        'is_rollup': True,
+        'start_date': phase.start_date.isoformat() if phase.start_date else None,
+        'finish_date': phase.planned_end_date.isoformat() if phase.planned_end_date else None,
+        'status': phase.status,
+        'weight': phase.weight,
+        'planned_effort': None,
+        'weight_override': False,
+        'assignees': '',
+        'phase_id': phase.id,
+        'item_id': None,
+        'parent_task_id': None,
+        'is_critical': False,
+        'baseline_start': None,
+        'baseline_finish': None,
+        **metrics,
+        'children': children,
+    }
+
+
+def build_wbs_tree(
+    project_id: int,
+    as_of: Optional[date] = None,
+    include_baseline: bool = False,
+) -> dict:
+    as_of = as_of or date.today()
+    project = Project.objects.select_related('project_manager').prefetch_related(
+        'phases__items',
+    ).get(pk=project_id)
+
+    tasks = list(
+        ProjectTask.objects.filter(project_id=project_id).prefetch_related(
+            'assignments__user',
+        )
+    )
+    subtasks_by_parent: Dict[int, List[ProjectTask]] = defaultdict(list)
+    for t in tasks:
+        if t.parent_task_id:
+            subtasks_by_parent[t.parent_task_id].append(t)
+
+    root_tasks = [t for t in tasks if not t.parent_task_id]
+    phases = sorted(project.phases.all(), key=lambda p: p.order or 0)
+    phase_nodes = [
+        _build_phase_node(phase, tasks, subtasks_by_parent, 1, as_of)
+        for phase in phases
+    ]
+
+    orphan_root = [t for t in root_tasks if not t.phase_id]
+    if orphan_root:
+        from app.services.project_progress import rollup_planned_progress, rollup_progress
+        orphan_children = [
+            _build_task_node(t, subtasks_by_parent, 2, as_of)
+            for t in orphan_root
+        ]
+        progress = rollup_progress(orphan_children)
+        planned = rollup_planned_progress(orphan_children)
+        metrics = _node_metrics(progress, planned)
+        phase_nodes.append({
+            'key': UNASSIGNED_PHASE_KEY,
+            'node_type': 'virtual',
+            'entity_id': None,
+            'name': 'Chưa phân giai đoạn',
+            'depth': 1,
+            'is_summary': True,
+            'show_gantt_bar': False,
+            'is_rollup': True,
+            'start_date': None,
+            'finish_date': None,
+            'status': '',
+            'weight': None,
+            'planned_effort': None,
+            'weight_override': False,
+            'assignees': '',
+            'phase_id': None,
+            'item_id': None,
+            'parent_task_id': None,
+            'is_critical': False,
+            'baseline_start': None,
+            'baseline_finish': None,
+            **metrics,
+            'children': orphan_children,
+        })
+
+    pm_name = ''
+    if project.project_manager:
+        pm_name = project.project_manager.full_name or project.project_manager.username
+
+    project_metrics = _node_metrics(project.overall_progress, project.planned_progress)
+    tree = {
+        'key': f'project-{project.id}',
+        'node_type': 'project',
+        'entity_id': project.id,
+        'name': project.name,
+        'depth': 0,
+        'is_summary': True,
+        'show_gantt_bar': False,
+        'is_rollup': True,
+        'start_date': project.start_date.isoformat() if project.start_date else None,
+        'finish_date': project.planned_end_date.isoformat() if project.planned_end_date else None,
+        'status': project.status,
+        'weight': None,
+        'planned_effort': None,
+        'weight_override': False,
+        'assignees': pm_name,
+        'phase_id': None,
+        'item_id': None,
+        'parent_task_id': None,
+        'is_critical': False,
+        'baseline_start': None,
+        'baseline_finish': None,
+        **project_metrics,
+        'children': phase_nodes,
+    }
+
+    return {
+        'project_id': project.id,
+        'schedule_mode': getattr(project, 'schedule_mode', 'manual'),
+        'active_baseline_id': getattr(project, 'active_baseline_id', None),
+        'as_of': as_of.isoformat(),
+        'tree': tree,
+        'dependencies': [],
+        'generated_at': timezone.now().isoformat(),
+    }

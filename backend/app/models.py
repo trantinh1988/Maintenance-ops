@@ -694,6 +694,7 @@ class Project(models.Model):
     
     # Tiến độ
     overall_progress = models.IntegerField(default=0, help_text='Tiến độ tổng thể (%)')
+    planned_progress = models.IntegerField(default=0, help_text='Tiến độ kế hoạch theo thời gian (%)')
     
     # Trạng thái
     status = models.CharField(max_length=50, default='planning', db_index=True, choices=STATUS_CHOICES)
@@ -732,22 +733,20 @@ class Project(models.Model):
         return f"{self.code} - {self.name}"
     
     def calculate_overall_progress(self):
-        """Tính tiến độ tổng thể từ các phases"""
-        phases = self.phases.all()
-        if not phases.exists():
+        """Tính tiến độ tổng thể từ các phases (delegates to unified rollup formula)."""
+        from app.services.project_progress import rollup_progress
+        phases = list(self.phases.all())
+        if not phases:
             return 0
-        
-        total_weight = sum(phase.weight for phase in phases if phase.weight > 0)
-        if total_weight == 0:
-            return 0
-        
-        weighted_progress = sum(phase.progress_percent * phase.weight for phase in phases)
-        return int(weighted_progress / total_weight)
+        children = [{'progress_percent': p.progress_percent, 'weight': p.weight} for p in phases]
+        return rollup_progress(children)
     
     def update_progress(self):
-        """Cập nhật tiến độ tổng thể"""
-        self.overall_progress = self.calculate_overall_progress()
-        self.save(update_fields=['overall_progress', 'updated_at'])
+        """Cập nhật tiến độ tổng thể — prefer recalculate_project for full tree."""
+        from app.services.project_rollup import recalculate_project
+        result = recalculate_project(self.id)
+        self.overall_progress = result.overall_progress
+        self.planned_progress = result.planned_progress
 
 
 # =====================================================
@@ -766,6 +765,7 @@ class ProjectPhase(models.Model):
     actual_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc thực tế')
     
     progress_percent = models.IntegerField(default=0, help_text='Tiến độ giai đoạn (%)')
+    planned_progress = models.IntegerField(default=0, help_text='Tiến độ kế hoạch theo thời gian (%)')
     status = models.CharField(max_length=50, default='pending', db_index=True, help_text='Trạng thái: pending, in_progress, completed')
     
     created_at = models.DateTimeField(auto_now_add=True)
@@ -784,24 +784,18 @@ class ProjectPhase(models.Model):
         return f"{self.project.name} - {self.name}"
     
     def calculate_progress(self):
-        """Tính tiến độ từ các items"""
-        items = self.items.all()
-        if not items.exists():
+        """Tính tiến độ từ các items (unified rollup formula)."""
+        from app.services.project_progress import rollup_progress
+        items = list(self.items.all())
+        if not items:
             return 0
-        
-        total_weight = sum(item.weight for item in items if item.weight > 0)
-        if total_weight == 0:
-            return 0
-        
-        weighted_progress = sum(item.progress_percent * item.weight for item in items)
-        return int(weighted_progress / total_weight)
+        children = [{'progress_percent': i.progress_percent, 'weight': i.weight} for i in items]
+        return rollup_progress(children)
     
     def update_progress(self):
-        """Cập nhật tiến độ giai đoạn"""
-        self.progress_percent = self.calculate_progress()
-        self.save(update_fields=['progress_percent', 'updated_at'])
-        # Cập nhật tiến độ tổng thể của project
-        self.project.update_progress()
+        """Cập nhật tiến độ giai đoạn — triggers full project recalculate."""
+        from app.services.project_rollup import recalculate_project
+        recalculate_project(self.project_id)
 
 
 # =====================================================
@@ -827,6 +821,7 @@ class ProjectItem(models.Model):
     actual_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc thực tế')
     
     progress_percent = models.IntegerField(default=0, help_text='Tiến độ hạng mục (%)')
+    planned_progress = models.IntegerField(default=0, help_text='Tiến độ kế hoạch theo thời gian (%)')
     status = models.CharField(max_length=50, default='pending', db_index=True, choices=STATUS_CHOICES)
     
     notes = models.TextField(blank=True, null=True, help_text='Ghi chú')
@@ -847,9 +842,9 @@ class ProjectItem(models.Model):
         return f"{self.phase.name} - {self.name}"
     
     def update_progress(self):
-        """Cập nhật tiến độ và trigger update phase progress"""
-        self.save(update_fields=['updated_at'])
-        self.phase.update_progress()
+        """Cập nhật tiến độ — triggers full project recalculate."""
+        from app.services.project_rollup import recalculate_project
+        recalculate_project(self.phase.project_id)
 
 
 # =====================================================
@@ -920,6 +915,14 @@ class ProjectTask(models.Model):
     completed_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày hoàn thành')
     
     progress_percent = models.IntegerField(default=0, help_text='Tiến độ (%)')
+    planned_progress = models.IntegerField(default=0, help_text='Tiến độ kế hoạch theo thời gian (%)')
+    planned_effort = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True,
+        help_text='Giờ công kế hoạch (nguồn gốc tính weight)',
+    )
+    weight = models.IntegerField(default=0, help_text='Trọng số % (tự tính từ planned_effort, có thể override)')
+    weight_override = models.BooleanField(default=False, help_text='PM đã sửa weight thủ công')
+    duration_days = models.IntegerField(null=True, blank=True, help_text='Số ngày (cache từ dates)')
     status = models.CharField(max_length=50, default='pending', db_index=True, choices=STATUS_CHOICES)
     
     notes = models.TextField(blank=True, null=True, help_text='Ghi chú')
