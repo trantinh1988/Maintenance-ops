@@ -2,7 +2,6 @@
 
 from django.conf import settings
 from django.db import migrations, models, connection
-import django.db.models.deletion
 
 
 def _column_exists(table, column):
@@ -26,23 +25,49 @@ def _table_exists(table):
 
 
 def apply_project_extensions(apps, schema_editor):
-    ProjectTask = apps.get_model('app', 'ProjectTask')
-
+    # RunPython inside SeparateDatabaseAndState receives from_state.apps, so
+    # ProjectTaskDocument is not available via apps.get_model(). Use raw SQL
+    # (same pattern as 0036_add_storage_path_to_backup_schedule).
     if not _column_exists('project_tasks', 'parent_task_id'):
-        parent_task_field = models.ForeignKey(
-            ProjectTask,
-            on_delete=django.db.models.deletion.CASCADE,
-            null=True,
-            blank=True,
-            related_name='subtasks',
-            help_text='Nhiệm vụ cha (subtask)',
-        )
-        parent_task_field.set_attributes_from_name('parent_task')
-        schema_editor.add_field(ProjectTask, parent_task_field)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "ALTER TABLE project_tasks "
+                "ADD COLUMN parent_task_id BIGINT NULL, "
+                "ADD CONSTRAINT project_tasks_parent_task_id_fk "
+                "FOREIGN KEY (parent_task_id) REFERENCES project_tasks(id) ON DELETE CASCADE"
+            )
 
     if not _table_exists('project_task_documents'):
-        ProjectTaskDocument = apps.get_model('app', 'ProjectTaskDocument')
-        schema_editor.create_model(ProjectTaskDocument)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                CREATE TABLE project_task_documents (
+                    id BIGINT AUTO_INCREMENT NOT NULL PRIMARY KEY,
+                    doc_type VARCHAR(50) NOT NULL DEFAULT 'link',
+                    name VARCHAR(255) NOT NULL,
+                    url LONGTEXT NULL,
+                    file VARCHAR(100) NULL,
+                    notes LONGTEXT NULL,
+                    created_at DATETIME(6) NOT NULL,
+                    task_id BIGINT NOT NULL,
+                    uploaded_by_id BIGINT NULL,
+                    CONSTRAINT project_task_documents_task_id_fk
+                        FOREIGN KEY (task_id) REFERENCES project_tasks(id) ON DELETE CASCADE,
+                    CONSTRAINT project_task_documents_uploaded_by_id_fk
+                        FOREIGN KEY (uploaded_by_id) REFERENCES users(id) ON DELETE SET NULL
+                )
+                """
+            )
+            cursor.execute(
+                "CREATE INDEX proj_task_doc_task_idx ON project_task_documents (task_id)"
+            )
+            cursor.execute(
+                "CREATE INDEX proj_task_doc_type_idx ON project_task_documents (doc_type)"
+            )
+            cursor.execute(
+                "CREATE INDEX project_task_documents_created_at_idx "
+                "ON project_task_documents (created_at)"
+            )
 
 
 def reverse_noop(apps, schema_editor):
@@ -65,7 +90,7 @@ class Migration(migrations.Migration):
                         blank=True,
                         help_text='Nhiệm vụ cha (subtask)',
                         null=True,
-                        on_delete=django.db.models.deletion.CASCADE,
+                        on_delete=models.deletion.CASCADE,
                         related_name='subtasks',
                         to='app.projecttask',
                     ),
@@ -84,13 +109,13 @@ class Migration(migrations.Migration):
                         ('notes', models.TextField(blank=True, null=True)),
                         ('created_at', models.DateTimeField(auto_now_add=True, db_index=True)),
                         ('task', models.ForeignKey(
-                            on_delete=django.db.models.deletion.CASCADE,
+                            on_delete=models.deletion.CASCADE,
                             related_name='documents',
                             to='app.projecttask',
                         )),
                         ('uploaded_by', models.ForeignKey(
                             blank=True, null=True,
-                            on_delete=django.db.models.deletion.SET_NULL,
+                            on_delete=models.deletion.SET_NULL,
                             related_name='uploaded_project_task_documents',
                             to=settings.AUTH_USER_MODEL,
                         )),
