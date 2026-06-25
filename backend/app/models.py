@@ -1004,8 +1004,8 @@ class ProjectTaskDocument(models.Model):
     class Meta:
         db_table = 'project_task_documents'
         indexes = [
-            models.Index(fields=['task_id']),
-            models.Index(fields=['doc_type']),
+            models.Index(fields=['task_id'], name='proj_task_doc_task_idx'),
+            models.Index(fields=['doc_type'], name='proj_task_doc_type_idx'),
         ]
         ordering = ['-created_at']
 
