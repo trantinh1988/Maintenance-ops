@@ -3150,7 +3150,7 @@ class ProjectTaskAssignmentViewSet(viewsets.ModelViewSet):
     queryset = ProjectTaskAssignment.objects.select_related('task', 'user')
     serializer_class = ProjectTaskAssignmentSerializer
     permission_classes = [IsAuthenticated]
-    filterset_fields = ['task', 'user', 'status']
+    filterset_fields = ['task', 'user', 'status', 'task__project']
 
 
 class ProjectAssignmentViewSet(viewsets.ModelViewSet):

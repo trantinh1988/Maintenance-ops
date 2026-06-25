@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   Tabs,
@@ -56,6 +56,29 @@ import './projects/projectWorkspace.css'
 
 const { TextArea } = Input
 
+const WORKSPACE_REFRESH_DEBOUNCE_MS = 500
+
+/** Gắn assignments vào tasks — chỉ lấy assignment của dự án hiện tại */
+const enrichTasksWithAssignments = async (taskList, projectId) => {
+  if (!taskList?.length) return []
+  const taskIds = new Set(taskList.map((t) => t.id))
+  try {
+    const res = await api.get('/project-task-assignments/', {
+      params: { task__project: projectId, page_size: 500 },
+    })
+    const assignments = getResponseData(res) || []
+    const byTask = {}
+    assignments.forEach((a) => {
+      if (!taskIds.has(a.task)) return
+      if (!byTask[a.task]) byTask[a.task] = []
+      byTask[a.task].push(a)
+    })
+    return taskList.map((t) => ({ ...t, assignments: byTask[t.id] || [] }))
+  } catch {
+    return taskList.map((t) => ({ ...t, assignments: t.assignments || [] }))
+  }
+}
+
 const ProjectDetail = () => {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -91,6 +114,8 @@ const ProjectDetail = () => {
   const [taskModalParent, setTaskModalParent] = useState(null)
   const [allDocuments, setAllDocuments] = useState([])
   const [wbsTree, setWbsTree] = useState([])
+  const workspaceRefreshTimer = useRef(null)
+  const workspaceRefreshInFlight = useRef(null)
 
   const access = useMemo(
     () => resolveProjectAccess(user, assignments),
@@ -114,53 +139,63 @@ const ProjectDetail = () => {
     }
   }, [id])
 
-  const loadWbsTree = useCallback(
-    async ({ phases: phasesIn, tasks: tasksIn, project: projectIn } = {}) => {
-      if (!id) return
+  /** Tải phases + tasks + wbs + dashboard trong một lần (tránh vòng lặp useEffect) */
+  const refreshWorkspaceData = useCallback(async () => {
+    if (!id) return
+
+    if (workspaceRefreshInFlight.current) {
+      return workspaceRefreshInFlight.current
+    }
+
+    const promise = (async () => {
       try {
-        const data = await fetchWbsTree(id)
+        const [phRes, taskRes, dashRes, wbsData] = await Promise.all([
+          api.get('/project-phases/', { params: { project: id } }),
+          api.get('/project-tasks/', { params: { project: id, page: 1, page_size: 200 } }),
+          api.get(`/projects/${id}/dashboard/`),
+          fetchWbsTree(id),
+        ])
+
+        const freshPhases = getResponseData(phRes) || []
+        const taskList = getResponseData(taskRes) || []
+        const freshTasks = await enrichTasksWithAssignments(taskList, id)
+        const dash = getResponseObject(dashRes)
+
+        setPhases(freshPhases)
+        setTasks(freshTasks)
+        if (dash) {
+          setProject(dash.project)
+          setStats(dash.stats)
+        }
         setWbsTree(
-          mapWbsTreeResponse(data, {
-            project: projectIn ?? project,
-            phases: phasesIn ?? phases,
-            tasks: tasksIn ?? tasks,
+          mapWbsTreeResponse(wbsData, {
+            project: dash?.project,
+            phases: freshPhases,
+            tasks: freshTasks,
           })
         )
       } catch (error) {
-        console.error('[loadWbsTree]', error)
+        console.error('[refreshWorkspaceData]', error)
       }
-    },
-    [id, project, phases, tasks]
-  )
+    })()
 
-  const refreshAfterMutation = useCallback(async () => {
-    const [phRes, taskRes] = await Promise.all([
-      api.get('/project-phases/', { params: { project: id } }),
-      api.get('/project-tasks/', { params: { project: id, page: 1, page_size: 200 } }),
-    ])
-    const freshPhases = getResponseData(phRes) || []
-    let freshTasks = getResponseData(taskRes) || []
-    if (freshTasks.length > 0) {
-      const taskIds = new Set(freshTasks.map((t) => t.id))
-      let allAssignments = []
-      try {
-        allAssignments = await getAllPaginatedData('/project-task-assignments/', {}, { maxPages: 20 })
-      } catch {
-        allAssignments = []
-      }
-      const byTask = {}
-      allAssignments.forEach((a) => {
-        if (!taskIds.has(a.task)) return
-        if (!byTask[a.task]) byTask[a.task] = []
-        byTask[a.task].push(a)
-      })
-      freshTasks = freshTasks.map((t) => ({ ...t, assignments: byTask[t.id] || [] }))
+    workspaceRefreshInFlight.current = promise
+    try {
+      await promise
+    } finally {
+      workspaceRefreshInFlight.current = null
     }
-    setPhases(freshPhases)
-    setTasks(freshTasks)
-    await loadDashboard()
-    await loadWbsTree({ phases: freshPhases, tasks: freshTasks })
-  }, [id, loadDashboard, loadWbsTree])
+  }, [id])
+
+  const scheduleWorkspaceRefresh = useCallback(() => {
+    if (workspaceRefreshTimer.current) {
+      clearTimeout(workspaceRefreshTimer.current)
+    }
+    workspaceRefreshTimer.current = setTimeout(() => {
+      workspaceRefreshTimer.current = null
+      refreshWorkspaceData()
+    }, WORKSPACE_REFRESH_DEBOUNCE_MS)
+  }, [refreshWorkspaceData])
 
   const loadPhases = useCallback(async () => {
     try {
@@ -177,24 +212,7 @@ const ProjectDetail = () => {
         params: { project: id, page: 1, page_size: 200 },
       })
       const taskList = getResponseData(response) || []
-      if (taskList.length === 0) {
-        setTasks([])
-        return
-      }
-      const taskIds = new Set(taskList.map((t) => t.id))
-      let allAssignments = []
-      try {
-        allAssignments = await getAllPaginatedData('/project-task-assignments/', {}, { maxPages: 20 })
-      } catch {
-        allAssignments = []
-      }
-      const byTask = {}
-      allAssignments.forEach((a) => {
-        if (!taskIds.has(a.task)) return
-        if (!byTask[a.task]) byTask[a.task] = []
-        byTask[a.task].push(a)
-      })
-      setTasks(taskList.map((t) => ({ ...t, assignments: byTask[t.id] || [] })))
+      setTasks(await enrichTasksWithAssignments(taskList, id))
     } catch (error) {
       console.error(error)
     }
@@ -210,9 +228,15 @@ const ProjectDetail = () => {
   }, [id])
 
   const loadAll = useCallback(async () => {
-    await Promise.all([loadDashboard(), loadAssignments()])
-    await refreshAfterMutation()
-  }, [loadDashboard, loadAssignments, refreshAfterMutation])
+    try {
+      setLoading(true)
+      const assignRes = await api.get('/project-assignments/', { params: { project: id } })
+      setAssignments(getResponseData(assignRes) || [])
+      await refreshWorkspaceData()
+    } finally {
+      setLoading(false)
+    }
+  }, [id, refreshWorkspaceData])
 
   useEffect(() => {
     const loadUsers = async () => {
@@ -239,7 +263,12 @@ const ProjectDetail = () => {
     loadUsers()
     loadMeta()
     loadAll()
-  }, [loadAll])
+    return () => {
+      if (workspaceRefreshTimer.current) {
+        clearTimeout(workspaceRefreshTimer.current)
+      }
+    }
+  }, [id])
 
   const itemsByPhase = useMemo(() => {
     const map = {}
@@ -400,7 +429,7 @@ const ProjectDetail = () => {
       message.success('Đã xóa hạng mục và các công việc liên quan')
       await loadPhases()
       await loadTasks()
-      await refreshAfterMutation()
+      await refreshWorkspaceData()
     } catch (error) {
       message.error('Không thể xóa hạng mục')
       throw error
@@ -483,7 +512,7 @@ const ProjectDetail = () => {
       }
       setTaskModalOpen(false)
       setTaskModalParent(null)
-      await refreshAfterMutation()
+      await refreshWorkspaceData()
     } catch (error) {
       message.error('Lỗi khi lưu công việc')
     }
@@ -493,7 +522,7 @@ const ProjectDetail = () => {
     try {
       await api.delete(`/project-tasks/${taskId}/`)
       message.success('Đã xóa công việc')
-      await refreshAfterMutation()
+      await refreshWorkspaceData()
     } catch (error) {
       message.error('Không thể xóa công việc')
       throw error
@@ -502,13 +531,13 @@ const ProjectDetail = () => {
 
   const patchPhase = useCallback(async (phaseId, fields) => {
     await api.patch(`/project-phases/${phaseId}/`, fields)
-    await refreshAfterMutation()
-  }, [refreshAfterMutation])
+    scheduleWorkspaceRefresh()
+  }, [scheduleWorkspaceRefresh])
 
   const patchItem = useCallback(async (itemId, fields) => {
     await api.patch(`/project-items/${itemId}/`, fields)
-    await refreshAfterMutation()
-  }, [refreshAfterMutation])
+    scheduleWorkspaceRefresh()
+  }, [scheduleWorkspaceRefresh])
 
   const patchTask = useCallback(
     async (taskId, fields) => {
@@ -523,9 +552,9 @@ const ProjectDetail = () => {
         }
       }
       await api.patch(`/project-tasks/${taskId}/`, payload)
-      await refreshAfterMutation()
+      scheduleWorkspaceRefresh()
     },
-    [refreshAfterMutation]
+    [scheduleWorkspaceRefresh]
   )
 
   const handleSyncTaskAssigneesOnly = useCallback(
@@ -537,8 +566,8 @@ const ProjectDetail = () => {
   )
 
   const refreshWorkspace = useCallback(async () => {
-    await refreshAfterMutation()
-  }, [refreshAfterMutation])
+    await refreshWorkspaceData()
+  }, [refreshWorkspaceData])
 
   const onTaskFormValuesChange = (changedValues, allValues) => {
     if (!('status' in changedValues) && !('progress_percent' in changedValues)) return
