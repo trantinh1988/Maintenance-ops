@@ -1,6 +1,6 @@
 import { useMemo, useEffect, useRef, useState, useCallback } from 'react'
 import { Table, Button, Popconfirm, Tooltip } from 'antd'
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { NODE_TYPES, flattenVisibleRows, isMetricFieldEditable } from './buildWbsTree'
 import InlineEditCell from './InlineEditCell'
 import { formatDisplayDate } from './ganttUtils'
@@ -32,17 +32,41 @@ const canAddChild = (node) => {
   return [NODE_TYPES.PHASE, NODE_TYPES.ITEM, NODE_TYPES.TASK].includes(node.nodeType)
 }
 
-const canDeleteRow = (node) => {
-  if (node.nodeType === NODE_TYPES.ITEM && node.entityId) return true
+const canEditRow = (node) => {
+  if (node.nodeType === NODE_TYPES.PROJECT || node.nodeType === NODE_TYPES.VIRTUAL) return false
+  if (node.nodeType === NODE_TYPES.PHASE || node.nodeType === NODE_TYPES.ITEM) {
+    return !!node.entityId
+  }
   return node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK
 }
 
+const canDeleteRow = (node) => canEditRow(node)
+
+const countPhaseContents = (node) => {
+  let itemCount = 0
+  let taskCount = 0
+  const walk = (n) => {
+    if (n.nodeType === NODE_TYPES.ITEM && n.entityId) itemCount += 1
+    if (n.nodeType === NODE_TYPES.TASK || n.nodeType === NODE_TYPES.SUBTASK) taskCount += 1
+    ;(n.children || []).forEach(walk)
+  }
+  ;(node.children || []).forEach(walk)
+  return { itemCount, taskCount }
+}
+
 const deleteConfirmTitle = (node) => {
+  if (node.nodeType === NODE_TYPES.PHASE) {
+    const { itemCount, taskCount } = countPhaseContents(node)
+    return `Xóa giai đoạn "${node.name}"? Toàn bộ ${itemCount} hạng mục và ${taskCount} công việc bên trong cũng sẽ bị xóa.`
+  }
   if (node.nodeType === NODE_TYPES.ITEM) {
     const childCount = node.children?.length ?? 0
     return `Xóa hạng mục "${node.name}"? Toàn bộ ${childCount} công việc bên trong cũng sẽ bị xóa.`
   }
-  return 'Xóa công việc này?'
+  if (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) {
+    return `Xóa công việc "${node.name}"?`
+  }
+  return 'Xóa mục này?'
 }
 
 const WbsTreeTable = ({
@@ -53,6 +77,7 @@ const WbsTreeTable = ({
   canEditNode,
   onSaveNode,
   onDeleteNode,
+  onEditNode,
   onAddChild,
   userOptions = [],
 }) => {
@@ -157,12 +182,28 @@ const WbsTreeTable = ({
   }
 
   const renderRowActions = (record) => {
-    const showAdd = canAddChild(record) && canEditNode?.(record)
-    const showDelete = canDeleteRow(record) && canEditNode?.(record)
-    if (!showAdd && !showDelete) return null
+    const editable = canEditNode?.(record)
+    const showAdd = canAddChild(record) && editable
+    const showEdit = canEditRow(record) && editable
+    const showDelete = canDeleteRow(record) && editable
+    if (!showAdd && !showEdit && !showDelete) return null
 
     return (
       <span className="wbs-row-actions">
+        {showEdit && (
+          <Tooltip title="Sửa">
+            <Button
+              type="text"
+              size="small"
+              className="wbs-action-btn"
+              icon={<EditOutlined />}
+              onClick={(e) => {
+                e.stopPropagation()
+                onEditNode?.(record)
+              }}
+            />
+          </Tooltip>
+        )}
         {showAdd && (
           <Tooltip title="Thêm công việc con">
             <Button

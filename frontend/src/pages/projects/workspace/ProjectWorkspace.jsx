@@ -31,6 +31,7 @@ const ProjectWorkspace = ({
   onOpenTaskModal,
   onDeleteTask,
   onDeleteItem,
+  onDeletePhase,
   onSavePhase,
   onSaveItem,
   onSaveTask,
@@ -133,7 +134,9 @@ const ProjectWorkspace = ({
   const handleDeleteNode = useCallback(
     async (node) => {
       try {
-        if (node.nodeType === NODE_TYPES.ITEM && node.entityId) {
+        if (node.nodeType === NODE_TYPES.PHASE && node.entityId) {
+          await onDeletePhase?.(node.entityId)
+        } else if (node.nodeType === NODE_TYPES.ITEM && node.entityId) {
           await onDeleteItem?.(node.entityId)
         } else if (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) {
           await onDeleteTask?.(node.entityId)
@@ -142,7 +145,7 @@ const ProjectWorkspace = ({
         /* thông báo lỗi đã xử lý ở ProjectDetail */
       }
     },
-    [onDeleteTask, onDeleteItem]
+    [onDeletePhase, onDeleteTask, onDeleteItem]
   )
 
   const expandAll = () => setExpandedRowKeys(allExpandableKeys)
@@ -194,6 +197,7 @@ const ProjectWorkspace = ({
             canEditNode={canEditNode}
             onSaveNode={handleSaveNode}
             onDeleteNode={handleDeleteNode}
+            onEditNode={handleSelectNode}
             onAddChild={handleAddChild}
             userOptions={userOptions}
           />

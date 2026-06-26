@@ -351,8 +351,7 @@ const ProjectDetail = () => {
         message.success('Thêm giai đoạn thành công')
       }
       setPhaseModalOpen(false)
-      await loadPhases()
-      await loadDashboard()
+      await refreshWorkspaceData()
     } catch (error) {
       message.error('Lỗi khi lưu giai đoạn')
     }
@@ -361,11 +360,15 @@ const ProjectDetail = () => {
   const deletePhase = async (phaseId) => {
     try {
       await api.delete(`/project-phases/${phaseId}/`)
-      message.success('Đã xóa giai đoạn')
-      loadPhases()
-      loadDashboard()
+      message.success('Đã xóa giai đoạn và nội dung bên trong')
+      if (editingPhase?.id === phaseId) {
+        setPhaseModalOpen(false)
+        setEditingPhase(null)
+      }
+      await refreshWorkspaceData()
     } catch (error) {
       message.error('Không thể xóa giai đoạn')
+      throw error
     }
   }
 
@@ -416,8 +419,7 @@ const ProjectDetail = () => {
         message.success('Thêm hạng mục thành công')
       }
       setItemModalOpen(false)
-      loadPhases()
-      loadDashboard()
+      await refreshWorkspaceData()
     } catch (error) {
       message.error('Lỗi khi lưu hạng mục')
     }
@@ -427,8 +429,10 @@ const ProjectDetail = () => {
     try {
       await api.delete(`/project-items/${itemId}/`)
       message.success('Đã xóa hạng mục và các công việc liên quan')
-      await loadPhases()
-      await loadTasks()
+      if (editingItem?.id === itemId) {
+        setItemModalOpen(false)
+        setEditingItem(null)
+      }
       await refreshWorkspaceData()
     } catch (error) {
       message.error('Không thể xóa hạng mục')
@@ -522,6 +526,11 @@ const ProjectDetail = () => {
     try {
       await api.delete(`/project-tasks/${taskId}/`)
       message.success('Đã xóa công việc')
+      if (editingTask?.id === taskId) {
+        setTaskModalOpen(false)
+        setTaskModalParent(null)
+        setEditingTask(null)
+      }
       await refreshWorkspaceData()
     } catch (error) {
       message.error('Không thể xóa công việc')
@@ -754,6 +763,7 @@ const ProjectDetail = () => {
           onOpenPhaseModal={openPhaseModal}
           onOpenItemModal={openItemModal}
           onOpenTaskModal={openTaskModal}
+          onDeletePhase={deletePhase}
           onDeleteTask={deleteTask}
           onDeleteItem={deleteItem}
           onSavePhase={patchPhase}
@@ -967,8 +977,32 @@ const ProjectDetail = () => {
         title={editingPhase ? 'Sửa giai đoạn' : 'Thêm giai đoạn'}
         open={phaseModalOpen}
         onCancel={() => setPhaseModalOpen(false)}
-        onOk={() => phaseForm.submit()}
         destroyOnClose
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+            <div>
+              {editingPhase && access.canEditProject && (
+                <Popconfirm
+                  title={`Xóa giai đoạn "${editingPhase.name}"? Toàn bộ hạng mục và công việc bên trong cũng sẽ bị xóa.`}
+                  okText="Xóa"
+                  cancelText="Hủy"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => deletePhase(editingPhase.id)}
+                >
+                  <Button danger icon={<DeleteOutlined />}>
+                    Xóa
+                  </Button>
+                </Popconfirm>
+              )}
+            </div>
+            <Space>
+              <Button onClick={() => setPhaseModalOpen(false)}>Hủy</Button>
+              <Button type="primary" onClick={() => phaseForm.submit()}>
+                Lưu
+              </Button>
+            </Space>
+          </div>
+        }
       >
         <Form form={phaseForm} layout="vertical" onFinish={savePhase}>
           <Form.Item name="name" label="Tên giai đoạn" rules={[{ required: true }]}>
@@ -1009,8 +1043,32 @@ const ProjectDetail = () => {
         title={editingItem ? 'Sửa hạng mục' : 'Thêm hạng mục'}
         open={itemModalOpen}
         onCancel={() => setItemModalOpen(false)}
-        onOk={() => itemForm.submit()}
         destroyOnClose
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+            <div>
+              {editingItem && access.canEditProject && (
+                <Popconfirm
+                  title={`Xóa hạng mục "${editingItem.name}"? Toàn bộ công việc bên trong cũng sẽ bị xóa.`}
+                  okText="Xóa"
+                  cancelText="Hủy"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => deleteItem(editingItem.id)}
+                >
+                  <Button danger icon={<DeleteOutlined />}>
+                    Xóa
+                  </Button>
+                </Popconfirm>
+              )}
+            </div>
+            <Space>
+              <Button onClick={() => setItemModalOpen(false)}>Hủy</Button>
+              <Button type="primary" onClick={() => itemForm.submit()}>
+                Lưu
+              </Button>
+            </Space>
+          </div>
+        }
       >
         <Form form={itemForm} layout="vertical" onFinish={saveItem}>
           <Form.Item name="name" label="Tên hạng mục" rules={[{ required: true }]}>
@@ -1068,9 +1126,40 @@ const ProjectDetail = () => {
           setTaskModalOpen(false)
           setTaskModalParent(null)
         }}
-        onOk={() => taskForm.submit()}
         width={640}
         destroyOnClose
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+            <div>
+              {editingTask && canEditTask(access, editingTask, user?.id) && (
+                <Popconfirm
+                  title={`Xóa công việc "${editingTask.name}"?`}
+                  okText="Xóa"
+                  cancelText="Hủy"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => deleteTask(editingTask.id)}
+                >
+                  <Button danger icon={<DeleteOutlined />}>
+                    Xóa
+                  </Button>
+                </Popconfirm>
+              )}
+            </div>
+            <Space>
+              <Button
+                onClick={() => {
+                  setTaskModalOpen(false)
+                  setTaskModalParent(null)
+                }}
+              >
+                Hủy
+              </Button>
+              <Button type="primary" onClick={() => taskForm.submit()}>
+                Lưu
+              </Button>
+            </Space>
+          </div>
+        }
       >
         <Form
           form={taskForm}
