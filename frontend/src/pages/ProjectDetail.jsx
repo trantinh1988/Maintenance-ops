@@ -49,7 +49,7 @@ import { resolveProjectAccess, canEditTask } from './projects/permissions'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
 import { mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
-import { fetchWbsTree } from './projects/api/projectApi'
+import { fetchWbsTree, recalculateProject } from './projects/api/projectApi'
 import DashboardScheduleKpi from './projects/DashboardScheduleKpi'
 import { applyTaskStatusProgressSync } from './projects/workspace/taskStatusProgress'
 import './projects/projectWorkspace.css'
@@ -186,6 +186,17 @@ const ProjectDetail = () => {
       workspaceRefreshInFlight.current = null
     }
   }, [id])
+
+  /** Sau khi xóa phase/item/task — rollup lại rồi refresh UI */
+  const refreshAfterDelete = useCallback(async () => {
+    if (!id) return
+    try {
+      await recalculateProject(id)
+    } catch (error) {
+      console.error('[refreshAfterDelete] recalculate failed', error)
+    }
+    await refreshWorkspaceData()
+  }, [id, refreshWorkspaceData])
 
   const scheduleWorkspaceRefresh = useCallback(() => {
     if (workspaceRefreshTimer.current) {
@@ -365,7 +376,7 @@ const ProjectDetail = () => {
         setPhaseModalOpen(false)
         setEditingPhase(null)
       }
-      await refreshWorkspaceData()
+      await refreshAfterDelete()
     } catch (error) {
       message.error('Không thể xóa giai đoạn')
       throw error
@@ -433,7 +444,7 @@ const ProjectDetail = () => {
         setItemModalOpen(false)
         setEditingItem(null)
       }
-      await refreshWorkspaceData()
+      await refreshAfterDelete()
     } catch (error) {
       message.error('Không thể xóa hạng mục')
       throw error
@@ -531,7 +542,7 @@ const ProjectDetail = () => {
         setTaskModalParent(null)
         setEditingTask(null)
       }
-      await refreshWorkspaceData()
+      await refreshAfterDelete()
     } catch (error) {
       message.error('Không thể xóa công việc')
       throw error

@@ -135,3 +135,35 @@ class ProjectRollupIntegrationTests(TestCase):
         self.assertEqual(task.planned_progress, 100)
         self.assertEqual(calc_variance(task.progress_percent, task.planned_progress), 0)
         self.assertEqual(result.planned_progress, 100)
+
+    def test_recalculate_after_deleting_all_tasks(self):
+        task = ProjectTask.objects.create(
+            project=self.project, phase=self.phase, item=self.item,
+            name='Task A', progress_percent=100, planned_effort=100,
+            start_date=date.today() - timedelta(days=1),
+            due_date=date.today() + timedelta(days=1),
+        )
+        recalculate_project(self.project.id)
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.overall_progress, 100)
+
+        task.delete()
+        result = recalculate_project(self.project.id)
+        self.project.refresh_from_db()
+        self.assertEqual(result.overall_progress, 0)
+        self.assertEqual(self.project.overall_progress, 0)
+
+    def test_recalculate_after_deleting_all_phases(self):
+        ProjectTask.objects.create(
+            project=self.project, phase=self.phase, item=self.item,
+            name='Task A', progress_percent=80,
+        )
+        recalculate_project(self.project.id)
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.overall_progress, 80)
+
+        self.phase.delete()
+        result = recalculate_project(self.project.id)
+        self.project.refresh_from_db()
+        self.assertEqual(result.overall_progress, 0)
+        self.assertEqual(self.project.overall_progress, 0)

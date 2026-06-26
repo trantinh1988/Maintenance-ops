@@ -3076,6 +3076,13 @@ class ProjectPhaseViewSet(viewsets.ModelViewSet):
     filterset_fields = ['project', 'status']
     search_fields = ['name', 'description']
 
+    def perform_destroy(self, instance):
+        project_id = instance.project_id
+        super().perform_destroy(instance)
+        if project_id:
+            from app.services.project_rollup import recalculate_project
+            recalculate_project(project_id)
+
     @action(detail=True, methods=['post'])
     def update_progress(self, request, pk=None):
         """Update phase progress via full project recalculate."""
@@ -3097,6 +3104,13 @@ class ProjectItemViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     filterset_fields = ['phase', 'status']
     search_fields = ['name', 'description']
+
+    def perform_destroy(self, instance):
+        project_id = instance.phase.project_id
+        super().perform_destroy(instance)
+        if project_id:
+            from app.services.project_rollup import recalculate_project
+            recalculate_project(project_id)
 
     @action(detail=True, methods=['post'])
     def update_progress(self, request, pk=None):
@@ -3133,6 +3147,13 @@ class ProjectTaskViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+    def perform_destroy(self, instance):
+        project_id = instance.project_id
+        super().perform_destroy(instance)
+        if project_id:
+            from app.services.project_rollup import recalculate_project
+            recalculate_project(project_id)
 
 
 class ProjectTaskDocumentViewSet(viewsets.ModelViewSet):
