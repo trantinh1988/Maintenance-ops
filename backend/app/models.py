@@ -882,10 +882,10 @@ class ProjectItem(models.Model):
 class ProjectAssignment(models.Model):
     ROLE_CHOICES = [
         ('manager', 'Quản lý dự án'),
+        ('chief_commander', 'Chỉ huy trưởng'),
+        ('deputy_commander', 'Chỉ huy phó'),
         ('supervisor', 'Giám sát'),
-        ('technician', 'Kỹ thuật viên'),
-        ('coordinator', 'Điều phối'),
-        ('observer', 'Người quan sát'),
+        ('technician', 'Kỹ thuật công trình'),
     ]
     
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='assignments')
@@ -893,6 +893,8 @@ class ProjectAssignment(models.Model):
     
     role = models.CharField(max_length=100, blank=True, null=True, choices=ROLE_CHOICES, help_text='Vai trò trong dự án')
     assigned_at = models.DateTimeField(auto_now_add=True)
+    participation_from = models.DateField(null=True, blank=True, help_text='Ngày tham gia từ (team dự án)')
+    participation_to = models.DateField(null=True, blank=True, help_text='Ngày tham gia đến (team dự án)')
     status = models.CharField(max_length=50, default='active', db_index=True, help_text='Trạng thái: active, inactive')
 
     class Meta:

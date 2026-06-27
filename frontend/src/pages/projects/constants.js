@@ -24,10 +24,10 @@ export const TASK_PRIORITY_OPTIONS = [
 
 export const PROJECT_ROLE_OPTIONS = [
   { value: 'manager', label: 'Quản lý dự án' },
+  { value: 'chief_commander', label: 'Chỉ huy trưởng' },
+  { value: 'deputy_commander', label: 'Chỉ huy phó' },
   { value: 'supervisor', label: 'Giám sát' },
-  { value: 'technician', label: 'Thành viên thực hiện' },
-  { value: 'coordinator', label: 'Điều phối' },
-  { value: 'observer', label: 'Người quan sát' },
+  { value: 'technician', label: 'Kỹ thuật công trình' },
 ]
 
 export const DOC_TYPE_OPTIONS = [

@@ -22,11 +22,12 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
     return { role: 'none', canEditProject: false, canManageTeam: false, isObserver: true }
   }
 
-  if (mine.role === 'observer') {
-    return { role: 'observer', canEditProject: false, canManageTeam: false, isObserver: true }
-  }
-
-  if (mine.role === 'manager' || mine.role === 'supervisor') {
+  if (
+    mine.role === 'manager' ||
+    mine.role === 'chief_commander' ||
+    mine.role === 'deputy_commander' ||
+    mine.role === 'supervisor'
+  ) {
     return { role: 'manager', canEditProject: true, canManageTeam: true, isObserver: false }
   }
 

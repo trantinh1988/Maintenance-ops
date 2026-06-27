@@ -9,6 +9,7 @@ import {
   message,
   Popconfirm,
   Tooltip,
+  DatePicker,
 } from 'antd'
 import {
   PlusOutlined,
@@ -36,6 +37,31 @@ import './projectTeam.css'
 
 const fmtDate = (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—')
 const fmtDateTime = (d) => (d ? dayjs(d).format('DD/MM/YYYY HH:mm') : '—')
+
+const canEditParticipationDates = (record, access) =>
+  Boolean(record.assignment_id && !record.workspace_only && access?.canManageTeam)
+
+const ParticipationDateCell = ({ value, record, field, access, onUpdateParticipationDates }) => {
+  if (!canEditParticipationDates(record, access) || !onUpdateParticipationDates) {
+    return fmtDate(value)
+  }
+
+  return (
+    <DatePicker
+      size="small"
+      format="DD/MM/YYYY"
+      allowClear
+      value={value ? dayjs(value) : null}
+      placeholder="—"
+      style={{ width: '100%' }}
+      onChange={(date) => {
+        onUpdateParticipationDates(record.assignment_id, {
+          [field]: date ? date.format('YYYY-MM-DD') : null,
+        })
+      }}
+    />
+  )
+}
 
 const roleSourceTag = (source, workspaceOnly) => {
   if (source === 'project_manager') return <Tag color="gold">QL dự án</Tag>
@@ -89,6 +115,7 @@ const ProjectTeamTab = ({
   onEditMember,
   onDeleteMember,
   onAddMemberFromWorkspace,
+  onUpdateParticipationDates,
 }) => {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -168,15 +195,42 @@ const ProjectTeamTab = ({
       title: 'Tham gia từ',
       dataIndex: 'participation_from',
       key: 'from',
-      width: 100,
-      render: (v, record) => fmtDate(v || record.project_joined_at),
+      width: 130,
+      render: (v, record) => {
+        const display = v || (!record.workspace_only ? record.project_joined_at : null)
+        if (!canEditParticipationDates(record, access)) {
+          return fmtDate(display)
+        }
+        return (
+          <ParticipationDateCell
+            value={v || null}
+            record={record}
+            field="participation_from"
+            access={access}
+            onUpdateParticipationDates={onUpdateParticipationDates}
+          />
+        )
+      },
     },
     {
       title: 'Đến',
       dataIndex: 'participation_to',
       key: 'to',
-      width: 100,
-      render: fmtDate,
+      width: 130,
+      render: (v, record) => {
+        if (!canEditParticipationDates(record, access)) {
+          return fmtDate(v)
+        }
+        return (
+          <ParticipationDateCell
+            value={v}
+            record={record}
+            field="participation_to"
+            access={access}
+            onUpdateParticipationDates={onUpdateParticipationDates}
+          />
+        )
+      },
     },
     {
       title: (

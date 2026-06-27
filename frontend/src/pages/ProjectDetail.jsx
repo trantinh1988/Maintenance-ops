@@ -526,8 +526,6 @@ const ProjectDetail = () => {
       progress_percent: synced.progress_percent,
       start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
       due_date: values.due_date ? values.due_date.format('YYYY-MM-DD') : null,
-      planned_effort: values.planned_effort ?? null,
-      actual_effort: values.actual_effort ?? null,
       notes: values.notes || '',
     }
     try {
@@ -703,7 +701,13 @@ const ProjectDetail = () => {
     setEditingMember(member)
     memberForm.resetFields()
     if (member) {
-      memberForm.setFieldsValue(member)
+      memberForm.setFieldsValue({
+        user: member.user,
+        role: member.role,
+        status: member.status || 'active',
+        participation_from: member.participation_from ? dayjs(member.participation_from) : null,
+        participation_to: member.participation_to ? dayjs(member.participation_to) : null,
+      })
     } else {
       memberForm.setFieldsValue({ project: Number(id), status: 'active', role: 'technician' })
     }
@@ -716,6 +720,12 @@ const ProjectDetail = () => {
       user: values.user,
       role: values.role,
       status: values.status || 'active',
+      participation_from: values.participation_from
+        ? values.participation_from.format('YYYY-MM-DD')
+        : null,
+      participation_to: values.participation_to
+        ? values.participation_to.format('YYYY-MM-DD')
+        : null,
     }
     try {
       if (editingMember) {
@@ -746,7 +756,26 @@ const ProjectDetail = () => {
 
   const editMemberFromContribution = (record) => {
     const member = assignments.find((a) => a.id === record.assignment_id)
-    if (member) openMemberModal(member)
+    if (member) {
+      openMemberModal({
+        ...member,
+        participation_from: record.participation_from ?? member.participation_from,
+        participation_to: record.participation_to ?? member.participation_to,
+      })
+    }
+  }
+
+  const updateMemberParticipationDates = async (assignmentId, fields) => {
+    try {
+      await api.patch(`/project-assignments/${assignmentId}/`, fields)
+      message.success('Đã cập nhật ngày tham gia')
+      loadAssignments()
+      setTeamRefreshToken((t) => t + 1)
+    } catch (error) {
+      message.error(error.response?.data?.participation_to?.[0]
+        || error.response?.data?.detail
+        || 'Không thể cập nhật ngày tham gia')
+    }
   }
 
   const addMemberFromWorkspace = (record) => {
@@ -756,7 +785,7 @@ const ProjectDetail = () => {
       project: Number(id),
       user: record.user_id,
       status: 'active',
-      role: record.project_role === 'manager' ? 'manager' : 'technician',
+      role: record.project_role || 'technician',
     })
     setMemberModalOpen(true)
   }
@@ -898,6 +927,7 @@ const ProjectDetail = () => {
           onEditMember={editMemberFromContribution}
           onDeleteMember={deleteMember}
           onAddMemberFromWorkspace={addMemberFromWorkspace}
+          onUpdateParticipationDates={updateMemberParticipationDates}
         />
       ),
     },
@@ -1245,12 +1275,6 @@ const ProjectDetail = () => {
           <Form.Item name="progress_percent" label="Tiến độ (%)">
             <InputNumber min={0} max={100} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="planned_effort" label="Giờ công KH (planned effort)">
-            <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="Tùy chọn — dùng tính trọng số tiến độ" />
-          </Form.Item>
-          <Form.Item name="actual_effort" label="Giờ công TT (actual effort)">
-            <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="Tùy chọn — dùng tính AC (Earned Value)" />
-          </Form.Item>
           <Form.Item name="description" label="Mô tả">
             <TextArea rows={2} />
           </Form.Item>
@@ -1320,6 +1344,18 @@ const ProjectDetail = () => {
               ]}
             />
           </Form.Item>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="participation_from" label="Tham gia từ">
+                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="participation_to" label="Đến">
+                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
+              </Form.Item>
+            </Col>
+          </Row>
         </Form>
       </Modal>
 

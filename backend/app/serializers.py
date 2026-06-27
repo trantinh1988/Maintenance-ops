@@ -1077,6 +1077,16 @@ class ProjectAssignmentSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['id', 'assigned_at']
 
+    def validate(self, attrs):
+        instance = getattr(self, 'instance', None)
+        p_from = attrs.get('participation_from', getattr(instance, 'participation_from', None))
+        p_to = attrs.get('participation_to', getattr(instance, 'participation_to', None))
+        if p_from and p_to and p_to < p_from:
+            raise serializers.ValidationError({
+                'participation_to': 'Ngày đến phải sau hoặc bằng ngày tham gia từ',
+            })
+        return attrs
+
 
 class ProjectTaskSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source='project.name', read_only=True)

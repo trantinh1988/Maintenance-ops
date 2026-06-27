@@ -280,6 +280,8 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
             assignment_id=pa.id if pa else None,
             assignment_status=pa.status if pa else None,
             project_joined_at=pa.assigned_at if pa else None,
+            participation_from=pa.participation_from if pa and not workspace_only else None,
+            participation_to=pa.participation_to if pa and not workspace_only else None,
             workspace_only=workspace_only,
         )
         personnel[user_id] = entry
@@ -402,6 +404,21 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
             key=lambda i: (i.phase_name or '', i.item_name or ''),
         )
         person.tasks.sort(key=lambda t: (t.phase_name, t.item_name, t.task_name))
+
+        if not person.workspace_only:
+            pa = project_assignments.get(person.user_id)
+            if pa:
+                computed_from = person.participation_from
+                computed_to = person.participation_to
+                if pa.participation_from is not None:
+                    person.participation_from = pa.participation_from
+                elif computed_from is None and pa.assigned_at:
+                    person.participation_from = pa.assigned_at.date()
+                if pa.participation_to is not None:
+                    person.participation_to = pa.participation_to
+                elif computed_to is not None and pa.participation_to is None:
+                    person.participation_to = computed_to
+
         result_list.append(person)
 
     result_list.sort(key=lambda p: (

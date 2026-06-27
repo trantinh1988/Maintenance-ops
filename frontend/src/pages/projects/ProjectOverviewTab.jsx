@@ -35,8 +35,7 @@ const daysRemainingColor = (days) => {
 const roleLabel = (access) => {
   if (access?.role === 'admin') return 'Quản trị hệ thống'
   if (access?.role === 'manager') return 'Quản lý dự án'
-  if (access?.role === 'member') return 'Thành viên thực hiện'
-  if (access?.role === 'observer') return 'Người quan sát'
+  if (access?.role === 'member') return 'Kỹ thuật công trình'
   return 'Chưa được phân công'
 }
 
