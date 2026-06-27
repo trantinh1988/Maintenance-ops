@@ -875,7 +875,6 @@ const ProjectDetail = () => {
           phases={phases}
           loading={loading}
           access={access}
-          projectId={id}
           workloadByUser={workloadByUser}
           wbsTree={wbsTree}
           onGoWorkspace={() => setActiveTab('workspace')}

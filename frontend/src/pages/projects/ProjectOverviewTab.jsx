@@ -4,7 +4,6 @@ import {
   CheckCircleOutlined,
   ClockCircleOutlined,
   FundProjectionScreenOutlined,
-  LineChartOutlined,
   ProjectOutlined,
   TableOutlined,
   WarningOutlined,
@@ -21,18 +20,10 @@ import {
   getOptionLabel,
   getOptionColor,
 } from './constants'
-import { flattenAllRows } from './workspace/buildWbsTree'
-import EarnedValueKpi from './EarnedValueKpi'
-import ResourceUtilizationPanel from './ResourceUtilizationPanel'
+import { NODE_TYPES } from './workspace/buildWbsTree'
+import { formatDisplayDate } from './workspace/ganttUtils'
 
-const formatSpi = (spi) => (spi != null && spi !== '' ? spi : '—')
-
-const varianceColor = (v) => {
-  if (v == null) return '#000000'
-  if (v < 0) return '#cf1322'
-  if (v > 0) return '#389e0d'
-  return '#000000'
-}
+const formatDurationDays = (value) => (value != null && value > 0 ? `${value}` : '—')
 
 const daysRemainingColor = (days) => {
   if (days == null) return '#000000'
@@ -49,12 +40,10 @@ const roleLabel = (access) => {
   return 'Chưa được phân công'
 }
 
-const phaseMetrics = (phase) => {
-  const actual = phase.progress_percent ?? 0
-  const planned = phase.planned_progress ?? 0
-  const variance = actual - planned
-  const spi = planned > 0 ? Math.round((actual / planned) * 100) / 100 : null
-  return { actual, planned, variance, spi }
+const calcDurationDays = (startDate, finishDate) => {
+  if (!startDate || !finishDate) return null
+  const days = dayjs(finishDate).diff(dayjs(startDate), 'day') + 1
+  return Math.max(days, 1)
 }
 
 const StatCard = ({ title, value, icon: Icon, color, suffix, loading: cardLoading, sub }) => (
@@ -99,15 +88,49 @@ const ProjectOverviewTab = ({
   phases = [],
   loading = false,
   access,
-  projectId,
   workloadByUser = [],
   wbsTree = [],
   onGoWorkspace,
 }) => {
   const criticalCount = useMemo(() => {
     if (!wbsTree?.length) return 0
-    return flattenAllRows(wbsTree).filter((n) => n.isCritical).length
+    const walk = (nodes) =>
+      nodes.reduce((count, node) => {
+        let c = node.isCritical ? 1 : 0
+        if (node.children?.length) c += walk(node.children)
+        return count + c
+      }, 0)
+    return walk(wbsTree)
   }, [wbsTree])
+
+  const phaseRows = useMemo(() => {
+    const root = wbsTree?.[0]
+    const wbsPhases = (root?.children || []).filter(
+      (n) => n.nodeType === NODE_TYPES.PHASE && n.entityId
+    )
+    if (wbsPhases.length) {
+      return wbsPhases.map((n) => ({
+        id: n.entityId,
+        name: n.name,
+        progressPercent: n.progressPercent ?? 0,
+        startDate: n.startDate,
+        finishDate: n.finishDate,
+        durationDays: n.durationDays,
+        status: n.status,
+      }))
+    }
+    return [...phases]
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        progressPercent: p.progress_percent ?? 0,
+        startDate: p.start_date,
+        finishDate: p.planned_end_date,
+        durationDays: calcDurationDays(p.start_date, p.planned_end_date),
+        status: p.status,
+      }))
+  }, [wbsTree, phases])
 
   const completionRate = useMemo(() => {
     const total = stats?.tasks_total ?? 0
@@ -171,31 +194,6 @@ const ProjectOverviewTab = ({
         </Col>
         <Col xs={12} sm={8} md={6} lg={4}>
           <StatCard
-            title="Lệch"
-            value={
-              stats?.variance_percent != null
-                ? stats.variance_percent > 0
-                  ? `+${stats.variance_percent}`
-                  : stats.variance_percent
-                : 0
-            }
-            suffix="%"
-            icon={LineChartOutlined}
-            color={varianceColor(stats?.variance_percent)}
-            loading={loading}
-          />
-        </Col>
-        <Col xs={12} sm={8} md={6} lg={4}>
-          <StatCard
-            title="SPI"
-            value={formatSpi(stats?.spi)}
-            icon={LineChartOutlined}
-            color={stats?.spi != null && stats.spi < 1 ? '#cf1322' : '#389e0d'}
-            loading={loading}
-          />
-        </Col>
-        <Col xs={12} sm={8} md={6} lg={4}>
-          <StatCard
             title="HT task"
             value={completionRate}
             suffix="%"
@@ -229,15 +227,7 @@ const ProjectOverviewTab = ({
           format={(p) => `${p}%`}
         />
         <div className="project-overview-progress-hint">
-          Kế hoạch (KH): {stats?.planned_progress ?? 0}% · Lệch:{' '}
-          <span style={{ color: varianceColor(stats?.variance_percent) }}>
-            {stats?.variance_percent != null
-              ? stats.variance_percent > 0
-                ? `+${stats.variance_percent}`
-                : stats.variance_percent
-              : 0}
-            %
-          </span>
+          Kế hoạch (KH): {stats?.planned_progress ?? 0}%
         </div>
       </div>
 
@@ -281,42 +271,35 @@ const ProjectOverviewTab = ({
         </Col>
       </Row>
 
-      <EarnedValueKpi projectId={projectId} stats={stats} loading={loading} />
-
-      {phases.length > 0 && (
+      {phaseRows.length > 0 && (
         <>
           <div className="project-overview-section-title">Tiến độ theo giai đoạn</div>
           <table className="project-overview-meta-table">
             <thead>
               <tr>
                 <th>Giai đoạn</th>
-                <th>TT%</th>
-                <th>KH%</th>
-                <th>Lệch</th>
-                <th>SPI</th>
+                <th>% HT</th>
+                <th>Bắt đầu</th>
+                <th>Kết thúc</th>
+                <th>Số ngày</th>
                 <th>Trạng thái</th>
               </tr>
             </thead>
             <tbody>
-              {phases.map((phase) => {
-                const m = phaseMetrics(phase)
-                return (
-                  <tr key={phase.id}>
-                    <td>{phase.name}</td>
-                    <td>{m.actual}%</td>
-                    <td>{m.planned}%</td>
-                    <td style={{ color: varianceColor(m.variance) }}>
-                      {m.variance > 0 ? `+${m.variance}` : m.variance}%
-                    </td>
-                    <td>{formatSpi(m.spi)}</td>
-                    <td>
-                      <Tag color={getOptionColor(ITEM_STATUS_OPTIONS, phase.status)}>
-                        {getOptionLabel(ITEM_STATUS_OPTIONS, phase.status)}
-                      </Tag>
-                    </td>
-                  </tr>
-                )
-              })}
+              {phaseRows.map((phase) => (
+                <tr key={phase.id}>
+                  <td>{phase.name}</td>
+                  <td>{phase.progressPercent}%</td>
+                  <td>{formatDisplayDate(phase.startDate)}</td>
+                  <td>{formatDisplayDate(phase.finishDate)}</td>
+                  <td>{formatDurationDays(phase.durationDays)}</td>
+                  <td>
+                    <Tag color={getOptionColor(ITEM_STATUS_OPTIONS, phase.status)}>
+                      {getOptionLabel(ITEM_STATUS_OPTIONS, phase.status)}
+                    </Tag>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </>
@@ -395,8 +378,6 @@ const ProjectOverviewTab = ({
           </table>
         </>
       )}
-
-      <ResourceUtilizationPanel projectId={projectId} />
     </div>
   )
 }
