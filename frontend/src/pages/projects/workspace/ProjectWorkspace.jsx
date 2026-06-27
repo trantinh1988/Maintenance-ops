@@ -120,6 +120,46 @@ const ProjectWorkspace = ({
     [onSavePhase, onSaveItem, onSaveTask, onSyncTaskAssignees, onRefresh, onScheduleDateChange, project?.schedule_mode]
   )
 
+  const handleGanttDateChange = useCallback(
+    async (node, { startDate, finishDate, dragMode }) => {
+      if (!canEditNode(node)) return
+
+      const finishField =
+        node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK
+          ? 'due_date'
+          : 'planned_end_date'
+
+      const startChanged = startDate !== node.startDate
+      const finishChanged = finishDate !== node.finishDate
+      if (!startChanged && !finishChanged) return
+
+      try {
+        if (project?.schedule_mode === 'auto' && onScheduleDateChange) {
+          const field = dragMode === 'resize-end' ? finishField : 'start_date'
+          const value = field === 'start_date' ? startDate : finishDate
+          const handled = await onScheduleDateChange(node, field, value)
+          if (handled) return
+        }
+
+        if (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) {
+          const patch = {}
+          if (startChanged) patch.start_date = startDate
+          if (finishChanged) patch[finishField] = finishDate
+          await onSaveTask?.(node.entityId, patch)
+        }
+        message.success('Đã cập nhật lịch')
+      } catch {
+        message.error('Không cập nhật được lịch')
+      }
+    },
+    [
+      canEditNode,
+      onSaveTask,
+      onScheduleDateChange,
+      project?.schedule_mode,
+    ]
+  )
+
   const handleSelectNode = useCallback(
     (node) => {
       if (node.nodeType === NODE_TYPES.PROJECT) return
@@ -252,6 +292,8 @@ const ProjectWorkspace = ({
             expandedRowKeys={expandedRowKeys}
             scrollRef={rightScrollRef}
             onSelectNode={handleSelectNode}
+            canEditNode={canEditNode}
+            onGanttDateChange={handleGanttDateChange}
             dependencies={scheduleDependencies}
           />
         }

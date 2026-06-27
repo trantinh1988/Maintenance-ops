@@ -55,6 +55,13 @@ const countPhaseContents = (node) => {
   return { itemCount, taskCount }
 }
 
+const addChildTooltipTitle = (node) => {
+  if (node.nodeType === NODE_TYPES.PHASE) return 'Thêm Hạng Mục'
+  if (node.nodeType === NODE_TYPES.ITEM) return 'Thêm Công Việc'
+  if (node.nodeType === NODE_TYPES.TASK) return 'Thêm công việc con'
+  return 'Thêm'
+}
+
 const deleteConfirmTitle = (node) => {
   if (node.nodeType === NODE_TYPES.PHASE) {
     const { itemCount, taskCount } = countPhaseContents(node)
@@ -222,7 +229,7 @@ const WbsTreeTable = ({
           </Tooltip>
         )}
         {showAdd && (
-          <Tooltip title="Thêm công việc con">
+          <Tooltip title={addChildTooltipTitle(record)}>
             <Button
               type="text"
               size="small"

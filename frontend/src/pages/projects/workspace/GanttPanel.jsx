@@ -11,14 +11,18 @@ import {
   calcTodayPosition,
 } from './ganttUtils'
 import {
-  DEFAULT_GANTT_ZOOM,
-  GANTT_ZOOM_STORAGE_KEY,
-  getDayWidth,
+  GANTT_ZOOM_LEVELS,
+  headerZoomForDayWidth,
+  nearestPresetZoom,
+  readStoredGanttScale,
+  scaleDayWidth,
+  writeStoredGanttScale,
 } from './ganttZoom'
 import { defaultHolidayProvider } from './holidayProvider'
 import GanttTimeline from './GanttTimeline'
 import GanttGridLayers from './GanttGridLayers'
 import GanttBar from './GanttBar'
+import { canDragGanttBar } from './ganttBarDrag'
 import DependencyArrows from './DependencyArrows'
 import GanttZoomControl from './GanttZoomControl'
 import { useVirtualRange } from './useVirtualRange'
@@ -36,15 +40,7 @@ const BaselineGhostBar = ({ baselineBar }) => {
   )
 }
 
-const readStoredZoom = () => {
-  try {
-    const stored = sessionStorage.getItem(GANTT_ZOOM_STORAGE_KEY)
-    if (stored && getDayWidth(stored)) return stored
-  } catch {
-    /* ignore */
-  }
-  return DEFAULT_GANTT_ZOOM
-}
+const readStoredZoom = () => readStoredGanttScale()
 
 const GanttPanel = ({
   treeData,
@@ -52,17 +48,22 @@ const GanttPanel = ({
   expandedRowKeys,
   scrollRef,
   onSelectNode,
+  canEditNode,
+  onGanttDateChange,
   dependencies = [],
   holidayProvider = defaultHolidayProvider,
 }) => {
   const hScrollRef = useRef(null)
+  const timelineRef = useRef(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [scrollLeft, setScrollLeft] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(480)
   const [viewportWidth, setViewportWidth] = useState(800)
-  const [zoom, setZoomState] = useState(readStoredZoom)
+  const [ganttScale, setGanttScale] = useState(readStoredZoom)
 
-  const dayWidth = getDayWidth(zoom)
+  const dayWidth = ganttScale.dayWidth
+  const zoomPreset = ganttScale.preset
+  const headerZoom = headerZoomForDayWidth(dayWidth)
 
   const { rangeStart, totalDays } = useMemo(
     () => buildGanttRange(project, treeData),
@@ -106,14 +107,69 @@ const GanttPanel = ({
     [visibleRows, rowVirtual.start, rowVirtual.end]
   )
 
-  const setZoom = useCallback((next) => {
-    setZoomState(next)
-    try {
-      sessionStorage.setItem(GANTT_ZOOM_STORAGE_KEY, next)
-    } catch {
-      /* ignore */
-    }
+  const setZoomPreset = useCallback((preset) => {
+    const level = GANTT_ZOOM_LEVELS[preset]
+    if (!level) return
+    const next = { dayWidth: level.dayWidth, preset }
+    setGanttScale(next)
+    writeStoredGanttScale(next.dayWidth, next.preset)
   }, [])
+
+  const applyWheelZoom = useCallback(
+    (e) => {
+      const container = hScrollRef.current
+      if (!container || !e.deltaY) return
+
+      const nextDayWidth = scaleDayWidth(dayWidth, e.deltaY)
+      if (nextDayWidth === dayWidth) return
+
+      e.preventDefault()
+
+      const rect = container.getBoundingClientRect()
+      const pointerX = e.clientX - rect.left
+      const anchorScrollX = container.scrollLeft + pointerX
+      const oldChartWidth = totalDays * dayWidth
+      const anchorRatio = oldChartWidth > 0 ? anchorScrollX / oldChartWidth : 0
+
+      const newChartWidth = totalDays * nextDayWidth
+      const nextScrollLeft = anchorRatio * newChartWidth - pointerX
+      const nextPreset = nearestPresetZoom(nextDayWidth)
+      const nextScale = { dayWidth: nextDayWidth, preset: nextPreset }
+
+      setGanttScale(nextScale)
+      writeStoredGanttScale(nextDayWidth, nextPreset)
+
+      requestAnimationFrame(() => {
+        const maxScroll = Math.max(0, newChartWidth - rect.width)
+        container.scrollLeft = Math.min(Math.max(0, nextScrollLeft), maxScroll)
+      })
+    },
+    [dayWidth, totalDays]
+  )
+
+  useEffect(() => {
+    const hEl = hScrollRef.current
+    const timelineEl = timelineRef.current
+    if (!hEl) return undefined
+
+    const onWheelPanel = (e) => {
+      if (!e.ctrlKey && !e.metaKey && !e.shiftKey) return
+      applyWheelZoom(e)
+    }
+
+    const onWheelTimeline = (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return
+      applyWheelZoom(e)
+    }
+
+    hEl.addEventListener('wheel', onWheelPanel, { passive: false })
+    timelineEl?.addEventListener('wheel', onWheelTimeline, { passive: false })
+
+    return () => {
+      hEl.removeEventListener('wheel', onWheelPanel)
+      timelineEl?.removeEventListener('wheel', onWheelTimeline)
+    }
+  }, [applyWheelZoom])
 
   useEffect(() => {
     const el = scrollRef?.current
@@ -150,19 +206,19 @@ const GanttPanel = ({
       el.removeEventListener('scroll', onScroll)
       ro?.disconnect()
     }
-  }, [chartWidth, zoom])
+  }, [chartWidth, dayWidth])
 
   return (
     <div className="gantt-panel">
       <div className="gantt-toolbar">
-        <GanttZoomControl value={zoom} onChange={setZoom} />
+        <GanttZoomControl value={zoomPreset} onChange={setZoomPreset} />
         <span className="gantt-toolbar-meta">
-          {totalDays} ngày · {visibleRows.length} dòng
+          {totalDays} ngày · {visibleRows.length} dòng · Lăn chuột trên dòng thời gian hoặc Ctrl+lăn để zoom
         </span>
       </div>
       <div ref={hScrollRef} className="gantt-h-scroll">
         <div className="gantt-chart-inner" style={{ width: chartWidth, minWidth: '100%' }}>
-          <div className="gantt-timeline-fixed">
+          <div ref={timelineRef} className="gantt-timeline-fixed">
             <GanttTimeline
               days={days}
               yearSpans={yearSpans}
@@ -170,7 +226,7 @@ const GanttPanel = ({
               weekSpans={weekSpans}
               holidayProvider={holidayProvider}
               dayWidth={dayWidth}
-              zoom={zoom}
+              zoom={headerZoom}
               chartWidth={chartWidth}
               visibleDays={visibleDays}
               colStart={colVirtual.start}
@@ -242,7 +298,17 @@ const GanttPanel = ({
                         style={{ width: chartWidth, height: ROW_HEIGHT }}
                       >
                         <BaselineGhostBar baselineBar={baselineBar} />
-                        <GanttBar node={node} bar={bar} onSelect={onSelectNode} />
+                        <GanttBar
+                          node={node}
+                          bar={bar}
+                          chartWidth={chartWidth}
+                          rangeStart={rangeStart}
+                          totalDays={totalDays}
+                          dayWidth={dayWidth}
+                          canDrag={canDragGanttBar(node, canEditNode)}
+                          onDateRangeChange={onGanttDateChange}
+                          onSelect={onSelectNode}
+                        />
                       </div>
                     </div>
                   )

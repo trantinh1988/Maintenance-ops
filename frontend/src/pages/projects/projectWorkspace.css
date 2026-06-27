@@ -688,6 +688,38 @@
   box-sizing: border-box;
 }
 
+.gantt-bar.draggable {
+  cursor: grab;
+}
+
+.gantt-bar.dragging {
+  cursor: grabbing;
+  opacity: 0.88;
+  z-index: 12;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.gantt-bar-handle {
+  position: absolute;
+  top: 0;
+  width: 7px;
+  height: 100%;
+  z-index: 4;
+  cursor: ew-resize;
+}
+
+.gantt-bar-handle.start {
+  left: 0;
+}
+
+.gantt-bar-handle.end {
+  right: 0;
+}
+
+.gantt-bar-handle:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+
 .gantt-bar-progress {
   position: absolute;
   left: 0;
@@ -754,6 +786,17 @@
   cursor: pointer;
   z-index: 3;
   box-sizing: border-box;
+}
+
+.gantt-milestone.draggable {
+  cursor: grab;
+}
+
+.gantt-milestone.dragging {
+  cursor: grabbing;
+  opacity: 0.88;
+  z-index: 12;
+  box-shadow: 0 0 0 2px rgba(0, 120, 212, 0.45);
 }
 
 .gantt-milestone.overdue {
