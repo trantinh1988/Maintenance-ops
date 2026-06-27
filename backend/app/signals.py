@@ -75,8 +75,14 @@ def _run_recalculate(project_id: int):
         return
     _recalculate_in_progress.add(project_id)
     try:
+        from app.models import Project
         from app.services.project_rollup import recalculate_project
+
+        if not Project.objects.filter(pk=project_id).exists():
+            return
         recalculate_project(project_id)
+    except Project.DoesNotExist:
+        return
     except Exception as exc:
         logger.exception('[project signals] recalculate failed project=%s: %s', project_id, exc)
     finally:

@@ -154,9 +154,9 @@ class PersonnelContribution:
     role_source: str
     assignment_id: Optional[int]
     assignment_status: Optional[str]
-    project_joined_at: Optional[datetime]
-    participation_from: Optional[date]
-    participation_to: Optional[date]
+    project_joined_at: Optional[datetime] = None
+    participation_from: Optional[date] = None
+    participation_to: Optional[date] = None
     tasks_count: int = 0
     tasks_completed: int = 0
     planned_effort_hours: float = 0.0
