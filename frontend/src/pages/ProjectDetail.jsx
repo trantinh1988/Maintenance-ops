@@ -49,7 +49,9 @@ import { resolveProjectAccess, canEditTask } from './projects/permissions'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
 import { mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
-import { fetchWbsTree, recalculateProject } from './projects/api/projectApi'
+import { fetchWbsTree, recalculateProject, previewScheduleChange, applyScheduleChange, updateProjectScheduleMode } from './projects/api/projectApi'
+import SchedulePreviewModal from './projects/workspace/SchedulePreviewModal'
+import { NODE_TYPES } from './projects/workspace/buildWbsTree'
 import DashboardScheduleKpi from './projects/DashboardScheduleKpi'
 import { applyTaskStatusProgressSync } from './projects/workspace/taskStatusProgress'
 import './projects/projectWorkspace.css'
@@ -115,6 +117,10 @@ const ProjectDetail = () => {
   const [taskModalParent, setTaskModalParent] = useState(null)
   const [allDocuments, setAllDocuments] = useState([])
   const [wbsTree, setWbsTree] = useState([])
+  const [schedulePreviewOpen, setSchedulePreviewOpen] = useState(false)
+  const [schedulePreview, setSchedulePreview] = useState(null)
+  const [pendingScheduleTrigger, setPendingScheduleTrigger] = useState(null)
+  const [scheduleApplyLoading, setScheduleApplyLoading] = useState(false)
   const workspaceRefreshTimer = useRef(null)
   const workspaceRefreshInFlight = useRef(null)
 
@@ -510,6 +516,7 @@ const ProjectDetail = () => {
       progress_percent: synced.progress_percent,
       start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
       due_date: values.due_date ? values.due_date.format('YYYY-MM-DD') : null,
+      planned_effort: values.planned_effort ?? null,
       notes: values.notes || '',
     }
     try {
@@ -576,6 +583,70 @@ const ProjectDetail = () => {
       scheduleWorkspaceRefresh()
     },
     [scheduleWorkspaceRefresh]
+  )
+
+  const entityTypeForNode = (node) => {
+    if (node.nodeType === NODE_TYPES.PHASE) return 'phase'
+    if (node.nodeType === NODE_TYPES.ITEM) return 'item'
+    return 'task'
+  }
+
+  const handleScheduleDateChange = useCallback(
+    async (node, field, value) => {
+      if (project?.schedule_mode !== 'auto') return false
+      const oldVal = field === 'start_date' ? node.startDate : node.finishDate
+      const trigger = {
+        entity_type: entityTypeForNode(node),
+        entity_id: node.entityId,
+        field,
+        new_value: value,
+        old_value: oldVal || null,
+      }
+      try {
+        const preview = await previewScheduleChange(id, trigger)
+        if (preview?.error) {
+          message.warning(preview.message || 'Không thể xem trước lịch')
+          return false
+        }
+        setPendingScheduleTrigger(trigger)
+        setSchedulePreview(preview)
+        setSchedulePreviewOpen(true)
+        return true
+      } catch {
+        message.error('Không thể xem trước thay đổi lịch')
+        return false
+      }
+    },
+    [id, project?.schedule_mode]
+  )
+
+  const confirmScheduleApply = useCallback(async () => {
+    if (!pendingScheduleTrigger) return
+    setScheduleApplyLoading(true)
+    try {
+      await applyScheduleChange(id, pendingScheduleTrigger)
+      message.success('Đã áp dụng thay đổi lịch')
+      setSchedulePreviewOpen(false)
+      setPendingScheduleTrigger(null)
+      await refreshWorkspaceData()
+    } catch {
+      message.error('Không thể áp dụng thay đổi lịch')
+    } finally {
+      setScheduleApplyLoading(false)
+    }
+  }, [id, pendingScheduleTrigger, refreshWorkspaceData])
+
+  const handleScheduleModeChange = useCallback(
+    async (mode) => {
+      try {
+        await updateProjectScheduleMode(id, mode)
+        setProject((p) => (p ? { ...p, schedule_mode: mode } : p))
+        message.success(mode === 'auto' ? 'Đã bật Lịch tự động' : 'Đã chuyển Lịch thủ công')
+      } catch {
+        message.error('Không đổi được chế độ lịch')
+      }
+    },
+    [id]
   )
 
   const handleSyncTaskAssigneesOnly = useCallback(
@@ -782,6 +853,8 @@ const ProjectDetail = () => {
           onSaveItem={patchItem}
           onSaveTask={patchTask}
           onSyncTaskAssignees={handleSyncTaskAssigneesOnly}
+          onScheduleDateChange={handleScheduleDateChange}
+          onScheduleModeChange={handleScheduleModeChange}
         />
       ),
     },
@@ -1243,6 +1316,9 @@ const ProjectDetail = () => {
           <Form.Item name="progress_percent" label="Tiến độ (%)">
             <InputNumber min={0} max={100} style={{ width: '100%' }} />
           </Form.Item>
+          <Form.Item name="planned_effort" label="Giờ công KH (planned effort)">
+            <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="Tùy chọn — dùng tính trọng số tiến độ" />
+          </Form.Item>
           <Form.Item name="description" label="Mô tả">
             <TextArea rows={2} />
           </Form.Item>
@@ -1314,6 +1390,17 @@ const ProjectDetail = () => {
           </Form.Item>
         </Form>
       </Modal>
+
+      <SchedulePreviewModal
+        open={schedulePreviewOpen}
+        preview={schedulePreview}
+        loading={scheduleApplyLoading}
+        onConfirm={confirmScheduleApply}
+        onCancel={() => {
+          setSchedulePreviewOpen(false)
+          setPendingScheduleTrigger(null)
+        }}
+      />
     </div>
   )
 }

@@ -1,677 +1,562 @@
-# Implementation Plan — Nâng cấp Module Quản lý Dự án
+# Design Document — Module Quản lý Dự án (PM)
 
-**Phiên bản:** 1.0  
-**Ngày:** 25/06/2026  
-**Trạng thái:** Chờ review — **chưa bắt đầu development**  
-**Cơ sở:** Báo cáo phân tích PM + Quyết định kiến trúc đã phê duyệt
-
----
-
-## Tóm tắt quyết định kiến trúc
-
-| # | Quyết định | Ghi chú |
-|---|------------|---------|
-| 1 | Backend = Single Source of Truth | FE không rollup; chỉ hiển thị / gửi thay đổi / refresh |
-| 2 | `planned_effort` (gốc) + `weight` (auto, override được) | Weight = effort / Σ effort trong cùng parent |
-| 3 | Planned Progress trong Phase 1 | Dashboard: Planned, Actual, Variance, SPI |
-| 4 | Baseline trong Phase 2 | Snapshot riêng, nhiều baseline, chọn active |
-| 5 | Dependency FS trước | SS/FF/SF → Phase 3 |
-| 6 | Auto Schedule giống MS Project | Preview → xác nhận → ghi; Manual = không cascade |
-| 7 | Critical Path sau Dependency FS | Không triển khai trước dependency |
-| 8 | Resource Utilization Phase 2 | %, overload/underload, heatmap tuần |
+**Phiên bản:** 2.1  
+**Ngày cập nhật:** 27/06/2026  
+**Trạng thái:** **APPROVED có điều kiện** — Sprint 2 đang triển khai  
+**Cơ sở:** Design Review v1 + Sprint 1 hoàn thành + Điều chỉnh kiến trúc từ Product Owner
 
 ---
 
-## PHẦN 1 — Danh sách file cần sửa
+## 0. Nguyên tắc thiết kế (bắt buộc)
 
-### 1.1. Backend — File hiện có (sửa)
-
-| File | Phạm vi thay đổi | Sprint |
-|------|------------------|--------|
-| `backend/app/models.py` | Thêm field Task (`planned_effort`, `weight`, `weight_override`, `planned_progress`, `duration_days`, `schedule_mode`, `is_critical`); thêm field Project/Phase/Item (`planned_progress`, `schedule_mode`, `active_baseline_id`); thêm model `ProjectTaskDependency`, `ProjectBaseline`, `ProjectBaselineItem`, `ProjectScheduleLog`; sửa `calculate_progress()` / `update_progress()`; delegate sang service | S1–S4 |
-| `backend/app/serializers.py` | Mở rộng `ProjectTaskSerializer`, `ProjectPhaseSerializer`, `ProjectItemSerializer`, `ProjectSerializer`; thêm serializer mới cho WBS tree node, dependency, baseline, reschedule preview, resource utilization | S1–S4 |
-| `backend/app/views.py` | Thêm actions: `wbs_tree`, `recalculate`, `reschedule`, `critical_path`, `resource_utilization`; mở rộng `dashboard`, `kpi_summary`, `full_report`, `workload`; thêm ViewSet dependency & baseline | S1–S4 |
-| `backend/app/urls.py` | Đăng ký router mới: `project-task-dependencies`, `project-baselines` | S3 |
-| `backend/app/admin.py` | Đăng ký admin cho model mới; hiển thị field mới trên Task/Phase/Project | S1, S3 |
-| `backend/app/apps.py` | Import `signals` trong `ready()` | S1 |
-| `backend/app/backup_views.py` | Thêm model mới vào thứ tự backup/restore | S3 |
-
-### 1.2. Backend — File mới (tạo)
-
-| File | Mô tả | Sprint |
-|------|-------|--------|
-| `backend/app/services/project_progress.py` | Hàm rollup thống nhất: weighted / simple average fallback | S1 |
-| `backend/app/services/project_planned_progress.py` | Tính `planned_progress` theo dates; variance, SPI | S1 |
-| `backend/app/services/project_effort_weight.py` | Auto-calc weight từ `planned_effort`; hỗ trợ `weight_override` | S1 |
-| `backend/app/services/project_rollup.py` | Rollup 5 tầng bottom-up; recalculate toàn project | S1 |
-| `backend/app/services/project_wbs_tree.py` | Build cây WBS JSON cho API `wbs-tree` | S1 |
-| `backend/app/services/project_dependency.py` | CRUD validation; circular check; FS constraint logic | S3 |
-| `backend/app/services/project_scheduler.py` | Forward-pass reschedule; preview vs commit | S4 |
-| `backend/app/services/project_critical_path.py` | CPM forward/backward pass; đánh dấu `is_critical` | S4 |
-| `backend/app/services/project_resource_utilization.py` | Utilization %, overload detection, heatmap data | S4 |
-| `backend/app/services/project_baseline.py` | Snapshot / restore / set active baseline | S3 |
-| `backend/app/signals.py` | `post_save` / `post_delete` trên `ProjectTask` → trigger recalculate (debounced) | S1 |
-| `backend/app/migrations/0066_project_progress_effort_fields.py` | Migration Phase 1 fields | S1 |
-| `backend/app/migrations/0067_project_baseline_dependency.py` | Migration Phase 2: baseline + dependency tables | S3 |
-| `backend/app/migrations/0068_project_schedule_fields.py` | Migration Phase 2: `schedule_mode`, `is_critical`, schedule log | S4 |
-| `backend/app/tests/test_project_rollup.py` | Unit test rollup, weight, planned progress | S1 |
-| `backend/app/tests/test_project_dependency.py` | Unit test FS, circular detection | S3 |
-| `backend/app/tests/test_project_scheduler.py` | Unit test auto schedule preview/commit | S4 |
-
-### 1.3. Frontend — File hiện có (sửa)
-
-| File | Phạm vi thay đổi | Sprint |
-|------|------------------|--------|
-| `frontend/src/pages/ProjectDetail.jsx` | Bỏ `syncRollupToBackend`; gọi `POST /recalculate/` sau save; fetch `wbs-tree`; Dashboard KPI mới; tab Nguồn lực; modal baseline; modal reschedule preview; toggle schedule mode | S2–S4 |
-| `frontend/src/pages/Projects.jsx` | KPI strip: thêm SPI, số dự án chậm; card hiển thị variance | S2 |
-| `frontend/src/pages/projects/workspace/buildWbsTree.js` | **Loại bỏ** `rollupProgress`, `applyRollup` tính toán; chuyển sang map API `wbs-tree` → node shape; giữ helper display (`flattenVisibleRows`, `NODE_TYPES`, `isMetricFieldEditable`) | S2 |
-| `frontend/src/pages/projects/workspace/rollupSync.js` | **Deprecated** — xóa logic PATCH rollup; có thể giữ file rỗng 1 release hoặc xóa hẳn | S2 |
-| `frontend/src/pages/projects/workspace/WbsTreeTable.jsx` | Cột Planned %, Variance, Weight/Effort; read-only rollup rows; inline edit `planned_effort` | S2 |
-| `frontend/src/pages/projects/workspace/ProjectWorkspace.jsx` | Toolbar: schedule mode, baseline, critical path toggle, dependency mode; wiring API mới | S3–S4 |
-| `frontend/src/pages/projects/workspace/GanttPanel.jsx` | Dependency arrows; baseline bars; critical highlight; progress fill | S4 |
-| `frontend/src/pages/projects/workspace/GanttBar.jsx` | Dual bar (actual + baseline); progress fill; critical border | S4 |
-| `frontend/src/pages/projects/workspace/GanttTimeline.jsx` | Layer SVG cho dependency lines | S4 |
-| `frontend/src/pages/projects/workspace/ganttUtils.js` | Helper baseline position, critical styling, progress fill width | S4 |
-| `frontend/src/pages/projects/workspace/InlineEditCell.jsx` | Input `planned_effort` (number, decimal); weight read-only hoặc override toggle | S2 |
-| `frontend/src/pages/projects/workspace/taskStatusProgress.js` | **Giữ** — sync status ↔ progress trên leaf task (input validation, không rollup) | S2 |
-| `frontend/src/pages/projects/ProjectReportExport.jsx` | Dùng `wbs-tree` hoặc `full-report` đã rollup BE; thêm cột Planned %, Variance, Baseline | S2, S4 |
-| `frontend/src/pages/projects/projectWorkspace.css` | Style cột mới, critical path, baseline bar, heatmap | S2–S4 |
-| `frontend/src/pages/projects/constants.js` | Thêm `SCHEDULE_MODE_OPTIONS`, `DEPENDENCY_TYPE_OPTIONS`, utilization status labels | S3 |
-| `frontend/src/pages/projects/permissions.js` | Quyền set baseline, reschedule, edit dependency (PM/supervisor only) | S3 |
-
-### 1.4. Frontend — File mới (tạo)
-
-| File | Mô tả | Sprint |
-|------|-------|--------|
-| `frontend/src/pages/projects/api/projectApi.js` | Wrapper API: `fetchWbsTree`, `recalculate`, `reschedulePreview`, `rescheduleCommit`, baseline CRUD, dependencies, resource utilization | S2 |
-| `frontend/src/pages/projects/workspace/mapWbsTreeResponse.js` | Map response `wbs-tree` API → node shape cho WbsTreeTable/Gantt | S2 |
-| `frontend/src/pages/projects/workspace/ScheduleModeToggle.jsx` | Toggle Manual / Auto trên project | S3 |
-| `frontend/src/pages/projects/workspace/BaselineModal.jsx` | Tạo / chọn active baseline | S3 |
-| `frontend/src/pages/projects/workspace/DependencyEditor.jsx` | UI tạo/xóa FS link (click 2 task) | S3 |
-| `frontend/src/pages/projects/workspace/ReschedulePreviewModal.jsx` | Preview thay đổi ngày → Apply / Cancel | S4 |
-| `frontend/src/pages/projects/workspace/DependencyArrows.jsx` | SVG arrows trên Gantt | S4 |
-| `frontend/src/pages/projects/ResourceUtilizationPanel.jsx` | Heatmap tuần + bảng utilization | S4 |
-| `frontend/src/pages/projects/DashboardScheduleKpi.jsx` | Cards Planned / Actual / Variance / SPI | S2 |
-
-### 1.5. File không sửa (giữ nguyên / legacy)
-
-| File | Lý do |
-|------|-------|
-| `frontend/src/pages/projects/ProjectGantt.jsx` | Legacy — không dùng; dọn ở sprint sau nếu cần |
-| `frontend/src/pages/projects/ProjectCalendar.jsx` | Legacy |
-| `frontend/src/pages/projects/ProjectReportsPanel.jsx` | Legacy |
-| `frontend/src/pages/projects/TaskDocumentsPanel.jsx` | Không liên quan rollout |
-| `frontend/src/pages/projects/buildingHelpers.js` | Không liên quan |
-| `frontend/src/App.jsx` | Route không đổi |
+| # | Nguyên tắc |
+|---|------------|
+| 1 | **Không bắt chước Microsoft Project** — mọi thay đổi phải mang giá trị thực tế cho PM / Kỹ thuật / Chỉ huy / Ban GĐ |
+| 2 | **Logic > UI** — Progress và Schedule phải đúng nghiệp vụ trước khi làm đẹp |
+| 3 | **Không thêm tính năng ít dùng** — ưu tiên đơn giản, dễ đào tạo |
+| 4 | **Hiệu năng** — Workspace mượt với ~5.000 task, timeline ~365 ngày; không render/gọi API/tính toán dư |
+| 5 | **Mở rộng được** — kiến trúc plugin/strategy; không sửa lớn khi thêm Baseline, CPM, EV |
 
 ---
 
-## PHẦN 2 — Migration Plan
+## 1. Tóm tắt Sprint 1 (đã triển khai)
 
-### 2.1. Migration 0066 — Phase 1: Progress & Effort (Sprint 1)
+### 1.1. Đã hoàn thành
 
-**File:** `backend/app/migrations/0066_project_progress_effort_fields.py`
+| Hạng mục | Trạng thái |
+|----------|------------|
+| Backend rollup 5 cấp (`recalculate_project`) | ✅ |
+| WBS API `GET /projects/{id}/wbs-tree/` | ✅ |
+| Signals debounced + bỏ double recalc trên delete ViewSet | ✅ |
+| Task pagination đầy đủ (frontend `getAllPaginatedData`) | ✅ |
+| Workspace: bỏ KH %, Lệch, Giờ KH; thêm **Số ngày**, **Còn lại** | ✅ |
+| Gantt auto-fit timeline + virtual rows (dọc) | ✅ |
+| `duration_days`, `elapsed_days`, `remaining_days` trên WBS API | ✅ |
+| KPI Planned/Actual/Variance/SPI trên tab **Tổng quan** | ✅ |
 
-#### Bảng `project_tasks` — cột mới
+### 1.2. Chênh lệch so với Design v2 (cần điều chỉnh Sprint 2)
 
-| Cột | Kiểu | Default | Nullable | Mô tả |
-|-----|------|---------|----------|-------|
-| `planned_effort` | `DECIMAL(10,2)` | NULL | YES | Giờ công kế hoạch (nguồn gốc) |
-| `weight` | `INTEGER` | 0 | NO | Weight % (auto hoặc override) |
-| `weight_override` | `BOOLEAN` | FALSE | NO | TRUE = PM đã sửa weight thủ công |
-| `planned_progress` | `INTEGER` | 0 | NO | Cache, BE tính |
-| `duration_days` | `INTEGER` | NULL | YES | Cache từ dates |
-
-#### Bảng `project_items` — cột mới
-
-| Cột | Kiểu | Default |
-|-----|------|---------|
-| `planned_progress` | `INTEGER` | 0 |
-
-#### Bảng `project_phases` — cột mới
-
-| Cột | Kiểu | Default |
-|-----|------|---------|
-| `planned_progress` | `INTEGER` | 0 |
-
-#### Bảng `projects` — cột mới
-
-| Cột | Kiểu | Default |
-|-----|------|---------|
-| `planned_progress` | `INTEGER` | 0 |
-
-#### Xử lý dữ liệu cũ (data migration trong `RunPython`)
-
-```
-Cho mỗi project:
-  1. Gọi project_rollup.recalculate(project_id) — tính lại toàn bộ progress từ tasks
-  2. Gọi project_planned_progress.recalculate(project_id)
-  3. Task có start_date + due_date → set duration_days = (due_date - start_date).days + 1
-  4. planned_effort = NULL, weight = 0, weight_override = FALSE → fallback simple average
-```
-
-**Backward compatibility:** Dự án cũ không có effort vẫn rollup bằng simple average (giống FE hiện tại).
-
-#### Rollback 0066
-
-```bash
-python manage.py migrate app 0065
-```
-
-- Cột mới bị xóa; dữ liệu trong cột mới mất (không ảnh hưởng cột cũ).
-- `progress_percent`, `overall_progress` giữ giá trị đã sync từ FE trước migration.
+| Vấn đề | Hiện trạng Sprint 1 | Hướng Sprint 2 |
+|--------|---------------------|----------------|
+| **Progress rollup priority** | Duration → weight → average | **Strategy Pattern:** effort → duration → manual_weight → average |
+| **Schedule Engine** | Chưa có; `dependencies: []` stub | FS + Auto Shift + Manual/Auto mode |
+| **Export** | `full-report` + client `buildWbsTree.js` | Chưa thống nhất — Sprint 4 |
+| **Gantt Zoom** | Chưa có (đúng ưu tiên) | Sprint 3 |
 
 ---
 
-### 2.2. Migration 0067 — Phase 2: Baseline & Dependency (Sprint 3)
+## 2. Quyết định kiến trúc (v2 — thống nhất)
 
-**File:** `backend/app/migrations/0067_project_baseline_dependency.py`
+### 2.1. Progress Engine — Strategy Pattern
 
-#### Bảng mới `project_baselines`
+**Mục tiêu:** Một engine, nhiều chiến lược trọng số; đổi thứ tự ưu tiên bằng **cấu hình** (project-level hoặc system default), không sửa code khi thêm Earned Value / Resource.
 
-| Cột | Kiểu | Ghi chú |
-|-----|------|---------|
-| `id` | BigAutoField PK | |
-| `project_id` | FK → projects | CASCADE |
-| `name` | VARCHAR(255) | |
-| `description` | TEXT NULL | |
-| `is_active` | BOOLEAN default FALSE | Chỉ 1 active/project |
-| `snapshot_at` | DATETIME | |
-| `created_by_id` | FK → users NULL | |
-| `created_at` | DATETIME | |
+#### Thứ tự ưu tiên (mặc định)
 
-**Index:** `(project_id, is_active)`
-
-#### Bảng mới `project_baseline_items`
-
-| Cột | Kiểu | Ghi chú |
-|-----|------|---------|
-| `id` | BigAutoField PK | |
-| `baseline_id` | FK → project_baselines | CASCADE |
-| `entity_type` | VARCHAR(20) | `phase` / `item` / `task` |
-| `entity_id` | BIGINT | |
-| `baseline_start` | DATE NULL | |
-| `baseline_finish` | DATE NULL | |
-| `baseline_duration` | INTEGER NULL | |
-| `baseline_progress` | INTEGER default 0 | |
-| `baseline_weight` | INTEGER default 0 | |
-| `baseline_planned_effort` | DECIMAL(10,2) NULL | |
-
-**Unique:** `(baseline_id, entity_type, entity_id)`
-
-#### Bảng mới `project_task_dependencies`
-
-| Cột | Kiểu | Ghi chú |
-|-----|------|---------|
-| `id` | BigAutoField PK | |
-| `project_id` | FK → projects | CASCADE |
-| `predecessor_id` | FK → project_tasks | CASCADE |
-| `successor_id` | FK → project_tasks | CASCADE |
-| `dependency_type` | VARCHAR(4) default `FS` | Sprint 3 chỉ cho phép FS |
-| `lag_days` | INTEGER default 0 | |
-| `created_at` | DATETIME | |
-
-**Unique:** `(predecessor_id, successor_id)`  
-**Check:** `predecessor_id != successor_id` (application-level + DB constraint nếu MySQL hỗ trợ)
-
-#### Bảng `projects` — cột mới
-
-| Cột | Kiểu | Default |
-|-----|------|---------|
-| `active_baseline_id` | FK → project_baselines NULL | NULL |
-
-#### Xử lý dữ liệu cũ
-
-- Không migrate dữ liệu — bảng mới rỗng.
-- `active_baseline_id = NULL` → Gantt không hiện baseline bar.
-- Không có dependency → scheduler no-op.
-
-#### Rollback 0067
-
-```bash
-python manage.py migrate app 0066
+```
+1. planned_effort   → effort-weighted rollup
+2. duration         → duration-weighted rollup
+3. manual_weight    → weight field (weight_override=true hoặc weight > 0 thủ công)
+4. average          → arithmetic mean (fallback cuối)
 ```
 
-- Xóa 3 bảng mới + cột `active_baseline_id`.
-- Dữ liệu live (tasks, phases) **không bị ảnh hưởng**.
+#### Kiến trúc đề xuất
+
+```
+backend/app/services/progress/
+├── __init__.py
+├── strategies.py          # EffortStrategy, DurationStrategy, ManualWeightStrategy, AverageStrategy
+├── rollup_engine.py       # ProgressRollupEngine — chọn strategy theo config
+├── planned_progress.py    # (move từ project_planned_progress.py)
+└── config.py              # DEFAULT_ROLLUP_PRIORITY, resolve_project_config(project)
+```
+
+**Interface strategy (conceptual):**
+
+```python
+class RollupWeightStrategy(Protocol):
+    name: str
+    def can_apply(self, children: Sequence[Mapping]) -> bool: ...
+    def rollup(self, children: Sequence[Mapping], value_key: str = "progress_percent") -> int: ...
+```
+
+**Engine logic:**
+
+```python
+def rollup_progress(children, *, config=None):
+    for strategy in resolve_strategies(config):
+        if strategy.can_apply(children):
+            return strategy.rollup(children)
+    return 0
+```
+
+**Cấu hình (Phase Sprint 2 — không cần UI phức tạp):**
+
+| Nguồn | Field | Giá trị |
+|-------|-------|---------|
+| `projects.rollup_strategy` | VARCHAR | `default` (dùng priority trên) / tương lai: `earned_value` |
+| System env | `PM_ROLLUP_PRIORITY` | JSON list override (optional) |
+
+**Planned progress rollup:** Giữ duration-weighted (schedule-based) — **tách biệt** với actual progress strategy (đúng nghiệp vụ: planned = theo lịch, actual = theo effort/duration).
+
+**Migration Sprint 2 (Progress refactor):** Không bắt buộc thêm cột — chỉ refactor code + test. Optional: `projects.rollup_strategy VARCHAR(32) DEFAULT 'default'`.
+
+#### So sánh phương án (đã chọn)
+
+| Phương án | Ưu | Nhược | Quyết định |
+|-----------|-----|-------|------------|
+| Duration-only (Sprint 1 tạm) | Đơn giản | Lệch khi có effort nhưng task ngắn | ❌ Thay bằng Strategy |
+| Effort-first + fallbacks | Chuẩn bị EV/Resource; PM nhập effort khi cần | Cần refactor Sprint 1 | ✅ |
+| MS Project multi % types | Linh hoạt | Quá phức tạp cho user | ❌ |
 
 ---
 
-### 2.3. Migration 0068 — Phase 2: Schedule & CPM (Sprint 4)
+### 2.2. Workspace (xác nhận — đã triển khai Sprint 1)
 
-**File:** `backend/app/migrations/0068_project_schedule_fields.py`
+#### Cột hiển thị
 
-#### Cột mới
+| Cột | Nguồn | Editable |
+|-----|-------|----------|
+| Tên công việc / Giai đoạn | WBS API | Leaf/summary theo quyền |
+| Người phụ trách | Task assignment | Task/subtask |
+| Bắt đầu / Kết thúc | DB dates | Leaf task (non-rollup) |
+| **Số ngày** | `duration_days` computed | Read-only |
+| **% HT** | `progress_percent` | Leaf task |
+| **Còn lại** | `remaining_days` + logic quá hạn | Read-only |
+| Trạng thái | `status` | Theo node type |
 
-| Bảng | Cột | Kiểu | Default |
-|------|-----|------|---------|
-| `projects` | `schedule_mode` | VARCHAR(20) | `'manual'` |
-| `project_phases` | `schedule_mode` | VARCHAR(20) | `'manual'` |
-| `project_tasks` | `schedule_mode` | VARCHAR(20) | `'manual'` |
-| `project_tasks` | `is_critical` | BOOLEAN | FALSE |
+#### Không hiển thị trên grid (chuyển Dashboard)
 
-#### Bảng mới `project_schedule_logs`
+- KH % (`planned_progress`)
+- Lệch (`variance_percent`)
+- Giờ KH (`planned_effort`) — nhập qua modal task (Sprint 2 bổ sung field modal nếu chưa có)
 
-| Cột | Kiểu |
-|-----|------|
-| `id` | BigAutoField PK |
-| `project_id` | FK → projects |
-| `triggered_by_id` | FK → users NULL |
-| `trigger_entity_type` | VARCHAR(20) |
-| `trigger_entity_id` | BIGINT |
-| `changes_json` | JSON |
-| `committed` | BOOLEAN |
-| `created_at` | DATETIME |
-
-#### Xử lý dữ liệu cũ
-
-- Tất cả `schedule_mode = 'manual'` → hành vi giống hiện tại (không auto cascade).
-- `is_critical = FALSE` cho mọi task.
-
-#### Rollback 0068
-
-```bash
-python manage.py migrate app 0067
-```
+**Lý do:** Bảng gọn, trực quan; Ban GĐ xem KPI tổng hợp tab **Tổng quan** (`DashboardScheduleKpi`).
 
 ---
 
-### 2.4. Thứ tự chạy migration Production
+### 2.3. Gantt — ưu tiên Timeline trước Zoom
 
-```
-0065 (đã có) → 0066 → 0067 → 0068
-```
+**Sprint 2:** Không làm Zoom.
 
-**Lưu ý:** Có thể deploy 0066 độc lập (Phase 1) trước khi deploy 0067/0068 (Phase 2).
+**Sprint 3 — Timeline Header:**
+
+| Yêu cầu | Mô tả |
+|---------|-------|
+| Hierarchy | **Năm → Tháng → Tuần → Ngày** (4 hàng header) |
+| Cuối tuần | Highlight Thứ 7, CN |
+| Today line | Giữ nguyên |
+| Holiday-ready | Interface `TimelineCalendarProvider` — Sprint 3 stub, Sprint 5+ implement |
+| Zoom | Sprint 3 sau khi header ổn định: Day / Week / Month |
+| Horizontal virtual | Sprint 3 — chỉ render cột ngày trong viewport |
+
+**Không làm:** 5 mức zoom kiểu MS Project (Quarter/Year bar) trừ khi user yêu cầu sau UAT.
 
 ---
 
-## PHẦN 3 — API Contract
+### 2.4. Export — Single Source of Truth
 
-### 3.1. `GET /api/projects/{id}/wbs-tree/`
+**Quy tắc bắt buộc (Sprint 4):**
 
-**Mục đích:** Trả cây WBS đầy đủ đã rollup từ Backend. Frontend chỉ map và hiển thị.
+```
+Workspace UI  ──┐
+PDF Export    ──┼──► GET /api/projects/{id}/wbs-tree/  (+ query params)
+Excel Export  ──┘
+```
 
-**Query params:**
+| Cấm | Lý do |
+|-----|-------|
+| `buildWbsTreeFromReport()` riêng cho PDF | Duplicate logic, lệch Workspace |
+| `GET /full-report/` làm nguồn Gantt export | Chỉ dùng metadata/KPI phụ; tree lấy từ `wbs-tree` |
 
-| Param | Kiểu | Mặc định | Mô tả |
-|-------|------|----------|-------|
-| `include_baseline` | boolean | false | Gắn baseline dates nếu có active baseline |
-| `as_of` | date (ISO) | today | Ngày tính planned_progress |
+**`full-report` vai trò mới:** Project meta, KPI tổng hợp, danh sách assignments — **không** build cây WBS client-side.
 
-**Response 200:**
+---
+
+### 2.5. Schedule Engine (ưu tiên cao nhất — Sprint 2)
+
+**Mục tiêu nghiệp vụ:** Ở chế độ **Auto Schedule**, khi thay đổi ngày bất kỳ thực thể **Project → Phase → Item → Task**, hệ thống tự dịch chuyển các thành phần phụ thuộc theo FS.
+
+#### Phạm vi Sprint 2
+
+| Tính năng | Sprint 2 | Ghi chú |
+|-----------|----------|---------|
+| **Multi-level scheduling** | ✅ | Dependency và Auto Shift trên **project, phase, item, task** |
+| **Dependency FS** | ✅ | Finish-to-Start; `lag_days` |
+| **Cycle Detection** | ✅ | **Backend bắt buộc** trước khi lưu dependency |
+| **Duration preserved** | ✅ | Shift giữ `duration_days` trên task |
+| **Auto Shift Successor** | ✅ | Forward pass topological |
+| **Impact Summary** | ✅ | Trong response preview/apply |
+| **Schedule Log (Audit)** | ✅ | Mọi preview + apply |
+| **Manual Schedule** | ✅ | Default — không cascade |
+| SS / FF / SF | ❌ | Sprint sau |
+| Critical Path | ❌ | Sprint 5 |
+| Baseline | ❌ | Sprint 5 |
+
+#### (Điều kiện PO #1) Hỗ trợ đầy đủ 4 cấp
+
+| Entity | Start field | Finish field | Shift behavior |
+|--------|-------------|--------------|----------------|
+| `project` | `start_date` | `planned_end_date` | Dịch project dates; cập nhật `planned_end_date` project |
+| `phase` | `start_date` | `planned_end_date` | Dịch phase + **toàn bộ task thuộc phase** cùng delta |
+| `item` | `start_date` | `planned_end_date` | Dịch item + **toàn bộ task thuộc item** cùng delta |
+| `task` | `start_date` | `due_date` | Dịch start/finish giữ duration |
+
+Dependency model **đa cấp** (`project_schedule_dependencies`):
+
+```
+predecessor_type + predecessor_id  →  successor_type + successor_id
+(Ví dụ: phase:10 → phase:11, item:5 → task:60, task:50 → task:51)
+```
+
+#### (Điều kiện PO #2) Cycle Detection
+
+- Thực hiện tại **Backend** trong `dependency_graph.py` trước mọi `INSERT/UPDATE`.
+- Thuật toán: thêm cạnh `pred → succ`; nếu tồn tại đường `succ → … → pred` → **reject 400** `{ "error": "circular_dependency", "cycle": [...] }`.
+- API validate độc lập: `POST /projects/{id}/dependencies/validate/`.
+
+#### (Điều kiện PO #3) Impact Summary (Preview & Apply response)
 
 ```json
 {
-  "project_id": 1,
-  "schedule_mode": "manual",
-  "active_baseline_id": null,
-  "as_of": "2026-06-25",
-  "tree": {
-    "key": "project-1",
-    "node_type": "project",
-    "entity_id": 1,
-    "name": "DA-001 — Nhà máy ABC",
-    "depth": 0,
-    "is_summary": true,
-    "show_gantt_bar": false,
-    "is_rollup": true,
-    "start_date": "2026-01-01",
-    "finish_date": "2026-12-31",
-    "progress_percent": 42,
-    "planned_progress": 50,
-    "variance_percent": -8,
-    "spi": 0.84,
-    "status": "in_progress",
-    "weight": null,
-    "planned_effort": null,
-    "assignees": "",
-    "baseline_start": null,
-    "baseline_finish": null,
-    "is_critical": false,
-    "children": [
-      {
-        "key": "phase-10",
-        "node_type": "phase",
-        "entity_id": 10,
-        "name": "Giai đoạn 1",
-        "depth": 1,
-        "is_summary": false,
-        "show_gantt_bar": true,
-        "is_rollup": true,
-        "start_date": "2026-01-01",
-        "finish_date": "2026-01-31",
-        "progress_percent": 60,
-        "planned_progress": 55,
-        "variance_percent": 5,
-        "spi": 1.09,
-        "status": "in_progress",
-        "weight": 40,
-        "planned_effort": null,
-        "assignees": "",
-        "baseline_start": null,
-        "baseline_finish": null,
-        "is_critical": false,
-        "children": []
-      }
-    ]
+  "impact_summary": {
+    "tasks_affected": 12,
+    "phases_affected": 2,
+    "items_affected": 3,
+    "project_end_old": "2026-12-31",
+    "project_end_new": "2027-01-15",
+    "project_end_delta_days": 15,
+    "total_shift_days": 47
   },
-  "dependencies": [],
-  "generated_at": "2026-06-25T10:30:00+07:00"
+  "changes": [ "..."]
 }
 ```
 
-**Response 404:** Project không tồn tại.  
-**Quyền:** User có quyền xem project (giống `GET /projects/{id}/`).
+| Field | Ý nghĩa |
+|-------|---------|
+| `tasks_affected` | Số task có ngày thay đổi |
+| `phases_affected` | Số phase có ngày thay đổi |
+| `items_affected` | Số item có ngày thay đổi |
+| `project_end_old/new` | `planned_end_date` trước/sau mô phỏng |
+| `project_end_delta_days` | Chênh ngày kết thúc dự án |
+| `total_shift_days` | Tổng \|delta\| calendar days trên mọi thay đổi |
+
+#### (Điều kiện PO #4) Schedule Log (Audit)
+
+Bảng `project_schedule_logs` — ghi **preview** (`committed=false`) và **apply** (`committed=true`):
+
+| Field | Mô tả |
+|-------|-------|
+| `created_at` | Thời gian |
+| `triggered_by_id` | User thực hiện |
+| `action` | `preview` \| `apply` \| `manual_date_change` |
+| `trigger_entity_type/id` | Đối tượng kích hoạt |
+| `trigger_field` | `start_date`, `planned_end_date`, `due_date` |
+| `changes_json` | Chi tiết từng thay đổi + `shift_days` + `reason` |
+| `impact_summary_json` | Impact Summary |
+| `committed` | Đã ghi DB dates hay chỉ preview |
+
+#### Kiến trúc Schedule Engine (thuần lịch — không gọi Progress)
+
+```
+backend/app/services/schedule/
+├── entity_dates.py        # Đọc/ghi dates 4 cấp
+├── dependency_graph.py    # DAG + cycle detection (DFS)
+├── fs_constraint.py       # FS: succ.start >= pred.finish + lag + 1
+├── forward_scheduler.py   # Forward pass multi-level
+└── schedule_engine.py     # preview() / apply() — chỉ dates
+```
+
+#### (Điều kiện PO #5) Project Orchestrator — tách Engine
+
+**Progress Engine** và **Schedule Engine** **không import lẫn nhau**.
+
+```
+backend/app/services/project_orchestrator.py
+```
+
+Luồng điều phối:
+
+```
+User action (Auto mode)
+        ↓
+ProjectOrchestrator.preview_schedule_change()
+        → ScheduleEngine.preview()          # chỉ tính dates
+        → ScheduleLog.write(preview)        # audit
+        ↓
+User confirm
+        ↓
+ProjectOrchestrator.apply_schedule_change()  [@transaction.atomic]
+        1. ScheduleEngine.apply()            # persist dates
+        2. ScheduleLog.write(apply)
+        3. recalculate_project()             # Progress Engine
+        ↓
+Response: changes + impact_summary + rollup snapshot
+```
+
+Dashboard đồng bộ qua `recalculate_project()` + client refresh `wbs-tree` / `dashboard` — **không** embed logic dashboard trong orchestrator.
+
+#### Luồng nghiệp vụ (Auto mode)
+
+```
+User sửa planned_end_date Phase A
+        ↓
+POST /projects/{id}/schedule/preview/
+        ↓
+Orchestrator → ScheduleEngine.forward_pass()
+        ↓
+Response: impact_summary + changes[]
+        ↓
+User xác nhận → POST /schedule/apply/
+        ↓
+Orchestrator: apply dates → log → recalculate progress
+```
+
+**Manual mode:** PATCH dates trực tiếp; orchestrator chỉ ghi log `manual_date_change` (optional) + signal recalculate.
+
+#### Database Sprint 2
+
+**Migration `0068_project_schedule_engine.py`:**
+
+| Bảng / Cột | Mô tả |
+|------------|-------|
+| `project_schedule_dependencies` | Multi-level pred/succ + FS + lag |
+| `projects.schedule_mode` | `manual` \| `auto` |
+| `projects.rollup_strategy` | `default` (Progress Strategy config) |
+| `project_schedule_logs` | Audit đầy đủ |
+
+**Không tạo** baseline tables trong Sprint 2 (dời Sprint 5).
+
+#### API Sprint 2
+
+| Method | Endpoint | Mô tả |
+|--------|----------|-------|
+| GET | `/api/projects/{id}/dependencies/` | List FS links |
+| POST | `/api/project-task-dependencies/` | Create FS (validate cycle) |
+| DELETE | `/api/project-task-dependencies/{id}/` | Remove link |
+| POST | `/api/projects/{id}/schedule/preview/` | Preview auto shift |
+| POST | `/api/projects/{id}/schedule/apply/` | Commit shift |
+| PATCH | `/api/projects/{id}/` | `{ "schedule_mode": "auto" }` |
+
+**WBS API mở rộng:** `dependencies[]` populated; node optional `predecessor_ids[]`.
+
+#### Frontend Sprint 2
+
+| Component | Mô tả |
+|-----------|-------|
+| `ScheduleModeToggle.jsx` | Manual / Auto trên toolbar Workspace |
+| `DependencyLinkModal.jsx` | Chọn predecessor → successor (FS) — đơn giản, không drag phức tạp Sprint 2 |
+| `SchedulePreviewModal.jsx` | Bảng thay đổi → Áp dụng / Hủy |
+| `ProjectDetail.jsx` | Khi Auto + đổi date → preview trước khi save |
+
+**Gantt arrows:** Sprint 3 (cùng timeline header) — Sprint 2 chỉ CRUD dependency + preview list.
 
 ---
 
-### 3.2. `POST /api/projects/{id}/recalculate/`
+## 3. Lộ trình Sprint mới
 
-**Mục đích:** Trigger rollup toàn bộ project sau khi FE lưu thay đổi leaf (task/subtask).
+```
+Sprint 1 ✅  Foundation (rollup, WBS API, workspace UX, virtual rows dọc)
+    │
+Sprint 2     Progress Strategy + Schedule Engine (FS, Auto Shift, Manual/Auto)
+    │
+Sprint 3     Gantt Timeline Header + Zoom + Horizontal Virtual
+    │
+Sprint 4     Export PDF/Excel/Multi-page (single wbs-tree source)
+    │
+Sprint 5     Baseline + Critical Path
+    │
+Sprint 6     Resource Utilization + Earned Value (SPI/CPI)
+```
 
-**Request body (optional):**
+---
+
+### Sprint 2 — Schedule Engine + Progress Strategy
+
+**Mục tiêu:** Nền scheduling; dependency FS; auto shift; refactor progress engine.
+
+| # | Backend | Frontend |
+|---|---------|----------|
+| 2.1 | Migration 0068: dependencies, schedule_mode, schedule_logs | — |
+| 2.2 | `schedule/dependency_graph.py`, `fs_constraint.py` | — |
+| 2.3 | `schedule/forward_scheduler.py`, `schedule_engine.py` | — |
+| 2.4 | API dependencies + schedule preview/apply | `projectApi.js` wrappers |
+| 2.5 | Refactor `progress/` Strategy Pattern | — |
+| 2.6 | Tests: cycle detection, FS shift, strategy priority | — |
+| 2.7 | Populate `wbs-tree.dependencies` | `ScheduleModeToggle`, `DependencyLinkModal` |
+| 2.8 | — | `SchedulePreviewModal` |
+| 2.9 | — | Task modal: field **Giờ KH** (planned_effort) |
+| 2.10 | — | Inline date save → preview khi Auto mode |
+
+**DoD Sprint 2:**
+
+- [ ] Tạo FS A→B; đổi finish A (Auto) → preview B dời → apply → WBS + Gantt khớp
+- [ ] Manual mode: đổi finish A → B không đổi
+- [ ] Circular dependency bị reject
+- [ ] Progress rollup: effort > duration > manual weight > average (unit test)
+- [ ] Không regression Sprint 1 workspace columns
+
+**Effort ước lượng:** 10–14 dev-days (1 BE + 1 FE)
+
+**Rollback:** `migrate app 0067`; revert code; `schedule_mode=manual` default → hành vi cũ
+
+---
+
+### Sprint 3 — Gantt Timeline + Zoom + Performance
+
+| # | Hạng mục |
+|---|----------|
+| 3.1 | Header 4 tầng: Năm / Tháng / Tuần / Ngày |
+| 3.2 | Weekend highlight; stub `HolidayProvider` |
+| 3.3 | Zoom Day / Week / Month (3 mức — đủ dùng) |
+| 3.4 | Horizontal virtual timeline (viewport ± buffer) |
+| 3.5 | Dependency arrows SVG trên Gantt |
+| 3.6 | Ant Design Table `virtual` tune / flat visible rows nếu cần |
+
+**DoD:** 365 ngày × 500 visible rows — scroll mượt; zoom không reload toàn tree.
+
+**Effort:** 10–12 dev-days
+
+---
+
+### Sprint 4 — Report (PDF / Excel / Multi-page)
+
+| # | Hạng mục |
+|---|----------|
+| 4.1 | Refactor `ProjectReportExport` → data từ `wbs-tree` only |
+| 4.2 | Deprecate `buildWbsTreeFromReport` export path |
+| 4.3 | Multi-page: chia theo tháng hoặc quý (param) |
+| 4.4 | Excel `.xlsx` server-side hoặc sheetjs — cùng schema wbs-tree |
+| 4.5 | `full-report` chỉ meta/KPI |
+
+**DoD:** Sửa task trên Workspace → export PDF/Excel khớp 100%.
+
+**Effort:** 8–10 dev-days
+
+---
+
+### Sprint 5 — Baseline + Critical Path
+
+| # | Hạng mục |
+|---|----------|
+| 5.1 | Migration: `project_baselines`, `project_baseline_items` |
+| 5.2 | `project_baseline.py`, snapshot/restore |
+| 5.3 | `project_critical_path.py` — CPM forward/backward |
+| 5.4 | `wbs-tree?include_baseline=true`; highlight critical |
+| 5.5 | UI: BaselineModal, critical styling |
+
+**Effort:** 10–12 dev-days
+
+---
+
+### Sprint 6 — Resource + Earned Value
+
+| # | Hạng mục |
+|---|----------|
+| 6.1 | Resource utilization heatmap |
+| 6.2 | EV metrics: PV, EV, AC, SPI, CPI |
+| 6.3 | Progress strategy `earned_value` plug-in |
+| 6.4 | Dashboard mở rộng cho Ban GĐ |
+
+**Effort:** 12–15 dev-days
+
+---
+
+## 4. Ma trận file bị ảnh hưởng (theo Sprint)
+
+### 4.1. Sprint 2 — Backend
+
+| File | Vai trò | Impact |
+|------|---------|--------|
+| `backend/app/migrations/0068_project_schedule_engine.py` | **Mới** — dependencies, schedule_mode | High |
+| `backend/app/models.py` | `ProjectTaskDependency`, `ProjectScheduleLog`, `schedule_mode` | High |
+| `backend/app/services/schedule/*.py` | **Mới** — Schedule Engine | Critical |
+| `backend/app/services/progress/*.py` | **Mới** — Strategy refactor (tách từ `project_progress.py`) | High |
+| `backend/app/services/project_rollup.py` | Gọi ProgressRollupEngine + ScheduleEngine post-date-change | High |
+| `backend/app/services/project_wbs_tree.py` | Populate `dependencies[]` | Medium |
+| `backend/app/views.py` | Dependency ViewSet, schedule preview/apply | High |
+| `backend/app/serializers.py` | Dependency, schedule DTOs | Medium |
+| `backend/app/urls.py` | Router mới | Low |
+| `backend/app/signals.py` | Optional: date change → schedule preview hook | Medium |
+| `backend/app/tests/test_project_schedule.py` | **Mới** | High |
+| `backend/app/tests/test_project_rollup.py` | Update strategy tests | High |
+
+### 4.2. Sprint 2 — Frontend
+
+| File | Vai trò | Impact |
+|------|---------|--------|
+| `frontend/src/pages/projects/api/projectApi.js` | schedule + dependency API | High |
+| `frontend/src/pages/projects/workspace/ScheduleModeToggle.jsx` | **Mới** | Medium |
+| `frontend/src/pages/projects/workspace/DependencyLinkModal.jsx` | **Mới** | Medium |
+| `frontend/src/pages/projects/workspace/SchedulePreviewModal.jsx` | **Mới** | High |
+| `frontend/src/pages/projects/workspace/ProjectWorkspace.jsx` | Toolbar wiring | Medium |
+| `frontend/src/pages/ProjectDetail.jsx` | Auto mode date flow, task modal effort | High |
+| `frontend/src/pages/projects/constants.js` | SCHEDULE_MODE, DEPENDENCY labels | Low |
+| `frontend/src/pages/projects/permissions.js` | Ai được set Auto / edit dependency | Medium |
+
+### 4.3. Sprint 3–6 (tóm tắt)
+
+| Sprint | File chính |
+|--------|------------|
+| 3 | `GanttTimeline.jsx`, `ganttUtils.js`, `GanttPanel.jsx`, `useVirtualRange.js`, `DependencyArrows.jsx` |
+| 4 | `ProjectReportExport.jsx`, deprecate export path trong `buildWbsTree.js`, backend export service (optional) |
+| 5 | `project_baseline.py`, `project_critical_path.py`, `BaselineModal.jsx`, migrations 0069 |
+| 6 | `project_resource_utilization.py`, `ResourceUtilizationPanel.jsx`, EV dashboard |
+
+---
+
+## 5. Database Impact tổng hợp
+
+### Sprint 2 (0068)
+
+```sql
+-- project_task_dependencies
+CREATE TABLE project_task_dependencies (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  predecessor_id BIGINT NOT NULL REFERENCES project_tasks(id) ON DELETE CASCADE,
+  successor_id BIGINT NOT NULL REFERENCES project_tasks(id) ON DELETE CASCADE,
+  dependency_type VARCHAR(4) NOT NULL DEFAULT 'FS',
+  lag_days INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  UNIQUE (predecessor_id, successor_id)
+);
+
+-- projects
+ALTER TABLE projects ADD COLUMN schedule_mode VARCHAR(20) NOT NULL DEFAULT 'manual';
+ALTER TABLE projects ADD COLUMN rollup_strategy VARCHAR(32) NOT NULL DEFAULT 'default';
+
+-- project_schedule_logs
+CREATE TABLE project_schedule_logs (...);
+```
+
+**Rollback 0068:** `migrate app 0067_merge` — xóa bảng dependency; `schedule_mode` mất; dates live không đổi.
+
+### Sprint 5 (0069 — dự kiến)
+
+- `project_baselines`, `project_baseline_items`, `projects.active_baseline_id`, `project_tasks.is_critical`
+
+---
+
+## 6. API Contract cập nhật (Sprint 2 bổ sung)
+
+### `POST /api/projects/{id}/schedule/preview/`
+
+**Request:**
 
 ```json
 {
-  "scope": "full",
   "trigger": {
     "entity_type": "task",
-    "entity_id": 55
+    "entity_id": 55,
+    "field": "due_date",
+    "old_value": "2026-03-01",
+    "new_value": "2026-03-15"
   }
 }
 ```
 
-| Field | Giá trị | Mô tả |
-|-------|---------|-------|
-| `scope` | `full` (default) / `subtree` | `subtree` = chỉ nhánh từ task cha trở lên (tối ưu) |
-
-**Response 200:**
-
-```json
-{
-  "project_id": 1,
-  "recalculated": true,
-  "overall_progress": 42,
-  "planned_progress": 50,
-  "variance_percent": -8,
-  "spi": 0.84,
-  "affected_entities": [
-    { "entity_type": "task", "entity_id": 55, "progress_percent": 80 },
-    { "entity_type": "item", "entity_id": 20, "progress_percent": 65 },
-    { "entity_type": "phase", "entity_id": 10, "progress_percent": 60 },
-    { "entity_type": "project", "entity_id": 1, "overall_progress": 42 }
-  ],
-  "weights_recalculated": [
-    { "entity_type": "task", "entity_id": 55, "planned_effort": 100, "weight": 67, "weight_override": false }
-  ]
-}
-```
-
-**Response 409:** Đang có recalculate khác chạy (lock).  
-**Side effect:** Ghi DB — cập nhật `progress_percent`, `planned_progress`, `weight` (nếu không override), `overall_progress`.
-
-**Thay thế:** `syncRollupToBackend()` trên Frontend.
-
----
-
-### 3.3. Planned Progress — embedded trong các API
-
-Không có endpoint riêng. `planned_progress`, `variance_percent`, `spi` được trả trong:
-
-| API | Field mới |
-|-----|-----------|
-| `GET /api/projects/{id}/wbs-tree/` | Mọi node |
-| `GET /api/projects/{id}/dashboard/` | Trong `stats` |
-| `GET /api/projects/kpi-summary/` | `avg_planned_progress`, `avg_spi`, `behind_schedule_count` |
-| `GET /api/projects/{id}/full-report/` | Trong `project`, `phases`, `tasks_flat` |
-| `GET /api/projects/` (list) | `planned_progress`, `variance_percent`, `spi` trên mỗi project |
-
-#### `GET /api/projects/{id}/dashboard/` — Response mở rộng
-
-```json
-{
-  "project": { "...": "..." },
-  "stats": {
-    "overall_progress": 42,
-    "planned_progress": 50,
-    "variance_percent": -8,
-    "spi": 0.84,
-    "schedule_status": "behind",
-    "phases_total": 3,
-    "phases_completed": 0,
-    "items_total": 12,
-    "items_completed": 2,
-    "tasks_total": 45,
-    "tasks_completed": 10,
-    "tasks_in_progress": 20,
-    "tasks_overdue": 5,
-    "assignments_count": 8,
-    "days_remaining": 189
-  },
-  "phases": [
-    {
-      "id": 10,
-      "name": "Giai đoạn 1",
-      "progress": 60,
-      "planned_progress": 55,
-      "variance_percent": 5,
-      "spi": 1.09,
-      "status": "in_progress",
-      "items_total": 4,
-      "items_completed": 1
-    }
-  ]
-}
-```
-
-**`schedule_status` enum:** `ahead` (variance > +5), `on_track` (-5 ≤ variance ≤ +5), `behind` (variance < -5).
-
-#### Công thức (Backend only)
-
-```
-planned_progress (leaf) = elapsed_days / total_days × 100
-  where elapsed = clamp(today - start_date, 0, total_days)
-        total_days = finish_date - start_date (min 1)
-
-variance_percent = actual_progress - planned_progress
-spi = actual / planned  (if planned > 0, else null)
-
-rollup planned_progress (parent) = duration-weighted average of children
-```
-
----
-
-### 3.4. Dependency API (FS only — Sprint 3)
-
-#### `GET /api/projects/{id}/dependencies/`
-
-**Response 200:**
-
-```json
-{
-  "project_id": 1,
-  "dependencies": [
-    {
-      "id": 1,
-      "predecessor_id": 50,
-      "predecessor_name": "Task A",
-      "successor_id": 51,
-      "successor_name": "Task B",
-      "dependency_type": "FS",
-      "lag_days": 0
-    }
-  ]
-}
-```
-
-#### `POST /api/project-task-dependencies/`
-
-**Request:**
-
-```json
-{
-  "project": 1,
-  "predecessor": 50,
-  "successor": 51,
-  "dependency_type": "FS",
-  "lag_days": 0
-}
-```
-
-**Response 201:** Object dependency đầy đủ.
-
-**Response 400:**
-
-```json
-{
-  "error": "circular_dependency",
-  "message": "Thêm liên kết này tạo vòng lặp phụ thuộc.",
-  "cycle": [50, 51, 52, 50]
-}
-```
-
-**Validation:**
-- `predecessor` và `successor` cùng `project_id`
-- `predecessor != successor`
-- Không tạo cycle (DFS)
-- Sprint 3: `dependency_type` phải là `FS` (reject SS/FF/SF với 400)
-
-#### `PATCH /api/project-task-dependencies/{id}/`
-
-**Request:** `{ "lag_days": 2 }`  
-**Response 200:** Object updated.
-
-#### `DELETE /api/project-task-dependencies/{id}/`
-
-**Response 204.**
-
-#### `POST /api/projects/{id}/validate-dependencies/`
-
-**Response 200:**
-
-```json
-{
-  "valid": true,
-  "cycles": [],
-  "orphan_dependencies": []
-}
-```
-
----
-
-### 3.5. Baseline API (Sprint 3)
-
-#### `GET /api/projects/{id}/baselines/`
-
-**Response 200:**
-
-```json
-{
-  "project_id": 1,
-  "active_baseline_id": 3,
-  "baselines": [
-    {
-      "id": 3,
-      "name": "Baseline tháng 1/2026",
-      "description": "Kế hoạch gốc",
-      "is_active": true,
-      "snapshot_at": "2026-01-15T09:00:00+07:00",
-      "created_by_name": "Nguyễn Văn A",
-      "item_count": 57
-    }
-  ]
-}
-```
-
-#### `POST /api/projects/{id}/baselines/`
-
-**Request:**
-
-```json
-{
-  "name": "Baseline tháng 6/2026",
-  "description": "Sau điều chỉnh scope",
-  "set_active": true
-}
-```
-
-**Response 201:**
-
-```json
-{
-  "id": 4,
-  "name": "Baseline tháng 6/2026",
-  "is_active": true,
-  "snapshot_at": "2026-06-25T10:00:00+07:00",
-  "items_created": 57
-}
-```
-
-**Side effect:** Snapshot toàn bộ phase/item/task dates + progress + weight/effort vào `project_baseline_items`. **Không sửa** dữ liệu live.
-
-#### `GET /api/projects/{id}/baselines/{bid}/`
-
-**Response 200:** Baseline metadata + `items[]` với so sánh live vs baseline.
-
-```json
-{
-  "id": 3,
-  "name": "Baseline tháng 1/2026",
-  "items": [
-    {
-      "entity_type": "task",
-      "entity_id": 50,
-      "entity_name": "Task A",
-      "baseline_start": "2026-01-01",
-      "baseline_finish": "2026-01-15",
-      "live_start": "2026-01-01",
-      "live_finish": "2026-01-20",
-      "start_variance_days": 0,
-      "finish_variance_days": 5
-    }
-  ]
-}
-```
-
-#### `POST /api/projects/{id}/baselines/{bid}/set-active/`
-
-**Response 200:** `{ "active_baseline_id": 3 }`  
-**Side effect:** `is_active=false` cho baseline cũ; `is_active=true` cho baseline mới; cập nhật `projects.active_baseline_id`.
-
-#### `DELETE /api/projects/{id}/baselines/{bid}/`
-
-**Response 204.**  
-**Ràng buộc:** Không xóa nếu là active baseline (phải set active khác trước).
-
----
-
-### 3.6. Auto Schedule API (Sprint 4)
-
-#### `POST /api/projects/{id}/schedule/reschedule/`
-
-**Request:**
-
-```json
-{
-  "trigger": {
-    "entity_type": "phase",
-    "entity_id": 10,
-    "field": "planned_end_date",
-    "old_value": "2026-01-31",
-    "new_value": "2026-02-15"
-  },
-  "preview": true
-}
-```
-
-| Field | Mô tả |
-|-------|-------|
-| `preview` | `true` = chỉ tính, không ghi DB; `false` = commit thay đổi |
-| `trigger.entity_type` | `task` / `phase` |
-| `trigger.field` | `start_date`, `planned_end_date`, `due_date` |
-
-**Response 200 (preview):**
+**Response:**
 
 ```json
 {
@@ -679,464 +564,91 @@ rollup planned_progress (parent) = duration-weighted average of children
   "schedule_mode": "auto",
   "changes": [
     {
-      "entity_type": "phase",
-      "entity_id": 11,
-      "name": "Giai đoạn 2",
-      "field": "start_date",
-      "old_value": "2026-02-01",
-      "new_value": "2026-02-16",
-      "reason": "FS dependency from phase-10 finish + 1 day"
-    },
-    {
       "entity_type": "task",
       "entity_id": 60,
-      "name": "Task X",
-      "field": "due_date",
-      "old_value": "2026-02-28",
-      "new_value": "2026-03-15",
-      "reason": "FS successor cascade"
+      "name": "Task B",
+      "field": "start_date",
+      "old_value": "2026-03-02",
+      "new_value": "2026-03-16",
+      "reason": "FS: predecessor task-55 finish + lag 0 + 1 day"
     }
   ],
-  "affected_count": 12,
+  "affected_count": 1,
   "warnings": []
 }
 ```
 
-**Response 200 (commit):** Giống preview + `"committed": true`, `"log_id": 5`.  
-**Response 400:** `schedule_mode=manual` → `{ "error": "manual_mode", "message": "..." }`  
-**Side effect (commit):** Cập nhật dates; gọi `recalculate`; ghi `project_schedule_logs`.
-
-#### `GET /api/projects/{id}/schedule/critical-path/`
-
-**Response 200:**
+**Response 400 (manual mode):**
 
 ```json
-{
-  "project_id": 1,
-  "critical_tasks": [
-    { "id": 50, "name": "Task A", "total_float": 0 },
-    { "id": 51, "name": "Task B", "total_float": 0 }
-  ],
-  "critical_phases": [
-    { "id": 10, "name": "Giai đoạn 1" }
-  ],
-  "project_duration_days": 365,
-  "calculated_at": "2026-06-25T10:30:00+07:00"
-}
+{ "error": "manual_mode", "message": "Dự án đang ở chế độ Lịch thủ công." }
 ```
 
 ---
 
-### 3.7. Resource Utilization API (Sprint 4)
+## 7. Risk Assessment (Sprint 2)
 
-#### `GET /api/projects/{id}/resource-utilization/`
-
-**Query params:**
-
-| Param | Mặc định | Mô tả |
-|-------|----------|-------|
-| `start_date` | Đầu tuần hiện tại | ISO date |
-| `weeks` | 4 | Số tuần hiển thị heatmap |
-
-**Response 200:**
-
-```json
-{
-  "project_id": 1,
-  "capacity_hours_per_week": 40,
-  "period": {
-    "start_date": "2026-06-23",
-    "end_date": "2026-07-20",
-    "weeks": 4
-  },
-  "users": [
-    {
-      "user_id": 5,
-      "full_name": "Nguyễn Văn A",
-      "overall_utilization_percent": 85,
-      "status": "normal",
-      "active_tasks": 6,
-      "overdue_tasks": 1,
-      "weekly": [
-        {
-          "week_start": "2026-06-23",
-          "assigned_hours": 34,
-          "capacity_hours": 40,
-          "utilization_percent": 85,
-          "status": "normal",
-          "tasks": [
-            { "task_id": 50, "name": "Task A", "hours": 20 }
-          ]
-        }
-      ]
-    },
-    {
-      "user_id": 8,
-      "full_name": "Trần Thị B",
-      "overall_utilization_percent": 120,
-      "status": "overloaded",
-      "weekly": []
-    }
-  ],
-  "heatmap": {
-    "week_labels": ["23/06", "30/06", "07/07", "14/07"],
-    "rows": [
-      { "user_id": 5, "values": [85, 90, 75, 80] },
-      { "user_id": 8, "values": [120, 110, 95, 100] }
-    ]
-  }
-}
-```
-
-**`status` enum:**
-
-| Giá trị | Điều kiện |
-|---------|-----------|
-| `overloaded` | utilization > 100% |
-| `normal` | 80% ≤ utilization ≤ 100% |
-| `underloaded` | utilization < 80% |
-
-**Công thức hours/task/tuần:**
-
-```
-task_hours_in_week = planned_effort × overlap_days(task, week) / task_duration_days
-  (nếu planned_effort NULL → default 8h/ngày × overlap_days)
-```
-
-#### `GET /api/projects/workload/` — mở rộng (backward compatible)
-
-Thêm field vào mỗi user object:
-
-```json
-{
-  "user_id": 5,
-  "full_name": "...",
-  "active_tasks": 6,
-  "overdue_tasks": 1,
-  "utilization_percent": 85,
-  "status": "normal"
-}
-```
-
-Field cũ giữ nguyên — không breaking change.
+| Rủi ro | Mức | Giảm thiểu |
+|--------|-----|------------|
+| Auto shift sai ngày production | **High** | Preview bắt buộc; Manual default |
+| Progress thay đổi sau Strategy refactor | **Medium** | Feature flag; test regression; thông báo PM |
+| Circular dependency data | **Medium** | Validate on create + audit command |
+| Scheduler performance 5000 tasks | **Medium** | Forward pass chỉ subgraph affected |
+| User nhầm Manual/Auto | **Low** | Toggle rõ ràng + confirm modal |
 
 ---
 
-### 3.8. Task PATCH — mở rộng (Sprint 1)
+## 8. Testing Plan (Sprint 2)
 
-#### `PATCH /api/project-tasks/{id}/`
-
-**Request thêm field:**
-
-```json
-{
-  "planned_effort": 100,
-  "weight_override": false,
-  "weight": 67
-}
-```
-
-**Logic:**
-- Nếu gửi `planned_effort` → auto recalc `weight` trong siblings (trừ khi `weight_override=true`)
-- Nếu gửi `weight` + `weight_override=true` → giữ weight thủ công
-- Sau save → signal trigger `recalculate`
-
-**Response:** Task object đầy đủ + optional `rollup_triggered: true`.
+| Loại | Nội dung |
+|------|----------|
+| Unit | FS constraint, cycle DFS, strategy priority chain, forward pass |
+| Integration | Create FS → shift → recalculate → wbs-tree dates |
+| Regression | Sprint 1 workspace columns, pagination, rollup leaf edit |
+| UAT | PM: tạo dependency, Auto shift 3 task; Manual không shift |
+| Performance | Preview < 2s với 1000 task / 200 dependencies |
 
 ---
 
-## PHẦN 4 — Rollout Plan (Production)
+## 9. Checklist trước Sprint 2 Implementation
 
-### Bước 1 — Deploy DB
-
-| # | Hành động | Chi tiết |
-|---|-----------|----------|
-| 1.1 | Backup database | Full backup MySQL trước migration |
-| 1.2 | Maintenance window | Thông báo PM: read-only 15–30 phút (chỉ khi chạy data migration 0066) |
-| 1.3 | Chạy migration | `python manage.py migrate app 0066` (Phase 1) |
-| 1.4 | Verify schema | Kiểm tra cột mới: `SHOW COLUMNS FROM project_tasks` |
-| 1.5 | Chạy data migration | Rollup toàn bộ project — script `recalculate_all_projects` (management command) |
-| 1.6 | Spot check | So sánh 3–5 project: `overall_progress` trước/sau migration (chênh lệch chấp nhận được nếu trước đó FE/BE lệch) |
-
-**Phase 2 (sau Sprint 3–4):** Lặp lại với `0067`, `0068` — ít rủi ro hơn vì chỉ thêm bảng mới.
+- [x] Product Owner **APPROVED có điều kiện** Design Document v2.1
+- [x] Schedule Engine đa cấp Project → Phase → Item → Task
+- [x] Cycle Detection backend trước khi lưu
+- [x] Impact Summary trong preview/apply
+- [x] Schedule Log audit (preview + apply)
+- [x] Orchestrator tách Progress / Schedule Engine
+- [ ] Chạy migration `0068` trên staging
+- [ ] Chạy `python manage.py test app.tests.test_project_schedule app.tests.test_project_rollup`
+- [ ] UAT: PM tạo FS phase→phase, Auto shift + preview
 
 ---
 
-### Bước 2 — Deploy Backend
+## 10. Out of Scope (không làm trừ khi yêu cầu mới)
 
-| # | Hành động | Chi tiết |
-|---|-----------|----------|
-| 2.1 | Deploy code Backend | Branch release, không có breaking API removals |
-| 2.2 | Restart Gunicorn/uWSGI | |
-| 2.3 | Smoke test API | `GET /projects/1/wbs-tree/`, `POST /projects/1/recalculate/`, `GET /projects/1/dashboard/` |
-| 2.4 | Monitor logs | Watch error rate 30 phút |
-| 2.5 | Feature flag (optional) | `PM_BACKEND_ROLLUP=true` env — nếu cần rollback nhanh mà không revert migration |
-
-**Rollback Backend:** Deploy image/tag trước đó. API cũ vẫn hoạt động; field mới bị ignore bởi code cũ.
-
----
-
-### Bước 3 — Deploy Frontend
-
-| # | Hành động | Chi tiết |
-|---|-----------|----------|
-| 3.1 | Build production | `npm run build` |
-| 3.2 | Deploy static assets | |
-| 3.3 | Hard refresh / cache bust | Đảm bảo user không dùng bundle cũ (còn `rollupSync`) |
-| 3.4 | Smoke test UI | Workspace load, inline edit task, dashboard KPI |
-
-**Rollback Frontend:** Deploy bundle trước. **Lưu ý:** Bundle cũ vẫn rollup FE → có thể ghi đè BE tạm thời. Rollback FE + BE cùng lúc nếu cần.
-
-**Thứ tự deploy khuyến nghị:** DB → Backend → Frontend (trong cùng maintenance window hoặc Backend trước Frontend tối đa 24h nếu API backward compatible).
+| Hạng mục | Sprint dự kiến |
+|----------|----------------|
+| Gantt Zoom | Sprint 3 (không Sprint 2) |
+| PDF/Excel unified export | Sprint 4 |
+| Baseline / CPM | Sprint 5 |
+| SPI/CPI / EV đầy đủ | Sprint 6 |
+| MS Project import/export | Không có kế hoạch |
+| SS/FF/SF dependencies | Sau Sprint 2 ổn định |
 
 ---
 
-### Bước 4 — Data Validation
+## Phụ lục — So sánh lộ trình cũ vs mới
 
-| # | Kiểm tra | Tiêu chí pass |
-|---|----------|---------------|
-| 4.1 | Progress consistency | `wbs-tree` project % = `dashboard` overall_progress = `projects` list overall_progress |
-| 4.2 | No FE rollup | Sửa task % → chỉ 1 request PATCH + 1 POST recalculate; không có PATCH hàng loạt phase/item |
-| 4.3 | Planned progress | Dự án có dates → planned_progress > 0 |
-| 4.4 | SPI sanity | Dự án đúng tiến độ → SPI ≈ 1.0; chậm → SPI < 1 |
-| 4.5 | Weight auto | Nhập effort 100 + 50 → weight 67 + 33 |
-| 4.6 | Weight override | Set override → đổi effort không đổi weight |
-| 4.7 | PDF export | Báo cáo PDF khớp Workspace |
-| 4.8 | Regression | CRUD phase/item/task/subtask, phân quyền, accept/close project |
-
-**Script validation (management command đề xuất):**
-
-```bash
-python manage.py validate_project_progress --project-id=1
-python manage.py validate_project_progress --all
-```
+| Hạng mục | Plan v1.0 | Plan v2.0 (approved direction) |
+|----------|-----------|--------------------------------|
+| Sprint 2 | FE SSOT + Dashboard columns | **Schedule Engine + Progress Strategy** |
+| Sprint 3 | Baseline + FS | **Gantt Timeline + Zoom + Virtual** |
+| Sprint 4 | Auto Schedule + CPM | **Report PDF/Excel unified** |
+| Sprint 5 | — | **Baseline + Critical Path** |
+| Sprint 6 | — | **Resource + EV (SPI/CPI)** |
+| Progress priority | Weight / duration mixed | **Strategy: effort → duration → manual → avg** |
+| Export source | Dual (full-report + client tree) | **wbs-tree only** |
 
 ---
 
-### Bước 5 — User Acceptance Test (UAT)
-
-| # | Kịch bản | Người test | Pass criteria |
-|---|----------|------------|---------------|
-| UAT-1 | PM mở Workspace, sửa % task lá | PM | WBS parent % cập nhật sau refresh; KPI tab khớp |
-| UAT-2 | PM nhập planned_effort | PM | Weight tự tính; item % weighted đúng |
-| UAT-3 | Dashboard "dự án chậm" | PM | SPI < 1, variance âm, màu đỏ hiển thị |
-| UAT-4 | Xuất PDF báo cáo | PM | Có cột Planned %, Variance |
-| UAT-5 | Tạo baseline | PM | Gantt hiện baseline bar; live data không đổi |
-| UAT-6 | Tạo FS dependency | PM | Arrow trên Gantt; validate circular |
-| UAT-7 | Auto schedule preview | PM | Sửa ngày phase → preview → apply → successors dời |
-| UAT-8 | Manual mode | PM | Sửa ngày → không cascade |
-| UAT-9 | Critical path | PM | Task critical highlight đỏ |
-| UAT-10 | Resource heatmap | PM | Overload user hiển thị đỏ |
-| UAT-11 | Observer read-only | Observer | Không sửa được; vẫn xem KPI |
-| UAT-12 | Dự án cũ (không effort) | PM | Vẫn hoạt động; simple average |
-
-**UAT Phase 1 only:** UAT-1 đến UAT-4.  
-**UAT Phase 2:** UAT-5 đến UAT-12.
-
----
-
-## PHẦN 5 — Risk Assessment
-
-### 5.1. Rủi ro kỹ thuật
-
-| ID | Rủi ro | Mức | Biện pháp giảm thiểu |
-|----|--------|-----|----------------------|
-| T1 | FE/BE deploy lệch pha → duplicate rollup | Cao | Deploy đồng bộ; xóa `rollupSync` trong cùng release FE |
-| T2 | Signal `post_save` gây recalculate loop | Trung bình | `update_fields` + flag `_skip_recalculate`; debounce 500ms |
-| T3 | Circular dependency khi import data | Trung bình | Validate API + management command audit |
-| T4 | Auto schedule preview khác commit | Cao | Dùng cùng function; preview = transaction rollback |
-| T5 | CPM sai khi task không có dates | Trung bình | Skip task không có dates; warning trong response |
-| T6 | MySQL JSON column compatibility | Thấp | `project_schedule_logs.changes_json` — test trên MySQL version production |
-
-### 5.2. Rủi ro dữ liệu
-
-| ID | Rủi ro | Mức | Biện pháp giảm thiểu |
-|----|--------|-----|----------------------|
-| D1 | Migration 0066 thay đổi overall_progress hàng loạt | Cao | Backup trước; log before/after; thông báo PM |
-| D2 | Dữ liệu cũ FE đã sync khác BE calculate | Trung bình | Data migration recalculate; document chênh lệch expected |
-| D3 | Weight override bị ghi đè khi recalculate | Trung bình | Check `weight_override` flag trước auto-calc |
-| D4 | Baseline snapshot thiếu entity mới tạo sau snapshot | Thấp | Baseline là point-in-time; UI hiển thị "không có baseline data" |
-| D5 | Rollback migration mất planned_effort đã nhập | Trung bình | Backup + chỉ rollback khi chưa có user nhập effort |
-
-### 5.3. Rủi ro hiệu năng
-
-| ID | Rủi ro | Mức | Biện pháp giảm thiểu |
-|----|--------|-----|----------------------|
-| P1 | `recalculate` full project >500 tasks chậm | Trung bình | `scope=subtree`; bulk update; benchmark <2s cho 500 tasks |
-| P2 | `wbs-tree` query N+1 | Trung bình | `prefetch_related` phases/items/tasks/subtasks/assignments |
-| P3 | Auto schedule cascade lớn | Cao | Preview không lock DB; commit batch trong 1 transaction |
-| P4 | Resource heatmap 50 users × 12 weeks | Thấp | Cache 5 phút; paginate users |
-| P5 | Data migration 0066 trên production lớn | Trung bình | Chạy off-peak; batch 50 projects/lần |
-
----
-
-## PHẦN 6 — Sprint Planning
-
-**Giả định:** 1 Sprint = 2 tuần (10 ngày làm việc). Team: 1 Backend + 1 Frontend (có thể song song).
-
----
-
-### Sprint 1 — Backend Rollup Engine (Phase 1 core)
-
-**Mục tiêu:** Backend tính được progress 5 tầng, planned progress, auto weight từ effort. API `wbs-tree` và `recalculate` hoạt động.
-
-| # | Công việc | File ảnh hưởng |
-|---|-----------|----------------|
-| 1.1 | Tạo `project_progress.py` — unified rollup formula | `services/project_progress.py` |
-| 1.2 | Tạo `project_effort_weight.py` | `services/project_effort_weight.py` |
-| 1.3 | Tạo `project_planned_progress.py` | `services/project_planned_progress.py` |
-| 1.4 | Tạo `project_rollup.py` — 5-level chain | `services/project_rollup.py` |
-| 1.5 | Tạo `project_wbs_tree.py` | `services/project_wbs_tree.py` |
-| 1.6 | Migration 0066 | `migrations/0066_*.py` |
-| 1.7 | Sửa models — field mới + delegate calculate | `models.py` |
-| 1.8 | Tạo signals debounced recalculate | `signals.py`, `apps.py` |
-| 1.9 | API `wbs-tree`, `recalculate` | `views.py`, `urls.py` |
-| 1.10 | Mở rộng serializers | `serializers.py` |
-| 1.11 | Mở rộng dashboard + kpi-summary | `views.py` |
-| 1.12 | Unit tests rollup + planned progress | `tests/test_project_rollup.py` |
-| 1.13 | Management command `recalculate_all_projects` | `management/commands/` |
-
-**Tiêu chí hoàn thành (DoD):**
-- [ ] `POST /recalculate/` cập nhật đúng 5 tầng trên test project có subtasks
-- [ ] Không weight → simple average; có weight → weighted average
-- [ ] `planned_effort` 100+50 → weight 67+33 tự động
-- [ ] `weight_override=true` → không auto đổi weight
-- [ ] `GET /wbs-tree/` trả JSON đúng schema
-- [ ] `GET /dashboard/` có planned_progress, variance, spi, schedule_status
-- [ ] Unit test pass ≥ 90% coverage trên services mới
-- [ ] Migration 0066 chạy OK trên staging
-
----
-
-### Sprint 2 — Frontend: SSOT + Dashboard (Phase 1 UI)
-
-**Mục tiêu:** Frontend bỏ rollup; đọc `wbs-tree`; Dashboard hiển thị Planned/Actual/Variance/SPI.
-
-| # | Công việc | File ảnh hưởng |
-|---|-----------|----------------|
-| 2.1 | Tạo `projectApi.js` | `api/projectApi.js` |
-| 2.2 | Tạo `mapWbsTreeResponse.js` | `workspace/mapWbsTreeResponse.js` |
-| 2.3 | Refactor `buildWbsTree.js` — bỏ rollup, giữ helpers | `buildWbsTree.js` |
-| 2.4 | Deprecate `rollupSync.js` | `rollupSync.js` |
-| 2.5 | Sửa `ProjectDetail.jsx` — fetch wbs-tree, POST recalculate | `ProjectDetail.jsx` |
-| 2.6 | Sửa `WbsTreeTable.jsx` — cột Planned, Variance, Effort | `WbsTreeTable.jsx` |
-| 2.7 | Sửa `InlineEditCell.jsx` — planned_effort input | `InlineEditCell.jsx` |
-| 2.8 | Tạo `DashboardScheduleKpi.jsx` | `DashboardScheduleKpi.jsx` |
-| 2.9 | Sửa `Projects.jsx` — KPI SPI, behind count | `Projects.jsx` |
-| 2.10 | Sửa `ProjectReportExport.jsx` — dùng BE data | `ProjectReportExport.jsx` |
-| 2.11 | CSS cột mới, màu variance | `projectWorkspace.css` |
-| 2.12 | Integration test manual trên staging | — |
-
-**Tiêu chí hoàn thành (DoD):**
-- [ ] Không còn `rollupProgress()` / `applyRollup()` tính toán trên FE
-- [ ] Sửa task % → PATCH + recalculate → WBS refresh khớp dashboard
-- [ ] Dashboard hiển thị "Chậm tiến độ" khi SPI < 1
-- [ ] Inline edit planned_effort → weight cập nhật sau refresh
-- [ ] PDF export khớp Workspace
-- [ ] UAT-1 đến UAT-4 pass
-
-**Milestone:** **Phase 1 Production Release** (DB 0066 + Backend + Frontend Sprint 2).
-
----
-
-### Sprint 3 — Baseline + Dependency FS (Phase 2a)
-
-**Mục tiêu:** Snapshot baseline; tạo FS dependency; validate circular.
-
-| # | Công việc | File ảnh hưởng |
-|---|-----------|----------------|
-| 3.1 | Migration 0067 | `migrations/0067_*.py` |
-| 3.2 | Models baseline + dependency | `models.py` |
-| 3.3 | `project_baseline.py` service | `services/project_baseline.py` |
-| 3.4 | `project_dependency.py` service | `services/project_dependency.py` |
-| 3.5 | Baseline + Dependency ViewSets | `views.py`, `urls.py`, `serializers.py` |
-| 3.6 | Mở rộng `wbs-tree` — include dependencies, baseline dates | `project_wbs_tree.py`, `views.py` |
-| 3.7 | `ScheduleModeToggle.jsx` | `workspace/ScheduleModeToggle.jsx` |
-| 3.8 | `BaselineModal.jsx` | `workspace/BaselineModal.jsx` |
-| 3.9 | `DependencyEditor.jsx` | `workspace/DependencyEditor.jsx` |
-| 3.10 | Wire toolbar `ProjectWorkspace.jsx` | `ProjectWorkspace.jsx` |
-| 3.11 | Permissions baseline/dependency | `permissions.js`, `constants.js` |
-| 3.12 | Admin + backup | `admin.py`, `backup_views.py` |
-| 3.13 | Unit tests dependency | `tests/test_project_dependency.py` |
-
-**Tiêu chí hoàn thành (DoD):**
-- [ ] Tạo baseline không thay đổi live dates/progress
-- [ ] Set active baseline → `wbs-tree?include_baseline=true` trả baseline dates
-- [ ] Tạo FS dependency giữa 2 task
-- [ ] Reject circular dependency với message rõ ràng
-- [ ] Reject SS/FF/SF với 400 (chưa hỗ trợ)
-- [ ] UAT-5, UAT-6 pass
-
----
-
-### Sprint 4 — Auto Schedule + CPM + Resource (Phase 2b)
-
-**Mục tiêu:** Auto schedule preview/apply; critical path; resource utilization heatmap.
-
-| # | Công việc | File ảnh hưởng |
-|---|-----------|----------------|
-| 4.1 | Migration 0068 | `migrations/0068_*.py` |
-| 4.2 | `project_scheduler.py` | `services/project_scheduler.py` |
-| 4.3 | `project_critical_path.py` | `services/project_critical_path.py` |
-| 4.4 | `project_resource_utilization.py` | `services/project_resource_utilization.py` |
-| 4.5 | API reschedule, critical-path, resource-utilization | `views.py` |
-| 4.6 | Mở rộng workload API | `views.py` |
-| 4.7 | `ReschedulePreviewModal.jsx` | `workspace/ReschedulePreviewModal.jsx` |
-| 4.8 | `DependencyArrows.jsx` + Gantt layers | `GanttPanel.jsx`, `GanttBar.jsx`, `GanttTimeline.jsx`, `ganttUtils.js` |
-| 4.9 | `ResourceUtilizationPanel.jsx` + tab mới | `ResourceUtilizationPanel.jsx`, `ProjectDetail.jsx` |
-| 4.10 | Critical path highlight CSS | `projectWorkspace.css` |
-| 4.11 | PDF export baseline + critical | `ProjectReportExport.jsx` |
-| 4.12 | Unit tests scheduler + CPM | `tests/test_project_scheduler.py` |
-
-**Tiêu chí hoàn thành (DoD):**
-- [ ] Manual mode: sửa ngày phase → không cascade
-- [ ] Auto mode: sửa ngày → preview → apply → successors dời đúng FS
-- [ ] Cancel preview → không thay đổi DB
-- [ ] Critical path highlight đúng trên WBS + Gantt
-- [ ] Resource heatmap hiển thị overload (>100% đỏ)
-- [ ] UAT-7 đến UAT-12 pass
-
-**Milestone:** **Phase 2 Production Release** (DB 0067+0068 + Backend + Frontend Sprint 4).
-
----
-
-## PHỤ LỤC A — Ma trận phụ thuộc Sprint
-
-```
-Sprint 1 (BE rollup)
-    └── Sprint 2 (FE SSOT) ──► Phase 1 Release
-            └── Sprint 3 (Baseline + FS)
-                    └── Sprint 4 (Auto Schedule + CPM + Resource) ──► Phase 2 Release
-```
-
-Sprint 3 **không thể** bắt đầu trước khi Sprint 2 hoàn thành (FE phải đọc `wbs-tree` trước khi thêm dependency UI).
-
-Sprint 4 **phụ thuộc** Sprint 3 (cần dependency FS cho scheduler).
-
----
-
-## PHỤ LỤC B — Checklist trước khi bắt đầu code
-
-- [ ] Review và phê duyệt tài liệu này
-- [ ] Xác nhận ngưỡng `schedule_status`: ahead/on_track/behind (±5%)
-- [ ] Xác nhận `capacity_hours_per_week` mặc định = 40
-- [ ] Xác nhận default `planned_effort` khi NULL: 8h/ngày × duration
-- [ ] Staging environment sẵn sàng
-- [ ] Backup policy cho migration 0066
-- [ ] Lịch UAT với PM thực tế
-
----
-
-## PHỤ LỤC C — Out of Scope (Phase 3 — tương lai)
-
-| Hạng mục | Ghi chú |
-|----------|---------|
-| Dependency SS/FF/SF | Sau khi FS + Auto Schedule ổn định 2–3 tháng |
-| Earned Value Management (PV/EV/AC/CPI) | Cần module cost |
-| Export Excel .xlsx | Backlog hiện có |
-| Multi-project portfolio Gantt | |
-| Xóa legacy components | `ProjectGantt.jsx`, `ProjectCalendar.jsx` |
-
----
-
-*Tài liệu này chỉ là kế hoạch triển khai. Không có code hay migration nào được tạo cho đến khi được phê duyệt.*
+*Tài liệu v2.0 phản ánh điều chỉnh kiến trúc sau Sprint 1. **Không triển khai Sprint 2 cho đến khi nhận APPROVED.***

@@ -8,7 +8,7 @@ from .models import (
     MaintenanceReport,
     Equipment, Incident, IncidentEquipment, IncidentAssignment, UserBuildingAssignment, PersonnelTask, WorkLog,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
-    ProjectTaskDocument,
+    ProjectTaskDocument, ProjectScheduleDependency, ProjectScheduleLog,
     MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
     Backup, BackupSchedule, LoginHistory, SystemLog
 )
@@ -978,6 +978,59 @@ class ProjectSerializer(serializers.ModelSerializer):
                 data['assigned_to'] = None
         
         return super().update(instance, data)
+
+
+class ProjectScheduleDependencySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProjectScheduleDependency
+        fields = [
+            'id', 'project', 'predecessor_type', 'predecessor_id',
+            'successor_type', 'successor_id', 'dependency_type', 'lag_days', 'created_at',
+        ]
+        read_only_fields = ['id', 'created_at']
+
+    def validate(self, attrs):
+        from app.services.schedule.dependency_graph import validate_no_cycle_for_project
+        from app.services.schedule.entity_ref import EntityRef
+
+        project = attrs.get('project') or getattr(self.instance, 'project', None)
+        pred_type = attrs.get('predecessor_type', getattr(self.instance, 'predecessor_type', None))
+        pred_id = attrs.get('predecessor_id', getattr(self.instance, 'predecessor_id', None))
+        succ_type = attrs.get('successor_type', getattr(self.instance, 'successor_type', None))
+        succ_id = attrs.get('successor_id', getattr(self.instance, 'successor_id', None))
+        dep_type = attrs.get('dependency_type', 'FS')
+
+        if dep_type != 'FS':
+            raise serializers.ValidationError({'dependency_type': 'Chỉ hỗ trợ FS trong Sprint 2.'})
+
+        if pred_type == succ_type and pred_id == succ_id:
+            raise serializers.ValidationError('Predecessor và successor không được trùng nhau.')
+
+        if not project:
+            raise serializers.ValidationError({'project': 'Required'})
+
+        cycle = validate_no_cycle_for_project(
+            project.id,
+            EntityRef(pred_type, pred_id),
+            EntityRef(succ_type, succ_id),
+            exclude_id=getattr(self.instance, 'id', None),
+        )
+        if cycle:
+            raise serializers.ValidationError({
+                'error': 'circular_dependency',
+                'message': 'Thêm liên kết này tạo vòng lặp phụ thuộc.',
+                'cycle': cycle,
+            })
+        return attrs
+
+
+class ProjectScheduleLogSerializer(serializers.ModelSerializer):
+    triggered_by_name = serializers.CharField(source='triggered_by.full_name', read_only=True)
+
+    class Meta:
+        model = ProjectScheduleLog
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at']
 
 
 class ProjectAssignmentSerializer(serializers.ModelSerializer):

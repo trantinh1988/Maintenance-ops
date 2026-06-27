@@ -13,9 +13,11 @@ import useScrollSync from './useScrollSync'
 import { NODE_TYPES } from './buildWbsTree'
 import { buildSyncedTaskPatch } from './taskStatusProgress'
 import { canEditTask } from '../permissions'
+import ScheduleModeToggle from './ScheduleModeToggle'
+import DependencyLinkModal from './DependencyLinkModal'
 import '../projectWorkspace.css'
 
-const TASK_METRIC_FIELDS = new Set(['start_date', 'due_date', 'progress_percent', 'status'])
+const DATE_FIELDS = new Set(['start_date', 'planned_end_date', 'due_date'])
 
 const ProjectWorkspace = ({
   project,
@@ -36,9 +38,12 @@ const ProjectWorkspace = ({
   onSaveItem,
   onSaveTask,
   onSyncTaskAssignees,
+  onScheduleDateChange,
+  onScheduleModeChange,
 }) => {
   const leftScrollRef = useRef(null)
   const rightScrollRef = useRef(null)
+  const [dependencyModalOpen, setDependencyModalOpen] = useState(false)
   useScrollSync(leftScrollRef, rightScrollRef)
 
   const treeData = useMemo(() => {
@@ -80,6 +85,12 @@ const ProjectWorkspace = ({
   const handleSaveNode = useCallback(
     async (node, field, value) => {
       try {
+        const isDateField = DATE_FIELDS.has(field)
+        if (isDateField && project?.schedule_mode === 'auto' && onScheduleDateChange) {
+          const handled = await onScheduleDateChange(node, field, value)
+          if (handled) return
+        }
+
         if (node.nodeType === NODE_TYPES.PHASE) {
           await onSavePhase?.(node.entityId, { [field]: value })
         } else if (node.nodeType === NODE_TYPES.ITEM) {
@@ -103,7 +114,7 @@ const ProjectWorkspace = ({
         message.error('Không cập nhật được')
       }
     },
-    [onSavePhase, onSaveItem, onSaveTask, onSyncTaskAssignees, onRefresh]
+    [onSavePhase, onSaveItem, onSaveTask, onSyncTaskAssignees, onRefresh, onScheduleDateChange, project?.schedule_mode]
   )
 
   const handleSelectNode = useCallback(
@@ -184,8 +195,27 @@ const ProjectWorkspace = ({
           <Button size="small" icon={<ShrinkOutlined />} onClick={collapseAll}>
             Thu gọn
           </Button>
+          {access?.canEditProject && (
+            <>
+              <ScheduleModeToggle
+                value={project?.schedule_mode}
+                disabled={!access?.canEditProject}
+                onChange={onScheduleModeChange}
+              />
+              <Button size="small" onClick={() => setDependencyModalOpen(true)}>
+                Liên kết FS
+              </Button>
+            </>
+          )}
         </Space>
       </div>
+      <DependencyLinkModal
+        open={dependencyModalOpen}
+        projectId={project?.id}
+        treeData={treeData}
+        onClose={() => setDependencyModalOpen(false)}
+        onCreated={onRefresh}
+      />
       <SplitPane
         defaultRatio={0.48}
         left={

@@ -45,6 +45,11 @@ export const ITEM_STATUS_OPTIONS = [
   { value: 'on_hold', label: 'Tạm dừng', color: 'warning' },
 ]
 
+export const SCHEDULE_MODE_OPTIONS = [
+  { value: 'manual', label: 'Lịch thủ công', color: 'default' },
+  { value: 'auto', label: 'Lịch tự động', color: 'blue' },
+]
+
 export const getOptionLabel = (options, value) =>
   options.find((o) => o.value === value)?.label || value || '-'
 

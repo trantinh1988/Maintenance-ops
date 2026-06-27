@@ -68,6 +68,8 @@ def _task_child_metrics(task: ProjectTask, as_of: date) -> dict:
         'planned_progress': task.planned_progress,
         'duration_days': duration,
         'weight': task.weight,
+        'weight_override': task.weight_override,
+        'planned_effort': float(task.planned_effort) if task.planned_effort else None,
         'start_date': task.start_date,
         'finish_date': task.due_date,
     }

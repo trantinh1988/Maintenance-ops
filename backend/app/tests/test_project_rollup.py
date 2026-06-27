@@ -32,11 +32,22 @@ class ProjectProgressTests(TestCase):
         self.assertEqual(rollup_progress(children), 70)
 
     def test_rollup_duration_weighted(self):
+        from app.services.progress.strategies import rollup_with_strategies
         children = [
             {'progress_percent': 100, 'weight': 0, 'duration_days': 90},
             {'progress_percent': 0, 'weight': 0, 'duration_days': 10},
         ]
-        self.assertEqual(rollup_progress(children), 90)
+        result = rollup_with_strategies(children, strategy_order=['duration', 'average'])
+        self.assertEqual(result, 90)
+
+    def test_rollup_effort_priority(self):
+        from app.services.progress.strategies import rollup_with_strategies
+        children = [
+            {'progress_percent': 100, 'planned_effort': 50, 'duration_days': 10},
+            {'progress_percent': 0, 'planned_effort': 100, 'duration_days': 90},
+        ]
+        result = rollup_with_strategies(children)
+        self.assertEqual(result, 33)
 
     def test_elapsed_and_remaining_days(self):
         start = date(2026, 1, 1)
@@ -107,8 +118,8 @@ class ProjectRollupIntegrationTests(TestCase):
         self.item.refresh_from_db()
         self.assertEqual(self.item.progress_percent, 50)
 
-    def test_recalculate_from_tasks_weighted_by_duration(self):
-        """Longer schedule window contributes more to overall progress."""
+    def test_recalculate_from_tasks_weighted_by_planned_effort(self):
+        """Effort strategy first: 100*50 + 0*100 over 150 effort → 33%."""
         ProjectTask.objects.create(
             project=self.project, phase=self.phase, item=self.item,
             name='Task A', progress_percent=100, planned_effort=50,
@@ -122,9 +133,9 @@ class ProjectRollupIntegrationTests(TestCase):
             due_date=date.today() + timedelta(days=5),
         )
         result = recalculate_project(self.project.id)
-        self.assertEqual(result.overall_progress, 90)
+        self.assertEqual(result.overall_progress, 33)
         self.item.refresh_from_db()
-        self.assertEqual(self.item.progress_percent, 90)
+        self.assertEqual(self.item.progress_percent, 33)
 
     def test_subtask_rollup(self):
         parent = ProjectTask.objects.create(

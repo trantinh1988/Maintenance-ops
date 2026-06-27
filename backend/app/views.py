@@ -672,7 +672,7 @@ from .models import (
     User, Organization, Building, BuildingSystemType, SystemType, Equipment,
     MaintenanceSchedule, MaintenanceLog, Incident, IncidentAssignment, IncidentEquipment,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
-    ProjectTaskDocument,
+    ProjectTaskDocument, ProjectScheduleDependency, ProjectScheduleLog,
     UserBuildingAssignment, IncidentTransfer, PersonnelTask, WorkLog,
     MaintenanceCycle, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory, MaintenanceReport, Repair, Role,
     ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
@@ -684,6 +684,7 @@ from .serializers import (
     IncidentSerializer, IncidentListSerializer, ProjectSerializer, ProjectPhaseSerializer, ProjectItemSerializer,
     ProjectAssignmentSerializer, ProjectTaskSerializer, ProjectTaskAssignmentSerializer, ProjectAcceptanceSerializer,
     ProjectTaskDocumentSerializer, ProjectListSerializer,
+    ProjectScheduleDependencySerializer, ProjectScheduleLogSerializer,
     UserBuildingAssignmentSerializer, IncidentAssignmentSerializer,
     PersonnelTaskSerializer, WorkLogSerializer, MaintenanceCycleSerializer,
     MaintenancePlanSerializer, MaintenancePlanItemSerializer, MaintenanceHistorySerializer, MaintenanceReportSerializer,
@@ -2711,6 +2712,62 @@ class ProjectViewSet(viewsets.ModelViewSet):
             'weights_recalculated': result.weights_recalculated,
         })
 
+    @action(detail=True, methods=['get'], url_path='dependencies')
+    def list_dependencies(self, request, pk=None):
+        project = self.get_object()
+        deps = ProjectScheduleDependency.objects.filter(project_id=project.id).order_by('id')
+        return Response({
+            'project_id': project.id,
+            'dependencies': ProjectScheduleDependencySerializer(deps, many=True).data,
+        })
+
+    @action(detail=True, methods=['post'], url_path='dependencies/validate')
+    def validate_dependencies(self, request, pk=None):
+        from app.services.schedule.dependency_graph import validate_no_cycle_for_project
+        from app.services.schedule.entity_ref import EntityRef
+
+        project = self.get_object()
+        data = request.data
+        try:
+            pred = EntityRef(data['predecessor_type'], int(data['predecessor_id']))
+            succ = EntityRef(data['successor_type'], int(data['successor_id']))
+        except (KeyError, TypeError, ValueError):
+            return Response({'detail': 'Invalid predecessor/successor'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        cycle = validate_no_cycle_for_project(project.id, pred, succ)
+        return Response({
+            'valid': cycle is None,
+            'cycles': [cycle] if cycle else [],
+        })
+
+    @action(detail=True, methods=['post'], url_path='schedule/preview')
+    def schedule_preview(self, request, pk=None):
+        from app.services.project_orchestrator import preview_schedule_change
+
+        project = self.get_object()
+        trigger = request.data.get('trigger') or request.data
+        result = preview_schedule_change(project.id, trigger, user=request.user)
+        if result.get('error') == 'manual_mode':
+            return Response(result, status=http_status.HTTP_400_BAD_REQUEST)
+        return Response(result)
+
+    @action(detail=True, methods=['post'], url_path='schedule/apply')
+    def schedule_apply(self, request, pk=None):
+        from app.services.project_orchestrator import apply_schedule_change
+
+        project = self.get_object()
+        trigger = request.data.get('trigger') or request.data
+        result = apply_schedule_change(project.id, trigger, user=request.user)
+        if result.get('error') == 'manual_mode':
+            return Response(result, status=http_status.HTTP_400_BAD_REQUEST)
+        return Response(result)
+
+    @action(detail=True, methods=['get'], url_path='schedule/logs')
+    def schedule_logs(self, request, pk=None):
+        project = self.get_object()
+        logs = ProjectScheduleLog.objects.filter(project_id=project.id).order_by('-created_at')[:50]
+        return Response(ProjectScheduleLogSerializer(logs, many=True).data)
+
     @action(detail=True, methods=['post'])
     def update_progress(self, request, pk=None):
         """Update project overall progress via full recalculate."""
@@ -3167,6 +3224,16 @@ class ProjectAssignmentViewSet(viewsets.ModelViewSet):
     serializer_class = ProjectAssignmentSerializer
     permission_classes = [IsAuthenticated]
     filterset_fields = ['project', 'user', 'status']
+
+
+class ProjectScheduleDependencyViewSet(viewsets.ModelViewSet):
+    queryset = ProjectScheduleDependency.objects.select_related('project')
+    serializer_class = ProjectScheduleDependencySerializer
+    permission_classes = [IsAuthenticated]
+    filterset_fields = ['project', 'predecessor_type', 'successor_type']
+
+    def perform_create(self, serializer):
+        serializer.save()
 
 
 class ProjectAcceptanceViewSet(viewsets.ReadOnlyModelViewSet):

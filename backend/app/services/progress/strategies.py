@@ -1,0 +1,110 @@
+"""Rollup weight strategies — Strategy Pattern."""
+from __future__ import annotations
+
+from typing import Mapping, Sequence
+
+from app.services.progress.config import resolve_strategy_order
+
+
+def _progress_value(child: Mapping) -> int:
+    if 'progress_percent' in child:
+        return int(child.get('progress_percent') or 0)
+    return int(child.get('progress') or 0)
+
+
+def _weight_value(child: Mapping) -> int:
+    return int(child.get('weight') or 0)
+
+
+def _effort_value(child: Mapping) -> float:
+    raw = child.get('planned_effort')
+    if raw is None:
+        return 0.0
+    return float(raw)
+
+
+def _duration_value(child: Mapping) -> int:
+    return max(int(child.get('duration_days') or 0), 0)
+
+
+def _filter_real(children: Sequence[Mapping], exclude_virtual: bool) -> list:
+    if not exclude_virtual:
+        return list(children)
+    return [
+        c for c in children
+        if c.get('node_type') != 'virtual' and not c.get('is_virtual')
+    ]
+
+
+def _effort_rollup(real: Sequence[Mapping]) -> int | None:
+    efforts = [_effort_value(c) for c in real]
+    total = sum(e for e in efforts if e > 0)
+    if total <= 0:
+        return None
+    weighted = sum(_progress_value(c) * _effort_value(c) for c in real if _effort_value(c) > 0)
+    return int(weighted / total)
+
+
+def _duration_rollup(real: Sequence[Mapping]) -> int | None:
+    total_duration = sum(_duration_value(c) for c in real)
+    if total_duration <= 0:
+        return None
+    weighted = sum(_progress_value(c) * _duration_value(c) for c in real)
+    return int(weighted / total_duration)
+
+
+def _manual_weight_rollup(real: Sequence[Mapping]) -> int | None:
+    manual = [
+        c for c in real
+        if c.get('weight_override') or _weight_value(c) > 0
+    ]
+    if not manual:
+        return None
+    total_weight = sum(_weight_value(c) for c in manual if _weight_value(c) > 0)
+    if total_weight <= 0:
+        return None
+    weighted = sum(
+        _progress_value(c) * _weight_value(c)
+        for c in manual if _weight_value(c) > 0
+    )
+    return int(weighted / total_weight)
+
+
+def _average_rollup(real: Sequence[Mapping]) -> int:
+    if not real:
+        return 0
+    total = sum(_progress_value(c) for c in real)
+    return round(total / len(real))
+
+
+def rollup_with_strategies(
+    children: Sequence[Mapping],
+    *,
+    exclude_virtual: bool = True,
+    strategy_order: Sequence[str] | None = None,
+) -> int:
+    real = _filter_real(children, exclude_virtual)
+    if not real:
+        if not children:
+            return 0
+        return round(sum(_progress_value(c) for c in children) / len(children))
+
+    order = list(strategy_order or resolve_strategy_order())
+    handlers = {
+        'planned_effort': _effort_rollup,
+        'duration': _duration_rollup,
+        'manual_weight': _manual_weight_rollup,
+        'average': lambda r: _average_rollup(r),
+    }
+
+    for name in order:
+        fn = handlers.get(name)
+        if not fn:
+            continue
+        if name == 'average':
+            return fn(real)
+        result = fn(real)
+        if result is not None:
+            return result
+
+    return _average_rollup(real)

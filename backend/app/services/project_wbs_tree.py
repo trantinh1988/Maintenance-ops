@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from django.utils import timezone
 
 from app.models import Project, ProjectTask, ProjectTaskAssignment
+from app.models import ProjectScheduleDependency
 from app.services.project_planned_progress import (
     calc_duration_days,
     calc_elapsed_days,
@@ -349,12 +350,28 @@ def build_wbs_tree(
         'children': phase_nodes,
     }
 
+    deps = list(
+        ProjectScheduleDependency.objects.filter(project_id=project_id).order_by('id')
+    )
+    dependencies = [
+        {
+            'id': d.id,
+            'predecessor_type': d.predecessor_type,
+            'predecessor_id': d.predecessor_id,
+            'successor_type': d.successor_type,
+            'successor_id': d.successor_id,
+            'dependency_type': d.dependency_type,
+            'lag_days': d.lag_days,
+        }
+        for d in deps
+    ]
+
     return {
         'project_id': project.id,
         'schedule_mode': getattr(project, 'schedule_mode', 'manual'),
         'active_baseline_id': getattr(project, 'active_baseline_id', None),
         'as_of': as_of.isoformat(),
         'tree': tree,
-        'dependencies': [],
+        'dependencies': dependencies,
         'generated_at': timezone.now().isoformat(),
     }

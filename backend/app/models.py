@@ -695,6 +695,19 @@ class Project(models.Model):
     # Tiến độ
     overall_progress = models.IntegerField(default=0, help_text='Tiến độ tổng thể (%)')
     planned_progress = models.IntegerField(default=0, help_text='Tiến độ kế hoạch theo thời gian (%)')
+
+    SCHEDULE_MODE_CHOICES = [
+        ('manual', 'Lịch thủ công'),
+        ('auto', 'Lịch tự động'),
+    ]
+    schedule_mode = models.CharField(
+        max_length=20, default='manual', db_index=True,
+        choices=SCHEDULE_MODE_CHOICES, help_text='Manual: không cascade; Auto: FS auto shift',
+    )
+    rollup_strategy = models.CharField(
+        max_length=32, default='default', db_index=True,
+        help_text='Progress rollup strategy config key',
+    )
     
     # Trạng thái
     status = models.CharField(max_length=50, default='planning', db_index=True, choices=STATUS_CHOICES)
@@ -1011,6 +1024,85 @@ class ProjectTaskDocument(models.Model):
 
     def __str__(self):
         return f"{self.task.name} - {self.name}"
+
+
+# =====================================================
+# PROJECT SCHEDULE DEPENDENCY – FS liên kết đa cấp (Project/Phase/Item/Task)
+# =====================================================
+class ProjectScheduleDependency(models.Model):
+    DEPENDENCY_TYPE_CHOICES = [
+        ('FS', 'Finish-to-Start'),
+    ]
+    ENTITY_TYPE_CHOICES = [
+        ('project', 'Dự án'),
+        ('phase', 'Giai đoạn'),
+        ('item', 'Hạng mục'),
+        ('task', 'Công việc'),
+    ]
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='schedule_dependencies')
+    predecessor_type = models.CharField(max_length=20, choices=ENTITY_TYPE_CHOICES)
+    predecessor_id = models.PositiveBigIntegerField()
+    successor_type = models.CharField(max_length=20, choices=ENTITY_TYPE_CHOICES)
+    successor_id = models.PositiveBigIntegerField()
+    dependency_type = models.CharField(max_length=4, default='FS', choices=DEPENDENCY_TYPE_CHOICES)
+    lag_days = models.IntegerField(default=0, help_text='Số ngày nghỉ sau predecessor finish')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'project_schedule_dependencies'
+        indexes = [
+            models.Index(fields=['project_id']),
+            models.Index(fields=['predecessor_type', 'predecessor_id']),
+            models.Index(fields=['successor_type', 'successor_id']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['project_id', 'predecessor_type', 'predecessor_id', 'successor_type', 'successor_id'],
+                name='uniq_project_schedule_dependency',
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.predecessor_type}:{self.predecessor_id} → "
+            f"{self.successor_type}:{self.successor_id} ({self.dependency_type})"
+        )
+
+
+# =====================================================
+# PROJECT SCHEDULE LOG – Audit lịch trình
+# =====================================================
+class ProjectScheduleLog(models.Model):
+    ACTION_CHOICES = [
+        ('preview', 'Xem trước'),
+        ('apply', 'Áp dụng'),
+        ('manual_date_change', 'Sửa ngày thủ công'),
+    ]
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='schedule_logs')
+    triggered_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='project_schedule_logs',
+    )
+    action = models.CharField(max_length=30, choices=ACTION_CHOICES, db_index=True)
+    trigger_entity_type = models.CharField(max_length=20, blank=True, default='')
+    trigger_entity_id = models.PositiveBigIntegerField(null=True, blank=True)
+    trigger_field = models.CharField(max_length=50, blank=True, default='')
+    changes_json = models.JSONField(default=list, blank=True)
+    impact_summary_json = models.JSONField(default=dict, blank=True)
+    committed = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'project_schedule_logs'
+        indexes = [
+            models.Index(fields=['project_id', 'created_at']),
+            models.Index(fields=['project_id', 'committed']),
+        ]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"ScheduleLog project={self.project_id} action={self.action}"
 
 
 # =====================================================
