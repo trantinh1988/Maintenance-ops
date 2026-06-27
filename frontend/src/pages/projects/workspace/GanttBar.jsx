@@ -27,21 +27,6 @@ const GanttBar = ({
 
   const isDragging = dragPreview != null
 
-  const displayBar =
-    isDragging && dragPreview?.bar
-      ? { ...bar, ...dragPreview.bar }
-      : bar
-
-  const tooltipDates = isDragging && dragPreview?.dates ? dragPreview.dates : null
-  const progress = bar.progress ?? 0
-
-  const buildTitle = () => {
-    const start = tooltipDates?.startDate ?? node.startDate
-    const finish = tooltipDates?.finishDate ?? node.finishDate
-    const days = calcDurationDays(start, finish)
-    return `${node.name}: ${formatDisplayDate(start)} → ${formatDisplayDate(finish)} · ${days} ngày (${progress}%)`
-  }
-
   const endDrag = useCallback(() => {
     const session = dragRef.current
     dragRef.current = null
@@ -92,7 +77,7 @@ const GanttBar = ({
 
   const startDrag = useCallback(
     (e, mode) => {
-      if (!canDrag || !chartWidth) return
+      if (!canDrag || !chartWidth || !bar) return
       e.stopPropagation()
       e.preventDefault()
 
@@ -116,7 +101,7 @@ const GanttBar = ({
       document.addEventListener('mousemove', onMouseMove)
       document.addEventListener('mouseup', onMouseUp)
     },
-    [canDrag, chartWidth, node, onMouseMove, onMouseUp]
+    [canDrag, chartWidth, bar, node, onMouseMove, onMouseUp]
   )
 
   useEffect(
@@ -136,6 +121,20 @@ const GanttBar = ({
     }
   }, [isDragging])
 
+  if (!bar) return null
+
+  const displayBar =
+    isDragging && dragPreview?.bar ? { ...bar, ...dragPreview.bar } : bar
+  const tooltipDates = isDragging && dragPreview?.dates ? dragPreview.dates : null
+  const progress = displayBar.progress ?? 0
+
+  const title = (() => {
+    const start = tooltipDates?.startDate ?? node.startDate
+    const finish = tooltipDates?.finishDate ?? node.finishDate
+    const days = calcDurationDays(start, finish)
+    return `${node.name}: ${formatDisplayDate(start)} → ${formatDisplayDate(finish)} · ${days} ngày (${progress}%)`
+  })()
+
   const handleClick = () => {
     if (didDragRef.current) {
       didDragRef.current = false
@@ -143,10 +142,6 @@ const GanttBar = ({
     }
     onSelect?.(node)
   }
-
-  if (!bar) return null
-
-  const title = buildTitle()
 
   if (bar.variant === 'milestone') {
     return (
