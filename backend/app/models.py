@@ -1056,9 +1056,9 @@ class ProjectScheduleDependency(models.Model):
     class Meta:
         db_table = 'project_schedule_dependencies'
         indexes = [
-            models.Index(fields=['project_id']),
-            models.Index(fields=['predecessor_type', 'predecessor_id']),
-            models.Index(fields=['successor_type', 'successor_id']),
+            models.Index(fields=['project_id'], name='proj_sched_dep_proj_idx'),
+            models.Index(fields=['predecessor_type', 'predecessor_id'], name='proj_sched_dep_pred_idx'),
+            models.Index(fields=['successor_type', 'successor_id'], name='proj_sched_dep_succ_idx'),
         ]
         constraints = [
             models.UniqueConstraint(
@@ -1100,8 +1100,8 @@ class ProjectScheduleLog(models.Model):
     class Meta:
         db_table = 'project_schedule_logs'
         indexes = [
-            models.Index(fields=['project_id', 'created_at']),
-            models.Index(fields=['project_id', 'committed']),
+            models.Index(fields=['project_id', 'created_at'], name='proj_sched_log_proj_dt_idx'),
+            models.Index(fields=['project_id', 'committed'], name='proj_sched_log_comm_idx'),
         ]
         ordering = ['-created_at']
 
