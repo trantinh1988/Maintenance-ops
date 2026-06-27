@@ -890,6 +890,9 @@ const ProjectDetail = () => {
           projectId={id}
           project={project}
           access={access}
+          assignments={assignments}
+          tasks={tasks}
+          users={users}
           refreshToken={teamRefreshToken}
           onOpenMemberModal={() => openMemberModal()}
           onEditMember={editMemberFromContribution}

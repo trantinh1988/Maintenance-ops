@@ -19,6 +19,7 @@ import {
 import dayjs from 'dayjs'
 import { PROJECT_ROLE_OPTIONS, getOptionLabel } from './constants'
 import { fetchProjectPersonnelContribution } from './api/projectApi'
+import { buildPersonnelContributionLocal } from './buildPersonnelContributionLocal'
 import { openPersonnelReportPrintWindow, buildPersonnelReportHtml } from './report/projectPersonnelReportHtml'
 import { loadLogoHTML } from '../../utils/reportLogo'
 import './projectTeam.css'
@@ -71,6 +72,9 @@ const ProjectTeamTab = ({
   project,
   access,
   refreshToken = 0,
+  assignments = [],
+  tasks = [],
+  users = [],
   onOpenMemberModal,
   onEditMember,
   onDeleteMember,
@@ -79,26 +83,33 @@ const ProjectTeamTab = ({
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [usingLocalFallback, setUsingLocalFallback] = useState(false)
 
   const loadData = useCallback(async () => {
     if (!projectId) return
     setLoading(true)
+    setUsingLocalFallback(false)
     try {
-      const result = await fetchProjectPersonnelContribution(projectId)
-      setData(result)
-    } catch (err) {
-      const status = err.response?.status
-      const detail = err.response?.data?.detail
-      if (status === 404) {
-        message.error('API nhân sự chưa có trên server — cần deploy backend mới (git pull + build backend)')
-      } else {
-        message.error(detail || 'Không tải được dữ liệu nhân sự')
+      try {
+        const result = await fetchProjectPersonnelContribution(projectId)
+        if (result?.personnel) {
+          setData(result)
+          return
+        }
+      } catch (err) {
+        console.warn('[ProjectTeamTab] API failed, using local fallback', err)
       }
-      console.error('[ProjectTeamTab]', err)
+
+      const local = buildPersonnelContributionLocal({ project, assignments, tasks, users })
+      setData(local)
+      setUsingLocalFallback(true)
+      if (!local.personnel?.length) {
+        message.info('Chưa có nhân sự được giao trên Workspace hoặc team dự án')
+      }
     } finally {
       setLoading(false)
     }
-  }, [projectId])
+  }, [projectId, project, assignments, tasks, users])
 
   useEffect(() => {
     loadData()
@@ -224,6 +235,15 @@ const ProjectTeamTab = ({
 
   return (
     <div className="project-team-tab">
+      {usingLocalFallback && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="Đang dùng dữ liệu từ Workspace (API personnel-contribution chưa phản hồi)"
+          description="Trên VPS chạy: git pull && docker-compose restart backend && docker-compose build frontend nginx && docker-compose up -d"
+        />
+      )}
       {summary?.workspace_only_count > 0 && access?.canManageTeam && (
         <Alert
           type="warning"

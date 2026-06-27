@@ -10,7 +10,7 @@ from app.services.project_resource_utilization import compute_resource_utilizati
 class ResourceUtilizationTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(
-            username='worker1', password='test', full_name='Worker One',
+            username='worker1', email='worker1@test.com', password='test', full_name='Worker One',
         )
         self.project = Project.objects.create(
             code='RU01',

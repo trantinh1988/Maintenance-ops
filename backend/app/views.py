@@ -2580,8 +2580,11 @@ class ProjectViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'], url_path='personnel-contribution')
     def personnel_contribution(self, request, pk=None):
         """Sprint 8 — nhân sự tham gia dự án (team + workspace assignees)."""
+        import logging
+
         from app.services.project_personnel_contribution import compute_personnel_contribution
 
+        logger = logging.getLogger(__name__)
         project = self.get_object()
         as_of = request.query_params.get('as_of')
         parsed = None
@@ -2593,7 +2596,14 @@ class ProjectViewSet(viewsets.ModelViewSet):
                     {'detail': 'as_of must be ISO date YYYY-MM-DD'},
                     status=http_status.HTTP_400_BAD_REQUEST,
                 )
-        return Response(compute_personnel_contribution(project.id, as_of=parsed))
+        try:
+            return Response(compute_personnel_contribution(project.id, as_of=parsed))
+        except Exception as exc:
+            logger.exception('personnel_contribution failed project=%s', project.id)
+            return Response(
+                {'detail': f'personnel_contribution error: {exc}'},
+                status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
     @action(detail=True, methods=['get'], url_path='report-meta')
     def report_meta(self, request, pk=None):

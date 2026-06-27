@@ -10,7 +10,9 @@ from app.services.project_task_assignment_sync import sync_task_assignment_times
 
 class TaskAssignmentSyncTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(username='u1', password='test', full_name='User 1')
+        self.user = User.objects.create_user(
+            username='u1', email='u1@test.com', password='test', full_name='User 1',
+        )
         self.project = Project.objects.create(code='TS01', name='Sync Test')
         self.phase = ProjectPhase.objects.create(project=self.project, name='P1', order=1)
         self.task = ProjectTask.objects.create(

@@ -18,13 +18,13 @@ from app.services.project_personnel_contribution import compute_personnel_contri
 class PersonnelContributionTests(TestCase):
     def setUp(self):
         self.manager = User.objects.create_user(
-            username='pm1', password='test', full_name='PM One',
+            username='pm1', email='pm1@test.com', password='test', full_name='PM One',
         )
         self.worker = User.objects.create_user(
-            username='worker1', password='test', full_name='Worker One',
+            username='worker1', email='worker1@test.com', password='test', full_name='Worker One',
         )
         self.workspace_only = User.objects.create_user(
-            username='ws1', password='test', full_name='Workspace Only',
+            username='ws1', email='ws1@test.com', password='test', full_name='Workspace Only',
         )
         self.project = Project.objects.create(
             code='PC01',
