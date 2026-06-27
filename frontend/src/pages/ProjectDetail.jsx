@@ -18,7 +18,6 @@ import {
   InputNumber,
   Empty,
   Spin,
-  Alert,
 } from 'antd'
 import {
   ArrowLeftOutlined,
@@ -53,9 +52,7 @@ import { fetchWbsTree, recalculateProject, previewScheduleChange, applyScheduleC
 import { showProjectVersionConflict } from './projects/utils/projectConflict'
 import SchedulePreviewModal from './projects/workspace/SchedulePreviewModal'
 import { NODE_TYPES } from './projects/workspace/buildWbsTree'
-import DashboardScheduleKpi from './projects/DashboardScheduleKpi'
-import EarnedValueKpi from './projects/EarnedValueKpi'
-import ResourceUtilizationPanel from './projects/ResourceUtilizationPanel'
+import ProjectOverviewTab from './projects/ProjectOverviewTab'
 import { applyTaskStatusProgressSync } from './projects/workspace/taskStatusProgress'
 import './projects/projectWorkspace.css'
 
@@ -879,92 +876,17 @@ const ProjectDetail = () => {
       key: 'overview',
       label: 'Tổng quan',
       children: (
-        <div className="project-overview-compact">
-          {access.isObserver && (
-            <Alert
-              type="info"
-              showIcon
-              message="Chế độ xem (Người quan sát)"
-              style={{ marginBottom: 12, color: '#000000' }}
-            />
-          )}
-          <div className="project-overview-section-title">Chỉ số KPI</div>
-          <DashboardScheduleKpi stats={stats} loading={loading} />
-          <EarnedValueKpi projectId={id} stats={stats} loading={loading} />
-          <table className="project-overview-kpi-table" style={{ marginTop: 16 }}>
-            <tbody>
-              <tr>
-                <th>Tiến độ tổng</th>
-                <td>{stats?.overall_progress ?? 0}%</td>
-                <th>Tổng công việc</th>
-                <td>{stats?.tasks_total ?? 0}</td>
-              </tr>
-              <tr>
-                <th>Hoàn thành</th>
-                <td>{stats?.tasks_completed ?? 0}</td>
-                <th>Đang làm</th>
-                <td>{stats?.tasks_in_progress ?? 0}</td>
-              </tr>
-              <tr>
-                <th>Quá hạn</th>
-                <td style={{ color: stats?.tasks_overdue ? '#C00000' : '#000000' }}>
-                  {stats?.tasks_overdue ?? 0}
-                </td>
-                <th>Còn lại (ngày)</th>
-                <td>{stats?.days_remaining ?? '—'}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div className="project-overview-section-title">Thông tin dự án</div>
-          <table className="project-overview-meta-table">
-            <tbody>
-              <tr>
-                <th>Mã dự án</th>
-                <td>{project.code}</td>
-                <th>Trạng thái</th>
-                <td>{getOptionLabel(PROJECT_STATUS_OPTIONS, project.status)}</td>
-              </tr>
-              <tr>
-                <th>Ngày bắt đầu</th>
-                <td>{project.start_date ? dayjs(project.start_date).format('DD/MM/YYYY') : '—'}</td>
-                <th>Kết thúc dự kiến</th>
-                <td>
-                  {project.planned_end_date ? dayjs(project.planned_end_date).format('DD/MM/YYYY') : '—'}
-                </td>
-              </tr>
-              <tr>
-                <th>Quản lý dự án</th>
-                <td>{project.project_manager_name || '—'}</td>
-                <th>Thành viên</th>
-                <td>{stats?.assignments_count ?? 0}</td>
-              </tr>
-              <tr>
-                <th>Phạm vi</th>
-                <td colSpan={3}>{project.work_scope || '—'}</td>
-              </tr>
-              <tr>
-                <th>Mô tả</th>
-                <td colSpan={3}>{project.description || '—'}</td>
-              </tr>
-            </tbody>
-          </table>
-          {workloadByUser.length > 0 && (
-            <>
-              <div className="project-overview-section-title">Khối lượng công việc (chưa hoàn thành)</div>
-              <table className="project-overview-meta-table">
-                <tbody>
-                  {workloadByUser.map(({ user: u, count }) => (
-                    <tr key={u.id}>
-                      <th>{u.full_name || u.username}</th>
-                      <td>{count} công việc</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          )}
-          <ResourceUtilizationPanel projectId={id} />
-        </div>
+        <ProjectOverviewTab
+          project={project}
+          stats={stats}
+          phases={phases}
+          loading={loading}
+          access={access}
+          projectId={id}
+          workloadByUser={workloadByUser}
+          wbsTree={wbsTree}
+          onGoWorkspace={() => setActiveTab('workspace')}
+        />
       ),
     },
     {
