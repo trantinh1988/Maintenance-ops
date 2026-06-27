@@ -40,6 +40,7 @@ const ProjectWorkspace = ({
   onSyncTaskAssignees,
   onScheduleDateChange,
   onScheduleModeChange,
+  scheduleDependencies = [],
 }) => {
   const leftScrollRef = useRef(null)
   const rightScrollRef = useRef(null)
@@ -239,6 +240,7 @@ const ProjectWorkspace = ({
             expandedRowKeys={expandedRowKeys}
             scrollRef={rightScrollRef}
             onSelectNode={handleSelectNode}
+            dependencies={scheduleDependencies}
           />
         }
       />

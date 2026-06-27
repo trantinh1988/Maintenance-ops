@@ -376,9 +376,15 @@
 }
 
 .gantt-timeline-cell.month,
-.gantt-timeline-cell.week {
+.gantt-timeline-cell.week,
+.gantt-timeline-cell.year {
   border-right: 1px solid #000000;
   background: #f0f0f0;
+}
+
+.gantt-timeline-cell.year {
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .gantt-timeline-cell.today-col {
@@ -389,6 +395,51 @@
   background: #f5f5f5;
 }
 
+.gantt-timeline-cell.holiday {
+  background: #ffe8e8;
+}
+
+.gantt-grid-layers {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.gantt-grid-col {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+}
+
+.gantt-grid-col.weekend {
+  background: rgba(245, 245, 245, 0.85);
+}
+
+.gantt-grid-col.holiday {
+  background: rgba(255, 232, 232, 0.75);
+}
+
+.gantt-deps-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: visible;
+}
+
+.gantt-dep-arrow {
+  fill: none;
+  stroke: #666666;
+  stroke-width: 1.5;
+}
+
+.gantt-dep-arrowhead {
+  fill: #666666;
+}
+
 .gantt-rows-container {
   position: relative;
 }
@@ -397,6 +448,7 @@
   position: absolute;
   top: 0;
   left: 0;
+  z-index: 2;
 }
 
 .gantt-row {
@@ -431,6 +483,18 @@
   cursor: pointer;
   min-width: 4px;
   z-index: 2;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.gantt-bar-progress {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 2px 0 0 2px;
+  pointer-events: none;
 }
 
 .gantt-bar.phase {
@@ -440,8 +504,34 @@
   clip-path: polygon(6px 0%, calc(100% - 6px) 0%, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0% 50%);
 }
 
+.gantt-bar.summary {
+  top: 9px;
+  height: 14px;
+  border: 2px solid #333333;
+  background: #e6e6e6 !important;
+  border-radius: 1px;
+}
+
 .gantt-bar.overdue {
   background: #c00000 !important;
+}
+
+.gantt-milestone {
+  position: absolute;
+  top: 9px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  background: #0078d4;
+  border: 2px solid #1a1a1a;
+  transform: rotate(45deg);
+  cursor: pointer;
+  z-index: 3;
+  box-sizing: border-box;
+}
+
+.gantt-milestone.overdue {
+  background: #c00000;
 }
 
 .gantt-today-line {
@@ -449,8 +539,9 @@
   top: 0;
   bottom: 0;
   width: 2px;
+  margin-left: -1px;
   background: #ff6600;
-  z-index: 5;
+  z-index: 4;
   pointer-events: none;
 }
 

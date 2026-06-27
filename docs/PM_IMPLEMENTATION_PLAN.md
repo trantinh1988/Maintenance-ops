@@ -2,7 +2,7 @@
 
 **Phiên bản:** 2.2  
 **Ngày cập nhật:** 27/06/2026  
-**Trạng thái:** Sprint 2 ✅ — Pre-Sprint 3 (Production Stability) đang triển khai  
+**Trạng thái:** Sprint 3 ✅ (Gantt UI) — Sprint 4 tiếp theo (Virtual/Zoom)  
 **Cơ sở:** Design Review v1 + Sprint 1 hoàn thành + Điều chỉnh kiến trúc từ Product Owner
 
 ---

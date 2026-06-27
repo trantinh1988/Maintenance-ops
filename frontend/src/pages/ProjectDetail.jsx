@@ -118,6 +118,7 @@ const ProjectDetail = () => {
   const [taskModalParent, setTaskModalParent] = useState(null)
   const [allDocuments, setAllDocuments] = useState([])
   const [wbsTree, setWbsTree] = useState([])
+  const [scheduleDependencies, setScheduleDependencies] = useState([])
   const [schedulePreviewOpen, setSchedulePreviewOpen] = useState(false)
   const [schedulePreview, setSchedulePreview] = useState(null)
   const [pendingScheduleTrigger, setPendingScheduleTrigger] = useState(null)
@@ -184,6 +185,7 @@ const ProjectDetail = () => {
             tasks: freshTasks,
           })
         )
+        setScheduleDependencies(wbsData?.dependencies || [])
       } catch (error) {
         console.error('[refreshWorkspaceData]', error)
       }
@@ -864,6 +866,7 @@ const ProjectDetail = () => {
           onSyncTaskAssignees={handleSyncTaskAssigneesOnly}
           onScheduleDateChange={handleScheduleDateChange}
           onScheduleModeChange={handleScheduleModeChange}
+          scheduleDependencies={scheduleDependencies}
         />
       ),
     },

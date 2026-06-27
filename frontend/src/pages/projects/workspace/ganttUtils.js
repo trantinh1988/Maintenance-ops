@@ -16,7 +16,9 @@ export const GANTT_COLORS = {
 }
 
 export const DAY_WIDTH = 24
-export const TIMELINE_HEADER_HEIGHT = 66
+export const TIMELINE_ROW_HEIGHT = 22
+export const TIMELINE_HEADER_ROWS = 4
+export const TIMELINE_HEADER_HEIGHT = TIMELINE_ROW_HEIGHT * TIMELINE_HEADER_ROWS
 
 /** Compute timeline range — auto-fit to project/task dates (minimal padding). */
 export const buildGanttRange = (project, treeNodes = []) => {
@@ -57,7 +59,27 @@ export const buildTimelineDays = (rangeStart, totalDays) => {
   return days
 }
 
-/** Month spans for header row 1 */
+/** Year spans for header row 1 */
+export const buildYearSpans = (days) => {
+  if (!days.length) return []
+  const spans = []
+  let current = days[0].format('YYYY')
+  let count = 0
+  days.forEach((d) => {
+    const key = d.format('YYYY')
+    if (key === current) {
+      count += 1
+    } else {
+      spans.push({ label: current, count, key: current })
+      current = key
+      count = 1
+    }
+  })
+  spans.push({ label: current, count, key: current })
+  return spans
+}
+
+/** Month spans for header row 2 */
 export const buildMonthSpans = (days) => {
   if (!days.length) return []
   const spans = []
@@ -77,7 +99,7 @@ export const buildMonthSpans = (days) => {
   return spans
 }
 
-/** Week spans for header row 2 */
+/** Week spans for header row 3 */
 export const buildWeekSpans = (days) => {
   if (!days.length) return []
   const spans = []
@@ -100,6 +122,37 @@ export const buildWeekSpans = (days) => {
   return spans
 }
 
+export const isWeekendDay = (d) => {
+  const day = d.day()
+  return day === 0 || day === 6
+}
+
+export const entityRefToNodeKey = (entityType, entityId) => {
+  if (entityType === 'project') return `project-${entityId}`
+  if (entityType === 'phase') return `phase-${entityId}`
+  if (entityType === 'item') return `item-${entityId}`
+  if (entityType === 'task' || entityType === 'subtask') return `task-${entityId}`
+  return `${entityType}-${entityId}`
+}
+
+/** Milestone: zero-duration leaf task (same start/finish). */
+export const isMilestoneNode = (node) => {
+  if (!node?.showGanttBar || node.isSummary) return false
+  const start = node.startDate || node.finishDate
+  const finish = node.finishDate || node.startDate
+  if (!start && !finish) return false
+  if (start === finish) return true
+  if (node.durationDays === 0) return true
+  return false
+}
+
+export const getBarVariant = (node) => {
+  if (isMilestoneNode(node)) return 'milestone'
+  if (node.nodeType === NODE_TYPES.PHASE) return 'phase'
+  if (node.isSummary || node.isRollup) return 'summary'
+  return 'task'
+}
+
 export const getBarColor = (node) => {
   if (node.nodeType === NODE_TYPES.PHASE) return GANTT_COLORS.phase
   if (node.status === 'completed') return GANTT_COLORS.completed
@@ -118,6 +171,7 @@ export const isOverdue = (node) => {
 /** Calculate bar position as percentage within timeline */
 export const calcBarPosition = (node, rangeStart, totalDays) => {
   if (!node.showGanttBar) return null
+  const variant = getBarVariant(node)
   const startRaw = node.startDate || node.finishDate
   const endRaw = node.finishDate || node.startDate
   if (!startRaw && !endRaw) return null
@@ -125,6 +179,26 @@ export const calcBarPosition = (node, rangeStart, totalDays) => {
   const start = dayjs(startRaw || endRaw).startOf('day')
   const end = dayjs(endRaw || startRaw).startOf('day')
   const range = dayjs(rangeStart).startOf('day')
+
+  const color = getBarColor(node)
+  const isOverdueBar = isOverdue(node)
+  const progress = Math.min(100, Math.max(0, node.progressPercent ?? 0))
+
+  if (variant === 'milestone') {
+    const date = dayjs(endRaw || startRaw).startOf('day')
+    const offset = date.diff(range, 'day')
+    if (offset < 0 || offset >= totalDays) return null
+    const center = ((offset + 0.5) / totalDays) * 100
+    return {
+      variant,
+      center,
+      left: center,
+      width: 0,
+      color,
+      isOverdue: isOverdueBar,
+      progress,
+    }
+  }
 
   const startOffset = start.diff(range, 'day')
   const duration = Math.max(end.diff(start, 'day') + 1, 1)
@@ -135,12 +209,33 @@ export const calcBarPosition = (node, rangeStart, totalDays) => {
   if (left + width < 0 || left > 100) return null
 
   return {
+    variant,
     left: Math.max(left, 0),
     width: Math.min(width, 100 - Math.max(left, 0)),
-    color: getBarColor(node),
+    color,
     isPhase: node.nodeType === NODE_TYPES.PHASE,
-    isOverdue: isOverdue(node),
+    isOverdue: isOverdueBar,
+    progress,
   }
+}
+
+/** Pixel X for dependency connector (finish edge or milestone center). */
+export const calcBarFinishPx = (node, rangeStart, totalDays, chartWidth) => {
+  const bar = calcBarPosition(node, rangeStart, totalDays)
+  if (!bar) return null
+  if (bar.variant === 'milestone') {
+    return (bar.center / 100) * chartWidth
+  }
+  return ((bar.left + bar.width) / 100) * chartWidth
+}
+
+export const calcBarStartPx = (node, rangeStart, totalDays, chartWidth) => {
+  const bar = calcBarPosition(node, rangeStart, totalDays)
+  if (!bar) return null
+  if (bar.variant === 'milestone') {
+    return (bar.center / 100) * chartWidth
+  }
+  return (bar.left / 100) * chartWidth
 }
 
 /** Today marker position as percentage */

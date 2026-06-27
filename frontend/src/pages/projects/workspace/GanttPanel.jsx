@@ -3,14 +3,18 @@ import { flattenVisibleRows, ROW_HEIGHT } from './buildWbsTree'
 import {
   buildGanttRange,
   buildTimelineDays,
+  buildYearSpans,
   buildMonthSpans,
   buildWeekSpans,
   calcBarPosition,
   calcTodayPosition,
   DAY_WIDTH,
 } from './ganttUtils'
+import { defaultHolidayProvider } from './holidayProvider'
 import GanttTimeline from './GanttTimeline'
+import GanttGridLayers from './GanttGridLayers'
 import GanttBar from './GanttBar'
+import DependencyArrows from './DependencyArrows'
 import { useVirtualRange } from './useVirtualRange'
 
 const GanttPanel = ({
@@ -19,6 +23,8 @@ const GanttPanel = ({
   expandedRowKeys,
   scrollRef,
   onSelectNode,
+  dependencies = [],
+  holidayProvider = defaultHolidayProvider,
 }) => {
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(480)
@@ -29,6 +35,7 @@ const GanttPanel = ({
   )
 
   const days = useMemo(() => buildTimelineDays(rangeStart, totalDays), [rangeStart, totalDays])
+  const yearSpans = useMemo(() => buildYearSpans(days), [days])
   const monthSpans = useMemo(() => buildMonthSpans(days), [days])
   const weekSpans = useMemo(() => buildWeekSpans(days), [days])
   const visibleRows = useMemo(
@@ -73,7 +80,13 @@ const GanttPanel = ({
       <div className="gantt-h-scroll">
         <div className="gantt-chart-inner" style={{ width: chartWidth, minWidth: '100%' }}>
           <div className="gantt-timeline-fixed">
-            <GanttTimeline days={days} monthSpans={monthSpans} weekSpans={weekSpans} />
+            <GanttTimeline
+              days={days}
+              yearSpans={yearSpans}
+              monthSpans={monthSpans}
+              weekSpans={weekSpans}
+              holidayProvider={holidayProvider}
+            />
           </div>
           <div ref={scrollRef} className="gantt-panel-scroll">
             <div
@@ -85,6 +98,20 @@ const GanttPanel = ({
                 '--day-width': `${DAY_WIDTH}px`,
               }}
             >
+              <GanttGridLayers
+                days={days}
+                chartWidth={chartWidth}
+                totalHeight={totalSize || ROW_HEIGHT}
+                holidayProvider={holidayProvider}
+              />
+              <DependencyArrows
+                dependencies={dependencies}
+                visibleRows={visibleRows}
+                rangeStart={rangeStart}
+                totalDays={totalDays}
+                chartWidth={chartWidth}
+                totalHeight={totalSize || ROW_HEIGHT}
+              />
               {todayPos != null && (
                 <>
                   <div className="gantt-today-line" style={{ left: `${todayPos}%` }} />
