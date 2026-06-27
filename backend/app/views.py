@@ -2462,7 +2462,9 @@ class ProjectViewSet(viewsets.ModelViewSet):
                 {
                     'detail': (
                         'Không tải được danh sách dự án. '
-                        'Vui lòng chạy migration: python manage.py migrate (migration 0009 + 0065).'
+                        'Database chưa đồng bộ — chạy migration trên server: '
+                        'python manage.py migrate app --noinput '
+                        '(cần tới 0071: version, schedule, baseline, earned value).'
                     ),
                     'error': str(exc),
                 },
