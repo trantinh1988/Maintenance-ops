@@ -33,9 +33,7 @@ import {
   SearchOutlined,
   WarningOutlined,
   CheckCircleOutlined,
-  ClockCircleOutlined,
   FundProjectionScreenOutlined,
-  LineChartOutlined,
   TeamOutlined,
   SyncOutlined,
 } from '@ant-design/icons'
@@ -259,13 +257,23 @@ const Projects = () => {
     return undefined
   }
 
-  const formatSpi = (spi) => (spi != null && spi !== '' ? spi : '—')
+  const formatDurationDays = (value) => (value != null && value > 0 ? `${value}` : '—')
 
-  const varianceColor = (v) => {
-    if (v == null) return undefined
-    if (v < 0) return '#cf1322'
-    if (v > 0) return '#389e0d'
-    return undefined
+  const formatRemainingDays = (project) => {
+    const progress = project.overall_progress ?? 0
+    if (progress >= 100) return 'Xong'
+    const remaining = project.remaining_days
+    if (remaining == null) return '—'
+    if (
+      remaining === 0 &&
+      project.planned_end_date &&
+      project.status !== 'closed' &&
+      project.status !== 'accepted' &&
+      dayjs(project.planned_end_date).isBefore(dayjs(), 'day')
+    ) {
+      return 'Quá hạn'
+    }
+    return `${remaining} ngày`
   }
 
   const StatCard = ({ title, value, icon: Icon, color, suffix, loading: cardLoading }) => (
@@ -396,21 +404,18 @@ const Projects = () => {
             <Text strong style={{ fontSize: 12, color: progressColor }}>{progress}%</Text>
           </Row>
           <Progress percent={progress} size="small" showInfo={false} strokeColor={progressColor} />
-          {(project.planned_progress != null || project.spi != null) && (
-            <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
-              KH {project.planned_progress ?? 0}%
-              {project.spi != null && ` · SPI ${project.spi}`}
-              {project.variance_percent != null && project.variance_percent !== 0 && (
-                <Text style={{ fontSize: 11, color: varianceColor(project.variance_percent), marginLeft: 4 }}>
-                  ({project.variance_percent > 0 ? '+' : ''}{project.variance_percent}%)
-                </Text>
-              )}
-            </Text>
-          )}
         </div>
 
         {/* Meta info */}
         <Row gutter={[8, 4]}>
+          {project.start_date && (
+            <Col span={24}>
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                Bắt đầu:{' '}
+                <Text style={{ fontSize: 11 }}>{dayjs(project.start_date).format('DD/MM/YYYY')}</Text>
+              </Text>
+            </Col>
+          )}
           {project.project_manager_name && (
             <Col span={24}>
               <Text type="secondary" style={{ fontSize: 11 }}>
@@ -421,7 +426,10 @@ const Projects = () => {
           {project.planned_end_date && (
             <Col span={24}>
               <Text type="secondary" style={{ fontSize: 11 }}>
-                Hạn: <Text style={{ fontSize: 11 }}>{dayjs(project.planned_end_date).format('DD/MM/YYYY')}</Text>
+                Kết thúc: <Text style={{ fontSize: 11 }}>{dayjs(project.planned_end_date).format('DD/MM/YYYY')}</Text>
+                {project.duration_days > 0 && (
+                  <Text style={{ fontSize: 11, marginLeft: 6 }}>({project.duration_days} ngày)</Text>
+                )}
                 {daysLeft !== null && (
                   <Text style={{ fontSize: 11, color: daysColor, marginLeft: 6 }}>
                     {daysLeft < 0
@@ -471,36 +479,42 @@ const Projects = () => {
       render: (val) => <Progress percent={val || 0} size="small" />,
     },
     {
-      title: 'KH %',
-      dataIndex: 'planned_progress',
-      key: 'planned_progress',
-      width: 72,
-      align: 'center',
-      render: (v) => (v != null ? `${v}%` : '—'),
+      title: 'Ngày bắt đầu',
+      dataIndex: 'start_date',
+      key: 'start_date',
+      width: 108,
+      render: (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—'),
     },
     {
-      title: 'Lệch',
-      dataIndex: 'variance_percent',
-      key: 'variance_percent',
+      title: 'Ngày kết thúc',
+      dataIndex: 'planned_end_date',
+      key: 'planned_end_date',
+      width: 108,
+      render: (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—'),
+    },
+    {
+      title: 'Số ngày',
+      dataIndex: 'duration_days',
+      key: 'duration_days',
       width: 72,
       align: 'center',
-      render: (v) => {
-        if (v == null) return '—'
-        const text = v > 0 ? `+${v}%` : `${v}%`
-        return <Text style={{ color: varianceColor(v), fontWeight: 600 }}>{text}</Text>
+      render: (v) => formatDurationDays(v),
+    },
+    {
+      title: 'Còn lại',
+      dataIndex: 'remaining_days',
+      key: 'remaining_days',
+      width: 88,
+      align: 'center',
+      render: (_, record) => {
+        const label = formatRemainingDays(record)
+        const overdue = label === 'Quá hạn'
+        return (
+          <Text style={{ color: overdue ? '#cf1322' : undefined, fontWeight: overdue ? 600 : undefined }}>
+            {label}
+          </Text>
+        )
       },
-    },
-    {
-      title: 'SPI',
-      dataIndex: 'spi',
-      key: 'spi',
-      width: 64,
-      align: 'center',
-      render: (v) => (
-        <Text style={{ color: v != null && v < 1 ? '#cf1322' : undefined, fontWeight: 600 }}>
-          {formatSpi(v)}
-        </Text>
-      ),
     },
     {
       title: 'Lịch',
@@ -515,13 +529,6 @@ const Projects = () => {
         ) : (
           '—'
         ),
-    },
-    {
-      title: 'Kết thúc DK',
-      dataIndex: 'planned_end_date',
-      key: 'planned_end_date',
-      width: 108,
-      render: (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—'),
     },
     {
       title: 'QL dự án',
@@ -589,7 +596,7 @@ const Projects = () => {
       >
         {/* KPI — card style (giống Dashboard) */}
         <Row gutter={[16, 16]} style={{ marginBottom: 20 }} className="stats-row">
-          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
             <StatCard
               title="Tổng dự án"
               value={kpi?.total_projects ?? '—'}
@@ -598,7 +605,7 @@ const Projects = () => {
               loading={summaryLoading}
             />
           </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
             <StatCard
               title="Đang thực hiện"
               value={kpi?.in_progress ?? '—'}
@@ -607,7 +614,7 @@ const Projects = () => {
               loading={summaryLoading}
             />
           </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
             <StatCard
               title="Tiến độ TB"
               value={kpi?.avg_progress ?? 0}
@@ -617,26 +624,7 @@ const Projects = () => {
               loading={summaryLoading}
             />
           </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
-            <StatCard
-              title="KH TB"
-              value={kpi?.avg_planned_progress ?? 0}
-              suffix="%"
-              icon={ClockCircleOutlined}
-              color="#8c8c8c"
-              loading={summaryLoading}
-            />
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
-            <StatCard
-              title="SPI TB"
-              value={formatSpi(kpi?.avg_spi)}
-              icon={LineChartOutlined}
-              color={kpi?.avg_spi != null && kpi.avg_spi < 1 ? '#cf1322' : '#389e0d'}
-              loading={summaryLoading}
-            />
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
             <StatCard
               title="Tỷ lệ HT task"
               value={kpi?.completion_rate ?? 0}
@@ -646,7 +634,7 @@ const Projects = () => {
               loading={summaryLoading}
             />
           </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
             <StatCard
               title="Task trễ hạn"
               value={kpi?.overdue_tasks ?? 0}
@@ -655,7 +643,7 @@ const Projects = () => {
               loading={summaryLoading}
             />
           </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
             <StatCard
               title="Dự án chậm"
               value={kpi?.behind_schedule_count ?? 0}
@@ -664,7 +652,7 @@ const Projects = () => {
               loading={summaryLoading}
             />
           </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
             <StatCard
               title="Tổng task"
               value={kpi?.total_tasks ?? '—'}
@@ -762,7 +750,7 @@ const Projects = () => {
             loading={loading}
             columns={columns}
             dataSource={projects}
-            scroll={{ x: 1280 }}
+            scroll={{ x: 1320 }}
             pagination={{
               current: pagination.current,
               pageSize: pagination.pageSize,

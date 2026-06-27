@@ -3181,10 +3181,8 @@ class ProjectViewSet(viewsets.ModelViewSet):
 
         completion_rate = round((completed_tasks / total_tasks * 100), 1) if total_tasks else 0.0
         avg_progress = projects_qs.aggregate(avg=Avg('overall_progress'))['avg'] or 0
-        avg_planned = projects_qs.aggregate(avg=Avg('planned_progress'))['avg'] or 0
 
-        from app.services.project_planned_progress import calc_spi, calc_schedule_status, calc_variance
-        avg_spi = calc_spi(int(round(float(avg_progress))), int(round(float(avg_planned))))
+        from app.services.project_planned_progress import calc_schedule_status, calc_variance
         behind_schedule_count = 0
         for p in projects_qs.only('overall_progress', 'planned_progress'):
             if calc_schedule_status(calc_variance(p.overall_progress, p.planned_progress)) == 'behind':
@@ -3204,8 +3202,6 @@ class ProjectViewSet(viewsets.ModelViewSet):
             'overdue_tasks': overdue_tasks,
             'completion_rate': completion_rate,
             'avg_progress': round(float(avg_progress), 1),
-            'avg_planned_progress': round(float(avg_planned), 1),
-            'avg_spi': avg_spi,
             'behind_schedule_count': behind_schedule_count,
             'by_status': by_status,
         })

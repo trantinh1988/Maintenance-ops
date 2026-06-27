@@ -906,8 +906,8 @@ class ProjectListSerializer(serializers.ModelSerializer):
     organization_name = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
     project_manager_name = serializers.SerializerMethodField()
-    variance_percent = serializers.SerializerMethodField()
-    spi = serializers.SerializerMethodField()
+    duration_days = serializers.SerializerMethodField()
+    remaining_days = serializers.SerializerMethodField()
     schedule_status = serializers.SerializerMethodField()
 
     class Meta:
@@ -916,7 +916,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
             'id', 'code', 'name', 'description', 'work_scope',
             'organization', 'organization_name', 'building',
             'start_date', 'planned_end_date', 'actual_end_date',
-            'overall_progress', 'planned_progress', 'variance_percent', 'spi', 'schedule_status',
+            'overall_progress', 'duration_days', 'remaining_days', 'schedule_status',
             'status',
             'project_manager', 'project_manager_name',
             'created_by', 'created_by_name',
@@ -937,11 +937,17 @@ class ProjectListSerializer(serializers.ModelSerializer):
         from app.services.project_planned_progress import schedule_metrics
         return schedule_metrics(obj.overall_progress, obj.planned_progress)
 
-    def get_variance_percent(self, obj):
-        return self._schedule_metrics(obj)['variance_percent']
+    def get_duration_days(self, obj):
+        from app.services.project_planned_progress import calc_duration_days
+        return calc_duration_days(obj.start_date, obj.planned_end_date)
 
-    def get_spi(self, obj):
-        return self._schedule_metrics(obj)['spi']
+    def get_remaining_days(self, obj):
+        from app.services.project_planned_progress import calc_remaining_days
+        return calc_remaining_days(
+            obj.start_date,
+            obj.planned_end_date,
+            progress_percent=obj.overall_progress,
+        )
 
     def get_schedule_status(self, obj):
         return self._schedule_metrics(obj)['schedule_status']
