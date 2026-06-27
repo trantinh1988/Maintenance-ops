@@ -323,6 +323,14 @@ body {
   flex-wrap: wrap;
 }
 
+.project-kpi-row {
+  flex-wrap: nowrap;
+}
+
+.project-kpi-row .ant-col {
+  min-width: 0;
+}
+
 @media (min-width: 992px) and (max-width: 1199px) {
   .stat-col-equal.ant-col {
     flex: 0 0 calc(33.333% - 11px) !important;

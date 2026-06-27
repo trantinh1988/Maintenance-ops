@@ -34,8 +34,8 @@ import {
   WarningOutlined,
   CheckCircleOutlined,
   FundProjectionScreenOutlined,
-  TeamOutlined,
   SyncOutlined,
+  ClockCircleOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseObject } from '../utils/api'
@@ -594,70 +594,63 @@ const Projects = () => {
           </Space>
         }
       >
-        {/* KPI — card style (giống Dashboard) */}
-        <Row gutter={[16, 16]} style={{ marginBottom: 20 }} className="stats-row">
-          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
+        {/* KPI — 6 card trên một hàng */}
+        <Row
+          gutter={[12, 12]}
+          style={{ marginBottom: 20, flexWrap: 'nowrap', overflowX: 'auto' }}
+          className="stats-row project-kpi-row"
+        >
+          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
             <StatCard
-              title="Tổng dự án"
+              title="Tổng Dự Án"
               value={kpi?.total_projects ?? '—'}
               icon={ProjectOutlined}
               color="#1677ff"
               loading={summaryLoading}
             />
           </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
+          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
             <StatCard
-              title="Đang thực hiện"
+              title="Lên Kế Hoạch"
+              value={kpi?.by_status?.planning ?? 0}
+              icon={FundProjectionScreenOutlined}
+              color="#722ed1"
+              loading={summaryLoading}
+            />
+          </Col>
+          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
+            <StatCard
+              title="Đang Thực Hiện"
               value={kpi?.in_progress ?? '—'}
               icon={SyncOutlined}
               color="#1890ff"
               loading={summaryLoading}
             />
           </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
+          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
             <StatCard
-              title="Tiến độ TB"
-              value={kpi?.avg_progress ?? 0}
-              suffix="%"
-              icon={FundProjectionScreenOutlined}
-              color="#52c41a"
-              loading={summaryLoading}
-            />
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
-            <StatCard
-              title="Tỷ lệ HT task"
-              value={kpi?.completion_rate ?? 0}
-              suffix="%"
-              icon={CheckCircleOutlined}
-              color="#722ed1"
-              loading={summaryLoading}
-            />
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
-            <StatCard
-              title="Task trễ hạn"
-              value={kpi?.overdue_tasks ?? 0}
-              icon={WarningOutlined}
-              color="#cf1322"
-              loading={summaryLoading}
-            />
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
-            <StatCard
-              title="Dự án chậm"
+              title="Dự Án Chậm"
               value={kpi?.behind_schedule_count ?? 0}
               icon={WarningOutlined}
               color="#fa541c"
               loading={summaryLoading}
             />
           </Col>
-          <Col xs={24} sm={12} md={8} lg={6} xl={6}>
+          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
             <StatCard
-              title="Tổng task"
-              value={kpi?.total_tasks ?? '—'}
-              icon={TeamOutlined}
-              color="#13c2c2"
+              title="Chờ Nghiệm Thu"
+              value={kpi?.by_status?.pending_acceptance ?? 0}
+              icon={ClockCircleOutlined}
+              color="#faad14"
+              loading={summaryLoading}
+            />
+          </Col>
+          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
+            <StatCard
+              title="Đã Nghiệm Thu"
+              value={kpi?.by_status?.accepted ?? 0}
+              icon={CheckCircleOutlined}
+              color="#52c41a"
               loading={summaryLoading}
             />
           </Col>
