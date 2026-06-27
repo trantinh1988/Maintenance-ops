@@ -1,0 +1,60 @@
+.project-team-tab {
+  color: #000000;
+}
+
+.project-team-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.project-team-expand {
+  padding: 4px 0;
+}
+
+.project-team-expand-title {
+  font-weight: 700;
+  font-size: 12px;
+  margin-bottom: 8px;
+  color: #000000;
+}
+
+.project-team-expand-meta {
+  font-weight: 400;
+  color: #666;
+  margin-left: 12px;
+  font-size: 11px;
+}
+
+.project-team-phase-chips {
+  margin-bottom: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.project-team-detail-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  color: #000000;
+}
+
+.project-team-detail-table th,
+.project-team-detail-table td {
+  border: 1px solid #000000;
+  padding: 4px 6px;
+  text-align: left;
+}
+
+.project-team-detail-table th {
+  background: #f0f0f0;
+  font-weight: 700;
+}
+
+.project-team-table .ant-table-expanded-row > td {
+  background: #fafafa !important;
+}

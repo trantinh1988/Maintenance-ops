@@ -2577,6 +2577,24 @@ class ProjectViewSet(viewsets.ModelViewSet):
             horizon_weeks = 12
         return Response(compute_resource_utilization(project.id, horizon_weeks=horizon_weeks))
 
+    @action(detail=True, methods=['get'], url_path='personnel-contribution')
+    def personnel_contribution(self, request, pk=None):
+        """Sprint 8 — nhân sự tham gia dự án (team + workspace assignees)."""
+        from app.services.project_personnel_contribution import compute_personnel_contribution
+
+        project = self.get_object()
+        as_of = request.query_params.get('as_of')
+        parsed = None
+        if as_of:
+            try:
+                parsed = date.fromisoformat(as_of)
+            except ValueError:
+                return Response(
+                    {'detail': 'as_of must be ISO date YYYY-MM-DD'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+        return Response(compute_personnel_contribution(project.id, as_of=parsed))
+
     @action(detail=True, methods=['get'], url_path='report-meta')
     def report_meta(self, request, pk=None):
         """Sprint 5 — meta/KPI only; WBS rows from wbs-tree/."""
@@ -3410,7 +3428,16 @@ class ProjectTaskViewSet(viewsets.ModelViewSet):
         return queryset
 
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
+        task = serializer.save(created_by=self.request.user)
+        from app.services.project_task_assignment_sync import sync_task_assignment_timestamps
+        sync_task_assignment_timestamps(task)
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        old_status = instance.status
+        task = serializer.save()
+        from app.services.project_task_assignment_sync import sync_task_assignment_timestamps
+        sync_task_assignment_timestamps(task, old_status=old_status)
 
     def perform_destroy(self, instance):
         super().perform_destroy(instance)

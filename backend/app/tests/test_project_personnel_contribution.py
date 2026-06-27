@@ -1,0 +1,103 @@
+"""Tests for personnel contribution report (Sprint 8)."""
+from datetime import date
+
+from django.test import TestCase
+
+from app.models import (
+    Project,
+    ProjectAssignment,
+    ProjectItem,
+    ProjectPhase,
+    ProjectTask,
+    ProjectTaskAssignment,
+    User,
+)
+from app.services.project_personnel_contribution import compute_personnel_contribution
+
+
+class PersonnelContributionTests(TestCase):
+    def setUp(self):
+        self.manager = User.objects.create_user(
+            username='pm1', password='test', full_name='PM One',
+        )
+        self.worker = User.objects.create_user(
+            username='worker1', password='test', full_name='Worker One',
+        )
+        self.workspace_only = User.objects.create_user(
+            username='ws1', password='test', full_name='Workspace Only',
+        )
+        self.project = Project.objects.create(
+            code='PC01',
+            name='Personnel Test',
+            start_date=date(2026, 1, 1),
+            planned_end_date=date(2026, 6, 30),
+            project_manager=self.manager,
+        )
+        ProjectAssignment.objects.create(
+            project=self.project,
+            user=self.manager,
+            role='manager',
+            status='active',
+        )
+        ProjectAssignment.objects.create(
+            project=self.project,
+            user=self.worker,
+            role='technician',
+            status='active',
+        )
+        self.phase = ProjectPhase.objects.create(
+            project=self.project, name='Giai đoạn 1', order=1,
+        )
+        self.item = ProjectItem.objects.create(
+            phase=self.phase, name='Hạng mục A', order=1,
+        )
+        self.task = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='Task chung',
+            planned_effort=40,
+            actual_effort=35,
+            weight=50,
+            progress_percent=100,
+            start_date=date(2026, 1, 5),
+            due_date=date(2026, 1, 15),
+            completed_date=date(2026, 1, 14),
+            status='completed',
+        )
+        ProjectTaskAssignment.objects.create(task=self.task, user=self.worker)
+        ProjectTaskAssignment.objects.create(task=self.task, user=self.workspace_only)
+
+    def test_includes_registered_and_workspace_only(self):
+        data = compute_personnel_contribution(self.project.id)
+        self.assertEqual(data['summary']['total_personnel'], 3)
+        self.assertEqual(data['summary']['workspace_only_count'], 1)
+        user_ids = {p['user_id'] for p in data['personnel']}
+        self.assertIn(self.workspace_only.id, user_ids)
+        self.assertIn(self.manager.id, user_ids)
+
+    def test_effort_split_among_assignees(self):
+        data = compute_personnel_contribution(self.project.id)
+        worker = next(p for p in data['personnel'] if p['user_id'] == self.worker.id)
+        self.assertEqual(worker['tasks_count'], 1)
+        self.assertEqual(worker['planned_effort_hours'], 20.0)
+        self.assertEqual(worker['actual_effort_hours'], 17.5)
+        self.assertEqual(worker['tasks_completed'], 1)
+
+    def test_phase_and_item_breakdown(self):
+        data = compute_personnel_contribution(self.project.id)
+        worker = next(p for p in data['personnel'] if p['user_id'] == self.worker.id)
+        self.assertEqual(len(worker['phases']), 1)
+        self.assertEqual(worker['phases'][0]['phase_name'], 'Giai đoạn 1')
+        self.assertEqual(len(worker['items']), 1)
+        self.assertEqual(worker['items'][0]['item_name'], 'Hạng mục A')
+        task_row = worker['tasks'][0]
+        self.assertEqual(task_row['task_name'], 'Task chung')
+        self.assertEqual(task_row['phase_name'], 'Giai đoạn 1')
+        self.assertEqual(task_row['item_name'], 'Hạng mục A')
+
+    def test_workspace_only_flag(self):
+        data = compute_personnel_contribution(self.project.id)
+        ws = next(p for p in data['personnel'] if p['user_id'] == self.workspace_only.id)
+        self.assertTrue(ws['workspace_only'])
+        self.assertEqual(ws['role_source'], 'workspace_only')

@@ -2,7 +2,7 @@
 
 **Phiên bản:** 2.2  
 **Ngày cập nhật:** 27/06/2026  
-**Trạng thái:** Sprint 7 ✅ (Resource + EV) — PM module hoàn thành lộ trình v2  
+**Trạng thái:** Sprint 8 ✅ (Nhân sự + PDF thưởng) — PM module mở rộng post v2  
 **Cơ sở:** Design Review v1 + Sprint 1 hoàn thành + Điều chỉnh kiến trúc từ Product Owner
 
 ---
@@ -553,6 +553,35 @@ python manage.py test app.tests.test_project_earned_value app.tests.test_project
 
 ---
 
+### Sprint 8 — Nhân sự & báo cáo đóng góp ✅
+
+| # | Hạng mục | Trạng thái |
+|---|----------|------------|
+| 8.1 | API `GET /projects/{id}/personnel-contribution/` — hợp nhất team + Workspace assignees | ✅ |
+| 8.2 | Phân rã Giai đoạn / Hạng mục / CV + giờ KH/TH + điểm weight | ✅ |
+| 8.3 | Sync `started_at` / `completed_at` trên task assignment | ✅ |
+| 8.4 | Tab **Nhân sự** — bảng expandable + cảnh báo workspace-only | ✅ |
+| 8.5 | PDF báo cáo nhân sự (portrait A4) | ✅ |
+| 8.6 | Snapshot chốt thưởng khi nghiệm thu | ⏳ Out of scope v8.0 |
+
+**API:**
+
+```
+GET /api/projects/{id}/personnel-contribution/?as_of=YYYY-MM-DD
+```
+
+**Deploy:**
+
+```powershell
+python manage.py test app.tests.test_project_personnel_contribution app.tests.test_project_task_assignment_sync
+docker-compose build --no-cache frontend nginx
+docker-compose up -d
+```
+
+**Effort:** 12–16 dev-days
+
+---
+
 ## 4. Ma trận file bị ảnh hưởng (theo Sprint)
 
 ### 4.1. Sprint 2 — Backend
@@ -594,6 +623,7 @@ python manage.py test app.tests.test_project_earned_value app.tests.test_project
 | 5 | `ProjectReportExport.jsx`, deprecate export path trong `buildWbsTree.js`, backend export service (optional) |
 | 6 | `project_baseline.py`, `project_critical_path.py`, `BaselineModal.jsx`, migrations baseline |
 | 7 | `project_resource_utilization.py`, `ResourceUtilizationPanel.jsx`, EV dashboard |
+| 8 | `project_personnel_contribution.py`, `ProjectTeamTab.jsx`, `projectPersonnelReportHtml.js` |
 
 ### 4.4. Pre-Sprint 3 — Backend
 

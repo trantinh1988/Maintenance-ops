@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  Alert,
+  Button,
+  Space,
+  Table,
+  Tag,
+  Spin,
+  message,
+  Popconfirm,
+} from 'antd'
+import {
+  PlusOutlined,
+  EditOutlined,
+  DeleteOutlined,
+  FilePdfOutlined,
+  UserAddOutlined,
+} from '@ant-design/icons'
+import dayjs from 'dayjs'
+import { PROJECT_ROLE_OPTIONS, getOptionLabel } from './constants'
+import { fetchProjectPersonnelContribution } from './api/projectApi'
+import { openPersonnelReportPrintWindow, buildPersonnelReportHtml } from './report/projectPersonnelReportHtml'
+import { loadLogoHTML } from '../../utils/reportLogo'
+import './projectTeam.css'
+
+const fmtDate = (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—')
+const fmtDateTime = (d) => (d ? dayjs(d).format('DD/MM/YYYY HH:mm') : '—')
+
+const roleSourceTag = (source, workspaceOnly) => {
+  if (source === 'project_manager') return <Tag color="gold">QL dự án</Tag>
+  if (workspaceOnly) return <Tag color="orange">Chỉ Workspace</Tag>
+  if (source === 'registered') return <Tag color="blue">Team dự án</Tag>
+  return null
+}
+
+const TaskDetailTable = ({ tasks }) => (
+  <table className="project-team-detail-table">
+    <thead>
+      <tr>
+        <th>Giai đoạn</th>
+        <th>Hạng mục</th>
+        <th>Công việc</th>
+        <th>Bắt đầu</th>
+        <th>Kết thúc</th>
+        <th>Giờ KH</th>
+        <th>Giờ TH</th>
+        <th>TT%</th>
+        <th>Trạng thái</th>
+      </tr>
+    </thead>
+    <tbody>
+      {tasks.map((t) => (
+        <tr key={t.task_id}>
+          <td>{t.phase_name || '—'}</td>
+          <td>{t.item_name || '—'}</td>
+          <td>{t.task_name}</td>
+          <td>{fmtDate(t.start_date)}</td>
+          <td>{fmtDate(t.completed_date || t.due_date)}</td>
+          <td>{t.planned_effort_hours}</td>
+          <td>{t.actual_effort_hours || '—'}</td>
+          <td>{t.progress_percent}%</td>
+          <td>{t.status}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+)
+
+const ProjectTeamTab = ({
+  projectId,
+  project,
+  access,
+  refreshToken = 0,
+  onOpenMemberModal,
+  onEditMember,
+  onDeleteMember,
+  onAddMemberFromWorkspace,
+}) => {
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [exporting, setExporting] = useState(false)
+
+  const loadData = useCallback(async () => {
+    if (!projectId) return
+    setLoading(true)
+    try {
+      const result = await fetchProjectPersonnelContribution(projectId)
+      setData(result)
+    } catch (err) {
+      message.error('Không tải được dữ liệu nhân sự')
+      console.error(err)
+    } finally {
+      setLoading(false)
+    }
+  }, [projectId])
+
+  useEffect(() => {
+    loadData()
+  }, [loadData, refreshToken])
+
+  const handleExportPdf = async () => {
+    if (!data) return
+    setExporting(true)
+    try {
+      const logoHtml = await loadLogoHTML()
+      const html = buildPersonnelReportHtml({ ...data, project }, { logoHtml })
+      openPersonnelReportPrintWindow(html)
+      message.success('Đang mở báo cáo PDF nhân sự...')
+    } catch (err) {
+      message.error('Lỗi khi xuất PDF nhân sự')
+      console.error(err)
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const summary = data?.summary
+  const personnel = data?.personnel || []
+
+  const columns = [
+    {
+      title: 'Họ tên',
+      dataIndex: 'name',
+      key: 'name',
+      width: 160,
+      render: (name, record) => (
+        <Space direction="vertical" size={0}>
+          <span>{name}</span>
+          {roleSourceTag(record.role_source, record.workspace_only)}
+        </Space>
+      ),
+    },
+    {
+      title: 'Vai trò',
+      dataIndex: 'project_role',
+      key: 'role',
+      width: 120,
+      render: (r, record) => record.project_role_label || getOptionLabel(PROJECT_ROLE_OPTIONS, r),
+    },
+    {
+      title: 'Tham gia từ',
+      dataIndex: 'participation_from',
+      key: 'from',
+      width: 100,
+      render: (v, record) => fmtDate(v || record.project_joined_at),
+    },
+    {
+      title: 'Đến',
+      dataIndex: 'participation_to',
+      key: 'to',
+      width: 100,
+      render: fmtDate,
+    },
+    {
+      title: 'CV',
+      key: 'tasks',
+      width: 70,
+      align: 'center',
+      render: (_, r) => `${r.tasks_completed}/${r.tasks_count}`,
+    },
+    {
+      title: 'Giờ KH',
+      dataIndex: 'planned_effort_hours',
+      key: 'planned',
+      width: 70,
+      align: 'right',
+    },
+    {
+      title: 'Giờ TH',
+      dataIndex: 'actual_effort_hours',
+      key: 'actual',
+      width: 70,
+      align: 'right',
+      render: (v) => v || '—',
+    },
+    {
+      title: 'Điểm weight',
+      dataIndex: 'weighted_contribution',
+      key: 'weight',
+      width: 90,
+      align: 'right',
+    },
+    {
+      title: '',
+      key: 'actions',
+      width: 100,
+      render: (_, record) => (
+        <Space size={0}>
+          {record.workspace_only && access?.canManageTeam && onAddMemberFromWorkspace && (
+            <Button
+              type="text"
+              size="small"
+              icon={<UserAddOutlined />}
+              title="Thêm vào team dự án"
+              onClick={() => onAddMemberFromWorkspace(record)}
+            />
+          )}
+          {record.assignment_id && access?.canManageTeam && (
+            <>
+              <Button
+                type="text"
+                size="small"
+                icon={<EditOutlined />}
+                onClick={() => onEditMember(record)}
+              />
+              <Popconfirm
+                title="Xóa thành viên khỏi team dự án?"
+                onConfirm={() => onDeleteMember(record.assignment_id)}
+              >
+                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            </>
+          )}
+        </Space>
+      ),
+    },
+  ]
+
+  return (
+    <div className="project-team-tab">
+      {summary?.workspace_only_count > 0 && access?.canManageTeam && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={`${summary.workspace_only_count} nhân sự chỉ được giao trên Workspace — chưa có trong team dự án.`}
+        />
+      )}
+
+      <div className="project-team-toolbar">
+        <Space wrap size={8}>
+          {summary && (
+            <>
+              <Tag>Tổng: {summary.total_personnel} NS</Tag>
+              <Tag>Giờ KH: {summary.total_planned_effort_hours}h</Tag>
+              <Tag>Giờ TH: {summary.total_actual_effort_hours}h</Tag>
+            </>
+          )}
+        </Space>
+        <Space wrap>
+          <Button icon={<FilePdfOutlined />} loading={exporting} onClick={handleExportPdf}>
+            PDF Nhân sự
+          </Button>
+          {access?.canManageTeam && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={onOpenMemberModal}>
+              Thêm thành viên
+            </Button>
+          )}
+        </Space>
+      </div>
+
+      <Spin spinning={loading}>
+        <Table
+          className="project-data-table project-team-table"
+          rowKey="user_id"
+          columns={columns}
+          dataSource={personnel}
+          pagination={personnel.length > 20 ? { pageSize: 20 } : false}
+          size="small"
+          bordered
+          expandable={{
+            expandedRowRender: (record) =>
+              record.tasks?.length ? (
+                <div className="project-team-expand">
+                  <div className="project-team-expand-title">
+                    Chi tiết WBS — {record.name}
+                    <span className="project-team-expand-meta">
+                      Tham gia: {fmtDateTime(record.project_joined_at)}
+                    </span>
+                  </div>
+                  {record.phases?.length > 0 && (
+                    <div className="project-team-phase-chips">
+                      {record.phases.map((ph) => (
+                        <Tag key={ph.phase_id || ph.phase_name}>
+                          {ph.phase_name}: {ph.tasks_count} CV · {ph.planned_effort_hours}h KH
+                        </Tag>
+                      ))}
+                    </div>
+                  )}
+                  <TaskDetailTable tasks={record.tasks} />
+                </div>
+              ) : (
+                <span style={{ color: '#666' }}>Chưa được giao công việc trên Workspace.</span>
+              ),
+            rowExpandable: (record) => record.tasks_count > 0,
+          }}
+        />
+      </Spin>
+    </div>
+  )
+}
+
+export default ProjectTeamTab

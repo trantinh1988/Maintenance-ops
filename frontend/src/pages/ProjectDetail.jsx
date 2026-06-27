@@ -53,6 +53,7 @@ import { showProjectVersionConflict } from './projects/utils/projectConflict'
 import SchedulePreviewModal from './projects/workspace/SchedulePreviewModal'
 import { NODE_TYPES } from './projects/workspace/buildWbsTree'
 import ProjectOverviewTab from './projects/ProjectOverviewTab'
+import ProjectTeamTab from './projects/ProjectTeamTab'
 import { applyTaskStatusProgressSync } from './projects/workspace/taskStatusProgress'
 import './projects/projectWorkspace.css'
 
@@ -119,6 +120,7 @@ const ProjectDetail = () => {
   const [wbsTree, setWbsTree] = useState([])
   const [scheduleDependencies, setScheduleDependencies] = useState([])
   const [reportModalOpen, setReportModalOpen] = useState(false)
+  const [teamRefreshToken, setTeamRefreshToken] = useState(0)
   const [schedulePreviewOpen, setSchedulePreviewOpen] = useState(false)
   const [schedulePreview, setSchedulePreview] = useState(null)
   const [pendingScheduleTrigger, setPendingScheduleTrigger] = useState(null)
@@ -724,6 +726,7 @@ const ProjectDetail = () => {
       }
       setMemberModalOpen(false)
       loadAssignments()
+      setTeamRefreshToken((t) => t + 1)
     } catch (error) {
       message.error(error.response?.data?.detail || 'Lỗi khi lưu thành viên')
     }
@@ -734,9 +737,27 @@ const ProjectDetail = () => {
       await api.delete(`/project-assignments/${memberId}/`)
       message.success('Đã xóa thành viên')
       loadAssignments()
+      setTeamRefreshToken((t) => t + 1)
     } catch (error) {
       message.error('Không thể xóa thành viên')
     }
+  }
+
+  const editMemberFromContribution = (record) => {
+    const member = assignments.find((a) => a.id === record.assignment_id)
+    if (member) openMemberModal(member)
+  }
+
+  const addMemberFromWorkspace = (record) => {
+    setEditingMember(null)
+    memberForm.resetFields()
+    memberForm.setFieldsValue({
+      project: Number(id),
+      user: record.user_id,
+      status: 'active',
+      role: record.project_role === 'manager' ? 'manager' : 'technician',
+    })
+    setMemberModalOpen(true)
   }
 
   const handleAcceptProject = async () => {
@@ -814,34 +835,6 @@ const ProjectDetail = () => {
     )
   }
 
-  const memberColumns = [
-    { title: 'Họ tên', dataIndex: 'user_name', key: 'user_name' },
-    {
-      title: 'Vai trò',
-      dataIndex: 'role',
-      render: (r) => getOptionLabel(PROJECT_ROLE_OPTIONS, r),
-    },
-    {
-      title: 'Trạng thái',
-      dataIndex: 'status',
-      render: (s) => (s === 'active' ? 'Đang tham gia' : 'Ngừng'),
-    },
-    {
-      title: '',
-      key: 'actions',
-      width: 90,
-      render: (_, record) =>
-        access.canManageTeam ? (
-          <Space>
-            <Button type="text" icon={<EditOutlined />} onClick={() => openMemberModal(record)} />
-            <Popconfirm title="Xóa?" onConfirm={() => deleteMember(record.id)}>
-              <Button type="text" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-          </Space>
-        ) : null,
-    },
-  ]
-
   const tabItems = [
     {
       key: 'workspace',
@@ -893,27 +886,16 @@ const ProjectDetail = () => {
       key: 'team',
       label: 'Nhân sự',
       children: (
-        <div>
-          {access.canManageTeam && (
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => openMemberModal()}
-              style={{ marginBottom: 12 }}
-            >
-              Thêm thành viên
-            </Button>
-          )}
-          <Table
-            className="project-data-table"
-            rowKey="id"
-            columns={memberColumns}
-            dataSource={assignments}
-            pagination={false}
-            size="small"
-            bordered
-          />
-        </div>
+        <ProjectTeamTab
+          projectId={id}
+          project={project}
+          access={access}
+          refreshToken={teamRefreshToken}
+          onOpenMemberModal={() => openMemberModal()}
+          onEditMember={editMemberFromContribution}
+          onDeleteMember={deleteMember}
+          onAddMemberFromWorkspace={addMemberFromWorkspace}
+        />
       ),
     },
     {

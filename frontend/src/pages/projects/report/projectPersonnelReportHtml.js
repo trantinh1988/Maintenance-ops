@@ -1,0 +1,145 @@
+import dayjs from 'dayjs'
+
+const COMPANY_NAME = 'Công Ty TNHH TV TM DV Gia Bảo'
+
+const escapeHtml = (s) =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+
+const fmtDate = (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—')
+const fmtDateTime = (d) => (d ? dayjs(d).format('DD/MM/YYYY HH:mm') : '—')
+
+const REPORT_STYLES = `
+  @page { size: A4 portrait; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Calibri, Arial, sans-serif; margin: 0; padding: 8px; font-size: 10px; color: #000; }
+  .top-bar { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+  .report-title { font-size: 14px; font-weight: bold; margin-bottom: 6px; }
+  .report-meta { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 10px; font-size: 10px; }
+  .report-meta span { font-weight: bold; }
+  .summary-strip { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 10px; font-size: 10px; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 12px; }
+  th, td { border: 1px solid #000; padding: 4px 5px; vertical-align: top; }
+  thead th { background: #f0f0f0; font-weight: bold; text-align: center; font-size: 9px; }
+  .person-section { page-break-inside: avoid; margin-top: 14px; }
+  .person-header { font-size: 11px; font-weight: bold; margin-bottom: 4px; border-bottom: 1px solid #000; padding-bottom: 2px; }
+  .footer-note { margin-top: 12px; font-size: 9px; display: flex; justify-content: space-between; color: #333; }
+  .note-box { font-size: 9px; color: #444; margin-top: 8px; padding: 6px; border: 1px solid #999; background: #fafafa; }
+  @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+`
+
+export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
+  const project = data.project || {}
+  const summary = data.summary || {}
+  const personnel = data.personnel || []
+  const generatedAt = data.generated_at ? dayjs(data.generated_at) : dayjs()
+
+  const summaryRows = personnel
+    .map(
+      (p) => `<tr>
+        <td>${escapeHtml(p.name)}</td>
+        <td>${escapeHtml(p.project_role_label || p.project_role || '—')}</td>
+        <td>${fmtDate(p.participation_from || p.project_joined_at)}</td>
+        <td>${fmtDate(p.participation_to)}</td>
+        <td style="text-align:center">${p.tasks_completed}/${p.tasks_count}</td>
+        <td style="text-align:right">${p.planned_effort_hours}</td>
+        <td style="text-align:right">${p.actual_effort_hours || '—'}</td>
+        <td style="text-align:right">${p.weighted_contribution}</td>
+      </tr>`,
+    )
+    .join('')
+
+  const detailSections = personnel
+    .filter((p) => p.tasks?.length)
+    .map((p) => {
+      const taskRows = p.tasks
+        .map(
+          (t) => `<tr>
+            <td>${escapeHtml(t.phase_name)}</td>
+            <td>${escapeHtml(t.item_name)}</td>
+            <td>${escapeHtml(t.task_name)}</td>
+            <td>${fmtDate(t.start_date)}</td>
+            <td>${fmtDate(t.completed_date || t.due_date)}</td>
+            <td style="text-align:right">${t.planned_effort_hours}</td>
+            <td style="text-align:right">${t.actual_effort_hours || '—'}</td>
+            <td style="text-align:center">${t.progress_percent}%</td>
+          </tr>`,
+        )
+        .join('')
+      return `<div class="person-section">
+        <div class="person-header">${escapeHtml(p.name)} — ${escapeHtml(p.project_role_label || '')} · ${p.tasks_count} CV · ${p.planned_effort_hours}h KH</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Giai đoạn</th><th>Hạng mục</th><th>Công việc</th>
+              <th>Bắt đầu</th><th>Kết thúc</th><th>Giờ KH</th><th>Giờ TH</th><th>TT%</th>
+            </tr>
+          </thead>
+          <tbody>${taskRows}</tbody>
+        </table>
+      </div>`
+    })
+    .join('')
+
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Báo cáo nhân sự — ${escapeHtml(project.name || data.project_name)}</title>
+  <style>${REPORT_STYLES}</style>
+</head>
+<body>
+  <div class="top-bar">
+    <div>
+      <div class="report-title">Báo cáo nhân sự &amp; đóng góp công việc</div>
+      <div class="report-meta">
+        <div><span>Dự án:</span> ${escapeHtml(project.name || data.project_name)} (${escapeHtml(project.code || data.project_code)})</div>
+        <div><span>QL dự án:</span> ${escapeHtml(project.project_manager_name || '—')}</div>
+        <div><span>Ngày báo cáo:</span> ${generatedAt.format('DD/MM/YYYY HH:mm')}</div>
+        <div><span>Đến ngày:</span> ${fmtDate(data.as_of)}</div>
+      </div>
+      <div class="summary-strip">
+        <div><span>Tổng nhân sự:</span> ${summary.total_personnel ?? personnel.length}</div>
+        <div><span>Team đăng ký:</span> ${summary.registered_count ?? '—'}</div>
+        <div><span>Chỉ Workspace:</span> ${summary.workspace_only_count ?? '—'}</div>
+        <div><span>Tổng giờ KH:</span> ${summary.total_planned_effort_hours ?? '—'}h</div>
+        <div><span>Tổng giờ TH:</span> ${summary.total_actual_effort_hours ?? '—'}h</div>
+      </div>
+    </div>
+    ${logoHtml ? `<div class="logo">${logoHtml}</div>` : ''}
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Họ tên</th><th>Vai trò</th><th>Từ</th><th>Đến</th>
+        <th>CV HT/Tổng</th><th>Giờ KH</th><th>Giờ TH</th><th>Điểm weight</th>
+      </tr>
+    </thead>
+    <tbody>${summaryRows || '<tr><td colspan="8" style="text-align:center">Không có dữ liệu</td></tr>'}</tbody>
+  </table>
+
+  <div class="note-box">
+    Số liệu giờ công và điểm weight phục vụ tham chiếu tính thưởng/lương theo khối lượng tham gia.
+    Giờ KH/TH được chia đều khi nhiều người cùng phụ trách một công việc.
+  </div>
+
+  ${detailSections ? `<div style="margin-top:16px;font-weight:bold;font-size:11px">Chi tiết theo nhân sự</div>${detailSections}` : ''}
+
+  <div class="footer-note">
+    <span>${escapeHtml(COMPANY_NAME)} · ${escapeHtml(project.name || data.project_name || '')}</span>
+    <span>${generatedAt.format('DD/MM/YYYY HH:mm')}</span>
+  </div>
+</body>
+</html>`
+}
+
+export const openPersonnelReportPrintWindow = (html) => {
+  const printWindow = window.open('', '_blank')
+  printWindow.document.write(html)
+  printWindow.document.close()
+  setTimeout(() => printWindow.print(), 400)
+}

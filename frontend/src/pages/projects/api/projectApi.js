@@ -85,3 +85,10 @@ export const fetchProjectResourceUtilization = async (projectId, { weeks } = {})
   const res = await api.get(`/projects/${projectId}/resource-utilization/`, { params })
   return getResponseObject(res)
 }
+
+export const fetchProjectPersonnelContribution = async (projectId, { asOf } = {}) => {
+  const params = {}
+  if (asOf) params.as_of = asOf
+  const res = await api.get(`/projects/${projectId}/personnel-contribution/`, { params })
+  return getResponseObject(res)
+}
