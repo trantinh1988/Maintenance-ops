@@ -9,6 +9,7 @@ from typing import Dict, List, Optional, Set
 from django.utils import timezone
 
 from app.models import Project, ProjectAssignment, ProjectTask, ProjectTaskAssignment, User
+from app.services.project_planned_progress import calc_duration_days
 
 
 ROLE_LABELS = dict(ProjectAssignment.ROLE_CHOICES)
@@ -34,18 +35,32 @@ def _to_iso(value) -> Optional[str]:
     return str(value)
 
 
-def _task_planned_effort(task: ProjectTask) -> float:
-    effort = float(task.planned_effort or 0)
-    if effort > 0:
-        return effort
-    duration = max(int(task.duration_days or 0), 1)
+def _task_planned_days(task: ProjectTask) -> int:
+    """Số ngày kế hoạch — khớp cột Số ngày trên Workspace."""
+    duration = int(task.duration_days or 0)
+    if duration > 0:
+        return duration
     if task.start_date and task.due_date:
-        duration = max((task.due_date - task.start_date).days + 1, 1)
-    return float(duration * 8)
+        return calc_duration_days(task.start_date, task.due_date) or 1
+    return 1
 
 
-def _split_effort(total: float, assignee_count: int) -> float:
-    return round(total / max(assignee_count, 1), 2)
+def _task_actual_days(task: ProjectTask) -> int:
+    """Số ngày thực tế — từ ngày bắt đầu đến ngày hoàn thành (chỉ khi task đã xong)."""
+    if task.status != 'completed':
+        return 0
+    if task.start_date and task.completed_date:
+        return calc_duration_days(task.start_date, task.completed_date) or 0
+    return _task_planned_days(task) if task.status == 'completed' else 0
+
+
+def _split_days(total_days: int, assignee_count: int, assignee_index: int) -> int:
+    """Chia số ngày nguyên cho nhiều người — phần dư +1 cho người đầu danh sách."""
+    count = max(assignee_count, 1)
+    total = max(int(total_days), 0)
+    base = total // count
+    remainder = total % count
+    return base + (1 if assignee_index < remainder else 0)
 
 
 @dataclass
@@ -65,8 +80,8 @@ class TaskContribution:
     assigned_at: Optional[datetime]
     started_at: Optional[datetime]
     completed_at: Optional[datetime]
-    planned_effort_hours: float
-    actual_effort_hours: float
+    planned_days: int
+    actual_days: int
     weighted_contribution: float
 
     def to_dict(self) -> dict:
@@ -86,8 +101,8 @@ class TaskContribution:
             'assigned_at': _to_iso(self.assigned_at),
             'started_at': _to_iso(self.started_at),
             'completed_at': _to_iso(self.completed_at),
-            'planned_effort_hours': self.planned_effort_hours,
-            'actual_effort_hours': self.actual_effort_hours,
+            'planned_days': self.planned_days,
+            'actual_days': self.actual_days,
             'weighted_contribution': self.weighted_contribution,
         }
 
@@ -98,8 +113,8 @@ class PhaseContribution:
     phase_name: str
     tasks_count: int = 0
     tasks_completed: int = 0
-    planned_effort_hours: float = 0.0
-    actual_effort_hours: float = 0.0
+    planned_days: int = 0
+    actual_days: int = 0
     participation_from: Optional[date] = None
     participation_to: Optional[date] = None
 
@@ -109,8 +124,8 @@ class PhaseContribution:
             'phase_name': self.phase_name,
             'tasks_count': self.tasks_count,
             'tasks_completed': self.tasks_completed,
-            'planned_effort_hours': round(self.planned_effort_hours, 2),
-            'actual_effort_hours': round(self.actual_effort_hours, 2),
+            'planned_days': self.planned_days,
+            'actual_days': self.actual_days,
             'participation_from': _to_iso(self.participation_from),
             'participation_to': _to_iso(self.participation_to),
         }
@@ -124,8 +139,8 @@ class ItemContribution:
     phase_name: str
     tasks_count: int = 0
     tasks_completed: int = 0
-    planned_effort_hours: float = 0.0
-    actual_effort_hours: float = 0.0
+    planned_days: int = 0
+    actual_days: int = 0
     participation_from: Optional[date] = None
     participation_to: Optional[date] = None
 
@@ -137,8 +152,8 @@ class ItemContribution:
             'phase_name': self.phase_name,
             'tasks_count': self.tasks_count,
             'tasks_completed': self.tasks_completed,
-            'planned_effort_hours': round(self.planned_effort_hours, 2),
-            'actual_effort_hours': round(self.actual_effort_hours, 2),
+            'planned_days': self.planned_days,
+            'actual_days': self.actual_days,
             'participation_from': _to_iso(self.participation_from),
             'participation_to': _to_iso(self.participation_to),
         }
@@ -159,8 +174,8 @@ class PersonnelContribution:
     participation_to: Optional[date] = None
     tasks_count: int = 0
     tasks_completed: int = 0
-    planned_effort_hours: float = 0.0
-    actual_effort_hours: float = 0.0
+    planned_days: int = 0
+    actual_days: int = 0
     weighted_contribution: float = 0.0
     tasks: List[TaskContribution] = field(default_factory=list)
     phases: List[PhaseContribution] = field(default_factory=list)
@@ -182,8 +197,8 @@ class PersonnelContribution:
             'participation_to': _to_iso(self.participation_to),
             'tasks_count': self.tasks_count,
             'tasks_completed': self.tasks_completed,
-            'planned_effort_hours': round(self.planned_effort_hours, 2),
-            'actual_effort_hours': round(self.actual_effort_hours, 2),
+            'planned_days': self.planned_days,
+            'actual_days': self.actual_days,
             'weighted_contribution': round(self.weighted_contribution, 2),
             'workspace_only': self.workspace_only,
             'tasks': [t.to_dict() for t in self.tasks],
@@ -281,14 +296,14 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
         if not assignments:
             continue
         assignee_count = len(assignments)
-        planned_total = _task_planned_effort(task)
-        actual_total = float(task.actual_effort or 0)
-        planned_share = _split_effort(planned_total, assignee_count)
-        actual_share = _split_effort(actual_total, assignee_count) if actual_total > 0 else 0.0
+        planned_total = _task_planned_days(task)
+        actual_total = _task_actual_days(task)
         weight = int(task.weight or 0)
-        weighted = round(weight * (task.progress_percent or 0) / 100.0 / assignee_count, 2)
+        weighted_base = round(weight * (task.progress_percent or 0) / 100.0 / assignee_count, 2)
 
-        task_from = _to_date(task.start_date) or _to_date(task.assignments.first().assigned_at if assignments else None)
+        task_from = _to_date(task.start_date) or _to_date(
+            task.assignments.first().assigned_at if assignments else None
+        )
         task_to = _to_date(task.completed_date) or _to_date(task.due_date) or as_of
 
         phase_id = task.phase_id
@@ -296,10 +311,13 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
         item_id = task.item_id
         item_name = task.item.name if task.item else '—'
 
-        for ta in assignments:
+        for assignee_index, ta in enumerate(assignments):
             person = ensure_personnel(ta.user_id)
             if not person:
                 continue
+
+            planned_share = _split_days(planned_total, assignee_count, assignee_index)
+            actual_share = _split_days(actual_total, assignee_count, assignee_index) if actual_total > 0 else 0
 
             tc = TaskContribution(
                 task_id=task.id,
@@ -317,17 +335,17 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
                 assigned_at=ta.assigned_at,
                 started_at=ta.started_at,
                 completed_at=ta.completed_at,
-                planned_effort_hours=planned_share,
-                actual_effort_hours=actual_share,
-                weighted_contribution=weighted,
+                planned_days=planned_share,
+                actual_days=actual_share,
+                weighted_contribution=weighted_base,
             )
             person.tasks.append(tc)
             person.tasks_count += 1
             if task.status == 'completed':
                 person.tasks_completed += 1
-            person.planned_effort_hours += planned_share
-            person.actual_effort_hours += actual_share
-            person.weighted_contribution += weighted
+            person.planned_days += planned_share
+            person.actual_days += actual_share
+            person.weighted_contribution += weighted_base
 
             p_from = _to_date(ta.assigned_at) or task_from
             p_to = _to_date(ta.completed_at) or _to_date(task.completed_date) or task_to
@@ -349,8 +367,8 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
             ph.tasks_count += 1
             if task.status == 'completed':
                 ph.tasks_completed += 1
-            ph.planned_effort_hours += planned_share
-            ph.actual_effort_hours += actual_share
+            ph.planned_days += planned_share
+            ph.actual_days += actual_share
             ph.participation_from, ph.participation_to = _extend_date_range(
                 ph.participation_from, ph.participation_to, task_from, task_to,
             )
@@ -367,8 +385,8 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
                 it.tasks_count += 1
                 if task.status == 'completed':
                     it.tasks_completed += 1
-                it.planned_effort_hours += planned_share
-                it.actual_effort_hours += actual_share
+                it.planned_days += planned_share
+                it.actual_days += actual_share
                 it.participation_from, it.participation_to = _extend_date_range(
                     it.participation_from, it.participation_to, task_from, task_to,
                 )
@@ -392,8 +410,8 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
         p.name,
     ))
 
-    summary_planned = sum(p.planned_effort_hours for p in result_list)
-    summary_actual = sum(p.actual_effort_hours for p in result_list)
+    summary_planned = sum(p.planned_days for p in result_list)
+    summary_actual = sum(p.actual_days for p in result_list)
 
     return {
         'project_id': project_id,
@@ -405,8 +423,8 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
             'total_personnel': len(result_list),
             'registered_count': sum(1 for p in result_list if not p.workspace_only),
             'workspace_only_count': sum(1 for p in result_list if p.workspace_only),
-            'total_planned_effort_hours': round(summary_planned, 2),
-            'total_actual_effort_hours': round(summary_actual, 2),
+            'total_planned_days': summary_planned,
+            'total_actual_days': summary_actual,
             'total_tasks_assigned': sum(p.tasks_count for p in result_list),
         },
         'personnel': [p.to_dict() for p in result_list],

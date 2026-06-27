@@ -56,8 +56,7 @@ class PersonnelContributionTests(TestCase):
             phase=self.phase,
             item=self.item,
             name='Task chung',
-            planned_effort=40,
-            actual_effort=35,
+            duration_days=11,
             weight=50,
             progress_percent=100,
             start_date=date(2026, 1, 5),
@@ -80,8 +79,10 @@ class PersonnelContributionTests(TestCase):
         data = compute_personnel_contribution(self.project.id)
         worker = next(p for p in data['personnel'] if p['user_id'] == self.worker.id)
         self.assertEqual(worker['tasks_count'], 1)
-        self.assertEqual(worker['planned_effort_hours'], 20.0)
-        self.assertEqual(worker['actual_effort_hours'], 17.5)
+        # 11 ngày KH / 2 người → 6 + 5
+        self.assertEqual(worker['planned_days'], 6)
+        # 10 ngày TH (05/01→14/01) / 2 người → 5 + 5
+        self.assertEqual(worker['actual_days'], 5)
         self.assertEqual(worker['tasks_completed'], 1)
 
     def test_phase_and_item_breakdown(self):

@@ -27,6 +27,10 @@ import {
   formatActualDays,
   formatDaysWithUnit,
   formatPlannedDays,
+  readActualDays,
+  readPlannedDays,
+  readSummaryActualDays,
+  readSummaryPlannedDays,
 } from './personnelEffort'
 import './projectTeam.css'
 
@@ -63,8 +67,8 @@ const TaskDetailTable = ({ tasks }) => (
           <td>{t.task_name}</td>
           <td>{fmtDate(t.start_date)}</td>
           <td>{fmtDate(t.completed_date || t.due_date)}</td>
-          <td>{formatPlannedDays(t.planned_effort_hours)}</td>
-          <td>{formatActualDays(t.actual_effort_hours)}</td>
+          <td>{formatPlannedDays(t.planned_days ?? readPlannedDays(t))}</td>
+          <td>{formatActualDays(t.actual_days ?? readActualDays(t))}</td>
           <td>{t.progress_percent}%</td>
           <td>{t.status}</td>
         </tr>
@@ -187,27 +191,25 @@ const ProjectTeamTab = ({
     },
     {
       title: (
-        <Tooltip title="Ngày công kế hoạch (1 ngày = 8 giờ). Chia đều khi nhiều người cùng làm một CV.">
+        <Tooltip title="Số ngày kế hoạch (cột Số ngày trên Workspace). Chia đều khi nhiều người cùng làm một CV.">
           Ngày KH
         </Tooltip>
       ),
-      dataIndex: 'planned_effort_hours',
       key: 'planned',
       width: 80,
       align: 'right',
-      render: (v) => formatPlannedDays(v),
+      render: (_, r) => formatPlannedDays(r.planned_days ?? readPlannedDays(r)),
     },
     {
       title: (
-        <Tooltip title="Ngày công thực tế (nhập trên Workspace). 1 ngày = 8 giờ.">
+        <Tooltip title="Số ngày thực tế (từ ngày bắt đầu đến ngày hoàn thành trên Workspace).">
           Ngày TH
         </Tooltip>
       ),
-      dataIndex: 'actual_effort_hours',
       key: 'actual',
       width: 80,
       align: 'right',
-      render: (v) => formatActualDays(v),
+      render: (_, r) => formatActualDays(r.actual_days ?? readActualDays(r)),
     },
     {
       title: 'Điểm weight',
@@ -277,8 +279,8 @@ const ProjectTeamTab = ({
           {summary && (
             <>
               <Tag>Tổng: {summary.total_personnel} NS</Tag>
-              <Tag>Ngày KH: {formatDaysWithUnit(summary.total_planned_effort_hours)}</Tag>
-              <Tag>Ngày TH: {formatDaysWithUnit(summary.total_actual_effort_hours, { actual: true })}</Tag>
+              <Tag>Ngày KH: {formatDaysWithUnit(readSummaryPlannedDays(summary))}</Tag>
+              <Tag>Ngày TH: {formatDaysWithUnit(readSummaryActualDays(summary), { actual: true })}</Tag>
             </>
           )}
         </Space>
@@ -317,7 +319,7 @@ const ProjectTeamTab = ({
                     <div className="project-team-phase-chips">
                       {record.phases.map((ph) => (
                         <Tag key={ph.phase_id || ph.phase_name}>
-                          {ph.phase_name}: {ph.tasks_count} CV · {formatDaysWithUnit(ph.planned_effort_hours)} KH
+                          {ph.phase_name}: {ph.tasks_count} CV · {formatDaysWithUnit(ph.planned_days ?? readPlannedDays(ph))} KH
                         </Tag>
                       ))}
                     </div>

@@ -1,5 +1,13 @@
 import dayjs from 'dayjs'
-import { formatActualDays, formatDaysWithUnit, formatPlannedDays } from '../personnelEffort'
+import {
+  formatActualDays,
+  formatDaysWithUnit,
+  formatPlannedDays,
+  readActualDays,
+  readPlannedDays,
+  readSummaryActualDays,
+  readSummaryPlannedDays,
+} from '../personnelEffort'
 
 const COMPANY_NAME = 'Công Ty TNHH TV TM DV Gia Bảo'
 
@@ -46,8 +54,8 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
         <td>${fmtDate(p.participation_from || p.project_joined_at)}</td>
         <td>${fmtDate(p.participation_to)}</td>
         <td style="text-align:center">${p.tasks_completed}/${p.tasks_count}</td>
-        <td style="text-align:right">${formatPlannedDays(p.planned_effort_hours)}</td>
-        <td style="text-align:right">${formatActualDays(p.actual_effort_hours)}</td>
+        <td style="text-align:right">${formatPlannedDays(p.planned_days ?? readPlannedDays(p))}</td>
+        <td style="text-align:right">${formatActualDays(p.actual_days ?? readActualDays(p))}</td>
         <td style="text-align:right">${p.weighted_contribution}</td>
       </tr>`,
     )
@@ -64,14 +72,14 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
             <td>${escapeHtml(t.task_name)}</td>
             <td>${fmtDate(t.start_date)}</td>
             <td>${fmtDate(t.completed_date || t.due_date)}</td>
-            <td style="text-align:right">${formatPlannedDays(t.planned_effort_hours)}</td>
-            <td style="text-align:right">${formatActualDays(t.actual_effort_hours)}</td>
+            <td style="text-align:right">${formatPlannedDays(t.planned_days ?? readPlannedDays(t))}</td>
+            <td style="text-align:right">${formatActualDays(t.actual_days ?? readActualDays(t))}</td>
             <td style="text-align:center">${t.progress_percent}%</td>
           </tr>`,
         )
         .join('')
       return `<div class="person-section">
-        <div class="person-header">${escapeHtml(p.name)} — ${escapeHtml(p.project_role_label || '')} · ${p.tasks_count} CV · ${formatDaysWithUnit(p.planned_effort_hours)} KH</div>
+        <div class="person-header">${escapeHtml(p.name)} — ${escapeHtml(p.project_role_label || '')} · ${p.tasks_count} CV · ${formatDaysWithUnit(p.planned_days ?? readPlannedDays(p))} KH</div>
         <table>
           <thead>
             <tr>
@@ -106,8 +114,8 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
         <div><span>Tổng nhân sự:</span> ${summary.total_personnel ?? personnel.length}</div>
         <div><span>Team đăng ký:</span> ${summary.registered_count ?? '—'}</div>
         <div><span>Chỉ Workspace:</span> ${summary.workspace_only_count ?? '—'}</div>
-        <div><span>Tổng ngày KH:</span> ${formatDaysWithUnit(summary.total_planned_effort_hours)}</div>
-        <div><span>Tổng ngày TH:</span> ${formatDaysWithUnit(summary.total_actual_effort_hours, { actual: true })}</div>
+        <div><span>Tổng ngày KH:</span> ${formatDaysWithUnit(readSummaryPlannedDays(summary))}</div>
+        <div><span>Tổng ngày TH:</span> ${formatDaysWithUnit(readSummaryActualDays(summary), { actual: true })}</div>
       </div>
     </div>
     ${logoHtml ? `<div class="logo">${logoHtml}</div>` : ''}
@@ -124,8 +132,8 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
   </table>
 
   <div class="note-box">
-    Số liệu ngày công và điểm weight phục vụ tham chiếu tính thưởng/lương theo khối lượng tham gia.
-    1 ngày công = 8 giờ. Ngày KH/TH được chia đều khi nhiều người cùng phụ trách một công việc.
+    Số liệu ngày công lấy từ cột Số ngày trên Workspace (ngày bắt đầu → ngày kết thúc).
+    Ngày KH/TH được chia đều (số nguyên) khi nhiều người cùng phụ trách một công việc.
   </div>
 
   ${detailSections ? `<div style="margin-top:16px;font-weight:bold;font-size:11px">Chi tiết theo nhân sự</div>${detailSections}` : ''}

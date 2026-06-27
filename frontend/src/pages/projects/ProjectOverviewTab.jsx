@@ -46,20 +46,18 @@ const calcDurationDays = (startDate, finishDate) => {
   return Math.max(days, 1)
 }
 
+const STAT_COL = { xs: 12, sm: 12, md: 6, lg: 6 }
+
 const StatCard = ({ title, value, icon: Icon, color, suffix, loading: cardLoading, sub }) => (
   <Card
     className="project-overview-stat-card"
     style={{
       background: `linear-gradient(135deg, ${color}15 0%, #fff 100%)`,
       borderTop: `4px solid ${color}`,
-      borderRadius: 12,
-      boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
-      height: '100%',
     }}
-    bodyStyle={{ padding: '14px 16px' }}
   >
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
+    <div className="project-overview-stat-inner">
+      <div className="project-overview-stat-body">
         <div className="project-overview-stat-title">{title}</div>
         <div className="project-overview-stat-value" style={{ color }}>
           {cardLoading ? (
@@ -71,7 +69,7 @@ const StatCard = ({ title, value, icon: Icon, color, suffix, loading: cardLoadin
             </>
           )}
         </div>
-        {sub && <div className="project-overview-stat-sub">{sub}</div>}
+        <div className="project-overview-stat-sub">{sub || '\u00a0'}</div>
       </div>
       {Icon && (
         <div className="project-overview-stat-icon" style={{ background: color }}>
@@ -172,7 +170,7 @@ const ProjectOverviewTab = ({
       </div>
 
       <Row gutter={[12, 12]} className="project-overview-stat-row">
-        <Col xs={12} sm={8} md={6} lg={4}>
+        <Col {...STAT_COL}>
           <StatCard
             title="Tiến độ TH"
             value={stats?.overall_progress ?? 0}
@@ -182,7 +180,7 @@ const ProjectOverviewTab = ({
             loading={loading}
           />
         </Col>
-        <Col xs={12} sm={8} md={6} lg={4}>
+        <Col {...STAT_COL}>
           <StatCard
             title="Kế hoạch (KH)"
             value={stats?.planned_progress ?? 0}
@@ -192,7 +190,7 @@ const ProjectOverviewTab = ({
             loading={loading}
           />
         </Col>
-        <Col xs={12} sm={8} md={6} lg={4}>
+        <Col {...STAT_COL}>
           <StatCard
             title="HT task"
             value={completionRate}
@@ -203,7 +201,7 @@ const ProjectOverviewTab = ({
             loading={loading}
           />
         </Col>
-        <Col xs={12} sm={8} md={6} lg={4}>
+        <Col {...STAT_COL}>
           <StatCard
             title="Task trễ"
             value={stats?.tasks_overdue ?? 0}
@@ -231,8 +229,8 @@ const ProjectOverviewTab = ({
         </div>
       </div>
 
-      <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
-        <Col xs={12} sm={8} md={6}>
+      <Row gutter={[12, 12]} className="project-overview-stat-row">
+        <Col {...STAT_COL}>
           <StatCard
             title="Giai đoạn"
             value={`${stats?.phases_completed ?? 0}/${stats?.phases_total ?? 0}`}
@@ -241,7 +239,7 @@ const ProjectOverviewTab = ({
             loading={loading}
           />
         </Col>
-        <Col xs={12} sm={8} md={6}>
+        <Col {...STAT_COL}>
           <StatCard
             title="Hạng mục"
             value={`${stats?.items_completed ?? 0}/${stats?.items_total ?? 0}`}
@@ -250,7 +248,7 @@ const ProjectOverviewTab = ({
             loading={loading}
           />
         </Col>
-        <Col xs={12} sm={8} md={6}>
+        <Col {...STAT_COL}>
           <StatCard
             title="Đường găng"
             value={criticalCount}
@@ -260,7 +258,7 @@ const ProjectOverviewTab = ({
             loading={loading}
           />
         </Col>
-        <Col xs={12} sm={8} md={6}>
+        <Col {...STAT_COL}>
           <StatCard
             title="Thành viên"
             value={stats?.assignments_count ?? 0}

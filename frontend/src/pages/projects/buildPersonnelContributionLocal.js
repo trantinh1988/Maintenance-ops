@@ -2,20 +2,31 @@ import { getOptionLabel, PROJECT_ROLE_OPTIONS } from './constants'
 
 const roleLabel = (role) => getOptionLabel(PROJECT_ROLE_OPTIONS, role) || role || '—'
 
-const taskPlannedEffort = (task) => {
-  const effort = parseFloat(task.planned_effort)
-  if (effort > 0) return effort
-  const start = task.start_date ? new Date(task.start_date) : null
-  const end = task.due_date ? new Date(task.due_date) : null
-  let days = parseInt(task.duration_days, 10)
-  if (!days && start && end) {
-    days = Math.max(Math.round((end - start) / 86400000) + 1, 1)
-  }
-  return Math.max(days || 1, 1) * 8
+const calcDurationDays = (start, end) => {
+  if (!start || !end) return null
+  const s = new Date(start)
+  const e = new Date(end)
+  return Math.max(Math.round((e - s) / 86400000) + 1, 1)
 }
 
-const splitEffort = (total, count) =>
-  Math.round((total / Math.max(count, 1)) * 100) / 100
+const taskPlannedDays = (task) => {
+  const stored = parseInt(task.duration_days, 10)
+  if (stored > 0) return stored
+  return calcDurationDays(task.start_date, task.due_date) || 1
+}
+
+const taskActualDays = (task) => {
+  if (task.status !== 'completed') return 0
+  return calcDurationDays(task.start_date, task.completed_date || task.due_date) || 0
+}
+
+const splitDays = (totalDays, count, index) => {
+  const total = Math.max(parseInt(totalDays, 10) || 0, 0)
+  const n = Math.max(count, 1)
+  const base = Math.floor(total / n)
+  const remainder = total % n
+  return base + (index < remainder ? 1 : 0)
+}
 
 /** Fallback khi API personnel-contribution chưa sẵn sàng — dùng tasks/assignments đã load ở ProjectDetail */
 export const buildPersonnelContributionLocal = ({
@@ -60,8 +71,8 @@ export const buildPersonnelContributionLocal = ({
       participation_to: null,
       tasks_count: 0,
       tasks_completed: 0,
-      planned_effort_hours: 0,
-      actual_effort_hours: 0,
+      planned_days: 0,
+      actual_days: 0,
       weighted_contribution: 0,
       workspace_only: workspaceOnly,
       tasks: [],
@@ -78,15 +89,17 @@ export const buildPersonnelContributionLocal = ({
     const assignees = task.assignments || []
     if (!assignees.length) return
     const count = assignees.length
-    const plannedShare = splitEffort(taskPlannedEffort(task), count)
-    const actualTotal = parseFloat(task.actual_effort) || 0
-    const actualShare = actualTotal > 0 ? splitEffort(actualTotal, count) : 0
+    const plannedTotal = taskPlannedDays(task)
+    const actualTotal = taskActualDays(task)
     const weight = parseInt(task.weight, 10) || 0
     const weighted = Math.round((weight * (task.progress_percent || 0)) / 100 / count * 100) / 100
 
-    assignees.forEach((a) => {
+    assignees.forEach((a, index) => {
       const person = ensurePerson(a.user)
       if (!person) return
+
+      const plannedShare = splitDays(plannedTotal, count, index)
+      const actualShare = actualTotal > 0 ? splitDays(actualTotal, count, index) : 0
 
       const taskRow = {
         task_id: task.id,
@@ -104,15 +117,15 @@ export const buildPersonnelContributionLocal = ({
         assigned_at: a.assigned_at,
         started_at: a.started_at,
         completed_at: a.completed_at,
-        planned_effort_hours: plannedShare,
-        actual_effort_hours: actualShare,
+        planned_days: plannedShare,
+        actual_days: actualShare,
         weighted_contribution: weighted,
       }
       person.tasks.push(taskRow)
       person.tasks_count += 1
       if (task.status === 'completed') person.tasks_completed += 1
-      person.planned_effort_hours += plannedShare
-      person.actual_effort_hours += actualShare
+      person.planned_days += plannedShare
+      person.actual_days += actualShare
       person.weighted_contribution += weighted
 
       const from = task.start_date || a.assigned_at
@@ -137,14 +150,14 @@ export const buildPersonnelContributionLocal = ({
           phase_name: t.phase_name,
           tasks_count: 0,
           tasks_completed: 0,
-          planned_effort_hours: 0,
-          actual_effort_hours: 0,
+          planned_days: 0,
+          actual_days: 0,
         }
       }
       phaseMap[pk].tasks_count += 1
       if (t.status === 'completed') phaseMap[pk].tasks_completed += 1
-      phaseMap[pk].planned_effort_hours += t.planned_effort_hours
-      phaseMap[pk].actual_effort_hours += t.actual_effort_hours
+      phaseMap[pk].planned_days += t.planned_days
+      phaseMap[pk].actual_days += t.actual_days
 
       if (t.item_id) {
         if (!itemMap[t.item_id]) {
@@ -155,20 +168,18 @@ export const buildPersonnelContributionLocal = ({
             phase_name: t.phase_name,
             tasks_count: 0,
             tasks_completed: 0,
-            planned_effort_hours: 0,
-            actual_effort_hours: 0,
+            planned_days: 0,
+            actual_days: 0,
           }
         }
         itemMap[t.item_id].tasks_count += 1
         if (t.status === 'completed') itemMap[t.item_id].tasks_completed += 1
-        itemMap[t.item_id].planned_effort_hours += t.planned_effort_hours
-        itemMap[t.item_id].actual_effort_hours += t.actual_effort_hours
+        itemMap[t.item_id].planned_days += t.planned_days
+        itemMap[t.item_id].actual_days += t.actual_days
       }
     })
     return {
       ...p,
-      planned_effort_hours: Math.round(p.planned_effort_hours * 100) / 100,
-      actual_effort_hours: Math.round(p.actual_effort_hours * 100) / 100,
       weighted_contribution: Math.round(p.weighted_contribution * 100) / 100,
       phases: Object.values(phaseMap),
       items: Object.values(itemMap),
@@ -181,12 +192,8 @@ export const buildPersonnelContributionLocal = ({
     total_personnel: personnel.length,
     registered_count: personnel.filter((p) => !p.workspace_only).length,
     workspace_only_count: personnel.filter((p) => p.workspace_only).length,
-    total_planned_effort_hours: Math.round(
-      personnel.reduce((s, p) => s + p.planned_effort_hours, 0) * 100,
-    ) / 100,
-    total_actual_effort_hours: Math.round(
-      personnel.reduce((s, p) => s + p.actual_effort_hours, 0) * 100,
-    ) / 100,
+    total_planned_days: personnel.reduce((s, p) => s + p.planned_days, 0),
+    total_actual_days: personnel.reduce((s, p) => s + p.actual_days, 0),
     total_tasks_assigned: personnel.reduce((s, p) => s + p.tasks_count, 0),
   }
 
