@@ -374,4 +374,5 @@ def build_wbs_tree(
         'tree': tree,
         'dependencies': dependencies,
         'generated_at': timezone.now().isoformat(),
+        'version': project.version,
     }

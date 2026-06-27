@@ -2698,18 +2698,26 @@ class ProjectViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def recalculate(self, request, pk=None):
         """Recalculate full project rollup (progress, planned progress, weights)."""
-        from app.services.project_rollup import recalculate_project
+        from app.services.project_recalc_executor import RecalculateExecutor
         project = self.get_object()
-        result = recalculate_project(project.id)
+        exec_result = RecalculateExecutor.execute_standalone(project.id)
+        rollup = exec_result.result
+        if rollup is None:
+            return Response(
+                {'detail': exec_result.message or 'Recalculate pending'},
+                status=http_status.HTTP_202_ACCEPTED,
+            )
         return Response({
             'project_id': project.id,
             'recalculated': True,
-            'overall_progress': result.overall_progress,
-            'planned_progress': result.planned_progress,
-            'variance_percent': result.variance_percent,
-            'spi': result.spi,
-            'affected_entities': [e.to_dict() for e in result.affected_entities],
-            'weights_recalculated': result.weights_recalculated,
+            'recalculate_mode': exec_result.mode,
+            'overall_progress': rollup.overall_progress,
+            'planned_progress': rollup.planned_progress,
+            'variance_percent': rollup.variance_percent,
+            'spi': rollup.spi,
+            'affected_entities': [e.to_dict() for e in rollup.affected_entities],
+            'weights_recalculated': rollup.weights_recalculated,
+            'async_recommended': RecalculateExecutor.plan(project.id).mode == 'async',
         })
 
     @action(detail=True, methods=['get'], url_path='dependencies')
@@ -2742,23 +2750,57 @@ class ProjectViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='schedule/preview')
     def schedule_preview(self, request, pk=None):
+        from app.services.project_concurrency import ProjectVersionConflictError
         from app.services.project_orchestrator import preview_schedule_change
 
         project = self.get_object()
-        trigger = request.data.get('trigger') or request.data
-        result = preview_schedule_change(project.id, trigger, user=request.user)
+        body = request.data or {}
+        trigger = body.get('trigger') or body
+        expected_version = body.get('project_version')
+        try:
+            result = preview_schedule_change(
+                project.id,
+                trigger,
+                user=request.user,
+                expected_version=expected_version,
+            )
+        except ProjectVersionConflictError as exc:
+            return Response({
+                'error': 'version_conflict',
+                'message': str(exc),
+                'current_version': exc.current_version,
+            }, status=http_status.HTTP_409_CONFLICT)
         if result.get('error') == 'manual_mode':
+            return Response(result, status=http_status.HTTP_400_BAD_REQUEST)
+        if result.get('error') == 'validation':
             return Response(result, status=http_status.HTTP_400_BAD_REQUEST)
         return Response(result)
 
     @action(detail=True, methods=['post'], url_path='schedule/apply')
     def schedule_apply(self, request, pk=None):
+        from app.services.project_concurrency import ProjectVersionConflictError
         from app.services.project_orchestrator import apply_schedule_change
 
         project = self.get_object()
-        trigger = request.data.get('trigger') or request.data
-        result = apply_schedule_change(project.id, trigger, user=request.user)
+        body = request.data or {}
+        trigger = body.get('trigger') or body
+        expected_version = body.get('project_version')
+        try:
+            result = apply_schedule_change(
+                project.id,
+                trigger,
+                user=request.user,
+                expected_version=expected_version,
+            )
+        except ProjectVersionConflictError as exc:
+            return Response({
+                'error': 'version_conflict',
+                'message': str(exc),
+                'current_version': exc.current_version,
+            }, status=http_status.HTTP_409_CONFLICT)
         if result.get('error') == 'manual_mode':
+            return Response(result, status=http_status.HTTP_400_BAD_REQUEST)
+        if result.get('error') == 'validation':
             return Response(result, status=http_status.HTTP_400_BAD_REQUEST)
         return Response(result)
 

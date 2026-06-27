@@ -50,6 +50,7 @@ import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
 import { mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
 import { fetchWbsTree, recalculateProject, previewScheduleChange, applyScheduleChange, updateProjectScheduleMode } from './projects/api/projectApi'
+import { showProjectVersionConflict } from './projects/utils/projectConflict'
 import SchedulePreviewModal from './projects/workspace/SchedulePreviewModal'
 import { NODE_TYPES } from './projects/workspace/buildWbsTree'
 import DashboardScheduleKpi from './projects/DashboardScheduleKpi'
@@ -170,7 +171,10 @@ const ProjectDetail = () => {
         setPhases(freshPhases)
         setTasks(freshTasks)
         if (dash) {
-          setProject(dash.project)
+          setProject({
+            ...dash.project,
+            version: wbsData?.version ?? dash.project?.version,
+          })
           setStats(dash.stats)
         }
         setWbsTree(
@@ -603,7 +607,7 @@ const ProjectDetail = () => {
         old_value: oldVal || null,
       }
       try {
-        const preview = await previewScheduleChange(id, trigger)
+        const preview = await previewScheduleChange(id, trigger, project?.version)
         if (preview?.error) {
           message.warning(preview.message || 'Không thể xem trước lịch')
           return false
@@ -612,29 +616,34 @@ const ProjectDetail = () => {
         setSchedulePreview(preview)
         setSchedulePreviewOpen(true)
         return true
-      } catch {
+      } catch (error) {
+        if (showProjectVersionConflict(error, refreshWorkspaceData)) return false
         message.error('Không thể xem trước thay đổi lịch')
         return false
       }
     },
-    [id, project?.schedule_mode]
+    [id, project?.schedule_mode, project?.version, refreshWorkspaceData]
   )
 
   const confirmScheduleApply = useCallback(async () => {
     if (!pendingScheduleTrigger) return
     setScheduleApplyLoading(true)
     try {
-      await applyScheduleChange(id, pendingScheduleTrigger)
+      const result = await applyScheduleChange(id, pendingScheduleTrigger, project?.version)
+      if (result?.project_version != null) {
+        setProject((p) => (p ? { ...p, version: result.project_version } : p))
+      }
       message.success('Đã áp dụng thay đổi lịch')
       setSchedulePreviewOpen(false)
       setPendingScheduleTrigger(null)
       await refreshWorkspaceData()
-    } catch {
+    } catch (error) {
+      if (showProjectVersionConflict(error, refreshWorkspaceData)) return
       message.error('Không thể áp dụng thay đổi lịch')
     } finally {
       setScheduleApplyLoading(false)
     }
-  }, [id, pendingScheduleTrigger, refreshWorkspaceData])
+  }, [id, pendingScheduleTrigger, project?.version, refreshWorkspaceData])
 
   const handleScheduleModeChange = useCallback(
     async (mode) => {

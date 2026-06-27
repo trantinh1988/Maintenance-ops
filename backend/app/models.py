@@ -708,7 +708,11 @@ class Project(models.Model):
         max_length=32, default='default', db_index=True,
         help_text='Progress rollup strategy config key',
     )
-    
+    version = models.PositiveIntegerField(
+        default=1,
+        help_text='Optimistic lock — tăng sau mỗi lần cập nhật dữ liệu PM',
+    )
+
     # Trạng thái
     status = models.CharField(max_length=50, default='planning', db_index=True, choices=STATUS_CHOICES)
     

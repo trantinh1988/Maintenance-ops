@@ -1,8 +1,8 @@
 # Design Document — Module Quản lý Dự án (PM)
 
-**Phiên bản:** 2.1  
+**Phiên bản:** 2.2  
 **Ngày cập nhật:** 27/06/2026  
-**Trạng thái:** **APPROVED có điều kiện** — Sprint 2 đang triển khai  
+**Trạng thái:** Sprint 2 ✅ — Pre-Sprint 3 (Production Stability) đang triển khai  
 **Cơ sở:** Design Review v1 + Sprint 1 hoàn thành + Điều chỉnh kiến trúc từ Product Owner
 
 ---
@@ -358,15 +358,59 @@ Orchestrator: apply dates → log → recalculate progress
 ```
 Sprint 1 ✅  Foundation (rollup, WBS API, workspace UX, virtual rows dọc)
     │
-Sprint 2     Progress Strategy + Schedule Engine (FS, Auto Shift, Manual/Auto)
+Sprint 2 ✅  Progress Strategy + Schedule Engine (FS, Auto Shift, Manual/Auto)
     │
-Sprint 3     Gantt Timeline Header + Zoom + Horizontal Virtual
+Pre-S3       Production Stability (transaction, concurrency, async-ready, events, engine interface)
     │
-Sprint 4     Export PDF/Excel/Multi-page (single wbs-tree source)
+Sprint 3     Gantt UI (timeline header, weekend, today, arrows, bars, milestone)
     │
-Sprint 5     Baseline + Critical Path
+Sprint 4     Horizontal Virtual Timeline + Lazy Render + Zoom
     │
-Sprint 6     Resource Utilization + Earned Value (SPI/CPI)
+Sprint 5     PDF / Excel / Multi-page Report (single wbs-tree source)
+    │
+Sprint 6     Baseline + Critical Path
+    │
+Sprint 7     Resource Utilization + Earned Value (SPI/CPI)
+```
+
+---
+
+## 3.0. Pre-Sprint 3 — Production Stability (bắt buộc trước Sprint 3)
+
+**Mục tiêu:** Dữ liệu nhất quán, an toàn đồng thời, sẵn sàng scale — không chỉ bổ sung tính năng.
+
+| # | Yêu cầu | Triển khai |
+|---|---------|------------|
+| P1 | **Transaction** — Apply → Recalculate → Dashboard → Log trong **một** `@transaction.atomic`; rollback toàn bộ nếu lỗi | `project_orchestrator.apply_schedule_change()` |
+| P2 | **Concurrency** — Optimistic lock `projects.version`; API 409 + frontend reload | Migration 0069, `project_concurrency.py`, `projectConflict.js` |
+| P3 | **Async Recalculate** — Project nhỏ sync; project lớn queue-ready (Celery chưa wire) | `RecalculateExecutor`, `PM_RECALC_SYNC_MAX_TASKS`, `PM_RECALC_ASYNC_BACKEND` |
+| P4 | **Domain Event** — `ProjectUpdatedEvent` sau apply thành công (`on_commit`) | `project_events.py` — Dashboard/KPI/Notification/Mobile subscribe sau |
+| P5 | **Engine Interface** — `validate()` / `preview()` / `execute()` thống nhất | `services/engines/` — Schedule, Progress; Baseline stub Sprint 6 |
+
+**Pipeline Apply (thứ tự trong transaction):**
+
+```
+1. ScheduleEngine.execute()     — persist dates
+2. RecalculateExecutor (sync)   — progress rollup
+3. build_dashboard_snapshot()   — metrics nhất quán với DB
+4. write_schedule_log()         — audit committed=true
+5. bump_project_version()
+6. on_commit → ProjectUpdatedEvent
+```
+
+**API bổ sung:**
+
+| Endpoint | Field mới |
+|----------|-----------|
+| `POST .../schedule/preview/` | `project_version` (optional) → 409 nếu stale |
+| `POST .../schedule/apply/` | `project_version` → 409 nếu stale; response `project_version`, `dashboard`, `async_recommended` |
+| `GET .../wbs-tree/` | `version` ở root payload |
+
+**Deploy:**
+
+```powershell
+python manage.py migrate app 0069
+python manage.py test app.tests.test_project_schedule app.tests.test_project_stability app.tests.test_project_rollup
 ```
 
 ---
@@ -390,11 +434,11 @@ Sprint 6     Resource Utilization + Earned Value (SPI/CPI)
 
 **DoD Sprint 2:**
 
-- [ ] Tạo FS A→B; đổi finish A (Auto) → preview B dời → apply → WBS + Gantt khớp
-- [ ] Manual mode: đổi finish A → B không đổi
-- [ ] Circular dependency bị reject
-- [ ] Progress rollup: effort > duration > manual weight > average (unit test)
-- [ ] Không regression Sprint 1 workspace columns
+- [x] Tạo FS A→B; đổi finish A (Auto) → preview B dời → apply → WBS + Gantt khớp
+- [x] Manual mode: đổi finish A → B không đổi
+- [x] Circular dependency bị reject
+- [x] Progress rollup: effort > duration > manual weight > average (unit test)
+- [x] Không regression Sprint 1 workspace columns
 
 **Effort ước lượng:** 10–14 dev-days (1 BE + 1 FE)
 
@@ -402,32 +446,48 @@ Sprint 6     Resource Utilization + Earned Value (SPI/CPI)
 
 ---
 
-### Sprint 3 — Gantt Timeline + Zoom + Performance
+### Sprint 3 — Gantt UI
 
 | # | Hạng mục |
 |---|----------|
-| 3.1 | Header 4 tầng: Năm / Tháng / Tuần / Ngày |
-| 3.2 | Weekend highlight; stub `HolidayProvider` |
-| 3.3 | Zoom Day / Week / Month (3 mức — đủ dùng) |
-| 3.4 | Horizontal virtual timeline (viewport ± buffer) |
-| 3.5 | Dependency arrows SVG trên Gantt |
-| 3.6 | Ant Design Table `virtual` tune / flat visible rows nếu cần |
+| 3.1 | Timeline Header 4 tầng: **Năm → Tháng → Tuần → Ngày** |
+| 3.2 | **Weekend Highlight** |
+| 3.3 | **Today Line** |
+| 3.4 | **Holiday Placeholder** (`HolidayProvider` stub) |
+| 3.5 | **Dependency Arrow** (SVG trên canvas Gantt) |
+| 3.6 | **Milestone** marker |
+| 3.7 | **Summary Bar** + **Progress Bar** trên timeline |
 
-**DoD:** 365 ngày × 500 visible rows — scroll mượt; zoom không reload toàn tree.
+**DoD:** Header đọc được; weekend/today rõ; mũi tên FS; bar summary/progress khớp WBS.
 
-**Effort:** 10–12 dev-days
+**Effort:** 8–10 dev-days
 
 ---
 
-### Sprint 4 — Report (PDF / Excel / Multi-page)
+### Sprint 4 — Horizontal Virtual + Zoom + Lazy Render
 
 | # | Hạng mục |
 |---|----------|
-| 4.1 | Refactor `ProjectReportExport` → data từ `wbs-tree` only |
-| 4.2 | Deprecate `buildWbsTreeFromReport` export path |
-| 4.3 | Multi-page: chia theo tháng hoặc quý (param) |
-| 4.4 | Excel `.xlsx` server-side hoặc sheetjs — cùng schema wbs-tree |
-| 4.5 | `full-report` chỉ meta/KPI |
+| 4.1 | Horizontal virtual timeline (viewport ± buffer) |
+| 4.2 | Lazy render rows/columns theo viewport |
+| 4.3 | Zoom Day / Week / Month (3 mức — đủ dùng) |
+| 4.4 | Ant Design Table `virtual` tune nếu cần |
+
+**DoD:** 365 ngày × 500 visible rows — scroll mượt; zoom không reload toàn tree.
+
+**Effort:** 8–10 dev-days
+
+---
+
+### Sprint 5 — Report (PDF / Excel / Multi-page)
+
+| # | Hạng mục |
+|---|----------|
+| 5.1 | Refactor `ProjectReportExport` → data từ `wbs-tree` only |
+| 5.2 | Deprecate `buildWbsTreeFromReport` export path |
+| 5.3 | Multi-page: chia theo tháng hoặc quý (param) |
+| 5.4 | Excel `.xlsx` server-side hoặc sheetjs — cùng schema wbs-tree |
+| 5.5 | `full-report` chỉ meta/KPI |
 
 **DoD:** Sửa task trên Workspace → export PDF/Excel khớp 100%.
 
@@ -435,28 +495,28 @@ Sprint 6     Resource Utilization + Earned Value (SPI/CPI)
 
 ---
 
-### Sprint 5 — Baseline + Critical Path
+### Sprint 6 — Baseline + Critical Path
 
 | # | Hạng mục |
 |---|----------|
-| 5.1 | Migration: `project_baselines`, `project_baseline_items` |
-| 5.2 | `project_baseline.py`, snapshot/restore |
-| 5.3 | `project_critical_path.py` — CPM forward/backward |
-| 5.4 | `wbs-tree?include_baseline=true`; highlight critical |
-| 5.5 | UI: BaselineModal, critical styling |
+| 6.1 | Migration: `project_baselines`, `project_baseline_items` |
+| 6.2 | `project_baseline.py`, snapshot/restore |
+| 6.3 | `project_critical_path.py` — CPM forward/backward |
+| 6.4 | `wbs-tree?include_baseline=true`; highlight critical |
+| 6.5 | UI: BaselineModal, critical styling |
 
 **Effort:** 10–12 dev-days
 
 ---
 
-### Sprint 6 — Resource + Earned Value
+### Sprint 7 — Resource + Earned Value
 
 | # | Hạng mục |
 |---|----------|
-| 6.1 | Resource utilization heatmap |
-| 6.2 | EV metrics: PV, EV, AC, SPI, CPI |
-| 6.3 | Progress strategy `earned_value` plug-in |
-| 6.4 | Dashboard mở rộng cho Ban GĐ |
+| 7.1 | Resource utilization heatmap |
+| 7.2 | EV metrics: PV, EV, AC, SPI, CPI |
+| 7.3 | Progress strategy `earned_value` plug-in |
+| 7.4 | Dashboard mở rộng cho Ban GĐ |
 
 **Effort:** 12–15 dev-days
 
@@ -494,14 +554,28 @@ Sprint 6     Resource Utilization + Earned Value (SPI/CPI)
 | `frontend/src/pages/projects/constants.js` | SCHEDULE_MODE, DEPENDENCY labels | Low |
 | `frontend/src/pages/projects/permissions.js` | Ai được set Auto / edit dependency | Medium |
 
-### 4.3. Sprint 3–6 (tóm tắt)
+### 4.3. Sprint 3–7 (tóm tắt)
 
 | Sprint | File chính |
 |--------|------------|
-| 3 | `GanttTimeline.jsx`, `ganttUtils.js`, `GanttPanel.jsx`, `useVirtualRange.js`, `DependencyArrows.jsx` |
-| 4 | `ProjectReportExport.jsx`, deprecate export path trong `buildWbsTree.js`, backend export service (optional) |
-| 5 | `project_baseline.py`, `project_critical_path.py`, `BaselineModal.jsx`, migrations 0069 |
-| 6 | `project_resource_utilization.py`, `ResourceUtilizationPanel.jsx`, EV dashboard |
+| 3 | `GanttTimeline.jsx`, `ganttUtils.js`, `GanttPanel.jsx`, `DependencyArrows.jsx`, milestone/summary bars |
+| 4 | `useVirtualRange.js` (horizontal), lazy render, zoom controls |
+| 5 | `ProjectReportExport.jsx`, deprecate export path trong `buildWbsTree.js`, backend export service (optional) |
+| 6 | `project_baseline.py`, `project_critical_path.py`, `BaselineModal.jsx`, migrations baseline |
+| 7 | `project_resource_utilization.py`, `ResourceUtilizationPanel.jsx`, EV dashboard |
+
+### 4.4. Pre-Sprint 3 — Backend
+
+| File | Vai trò |
+|------|---------|
+| `migrations/0069_project_version.py` | `projects.version` optimistic lock |
+| `services/engines/` | Base interface + Schedule/Progress adapters |
+| `services/project_orchestrator.py` | Atomic pipeline + on_commit event |
+| `services/project_concurrency.py` | Version check / bump |
+| `services/project_events.py` | `ProjectUpdatedEvent` |
+| `services/project_recalc_executor.py` | Sync vs async-ready policy |
+| `services/project_dashboard_sync.py` | Dashboard snapshot in transaction |
+| `tests/test_project_stability.py` | Transaction rollback, concurrency, events |
 
 ---
 
@@ -532,7 +606,15 @@ CREATE TABLE project_schedule_logs (...);
 
 **Rollback 0068:** `migrate app 0067_merge` — xóa bảng dependency; `schedule_mode` mất; dates live không đổi.
 
-### Sprint 5 (0069 — dự kiến)
+### Pre-S3 / 0069
+
+```sql
+ALTER TABLE projects ADD COLUMN version INT UNSIGNED NOT NULL DEFAULT 1;
+```
+
+**Rollback 0069:** `migrate app 0068` — mất cột version (optimistic lock tắt).
+
+### Sprint 6 (baseline — dự kiến)
 
 - `project_baselines`, `project_baseline_items`, `projects.active_baseline_id`, `project_tasks.is_critical`
 

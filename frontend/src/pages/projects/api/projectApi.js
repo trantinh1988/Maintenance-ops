@@ -27,13 +27,17 @@ export const deleteScheduleDependency = async (dependencyId) => {
   await api.delete(`/project-schedule-dependencies/${dependencyId}/`)
 }
 
-export const previewScheduleChange = async (projectId, trigger) => {
-  const res = await api.post(`/projects/${projectId}/schedule/preview/`, { trigger })
+export const previewScheduleChange = async (projectId, trigger, projectVersion) => {
+  const body = { trigger }
+  if (projectVersion != null) body.project_version = projectVersion
+  const res = await api.post(`/projects/${projectId}/schedule/preview/`, body)
   return getResponseObject(res)
 }
 
-export const applyScheduleChange = async (projectId, trigger) => {
-  const res = await api.post(`/projects/${projectId}/schedule/apply/`, { trigger })
+export const applyScheduleChange = async (projectId, trigger, projectVersion) => {
+  const body = { trigger }
+  if (projectVersion != null) body.project_version = projectVersion
+  const res = await api.post(`/projects/${projectId}/schedule/apply/`, body)
   return getResponseObject(res)
 }
 

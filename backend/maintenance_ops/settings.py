@@ -316,3 +316,8 @@ LOGGING = {
 # Create logs directory if it doesn't exist
 LOGS_DIR = BASE_DIR / 'logs'
 LOGS_DIR.mkdir(exist_ok=True)
+
+# --- PM Module (Project Management) ---
+PM_RECALC_SYNC_MAX_TASKS = int(os.getenv('PM_RECALC_SYNC_MAX_TASKS', '500'))
+# none | celery — async queue not wired yet; architecture-ready
+PM_RECALC_ASYNC_BACKEND = os.getenv('PM_RECALC_ASYNC_BACKEND', 'none')

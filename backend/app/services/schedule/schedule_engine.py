@@ -6,6 +6,7 @@ from datetime import date
 from typing import List, Optional
 
 from app.models import Project, ProjectScheduleDependency
+from app.services.engines.base import EngineValidation
 from app.services.schedule.entity_ref import EntityRef
 from app.services.schedule.forward_scheduler import forward_pass, merge_changes
 from app.services.schedule.schedule_state import DateChange, ScheduleState
@@ -95,30 +96,51 @@ def _ensure_auto_mode(project: Project) -> None:
         raise ManualScheduleModeError('Dự án đang ở chế độ Lịch thủ công (manual).')
 
 
+def _compute_schedule(project_id: int, trigger: dict) -> tuple[Project, ScheduleState, List[DateChange], ImpactSummary]:
+    project = Project.objects.get(pk=project_id)
+    _ensure_auto_mode(project)
+
+    state = ScheduleState.load(project_id)
+    entity_type = trigger['entity_type']
+    entity_id = int(trigger['entity_id'])
+    field = trigger['field']
+    new_value = trigger['new_value']
+
+    state.apply_trigger(entity_type, entity_id, field, new_value)
+    trigger_ref = EntityRef(entity_type, entity_id)
+
+    deps = list(ProjectScheduleDependency.objects.filter(project_id=project_id))
+    forward_pass(state, deps, trigger_ref)
+
+    raw_changes = state.collect_all_changes()
+    changes = merge_changes(raw_changes)
+    impact = _compute_impact(state, changes)
+    return project, state, changes, impact
+
+
 class ScheduleEngine:
     """Pure schedule operations — does NOT call progress rollup."""
 
     @staticmethod
-    def preview(project_id: int, trigger: dict) -> ScheduleResult:
+    def validate_trigger(project_id: int, trigger: dict) -> None:
         project = Project.objects.get(pk=project_id)
         _ensure_auto_mode(project)
+        for key in ('entity_type', 'entity_id', 'field', 'new_value'):
+            if key not in trigger:
+                raise ValueError(f'Missing trigger.{key}')
 
-        state = ScheduleState.load(project_id)
-        entity_type = trigger['entity_type']
-        entity_id = int(trigger['entity_id'])
-        field = trigger['field']
-        new_value = trigger['new_value']
+    @staticmethod
+    def validate(project_id: int, trigger: dict) -> EngineValidation:
+        errors = []
+        try:
+            ScheduleEngine.validate_trigger(project_id, trigger)
+        except (ManualScheduleModeError, ValueError) as exc:
+            errors.append(str(exc))
+        return EngineValidation(valid=not errors, errors=errors)
 
-        state.apply_trigger(entity_type, entity_id, field, new_value)
-        trigger_ref = EntityRef(entity_type, entity_id)
-
-        deps = list(ProjectScheduleDependency.objects.filter(project_id=project_id))
-        forward_pass(state, deps, trigger_ref)
-
-        raw_changes = state.collect_all_changes()
-        changes = merge_changes(raw_changes)
-        impact = _compute_impact(state, changes)
-
+    @staticmethod
+    def preview(project_id: int, trigger: dict) -> ScheduleResult:
+        project, _state, changes, impact = _compute_schedule(project_id, trigger)
         return ScheduleResult(
             project_id=project_id,
             schedule_mode=project.schedule_mode,
@@ -129,28 +151,9 @@ class ScheduleEngine:
         )
 
     @staticmethod
-    def apply(project_id: int, trigger: dict) -> ScheduleResult:
-        project = Project.objects.get(pk=project_id)
-        _ensure_auto_mode(project)
-
-        state = ScheduleState.load(project_id)
-        entity_type = trigger['entity_type']
-        entity_id = int(trigger['entity_id'])
-        field = trigger['field']
-        new_value = trigger['new_value']
-
-        state.apply_trigger(entity_type, entity_id, field, new_value)
-        trigger_ref = EntityRef(entity_type, entity_id)
-
-        deps = list(ProjectScheduleDependency.objects.filter(project_id=project_id))
-        forward_pass(state, deps, trigger_ref)
-
-        raw_changes = state.collect_all_changes()
-        changes = merge_changes(raw_changes)
-        impact = _compute_impact(state, changes)
-
+    def execute(project_id: int, trigger: dict) -> ScheduleResult:
+        project, state, changes, impact = _compute_schedule(project_id, trigger)
         state.persist()
-
         return ScheduleResult(
             project_id=project_id,
             schedule_mode=project.schedule_mode,
@@ -159,3 +162,8 @@ class ScheduleEngine:
             impact_summary=impact,
             affected_count=len(changes),
         )
+
+    @staticmethod
+    def apply(project_id: int, trigger: dict) -> ScheduleResult:
+        """Backward-compatible alias for execute()."""
+        return ScheduleEngine.execute(project_id, trigger)
