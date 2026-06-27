@@ -3,6 +3,10 @@ import { applyTaskStatusProgressSync } from './taskStatusProgress'
 
 export const ROW_HEIGHT = 32
 
+/** Khớp layout Gantt: toolbar 33px + timeline 88px = vùng header bên phải */
+export const GANTT_TOOLBAR_HEIGHT = 33
+export const GANTT_TIMELINE_HEADER_HEIGHT = 88
+
 export const NODE_TYPES = {
   PROJECT: 'project',
   PHASE: 'phase',

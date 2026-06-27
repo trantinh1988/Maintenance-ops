@@ -2,7 +2,7 @@ import { useMemo, useEffect, useRef, useState, useCallback } from 'react'
 import { Table, Button, Popconfirm, Tooltip } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { NODE_TYPES, flattenVisibleRows, isMetricFieldEditable } from './buildWbsTree'
+import { NODE_TYPES, flattenVisibleRows, isMetricFieldEditable, ROW_HEIGHT } from './buildWbsTree'
 import InlineEditCell from './InlineEditCell'
 import { formatDisplayDate } from './ganttUtils'
 import {
@@ -474,6 +474,7 @@ const WbsTreeTable = ({
       role="grid"
       aria-label="Bảng WBS — dùng mũi tên Lên/Xuống, Enter để sửa, Esc để hủy"
     >
+      <div className="wbs-gantt-row-sync-spacer" aria-hidden />
       <Table
         columns={columns}
         dataSource={treeData}
@@ -482,6 +483,7 @@ const WbsTreeTable = ({
         size="small"
         bordered
         virtual
+        listItemHeight={ROW_HEIGHT}
         rowClassName={(record) => {
           const classes = []
           if (record.key === focusedCell.rowKey) classes.push('wbs-row-active')
@@ -493,7 +495,7 @@ const WbsTreeTable = ({
           onExpandedRowsChange,
           indentSize: 16,
         }}
-        scroll={{ x: 700, y: 'calc(100vh - 300px)' }}
+        scroll={{ x: 700, y: 'calc(100vh - 333px)' }}
         onRow={(record) => ({
           onMouseEnter: () => {
             if (!isEditing) setFocusedCell((prev) => ({ ...prev, rowKey: record.key }))

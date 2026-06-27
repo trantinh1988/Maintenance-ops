@@ -89,6 +89,9 @@
   border: 1px solid #000000;
   background: #ffffff;
   color: #000000;
+  --wbs-row-height: 32px;
+  --gantt-toolbar-height: 33px;
+  --gantt-timeline-header-height: 88px;
 }
 
 .project-workspace-toolbar {
@@ -151,7 +154,23 @@
 /* ── WBS Table ── */
 .wbs-table-wrap {
   flex: 1;
-  overflow: auto;
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Spacer = chiều cao gantt-toolbar — để hàng dữ liệu thẳng với Gantt bên phải */
+.wbs-gantt-row-sync-spacer {
+  flex-shrink: 0;
+  height: var(--gantt-toolbar-height);
+  box-sizing: border-box;
+  border-bottom: 1px solid #cccccc;
+  background: #fafafa;
+}
+
+.wbs-table-wrap .ant-table-wrapper {
+  flex: 1;
   min-height: 0;
 }
 
@@ -169,6 +188,9 @@
   padding: 4px 6px !important;
   font-size: 12px !important;
   border-radius: 0 !important;
+  height: var(--gantt-timeline-header-height) !important;
+  box-sizing: border-box !important;
+  vertical-align: middle !important;
 }
 
 .wbs-table-wrap .ant-table-tbody > tr > td {
@@ -176,19 +198,33 @@
   border-bottom: 1px solid #000000 !important;
   border-right: 1px solid #000000 !important;
   padding: 0 6px !important;
-  height: 32px !important;
-  min-height: 32px !important;
-  max-height: 32px !important;
-  line-height: 32px !important;
+  height: var(--wbs-row-height) !important;
+  min-height: var(--wbs-row-height) !important;
+  max-height: var(--wbs-row-height) !important;
+  line-height: var(--wbs-row-height) !important;
   font-size: 12px !important;
   overflow: hidden !important;
   white-space: nowrap !important;
   text-overflow: ellipsis !important;
   vertical-align: middle !important;
+  box-sizing: border-box !important;
 }
 
 .wbs-table-wrap .ant-table-tbody > tr {
-  height: 32px !important;
+  height: var(--wbs-row-height) !important;
+  box-sizing: border-box !important;
+}
+
+/* Virtual scroll — phải khớp ROW_HEIGHT (32) với Gantt */
+.wbs-table-wrap .ant-table-tbody-virtual-holder-inner .ant-table-row {
+  height: var(--wbs-row-height) !important;
+  box-sizing: border-box !important;
+}
+
+.wbs-table-wrap .ant-table-tbody-virtual-holder-inner .ant-table-cell {
+  height: var(--wbs-row-height) !important;
+  box-sizing: border-box !important;
+  padding: 0 6px !important;
 }
 
 .wbs-table-wrap .ant-table-tbody > tr.wbs-row-active > td {
@@ -227,8 +263,8 @@
   color: #000000;
   overflow: hidden;
   min-width: 0;
-  height: 32px;
-  line-height: 32px;
+  height: var(--wbs-row-height);
+  line-height: var(--wbs-row-height);
 }
 
 .wbs-name-cell > .wbs-cell-display,
@@ -330,6 +366,8 @@
   border-bottom: 1px solid #cccccc;
   background: #fafafa;
   flex-shrink: 0;
+  height: var(--gantt-toolbar-height);
+  box-sizing: border-box;
 }
 
 .gantt-toolbar-meta {
@@ -371,6 +409,8 @@
   flex-shrink: 0;
   border-bottom: 1px solid #000000;
   background: #f0f0f0;
+  height: var(--gantt-timeline-header-height);
+  box-sizing: border-box;
 }
 
 .gantt-panel-scroll {
@@ -391,6 +431,7 @@
 .gantt-timeline-row {
   display: flex;
   height: 22px;
+  box-sizing: border-box;
   border-bottom: 1px solid #cccccc;
   font-size: 10px;
   color: #000000;
@@ -489,9 +530,9 @@
 }
 
 .gantt-row {
-  height: 32px !important;
-  min-height: 32px !important;
-  max-height: 32px !important;
+  height: var(--wbs-row-height) !important;
+  min-height: var(--wbs-row-height) !important;
+  max-height: var(--wbs-row-height) !important;
   position: relative;
   border-bottom: 1px solid #000000;
   background: #ffffff;
@@ -500,9 +541,9 @@
 
 .gantt-row-track {
   position: relative;
-  height: 32px !important;
-  min-height: 32px !important;
-  max-height: 32px !important;
+  height: var(--wbs-row-height) !important;
+  min-height: var(--wbs-row-height) !important;
+  max-height: var(--wbs-row-height) !important;
   background: repeating-linear-gradient(
     to right,
     transparent,
