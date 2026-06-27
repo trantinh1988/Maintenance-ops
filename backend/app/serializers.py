@@ -1118,8 +1118,11 @@ class ProjectTaskDocumentSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'uploaded_by']
 
     def get_file_url(self, obj):
+        """Return external link URL only. Uploaded files use the download API."""
         from .project_document_utils import build_document_public_url
         request = self.context.get('request')
+        if obj.doc_type == 'file' or obj.file:
+            return None
         return build_document_public_url(request, obj)
 
     def create(self, validated_data):

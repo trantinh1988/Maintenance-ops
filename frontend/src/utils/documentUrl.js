@@ -2,9 +2,24 @@
  * Project task document open/download helpers.
  * Uploaded files always go through the authenticated API — not /media/ direct links.
  */
+
+const isHttpUrl = (value) => /^https?:\/\//i.test(String(value || '').trim())
+
+/** True only for external web links (Google Drive, SharePoint, …), not uploaded /media/ files. */
 export const isExternalDocumentLink = (doc) => {
-  const raw = String(doc?.url || doc?.file_url || '').trim()
-  return /^https?:\/\//i.test(raw)
+  if (doc?.doc_type === 'file') return false
+
+  const raw = String(doc?.url || '').trim()
+  if (!isHttpUrl(raw)) return false
+
+  try {
+    const { pathname } = new URL(raw)
+    if (pathname.startsWith('/media/')) return false
+  } catch {
+    return false
+  }
+
+  return true
 }
 
 export const canOpenProjectDocument = (doc) =>
@@ -15,8 +30,7 @@ export const canOpenProjectDocument = (doc) =>
  */
 export const openProjectDocument = async (doc, api, message) => {
   if (isExternalDocumentLink(doc)) {
-    const url = String(doc.url || doc.file_url).trim()
-    window.open(url, '_blank', 'noopener,noreferrer')
+    window.open(String(doc.url).trim(), '_blank', 'noopener,noreferrer')
     return
   }
 
@@ -26,18 +40,26 @@ export const openProjectDocument = async (doc, api, message) => {
   }
 
   const isPdf = String(doc.name || '').toLowerCase().endsWith('.pdf')
+  const downloadUrl = `/project-task-documents/${doc.id}/download/`
+
   try {
-    const response = await api.get(`/project-task-documents/${doc.id}/download/`, {
+    const response = await api.get(downloadUrl, {
       params: { inline: isPdf ? '1' : '0' },
       responseType: 'blob',
     })
+
     const contentType = response.headers['content-type'] || 'application/octet-stream'
+    if (contentType.includes('application/json')) {
+      message?.error?.('Không tìm thấy file. Vui lòng tải lên lại tài liệu.')
+      return
+    }
+
     const blob = new Blob([response.data], { type: contentType })
     const objectUrl = window.URL.createObjectURL(blob)
     window.open(objectUrl, '_blank', 'noopener,noreferrer')
     setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000)
   } catch (error) {
-    console.error('openProjectDocument failed:', error)
+    console.error('openProjectDocument failed:', downloadUrl, error)
     const status = error?.response?.status
     if (status === 404) {
       message?.error?.('Không tìm thấy file. Vui lòng tải lên lại tài liệu.')
@@ -48,5 +70,5 @@ export const openProjectDocument = async (doc, api, message) => {
   }
 }
 
-/** @deprecated Use openProjectDocument — kept for compatibility */
+/** @deprecated Use openProjectDocument */
 export const resolveDocumentHref = () => null

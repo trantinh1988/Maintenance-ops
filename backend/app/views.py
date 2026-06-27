@@ -3463,14 +3463,22 @@ class ProjectTaskDocumentViewSet(viewsets.ModelViewSet):
     def download(self, request, pk=None):
         """Serve uploaded project document (fallback when /media/ URL is missing or broken)."""
         from django.http import Http404
+        from django.conf import settings
         from .project_document_utils import build_document_download_response
 
         doc = self.get_object()
+        logger.info(
+            'Project document download: id=%s name=%r file=%r url=%r user=%s',
+            doc.id,
+            doc.name,
+            getattr(doc.file, 'name', None) if doc.file else None,
+            doc.url,
+            getattr(request.user, 'username', None),
+        )
         inline = request.query_params.get('inline', '').lower() in ('1', 'true', 'yes')
         try:
             return build_document_download_response(doc, inline=inline)
         except Http404:
-            from django.conf import settings
             file_name = getattr(doc.file, 'name', None) if doc.file else None
             logger.warning(
                 'Project document file not found: id=%s name=%r file=%r url=%r media_root=%r',
