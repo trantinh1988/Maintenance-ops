@@ -2,7 +2,7 @@
 
 **Phiên bản:** 2.2  
 **Ngày cập nhật:** 27/06/2026  
-**Trạng thái:** Sprint 3 ✅ (Gantt UI) — Sprint 4 tiếp theo (Virtual/Zoom)  
+**Trạng thái:** Sprint 7 ✅ (Resource + EV) — PM module hoàn thành lộ trình v2  
 **Cơ sở:** Design Review v1 + Sprint 1 hoàn thành + Điều chỉnh kiến trúc từ Product Owner
 
 ---
@@ -475,6 +475,14 @@ python manage.py test app.tests.test_project_schedule app.tests.test_project_sta
 
 **DoD:** 365 ngày × 500 visible rows — scroll mượt; zoom không reload toàn tree.
 
+**Đã triển khai (Sprint 4):**
+
+- [x] `useVirtualRange` — vertical rows + horizontal day columns
+- [x] `ganttZoom.js` + `GanttZoomControl` — Ngày / Tuần / Tháng
+- [x] Header ngày lazy render (viewport ± 14 cột buffer)
+- [x] `GanttGridLayers` + dependency arrows cull theo viewport ngang
+- [x] Zoom lưu `sessionStorage` (`mo:gantt-zoom`)
+
 **Effort:** 8–10 dev-days
 
 ---
@@ -491,32 +499,55 @@ python manage.py test app.tests.test_project_schedule app.tests.test_project_sta
 
 **DoD:** Sửa task trên Workspace → export PDF/Excel khớp 100%.
 
+**Đã triển khai (Sprint 5):**
+
+- [x] `loadProjectReportData()` — wbs-tree + dashboard KPI
+- [x] PDF multi-page: theo tháng / quý / một trang
+- [x] Excel `.xlsx` (SheetJS) — sheet WBS + KPI
+- [x] `ProjectReportExportModal` — UI chọn định dạng
+- [x] `GET /projects/{id}/report-meta/` — meta only
+- [x] `buildWbsTreeFromReport` deprecated
+
 **Effort:** 8–10 dev-days
 
 ---
 
-### Sprint 6 — Baseline + Critical Path
+### Sprint 6 — Baseline + Critical Path ✅
 
-| # | Hạng mục |
-|---|----------|
-| 6.1 | Migration: `project_baselines`, `project_baseline_items` |
-| 6.2 | `project_baseline.py`, snapshot/restore |
-| 6.3 | `project_critical_path.py` — CPM forward/backward |
-| 6.4 | `wbs-tree?include_baseline=true`; highlight critical |
-| 6.5 | UI: BaselineModal, critical styling |
+| # | Hạng mục | Trạng thái |
+|---|----------|------------|
+| 6.1 | Migration: `project_baselines`, `project_baseline_items` | ✅ |
+| 6.2 | `project_baseline.py`, snapshot/activate | ✅ |
+| 6.3 | `project_critical_path.py` — CPM forward/backward | ✅ |
+| 6.4 | `wbs-tree?include_baseline=true`; highlight critical | ✅ |
+| 6.5 | UI: BaselineModal, critical styling | ✅ |
+
+**Deploy:**
+
+```powershell
+python manage.py migrate app 0070
+python manage.py test app.tests.test_project_baseline app.tests.test_project_critical_path
+```
 
 **Effort:** 10–12 dev-days
 
 ---
 
-### Sprint 7 — Resource + Earned Value
+### Sprint 7 — Resource + Earned Value ✅
 
-| # | Hạng mục |
-|---|----------|
-| 7.1 | Resource utilization heatmap |
-| 7.2 | EV metrics: PV, EV, AC, SPI, CPI |
-| 7.3 | Progress strategy `earned_value` plug-in |
-| 7.4 | Dashboard mở rộng cho Ban GĐ |
+| # | Hạng mục | Trạng thái |
+|---|----------|------------|
+| 7.1 | Resource utilization heatmap | ✅ |
+| 7.2 | EV metrics: PV, EV, AC, SPI, CPI | ✅ |
+| 7.3 | Progress strategy `earned_value` plug-in | ✅ |
+| 7.4 | Dashboard mở rộng cho Ban GĐ | ✅ |
+
+**Deploy:**
+
+```powershell
+python manage.py migrate app 0071
+python manage.py test app.tests.test_project_earned_value app.tests.test_project_resource_utilization app.tests.test_project_ev_strategy
+```
 
 **Effort:** 12–15 dev-days
 

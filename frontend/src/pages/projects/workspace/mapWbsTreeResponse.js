@@ -61,6 +61,9 @@ export const mapWbsTreeNode = (
     weightOverride: apiNode.weight_override ?? false,
     phaseId: apiNode.phase_id,
     itemId: apiNode.item_id,
+    isCritical: apiNode.is_critical ?? false,
+    baselineStart: apiNode.baseline_start || null,
+    baselineFinish: apiNode.baseline_finish || null,
     children,
     raw: attachRaw(apiNode, context),
   }

@@ -1,13 +1,22 @@
-import { DAY_WIDTH, isWeekendDay } from './ganttUtils'
+import { isWeekendDay } from './ganttUtils'
 
-/** Weekend + holiday column shading behind Gantt rows. */
-const GanttGridLayers = ({ days, chartWidth, totalHeight, holidayProvider }) => (
+/** Weekend + holiday column shading — horizontal virtual window only. */
+const GanttGridLayers = ({
+  days,
+  dayWidth,
+  colStart,
+  colEnd,
+  chartWidth,
+  totalHeight,
+  holidayProvider,
+}) => (
   <div
     className="gantt-grid-layers"
     style={{ width: chartWidth, height: totalHeight }}
     aria-hidden
   >
-    {days.map((d, i) => {
+    {days.slice(colStart, colEnd).map((d, i) => {
+      const dayIndex = colStart + i
       const isWeekend = isWeekendDay(d)
       const isHoliday = holidayProvider?.isHoliday?.(d) ?? false
       if (!isWeekend && !isHoliday) return null
@@ -16,8 +25,8 @@ const GanttGridLayers = ({ days, chartWidth, totalHeight, holidayProvider }) => 
           key={d.format('YYYY-MM-DD')}
           className={`gantt-grid-col${isWeekend ? ' weekend' : ''}${isHoliday ? ' holiday' : ''}`}
           style={{
-            left: i * DAY_WIDTH,
-            width: DAY_WIDTH,
+            left: dayIndex * dayWidth,
+            width: dayWidth,
             height: totalHeight,
           }}
         />

@@ -695,6 +695,10 @@ class Project(models.Model):
     # Tiến độ
     overall_progress = models.IntegerField(default=0, help_text='Tiến độ tổng thể (%)')
     planned_progress = models.IntegerField(default=0, help_text='Tiến độ kế hoạch theo thời gian (%)')
+    budget_at_completion = models.DecimalField(
+        max_digits=15, decimal_places=2, null=True, blank=True,
+        help_text='Ngân sách BAC (giờ công hoặc VND) — tự tính từ effort nếu trống',
+    )
 
     SCHEDULE_MODE_CHOICES = [
         ('manual', 'Lịch thủ công'),
@@ -711,6 +715,14 @@ class Project(models.Model):
     version = models.PositiveIntegerField(
         default=1,
         help_text='Optimistic lock — tăng sau mỗi lần cập nhật dữ liệu PM',
+    )
+    active_baseline = models.ForeignKey(
+        'ProjectBaseline',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='active_for_projects',
+        help_text='Baseline đang so sánh trên Workspace/Gantt',
     )
 
     # Trạng thái
@@ -937,9 +949,17 @@ class ProjectTask(models.Model):
         max_digits=10, decimal_places=2, null=True, blank=True,
         help_text='Giờ công kế hoạch (nguồn gốc tính weight)',
     )
+    actual_effort = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True,
+        help_text='Giờ công thực tế (AC) — dùng cho Earned Value',
+    )
     weight = models.IntegerField(default=0, help_text='Trọng số % (tự tính từ planned_effort, có thể override)')
     weight_override = models.BooleanField(default=False, help_text='PM đã sửa weight thủ công')
     duration_days = models.IntegerField(null=True, blank=True, help_text='Số ngày (cache từ dates)')
+    is_critical = models.BooleanField(
+        default=False, db_index=True,
+        help_text='Thuộc đường găng (CPM) — cập nhật bởi critical-path engine',
+    )
     status = models.CharField(max_length=50, default='pending', db_index=True, choices=STATUS_CHOICES)
     
     notes = models.TextField(blank=True, null=True, help_text='Ghi chú')
@@ -1107,6 +1127,58 @@ class ProjectScheduleLog(models.Model):
 
     def __str__(self):
         return f"ScheduleLog project={self.project_id} action={self.action}"
+
+
+# =====================================================
+# PROJECT BASELINE — Snapshot lịch & tiến độ (Sprint 6)
+# =====================================================
+class ProjectBaseline(models.Model):
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='baselines')
+    name = models.CharField(max_length=200, db_index=True)
+    description = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_project_baselines',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'project_baselines'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['project_id', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.project_id} — {self.name}'
+
+
+class ProjectBaselineItem(models.Model):
+    ENTITY_TYPE_CHOICES = [
+        ('project', 'Dự án'),
+        ('phase', 'Giai đoạn'),
+        ('item', 'Hạng mục'),
+        ('task', 'Công việc'),
+    ]
+
+    baseline = models.ForeignKey(ProjectBaseline, on_delete=models.CASCADE, related_name='items')
+    entity_type = models.CharField(max_length=20, choices=ENTITY_TYPE_CHOICES)
+    entity_id = models.PositiveBigIntegerField()
+    start_date = models.DateField(null=True, blank=True)
+    finish_date = models.DateField(null=True, blank=True)
+    duration_days = models.IntegerField(null=True, blank=True)
+    progress_percent = models.IntegerField(default=0)
+
+    class Meta:
+        db_table = 'project_baseline_items'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['baseline', 'entity_type', 'entity_id'],
+                name='uniq_baseline_entity',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['baseline_id', 'entity_type', 'entity_id']),
+        ]
 
 
 # =====================================================

@@ -31,7 +31,7 @@ import {
   SwapOutlined,
   FilePdfOutlined,
 } from '@ant-design/icons'
-import { exportProjectReport } from './projects/ProjectReportExport'
+import { ProjectReportExportModal } from './projects/ProjectReportExport'
 import dayjs from 'dayjs'
 import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../utils/api'
 import { useAuthStore } from '../store/authStore'
@@ -54,6 +54,8 @@ import { showProjectVersionConflict } from './projects/utils/projectConflict'
 import SchedulePreviewModal from './projects/workspace/SchedulePreviewModal'
 import { NODE_TYPES } from './projects/workspace/buildWbsTree'
 import DashboardScheduleKpi from './projects/DashboardScheduleKpi'
+import EarnedValueKpi from './projects/EarnedValueKpi'
+import ResourceUtilizationPanel from './projects/ResourceUtilizationPanel'
 import { applyTaskStatusProgressSync } from './projects/workspace/taskStatusProgress'
 import './projects/projectWorkspace.css'
 
@@ -119,6 +121,7 @@ const ProjectDetail = () => {
   const [allDocuments, setAllDocuments] = useState([])
   const [wbsTree, setWbsTree] = useState([])
   const [scheduleDependencies, setScheduleDependencies] = useState([])
+  const [reportModalOpen, setReportModalOpen] = useState(false)
   const [schedulePreviewOpen, setSchedulePreviewOpen] = useState(false)
   const [schedulePreview, setSchedulePreview] = useState(null)
   const [pendingScheduleTrigger, setPendingScheduleTrigger] = useState(null)
@@ -175,6 +178,7 @@ const ProjectDetail = () => {
           setProject({
             ...dash.project,
             version: wbsData?.version ?? dash.project?.version,
+            active_baseline: wbsData?.active_baseline_id ?? dash.project?.active_baseline,
           })
           setStats(dash.stats)
         }
@@ -523,6 +527,7 @@ const ProjectDetail = () => {
       start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
       due_date: values.due_date ? values.due_date.format('YYYY-MM-DD') : null,
       planned_effort: values.planned_effort ?? null,
+      actual_effort: values.actual_effort ?? null,
       notes: values.notes || '',
     }
     try {
@@ -885,6 +890,7 @@ const ProjectDetail = () => {
           )}
           <div className="project-overview-section-title">Chỉ số KPI</div>
           <DashboardScheduleKpi stats={stats} loading={loading} />
+          <EarnedValueKpi projectId={id} stats={stats} loading={loading} />
           <table className="project-overview-kpi-table" style={{ marginTop: 16 }}>
             <tbody>
               <tr>
@@ -957,6 +963,7 @@ const ProjectDetail = () => {
               </table>
             </>
           )}
+          <ResourceUtilizationPanel projectId={id} />
         </div>
       ),
     },
@@ -1046,7 +1053,7 @@ const ProjectDetail = () => {
           <Button
             type="primary"
             icon={<FilePdfOutlined />}
-            onClick={() => exportProjectReport(project.id, project.name)}
+            onClick={() => setReportModalOpen(true)}
           >
             Xuất báo cáo
           </Button>
@@ -1331,6 +1338,9 @@ const ProjectDetail = () => {
           <Form.Item name="planned_effort" label="Giờ công KH (planned effort)">
             <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="Tùy chọn — dùng tính trọng số tiến độ" />
           </Form.Item>
+          <Form.Item name="actual_effort" label="Giờ công TT (actual effort)">
+            <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="Tùy chọn — dùng tính AC (Earned Value)" />
+          </Form.Item>
           <Form.Item name="description" label="Mô tả">
             <TextArea rows={2} />
           </Form.Item>
@@ -1412,6 +1422,13 @@ const ProjectDetail = () => {
           setSchedulePreviewOpen(false)
           setPendingScheduleTrigger(null)
         }}
+      />
+
+      <ProjectReportExportModal
+        open={reportModalOpen}
+        projectId={id}
+        projectName={project?.name}
+        onClose={() => setReportModalOpen(false)}
       />
     </div>
   )

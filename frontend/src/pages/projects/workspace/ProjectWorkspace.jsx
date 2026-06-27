@@ -15,6 +15,7 @@ import { buildSyncedTaskPatch } from './taskStatusProgress'
 import { canEditTask } from '../permissions'
 import ScheduleModeToggle from './ScheduleModeToggle'
 import DependencyLinkModal from './DependencyLinkModal'
+import BaselineModal from './BaselineModal'
 import '../projectWorkspace.css'
 
 const DATE_FIELDS = new Set(['start_date', 'planned_end_date', 'due_date'])
@@ -45,6 +46,7 @@ const ProjectWorkspace = ({
   const leftScrollRef = useRef(null)
   const rightScrollRef = useRef(null)
   const [dependencyModalOpen, setDependencyModalOpen] = useState(false)
+  const [baselineModalOpen, setBaselineModalOpen] = useState(false)
   useScrollSync(leftScrollRef, rightScrollRef)
 
   const treeData = useMemo(() => {
@@ -206,10 +208,20 @@ const ProjectWorkspace = ({
               <Button size="small" onClick={() => setDependencyModalOpen(true)}>
                 Liên kết FS
               </Button>
+              <Button size="small" onClick={() => setBaselineModalOpen(true)}>
+                Baseline / CPM
+              </Button>
             </>
           )}
         </Space>
       </div>
+      <BaselineModal
+        open={baselineModalOpen}
+        projectId={project?.id}
+        activeBaselineId={project?.active_baseline}
+        onClose={() => setBaselineModalOpen(false)}
+        onChanged={onRefresh}
+      />
       <DependencyLinkModal
         open={dependencyModalOpen}
         projectId={project?.id}

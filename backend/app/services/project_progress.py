@@ -16,12 +16,21 @@ def _weight_value(child: Mapping) -> int:
     return int(child.get('weight') or 0)
 
 
-def rollup_progress(children: Sequence[Mapping], *, exclude_virtual: bool = True) -> int:
+def rollup_progress(
+    children: Sequence[Mapping],
+    *,
+    exclude_virtual: bool = True,
+    rollup_strategy: str = 'default',
+) -> int:
     """
     Roll up actual progress via Strategy Pattern (config order):
     planned_effort → duration → manual_weight → average.
     """
-    return _rollup_progress_strategic(children, exclude_virtual=exclude_virtual)
+    return _rollup_progress_strategic(
+        children,
+        exclude_virtual=exclude_virtual,
+        rollup_strategy=rollup_strategy,
+    )
 
 
 def rollup_planned_progress(children: Sequence[Mapping], *, exclude_virtual: bool = True) -> int:

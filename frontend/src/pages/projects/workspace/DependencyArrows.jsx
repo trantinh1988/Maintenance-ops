@@ -1,11 +1,6 @@
 import { useMemo } from 'react'
 import { ROW_HEIGHT } from './buildWbsTree'
-import {
-  DAY_WIDTH,
-  calcBarFinishPx,
-  calcBarStartPx,
-  entityRefToNodeKey,
-} from './ganttUtils'
+import { calcBarFinishPx, calcBarStartPx, entityRefToNodeKey } from './ganttUtils'
 
 const buildArrowPath = (x1, y1, x2, y2) => {
   if (Math.abs(y2 - y1) < 2) {
@@ -15,6 +10,12 @@ const buildArrowPath = (x1, y1, x2, y2) => {
   return `M ${x1} ${y1} H ${elbowX} V ${y2} H ${Math.max(x1 + 8, x2 - 6)}`
 }
 
+const isArrowInViewport = (x1, x2, visMin, visMax) => {
+  const minX = Math.min(x1, x2)
+  const maxX = Math.max(x1, x2)
+  return maxX >= visMin && minX <= visMax
+}
+
 const DependencyArrows = ({
   dependencies = [],
   visibleRows,
@@ -22,6 +23,9 @@ const DependencyArrows = ({
   totalDays,
   chartWidth,
   totalHeight,
+  dayWidth,
+  scrollLeft = 0,
+  viewportWidth = 0,
 }) => {
   const rowByKey = useMemo(() => {
     const map = new Map()
@@ -34,6 +38,9 @@ const DependencyArrows = ({
     visibleRows.forEach((node) => map.set(node.key, node))
     return map
   }, [visibleRows])
+
+  const visMin = Math.max(0, scrollLeft - dayWidth * 7)
+  const visMax = scrollLeft + viewportWidth + dayWidth * 7
 
   const paths = useMemo(() => {
     if (!dependencies.length || !visibleRows.length) return []
@@ -57,7 +64,11 @@ const DependencyArrows = ({
         if (x1 == null || x2 == null) return null
 
         if (lagDays) {
-          x2 = Math.max(x2, x1 + lagDays * DAY_WIDTH)
+          x2 = Math.max(x2, x1 + lagDays * dayWidth)
+        }
+
+        if (viewportWidth > 0 && !isArrowInViewport(x1, x2, visMin, visMax)) {
+          return null
         }
 
         const y1 = predRow * ROW_HEIGHT + ROW_HEIGHT / 2
@@ -69,7 +80,19 @@ const DependencyArrows = ({
         }
       })
       .filter(Boolean)
-  }, [dependencies, visibleRows, rowByKey, nodeByKey, rangeStart, totalDays, chartWidth])
+  }, [
+    dependencies,
+    visibleRows,
+    rowByKey,
+    nodeByKey,
+    rangeStart,
+    totalDays,
+    chartWidth,
+    dayWidth,
+    visMin,
+    visMax,
+    viewportWidth,
+  ])
 
   if (!paths.length) return null
 

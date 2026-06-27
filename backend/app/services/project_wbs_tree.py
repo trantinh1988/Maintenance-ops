@@ -21,6 +21,30 @@ from app.services.project_planned_progress import (
 UNASSIGNED_PHASE_KEY = 'virtual-unassigned-phase'
 UNASSIGNED_ITEM_KEY = 'virtual-unassigned-item'
 
+NODE_TYPE_TO_ENTITY = {
+    'project': 'project',
+    'phase': 'phase',
+    'item': 'item',
+    'task': 'task',
+    'subtask': 'task',
+}
+
+
+def _enrich_tree_node(node: dict, baseline_map: dict, critical_keys: set) -> None:
+    node_type = node.get('node_type')
+    entity_id = node.get('entity_id')
+    if node_type in NODE_TYPE_TO_ENTITY and entity_id is not None:
+        entity_type = NODE_TYPE_TO_ENTITY[node_type]
+        key = f'{entity_type}:{entity_id}'
+        if key in baseline_map:
+            bl = baseline_map[key]
+            node['baseline_start'] = bl.get('start_date')
+            node['baseline_finish'] = bl.get('finish_date')
+        if key in critical_keys:
+            node['is_critical'] = True
+    for child in node.get('children') or []:
+        _enrich_tree_node(child, baseline_map, critical_keys)
+
 
 def _assignee_names(task: ProjectTask) -> str:
     names = []
@@ -95,7 +119,7 @@ def _build_task_node(
         'phase_id': task.phase_id,
         'item_id': task.item_id,
         'parent_task_id': task.parent_task_id,
-        'is_critical': False,
+        'is_critical': bool(getattr(task, 'is_critical', False)),
         'baseline_start': None,
         'baseline_finish': None,
         **metrics,
@@ -254,11 +278,23 @@ def build_wbs_tree(
     project_id: int,
     as_of: Optional[date] = None,
     include_baseline: bool = False,
+    include_critical: bool = True,
 ) -> dict:
     as_of = as_of or date.today()
-    project = Project.objects.select_related('project_manager').prefetch_related(
+    project = Project.objects.select_related('project_manager', 'active_baseline').prefetch_related(
         'phases__items',
     ).get(pk=project_id)
+
+    baseline_map = {}
+    if include_baseline and project.active_baseline_id:
+        from app.services.project_baseline import load_baseline_map
+        baseline_map = load_baseline_map(project.active_baseline_id)
+
+    critical_keys: set = set()
+    if include_critical:
+        from app.services.project_critical_path import compute_critical_path
+        cpm = compute_critical_path(project_id)
+        critical_keys = cpm.critical_keys
 
     tasks = list(
         ProjectTask.objects.filter(project_id=project_id).prefetch_related(
@@ -349,6 +385,7 @@ def build_wbs_tree(
         **project_metrics,
         'children': phase_nodes,
     }
+    _enrich_tree_node(tree, baseline_map, critical_keys)
 
     deps = list(
         ProjectScheduleDependency.objects.filter(project_id=project_id).order_by('id')
@@ -369,7 +406,8 @@ def build_wbs_tree(
     return {
         'project_id': project.id,
         'schedule_mode': getattr(project, 'schedule_mode', 'manual'),
-        'active_baseline_id': getattr(project, 'active_baseline_id', None),
+        'active_baseline_id': project.active_baseline_id,
+        'critical_count': len(critical_keys),
         'as_of': as_of.isoformat(),
         'tree': tree,
         'dependencies': dependencies,

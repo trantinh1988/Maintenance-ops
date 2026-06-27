@@ -29,10 +29,12 @@ const GanttBar = ({ node, bar, onSelect }) => {
         ? ' summary'
         : ''
 
+  const criticalClass = bar.isCritical ? ' critical' : ''
+
   return (
     <Tooltip title={title}>
       <div
-        className={`gantt-bar${variantClass}${bar.isOverdue ? ' overdue' : ''}`}
+        className={`gantt-bar${variantClass}${criticalClass}${bar.isOverdue ? ' overdue' : ''}`}
         style={{
           left: `${bar.left}%`,
           width: `${bar.width}%`,

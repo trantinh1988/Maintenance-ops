@@ -36,6 +36,11 @@ def _filter_real(children: Sequence[Mapping], exclude_virtual: bool) -> list:
     ]
 
 
+def _earned_value_rollup(real: Sequence[Mapping]) -> int | None:
+    """BAC-weighted progress — same weights as planned_effort (EV-ready)."""
+    return _effort_rollup(real)
+
+
 def _effort_rollup(real: Sequence[Mapping]) -> int | None:
     efforts = [_effort_value(c) for c in real]
     total = sum(e for e in efforts if e > 0)
@@ -91,6 +96,7 @@ def rollup_with_strategies(
 
     order = list(strategy_order or resolve_strategy_order())
     handlers = {
+        'earned_value': _earned_value_rollup,
         'planned_effort': _effort_rollup,
         'duration': _duration_rollup,
         'manual_weight': _manual_weight_rollup,

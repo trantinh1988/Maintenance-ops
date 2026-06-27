@@ -1,8 +1,14 @@
 import dayjs from 'dayjs'
 import isoWeek from 'dayjs/plugin/isoWeek'
 import { NODE_TYPES } from './buildWbsTree'
+import { DEFAULT_GANTT_ZOOM, getDayWidth } from './ganttZoom'
 
 dayjs.extend(isoWeek)
+
+export { getDayWidth, DEFAULT_GANTT_ZOOM } from './ganttZoom'
+
+/** @deprecated use getDayWidth(zoom) */
+export const DAY_WIDTH = getDayWidth(DEFAULT_GANTT_ZOOM)
 
 export const GANTT_COLORS = {
   phase: '#1A1A1A',
@@ -15,7 +21,6 @@ export const GANTT_COLORS = {
   headerBg: '#F0F0F0',
 }
 
-export const DAY_WIDTH = 24
 export const TIMELINE_ROW_HEIGHT = 22
 export const TIMELINE_HEADER_ROWS = 4
 export const TIMELINE_HEADER_HEIGHT = TIMELINE_ROW_HEIGHT * TIMELINE_HEADER_ROWS
@@ -216,6 +221,30 @@ export const calcBarPosition = (node, rangeStart, totalDays) => {
     isPhase: node.nodeType === NODE_TYPES.PHASE,
     isOverdue: isOverdueBar,
     progress,
+    isCritical: node.isCritical ?? false,
+  }
+}
+
+/** Baseline comparison bar (ghost) from baselineStart / baselineFinish */
+export const calcBaselineBarPosition = (node, rangeStart, totalDays) => {
+  const startRaw = node.baselineStart
+  const endRaw = node.baselineFinish || node.baselineStart
+  if (!startRaw && !endRaw) return null
+  if (!node.showGanttBar && !node.isSummary) return null
+
+  const start = dayjs(startRaw || endRaw).startOf('day')
+  const end = dayjs(endRaw || startRaw).startOf('day')
+  const range = dayjs(rangeStart).startOf('day')
+
+  const startOffset = start.diff(range, 'day')
+  const duration = Math.max(end.diff(start, 'day') + 1, 1)
+  const left = (startOffset / totalDays) * 100
+  const width = (duration / totalDays) * 100
+  if (left + width < 0 || left > 100) return null
+
+  return {
+    left: Math.max(left, 0),
+    width: Math.min(width, 100 - Math.max(left, 0)),
   }
 }
 

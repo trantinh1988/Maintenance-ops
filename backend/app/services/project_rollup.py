@@ -79,9 +79,11 @@ def _rollup_parent_task(
     task: ProjectTask,
     children: List[ProjectTask],
     as_of: date,
+    *,
+    rollup_strategy: str = 'default',
 ) -> None:
     metrics = [_task_child_metrics(c, as_of) for c in children]
-    progress = rollup_progress(metrics)
+    progress = rollup_progress(metrics, rollup_strategy=rollup_strategy)
     planned = rollup_planned_progress(metrics)
     new_start = min_date(c.start_date for c in children)
     new_finish = max_date(c.due_date for c in children)
@@ -98,7 +100,13 @@ def _rollup_parent_task(
         task.duration_days = duration
 
 
-def _rollup_item(item: ProjectItem, root_tasks: List[ProjectTask], as_of: date) -> dict:
+def _rollup_item(
+    item: ProjectItem,
+    root_tasks: List[ProjectTask],
+    as_of: date,
+    *,
+    rollup_strategy: str = 'default',
+) -> dict:
     if not root_tasks:
         item.planned_progress = calc_planned_progress(
             item.start_date, item.planned_end_date, as_of
@@ -106,7 +114,7 @@ def _rollup_item(item: ProjectItem, root_tasks: List[ProjectTask], as_of: date) 
         return _item_metrics(item)
 
     metrics = [_task_child_metrics(t, as_of) for t in root_tasks]
-    progress = rollup_progress(metrics)
+    progress = rollup_progress(metrics, rollup_strategy=rollup_strategy)
     planned = rollup_planned_progress(metrics)
     new_start = min_date(t.start_date for t in root_tasks)
     new_finish = max_date(t.due_date for t in root_tasks)
@@ -139,14 +147,20 @@ def _item_metrics(item: ProjectItem) -> dict:
     }
 
 
-def _rollup_phase(phase: ProjectPhase, children: List[dict], as_of: date) -> dict:
+def _rollup_phase(
+    phase: ProjectPhase,
+    children: List[dict],
+    as_of: date,
+    *,
+    rollup_strategy: str = 'default',
+) -> dict:
     if not children:
         phase.planned_progress = calc_planned_progress(
             phase.start_date, phase.planned_end_date, as_of
         )
         return _phase_metrics(phase)
 
-    progress = rollup_progress(children)
+    progress = rollup_progress(children, rollup_strategy=rollup_strategy)
     planned = rollup_planned_progress(children)
     new_start = min_date(c['start_date'] for c in children)
     new_finish = max_date(c['finish_date'] for c in children)
@@ -197,6 +211,7 @@ def _collect_weight_updates(tasks: List[ProjectTask]) -> List[dict]:
 def recalculate_project(project_id: int, as_of: Optional[date] = None) -> RollupResult:
     as_of = as_of or date.today()
     project = Project.objects.prefetch_related('phases__items').get(pk=project_id)
+    strategy = getattr(project, 'rollup_strategy', None) or 'default'
     tasks = list(ProjectTask.objects.filter(project_id=project_id))
     task_by_id = {t.id: t for t in tasks}
 
@@ -242,7 +257,7 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
             continue
         children = subtasks_by_parent[parent_id]
         recalculate_sibling_task_weights(children)
-        _rollup_parent_task(parent, children, as_of)
+        _rollup_parent_task(parent, children, as_of, rollup_strategy=strategy)
         affected_tasks.add(parent_id)
 
     # --- Step 4: items ---
@@ -254,7 +269,7 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
         phase_root = [t for t in root_tasks if t.phase_id == phase.id]
         for item in phase.items.all():
             item_tasks = [t for t in phase_root if t.item_id == item.id]
-            metrics = _rollup_item(item, item_tasks, as_of)
+            metrics = _rollup_item(item, item_tasks, as_of, rollup_strategy=strategy)
             phase_item_metrics[phase.id].append(metrics)
             affected.append(AffectedEntity(
                 'item', item.id, item.progress_percent, item.planned_progress
@@ -264,7 +279,7 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
         if orphan_tasks:
             orphan_metrics = [_task_child_metrics(t, as_of) for t in orphan_tasks]
             phase_item_metrics[phase.id].append({
-                'progress_percent': rollup_progress(orphan_metrics),
+                'progress_percent': rollup_progress(orphan_metrics, rollup_strategy=strategy),
                 'planned_progress': rollup_planned_progress(orphan_metrics),
                 'duration_days': max((m['duration_days'] for m in orphan_metrics), default=0),
                 'weight': 0,
@@ -276,7 +291,7 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
     # --- Step 5: phases ---
     project_phase_metrics: List[dict] = []
     for phase in project.phases.all():
-        metrics = _rollup_phase(phase, phase_item_metrics.get(phase.id, []), as_of)
+        metrics = _rollup_phase(phase, phase_item_metrics.get(phase.id, []), as_of, rollup_strategy=strategy)
         project_phase_metrics.append(metrics)
         affected.append(AffectedEntity(
             'phase', phase.id, phase.progress_percent, phase.planned_progress
@@ -286,7 +301,7 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
     if orphan_root:
         orphan_metrics = [_task_child_metrics(t, as_of) for t in orphan_root]
         project_phase_metrics.append({
-            'progress_percent': rollup_progress(orphan_metrics),
+            'progress_percent': rollup_progress(orphan_metrics, rollup_strategy=strategy),
             'planned_progress': rollup_planned_progress(orphan_metrics),
             'duration_days': max((m['duration_days'] for m in orphan_metrics), default=0),
             'weight': 0,
@@ -297,7 +312,7 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
 
     # --- Step 6: project ---
     if project_phase_metrics:
-        overall = rollup_progress(project_phase_metrics)
+        overall = rollup_progress(project_phase_metrics, rollup_strategy=strategy)
         planned = rollup_planned_progress(project_phase_metrics)
     else:
         overall = 0

@@ -1,16 +1,29 @@
-import { DAY_WIDTH, TIMELINE_ROW_HEIGHT, isWeekendDay } from './ganttUtils'
+import { TIMELINE_ROW_HEIGHT, isWeekendDay } from './ganttUtils'
+import { formatDayHeaderLabel } from './ganttZoom'
 
-const GanttTimeline = ({ days, yearSpans, monthSpans, weekSpans, holidayProvider }) => {
+const GanttTimeline = ({
+  days,
+  yearSpans,
+  monthSpans,
+  weekSpans,
+  holidayProvider,
+  dayWidth,
+  zoom,
+  chartWidth,
+  visibleDays,
+  colStart,
+  colOffsetPx,
+}) => {
   const today = new Date().toISOString().slice(0, 10)
 
   return (
-    <div className="gantt-timeline-header" style={{ width: days.length * DAY_WIDTH }}>
+    <div className="gantt-timeline-header" style={{ width: chartWidth }}>
       <div className="gantt-timeline-row year">
         {yearSpans.map((span) => (
           <div
             key={span.key}
             className="gantt-timeline-cell year"
-            style={{ width: span.count * DAY_WIDTH, height: TIMELINE_ROW_HEIGHT }}
+            style={{ width: span.count * dayWidth, height: TIMELINE_ROW_HEIGHT }}
           >
             {span.label}
           </div>
@@ -21,7 +34,7 @@ const GanttTimeline = ({ days, yearSpans, monthSpans, weekSpans, holidayProvider
           <div
             key={span.key}
             className="gantt-timeline-cell month"
-            style={{ width: span.count * DAY_WIDTH, height: TIMELINE_ROW_HEIGHT }}
+            style={{ width: span.count * dayWidth, height: TIMELINE_ROW_HEIGHT }}
           >
             {span.label}
           </div>
@@ -32,39 +45,49 @@ const GanttTimeline = ({ days, yearSpans, monthSpans, weekSpans, holidayProvider
           <div
             key={`${span.year}-${span.week}-${i}`}
             className="gantt-timeline-cell week"
-            style={{ width: span.count * DAY_WIDTH, height: TIMELINE_ROW_HEIGHT }}
+            style={{ width: span.count * dayWidth, height: TIMELINE_ROW_HEIGHT }}
           >
             {span.label}
           </div>
         ))}
       </div>
-      <div className="gantt-timeline-row days">
-        {days.map((d) => {
-          const iso = d.format('YYYY-MM-DD')
-          const isToday = iso === today
-          const isWeekend = isWeekendDay(d)
-          const isHoliday = holidayProvider?.isHoliday?.(d) ?? false
-          const classes = [
-            'gantt-timeline-cell',
-            'day',
-            isToday ? 'today-col' : '',
-            isWeekend ? 'weekend' : '',
-            isHoliday ? 'holiday' : '',
-          ]
-            .filter(Boolean)
-            .join(' ')
+      <div
+        className="gantt-timeline-row days virtual-x"
+        style={{ width: chartWidth, height: TIMELINE_ROW_HEIGHT }}
+      >
+        <div
+          className="gantt-timeline-days-window"
+          style={{ transform: `translateX(${colOffsetPx}px)` }}
+        >
+          {visibleDays.map((d, i) => {
+            const dayIndex = colStart + i
+            const iso = d.format('YYYY-MM-DD')
+            const isToday = iso === today
+            const isWeekend = isWeekendDay(d)
+            const isHoliday = holidayProvider?.isHoliday?.(d) ?? false
+            const label = formatDayHeaderLabel(d, zoom)
+            const classes = [
+              'gantt-timeline-cell',
+              'day',
+              isToday ? 'today-col' : '',
+              isWeekend ? 'weekend' : '',
+              isHoliday ? 'holiday' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')
 
-          return (
-            <div
-              key={iso}
-              className={classes}
-              style={{ width: DAY_WIDTH, height: TIMELINE_ROW_HEIGHT }}
-              title={isHoliday ? 'Ngày nghỉ (placeholder)' : undefined}
-            >
-              {d.format('DD')}
-            </div>
-          )
-        })}
+            return (
+              <div
+                key={`${iso}-${dayIndex}`}
+                className={classes}
+                style={{ width: dayWidth, height: TIMELINE_ROW_HEIGHT }}
+                title={isHoliday ? 'Ngày nghỉ (placeholder)' : undefined}
+              >
+                {label}
+              </div>
+            )
+          })}
+        </div>
       </div>
     </div>
   )

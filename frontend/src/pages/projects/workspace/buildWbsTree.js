@@ -315,8 +315,13 @@ export const flattenVisibleRows = (nodes, expandedKeys = [], includeRoot = true)
   return rows
 }
 
-/** Build WBS from full-report API payload (PDF export) */
+/** @deprecated Sprint 5 — use loadProjectReportData() + wbs-tree API instead of full-report */
 export const buildWbsTreeFromReport = (data) => {
+  if (typeof console !== 'undefined') {
+    console.warn(
+      '[buildWbsTreeFromReport] deprecated: export now uses GET /projects/{id}/wbs-tree/',
+    )
+  }
   const { project, phases = [], tasks_flat = [] } = data
   if (!project) return []
 

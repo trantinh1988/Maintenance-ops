@@ -50,7 +50,7 @@ import {
   collectBuildingsForZone,
   findBuildingPath,
 } from './projects/buildingHelpers'
-import { exportProjectReport } from './projects/ProjectReportExport'
+import { ProjectReportExportModal } from './projects/ProjectReportExport'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -69,7 +69,7 @@ const Projects = () => {
   const [selectedCategoryId, setSelectedCategoryId] = useState(null)
   const [selectedZoneId, setSelectedZoneId] = useState(null)
   const [viewMode, setViewMode] = useState('card') // 'card' | 'table'
-  const [reportLoadingId, setReportLoadingId] = useState(null)
+  const [reportProject, setReportProject] = useState(null)
 
   const [filters, setFilters] = useState({ search: '', status: null })
   const [kpi, setKpi] = useState(null)
@@ -235,10 +235,8 @@ const Projects = () => {
     }
   }
 
-  const handleExportReport = async (project) => {
-    setReportLoadingId(project.id)
-    await exportProjectReport(project.id, project.name)
-    setReportLoadingId(null)
+  const handleExportReport = (project) => {
+    setReportProject(project)
   }
 
   // ---------- Helpers ----------
@@ -282,7 +280,7 @@ const Projects = () => {
             <Button
               type="link"
               icon={<FilePdfOutlined />}
-              loading={reportLoadingId === project.id}
+              loading={false}
               onClick={() => handleExportReport(project)}
             >
               Báo cáo
@@ -395,7 +393,7 @@ const Projects = () => {
             <Button
               type="text"
               icon={<FilePdfOutlined />}
-              loading={reportLoadingId === record.id}
+              loading={false}
               onClick={() => handleExportReport(record)}
             />
           </Tooltip>
@@ -693,6 +691,13 @@ const Projects = () => {
           </Form.Item>
         </Form>
       </Modal>
+
+      <ProjectReportExportModal
+        open={!!reportProject}
+        projectId={reportProject?.id}
+        projectName={reportProject?.name}
+        onClose={() => setReportProject(null)}
+      />
     </div>
   )
 }

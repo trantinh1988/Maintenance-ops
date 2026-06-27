@@ -482,9 +482,12 @@ const WbsTreeTable = ({
         size="small"
         bordered
         virtual
-        rowClassName={(record) =>
-          record.key === focusedCell.rowKey ? 'wbs-row-active' : ''
-        }
+        rowClassName={(record) => {
+          const classes = []
+          if (record.key === focusedCell.rowKey) classes.push('wbs-row-active')
+          if (record.isCritical) classes.push('wbs-row-critical')
+          return classes.join(' ')
+        }}
         expandable={{
           expandedRowKeys,
           onExpandedRowsChange,

@@ -672,7 +672,7 @@ from .models import (
     User, Organization, Building, BuildingSystemType, SystemType, Equipment,
     MaintenanceSchedule, MaintenanceLog, Incident, IncidentAssignment, IncidentEquipment,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
-    ProjectTaskDocument, ProjectScheduleDependency, ProjectScheduleLog,
+    ProjectTaskDocument, ProjectScheduleDependency, ProjectScheduleLog, ProjectBaseline,
     UserBuildingAssignment, IncidentTransfer, PersonnelTask, WorkLog,
     MaintenanceCycle, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory, MaintenanceReport, Repair, Role,
     ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
@@ -2506,6 +2506,20 @@ class ProjectViewSet(viewsets.ModelViewSet):
             today = date.today()
             delta = (project.planned_end_date - today).days
             stats['days_remaining'] = delta if delta > 0 else 0
+
+        from app.services.project_earned_value import compute_earned_value
+        evm = compute_earned_value(project.id)
+        stats.update({
+            'bac': evm.bac,
+            'pv': evm.pv,
+            'ev': evm.ev,
+            'ac': evm.ac,
+            'evm_spi': evm.evm_spi,
+            'cpi': evm.cpi,
+            'sv': evm.sv,
+            'cv': evm.cv,
+            'evm_unit': evm.unit,
+        })
         
         # Phase breakdown
         phases_data = []
@@ -2527,11 +2541,84 @@ class ProjectViewSet(viewsets.ModelViewSet):
             'project': ProjectSerializer(project).data,
             'stats': stats,
             'phases': phases_data,
+            'earned_value': evm.to_dict(),
+        })
+
+    @action(detail=True, methods=['get'], url_path='earned-value')
+    def earned_value(self, request, pk=None):
+        """Sprint 7 — PV, EV, AC, SPI, CPI."""
+        from app.services.project_earned_value import compute_earned_value
+
+        project = self.get_object()
+        as_of = request.query_params.get('as_of')
+        parsed = None
+        if as_of:
+            try:
+                parsed = date.fromisoformat(as_of)
+            except ValueError:
+                return Response(
+                    {'detail': 'as_of must be ISO date YYYY-MM-DD'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+        return Response(compute_earned_value(project.id, as_of=parsed).to_dict())
+
+    @action(detail=True, methods=['get'], url_path='resource-utilization')
+    def resource_utilization(self, request, pk=None):
+        """Sprint 7 — weekly resource heatmap data."""
+        from app.services.project_resource_utilization import compute_resource_utilization
+
+        project = self.get_object()
+        horizon = request.query_params.get('weeks', '12')
+        try:
+            horizon_weeks = max(1, min(int(horizon), 52))
+        except (TypeError, ValueError):
+            horizon_weeks = 12
+        return Response(compute_resource_utilization(project.id, horizon_weeks=horizon_weeks))
+
+    @action(detail=True, methods=['get'], url_path='report-meta')
+    def report_meta(self, request, pk=None):
+        """Sprint 5 — meta/KPI only; WBS rows from wbs-tree/."""
+        project = self.get_object()
+        phases = project.phases.all()
+        tasks = project.tasks.all()
+        assignments = project.assignments.filter(status='active')
+
+        from app.services.project_planned_progress import schedule_metrics
+        schedule = schedule_metrics(project.overall_progress, project.planned_progress)
+
+        stats = {
+            'overall_progress': project.overall_progress,
+            'planned_progress': project.planned_progress,
+            'variance_percent': schedule['variance_percent'],
+            'spi': schedule['spi'],
+            'schedule_status': schedule['schedule_status'],
+            'phases_total': phases.count(),
+            'phases_completed': phases.filter(status='completed').count(),
+            'tasks_total': tasks.count(),
+            'tasks_completed': tasks.filter(status='completed').count(),
+            'tasks_in_progress': tasks.filter(status='in_progress').count(),
+            'tasks_overdue': tasks.filter(status='overdue').count(),
+            'assignments_count': assignments.count(),
+            'days_remaining': None,
+        }
+        if project.planned_end_date:
+            delta = (project.planned_end_date - date.today()).days
+            stats['days_remaining'] = delta if delta > 0 else 0
+
+        return Response({
+            'project': ProjectSerializer(project).data,
+            'stats': stats,
+            'generated_at': date.today().isoformat(),
+            'wbs_source': f'/api/projects/{project.id}/wbs-tree/',
+            'deprecated_full_report': f'/api/projects/{project.id}/full-report/',
         })
 
     @action(detail=True, methods=['get'], url_path='full-report')
     def full_report(self, request, pk=None):
-        """Xuất toàn bộ dữ liệu dự án để sinh báo cáo PDF phía client"""
+        """
+        Legacy export payload — DEPRECATED Sprint 5.
+        Use GET wbs-tree/ for WBS body and GET dashboard/ or report-meta/ for KPI.
+        """
         project = self.get_object()
 
         phases = project.phases.prefetch_related('items').order_by('order')
@@ -2683,7 +2770,18 @@ class ProjectViewSet(viewsets.ModelViewSet):
         from app.services.project_wbs_tree import build_wbs_tree
         project = self.get_object()
         as_of = request.query_params.get('as_of')
-        include_baseline = request.query_params.get('include_baseline', '').lower() in ('1', 'true', 'yes')
+        include_baseline_param = request.query_params.get('include_baseline')
+        if include_baseline_param is not None:
+            include_baseline = include_baseline_param.lower() in ('1', 'true', 'yes')
+        else:
+            include_baseline = bool(project.active_baseline_id)
+
+        include_critical_param = request.query_params.get('include_critical')
+        if include_critical_param is not None:
+            include_critical = include_critical_param.lower() in ('1', 'true', 'yes')
+        else:
+            include_critical = True
+
         parsed_as_of = None
         if as_of:
             try:
@@ -2693,7 +2791,80 @@ class ProjectViewSet(viewsets.ModelViewSet):
                     {'detail': 'as_of must be ISO date YYYY-MM-DD'},
                     status=http_status.HTTP_400_BAD_REQUEST,
                 )
-        return Response(build_wbs_tree(project.id, as_of=parsed_as_of, include_baseline=include_baseline))
+        return Response(build_wbs_tree(
+            project.id,
+            as_of=parsed_as_of,
+            include_baseline=include_baseline,
+            include_critical=include_critical,
+        ))
+
+    @action(detail=True, methods=['get', 'post'], url_path='baselines')
+    def baselines(self, request, pk=None):
+        """List or create project baselines (Sprint 6)."""
+        from app.serializers import ProjectBaselineCreateSerializer, ProjectBaselineSerializer
+        from app.services.project_baseline import create_baseline, list_baselines
+
+        project = self.get_object()
+        if request.method == 'GET':
+            summaries = list_baselines(project.id)
+            return Response({
+                'project_id': project.id,
+                'active_baseline_id': project.active_baseline_id,
+                'baselines': [s.to_dict() for s in summaries],
+            })
+
+        ser = ProjectBaselineCreateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+        baseline = create_baseline(
+            project.id,
+            data['name'],
+            description=data.get('description', ''),
+            user=request.user if request.user.is_authenticated else None,
+            set_active=data.get('set_active', True),
+        )
+        project.refresh_from_db(fields=['active_baseline_id'])
+        return Response({
+            'project_id': project.id,
+            'active_baseline_id': project.active_baseline_id,
+            'baseline': ProjectBaselineSerializer(
+                baseline,
+                context={'active_baseline_id': project.active_baseline_id},
+            ).data,
+        }, status=http_status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path=r'baselines/(?P<baseline_id>[0-9]+)/activate',
+    )
+    def activate_baseline(self, request, pk=None, baseline_id=None):
+        from app.services.project_baseline import activate_baseline as activate_svc
+        from app.serializers import ProjectBaselineSerializer
+
+        project = self.get_object()
+        try:
+            baseline = activate_svc(project.id, int(baseline_id))
+        except ProjectBaseline.DoesNotExist:
+            return Response({'detail': 'Baseline not found'}, status=http_status.HTTP_404_NOT_FOUND)
+        project.refresh_from_db(fields=['active_baseline_id'])
+        return Response({
+            'project_id': project.id,
+            'active_baseline_id': project.active_baseline_id,
+            'baseline': ProjectBaselineSerializer(
+                baseline,
+                context={'active_baseline_id': project.active_baseline_id},
+            ).data,
+        })
+
+    @action(detail=True, methods=['post'], url_path='critical-path/recalculate')
+    def recalculate_critical_path(self, request, pk=None):
+        """Recompute CPM and persist task.is_critical flags."""
+        from app.services.project_critical_path import recalculate_and_persist_critical_path
+
+        project = self.get_object()
+        result = recalculate_and_persist_critical_path(project.id)
+        return Response(result.to_dict())
 
     @action(detail=True, methods=['post'])
     def recalculate(self, request, pk=None):

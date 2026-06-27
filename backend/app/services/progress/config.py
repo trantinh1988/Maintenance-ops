@@ -12,6 +12,14 @@ DEFAULT_STRATEGY_ORDER = (
     'average',
 )
 
+EARNED_VALUE_STRATEGY_ORDER = (
+    'earned_value',
+    'planned_effort',
+    'duration',
+    'manual_weight',
+    'average',
+)
+
 
 def resolve_strategy_order(rollup_strategy: str = 'default') -> List[str]:
     """Resolve strategy chain from project config or env override."""
@@ -23,7 +31,6 @@ def resolve_strategy_order(rollup_strategy: str = 'default') -> List[str]:
                 return [str(x) for x in parsed]
         except (json.JSONDecodeError, TypeError):
             pass
-    if rollup_strategy and rollup_strategy != 'default':
-        # Future: load from DB config table
-        pass
+    if rollup_strategy == 'earned_value':
+        return list(EARNED_VALUE_STRATEGY_ORDER)
     return list(DEFAULT_STRATEGY_ORDER)

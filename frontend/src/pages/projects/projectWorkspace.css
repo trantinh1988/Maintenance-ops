@@ -195,6 +195,14 @@
   background: #e8f4fd !important;
 }
 
+.wbs-table-wrap .ant-table-tbody > tr.wbs-row-critical > td {
+  border-left: 3px solid #c00000;
+}
+
+.wbs-table-wrap .ant-table-tbody > tr.wbs-row-critical > td:first-child {
+  box-shadow: inset 3px 0 0 #c00000;
+}
+
 .wbs-table-wrap .ant-table-tbody > tr > td.wbs-td-focused {
   box-shadow: inset 0 0 0 2px #0078d4;
 }
@@ -312,6 +320,35 @@
   min-width: 0;
   color: #000000;
   overflow: hidden;
+}
+
+.gantt-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px;
+  border-bottom: 1px solid #cccccc;
+  background: #fafafa;
+  flex-shrink: 0;
+}
+
+.gantt-toolbar-meta {
+  font-size: 11px;
+  color: #666666;
+}
+
+.gantt-zoom-control {
+  flex-shrink: 0;
+}
+
+.gantt-timeline-row.days.virtual-x {
+  position: relative;
+  overflow: hidden;
+}
+
+.gantt-timeline-days-window {
+  display: flex;
+  will-change: transform;
 }
 
 /* Thanh cuộn ngang — Timeline và Rows trượt đồng bộ */
@@ -514,6 +551,31 @@
 
 .gantt-bar.overdue {
   background: #c00000 !important;
+}
+
+.gantt-bar.critical {
+  box-shadow: 0 0 0 2px #c00000;
+}
+
+.gantt-row-critical .gantt-row-track {
+  background: rgba(192, 0, 0, 0.04);
+}
+
+.gantt-baseline-bar {
+  position: absolute;
+  top: 22px;
+  height: 6px;
+  border-radius: 1px;
+  background: repeating-linear-gradient(
+    90deg,
+    #888888,
+    #888888 4px,
+    transparent 4px,
+    transparent 7px
+  );
+  opacity: 0.85;
+  pointer-events: none;
+  z-index: 1;
 }
 
 .gantt-milestone {

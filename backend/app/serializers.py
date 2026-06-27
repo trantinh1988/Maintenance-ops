@@ -9,6 +9,7 @@ from .models import (
     Equipment, Incident, IncidentEquipment, IncidentAssignment, UserBuildingAssignment, PersonnelTask, WorkLog,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
     ProjectTaskDocument, ProjectScheduleDependency, ProjectScheduleLog,
+    ProjectBaseline, ProjectBaselineItem,
     MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
     Backup, BackupSchedule, LoginHistory, SystemLog
 )
@@ -1031,6 +1032,33 @@ class ProjectScheduleLogSerializer(serializers.ModelSerializer):
         model = ProjectScheduleLog
         fields = '__all__'
         read_only_fields = ['id', 'created_at']
+
+
+class ProjectBaselineCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=200)
+    description = serializers.CharField(required=False, allow_blank=True, default='')
+    set_active = serializers.BooleanField(required=False, default=True)
+
+
+class ProjectBaselineSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    item_count = serializers.SerializerMethodField()
+    is_active = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProjectBaseline
+        fields = [
+            'id', 'project', 'name', 'description', 'created_at',
+            'created_by', 'created_by_name', 'item_count', 'is_active',
+        ]
+        read_only_fields = fields
+
+    def get_item_count(self, obj):
+        return obj.items.count()
+
+    def get_is_active(self, obj):
+        active_id = self.context.get('active_baseline_id')
+        return obj.id == active_id
 
 
 class ProjectAssignmentSerializer(serializers.ModelSerializer):
