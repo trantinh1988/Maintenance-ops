@@ -63,10 +63,11 @@ const enrichTasksWithAssignments = async (taskList, projectId) => {
   if (!taskList?.length) return []
   const taskIds = new Set(taskList.map((t) => t.id))
   try {
-    const res = await api.get('/project-task-assignments/', {
-      params: { task__project: projectId, page_size: 500 },
-    })
-    const assignments = getResponseData(res) || []
+    const assignments = await getAllPaginatedData(
+      '/project-task-assignments/',
+      { task__project: projectId },
+      { pageSize: 500, maxPages: 50 }
+    )
     const byTask = {}
     assignments.forEach((a) => {
       if (!taskIds.has(a.task)) return
@@ -149,15 +150,14 @@ const ProjectDetail = () => {
 
     const promise = (async () => {
       try {
-        const [phRes, taskRes, dashRes, wbsData] = await Promise.all([
+        const [phRes, taskList, dashRes, wbsData] = await Promise.all([
           api.get('/project-phases/', { params: { project: id } }),
-          api.get('/project-tasks/', { params: { project: id, page: 1, page_size: 200 } }),
+          getAllPaginatedData('/project-tasks/', { project: id }, { pageSize: 500, maxPages: 20 }),
           api.get(`/projects/${id}/dashboard/`),
           fetchWbsTree(id),
         ])
 
         const freshPhases = getResponseData(phRes) || []
-        const taskList = getResponseData(taskRes) || []
         const freshTasks = await enrichTasksWithAssignments(taskList, id)
         const dash = getResponseObject(dashRes)
 
@@ -219,10 +219,11 @@ const ProjectDetail = () => {
 
   const loadTasks = useCallback(async () => {
     try {
-      const response = await api.get('/project-tasks/', {
-        params: { project: id, page: 1, page_size: 200 },
-      })
-      const taskList = getResponseData(response) || []
+      const taskList = await getAllPaginatedData(
+        '/project-tasks/',
+        { project: id },
+        { pageSize: 500, maxPages: 20 }
+      )
       setTasks(await enrichTasksWithAssignments(taskList, id))
     } catch (error) {
       console.error(error)

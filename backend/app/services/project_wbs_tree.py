@@ -8,7 +8,13 @@ from typing import Any, Dict, List, Optional
 from django.utils import timezone
 
 from app.models import Project, ProjectTask, ProjectTaskAssignment
-from app.services.project_planned_progress import calc_spi, calc_variance, schedule_metrics
+from app.services.project_planned_progress import (
+    calc_duration_days,
+    calc_elapsed_days,
+    calc_remaining_days,
+    calc_spi,
+    calc_variance,
+)
 
 
 UNASSIGNED_PHASE_KEY = 'virtual-unassigned-phase'
@@ -23,14 +29,27 @@ def _assignee_names(task: ProjectTask) -> str:
     return ', '.join(names)
 
 
-def _node_metrics(progress: int, planned: int) -> dict:
+def _node_metrics(
+    progress: int,
+    planned: int,
+    start_date=None,
+    finish_date=None,
+    as_of: Optional[date] = None,
+) -> dict:
+    as_of = as_of or date.today()
     variance = calc_variance(progress, planned)
     spi = calc_spi(progress, planned)
+    duration = calc_duration_days(start_date, finish_date)
+    elapsed = calc_elapsed_days(start_date, finish_date, as_of)
+    remaining = calc_remaining_days(start_date, finish_date, as_of, progress)
     return {
         'progress_percent': progress,
         'planned_progress': planned,
         'variance_percent': variance,
         'spi': spi,
+        'duration_days': duration,
+        'elapsed_days': elapsed,
+        'remaining_days': remaining,
     }
 
 
@@ -48,7 +67,13 @@ def _build_task_node(
     is_rollup = len(children) > 0
     node_type = 'subtask' if task.parent_task_id else 'task'
 
-    metrics = _node_metrics(task.progress_percent, task.planned_progress)
+    metrics = _node_metrics(
+        task.progress_percent,
+        task.planned_progress,
+        task.start_date,
+        task.due_date,
+        as_of,
+    )
 
     return {
         'key': f'task-{task.id}',
@@ -90,7 +115,13 @@ def _build_item_node(
         _build_task_node(t, subtasks_by_parent, depth + 1, as_of)
         for t in root_tasks
     ]
-    metrics = _node_metrics(item.progress_percent, item.planned_progress)
+    metrics = _node_metrics(
+        item.progress_percent,
+        item.planned_progress,
+        item.start_date,
+        item.planned_end_date,
+        as_of,
+    )
 
     return {
         'key': f'item-{item.id}',
@@ -136,7 +167,7 @@ def _build_virtual_item_node(
         planned = rollup_planned_progress(children)
     else:
         progress, planned = 0, 0
-    metrics = _node_metrics(progress, planned)
+    metrics = _node_metrics(progress, planned, None, None, as_of)
 
     return {
         'key': f'{UNASSIGNED_ITEM_KEY}-phase-{phase_id}',
@@ -183,7 +214,13 @@ def _build_phase_node(
         children.append(
             _build_virtual_item_node(phase.id, orphan, subtasks_by_parent, depth + 1, as_of)
         )
-    metrics = _node_metrics(phase.progress_percent, phase.planned_progress)
+    metrics = _node_metrics(
+        phase.progress_percent,
+        phase.planned_progress,
+        phase.start_date,
+        phase.planned_end_date,
+        as_of,
+    )
 
     return {
         'key': f'phase-{phase.id}',
@@ -248,7 +285,7 @@ def build_wbs_tree(
         ]
         progress = rollup_progress(orphan_children)
         planned = rollup_planned_progress(orphan_children)
-        metrics = _node_metrics(progress, planned)
+        metrics = _node_metrics(progress, planned, None, None, as_of)
         phase_nodes.append({
             'key': UNASSIGNED_PHASE_KEY,
             'node_type': 'virtual',
@@ -279,7 +316,13 @@ def build_wbs_tree(
     if project.project_manager:
         pm_name = project.project_manager.full_name or project.project_manager.username
 
-    project_metrics = _node_metrics(project.overall_progress, project.planned_progress)
+    project_metrics = _node_metrics(
+        project.overall_progress,
+        project.planned_progress,
+        project.start_date,
+        project.planned_end_date,
+        as_of,
+    )
     tree = {
         'key': f'project-{project.id}',
         'node_type': 'project',

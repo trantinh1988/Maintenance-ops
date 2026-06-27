@@ -1,6 +1,7 @@
 import { useMemo, useEffect, useRef, useState, useCallback } from 'react'
 import { Table, Button, Popconfirm, Tooltip } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
+import dayjs from 'dayjs'
 import { NODE_TYPES, flattenVisibleRows, isMetricFieldEditable } from './buildWbsTree'
 import InlineEditCell from './InlineEditCell'
 import { formatDisplayDate } from './ganttUtils'
@@ -67,6 +68,22 @@ const deleteConfirmTitle = (node) => {
     return `Xóa công việc "${node.name}"?`
   }
   return 'Xóa mục này?'
+}
+
+const formatDurationDays = (value) => (value != null && value > 0 ? `${value}` : '—')
+
+const formatRemainingDays = (record) => {
+  if (record.progressPercent >= 100) return 'Xong'
+  if (record.remainingDays == null) return '—'
+  if (
+    record.remainingDays === 0 &&
+    record.finishDate &&
+    record.status !== 'completed' &&
+    dayjs(record.finishDate).isBefore(dayjs(), 'day')
+  ) {
+    return 'Quá hạn'
+  }
+  return `${record.remainingDays} ngày`
 }
 
 const WbsTreeTable = ({
@@ -366,6 +383,16 @@ const WbsTreeTable = ({
         },
       },
       {
+        title: 'Số ngày',
+        dataIndex: 'durationDays',
+        key: 'durationDays',
+        width: 58,
+        align: 'center',
+        render: (_, record) => (
+          <span className="wbs-cell-readonly">{formatDurationDays(record.durationDays)}</span>
+        ),
+      },
+      {
         title: '% HT',
         dataIndex: 'progressPercent',
         key: 'progressPercent',
@@ -391,55 +418,20 @@ const WbsTreeTable = ({
         ),
       },
       {
-        title: 'KH %',
-        dataIndex: 'plannedProgress',
-        key: 'plannedProgress',
-        width: 52,
-        align: 'center',
-        render: (_, record) => (
-          <span className="wbs-cell-readonly wbs-planned-col">{record.plannedProgress ?? 0}%</span>
-        ),
-      },
-      {
-        title: 'Lệch',
-        dataIndex: 'variancePercent',
-        key: 'variancePercent',
-        width: 48,
+        title: 'Còn lại',
+        dataIndex: 'remainingDays',
+        key: 'remainingDays',
+        width: 72,
         align: 'center',
         render: (_, record) => {
-          const v = record.variancePercent ?? 0
-          const color = v < 0 ? '#cf1322' : v > 0 ? '#389e0d' : undefined
+          const label = formatRemainingDays(record)
+          const overdue = label === 'Quá hạn'
           return (
-            <span className="wbs-cell-readonly" style={{ color }}>
-              {v > 0 ? `+${v}` : v}%
+            <span className="wbs-cell-readonly" style={overdue ? { color: '#cf1322' } : undefined}>
+              {label}
             </span>
           )
         },
-      },
-      {
-        title: 'Giờ KH',
-        dataIndex: 'plannedEffort',
-        key: 'plannedEffort',
-        width: 58,
-        align: 'center',
-        onCell: (record) => ({
-          className: isCellFocused(record.key, 'plannedEffort') ? 'wbs-td-focused' : '',
-          onClick: () => focusCell(record.key, 'plannedEffort'),
-        }),
-        render: (_, record) => (
-          <InlineEditCell
-            ref={bindCellRef(record.key, 'plannedEffort')}
-            value={record.plannedEffort}
-            displayValue={record.plannedEffort != null ? record.plannedEffort : '—'}
-            type="number"
-            editable={fieldEditable(record, 'plannedEffort')}
-            quickEdit
-            isFocused={isCellFocused(record.key, 'plannedEffort')}
-            editSignal={editSignal}
-            onEditingChange={setIsEditing}
-            onSave={(v) => onSaveNode?.(record, 'planned_effort', v)}
-          />
-        ),
       },
       {
         title: 'Trạng thái',
@@ -489,6 +481,7 @@ const WbsTreeTable = ({
         pagination={false}
         size="small"
         bordered
+        virtual
         rowClassName={(record) =>
           record.key === focusedCell.rowKey ? 'wbs-row-active' : ''
         }
@@ -497,7 +490,7 @@ const WbsTreeTable = ({
           onExpandedRowsChange,
           indentSize: 16,
         }}
-        scroll={{ x: 760, y: 'calc(100vh - 300px)' }}
+        scroll={{ x: 700, y: 'calc(100vh - 300px)' }}
         onRow={(record) => ({
           onMouseEnter: () => {
             if (!isEditing) setFocusedCell((prev) => ({ ...prev, rowKey: record.key }))

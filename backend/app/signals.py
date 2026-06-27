@@ -30,6 +30,27 @@ def project_task_post_delete(sender, instance, **kwargs):
         _schedule_recalculate(instance.project_id)
 
 
+@receiver(post_save, sender='app.ProjectPhase')
+def project_phase_post_save(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    if instance.project_id:
+        _schedule_recalculate(instance.project_id)
+
+
+@receiver(post_save, sender='app.ProjectItem')
+def project_item_post_save(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    if instance.phase_id:
+        from app.models import ProjectPhase
+        project_id = ProjectPhase.objects.filter(pk=instance.phase_id).values_list(
+            'project_id', flat=True
+        ).first()
+        if project_id:
+            _schedule_recalculate(project_id)
+
+
 @receiver(post_delete, sender='app.ProjectPhase')
 def project_phase_post_delete(sender, instance, **kwargs):
     if instance.project_id:

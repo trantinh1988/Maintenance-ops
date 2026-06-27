@@ -15,6 +15,37 @@ def calc_duration_days(start_date, finish_date) -> Optional[int]:
     return max(days, 1)
 
 
+def calc_elapsed_days(start_date, finish_date, as_of: Optional[date] = None) -> Optional[int]:
+    """Inclusive elapsed calendar days from start through as_of (capped at duration)."""
+    if not start_date or not finish_date:
+        return None
+    as_of = as_of or date.today()
+    duration = calc_duration_days(start_date, finish_date)
+    if not duration:
+        return None
+    if as_of < start_date:
+        return 0
+    if as_of >= finish_date:
+        return duration
+    return (as_of - start_date).days + 1
+
+
+def calc_remaining_days(
+    start_date,
+    finish_date,
+    as_of: Optional[date] = None,
+    progress_percent: int = 0,
+) -> Optional[int]:
+    """Calendar days remaining in the schedule window (0 when complete)."""
+    if int(progress_percent or 0) >= 100:
+        return 0
+    duration = calc_duration_days(start_date, finish_date)
+    elapsed = calc_elapsed_days(start_date, finish_date, as_of)
+    if duration is None or elapsed is None:
+        return None
+    return max(duration - elapsed, 0)
+
+
 def calc_planned_progress(
     start_date,
     finish_date,

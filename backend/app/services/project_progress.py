@@ -18,9 +18,12 @@ def rollup_progress(children: Sequence[Mapping], *, exclude_virtual: bool = True
     """
     Roll up actual progress from children.
 
-    - If any child has weight > 0 → weighted average.
-    - Else → simple arithmetic mean.
-    - Virtual nodes (node_type=virtual or is_virtual=True) are excluded when exclude_virtual.
+    Priority (reflects schedule impact, not MS Project complexity):
+    1. Duration-weighted — when any child has duration_days > 0
+    2. Weight-weighted — when any child has weight > 0 (from planned_effort)
+    3. Simple arithmetic mean
+
+    Virtual nodes (node_type=virtual or is_virtual=True) are excluded when exclude_virtual.
     """
     if exclude_virtual:
         real = [
@@ -35,6 +38,14 @@ def rollup_progress(children: Sequence[Mapping], *, exclude_virtual: bool = True
             return 0
         total = sum(_progress_value(c) for c in children)
         return round(total / len(children))
+
+    total_duration = sum(max(int(c.get('duration_days') or 0), 0) for c in real)
+    if total_duration > 0:
+        weighted = sum(
+            _progress_value(c) * max(int(c.get('duration_days') or 0), 0)
+            for c in real
+        )
+        return int(weighted / total_duration)
 
     total_weight = sum(_weight_value(c) for c in real if _weight_value(c) > 0)
     if total_weight > 0:

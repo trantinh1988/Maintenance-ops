@@ -393,6 +393,12 @@
   position: relative;
 }
 
+.gantt-rows-window {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
 .gantt-row {
   height: 32px !important;
   min-height: 32px !important;

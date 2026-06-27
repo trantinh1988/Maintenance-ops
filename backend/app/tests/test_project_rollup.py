@@ -5,7 +5,13 @@ from django.test import TestCase
 
 from app.models import Project, ProjectItem, ProjectPhase, ProjectTask
 from app.services.project_effort_weight import distribute_integer_weights, recalculate_sibling_task_weights
-from app.services.project_planned_progress import calc_planned_progress, calc_spi, calc_variance
+from app.services.project_planned_progress import (
+    calc_elapsed_days,
+    calc_planned_progress,
+    calc_remaining_days,
+    calc_spi,
+    calc_variance,
+)
 from app.services.project_progress import rollup_progress
 from app.services.project_rollup import recalculate_project
 
@@ -20,10 +26,25 @@ class ProjectProgressTests(TestCase):
 
     def test_rollup_weighted(self):
         children = [
-            {'progress_percent': 100, 'weight': 70},
-            {'progress_percent': 0, 'weight': 30},
+            {'progress_percent': 100, 'weight': 70, 'duration_days': 0},
+            {'progress_percent': 0, 'weight': 30, 'duration_days': 0},
         ]
         self.assertEqual(rollup_progress(children), 70)
+
+    def test_rollup_duration_weighted(self):
+        children = [
+            {'progress_percent': 100, 'weight': 0, 'duration_days': 90},
+            {'progress_percent': 0, 'weight': 0, 'duration_days': 10},
+        ]
+        self.assertEqual(rollup_progress(children), 90)
+
+    def test_elapsed_and_remaining_days(self):
+        start = date(2026, 1, 1)
+        finish = date(2026, 1, 10)
+        mid = date(2026, 1, 5)
+        self.assertEqual(calc_elapsed_days(start, finish, mid), 5)
+        self.assertEqual(calc_remaining_days(start, finish, mid, 0), 5)
+        self.assertEqual(calc_remaining_days(start, finish, mid, 100), 0)
 
     def test_planned_progress_midpoint(self):
         start = date(2026, 1, 1)
@@ -86,24 +107,24 @@ class ProjectRollupIntegrationTests(TestCase):
         self.item.refresh_from_db()
         self.assertEqual(self.item.progress_percent, 50)
 
-    def test_recalculate_from_tasks_weighted_by_planned_effort(self):
-        """Different planned_effort → auto weights 67/33 → weighted rollup."""
+    def test_recalculate_from_tasks_weighted_by_duration(self):
+        """Longer schedule window contributes more to overall progress."""
         ProjectTask.objects.create(
             project=self.project, phase=self.phase, item=self.item,
-            name='Task A', progress_percent=100, planned_effort=100,
-            start_date=date.today() - timedelta(days=10),
-            due_date=date.today() + timedelta(days=10),
+            name='Task A', progress_percent=100, planned_effort=50,
+            start_date=date.today() - timedelta(days=9),
+            due_date=date.today() + timedelta(days=80),
         )
         ProjectTask.objects.create(
             project=self.project, phase=self.phase, item=self.item,
-            name='Task B', progress_percent=0, planned_effort=50,
-            start_date=date.today() - timedelta(days=5),
-            due_date=date.today() + timedelta(days=15),
+            name='Task B', progress_percent=0, planned_effort=100,
+            start_date=date.today() - timedelta(days=4),
+            due_date=date.today() + timedelta(days=5),
         )
         result = recalculate_project(self.project.id)
-        self.assertEqual(result.overall_progress, 67)
+        self.assertEqual(result.overall_progress, 90)
         self.item.refresh_from_db()
-        self.assertEqual(self.item.progress_percent, 67)
+        self.assertEqual(self.item.progress_percent, 90)
 
     def test_subtask_rollup(self):
         parent = ProjectTask.objects.create(

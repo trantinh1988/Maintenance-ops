@@ -18,7 +18,7 @@ export const GANTT_COLORS = {
 export const DAY_WIDTH = 24
 export const TIMELINE_HEADER_HEIGHT = 66
 
-/** Compute timeline range from project + tree dates */
+/** Compute timeline range — auto-fit to project/task dates (minimal padding). */
 export const buildGanttRange = (project, treeNodes = []) => {
   let min = project?.start_date ? dayjs(project.start_date) : null
   let max = project?.planned_end_date ? dayjs(project.planned_end_date) : null
@@ -41,10 +41,11 @@ export const buildGanttRange = (project, treeNodes = []) => {
   if (!min) min = dayjs().startOf('month')
   if (!max) max = min.add(30, 'day')
 
-  min = min.startOf('day').subtract(2, 'day')
-  max = max.startOf('day').add(7, 'day')
+  // Tight fit: small buffer only so Gantt aligns with real schedule window.
+  min = min.startOf('day')
+  max = max.startOf('day').add(1, 'day')
 
-  const totalDays = Math.max(max.diff(min, 'day') + 1, 14)
+  const totalDays = Math.max(max.diff(min, 'day') + 1, 7)
   return { rangeStart: min, rangeEnd: min.add(totalDays - 1, 'day'), totalDays }
 }
 
