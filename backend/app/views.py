@@ -3459,6 +3459,22 @@ class ProjectTaskDocumentViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(uploaded_by=self.request.user)
 
+    @action(detail=True, methods=['get'])
+    def download(self, request, pk=None):
+        """Serve uploaded project document (fallback when /media/ URL is missing or broken)."""
+        from django.http import Http404
+        from .project_document_utils import build_document_download_response
+
+        doc = self.get_object()
+        inline = request.query_params.get('inline', '').lower() in ('1', 'true', 'yes')
+        try:
+            return build_document_download_response(doc, inline=inline)
+        except Http404:
+            return Response(
+                {'detail': 'Không tìm thấy file tài liệu.'},
+                status=http_status.HTTP_404_NOT_FOUND,
+            )
+
 
 class ProjectTaskAssignmentViewSet(viewsets.ModelViewSet):
     queryset = ProjectTaskAssignment.objects.select_related('task', 'user')

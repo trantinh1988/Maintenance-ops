@@ -33,6 +33,7 @@ import {
 import { ProjectReportExportModal } from './projects/ProjectReportExport'
 import dayjs from 'dayjs'
 import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../utils/api'
+import { canOpenProjectDocument, openProjectDocument, resolveDocumentHref } from '../utils/documentUrl'
 import { useAuthStore } from '../store/authStore'
 import {
   PROJECT_STATUS_OPTIONS,
@@ -922,13 +923,24 @@ const ProjectDetail = () => {
             {
               title: 'Link',
               render: (_, row) => {
-                const href = row.file_url || row.url
-                return href ? (
-                  <a href={href} target="_blank" rel="noreferrer" style={{ color: '#000000' }}>
+                if (!canOpenProjectDocument(row)) return '—'
+                const href = resolveDocumentHref(row)
+                if (href) {
+                  return (
+                    <a href={href} target="_blank" rel="noreferrer" style={{ color: '#000000' }}>
+                      Mở
+                    </a>
+                  )
+                }
+                return (
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ padding: 0, color: '#000000' }}
+                    onClick={() => openProjectDocument(row, api, message)}
+                  >
                     Mở
-                  </a>
-                ) : (
-                  '—'
+                  </Button>
                 )
               },
             },

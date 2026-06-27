@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Table, Button, Space, Modal, Form, Input, Select, Upload, message, Popconfirm, Tag } from 'antd'
 import { PlusOutlined, LinkOutlined, DeleteOutlined, PaperClipOutlined } from '@ant-design/icons'
 import api, { getResponseData } from '../../utils/api'
+import { canOpenProjectDocument, openProjectDocument, resolveDocumentHref } from '../../utils/documentUrl'
 import { DOC_TYPE_OPTIONS, getOptionLabel } from './constants'
 
 const TaskDocumentsPanel = ({ taskId, canEdit = true }) => {
@@ -108,12 +109,25 @@ const TaskDocumentsPanel = ({ taskId, canEdit = true }) => {
             title: 'Liên kết',
             key: 'link',
             render: (_, row) => {
-              const href = row.file_url || row.url
-              if (!href) return '-'
+              if (!canOpenProjectDocument(row)) return '-'
+              const href = resolveDocumentHref(row)
+              if (href) {
+                return (
+                  <a href={href} target="_blank" rel="noreferrer">
+                    <LinkOutlined /> Mở
+                  </a>
+                )
+              }
               return (
-                <a href={href} target="_blank" rel="noreferrer">
-                  <LinkOutlined /> Mở
-                </a>
+                <Button
+                  type="link"
+                  size="small"
+                  icon={<LinkOutlined />}
+                  style={{ padding: 0 }}
+                  onClick={() => openProjectDocument(row, api, message)}
+                >
+                  Mở
+                </Button>
               )
             },
           },

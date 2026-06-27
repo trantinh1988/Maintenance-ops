@@ -1031,7 +1031,7 @@ class ProjectTaskDocument(models.Model):
     doc_type = models.CharField(max_length=50, default='link', db_index=True, choices=DOC_TYPE_CHOICES)
     name = models.CharField(max_length=255, help_text='Tên tài liệu')
     url = models.TextField(blank=True, null=True, help_text='URL liên kết hoặc đường dẫn file')
-    file = models.FileField(upload_to='project_tasks/%Y/%m/', blank=True, null=True)
+    file = models.FileField(upload_to='project_tasks/%Y/%m/', blank=True, null=True, max_length=500)
     notes = models.TextField(blank=True, null=True)
     uploaded_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name='uploaded_project_task_documents'

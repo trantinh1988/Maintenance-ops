@@ -1118,12 +1118,9 @@ class ProjectTaskDocumentSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'uploaded_by']
 
     def get_file_url(self, obj):
-        if obj.file:
-            request = self.context.get('request')
-            if request:
-                return request.build_absolute_uri(obj.file.url)
-            return obj.file.url
-        return obj.url or None
+        from .project_document_utils import build_document_public_url
+        request = self.context.get('request')
+        return build_document_public_url(request, obj)
 
     def create(self, validated_data):
         request = self.context.get('request')
