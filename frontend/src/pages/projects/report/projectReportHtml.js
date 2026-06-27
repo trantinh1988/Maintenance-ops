@@ -5,13 +5,20 @@ import {
   buildTimelineDays,
   splitTimelinePages,
 } from './projectReportData'
+import {
+  buildMonthSpans,
+  calcGanttDayWidth,
+  calcWbsColumnWidths,
+  fmtDay,
+  fmtShort,
+  getDow,
+  getGanttCellFill,
+  getGanttCellStyle,
+  getGanttReportDayBg,
+  getGanttWeekendBg,
+} from './projectReportLayout'
 
 const COMPANY_NAME = 'Công Ty TNHH TV TM DV Gia Bảo'
-const DOW_LABELS = ['CN', '2', '3', '4', '5', '6', '7']
-
-const fmtShort = (d) => (d ? dayjs(d).format('D/M/YYYY') : '')
-const fmtDay = (d) => dayjs(d).format('DD')
-const getDow = (d) => DOW_LABELS[dayjs(d).day()]
 
 const escapeHtml = (s) =>
   String(s ?? '')
@@ -20,73 +27,19 @@ const escapeHtml = (s) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
 
-const buildMonthSpans = (days) => {
-  if (!days.length) return []
-  const spans = []
-  let curKey = days[0].format('YYYY-MM')
-  let count = 0
-  days.forEach((d) => {
-    const key = d.format('YYYY-MM')
-    if (key === curKey) {
-      count += 1
-    } else {
-      spans.push({ label: dayjs(`${curKey}-01`).format('MM/YYYY'), count, key: curKey })
-      curKey = key
-      count = 1
-    }
-  })
-  spans.push({ label: dayjs(`${curKey}-01`).format('MM/YYYY'), count, key: curKey })
-  return spans
-}
-
-const calcCellWidth = (totalDays) => {
-  if (totalDays <= 31) return 20
-  if (totalDays <= 60) return 16
-  if (totalDays <= 90) return 13
-  return 10
-}
-
-const getGanttCellStyle = (day, node, reportDate) => {
-  if (!node.showGanttBar) return ''
-  if (!node.startDate && !node.finishDate) return ''
-
-  const d = dayjs(day).startOf('day')
-  const report = reportDate.startOf('day')
-  const start = node.startDate ? dayjs(node.startDate).startOf('day') : null
-  const finish = node.finishDate ? dayjs(node.finishDate).startOf('day') : null
-  const isDone = node.status === 'completed'
-
-  if (node.nodeType === NODE_TYPES.PHASE) {
-    if (start && finish && !d.isBefore(start, 'day') && !d.isAfter(finish, 'day')) {
-      return 'background:#1A1A1A;'
-    }
-    return ''
-  }
-
-  if (!start && finish) {
-    if (d.isSame(finish, 'day')) return 'background:#1B4F8A;'
-  }
-  if (!start || !finish) return ''
-
-  if (!d.isBefore(start, 'day') && !d.isAfter(finish, 'day')) {
-    if (isDone) return 'background:#1B4F8A;'
-    if (node.status === 'overdue' || finish.isBefore(report, 'day')) return 'background:#C00000;'
-    return 'background:#0078D4;'
-  }
-
-  if (!isDone && finish.isBefore(report, 'day')) {
-    const overdueStart = finish.add(1, 'day')
-    if (!d.isBefore(overdueStart, 'day') && !d.isAfter(report, 'day')) {
-      return 'background:#C00000;'
-    }
-  }
-
-  return ''
-}
-
 const indentPx = (depth) => Math.max(0, depth) * 12
 
-const buildTableSection = (rows, timelineDays, reportDate, cellW) => {
+const buildColgroup = (wbsWidths, timelineDays, cellW) => `
+  <colgroup>
+    <col style="width:${wbsWidths.name}px">
+    <col style="width:${wbsWidths.owner}px">
+    <col style="width:${wbsWidths.start}px">
+    <col style="width:${wbsWidths.finish}px">
+    <col style="width:${wbsWidths.pct}px">
+    ${timelineDays.map(() => `<col style="width:${cellW}px">`).join('')}
+  </colgroup>`
+
+const buildTableSection = (rows, timelineDays, reportDate, wbsWidths, cellW) => {
   const monthSpans = buildMonthSpans(timelineDays)
 
   const monthHeaderCells = monthSpans
@@ -98,18 +51,18 @@ const buildTableSection = (rows, timelineDays, reportDate, cellW) => {
 
   const dayHeaderCells = timelineDays
     .map((d) => {
-      const isReportDay = d.isSame(reportDate, 'day')
-      const bg = isReportDay ? '#FFF2CC' : '#F0F0F0'
-      return `<th class="day-col" style="width:${cellW}px;min-width:${cellW}px;background:${bg};color:#000;border:1px solid #000;">${fmtDay(d)}</th>`
+      const reportBg = getGanttReportDayBg(d, reportDate)
+      const bg = reportBg || '#F0F0F0'
+      return `<th class="day-col" style="background:${bg};color:#000;border:1px solid #000;">${fmtDay(d)}</th>`
     })
     .join('')
 
   const dowHeaderCells = timelineDays
     .map((d) => {
-      const isReportDay = d.isSame(reportDate, 'day')
+      const reportBg = getGanttReportDayBg(d, reportDate)
       const isWeekend = d.day() === 0 || d.day() === 6
-      const bg = isReportDay ? '#FFF2CC' : isWeekend ? '#E8E8E8' : '#F0F0F0'
-      return `<th class="day-col" style="width:${cellW}px;min-width:${cellW}px;background:${bg};font-weight:normal;color:${isWeekend ? '#C00000' : '#000'};border:1px solid #000;">${getDow(d)}</th>`
+      const bg = reportBg || (isWeekend ? '#E8E8E8' : '#F0F0F0')
+      return `<th class="day-col" style="background:${bg};font-weight:normal;color:${isWeekend ? '#C00000' : '#000'};border:1px solid #000;">${getDow(d)}</th>`
     })
     .join('')
 
@@ -119,13 +72,14 @@ const buildTableSection = (rows, timelineDays, reportDate, cellW) => {
           const ganttCells = timelineDays
             .map((d) => {
               const style = getGanttCellStyle(d, node, reportDate)
+              const fill = getGanttCellFill(d, node, reportDate)
+              const weekendBg = getGanttWeekendBg(d, fill)
+              const weekendStyle = weekendBg ? `background:${weekendBg};` : ''
               const isReportDay = d.isSame(reportDate, 'day')
-              const isWeekend = d.day() === 0 || d.day() === 6
-              const weekendBg = !style && isWeekend ? 'background:#F5F5F5;' : ''
               const todayBorder = isReportDay
                 ? 'border-left:2px solid #FF6600;border-right:2px solid #FF6600;'
                 : ''
-              return `<td class="gantt-cell" style="${style}${weekendBg}${todayBorder}"></td>`
+              return `<td class="gantt-cell" style="${style}${weekendStyle}${todayBorder}"></td>`
             })
             .join('')
 
@@ -154,6 +108,7 @@ const buildTableSection = (rows, timelineDays, reportDate, cellW) => {
 
   return `
     <table class="gantt-table">
+      ${buildColgroup(wbsWidths, timelineDays, cellW)}
       <thead>
         <tr>
           <th rowspan="3">Tên WBS</th>
@@ -186,14 +141,14 @@ const REPORT_STYLES = `
   .report-page { page-break-after: always; }
   .report-page:last-child { page-break-after: auto; }
   .page-subtitle { font-size: 11px; font-weight: bold; margin: 6px 0; color: #333; }
-  table.gantt-table { border-collapse: collapse; width: max-content; min-width: 100%; }
-  .gantt-table th, .gantt-table td { border: 1px solid #000; padding: 3px 4px; vertical-align: middle; white-space: nowrap; }
+  table.gantt-table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+  .gantt-table th, .gantt-table td { border: 1px solid #000; padding: 3px 4px; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .gantt-table thead th { background: #F0F0F0; font-weight: bold; text-align: center; font-size: 9px; }
-  .col-name { min-width: 160px; max-width: 240px; white-space: normal; }
-  .col-owner { min-width: 70px; text-align: center; }
-  .col-date { min-width: 72px; text-align: center; font-size: 9px; }
-  .col-pct { min-width: 40px; text-align: center; }
-  .gantt-cell { height: 20px; padding: 0 !important; }
+  .col-name { white-space: nowrap; text-align: left; }
+  .col-owner { text-align: center; }
+  .col-date { text-align: center; font-size: 9px; }
+  .col-pct { text-align: center; }
+  .gantt-cell { height: 20px; padding: 0 !important; overflow: hidden; }
   .day-col { padding: 2px 0 !important; }
   .footer-note { margin-top: 8px; font-size: 9px; display: flex; justify-content: space-between; }
   @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
@@ -205,6 +160,7 @@ export const buildReportHtml = (data, { pageBreak = 'month', logoHtml = '' } = {
   const { min, max } = buildReportDateRange(project, rows, reportDate)
   const allDays = buildTimelineDays(min, max)
   const pages = splitTimelinePages(allDays, pageBreak)
+  const wbsWidths = calcWbsColumnWidths(rows)
 
   const reportDateStr = reportDate.format('D/M/YYYY')
   const projectStartStr = project.start_date ? fmtShort(project.start_date) : fmtShort(min)
@@ -221,8 +177,8 @@ export const buildReportHtml = (data, { pageBreak = 'month', logoHtml = '' } = {
 
   const pageSections = pages
     .map((page, idx) => {
-      const cellW = calcCellWidth(page.days.length)
-      const table = buildTableSection(rows, page.days, reportDate, cellW)
+      const cellW = calcGanttDayWidth(page.days.length, wbsWidths)
+      const table = buildTableSection(rows, page.days, reportDate, wbsWidths, cellW)
       const subtitle =
         pages.length > 1
           ? `<div class="page-subtitle">Timeline: ${escapeHtml(page.label)} (${idx + 1}/${pages.length})</div>`

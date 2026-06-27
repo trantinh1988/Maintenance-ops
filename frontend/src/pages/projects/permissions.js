@@ -1,13 +1,17 @@
 /**
  * Phân quyền cơ bản trên UI module dự án (không thay đổi auth hệ thống).
  */
-export function resolveProjectAccess(user, projectAssignments = []) {
+export function resolveProjectAccess(user, projectAssignments = [], project = null) {
   if (!user) {
     return { role: 'none', canEditProject: false, canManageTeam: false, isObserver: true }
   }
 
   if (user.role === 'admin' || user.role === 'manager') {
     return { role: 'admin', canEditProject: true, canManageTeam: true, isObserver: false }
+  }
+
+  if (project?.project_manager === user.id) {
+    return { role: 'manager', canEditProject: true, canManageTeam: true, isObserver: false }
   }
 
   const mine = (projectAssignments || []).find(

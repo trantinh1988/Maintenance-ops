@@ -243,7 +243,12 @@
   box-shadow: inset 0 0 0 2px #0078d4;
 }
 
-.wbs-table-wrap .ant-table-tbody > tr:hover > td {
+.wbs-table-wrap .ant-table-tbody > tr:hover > td,
+.wbs-table-wrap .ant-table-tbody-virtual-holder-inner .ant-table-row:hover .ant-table-cell {
+  background: #e8f4fd !important;
+}
+
+.wbs-table-wrap .ant-table-tbody-virtual-holder-inner .ant-table-row.wbs-row-active .ant-table-cell {
   background: #e8f4fd !important;
 }
 
@@ -288,13 +293,7 @@
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
-  opacity: 0;
   margin-left: 4px;
-  transition: opacity 0.15s ease;
-}
-
-.wbs-table-wrap .ant-table-tbody tr:hover .wbs-row-actions {
-  opacity: 1;
 }
 
 .wbs-action-btn {

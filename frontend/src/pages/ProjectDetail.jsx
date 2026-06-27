@@ -130,8 +130,8 @@ const ProjectDetail = () => {
   const workspaceRefreshInFlight = useRef(null)
 
   const access = useMemo(
-    () => resolveProjectAccess(user, assignments),
-    [user, assignments]
+    () => resolveProjectAccess(user, assignments, project),
+    [user, assignments, project]
   )
 
   const loadDashboard = useCallback(async () => {

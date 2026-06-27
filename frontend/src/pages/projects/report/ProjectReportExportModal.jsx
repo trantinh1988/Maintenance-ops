@@ -19,7 +19,9 @@ const ProjectReportExportModal = ({ open, projectId, projectName, onClose }) => 
       hide()
 
       if (format === 'excel') {
-        await downloadProjectReportExcel(data, projectName || data.project?.code)
+        await downloadProjectReportExcel(data, projectName || data.project?.code, {
+          pageBreak: pageBreak === 'none' ? 'none' : pageBreak,
+        })
         message.success('Đã tải file Excel')
         onClose?.()
         return
@@ -68,6 +70,16 @@ const ProjectReportExportModal = ({ open, projectId, projectName, onClose }) => 
               <Radio value="month">Theo tháng (khuyên dùng)</Radio>
               <Radio value="quarter">Theo quý</Radio>
               <Radio value="none">Một trang</Radio>
+            </Radio.Group>
+          </div>
+        )}
+        {format === 'excel' && (
+          <div>
+            <div style={{ marginBottom: 8, fontWeight: 600 }}>Sheet timeline</div>
+            <Radio.Group value={pageBreak} onChange={(e) => setPageBreak(e.target.value)}>
+              <Radio value="month">Một sheet / tháng (giống PDF)</Radio>
+              <Radio value="quarter">Một sheet / quý</Radio>
+              <Radio value="none">Một sheet toàn bộ</Radio>
             </Radio.Group>
           </div>
         )}

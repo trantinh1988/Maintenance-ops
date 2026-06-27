@@ -26,12 +26,12 @@ export const exportProjectReportPdf = async (
   }
 }
 
-export const exportProjectReportExcel = async (projectId) => {
+export const exportProjectReportExcel = async (projectId, { pageBreak = 'month' } = {}) => {
   const hide = message.loading('Đang tạo Excel...', 0)
   try {
     const data = await loadProjectReportData(projectId)
     hide()
-    await downloadProjectReportExcel(data, data.project?.name)
+    await downloadProjectReportExcel(data, data.project?.name, { pageBreak })
     message.success('Đã tải file Excel')
   } catch (err) {
     hide()
