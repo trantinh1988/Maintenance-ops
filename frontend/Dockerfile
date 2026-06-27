@@ -11,7 +11,8 @@ ENV CI=true \
     NODE_OPTIONS="--max-old-space-size=2048"
 
 # Install ALL dependencies (including dev deps needed for build)
-RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+# npm install — tránh npm ci fail khi lock file chưa sync trên VPS (xlsx-js-style…)
+RUN npm install
 
 # Copy application code
 COPY . .

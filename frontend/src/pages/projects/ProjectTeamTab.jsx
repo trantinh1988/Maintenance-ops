@@ -87,8 +87,14 @@ const ProjectTeamTab = ({
       const result = await fetchProjectPersonnelContribution(projectId)
       setData(result)
     } catch (err) {
-      message.error('Không tải được dữ liệu nhân sự')
-      console.error(err)
+      const status = err.response?.status
+      const detail = err.response?.data?.detail
+      if (status === 404) {
+        message.error('API nhân sự chưa có trên server — cần deploy backend mới (git pull + build backend)')
+      } else {
+        message.error(detail || 'Không tải được dữ liệu nhân sự')
+      }
+      console.error('[ProjectTeamTab]', err)
     } finally {
       setLoading(false)
     }
