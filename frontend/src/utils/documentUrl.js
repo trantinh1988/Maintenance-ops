@@ -1,34 +1,22 @@
 /**
- * Resolve a project task document URL for opening in the browser.
- * Returns null when the stored value is only a bare filename (invalid relative href).
+ * Project task document open/download helpers.
+ * Uploaded files always go through the authenticated API — not /media/ direct links.
  */
-export const resolveDocumentHref = (doc) => {
-  const raw = doc?.file_url || doc?.url
-  if (!raw) return null
-
-  const trimmed = String(raw).trim()
-  if (!trimmed) return null
-
-  if (/^https?:\/\//i.test(trimmed)) return trimmed
-
-  if (trimmed.startsWith('/')) return trimmed
-
-  if (trimmed.startsWith('media/')) return `/${trimmed}`
-
-  // Path with slash but no leading slash — treat as media-relative.
-  if (trimmed.includes('/')) return `/${trimmed.replace(/^\/+/, '')}`
-
-  // Bare filename — must not be used as href (browser resolves against /projects/:id/).
-  return null
+export const isExternalDocumentLink = (doc) => {
+  const raw = String(doc?.url || doc?.file_url || '').trim()
+  return /^https?:\/\//i.test(raw)
 }
 
+export const canOpenProjectDocument = (doc) =>
+  Boolean(doc?.id || isExternalDocumentLink(doc))
+
 /**
- * Open a project document: direct URL when valid, otherwise authenticated API download.
+ * Open a project document in a new tab.
  */
 export const openProjectDocument = async (doc, api, message) => {
-  const href = resolveDocumentHref(doc)
-  if (href) {
-    window.open(href, '_blank', 'noopener,noreferrer')
+  if (isExternalDocumentLink(doc)) {
+    const url = String(doc.url || doc.file_url).trim()
+    window.open(url, '_blank', 'noopener,noreferrer')
     return
   }
 
@@ -49,11 +37,16 @@ export const openProjectDocument = async (doc, api, message) => {
     window.open(objectUrl, '_blank', 'noopener,noreferrer')
     setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000)
   } catch (error) {
-    console.error(error)
-    message?.error?.('Không mở được tài liệu. File có thể chưa được tải lên.')
+    console.error('openProjectDocument failed:', error)
+    const status = error?.response?.status
+    if (status === 404) {
+      message?.error?.('Không tìm thấy file. Vui lòng tải lên lại tài liệu.')
+    } else {
+      message?.error?.('Không mở được tài liệu')
+    }
     throw error
   }
 }
 
-export const canOpenProjectDocument = (doc) =>
-  Boolean(resolveDocumentHref(doc) || doc?.id)
+/** @deprecated Use openProjectDocument — kept for compatibility */
+export const resolveDocumentHref = () => null

@@ -33,7 +33,7 @@ import {
 import { ProjectReportExportModal } from './projects/ProjectReportExport'
 import dayjs from 'dayjs'
 import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../utils/api'
-import { canOpenProjectDocument, openProjectDocument, resolveDocumentHref } from '../utils/documentUrl'
+import { canOpenProjectDocument, openProjectDocument } from '../utils/documentUrl'
 import { useAuthStore } from '../store/authStore'
 import {
   PROJECT_STATUS_OPTIONS,
@@ -922,17 +922,8 @@ const ProjectDetail = () => {
             { title: 'Công việc', dataIndex: 'task_name' },
             {
               title: 'Link',
-              render: (_, row) => {
-                if (!canOpenProjectDocument(row)) return '—'
-                const href = resolveDocumentHref(row)
-                if (href) {
-                  return (
-                    <a href={href} target="_blank" rel="noreferrer" style={{ color: '#000000' }}>
-                      Mở
-                    </a>
-                  )
-                }
-                return (
+              render: (_, row) =>
+                canOpenProjectDocument(row) ? (
                   <Button
                     type="link"
                     size="small"
@@ -941,8 +932,9 @@ const ProjectDetail = () => {
                   >
                     Mở
                   </Button>
-                )
-              },
+                ) : (
+                  '—'
+                ),
             },
           ]}
         />

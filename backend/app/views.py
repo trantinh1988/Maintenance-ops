@@ -3470,6 +3470,16 @@ class ProjectTaskDocumentViewSet(viewsets.ModelViewSet):
         try:
             return build_document_download_response(doc, inline=inline)
         except Http404:
+            from django.conf import settings
+            file_name = getattr(doc.file, 'name', None) if doc.file else None
+            logger.warning(
+                'Project document file not found: id=%s name=%r file=%r url=%r media_root=%r',
+                doc.id,
+                doc.name,
+                file_name,
+                doc.url,
+                str(settings.MEDIA_ROOT),
+            )
             return Response(
                 {'detail': 'Không tìm thấy file tài liệu.'},
                 status=http_status.HTTP_404_NOT_FOUND,

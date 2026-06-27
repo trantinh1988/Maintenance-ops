@@ -1126,6 +1126,8 @@ class ProjectTaskDocumentSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         if request and request.user.is_authenticated:
             validated_data['uploaded_by'] = request.user
+        if validated_data.get('file'):
+            validated_data['url'] = ''
         return super().create(validated_data)
 
 

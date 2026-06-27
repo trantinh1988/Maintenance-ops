@@ -34,12 +34,22 @@ def _normalize_media_relative_path(value: str) -> str | None:
 def _find_file_by_basename(basename: str) -> str | None:
     if not basename or basename in ('.', '..'):
         return None
-    tasks_root = os.path.join(_media_root(), 'project_tasks')
-    if not os.path.isdir(tasks_root):
+    media_root = _media_root()
+    if not os.path.isdir(media_root):
         return None
-    for root, _, files in os.walk(tasks_root):
-        if basename in files:
-            return os.path.join(root, basename)
+
+    preferred_roots = [
+        os.path.join(media_root, 'project_tasks'),
+        media_root,
+    ]
+    seen = set()
+    for search_root in preferred_roots:
+        if not os.path.isdir(search_root) or search_root in seen:
+            continue
+        seen.add(search_root)
+        for root, _, files in os.walk(search_root):
+            if basename in files:
+                return os.path.join(root, basename)
     return None
 
 
@@ -103,12 +113,14 @@ def build_document_public_url(request, doc) -> str | None:
 
     rel = _normalize_media_relative_path(url)
     if rel:
-        media_url = f'/media/{rel}'
-        if request:
-            return request.build_absolute_uri(media_url)
-        return media_url
+        path = os.path.normpath(os.path.join(_media_root(), rel))
+        if os.path.isfile(path):
+            media_url = f'/media/{rel.replace(os.sep, "/")}'
+            if request:
+                return request.build_absolute_uri(media_url)
+            return media_url
 
-    # Bare filename or invalid path — do not expose as a relative href.
+    # Bare filename or missing file — do not expose as href.
     return None
 
 
