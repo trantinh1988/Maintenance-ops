@@ -8,6 +8,7 @@ import {
   Spin,
   message,
   Popconfirm,
+  Tooltip,
 } from 'antd'
 import {
   PlusOutlined,
@@ -22,6 +23,11 @@ import { fetchProjectPersonnelContribution } from './api/projectApi'
 import { buildPersonnelContributionLocal } from './buildPersonnelContributionLocal'
 import { openPersonnelReportPrintWindow, buildPersonnelReportHtml } from './report/projectPersonnelReportHtml'
 import { loadLogoHTML } from '../../utils/reportLogo'
+import {
+  formatActualDays,
+  formatDaysWithUnit,
+  formatPlannedDays,
+} from './personnelEffort'
 import './projectTeam.css'
 
 const fmtDate = (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—')
@@ -43,8 +49,8 @@ const TaskDetailTable = ({ tasks }) => (
         <th>Công việc</th>
         <th>Bắt đầu</th>
         <th>Kết thúc</th>
-        <th>Giờ KH</th>
-        <th>Giờ TH</th>
+        <th>Ngày KH</th>
+        <th>Ngày TH</th>
         <th>TT%</th>
         <th>Trạng thái</th>
       </tr>
@@ -57,8 +63,8 @@ const TaskDetailTable = ({ tasks }) => (
           <td>{t.task_name}</td>
           <td>{fmtDate(t.start_date)}</td>
           <td>{fmtDate(t.completed_date || t.due_date)}</td>
-          <td>{t.planned_effort_hours}</td>
-          <td>{t.actual_effort_hours || '—'}</td>
+          <td>{formatPlannedDays(t.planned_effort_hours)}</td>
+          <td>{formatActualDays(t.actual_effort_hours)}</td>
           <td>{t.progress_percent}%</td>
           <td>{t.status}</td>
         </tr>
@@ -169,26 +175,39 @@ const ProjectTeamTab = ({
       render: fmtDate,
     },
     {
-      title: 'CV',
+      title: (
+        <Tooltip title="Công việc hoàn thành / tổng công việc được giao trên Workspace">
+          CV
+        </Tooltip>
+      ),
       key: 'tasks',
       width: 70,
       align: 'center',
       render: (_, r) => `${r.tasks_completed}/${r.tasks_count}`,
     },
     {
-      title: 'Giờ KH',
+      title: (
+        <Tooltip title="Ngày công kế hoạch (1 ngày = 8 giờ). Chia đều khi nhiều người cùng làm một CV.">
+          Ngày KH
+        </Tooltip>
+      ),
       dataIndex: 'planned_effort_hours',
       key: 'planned',
-      width: 70,
+      width: 80,
       align: 'right',
+      render: (v) => formatPlannedDays(v),
     },
     {
-      title: 'Giờ TH',
+      title: (
+        <Tooltip title="Ngày công thực tế (nhập trên Workspace). 1 ngày = 8 giờ.">
+          Ngày TH
+        </Tooltip>
+      ),
       dataIndex: 'actual_effort_hours',
       key: 'actual',
-      width: 70,
+      width: 80,
       align: 'right',
-      render: (v) => v || '—',
+      render: (v) => formatActualDays(v),
     },
     {
       title: 'Điểm weight',
@@ -258,8 +277,8 @@ const ProjectTeamTab = ({
           {summary && (
             <>
               <Tag>Tổng: {summary.total_personnel} NS</Tag>
-              <Tag>Giờ KH: {summary.total_planned_effort_hours}h</Tag>
-              <Tag>Giờ TH: {summary.total_actual_effort_hours}h</Tag>
+              <Tag>Ngày KH: {formatDaysWithUnit(summary.total_planned_effort_hours)}</Tag>
+              <Tag>Ngày TH: {formatDaysWithUnit(summary.total_actual_effort_hours, { actual: true })}</Tag>
             </>
           )}
         </Space>
@@ -298,7 +317,7 @@ const ProjectTeamTab = ({
                     <div className="project-team-phase-chips">
                       {record.phases.map((ph) => (
                         <Tag key={ph.phase_id || ph.phase_name}>
-                          {ph.phase_name}: {ph.tasks_count} CV · {ph.planned_effort_hours}h KH
+                          {ph.phase_name}: {ph.tasks_count} CV · {formatDaysWithUnit(ph.planned_effort_hours)} KH
                         </Tag>
                       ))}
                     </div>

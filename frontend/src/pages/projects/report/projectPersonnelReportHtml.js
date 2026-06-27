@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import { formatActualDays, formatDaysWithUnit, formatPlannedDays } from '../personnelEffort'
 
 const COMPANY_NAME = 'Công Ty TNHH TV TM DV Gia Bảo'
 
@@ -45,8 +46,8 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
         <td>${fmtDate(p.participation_from || p.project_joined_at)}</td>
         <td>${fmtDate(p.participation_to)}</td>
         <td style="text-align:center">${p.tasks_completed}/${p.tasks_count}</td>
-        <td style="text-align:right">${p.planned_effort_hours}</td>
-        <td style="text-align:right">${p.actual_effort_hours || '—'}</td>
+        <td style="text-align:right">${formatPlannedDays(p.planned_effort_hours)}</td>
+        <td style="text-align:right">${formatActualDays(p.actual_effort_hours)}</td>
         <td style="text-align:right">${p.weighted_contribution}</td>
       </tr>`,
     )
@@ -63,19 +64,19 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
             <td>${escapeHtml(t.task_name)}</td>
             <td>${fmtDate(t.start_date)}</td>
             <td>${fmtDate(t.completed_date || t.due_date)}</td>
-            <td style="text-align:right">${t.planned_effort_hours}</td>
-            <td style="text-align:right">${t.actual_effort_hours || '—'}</td>
+            <td style="text-align:right">${formatPlannedDays(t.planned_effort_hours)}</td>
+            <td style="text-align:right">${formatActualDays(t.actual_effort_hours)}</td>
             <td style="text-align:center">${t.progress_percent}%</td>
           </tr>`,
         )
         .join('')
       return `<div class="person-section">
-        <div class="person-header">${escapeHtml(p.name)} — ${escapeHtml(p.project_role_label || '')} · ${p.tasks_count} CV · ${p.planned_effort_hours}h KH</div>
+        <div class="person-header">${escapeHtml(p.name)} — ${escapeHtml(p.project_role_label || '')} · ${p.tasks_count} CV · ${formatDaysWithUnit(p.planned_effort_hours)} KH</div>
         <table>
           <thead>
             <tr>
               <th>Giai đoạn</th><th>Hạng mục</th><th>Công việc</th>
-              <th>Bắt đầu</th><th>Kết thúc</th><th>Giờ KH</th><th>Giờ TH</th><th>TT%</th>
+              <th>Bắt đầu</th><th>Kết thúc</th><th>Ngày KH</th><th>Ngày TH</th><th>TT%</th>
             </tr>
           </thead>
           <tbody>${taskRows}</tbody>
@@ -105,8 +106,8 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
         <div><span>Tổng nhân sự:</span> ${summary.total_personnel ?? personnel.length}</div>
         <div><span>Team đăng ký:</span> ${summary.registered_count ?? '—'}</div>
         <div><span>Chỉ Workspace:</span> ${summary.workspace_only_count ?? '—'}</div>
-        <div><span>Tổng giờ KH:</span> ${summary.total_planned_effort_hours ?? '—'}h</div>
-        <div><span>Tổng giờ TH:</span> ${summary.total_actual_effort_hours ?? '—'}h</div>
+        <div><span>Tổng ngày KH:</span> ${formatDaysWithUnit(summary.total_planned_effort_hours)}</div>
+        <div><span>Tổng ngày TH:</span> ${formatDaysWithUnit(summary.total_actual_effort_hours, { actual: true })}</div>
       </div>
     </div>
     ${logoHtml ? `<div class="logo">${logoHtml}</div>` : ''}
@@ -116,15 +117,15 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
     <thead>
       <tr>
         <th>Họ tên</th><th>Vai trò</th><th>Từ</th><th>Đến</th>
-        <th>CV HT/Tổng</th><th>Giờ KH</th><th>Giờ TH</th><th>Điểm weight</th>
+        <th>CV HT/Tổng</th><th>Ngày KH</th><th>Ngày TH</th><th>Điểm weight</th>
       </tr>
     </thead>
     <tbody>${summaryRows || '<tr><td colspan="8" style="text-align:center">Không có dữ liệu</td></tr>'}</tbody>
   </table>
 
   <div class="note-box">
-    Số liệu giờ công và điểm weight phục vụ tham chiếu tính thưởng/lương theo khối lượng tham gia.
-    Giờ KH/TH được chia đều khi nhiều người cùng phụ trách một công việc.
+    Số liệu ngày công và điểm weight phục vụ tham chiếu tính thưởng/lương theo khối lượng tham gia.
+    1 ngày công = 8 giờ. Ngày KH/TH được chia đều khi nhiều người cùng phụ trách một công việc.
   </div>
 
   ${detailSections ? `<div style="margin-top:16px;font-weight:bold;font-size:11px">Chi tiết theo nhân sự</div>${detailSections}` : ''}
