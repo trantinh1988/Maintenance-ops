@@ -50,6 +50,12 @@ export const SCHEDULE_MODE_OPTIONS = [
   { value: 'auto', label: 'Lịch tự động', color: 'blue' },
 ]
 
+export const SCHEDULE_STATUS_OPTIONS = [
+  { value: 'on_track', label: 'Đúng tiến độ', color: 'processing' },
+  { value: 'ahead', label: 'Vượt KH', color: 'success' },
+  { value: 'behind', label: 'Chậm tiến độ', color: 'error' },
+]
+
 export const getOptionLabel = (options, value) =>
   options.find((o) => o.value === value)?.label || value || '-'
 

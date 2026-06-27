@@ -17,9 +17,7 @@ import {
   Row,
   Col,
   Progress,
-  Statistic,
-  Alert,
-  Badge,
+  Spin,
   Typography,
 } from 'antd'
 import {
@@ -34,12 +32,18 @@ import {
   UnorderedListOutlined,
   SearchOutlined,
   WarningOutlined,
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  FundProjectionScreenOutlined,
+  LineChartOutlined,
+  TeamOutlined,
+  SyncOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseObject } from '../utils/api'
 import {
   PROJECT_STATUS_OPTIONS,
-  WORKLOAD_THRESHOLDS,
+  SCHEDULE_STATUS_OPTIONS,
   getOptionLabel,
   getOptionColor,
 } from './projects/constants'
@@ -68,7 +72,7 @@ const Projects = () => {
   const [users, setUsers] = useState([])
   const [selectedCategoryId, setSelectedCategoryId] = useState(null)
   const [selectedZoneId, setSelectedZoneId] = useState(null)
-  const [viewMode, setViewMode] = useState('card') // 'card' | 'table'
+  const [viewMode, setViewMode] = useState('table') // 'table' | 'card'
   const [reportProject, setReportProject] = useState(null)
 
   const [filters, setFilters] = useState({ search: '', status: null })
@@ -190,6 +194,7 @@ const Projects = () => {
       await api.delete(`/projects/${id}/`)
       message.success('Xóa dự án thành công')
       fetchProjects()
+      fetchSummary()
     } catch (error) {
       message.error(error.response?.data?.detail || 'Lỗi khi xóa dự án')
     }
@@ -226,6 +231,7 @@ const Projects = () => {
       form.resetFields()
       resetBuildingPicker()
       fetchProjects()
+      fetchSummary()
     } catch (error) {
       const detail =
         error.response?.data?.detail ||
@@ -252,6 +258,75 @@ const Projects = () => {
     if (days <= 7) return '#fa8c16'
     return undefined
   }
+
+  const formatSpi = (spi) => (spi != null && spi !== '' ? spi : '—')
+
+  const varianceColor = (v) => {
+    if (v == null) return undefined
+    if (v < 0) return '#cf1322'
+    if (v > 0) return '#389e0d'
+    return undefined
+  }
+
+  const StatCard = ({ title, value, icon: Icon, color, suffix, loading: cardLoading }) => (
+    <Card
+      className="card-hover fade-in"
+      style={{
+        background: `linear-gradient(135deg, ${color}15 0%, #fff 100%)`,
+        borderTop: `4px solid ${color}`,
+        borderRadius: 16,
+        boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+        height: '100%',
+      }}
+      bodyStyle={{ padding: '16px 18px' }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div
+            style={{
+              fontSize: 12,
+              color: '#666',
+              marginBottom: 10,
+              fontWeight: 500,
+              textTransform: 'uppercase',
+              letterSpacing: '0.4px',
+            }}
+          >
+            {title}
+          </div>
+          <div style={{ fontSize: 28, fontWeight: 'bold', color, lineHeight: 1.1 }}>
+            {cardLoading ? <Spin size="small" /> : (
+              <>
+                {value}
+                {suffix && (
+                  <span style={{ fontSize: 14, fontWeight: 600, marginLeft: 2 }}>{suffix}</span>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        {Icon && (
+          <div
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 12,
+              background: `linear-gradient(135deg, ${color} 0%, ${color}dd 100%)`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 22,
+              color: '#fff',
+              boxShadow: `0 4px 12px ${color}40`,
+              flexShrink: 0,
+            }}
+          >
+            <Icon />
+          </div>
+        )}
+      </div>
+    </Card>
+  )
 
   // ---------- Project Card ----------
   const ProjectCard = ({ project }) => {
@@ -317,10 +392,21 @@ const Projects = () => {
         {/* Progress */}
         <div>
           <Row justify="space-between" style={{ marginBottom: 4 }}>
-            <Text type="secondary" style={{ fontSize: 12 }}>Tiến độ</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>Tiến độ TT</Text>
             <Text strong style={{ fontSize: 12, color: progressColor }}>{progress}%</Text>
           </Row>
           <Progress percent={progress} size="small" showInfo={false} strokeColor={progressColor} />
+          {(project.planned_progress != null || project.spi != null) && (
+            <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
+              KH {project.planned_progress ?? 0}%
+              {project.spi != null && ` · SPI ${project.spi}`}
+              {project.variance_percent != null && project.variance_percent !== 0 && (
+                <Text style={{ fontSize: 11, color: varianceColor(project.variance_percent), marginLeft: 4 }}>
+                  ({project.variance_percent > 0 ? '+' : ''}{project.variance_percent}%)
+                </Text>
+              )}
+            </Text>
+          )}
         </div>
 
         {/* Meta info */}
@@ -353,9 +439,13 @@ const Projects = () => {
 
   // ---------- Table columns (table view) ----------
   const columns = [
-    { title: 'Mã', dataIndex: 'code', key: 'code', width: 120 },
+    { title: 'Mã', dataIndex: 'code', key: 'code', width: 110, fixed: 'left' },
     {
-      title: 'Tên dự án', dataIndex: 'name', key: 'name', ellipsis: true,
+      title: 'Tên dự án',
+      dataIndex: 'name',
+      key: 'name',
+      width: 180,
+      ellipsis: true,
       render: (text, record) => (
         <Button type="link" style={{ padding: 0 }} onClick={() => navigate(`/projects/${record.id}`)}>
           {text}
@@ -363,7 +453,10 @@ const Projects = () => {
       ),
     },
     {
-      title: 'Trạng thái', dataIndex: 'status', key: 'status', width: 150,
+      title: 'Trạng thái',
+      dataIndex: 'status',
+      key: 'status',
+      width: 130,
       render: (status) => (
         <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, status)}>
           {getOptionLabel(PROJECT_STATUS_OPTIONS, status)}
@@ -371,19 +464,78 @@ const Projects = () => {
       ),
     },
     {
-      title: 'Tiến độ', dataIndex: 'overall_progress', key: 'overall_progress', width: 140,
+      title: 'TT %',
+      dataIndex: 'overall_progress',
+      key: 'overall_progress',
+      width: 120,
       render: (val) => <Progress percent={val || 0} size="small" />,
     },
     {
-      title: 'Kết thúc DK', dataIndex: 'planned_end_date', key: 'planned_end_date', width: 110,
-      render: (d) => d ? dayjs(d).format('DD/MM/YYYY') : '-',
+      title: 'KH %',
+      dataIndex: 'planned_progress',
+      key: 'planned_progress',
+      width: 72,
+      align: 'center',
+      render: (v) => (v != null ? `${v}%` : '—'),
     },
     {
-      title: 'QL dự án', dataIndex: 'project_manager_name', key: 'project_manager_name', width: 140, ellipsis: true,
-      render: (text) => text || '-',
+      title: 'Lệch',
+      dataIndex: 'variance_percent',
+      key: 'variance_percent',
+      width: 72,
+      align: 'center',
+      render: (v) => {
+        if (v == null) return '—'
+        const text = v > 0 ? `+${v}%` : `${v}%`
+        return <Text style={{ color: varianceColor(v), fontWeight: 600 }}>{text}</Text>
+      },
     },
     {
-      title: 'Thao tác', key: 'actions', width: 160, fixed: 'right',
+      title: 'SPI',
+      dataIndex: 'spi',
+      key: 'spi',
+      width: 64,
+      align: 'center',
+      render: (v) => (
+        <Text style={{ color: v != null && v < 1 ? '#cf1322' : undefined, fontWeight: 600 }}>
+          {formatSpi(v)}
+        </Text>
+      ),
+    },
+    {
+      title: 'Lịch',
+      dataIndex: 'schedule_status',
+      key: 'schedule_status',
+      width: 110,
+      render: (status) =>
+        status ? (
+          <Tag color={getOptionColor(SCHEDULE_STATUS_OPTIONS, status)}>
+            {getOptionLabel(SCHEDULE_STATUS_OPTIONS, status)}
+          </Tag>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      title: 'Kết thúc DK',
+      dataIndex: 'planned_end_date',
+      key: 'planned_end_date',
+      width: 108,
+      render: (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—'),
+    },
+    {
+      title: 'QL dự án',
+      dataIndex: 'project_manager_name',
+      key: 'project_manager_name',
+      width: 130,
+      ellipsis: true,
+      render: (text) => text || '—',
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      width: 150,
+      fixed: 'right',
       render: (_, record) => (
         <Space size="small">
           <Tooltip title="Chi tiết">
@@ -420,10 +572,11 @@ const Projects = () => {
         extra={
           <Space wrap>
             <Button
-              icon={viewMode === 'card' ? <UnorderedListOutlined /> : <AppstoreOutlined />}
-              onClick={() => setViewMode(viewMode === 'card' ? 'table' : 'card')}
+              type={viewMode === 'table' ? 'primary' : 'default'}
+              icon={viewMode === 'table' ? <AppstoreOutlined /> : <UnorderedListOutlined />}
+              onClick={() => setViewMode(viewMode === 'table' ? 'card' : 'table')}
             >
-              {viewMode === 'card' ? 'Dạng bảng' : 'Dạng thẻ'}
+              {viewMode === 'table' ? 'Dạng thẻ' : 'Dạng bảng'}
             </Button>
             <Button icon={<ReloadOutlined />} onClick={() => { fetchProjects(); fetchSummary() }}>
               Tải lại
@@ -434,50 +587,91 @@ const Projects = () => {
           </Space>
         }
       >
-        {/* KPI tóm tắt */}
-        <Row gutter={[16, 8]} style={{ marginBottom: 16 }}>
-          <Col xs={12} sm={8} md={4}>
-            <Statistic loading={summaryLoading} title="Tổng dự án" value={kpi?.total_projects ?? '-'} />
-          </Col>
-          <Col xs={12} sm={8} md={4}>
-            <Statistic loading={summaryLoading} title="Đang thực hiện" value={kpi?.in_progress ?? '-'} />
-          </Col>
-          <Col xs={12} sm={8} md={4}>
-            <Statistic loading={summaryLoading} title="Tỷ lệ HT task" value={kpi?.completion_rate ?? 0} suffix="%" />
-          </Col>
-          <Col xs={12} sm={8} md={4}>
-            <Statistic
+        {/* KPI — card style (giống Dashboard) */}
+        <Row gutter={[16, 16]} style={{ marginBottom: 20 }} className="stats-row">
+          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+            <StatCard
+              title="Tổng dự án"
+              value={kpi?.total_projects ?? '—'}
+              icon={ProjectOutlined}
+              color="#1677ff"
               loading={summaryLoading}
+            />
+          </Col>
+          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+            <StatCard
+              title="Đang thực hiện"
+              value={kpi?.in_progress ?? '—'}
+              icon={SyncOutlined}
+              color="#1890ff"
+              loading={summaryLoading}
+            />
+          </Col>
+          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+            <StatCard
+              title="Tiến độ TB"
+              value={kpi?.avg_progress ?? 0}
+              suffix="%"
+              icon={FundProjectionScreenOutlined}
+              color="#52c41a"
+              loading={summaryLoading}
+            />
+          </Col>
+          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+            <StatCard
+              title="KH TB"
+              value={kpi?.avg_planned_progress ?? 0}
+              suffix="%"
+              icon={ClockCircleOutlined}
+              color="#8c8c8c"
+              loading={summaryLoading}
+            />
+          </Col>
+          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+            <StatCard
+              title="SPI TB"
+              value={formatSpi(kpi?.avg_spi)}
+              icon={LineChartOutlined}
+              color={kpi?.avg_spi != null && kpi.avg_spi < 1 ? '#cf1322' : '#389e0d'}
+              loading={summaryLoading}
+            />
+          </Col>
+          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+            <StatCard
+              title="Tỷ lệ HT task"
+              value={kpi?.completion_rate ?? 0}
+              suffix="%"
+              icon={CheckCircleOutlined}
+              color="#722ed1"
+              loading={summaryLoading}
+            />
+          </Col>
+          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+            <StatCard
               title="Task trễ hạn"
               value={kpi?.overdue_tasks ?? 0}
-              valueStyle={{ color: '#cf1322' }}
-              prefix={kpi?.overdue_tasks > 0 ? <WarningOutlined /> : null}
+              icon={WarningOutlined}
+              color="#cf1322"
+              loading={summaryLoading}
             />
           </Col>
-          <Col xs={12} sm={8} md={4}>
-            <Statistic loading={summaryLoading} title="Tiến độ TB" value={kpi?.avg_progress ?? 0} suffix="%" />
-          </Col>
-          <Col xs={12} sm={8} md={4}>
-            <Statistic loading={summaryLoading} title="KH TB" value={kpi?.avg_planned_progress ?? 0} suffix="%" />
-          </Col>
-          <Col xs={12} sm={8} md={4}>
-            <Statistic
-              loading={summaryLoading}
-              title="SPI TB"
-              value={kpi?.avg_spi ?? '—'}
-              valueStyle={{ color: kpi?.avg_spi != null && kpi.avg_spi < 1 ? '#cf1322' : undefined }}
-            />
-          </Col>
-          <Col xs={12} sm={8} md={4}>
-            <Statistic
-              loading={summaryLoading}
+          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+            <StatCard
               title="Dự án chậm"
               value={kpi?.behind_schedule_count ?? 0}
-              valueStyle={{ color: kpi?.behind_schedule_count > 0 ? '#cf1322' : undefined }}
+              icon={WarningOutlined}
+              color="#fa541c"
+              loading={summaryLoading}
             />
           </Col>
-          <Col xs={12} sm={8} md={4}>
-            <Statistic loading={summaryLoading} title="Tổng task" value={kpi?.total_tasks ?? '-'} />
+          <Col xs={24} sm={12} md={8} lg={6} xl={4}>
+            <StatCard
+              title="Tổng task"
+              value={kpi?.total_tasks ?? '—'}
+              icon={TeamOutlined}
+              color="#13c2c2"
+              loading={summaryLoading}
+            />
           </Col>
         </Row>
 
@@ -568,7 +762,7 @@ const Projects = () => {
             loading={loading}
             columns={columns}
             dataSource={projects}
-            scroll={{ x: 1000 }}
+            scroll={{ x: 1280 }}
             pagination={{
               current: pagination.current,
               pageSize: pagination.pageSize,
