@@ -33,6 +33,12 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
+import {
+  normalizeMediaUrl,
+  loadRepairImageBlobUrls,
+  revokeBlobUrls,
+  fetchRepairImageAsDataUrl,
+} from '../utils/media'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../utils/incidentRepairQuery'
 import { useAuthStore } from '../store/authStore'
 import dayjs from 'dayjs'
@@ -42,25 +48,17 @@ import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hoo
 const { TextArea } = Input
 const { Panel } = Collapse
 
-/**
- * Chuẩn hóa URL ảnh media về path tương đối (/media/...) để tránh lỗi host/port không khớp.
- * Django trả về absolute URL qua request.build_absolute_uri() (ví dụ http://hostname/media/...)
- * nhưng người dùng có thể truy cập qua port khác (3001, 3000...) → broken image.
- * Giải pháp: dùng path tương đối → browser tự dùng đúng host+port hiện tại.
- */
-const normalizeMediaUrl = (img, urlF) => {
-  const src = urlF || img
-  if (!src) return null
-  if (src.startsWith('http')) {
-    try {
-      return new URL(src).pathname  // ví dụ: '/media/repairs/before/image.jpg'
-    } catch {
-      return src
-    }
-  }
-  // Relative path từ storage (ví dụ: 'repairs/before/image.jpg' hoặc '/media/...')
-  return src.startsWith('/') ? src : `/media/${src}`
-}
+const BEFORE_IMAGE_FIELDS = [
+  ['before_image', 0],
+  ['before_image_2', 1],
+  ['before_image_3', 2],
+]
+
+const AFTER_IMAGE_FIELDS = [
+  ['after_image', 0],
+  ['after_image_2', 1],
+  ['after_image_3', 2],
+]
 
 const Repairs = () => {
   const [repairs, setRepairs] = useState([])
@@ -110,11 +108,33 @@ const Repairs = () => {
   const [afterImageDeleted, setAfterImageDeleted] = useState(false)
   const [beforeImageRemovedSlots, setBeforeImageRemovedSlots] = useState([])
   const [afterImageRemovedSlots, setAfterImageRemovedSlots] = useState([])
+  const [serverImageBlobUrls, setServerImageBlobUrls] = useState({})
   const beforeImageFilesRef = useRef([])
   const afterImageFilesRef = useRef([])
   const beforeImageInputRef = useRef(null)
   const afterImageInputRef = useRef(null)
   const user = useAuthStore((state) => state.user)
+
+  const clearDetailModalState = () => {
+    setServerImageBlobUrls((prev) => {
+      revokeBlobUrls(prev)
+      return {}
+    })
+    setBeforeImageFiles((prev) => {
+      prev.forEach((f) => { if (f?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(f.preview) })
+      return []
+    })
+    setAfterImageFiles((prev) => {
+      prev.forEach((f) => { if (f?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(f.preview) })
+      return []
+    })
+    beforeImageFilesRef.current = []
+    afterImageFilesRef.current = []
+    setBeforeImageDeleted(false)
+    setAfterImageDeleted(false)
+    setBeforeImageRemovedSlots([])
+    setAfterImageRemovedSlots([])
+  }
 
   useEffect(() => {
     fetchBuildings()
@@ -382,22 +402,8 @@ const Repairs = () => {
   }
 
   const handleViewDetail = async (repair) => {
-    // Mở modal ngay với data từ list (tránh delay), sau đó fetch đầy đủ (có ảnh)
+    clearDetailModalState()
     setSelectedRepair(repair)
-    setBeforeImageFiles((prev) => {
-      prev.forEach((f) => { if (f?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(f.preview) })
-      return []
-    })
-    setAfterImageFiles((prev) => {
-      prev.forEach((f) => { if (f?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(f.preview) })
-      return []
-    })
-    beforeImageFilesRef.current = []
-    afterImageFilesRef.current = []
-    setBeforeImageDeleted(false)
-    setAfterImageDeleted(false)
-    setBeforeImageRemovedSlots([])
-    setAfterImageRemovedSlots([])
     setDetailModalVisible(true)
 
     // Fetch full repair (RepairSerializer có đầy đủ trường ảnh, technical_report...)
@@ -415,8 +421,9 @@ const Repairs = () => {
         status: fullRepair.status || 'received',
         actual_cost: actualCost,
       })
+      const blobUrls = await loadRepairImageBlobUrls(fullRepair)
+      setServerImageBlobUrls(blobUrls)
     } catch (err) {
-      // fallback: dùng data từ list, set form với data có sẵn
       console.error('Error fetching repair detail:', err)
       const assignedToIds = repair.assigned_to_ids || []
       const actualCost = repair.actual_cost != null ? parseFloat(repair.actual_cost) : null
@@ -512,17 +519,10 @@ const Repairs = () => {
 
       beforeFilesToSend.forEach((f) => { if (f?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(f.preview) })
       afterFilesToSend.forEach((f) => { if (f?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(f.preview) })
-      beforeImageFilesRef.current = []
-      afterImageFilesRef.current = []
       setDetailModalVisible(false)
       setSelectedRepair(null)
       detailForm.resetFields()
-      setBeforeImageFiles([])
-      setAfterImageFiles([])
-      setBeforeImageDeleted(false)
-      setAfterImageDeleted(false)
-      setBeforeImageRemovedSlots([])
-      setAfterImageRemovedSlots([])
+      clearDetailModalState()
 
       // Fetch lại dữ liệu (bypass cache để lấy ảnh mới nhất)
       await fetchAllRepairsForFilter(true)
@@ -537,37 +537,24 @@ const Repairs = () => {
     }
   }
 
-  const fetchImageAsDataUrl = (url) => {
-    if (!url) return Promise.resolve(null)
-    return fetch(url, { mode: 'cors' })
-      .then((r) => r.blob())
-      .then((blob) => new Promise((res, rej) => {
-        const reader = new FileReader()
-        reader.onloadend = () => res(reader.result)
-        reader.onerror = rej
-        reader.readAsDataURL(blob)
-      }))
-      .catch(() => null)
-  }
-
   const handlePrintDetail = async () => {
     if (!selectedRepair) return
-    
-    const beforeRawUrls = [
-      normalizeMediaUrl(selectedRepair.before_image, selectedRepair.before_image_url),
-      normalizeMediaUrl(selectedRepair.before_image_2, selectedRepair.before_image_2_url),
-      normalizeMediaUrl(selectedRepair.before_image_3, selectedRepair.before_image_3_url),
-    ].filter(Boolean)
-    const afterRawUrls = [
-      normalizeMediaUrl(selectedRepair.after_image, selectedRepair.after_image_url),
-      normalizeMediaUrl(selectedRepair.after_image_2, selectedRepair.after_image_2_url),
-      normalizeMediaUrl(selectedRepair.after_image_3, selectedRepair.after_image_3_url),
-    ].filter(Boolean)
-    
+
+    const beforeFields = ['before_image', 'before_image_2', 'before_image_3']
+    const afterFields = ['after_image', 'after_image_2', 'after_image_3']
+
     message.loading({ content: 'Đang tải ảnh...', key: 'printDetail' })
     const [beforeUrls, afterUrls] = await Promise.all([
-      Promise.all(beforeRawUrls.map(fetchImageAsDataUrl)),
-      Promise.all(afterRawUrls.map(fetchImageAsDataUrl)),
+      Promise.all(
+        beforeFields
+          .filter((field) => selectedRepair[field])
+          .map((field) => fetchRepairImageAsDataUrl(selectedRepair.id, field)),
+      ),
+      Promise.all(
+        afterFields
+          .filter((field) => selectedRepair[field])
+          .map((field) => fetchRepairImageAsDataUrl(selectedRepair.id, field)),
+      ),
     ])
     const beforeLoaded = beforeUrls.filter(Boolean)
     const afterLoaded = afterUrls.filter(Boolean)
@@ -1636,14 +1623,7 @@ const Repairs = () => {
           setDetailModalVisible(false)
           setSelectedRepair(null)
           detailForm.resetFields()
-          setBeforeImageFiles([])
-          setAfterImageFiles([])
-          beforeImageFilesRef.current = []
-          afterImageFilesRef.current = []
-          setBeforeImageDeleted(false)
-          setAfterImageDeleted(false)
-          setBeforeImageRemovedSlots([])
-          setAfterImageRemovedSlots([])
+          clearDetailModalState()
         }}
         footer={[
           <Button key="print" className="export-button-hover" icon={<PrinterOutlined />} onClick={handlePrintDetail}>
@@ -1659,14 +1639,7 @@ const Repairs = () => {
             setDetailModalVisible(false)
             setSelectedRepair(null)
             detailForm.resetFields()
-            setBeforeImageFiles([])
-            setAfterImageFiles([])
-            beforeImageFilesRef.current = []
-            afterImageFilesRef.current = []
-            setBeforeImageDeleted(false)
-            setAfterImageDeleted(false)
-            setBeforeImageRemovedSlots([])
-            setAfterImageRemovedSlots([])
+            clearDetailModalState()
           }}>
             Đóng
           </Button>,
@@ -1853,22 +1826,20 @@ const Repairs = () => {
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                       {(() => {
                         const removed = beforeImageRemovedSlots || []
-                        const serverList = [
-                          [selectedRepair.before_image, selectedRepair.before_image_url, 0],
-                          [selectedRepair.before_image_2, selectedRepair.before_image_2_url, 1],
-                          [selectedRepair.before_image_3, selectedRepair.before_image_3_url, 2],
-                        ].filter(([img]) => img).filter(([, , i]) => !removed[i])
+                        const serverList = BEFORE_IMAGE_FIELDS
+                          .filter(([field]) => selectedRepair[field])
+                          .filter(([, slotIdx]) => !removed[slotIdx])
                         return (
                           <>
-                            {serverList.map(([img, urlF, i]) => (
-                              <div key={`s-${i}`} style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
+                            {serverList.map(([field, slotIdx]) => (
+                              <div key={`s-${field}`} style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
                                 <Image
-                                  src={normalizeMediaUrl(img, urlF)}
-                                  alt={`Ảnh trước ${i + 1}`}
+                                  src={serverImageBlobUrls[field] || normalizeMediaUrl(selectedRepair[field])}
+                                  alt={`Ảnh trước ${slotIdx + 1}`}
                                   style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
                                   preview={{ mask: 'Xem ảnh' }}
                                 />
-                                <Button type="text" danger size="small" style={{ position: 'absolute', top: 0, right: 0, minWidth: 24, height: 24, padding: 0, zIndex: 1 }} onClick={(e) => { e.stopPropagation(); setBeforeImageRemovedSlots((prev) => { const arr = [...(prev || [])]; arr[i] = true; return arr }) }}>×</Button>
+                                <Button type="text" danger size="small" style={{ position: 'absolute', top: 0, right: 0, minWidth: 24, height: 24, padding: 0, zIndex: 1 }} onClick={(e) => { e.stopPropagation(); setBeforeImageRemovedSlots((prev) => { const arr = [...(prev || [])]; arr[slotIdx] = true; return arr }) }}>×</Button>
                               </div>
                             ))}
                             {beforeImageFiles.map((f, i) => (
@@ -1932,22 +1903,20 @@ const Repairs = () => {
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                       {(() => {
                         const removed = afterImageRemovedSlots || []
-                        const serverList = [
-                          [selectedRepair.after_image, selectedRepair.after_image_url, 0],
-                          [selectedRepair.after_image_2, selectedRepair.after_image_2_url, 1],
-                          [selectedRepair.after_image_3, selectedRepair.after_image_3_url, 2],
-                        ].filter(([img]) => img).filter(([, , i]) => !removed[i])
+                        const serverList = AFTER_IMAGE_FIELDS
+                          .filter(([field]) => selectedRepair[field])
+                          .filter(([, slotIdx]) => !removed[slotIdx])
                         return (
                           <>
-                            {serverList.map(([img, urlF, i]) => (
-                              <div key={`s-${i}`} style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
+                            {serverList.map(([field, slotIdx]) => (
+                              <div key={`s-${field}`} style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
                                 <Image
-                                  src={normalizeMediaUrl(img, urlF)}
-                                  alt={`Ảnh sau ${i + 1}`}
+                                  src={serverImageBlobUrls[field] || normalizeMediaUrl(selectedRepair[field])}
+                                  alt={`Ảnh sau ${slotIdx + 1}`}
                                   style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
                                   preview={{ mask: 'Xem ảnh' }}
                                 />
-                                <Button type="text" danger size="small" style={{ position: 'absolute', top: 0, right: 0, minWidth: 24, height: 24, padding: 0, zIndex: 1 }} onClick={(e) => { e.stopPropagation(); setAfterImageRemovedSlots((prev) => { const arr = [...(prev || [])]; arr[i] = true; return arr }) }}>×</Button>
+                                <Button type="text" danger size="small" style={{ position: 'absolute', top: 0, right: 0, minWidth: 24, height: 24, padding: 0, zIndex: 1 }} onClick={(e) => { e.stopPropagation(); setAfterImageRemovedSlots((prev) => { const arr = [...(prev || [])]; arr[slotIdx] = true; return arr }) }}>×</Button>
                               </div>
                             ))}
                             {afterImageFiles.map((f, i) => (

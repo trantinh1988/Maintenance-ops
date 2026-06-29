@@ -144,6 +144,11 @@ REPAIR_LIST_DEFER_FIELDS = (
     'technical_report', 'technician_notes', 'evaluation',
 )
 
+REPAIR_IMAGE_FIELDS = frozenset({
+    'before_image', 'before_image_2', 'before_image_3',
+    'after_image', 'after_image_2', 'after_image_3',
+})
+
 
 def _incident_list_queryset():
     """Queryset nhẹ cho list incidents — annotate urgent_work_status bằng subquery."""
@@ -2340,6 +2345,41 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 validated[field] = None
 
         serializer.save()
+
+    @action(detail=True, methods=['get'], url_path=r'image/(?P<field>[^/.]+)')
+    def serve_image(self, request, pk=None, field=None):
+        """Serve repair image via API (JWT auth) — ổn định hơn /media/ trực tiếp sau deploy."""
+        import mimetypes
+        from django.http import FileResponse, Http404
+
+        if field not in REPAIR_IMAGE_FIELDS:
+            return Response({'detail': 'Trường ảnh không hợp lệ.'}, status=http_status.HTTP_404_NOT_FOUND)
+
+        repair = self.get_object()
+        image_file = getattr(repair, field, None)
+        if not image_file:
+            raise Http404('Không có ảnh')
+
+        try:
+            file_path = image_file.path
+        except Exception:
+            raise Http404('Không có ảnh')
+
+        if not os.path.isfile(file_path):
+            logger.warning(
+                'Repair image missing on disk: repair=%s field=%s path=%s media_root=%s',
+                pk, field, file_path, settings.MEDIA_ROOT,
+            )
+            raise Http404('Không tìm thấy file ảnh trên server')
+
+        content_type, _ = mimetypes.guess_type(file_path)
+        response = FileResponse(
+            open(file_path, 'rb'),
+            content_type=content_type or 'application/octet-stream',
+        )
+        response['Cache-Control'] = 'private, max-age=3600'
+        response['Access-Control-Allow-Origin'] = '*'
+        return response
     
     @action(detail=False, methods=['get'], url_path='export')
     def export_report(self, request):

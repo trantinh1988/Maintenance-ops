@@ -287,12 +287,16 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
     affected: List[AffectedEntity] = []
     phase_item_metrics: Dict[int, List[dict]] = defaultdict(list)
     root_tasks = [t for t in tasks if not t.parent_task_id]
+    # Collect the SAME item objects we mutate here so persist writes computed
+    # values (re-querying would silently discard these mutations).
+    mutated_items: List[ProjectItem] = []
 
     for phase in project.phases.all():
         phase_root = [t for t in root_tasks if t.phase_id == phase.id]
         for item in phase.items.all():
             item_tasks = [t for t in phase_root if t.item_id == item.id]
             metrics = _rollup_item(item, item_tasks, as_of, rollup_strategy=strategy)
+            mutated_items.append(item)
             phase_item_metrics[phase.id].append(metrics)
             affected.append(AffectedEntity(
                 'item', item.id, item.progress_percent, item.planned_progress
@@ -359,12 +363,13 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
         ],
     )
 
-    items = list(ProjectItem.objects.filter(phase__project_id=project_id))
-    for item in items:
+    # Persist the SAME item objects mutated in Step 4 (NOT a fresh re-query,
+    # which would discard the computed progress/status/dates).
+    for item in mutated_items:
         item.updated_at = now
-    if items:
+    if mutated_items:
         ProjectItem.objects.bulk_update(
-            items,
+            mutated_items,
             [
                 'progress_percent', 'planned_progress', 'status',
                 'start_date', 'planned_end_date', 'updated_at',
