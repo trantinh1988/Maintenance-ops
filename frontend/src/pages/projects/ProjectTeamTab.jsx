@@ -32,6 +32,7 @@ import {
   readPlannedDays,
   readSummaryActualDays,
   readSummaryPlannedDays,
+  formatWeightedContribution,
 } from './personnelEffort'
 import './projectTeam.css'
 
@@ -266,11 +267,16 @@ const ProjectTeamTab = ({
       render: (_, r) => formatActualDays(r.actual_days ?? readActualDays(r)),
     },
     {
-      title: 'Điểm weight',
+      title: (
+        <Tooltip title="Thang 1–100: tham gia đủ tất cả CV trên Workspace = 100; còn lại theo tỷ lệ trọng số × tiến độ so với người tham gia đủ CV.">
+          Điểm weight
+        </Tooltip>
+      ),
       dataIndex: 'weighted_contribution',
       key: 'weight',
       width: 90,
       align: 'right',
+      render: (value) => formatWeightedContribution(value),
     },
     {
       title: '',

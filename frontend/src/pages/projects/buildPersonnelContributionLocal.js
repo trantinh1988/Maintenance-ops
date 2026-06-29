@@ -1,4 +1,5 @@
 import { getOptionLabel, PROJECT_ROLE_OPTIONS } from './constants'
+import { scalePersonnelWeightedScores } from './personnelEffort'
 
 const roleLabel = (role) => getOptionLabel(PROJECT_ROLE_OPTIONS, role) || role || '—'
 
@@ -85,14 +86,17 @@ export const buildPersonnelContributionLocal = ({
   assignments.forEach((a) => ensurePerson(a.user))
   if (project?.project_manager) ensurePerson(project.project_manager)
 
+  let totalAssignedTasks = 0
+
   tasks.forEach((task) => {
     const assignees = task.assignments || []
     if (!assignees.length) return
+    totalAssignedTasks += 1
     const count = assignees.length
     const plannedTotal = taskPlannedDays(task)
     const actualTotal = taskActualDays(task)
     const weight = parseInt(task.weight, 10) || 0
-    const weighted = Math.round((weight * (task.progress_percent || 0)) / 100 / count * 100) / 100
+    const weighted = Math.round((weight * (task.progress_percent || 0)) / 100 / count)
 
     assignees.forEach((a, index) => {
       const person = ensurePerson(a.user)
@@ -195,21 +199,23 @@ export const buildPersonnelContributionLocal = ({
     })
     return {
       ...p,
-      weighted_contribution: Math.round(p.weighted_contribution * 100) / 100,
+      weighted_contribution: Math.round(p.weighted_contribution),
       phases: Object.values(phaseMap),
       items: Object.values(itemMap),
     }
   })
 
-  personnel.sort((a, b) => a.name.localeCompare(b.name, 'vi'))
+  const scaledPersonnel = scalePersonnelWeightedScores(personnel, totalAssignedTasks)
+
+  scaledPersonnel.sort((a, b) => a.name.localeCompare(b.name, 'vi'))
 
   const summary = {
-    total_personnel: personnel.length,
-    registered_count: personnel.filter((p) => !p.workspace_only).length,
-    workspace_only_count: personnel.filter((p) => p.workspace_only).length,
-    total_planned_days: personnel.reduce((s, p) => s + p.planned_days, 0),
-    total_actual_days: personnel.reduce((s, p) => s + p.actual_days, 0),
-    total_tasks_assigned: personnel.reduce((s, p) => s + p.tasks_count, 0),
+    total_personnel: scaledPersonnel.length,
+    registered_count: scaledPersonnel.filter((p) => !p.workspace_only).length,
+    workspace_only_count: scaledPersonnel.filter((p) => p.workspace_only).length,
+    total_planned_days: scaledPersonnel.reduce((s, p) => s + p.planned_days, 0),
+    total_actual_days: scaledPersonnel.reduce((s, p) => s + p.actual_days, 0),
+    total_tasks_assigned: totalAssignedTasks,
   }
 
   return {
@@ -218,6 +224,6 @@ export const buildPersonnelContributionLocal = ({
     project_name: project?.name,
     source: 'local',
     summary,
-    personnel,
+    personnel: scaledPersonnel,
   }
 }

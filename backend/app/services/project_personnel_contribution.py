@@ -199,7 +199,7 @@ class PersonnelContribution:
             'tasks_completed': self.tasks_completed,
             'planned_days': self.planned_days,
             'actual_days': self.actual_days,
-            'weighted_contribution': round(self.weighted_contribution, 2),
+            'weighted_contribution': round(self.weighted_contribution),
             'workspace_only': self.workspace_only,
             'tasks': [t.to_dict() for t in self.tasks],
             'phases': [p.to_dict() for p in self.phases],
@@ -220,6 +220,37 @@ def _extend_date_range(
     if candidate_to:
         new_to = max(new_to, candidate_to) if new_to else candidate_to
     return new_from, new_to
+
+
+def _scale_weighted_scores(
+    personnel: List['PersonnelContribution'],
+    total_assigned_tasks: int,
+) -> None:
+    """Chuẩn hóa điểm weight 1–100: tham gia đủ CV → 100, còn lại theo tỷ lệ điểm thô."""
+    if not personnel or total_assigned_tasks <= 0:
+        return
+
+    with_tasks = [p for p in personnel if p.tasks_count > 0]
+    if not with_tasks:
+        return
+
+    full_participants = [p for p in with_tasks if p.tasks_count >= total_assigned_tasks]
+    if full_participants:
+        reference_raw = max(p.weighted_contribution for p in full_participants)
+    else:
+        reference_raw = max(p.weighted_contribution for p in with_tasks)
+
+    if reference_raw <= 0:
+        for person in personnel:
+            person.weighted_contribution = 0
+        return
+
+    for person in personnel:
+        if person.tasks_count <= 0:
+            person.weighted_contribution = 0
+        else:
+            scaled = round(100 * person.weighted_contribution / reference_raw)
+            person.weighted_contribution = max(1, min(100, scaled))
 
 
 def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = None) -> dict:
@@ -292,16 +323,18 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
 
     phase_acc: Dict[int, Dict[int, PhaseContribution]] = defaultdict(dict)
     item_acc: Dict[int, Dict[int, ItemContribution]] = defaultdict(dict)
+    total_assigned_tasks = 0
 
     for task in tasks:
         assignments = list(task.assignments.all())
         if not assignments:
             continue
+        total_assigned_tasks += 1
         assignee_count = len(assignments)
         planned_total = _task_planned_days(task)
         actual_total = _task_actual_days(task)
         weight = int(task.weight or 0)
-        weighted_base = round(weight * (task.progress_percent or 0) / 100.0 / assignee_count, 2)
+        weighted_base = round(weight * (task.progress_percent or 0) / 100.0 / assignee_count)
 
         task_from = _to_date(task.start_date) or _to_date(
             task.assignments.first().assigned_at if assignments else None
@@ -421,6 +454,8 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
 
         result_list.append(person)
 
+    _scale_weighted_scores(result_list, total_assigned_tasks)
+
     result_list.sort(key=lambda p: (
         0 if p.project_role == 'manager' else 1,
         p.project_role or 'z',
@@ -442,7 +477,7 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
             'workspace_only_count': sum(1 for p in result_list if p.workspace_only),
             'total_planned_days': summary_planned,
             'total_actual_days': summary_actual,
-            'total_tasks_assigned': sum(p.tasks_count for p in result_list),
+            'total_tasks_assigned': total_assigned_tasks,
         },
         'personnel': [p.to_dict() for p in result_list],
     }

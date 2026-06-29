@@ -102,3 +102,15 @@ class PersonnelContributionTests(TestCase):
         ws = next(p for p in data['personnel'] if p['user_id'] == self.workspace_only.id)
         self.assertTrue(ws['workspace_only'])
         self.assertEqual(ws['role_source'], 'workspace_only')
+
+    def test_weighted_contribution_scaled_to_100(self):
+        data = compute_personnel_contribution(self.project.id)
+        worker = next(p for p in data['personnel'] if p['user_id'] == self.worker.id)
+        ws = next(p for p in data['personnel'] if p['user_id'] == self.workspace_only.id)
+        # Tham gia đủ 1 CV → chuẩn hóa 100
+        self.assertEqual(worker['weighted_contribution'], 100)
+        self.assertEqual(ws['weighted_contribution'], 100)
+        self.assertIsInstance(worker['weighted_contribution'], int)
+        manager = next(p for p in data['personnel'] if p['user_id'] == self.manager.id)
+        self.assertEqual(manager['weighted_contribution'], 0)
+        self.assertEqual(data['summary']['total_tasks_assigned'], 1)

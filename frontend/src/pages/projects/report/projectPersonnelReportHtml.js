@@ -7,6 +7,7 @@ import {
   readPlannedDays,
   readSummaryActualDays,
   readSummaryPlannedDays,
+  formatWeightedContribution,
 } from '../personnelEffort'
 
 const COMPANY_NAME = 'Công Ty TNHH TV TM DV Gia Bảo'
@@ -56,7 +57,7 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
         <td style="text-align:center">${p.tasks_completed}/${p.tasks_count}</td>
         <td style="text-align:right">${formatPlannedDays(p.planned_days ?? readPlannedDays(p))}</td>
         <td style="text-align:right">${formatActualDays(p.actual_days ?? readActualDays(p))}</td>
-        <td style="text-align:right">${p.weighted_contribution}</td>
+        <td style="text-align:right">${formatWeightedContribution(p.weighted_contribution)}</td>
       </tr>`,
     )
     .join('')
@@ -134,6 +135,8 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
   <div class="note-box">
     Số liệu ngày công lấy từ cột Số ngày trên Workspace (ngày bắt đầu → ngày kết thúc).
     Ngày KH/TH được chia đều (số nguyên) khi nhiều người cùng phụ trách một công việc.
+    Điểm weight (thang 1–100): nhân sự tham gia đủ tất cả CV được giao trên Workspace = 100;
+    các nhân sự khác được tính tỷ lệ theo trọng số × tiến độ CV đã tham gia.
   </div>
 
   ${detailSections ? `<div style="margin-top:16px;font-weight:bold;font-size:11px">Chi tiết theo nhân sự</div>${detailSections}` : ''}

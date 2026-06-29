@@ -37,3 +37,39 @@ export const readSummaryPlannedDays = (summary) =>
 
 export const readSummaryActualDays = (summary) =>
   summary?.total_actual_days ?? readActualDays({ actual_effort_hours: summary?.total_actual_effort_hours })
+
+/** Điểm weight — làm tròn số nguyên khi hiển thị */
+export const formatWeightedContribution = (value) => {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return '0'
+  return String(Math.round(n))
+}
+
+/**
+ * Chuẩn hóa điểm weight theo thang 1–100.
+ * Nhân sự tham gia đủ tất cả CV (có người giao) → 100; còn lại tỷ lệ theo điểm thô (trọng số × tiến độ).
+ */
+export const scalePersonnelWeightedScores = (personnel, totalAssignedTasks) => {
+  if (!personnel?.length || totalAssignedTasks <= 0) return personnel
+
+  const withTasks = personnel.filter((p) => p.tasks_count > 0)
+  if (!withTasks.length) return personnel
+
+  const fullParticipants = withTasks.filter((p) => p.tasks_count >= totalAssignedTasks)
+  const referenceRaw = fullParticipants.length
+    ? Math.max(...fullParticipants.map((p) => p.weighted_contribution))
+    : Math.max(...withTasks.map((p) => p.weighted_contribution))
+
+  if (referenceRaw <= 0) {
+    return personnel.map((p) => ({ ...p, weighted_contribution: 0 }))
+  }
+
+  return personnel.map((p) => {
+    if (p.tasks_count <= 0) return { ...p, weighted_contribution: 0 }
+    const scaled = Math.round((100 * p.weighted_contribution) / referenceRaw)
+    return {
+      ...p,
+      weighted_contribution: Math.max(1, Math.min(100, scaled)),
+    }
+  })
+}
