@@ -6,9 +6,11 @@ import os
 from typing import List
 
 DEFAULT_STRATEGY_ORDER = (
+    # Manual weight ("Trọng số %") takes priority when fully entered, so the
+    # user-controlled weighting drives the rollup above auto-heuristics.
+    'manual_weight',
     'planned_effort',
     'duration',
-    'manual_weight',
     'average',
 )
 

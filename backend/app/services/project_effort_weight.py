@@ -43,9 +43,12 @@ def recalculate_sibling_task_weights(tasks: Iterable['ProjectTask']) -> List['Pr
         return []
 
     efforts = [float(t.planned_effort or 0) for t in auto_tasks]
-    has_effort = any(e > 0 for e in efforts)
+    # Only weight by effort when EVERY sibling has a real estimate (> 0).
+    # If any sibling has effort=0 (= "not entered"), fall back to equal weights
+    # so a 0-effort task is never dropped from the rollup.
+    all_have_effort = all(e > 0 for e in efforts)
 
-    if has_effort:
+    if all_have_effort:
         weights = distribute_integer_weights(efforts)
     else:
         weights = distribute_integer_weights([1.0] * len(auto_tasks))

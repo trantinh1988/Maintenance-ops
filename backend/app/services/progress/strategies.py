@@ -59,19 +59,21 @@ def _duration_rollup(real: Sequence[Mapping]) -> int | None:
 
 
 def _manual_weight_rollup(real: Sequence[Mapping]) -> int | None:
-    manual = [
-        c for c in real
-        if c.get('weight_override') or _weight_value(c) > 0
-    ]
-    if not manual:
+    """
+    Weighted average by manual weight — applied ONLY when every child has an
+    explicit positive weight. If any child is unweighted (weight<=0), return
+    None so the rollup falls through to the next strategy instead of silently
+    dropping the unweighted children.
+    """
+    if not real:
         return None
-    total_weight = sum(_weight_value(c) for c in manual if _weight_value(c) > 0)
+    weights = [_weight_value(c) for c in real]
+    if any(w <= 0 for w in weights):
+        return None
+    total_weight = sum(weights)
     if total_weight <= 0:
         return None
-    weighted = sum(
-        _progress_value(c) * _weight_value(c)
-        for c in manual if _weight_value(c) > 0
-    )
+    weighted = sum(_progress_value(c) * w for c, w in zip(real, weights))
     return int(weighted / total_weight)
 
 
