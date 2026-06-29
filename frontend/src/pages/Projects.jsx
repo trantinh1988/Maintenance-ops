@@ -576,7 +576,7 @@ const Projects = () => {
         title={
           <Space>
             <ProjectOutlined />
-            <span>Công trình dự án</span>
+            <span>Quản lý dự án</span>
           </Space>
         }
         extra={

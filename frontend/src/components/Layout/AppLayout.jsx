@@ -174,14 +174,14 @@ const AppLayout = () => {
       label: 'Dashboard',
     },
     {
+      key: '/projects',
+      icon: <ProjectOutlined />,
+      label: 'Quản lý dự án',
+    },
+    {
       key: '/buildings/list',
       icon: <HomeOutlined />,
       label: 'Công Trình Bảo Trì',
-    },
-    {
-      key: '/projects',
-      icon: <ProjectOutlined />,
-      label: 'Công Trình Dự Án',
     },
     {
       key: '/equipment',

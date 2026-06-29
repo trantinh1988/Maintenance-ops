@@ -130,7 +130,7 @@ function App() {
           {/* Legacy Lịch công tác URL dưới Điều phối → redirect sang báo cáo */}
           <Route path="assignments/schedule" element={<Navigate to="/reports/employee" replace />} />
           
-          {/* Project Management Routes — Công trình dự án */}
+          {/* Project Management Routes — Quản lý dự án */}
           <Route
             path="projects"
             element={
