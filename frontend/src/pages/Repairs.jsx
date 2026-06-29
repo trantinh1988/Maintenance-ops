@@ -109,6 +109,7 @@ const Repairs = () => {
   const [beforeImageRemovedSlots, setBeforeImageRemovedSlots] = useState([])
   const [afterImageRemovedSlots, setAfterImageRemovedSlots] = useState([])
   const [serverImageBlobUrls, setServerImageBlobUrls] = useState({})
+  const [repairImagesLoading, setRepairImagesLoading] = useState(false)
   const beforeImageFilesRef = useRef([])
   const afterImageFilesRef = useRef([])
   const beforeImageInputRef = useRef(null)
@@ -116,6 +117,7 @@ const Repairs = () => {
   const user = useAuthStore((state) => state.user)
 
   const clearDetailModalState = () => {
+    setRepairImagesLoading(false)
     setServerImageBlobUrls((prev) => {
       revokeBlobUrls(prev)
       return {}
@@ -365,7 +367,9 @@ const Repairs = () => {
     const files = e.target.files
     if (!files?.length) return
     const removed = beforeImageRemovedSlots || []
-    const serverCount = [selectedRepair?.before_image, selectedRepair?.before_image_2, selectedRepair?.before_image_3].filter((img, i) => img && !removed[i]).length
+    const serverCount = BEFORE_IMAGE_FIELDS.filter(
+      ([field, slotIdx]) => serverImageBlobUrls[field] && !removed[slotIdx],
+    ).length
     let added = 0
     for (let i = 0; i < files.length; i++) {
       if (serverCount + beforeImageFilesRef.current.length >= 3) break
@@ -385,7 +389,9 @@ const Repairs = () => {
     const files = e.target.files
     if (!files?.length) return
     const removed = afterImageRemovedSlots || []
-    const serverCount = [selectedRepair?.after_image, selectedRepair?.after_image_2, selectedRepair?.after_image_3].filter((img, i) => img && !removed[i]).length
+    const serverCount = AFTER_IMAGE_FIELDS.filter(
+      ([field, slotIdx]) => serverImageBlobUrls[field] && !removed[slotIdx],
+    ).length
     let added = 0
     for (let i = 0; i < files.length; i++) {
       if (serverCount + afterImageFilesRef.current.length >= 3) break
@@ -421,8 +427,10 @@ const Repairs = () => {
         status: fullRepair.status || 'received',
         actual_cost: actualCost,
       })
+      setRepairImagesLoading(true)
       const blobUrls = await loadRepairImageBlobUrls(fullRepair)
       setServerImageBlobUrls(blobUrls)
+      setRepairImagesLoading(false)
     } catch (err) {
       console.error('Error fetching repair detail:', err)
       const assignedToIds = repair.assigned_to_ids || []
@@ -479,13 +487,17 @@ const Repairs = () => {
 
       const beforeKeys = ['before_image', 'before_image_2', 'before_image_3']
       const beforeDeleteKeys = ['delete_before_image', 'delete_before_image_2', 'delete_before_image_3']
-      const beforeServer = [selectedRepair.before_image, selectedRepair.before_image_2, selectedRepair.before_image_3]
       if (beforeImageDeleted) {
         beforeDeleteKeys.forEach((k) => formData.append(k, 'true'))
       } else {
         const beforeRemoved = Array.isArray(beforeImageRemovedSlots) ? beforeImageRemovedSlots : []
         [0, 1, 2].forEach((i) => { if (beforeRemoved[i]) formData.append(beforeDeleteKeys[i], 'true') })
-        const beforeAvailSlots = [0, 1, 2].filter((i) => !beforeServer[i] || beforeRemoved[i])
+        const isBeforeSlotOccupied = (slotIdx) => {
+          const field = BEFORE_IMAGE_FIELDS[slotIdx]?.[0]
+          if (!field || beforeRemoved[slotIdx]) return false
+          return Boolean(serverImageBlobUrls[field] || selectedRepair?.[field])
+        }
+        const beforeAvailSlots = [0, 1, 2].filter((i) => !isBeforeSlotOccupied(i))
         beforeFilesToSend.forEach((f, i) => {
           const slot = beforeAvailSlots[i]
           if (slot !== undefined && f?.file instanceof File) {
@@ -496,13 +508,17 @@ const Repairs = () => {
 
       const afterKeys = ['after_image', 'after_image_2', 'after_image_3']
       const afterDeleteKeys = ['delete_after_image', 'delete_after_image_2', 'delete_after_image_3']
-      const afterServer = [selectedRepair.after_image, selectedRepair.after_image_2, selectedRepair.after_image_3]
       if (afterImageDeleted) {
         afterDeleteKeys.forEach((k) => formData.append(k, 'true'))
       } else {
         const afterRemoved = Array.isArray(afterImageRemovedSlots) ? afterImageRemovedSlots : []
         [0, 1, 2].forEach((i) => { if (afterRemoved[i]) formData.append(afterDeleteKeys[i], 'true') })
-        const afterAvailSlots = [0, 1, 2].filter((i) => !afterServer[i] || afterRemoved[i])
+        const isAfterSlotOccupied = (slotIdx) => {
+          const field = AFTER_IMAGE_FIELDS[slotIdx]?.[0]
+          if (!field || afterRemoved[slotIdx]) return false
+          return Boolean(serverImageBlobUrls[field] || selectedRepair?.[field])
+        }
+        const afterAvailSlots = [0, 1, 2].filter((i) => !isAfterSlotOccupied(i))
         afterFilesToSend.forEach((f, i) => {
           const slot = afterAvailSlots[i]
           if (slot !== undefined && f?.file instanceof File) {
@@ -1827,14 +1843,16 @@ const Repairs = () => {
                       {(() => {
                         const removed = beforeImageRemovedSlots || []
                         const serverList = BEFORE_IMAGE_FIELDS
-                          .filter(([field]) => selectedRepair[field])
-                          .filter(([, slotIdx]) => !removed[slotIdx])
+                          .filter(([field, slotIdx]) => serverImageBlobUrls[field] && !removed[slotIdx])
                         return (
                           <>
+                            {repairImagesLoading ? (
+                              <span style={{ fontSize: 12, color: '#999' }}>Đang tải ảnh...</span>
+                            ) : null}
                             {serverList.map(([field, slotIdx]) => (
                               <div key={`s-${field}`} style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
                                 <Image
-                                  src={serverImageBlobUrls[field] || normalizeMediaUrl(selectedRepair[field])}
+                                  src={serverImageBlobUrls[field]}
                                   alt={`Ảnh trước ${slotIdx + 1}`}
                                   style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
                                   preview={{ mask: 'Xem ảnh' }}
@@ -1859,7 +1877,9 @@ const Repairs = () => {
                     </div>
                     {(() => {
                       const removed = beforeImageRemovedSlots || []
-                      const serverCount = [selectedRepair.before_image, selectedRepair.before_image_2, selectedRepair.before_image_3].filter((img, i) => img && !removed[i]).length
+                      const serverCount = BEFORE_IMAGE_FIELDS.filter(
+                        ([field, slotIdx]) => serverImageBlobUrls[field] && !removed[slotIdx],
+                      ).length
                       const total = serverCount + beforeImageFiles.length
                       return total < 3 ? (
                         <label
@@ -1904,14 +1924,16 @@ const Repairs = () => {
                       {(() => {
                         const removed = afterImageRemovedSlots || []
                         const serverList = AFTER_IMAGE_FIELDS
-                          .filter(([field]) => selectedRepair[field])
-                          .filter(([, slotIdx]) => !removed[slotIdx])
+                          .filter(([field, slotIdx]) => serverImageBlobUrls[field] && !removed[slotIdx])
                         return (
                           <>
+                            {repairImagesLoading ? (
+                              <span style={{ fontSize: 12, color: '#999' }}>Đang tải ảnh...</span>
+                            ) : null}
                             {serverList.map(([field, slotIdx]) => (
                               <div key={`s-${field}`} style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
                                 <Image
-                                  src={serverImageBlobUrls[field] || normalizeMediaUrl(selectedRepair[field])}
+                                  src={serverImageBlobUrls[field]}
                                   alt={`Ảnh sau ${slotIdx + 1}`}
                                   style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
                                   preview={{ mask: 'Xem ảnh' }}
@@ -1936,7 +1958,9 @@ const Repairs = () => {
                     </div>
                     {(() => {
                       const removed = afterImageRemovedSlots || []
-                      const serverCount = [selectedRepair.after_image, selectedRepair.after_image_2, selectedRepair.after_image_3].filter((img, i) => img && !removed[i]).length
+                      const serverCount = AFTER_IMAGE_FIELDS.filter(
+                        ([field, slotIdx]) => serverImageBlobUrls[field] && !removed[slotIdx],
+                      ).length
                       const total = serverCount + afterImageFiles.length
                       return total < 3 ? (
                         <label

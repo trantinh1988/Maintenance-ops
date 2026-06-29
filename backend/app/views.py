@@ -2312,6 +2312,25 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
         return queryset
     
+    def retrieve(self, request, *args, **kwargs):
+        """Dọn path ảnh trong DB nếu file không còn trên disk (thường gặp sau deploy)."""
+        instance = self.get_object()
+        cleared_fields = []
+        for field in REPAIR_IMAGE_FIELDS:
+            image = getattr(instance, field, None)
+            if not image or not getattr(image, 'name', None):
+                continue
+            try:
+                missing = not os.path.isfile(image.path)
+            except Exception:
+                missing = True
+            if missing:
+                cleared_fields.append(field)
+                setattr(instance, field, None)
+        if cleared_fields:
+            instance.save(update_fields=cleared_fields)
+        return super().retrieve(request, *args, **kwargs)
+    
     def perform_create(self, serializer):
         """Auto-set created_by and calculate warranty status"""
         repair = serializer.save(created_by=self.request.user)

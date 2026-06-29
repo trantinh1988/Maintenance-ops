@@ -140,13 +140,18 @@ export const entityRefToNodeKey = (entityType, entityId) => {
   return `${entityType}-${entityId}`
 }
 
-/** Milestone: zero-duration leaf task (same start/finish). */
+/**
+ * Milestone: a true zero-duration event.
+ *
+ * Note: dates are inclusive (start==finish => 1 full day, not 0), so a
+ * single-day task is NOT a milestone — it must render as a full 1-cell bar.
+ * Only an explicit zero duration_days marks a milestone.
+ */
 export const isMilestoneNode = (node) => {
   if (!node?.showGanttBar || node.isSummary) return false
   const start = node.startDate || node.finishDate
   const finish = node.finishDate || node.startDate
   if (!start && !finish) return false
-  if (start === finish) return true
   if (node.durationDays === 0) return true
   return false
 }

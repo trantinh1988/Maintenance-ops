@@ -1220,6 +1220,24 @@ class RepairListSerializer(serializers.ModelSerializer):
         return _names_from_users_map(users_map, obj.assigned_to_ids or [])
 
 
+REPAIR_IMAGE_FIELD_NAMES = (
+    'before_image', 'before_image_2', 'before_image_3',
+    'after_image', 'after_image_2', 'after_image_3',
+)
+
+
+def _repair_image_file_exists(instance, field_name):
+    """Ảnh chỉ hợp lệ khi file thực sự tồn tại trên disk (tránh path cũ trong DB sau deploy)."""
+    import os
+    image = getattr(instance, field_name, None)
+    if not image or not getattr(image, 'name', None):
+        return False
+    try:
+        return os.path.isfile(image.path)
+    except Exception:
+        return False
+
+
 class RepairSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
     assigned_to_names = serializers.SerializerMethodField()
@@ -1240,6 +1258,13 @@ class RepairSerializer(serializers.ModelSerializer):
         User = get_user_model()
         users = User.objects.filter(id__in=ids)
         return [u.full_name for u in users]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        for field in REPAIR_IMAGE_FIELD_NAMES:
+            if data.get(field) and not _repair_image_file_exists(instance, field):
+                data[field] = None
+        return data
 
     def to_internal_value(self, data):
         # Xử lý assigned_to_ids từ FormData (có thể là JSON string, list, hoặc single value)
