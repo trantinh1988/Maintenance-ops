@@ -64,6 +64,8 @@ export const mapWbsTreeNode = (
     isCritical: apiNode.is_critical ?? false,
     baselineStart: apiNode.baseline_start || null,
     baselineFinish: apiNode.baseline_finish || null,
+    taskCount: apiNode.task_count ?? null,
+    totalTaskCount: apiNode.total_task_count ?? null,
     children,
     raw: attachRaw(apiNode, context),
   }

@@ -123,6 +123,9 @@ def _rollup_item(
     rollup_strategy: str = 'default',
 ) -> dict:
     if not root_tasks:
+        # No tasks → reset to 0 so stale progress does not persist after tasks are deleted
+        item.progress_percent = 0
+        item.status = derive_rollup_status(0)
         item.planned_progress = calc_planned_progress(
             item.start_date, item.planned_end_date, as_of
         )

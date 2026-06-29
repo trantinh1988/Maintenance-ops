@@ -148,6 +148,11 @@ def _build_item_node(
         as_of,
     )
 
+    # Count all tasks (including subtasks) under this item for display purposes
+    all_item_tasks = [t for t in phase_tasks if t.item_id == item.id]
+    total_task_count = len(all_item_tasks)
+    root_task_count = len(root_tasks)
+
     return {
         'key': f'item-{item.id}',
         'node_type': 'item',
@@ -156,7 +161,10 @@ def _build_item_node(
         'depth': depth,
         'is_summary': True,
         'show_gantt_bar': False,
-        'is_rollup': True,
+        # Only mark as rollup if there are actual tasks to roll up from
+        'is_rollup': root_task_count > 0,
+        'task_count': root_task_count,       # root tasks only
+        'total_task_count': total_task_count, # all tasks incl. subtasks
         'start_date': item.start_date.isoformat() if item.start_date else None,
         'finish_date': item.planned_end_date.isoformat() if item.planned_end_date else None,
         'status': item.status,

@@ -403,26 +403,87 @@ const WbsTreeTable = ({
         title: '% HT',
         dataIndex: 'progressPercent',
         key: 'progressPercent',
-        width: 56,
+        width: 68,
         align: 'center',
         onCell: (record) => ({
           className: isCellFocused(record.key, 'progressPercent') ? 'wbs-td-focused' : '',
           onClick: () => focusCell(record.key, 'progressPercent'),
         }),
-        render: (_, record) => (
-          <InlineEditCell
-            ref={bindCellRef(record.key, 'progressPercent')}
-            value={record.progressPercent}
-            displayValue={`${record.progressPercent ?? 0}%${record.isRollup ? ' ↑' : ''}`}
-            type="number"
-            editable={fieldEditable(record, 'progressPercent')}
-            quickEdit
-            isFocused={isCellFocused(record.key, 'progressPercent')}
-            editSignal={editSignal}
-            onEditingChange={setIsEditing}
-            onSave={(v) => onSaveNode?.(record, 'progress_percent', v)}
-          />
-        ),
+        render: (_, record) => {
+          const isItem = record.nodeType === NODE_TYPES.ITEM
+          const isRollupNode =
+            record.nodeType === NODE_TYPES.PROJECT ||
+            record.nodeType === NODE_TYPES.PHASE
+
+          // Item node: show custom read-only display with task-count context
+          if (isItem) {
+            const hasTasks = record.taskCount != null ? record.taskCount > 0 : record.isRollup
+            if (!hasTasks) {
+              return (
+                <Tooltip title="Chưa có công việc — thêm công việc để tính tiến độ">
+                  <span className="wbs-cell-readonly" style={{ color: '#bfbfbf', fontSize: 12 }}>
+                    —
+                  </span>
+                </Tooltip>
+              )
+            }
+            const pct = record.progressPercent ?? 0
+            const color = pct >= 100 ? '#52c41a' : pct >= 50 ? '#1677ff' : pct > 0 ? '#fa8c16' : '#d9d9d9'
+            const taskLabel = record.taskCount != null
+              ? `Tổng hợp từ ${record.taskCount} công việc`
+              : 'Tổng hợp từ công việc'
+            return (
+              <Tooltip title={taskLabel}>
+                <span
+                  className="wbs-cell-readonly"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    fontWeight: 600,
+                    color,
+                    fontSize: 12,
+                  }}
+                >
+                  {pct}%
+                  <span style={{ fontSize: 10, opacity: 0.7 }}>↑</span>
+                </span>
+              </Tooltip>
+            )
+          }
+
+          // Phase / Project node: read-only rollup summary
+          if (isRollupNode) {
+            const pct = record.progressPercent ?? 0
+            const color = pct >= 100 ? '#52c41a' : pct >= 50 ? '#1677ff' : pct > 0 ? '#fa8c16' : '#d9d9d9'
+            return (
+              <Tooltip title="Tổng hợp từ các cấp bên dưới">
+                <span
+                  className="wbs-cell-readonly"
+                  style={{ fontWeight: 600, color, fontSize: 12 }}
+                >
+                  {pct}% ↑
+                </span>
+              </Tooltip>
+            )
+          }
+
+          // Task / Subtask: inline editable
+          return (
+            <InlineEditCell
+              ref={bindCellRef(record.key, 'progressPercent')}
+              value={record.progressPercent}
+              displayValue={`${record.progressPercent ?? 0}%`}
+              type="number"
+              editable={fieldEditable(record, 'progressPercent')}
+              quickEdit
+              isFocused={isCellFocused(record.key, 'progressPercent')}
+              editSignal={editSignal}
+              onEditingChange={setIsEditing}
+              onSave={(v) => onSaveNode?.(record, 'progress_percent', v)}
+            />
+          )
+        },
       },
       {
         title: 'Còn lại',

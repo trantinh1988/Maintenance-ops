@@ -42,6 +42,26 @@ import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hoo
 const { TextArea } = Input
 const { Panel } = Collapse
 
+/**
+ * Chuẩn hóa URL ảnh media về path tương đối (/media/...) để tránh lỗi host/port không khớp.
+ * Django trả về absolute URL qua request.build_absolute_uri() (ví dụ http://hostname/media/...)
+ * nhưng người dùng có thể truy cập qua port khác (3001, 3000...) → broken image.
+ * Giải pháp: dùng path tương đối → browser tự dùng đúng host+port hiện tại.
+ */
+const normalizeMediaUrl = (img, urlF) => {
+  const src = urlF || img
+  if (!src) return null
+  if (src.startsWith('http')) {
+    try {
+      return new URL(src).pathname  // ví dụ: '/media/repairs/before/image.jpg'
+    } catch {
+      return src
+    }
+  }
+  // Relative path từ storage (ví dụ: 'repairs/before/image.jpg' hoặc '/media/...')
+  return src.startsWith('/') ? src : `/media/${src}`
+}
+
 const Repairs = () => {
   const [repairs, setRepairs] = useState([])
   const [loading, setLoading] = useState(false)
@@ -533,25 +553,15 @@ const Repairs = () => {
   const handlePrintDetail = async () => {
     if (!selectedRepair) return
     
-    const getApiBaseURL = () => {
-      const viteApiUrl = import.meta.env.VITE_API_URL
-      if (viteApiUrl) return viteApiUrl.replace('/api', '')
-      const hostname = window.location.hostname
-      if (hostname === 'localhost' || hostname === '127.0.0.1') return 'http://localhost:8000'
-      return `http://${hostname}:8000`
-    }
-    const baseURL = getApiBaseURL()
-    const getImageUrl = (img, urlF) => urlF || (img?.startsWith('http') ? img : (img ? baseURL + img : null))
-    
     const beforeRawUrls = [
-      getImageUrl(selectedRepair.before_image, selectedRepair.before_image_url),
-      getImageUrl(selectedRepair.before_image_2, selectedRepair.before_image_2_url),
-      getImageUrl(selectedRepair.before_image_3, selectedRepair.before_image_3_url),
+      normalizeMediaUrl(selectedRepair.before_image, selectedRepair.before_image_url),
+      normalizeMediaUrl(selectedRepair.before_image_2, selectedRepair.before_image_2_url),
+      normalizeMediaUrl(selectedRepair.before_image_3, selectedRepair.before_image_3_url),
     ].filter(Boolean)
     const afterRawUrls = [
-      getImageUrl(selectedRepair.after_image, selectedRepair.after_image_url),
-      getImageUrl(selectedRepair.after_image_2, selectedRepair.after_image_2_url),
-      getImageUrl(selectedRepair.after_image_3, selectedRepair.after_image_3_url),
+      normalizeMediaUrl(selectedRepair.after_image, selectedRepair.after_image_url),
+      normalizeMediaUrl(selectedRepair.after_image_2, selectedRepair.after_image_2_url),
+      normalizeMediaUrl(selectedRepair.after_image_3, selectedRepair.after_image_3_url),
     ].filter(Boolean)
     
     message.loading({ content: 'Đang tải ảnh...', key: 'printDetail' })
@@ -704,28 +714,14 @@ const Repairs = () => {
     if (!selectedRepair) return
     
     try {
-      const getApiBaseURL = () => {
-        const viteApiUrl = import.meta.env.VITE_API_URL
-        if (viteApiUrl) {
-          return viteApiUrl.replace('/api', '')
-        }
-        const hostname = window.location.hostname
-        if (hostname === 'localhost' || hostname === '127.0.0.1') {
-          return 'http://localhost:8000'
-        }
-        return `http://${hostname}:8000`
-      }
-      const baseURL = getApiBaseURL()
-      
       // Lấy tên hiển thị từ serializer hoặc từ model
       const buildingName = selectedRepair.equipment_building_name_display || selectedRepair.building_name || ''
       const systemTypeName = selectedRepair.equipment_system_type_name_display || selectedRepair.system_type_name || ''
       const equipmentName = selectedRepair.equipment_name_display || selectedRepair.equipment_name || ''
       
-      // Lấy URL ảnh (tối đa 3)
-      const getImgUrl = (img, urlF) => urlF || (img ? (img.startsWith('http') ? img : baseURL + img) : '')
-      const beforeImageUrl = [getImgUrl(selectedRepair.before_image, selectedRepair.before_image_url), getImgUrl(selectedRepair.before_image_2, selectedRepair.before_image_2_url), getImgUrl(selectedRepair.before_image_3, selectedRepair.before_image_3_url)].filter(Boolean).join('; ') || ''
-      const afterImageUrl = [getImgUrl(selectedRepair.after_image, selectedRepair.after_image_url), getImgUrl(selectedRepair.after_image_2, selectedRepair.after_image_2_url), getImgUrl(selectedRepair.after_image_3, selectedRepair.after_image_3_url)].filter(Boolean).join('; ') || ''
+      // Lấy URL ảnh (tối đa 3) — dùng path tương đối để tránh lỗi host/port
+      const beforeImageUrl = [normalizeMediaUrl(selectedRepair.before_image, selectedRepair.before_image_url), normalizeMediaUrl(selectedRepair.before_image_2, selectedRepair.before_image_2_url), normalizeMediaUrl(selectedRepair.before_image_3, selectedRepair.before_image_3_url)].filter(Boolean).join('; ') || ''
+      const afterImageUrl = [normalizeMediaUrl(selectedRepair.after_image, selectedRepair.after_image_url), normalizeMediaUrl(selectedRepair.after_image_2, selectedRepair.after_image_2_url), normalizeMediaUrl(selectedRepair.after_image_3, selectedRepair.after_image_3_url)].filter(Boolean).join('; ') || ''
       
       const repairLocationLabel = selectedRepair.repair_location === 'at_company' ? 'Sửa tại công ty' : selectedRepair.repair_location === 'at_site' ? 'Sửa tại công trình' : ''
       const headers = [
@@ -1856,8 +1852,6 @@ const Repairs = () => {
                     {/* Hiển thị ảnh đã chọn (server + mới) */}
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                       {(() => {
-                        const base = api.defaults.baseURL?.replace('/api', '') || 'http://localhost:8000'
-                        const getUrl = (img, urlF) => urlF || (img ? (img.startsWith('http') ? img : base + img) : null)
                         const removed = beforeImageRemovedSlots || []
                         const serverList = [
                           [selectedRepair.before_image, selectedRepair.before_image_url, 0],
@@ -1869,7 +1863,7 @@ const Repairs = () => {
                             {serverList.map(([img, urlF, i]) => (
                               <div key={`s-${i}`} style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
                                 <Image
-                                  src={getUrl(img, urlF)}
+                                  src={normalizeMediaUrl(img, urlF)}
                                   alt={`Ảnh trước ${i + 1}`}
                                   style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
                                   preview={{ mask: 'Xem ảnh' }}
@@ -1937,8 +1931,6 @@ const Repairs = () => {
                     {/* Hiển thị ảnh đã chọn (server + mới) */}
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                       {(() => {
-                        const base = api.defaults.baseURL?.replace('/api', '') || 'http://localhost:8000'
-                        const getUrl = (img, urlF) => urlF || (img ? (img.startsWith('http') ? img : base + img) : null)
                         const removed = afterImageRemovedSlots || []
                         const serverList = [
                           [selectedRepair.after_image, selectedRepair.after_image_url, 0],
@@ -1950,7 +1942,7 @@ const Repairs = () => {
                             {serverList.map(([img, urlF, i]) => (
                               <div key={`s-${i}`} style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
                                 <Image
-                                  src={getUrl(img, urlF)}
+                                  src={normalizeMediaUrl(img, urlF)}
                                   alt={`Ảnh sau ${i + 1}`}
                                   style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
                                   preview={{ mask: 'Xem ảnh' }}
