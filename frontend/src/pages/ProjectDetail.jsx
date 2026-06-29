@@ -1007,14 +1007,29 @@ const ProjectDetail = () => {
             </Button>
           )}
           {['in_progress', 'pending_acceptance'].includes(project.status) && access.canEditProject && (
-            <Button icon={<CheckCircleOutlined />} onClick={handleAcceptProject}>
-              Nghiệm thu
-            </Button>
+            <Popconfirm
+              title="Bạn có chắc chắn muốn nghiệm thu dự án này?"
+              okText="Nghiệm thu"
+              cancelText="Hủy"
+              onConfirm={handleAcceptProject}
+            >
+              <Button icon={<CheckCircleOutlined />}>
+                Nghiệm thu
+              </Button>
+            </Popconfirm>
           )}
           {project.status === 'accepted' && access.canEditProject && (
-            <Button icon={<CloseCircleOutlined />} onClick={handleCloseProject}>
-              Đóng dự án
-            </Button>
+            <Popconfirm
+              title="Bạn có chắc chắn muốn đóng dự án này?"
+              okText="Đóng dự án"
+              cancelText="Hủy"
+              okButtonProps={{ danger: true }}
+              onConfirm={handleCloseProject}
+            >
+              <Button icon={<CloseCircleOutlined />}>
+                Đóng dự án
+              </Button>
+            </Popconfirm>
           )}
         </Space>
       </div>

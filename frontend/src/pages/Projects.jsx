@@ -822,6 +822,11 @@ const Projects = () => {
                   placeholder="Chọn công trình"
                   allowClear
                   disabled={!selectedZoneId}
+                  showSearch
+                  optionFilterProp="label"
+                  filterOption={(input, option) =>
+                    (option?.label ?? '').toString().toLowerCase().includes((input || '').toLowerCase())
+                  }
                   options={buildings.map((b) => ({ value: b.id, label: b.name }))}
                 />
               </Form.Item>
