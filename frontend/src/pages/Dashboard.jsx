@@ -418,20 +418,16 @@ const Dashboard = () => {
         console.error('Error fetching personnel tasks:', err)
       }
       
-      // 1.2. ConstructionWork — chỉ lấy công việc trong ngày (date_range), có phân trang
+      // 1.2. ConstructionWork — lấy tất cả công việc thi công trong ngày (date_range)
       try {
-        const constructionResponse = await api
-          .get('/construction-works/', {
-            params: {
-              page: 1,
-              page_size: 50,
-              'date_range[]': [todayStr, todayStr],
-              cache_ttl: 120,
-            },
-            timeout: 30000,
-          })
-          .catch(() => ({ data: [] }))
-        const constructionData = getResponseData(constructionResponse) || []
+        const constructionData = await getAllPaginatedData(
+          '/construction-works/',
+          {
+            'date_range[]': [todayStr, todayStr],
+            cache_ttl: 120,
+          },
+          { pageSize: 50, maxPages: 20 },
+        ).catch(() => [])
         
         const transformedConstructionData = (Array.isArray(constructionData)
           ? constructionData
