@@ -191,7 +191,6 @@ const Assignments = () => {
 
     try {
       setLoading(true)
-      setPagination(prev => ({ ...prev, current: 1 }))
 
       const params = {
         work_type: filters.work_type,
@@ -271,7 +270,6 @@ const Assignments = () => {
       if (isStale()) return
 
       setAssignments(data)
-      setPagination(prev => ({ ...prev, current: 1 }))
     } catch (error) {
       if (isStale()) return
       message.error('Lỗi khi tải danh sách phân công')
