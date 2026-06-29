@@ -32,7 +32,7 @@ import {
   FilterOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
-import api, { getResponseData } from '../utils/api'
+import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../utils/incidentRepairQuery'
 import { useAuthStore } from '../store/authStore'
 import dayjs from 'dayjs'
@@ -101,6 +101,10 @@ const Repairs = () => {
     fetchSystemTypes()
     fetchUsers()
   }, [])
+
+  useEffect(() => {
+    fetchAllRepairsForFilter()
+  }, [activeOperatingYear])
 
   useEffect(() => {
     setPagination((p) => ({ ...p, current: 1 }))
@@ -228,6 +232,37 @@ const Repairs = () => {
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])
+    }
+  }
+
+  const extractFilterOptions = (repairsData) => {
+    const equipmentNames = new Set()
+    const models = new Set()
+    const serialNumbers = new Set()
+
+    repairsData.forEach((repair) => {
+      const equipmentName = repair.equipment_name || repair.equipment_name_display || repair.equipment?.name
+      if (equipmentName) equipmentNames.add(equipmentName)
+      if (repair.model) models.add(repair.model)
+      if (repair.serial_number) serialNumbers.add(repair.serial_number)
+    })
+
+    setFilterOptions((prev) => ({
+      ...prev,
+      equipmentNames: Array.from(equipmentNames).sort(),
+      models: Array.from(models).sort(),
+      serialNumbers: Array.from(serialNumbers).sort(),
+    }))
+  }
+
+  const fetchAllRepairsForFilter = async () => {
+    try {
+      const params = { cache_ttl: 60 }
+      if (activeOperatingYear) params.operating_year = activeOperatingYear
+      const repairsData = await getAllPaginatedData('/repairs', params)
+      extractFilterOptions(repairsData)
+    } catch (error) {
+      console.error('Error fetching all repairs for filter:', error)
     }
   }
 

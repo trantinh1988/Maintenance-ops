@@ -19,7 +19,7 @@ import {
   SafetyCertificateOutlined,
   QuestionCircleOutlined,
 } from '@ant-design/icons'
-import api, { getResponseData } from '../utils/api'
+import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import { fetchDashboardSummary, peekDashboardSummaryCache } from '../utils/apiCache'
 import { setVisibleInterval } from '../utils/visibilityPoll'
 import {
@@ -380,53 +380,36 @@ const Dashboard = () => {
       // =========================
       let rawData = []
 
-      // 1.1. PersonnelTask: Bảo trì + Sự cố — phân trang nhỏ, lọc theo ngày trên server
+      // 1.1. PersonnelTask: Bảo trì + Sự cố — fetch riêng từng loại để tránh mất bảo trì
+      // khi phân trang (ordering -id ưu tiên sự cố mới tạo).
       try {
-      const endpoint = '/personnel/tasks/'
-      const params = {
-        exclude_from_execution_plan: 1,
-        page: 1,
-        page_size: 100,
-        cache_ttl: 120,
-        active_on: todayStr,
-      }
-
-        const allTasks = []
-        let page = 1
-        let hasMore = true
-        const maxPages = 5
-
-        while (hasMore && page <= maxPages) {
-          const response = await api.get(endpoint, {
-            params: { ...params, page },
-            timeout: 30000,
-          })
-          if (!response || !response.data) break
-
-          const respData = response.data
-          const pageResults =
-            respData?.results ?? respData?.data ?? (Array.isArray(respData) ? respData : [])
-          const items = Array.isArray(pageResults) ? pageResults : []
-          allTasks.push(...items)
-
-          const totalCount = typeof respData?.count === 'number' ? respData.count : null
-          if (items.length === 0) {
-            hasMore = false
-          } else if (totalCount != null) {
-            hasMore = allTasks.length < totalCount
-          } else {
-            hasMore = !!respData?.next
-          }
-          page += 1
+        const endpoint = '/personnel/tasks/'
+        const baseParams = {
+          exclude_from_execution_plan: 1,
+          page_size: 100,
+          cache_ttl: 120,
+          active_on: todayStr,
         }
-        
-        // Chỉ lấy maintenance + incident, loại bỏ từ execution plan
-        const personnelData = allTasks.filter((task) => {
+        const paginationOpts = { pageSize: 100, maxPages: 20 }
+
+        const [maintenanceTasks, incidentTasks] = await Promise.all([
+          getAllPaginatedData(
+            endpoint,
+            { ...baseParams, work_type: 'maintenance' },
+            paginationOpts,
+          ).catch(() => []),
+          getAllPaginatedData(
+            endpoint,
+            { ...baseParams, work_type: 'incident' },
+            paginationOpts,
+          ).catch(() => []),
+        ])
+
+        const personnelData = [...maintenanceTasks, ...incidentTasks].filter((task) => {
           if (!task) return false
           if (task.from_execution_plan) return false
           return task.work_type === 'maintenance' || task.work_type === 'incident'
         })
-        
 
         rawData.push(...personnelData)
       } catch (err) {

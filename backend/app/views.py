@@ -3638,21 +3638,16 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         active_on = self.request.query_params.get('active_on')
         if active_on:
             try:
-                # active_on is YYYY-MM-DD
+                # active_on is YYYY-MM-DD — so sánh theo calendar day (__date) để khớp
+                # cả task lưu datetime lẫn ngày thuần (YYYY-MM-DD từ Kế hoạch thực hiện).
                 day = date.fromisoformat(str(active_on))
-                # Convert to datetime window for safer filtering on DateTimeField
-                start_dt = datetime.combine(day, datetime.min.time())
-                end_dt = datetime.combine(day, datetime.max.time())
-                # Make timezone-aware when USE_TZ=True to avoid naive datetime warnings / wrong comparisons
-                if timezone.is_naive(start_dt):
-                    tz = timezone.get_current_timezone()
-                    start_dt = timezone.make_aware(start_dt, tz)
-                if timezone.is_naive(end_dt):
-                    tz = timezone.get_current_timezone()
-                    end_dt = timezone.make_aware(end_dt, tz)
                 queryset = queryset.filter(
-                    Q(end_date__isnull=True, execution_date__range=(start_dt, end_dt))
-                    | Q(end_date__isnull=False, execution_date__lte=end_dt, end_date__gte=start_dt)
+                    Q(end_date__isnull=True, execution_date__date=day)
+                    | Q(
+                        end_date__isnull=False,
+                        execution_date__date__lte=day,
+                        end_date__date__gte=day,
+                    )
                 )
             except Exception:
                 pass
