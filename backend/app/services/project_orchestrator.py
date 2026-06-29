@@ -1,9 +1,12 @@
 """Project Orchestrator — coordinates Schedule + Progress + Audit in one transaction."""
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
 from django.db import transaction
+
+logger = logging.getLogger(__name__)
 
 from app.models import Project, User
 from app.services.engines.registry import get_engine
@@ -107,6 +110,16 @@ def apply_schedule_change(
     rollup = recalc_exec.result
     if rollup is None:
         raise RuntimeError('Progress recalculate did not return a result')
+
+    # Auto-refresh CPM after schedule apply so is_critical flags stay current.
+    # Only when schedule_mode='auto' since manual mode users control CPM explicitly.
+    project_obj = Project.objects.get(pk=project_id)
+    if getattr(project_obj, 'schedule_mode', None) == 'auto':
+        try:
+            from app.services.project_critical_path import recalculate_and_persist_critical_path
+            recalculate_and_persist_critical_path(project_id)
+        except Exception:
+            logger.warning('[orchestrator] CPM recalculate failed for project=%s', project_id)
 
     dashboard = build_dashboard_snapshot(project_id)
 

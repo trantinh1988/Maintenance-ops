@@ -119,11 +119,11 @@ const Repairs = () => {
     return () => clearTimeout(t)
   }, [titleInput])
 
-  const buildRepairParams = (page, pageSize) => {
+  const buildRepairParams = (page, pageSize, bypassCache = false) => {
     const params = {
       page,
       page_size: pageSize,
-      cache_ttl: 60,
+      cache_ttl: bypassCache ? 0 : 60,
     }
     if (activeOperatingYear) params.operating_year = activeOperatingYear
     if (filters.building_name) params.building_name = filters.building_name
@@ -136,7 +136,7 @@ const Repairs = () => {
     return params
   }
 
-  const fetchRepairs = async (showLoading = true, overridePage = null, overridePageSize = null) => {
+  const fetchRepairs = async (showLoading = true, overridePage = null, overridePageSize = null, bypassCache = false) => {
     if (repairsFetchingRef.current) return
     repairsFetchingRef.current = true
     try {
@@ -144,7 +144,7 @@ const Repairs = () => {
       const page = overridePage ?? pagination.current
       const pageSize = overridePageSize ?? pagination.pageSize
       const response = await api.get('/repairs', {
-        params: buildRepairParams(page, pageSize),
+        params: buildRepairParams(page, pageSize, bypassCache),
         timeout: 30000,
       })
       const { results, count } = parsePaginatedList(response)
@@ -255,9 +255,9 @@ const Repairs = () => {
     }))
   }
 
-  const fetchAllRepairsForFilter = async () => {
+  const fetchAllRepairsForFilter = async (bypassCache = false) => {
     try {
-      const params = { cache_ttl: 60 }
+      const params = { cache_ttl: bypassCache ? 0 : 60 }
       if (activeOperatingYear) params.operating_year = activeOperatingYear
       const repairsData = await getAllPaginatedData('/repairs', params)
       extractFilterOptions(repairsData)
@@ -310,8 +310,8 @@ const Repairs = () => {
     try {
       await api.delete(`/repairs/${repairId}/`)
       message.success('Xóa sửa chữa thành công')
-      await fetchAllRepairsForFilter() // Cập nhật filter options
-      fetchRepairs(true, pagination.current, pagination.pageSize)
+      await fetchAllRepairsForFilter(true) // Cập nhật filter options
+      fetchRepairs(true, pagination.current, pagination.pageSize, true)
     } catch (error) {
       console.error('Delete error:', error)
       const errorMessage = error.response?.data?.detail || 
@@ -481,9 +481,9 @@ const Repairs = () => {
       setBeforeImageRemovedSlots([])
       setAfterImageRemovedSlots([])
 
-      // Fetch lại dữ liệu
-      await fetchAllRepairsForFilter()
-      fetchRepairs(true, pagination.current, pagination.pageSize)
+      // Fetch lại dữ liệu (bypass cache để lấy ảnh mới nhất)
+      await fetchAllRepairsForFilter(true)
+      fetchRepairs(true, pagination.current, pagination.pageSize, true)
     } catch (error) {
       console.error('Save detail error:', error)
       const errorMessage = error.response?.data?.detail || 
@@ -836,8 +836,8 @@ const Repairs = () => {
       setModalVisible(false)
       form.resetFields()
       setSelectedRepair(null)
-      await fetchAllRepairsForFilter() // Cập nhật filter options
-      fetchRepairs(true, pagination.current, pagination.pageSize)
+      await fetchAllRepairsForFilter(true) // Cập nhật filter options
+      fetchRepairs(true, pagination.current, pagination.pageSize, true)
     } catch (error) {
       console.error('Submit error:', error)
       const errorMessage = error.response?.data?.detail || 

@@ -762,16 +762,29 @@ class Project(models.Model):
         return f"{self.code} - {self.name}"
     
     def calculate_overall_progress(self):
-        """Tính tiến độ tổng thể từ các phases (delegates to unified rollup formula)."""
-        from app.services.project_progress import rollup_progress
+        """
+        DEPRECATED — use recalculate_project(self.id) instead.
+        This legacy helper only reads persisted phase progress_percent without
+        running the full strategy chain (effort/duration/weight). Values may
+        differ from recalculate_project() output. Kept for backward compat only.
+        """
+        import warnings
+        warnings.warn(
+            'Project.calculate_overall_progress() is deprecated. '
+            'Call recalculate_project(project_id) instead.',
+            DeprecationWarning,
+            stacklevel=2,
+        )
         phases = list(self.phases.all())
         if not phases:
             return 0
-        children = [{'progress_percent': p.progress_percent, 'weight': p.weight} for p in phases]
-        return rollup_progress(children)
-    
+        total_weight = sum(p.weight for p in phases)
+        if total_weight > 0:
+            return round(sum(p.progress_percent * p.weight for p in phases) / total_weight)
+        return round(sum(p.progress_percent for p in phases) / len(phases)) if phases else 0
+
     def update_progress(self):
-        """Cập nhật tiến độ tổng thể — prefer recalculate_project for full tree."""
+        """Trigger full project rollup — single source of truth."""
         from app.services.project_rollup import recalculate_project
         result = recalculate_project(self.id)
         self.overall_progress = result.overall_progress
@@ -813,16 +826,28 @@ class ProjectPhase(models.Model):
         return f"{self.project.name} - {self.name}"
     
     def calculate_progress(self):
-        """Tính tiến độ từ các items (unified rollup formula)."""
-        from app.services.project_progress import rollup_progress
+        """
+        DEPRECATED — use recalculate_project(self.project_id) instead.
+        This legacy helper reads persisted item progress_percent without the full
+        strategy chain. Kept for backward compat only.
+        """
+        import warnings
+        warnings.warn(
+            'ProjectPhase.calculate_progress() is deprecated. '
+            'Call recalculate_project(project_id) instead.',
+            DeprecationWarning,
+            stacklevel=2,
+        )
         items = list(self.items.all())
         if not items:
             return 0
-        children = [{'progress_percent': i.progress_percent, 'weight': i.weight} for i in items]
-        return rollup_progress(children)
-    
+        total_weight = sum(i.weight for i in items)
+        if total_weight > 0:
+            return round(sum(i.progress_percent * i.weight for i in items) / total_weight)
+        return round(sum(i.progress_percent for i in items) / len(items)) if items else 0
+
     def update_progress(self):
-        """Cập nhật tiến độ giai đoạn — triggers full project recalculate."""
+        """Trigger full project rollup — single source of truth."""
         from app.services.project_rollup import recalculate_project
         recalculate_project(self.project_id)
 
@@ -871,7 +896,7 @@ class ProjectItem(models.Model):
         return f"{self.phase.name} - {self.name}"
     
     def update_progress(self):
-        """Cập nhật tiến độ — triggers full project recalculate."""
+        """Trigger full project rollup — single source of truth."""
         from app.services.project_rollup import recalculate_project
         recalculate_project(self.phase.project_id)
 

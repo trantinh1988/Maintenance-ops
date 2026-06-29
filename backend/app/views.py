@@ -2810,7 +2810,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         if include_critical_param is not None:
             include_critical = include_critical_param.lower() in ('1', 'true', 'yes')
         else:
-            include_critical = True
+            include_critical = False  # lazy CPM: only compute when explicitly requested
 
         parsed_as_of = None
         if as_of:

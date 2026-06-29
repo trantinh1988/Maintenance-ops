@@ -278,8 +278,16 @@ def build_wbs_tree(
     project_id: int,
     as_of: Optional[date] = None,
     include_baseline: bool = False,
-    include_critical: bool = True,
+    include_critical: bool = False,
 ) -> dict:
+    """
+    Build WBS tree JSON from persisted rollup data.
+
+    `include_critical=False` by default — CPM is an expensive O(nodes+deps)
+    operation and is only needed when the user explicitly requests the critical
+    path view. Pass include_critical=True or use the `?include_critical=1`
+    query param in the API to enable it.
+    """
     as_of = as_of or date.today()
     project = Project.objects.select_related('project_manager', 'active_baseline').prefetch_related(
         'phases__items',

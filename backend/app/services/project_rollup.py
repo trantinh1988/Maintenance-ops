@@ -61,6 +61,21 @@ def _leaf_planned(task: ProjectTask, as_of: date) -> int:
     return calc_planned_progress(task.start_date, task.due_date, as_of)
 
 
+def _derive_leaf_status(task: ProjectTask, as_of: date) -> str:
+    """
+    Derive status for a leaf task (no subtasks) based on its progress_percent
+    and due_date. Combines B-01 (status sync) and R-09 (overdue detection).
+    """
+    progress = min(100, max(0, int(task.progress_percent or 0)))
+    if progress >= 100:
+        return 'completed'
+    if task.due_date and as_of > task.due_date:
+        return 'overdue'
+    if progress >= 1:
+        return 'in_progress'
+    return 'pending'
+
+
 def _task_child_metrics(task: ProjectTask, as_of: date) -> dict:
     duration = task.duration_days or calc_duration_days(task.start_date, task.due_date) or 0
     return {
@@ -220,12 +235,17 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
         if t.parent_task_id:
             subtasks_by_parent[t.parent_task_id].append(t)
 
-    # --- Step 1: leaf planned progress + duration ---
+    parent_task_ids: Set[int] = set(subtasks_by_parent.keys())
+
+    # --- Step 1: leaf planned progress, duration, and leaf status sync ---
     for t in tasks:
         t.planned_progress = _leaf_planned(t, as_of)
         duration = calc_duration_days(t.start_date, t.due_date)
         if duration:
             t.duration_days = duration
+        # Sync status for leaf tasks (parent task status is set in Step 3 via derive_rollup_status)
+        if t.id not in parent_task_ids:
+            t.status = _derive_leaf_status(t, as_of)
 
     # --- Step 2: weights within sibling groups ---
     weight_groups: Dict[tuple, List[ProjectTask]] = defaultdict(list)

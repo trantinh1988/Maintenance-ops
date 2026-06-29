@@ -244,16 +244,21 @@ const Projects = () => {
   }
 
   // ---------- Helpers ----------
-  const getDaysRemaining = (plannedEndDate) => {
-    if (!plannedEndDate) return null
-    const days = dayjs(plannedEndDate).diff(dayjs(), 'day')
-    return days
-  }
-
-  const getDaysRemainingColor = (days) => {
-    if (days === null) return undefined
-    if (days < 0) return '#ff4d4f'
-    if (days <= 7) return '#fa8c16'
+  /**
+   * Returns a color for the remaining_days value from the API.
+   * remaining_days=0 with a past planned_end_date means overdue → red.
+   * remaining_days=0 on the last day → orange (same as 0–7 range).
+   */
+  const getRemainingDaysColor = (remainingDays, plannedEndDate) => {
+    if (remainingDays == null) return undefined
+    if (
+      remainingDays === 0 &&
+      plannedEndDate &&
+      dayjs(plannedEndDate).isBefore(dayjs(), 'day')
+    ) {
+      return '#ff4d4f' // overdue
+    }
+    if (remainingDays <= 7) return '#fa8c16'
     return undefined
   }
 
@@ -338,8 +343,8 @@ const Projects = () => {
 
   // ---------- Project Card ----------
   const ProjectCard = ({ project }) => {
-    const daysLeft = getDaysRemaining(project.planned_end_date)
-    const daysColor = getDaysRemainingColor(daysLeft)
+    const remainingDays = project.remaining_days ?? null
+    const daysColor = getRemainingDaysColor(remainingDays, project.planned_end_date)
     const progress = project.overall_progress || 0
     const progressColor = progress >= 70 ? '#52c41a' : progress >= 40 ? '#1890ff' : '#fa8c16'
 
@@ -430,11 +435,9 @@ const Projects = () => {
                 {project.duration_days > 0 && (
                   <Text style={{ fontSize: 11, marginLeft: 6 }}>({project.duration_days} ngày)</Text>
                 )}
-                {daysLeft !== null && (
+                {remainingDays !== null && (
                   <Text style={{ fontSize: 11, color: daysColor, marginLeft: 6 }}>
-                    {daysLeft < 0
-                      ? `(quá ${Math.abs(daysLeft)} ngày)`
-                      : `(còn ${daysLeft} ngày)`}
+                    ({formatRemainingDays(project)})
                   </Text>
                 )}
               </Text>

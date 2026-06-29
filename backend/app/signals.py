@@ -1,15 +1,41 @@
-"""Django signals for project module — trigger backend rollup on task changes."""
-import logging
-import threading
+"""
+Django signals for project module — trigger backend rollup on task/phase/item changes.
 
+Recalculate strategy:
+- Uses transaction.on_commit() so rollup always runs AFTER the saving transaction
+  commits, never on in-flight state. This prevents reading partial writes.
+- bulk_update inside recalculate_project() does NOT fire post_save signals,
+  so there is no recursive loop.
+- Multi-worker note: with multiple Gunicorn/uWSGI workers each worker handles its
+  own on_commit callbacks independently. For fully cross-process deduplication,
+  upgrade to Celery task: `recalculate_project.apply_async(args=[project_id],
+  task_id=f'recalc-{project_id}', countdown=1)` with `CELERY_TASK_ACKS_LATE=True`.
+"""
+import logging
+
+from django.db import transaction
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 
 logger = logging.getLogger(__name__)
 
-_recalculate_in_progress = set()
-_recalculate_timers = {}
-_RECALCULATE_DEBOUNCE_SEC = 0.5
+
+def _run_recalculate(project_id: int) -> None:
+    """Execute project rollup — called via on_commit after DB transaction commits."""
+    try:
+        from app.models import Project
+        from app.services.project_rollup import recalculate_project
+
+        if not Project.objects.filter(pk=project_id).exists():
+            return
+        recalculate_project(project_id)
+    except Exception as exc:
+        logger.exception('[project signals] recalculate failed project=%s: %s', project_id, exc)
+
+
+def _schedule_recalculate(project_id: int) -> None:
+    """Register a post-commit recalculate for project_id (idempotent per transaction)."""
+    transaction.on_commit(lambda: _run_recalculate(project_id))
 
 
 @receiver(post_save, sender='app.ProjectTask')
@@ -67,34 +93,3 @@ def project_item_post_delete(sender, instance, **kwargs):
     ).first()
     if project_id:
         _schedule_recalculate(project_id)
-
-
-def _run_recalculate(project_id: int):
-    _recalculate_timers.pop(project_id, None)
-    if project_id in _recalculate_in_progress:
-        return
-    _recalculate_in_progress.add(project_id)
-    try:
-        from app.models import Project
-        from app.services.project_rollup import recalculate_project
-
-        if not Project.objects.filter(pk=project_id).exists():
-            return
-        recalculate_project(project_id)
-    except Project.DoesNotExist:
-        return
-    except Exception as exc:
-        logger.exception('[project signals] recalculate failed project=%s: %s', project_id, exc)
-    finally:
-        _recalculate_in_progress.discard(project_id)
-
-
-def _schedule_recalculate(project_id: int):
-    existing = _recalculate_timers.get(project_id)
-    if existing is not None:
-        existing.cancel()
-
-    timer = threading.Timer(_RECALCULATE_DEBOUNCE_SEC, _run_recalculate, args=(project_id,))
-    timer.daemon = True
-    _recalculate_timers[project_id] = timer
-    timer.start()

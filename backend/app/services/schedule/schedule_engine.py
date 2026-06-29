@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from app.models import Project, ProjectScheduleDependency
 from app.services.engines.base import EngineValidation
@@ -47,9 +47,11 @@ class ScheduleResult:
     impact_summary: ImpactSummary = field(default_factory=ImpactSummary)
     affected_count: int = 0
     warnings: List[str] = field(default_factory=list)
+    # In-memory planned_progress per entity key (preview only — not persisted)
+    planned_progress_preview: Dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
-        return {
+        d = {
             'project_id': self.project_id,
             'schedule_mode': self.schedule_mode,
             'preview': self.preview,
@@ -58,6 +60,9 @@ class ScheduleResult:
             'affected_count': self.affected_count,
             'warnings': self.warnings,
         }
+        if self.planned_progress_preview:
+            d['planned_progress_preview'] = self.planned_progress_preview
+        return d
 
 
 def _compute_impact(state: ScheduleState, changes: List[DateChange]) -> ImpactSummary:
@@ -140,7 +145,19 @@ class ScheduleEngine:
 
     @staticmethod
     def preview(project_id: int, trigger: dict) -> ScheduleResult:
-        project, _state, changes, impact = _compute_schedule(project_id, trigger)
+        project, state, changes, impact = _compute_schedule(project_id, trigger)
+
+        # Compute planned_progress in-memory using new dates so the preview
+        # UI can show accurate SPI/variance without waiting for an apply.
+        from datetime import date as date_type
+        from app.services.project_planned_progress import calc_planned_progress
+        as_of = date_type.today()
+        planned_progress_preview: Dict[str, int] = {}
+        for key in state.starts:
+            start = state.starts.get(key)
+            finish = state.finishes.get(key)
+            planned_progress_preview[key] = calc_planned_progress(start, finish, as_of)
+
         return ScheduleResult(
             project_id=project_id,
             schedule_mode=project.schedule_mode,
@@ -148,6 +165,7 @@ class ScheduleEngine:
             changes=[c.to_dict() for c in changes],
             impact_summary=impact,
             affected_count=len(changes),
+            planned_progress_preview=planned_progress_preview,
         )
 
     @staticmethod

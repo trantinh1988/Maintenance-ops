@@ -51,6 +51,14 @@ def calc_planned_progress(
     finish_date,
     as_of: Optional[date] = None,
 ) -> int:
+    """
+    Planned progress as of `as_of` date (inclusive span, consistent with calc_duration_days).
+
+    Both total_days and elapsed use inclusive counting so a task that spans Mon–Wed
+    is 3 days, and on Tue (day 2 of 3) the planned progress is round(2/3*100) = 67%.
+    The boundary `as_of >= finish_date` returns 100 early, so the finish day itself
+    always yields 100%.
+    """
     if not start_date or not finish_date:
         return 0
     as_of = as_of or date.today()
@@ -58,10 +66,10 @@ def calc_planned_progress(
         return 0
     if as_of >= finish_date:
         return 100
-    total_days = (finish_date - start_date).days
+    total_days = (finish_date - start_date).days + 1  # inclusive duration
     if total_days <= 0:
         return 100
-    elapsed = (as_of - start_date).days
+    elapsed = (as_of - start_date).days + 1  # inclusive elapsed (1 on start day)
     return min(100, max(0, round(elapsed / total_days * 100)))
 
 

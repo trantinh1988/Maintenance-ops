@@ -330,7 +330,11 @@ const ProjectDetail = () => {
       return
     }
     try {
-      const all = await getAllPaginatedData('/project-task-documents/', {}, { maxPages: 20 })
+      const all = await getAllPaginatedData(
+        '/project-task-documents/',
+        { task__project: id },
+        { maxPages: 20 }
+      )
       setAllDocuments(all.filter((d) => taskIds.has(d.task)))
     } catch (e) {
       console.error(e)
@@ -431,7 +435,6 @@ const ProjectDetail = () => {
       order: values.order ?? 0,
       weight: values.weight ?? 0,
       status: values.status || 'pending',
-      progress_percent: values.progress_percent ?? 0,
       start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
       planned_end_date: values.planned_end_date
         ? values.planned_end_date.format('YYYY-MM-DD')
@@ -666,9 +669,10 @@ const ProjectDetail = () => {
   const handleSyncTaskAssigneesOnly = useCallback(
     async (taskId, assigneeIds) => {
       await syncTaskAssignees(taskId, assigneeIds || [])
-      await loadTasks()
+      // Refresh workspace (wbs-tree + dashboard) so assignees appear in Gantt immediately
+      await refreshWorkspaceData()
     },
-    [loadTasks]
+    [refreshWorkspaceData]
   )
 
   const refreshWorkspace = useCallback(async () => {
@@ -1126,11 +1130,6 @@ const ProjectDetail = () => {
             </Col>
             <Col span={8}>
               <Form.Item name="weight" label="Trọng số (%)">
-                <InputNumber min={0} max={100} style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="progress_percent" label="Tiến độ (%)">
                 <InputNumber min={0} max={100} style={{ width: '100%' }} />
               </Form.Item>
             </Col>

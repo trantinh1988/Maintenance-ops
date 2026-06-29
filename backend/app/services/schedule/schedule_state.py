@@ -234,29 +234,56 @@ class ScheduleState:
         return changes
 
     def persist(self) -> None:
-        """Write current dates to database."""
+        """
+        Write current dates to database using bulk_update to avoid N+1 writes.
+        Project is saved individually (single row). Phases, Items, and Tasks use
+        bulk_update so the entire schedule persist is O(4 queries) instead of
+        O(num_phases + num_items + num_tasks + 1).
+        """
+        from django.utils import timezone
+        now = timezone.now()
+
+        # Project (single row — save individually)
         project = Project.objects.get(pk=self.project_id)
         pk = EntityRef('project', self.project_id).key()
         project.start_date = self.starts.get(pk)
         project.planned_end_date = self.finishes.get(pk)
+        project.updated_at = now
         project.save(update_fields=['start_date', 'planned_end_date', 'updated_at'])
 
-        for phase in ProjectPhase.objects.filter(project_id=self.project_id):
+        # Phases — bulk_update
+        phases = list(ProjectPhase.objects.filter(project_id=self.project_id))
+        for phase in phases:
             key = EntityRef('phase', phase.id).key()
             phase.start_date = self.starts.get(key)
             phase.planned_end_date = self.finishes.get(key)
-            phase.save(update_fields=['start_date', 'planned_end_date', 'updated_at'])
+            phase.updated_at = now
+        if phases:
+            ProjectPhase.objects.bulk_update(
+                phases, ['start_date', 'planned_end_date', 'updated_at']
+            )
 
-        for item in ProjectItem.objects.filter(phase__project_id=self.project_id):
+        # Items — bulk_update
+        items = list(ProjectItem.objects.filter(phase__project_id=self.project_id))
+        for item in items:
             key = EntityRef('item', item.id).key()
             item.start_date = self.starts.get(key)
             item.planned_end_date = self.finishes.get(key)
-            item.save(update_fields=['start_date', 'planned_end_date', 'updated_at'])
+            item.updated_at = now
+        if items:
+            ProjectItem.objects.bulk_update(
+                items, ['start_date', 'planned_end_date', 'updated_at']
+            )
 
-        for task in ProjectTask.objects.filter(project_id=self.project_id):
+        # Tasks — bulk_update (also recompute duration_days)
+        tasks = list(ProjectTask.objects.filter(project_id=self.project_id))
+        for task in tasks:
             key = EntityRef('task', task.id).key()
             task.start_date = self.starts.get(key)
             task.due_date = self.finishes.get(key)
-            duration = calc_duration(task.start_date, task.due_date)
-            task.duration_days = duration
-            task.save(update_fields=['start_date', 'due_date', 'duration_days', 'updated_at'])
+            task.duration_days = calc_duration(task.start_date, task.due_date)
+            task.updated_at = now
+        if tasks:
+            ProjectTask.objects.bulk_update(
+                tasks, ['start_date', 'due_date', 'duration_days', 'updated_at']
+            )
