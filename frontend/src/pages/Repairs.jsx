@@ -361,17 +361,9 @@ const Repairs = () => {
     e.target.value = ''
   }
 
-  const handleViewDetail = (repair) => {
+  const handleViewDetail = async (repair) => {
+    // Mở modal ngay với data từ list (tránh delay), sau đó fetch đầy đủ (có ảnh)
     setSelectedRepair(repair)
-    const assignedToIds = repair.assigned_to_ids || []
-    const actualCost = repair.actual_cost != null ? parseFloat(repair.actual_cost) : null
-    detailForm.setFieldsValue({
-      actual_return_date: repair.actual_return_date ? dayjs(repair.actual_return_date) : null,
-      assigned_to_ids: Array.isArray(assignedToIds) ? assignedToIds : [],
-      technical_report: repair.technical_report || '',
-      status: repair.status || 'received',
-      actual_cost: actualCost,
-    })
     setBeforeImageFiles((prev) => {
       prev.forEach((f) => { if (f?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(f.preview) })
       return []
@@ -387,6 +379,35 @@ const Repairs = () => {
     setBeforeImageRemovedSlots([])
     setAfterImageRemovedSlots([])
     setDetailModalVisible(true)
+
+    // Fetch full repair (RepairSerializer có đầy đủ trường ảnh, technical_report...)
+    // List API dùng RepairListSerializer — không trả ảnh
+    try {
+      const resp = await api.get(`/repairs/${repair.id}/`)
+      const fullRepair = resp.data
+      setSelectedRepair(fullRepair)
+      const assignedToIds = fullRepair.assigned_to_ids || []
+      const actualCost = fullRepair.actual_cost != null ? parseFloat(fullRepair.actual_cost) : null
+      detailForm.setFieldsValue({
+        actual_return_date: fullRepair.actual_return_date ? dayjs(fullRepair.actual_return_date) : null,
+        assigned_to_ids: Array.isArray(assignedToIds) ? assignedToIds : [],
+        technical_report: fullRepair.technical_report || '',
+        status: fullRepair.status || 'received',
+        actual_cost: actualCost,
+      })
+    } catch (err) {
+      // fallback: dùng data từ list, set form với data có sẵn
+      console.error('Error fetching repair detail:', err)
+      const assignedToIds = repair.assigned_to_ids || []
+      const actualCost = repair.actual_cost != null ? parseFloat(repair.actual_cost) : null
+      detailForm.setFieldsValue({
+        actual_return_date: repair.actual_return_date ? dayjs(repair.actual_return_date) : null,
+        assigned_to_ids: Array.isArray(assignedToIds) ? assignedToIds : [],
+        technical_report: repair.technical_report || '',
+        status: repair.status || 'received',
+        actual_cost: actualCost,
+      })
+    }
   }
 
   const handleSaveDetail = async (values) => {
@@ -463,7 +484,9 @@ const Repairs = () => {
         })
       }
 
-      await api.patch(`/repairs/${selectedRepair.id}/`, formData)
+      const patchResp = await api.patch(`/repairs/${selectedRepair.id}/`, formData)
+      // Cập nhật selectedRepair với data đầy đủ từ server (có URL ảnh mới)
+      if (patchResp?.data) setSelectedRepair(patchResp.data)
 
       message.success('Lưu thông tin thành công')
 
