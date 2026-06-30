@@ -7,7 +7,6 @@ import {
   buildMonthSpans,
   buildWeekSpans,
   calcBarPosition,
-  calcBaselineBarPosition,
   calcTodayPosition,
 } from './ganttUtils'
 import {
@@ -23,22 +22,8 @@ import GanttTimeline from './GanttTimeline'
 import GanttGridLayers from './GanttGridLayers'
 import GanttBar from './GanttBar'
 import { canDragGanttBar } from './ganttBarDrag'
-import DependencyArrows from './DependencyArrows'
 import GanttZoomControl from './GanttZoomControl'
 import { useVirtualRange } from './useVirtualRange'
-
-const BaselineGhostBar = ({ baselineBar }) => {
-  if (!baselineBar) return null
-  return (
-    <div
-      className="gantt-baseline-bar"
-      style={{
-        left: `${baselineBar.left}%`,
-        width: `${baselineBar.width}%`,
-      }}
-    />
-  )
-}
 
 const readStoredZoom = () => readStoredGanttScale()
 
@@ -50,7 +35,6 @@ const GanttPanel = ({
   onSelectNode,
   canEditNode,
   onGanttDateChange,
-  dependencies = [],
   holidayProvider = defaultHolidayProvider,
 }) => {
   const hScrollRef = useRef(null)
@@ -252,17 +236,6 @@ const GanttPanel = ({
                 totalHeight={rowVirtual.totalSize || ROW_HEIGHT}
                 holidayProvider={holidayProvider}
               />
-              <DependencyArrows
-                dependencies={dependencies}
-                visibleRows={visibleRows}
-                rangeStart={rangeStart}
-                totalDays={totalDays}
-                chartWidth={chartWidth}
-                totalHeight={rowVirtual.totalSize || ROW_HEIGHT}
-                dayWidth={dayWidth}
-                scrollLeft={scrollLeft}
-                viewportWidth={viewportWidth}
-              />
               {todayPos != null && (
                 <>
                   <div className="gantt-today-line" style={{ left: `${todayPos}%` }} />
@@ -280,12 +253,10 @@ const GanttPanel = ({
               >
                 {windowRows.map((node) => {
                   const bar = calcBarPosition(node, rangeStart, totalDays)
-                  const baselineBar = calcBaselineBarPosition(node, rangeStart, totalDays)
-                  const rowClass = node.isCritical ? ' gantt-row-critical' : ''
                   return (
                     <div
                       key={node.key}
-                      className={`gantt-row${rowClass}`}
+                      className="gantt-row"
                       style={{
                         width: chartWidth,
                         height: ROW_HEIGHT,
@@ -297,7 +268,6 @@ const GanttPanel = ({
                         className="gantt-row-track"
                         style={{ width: chartWidth, height: ROW_HEIGHT }}
                       >
-                        <BaselineGhostBar baselineBar={baselineBar} />
                         <GanttBar
                           node={node}
                           bar={bar}

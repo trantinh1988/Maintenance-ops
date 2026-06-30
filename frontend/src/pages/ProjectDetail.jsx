@@ -119,7 +119,6 @@ const ProjectDetail = () => {
   const [taskModalParent, setTaskModalParent] = useState(null)
   const [allDocuments, setAllDocuments] = useState([])
   const [wbsTree, setWbsTree] = useState([])
-  const [scheduleDependencies, setScheduleDependencies] = useState([])
   const [reportModalOpen, setReportModalOpen] = useState(false)
   const [teamRefreshToken, setTeamRefreshToken] = useState(0)
   const [schedulePreviewOpen, setSchedulePreviewOpen] = useState(false)
@@ -178,7 +177,6 @@ const ProjectDetail = () => {
           setProject({
             ...dash.project,
             version: wbsData?.version ?? dash.project?.version,
-            active_baseline: wbsData?.active_baseline_id ?? dash.project?.active_baseline,
           })
           setStats(dash.stats)
         }
@@ -189,7 +187,6 @@ const ProjectDetail = () => {
             tasks: freshTasks,
           })
         )
-        setScheduleDependencies(wbsData?.dependencies || [])
       } catch (error) {
         console.error('[refreshWorkspaceData]', error)
       }
@@ -895,7 +892,6 @@ const ProjectDetail = () => {
           onSyncTaskAssignees={handleSyncTaskAssigneesOnly}
           onScheduleDateChange={handleScheduleDateChange}
           onScheduleModeChange={handleScheduleModeChange}
-          scheduleDependencies={scheduleDependencies}
         />
       ),
     },
@@ -1388,6 +1384,8 @@ const ProjectDetail = () => {
         open={reportModalOpen}
         projectId={id}
         projectName={project?.name}
+        projectStartDate={project?.start_date}
+        projectPlannedEndDate={project?.planned_end_date}
         onClose={() => setReportModalOpen(false)}
       />
     </div>

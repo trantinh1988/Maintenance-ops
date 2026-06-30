@@ -186,13 +186,16 @@ const sanitizeSheetName = (name, used) => {
 export const downloadProjectReportExcel = async (
   data,
   filenameBase,
-  { pageBreak = 'month' } = {},
+  { pageBreak = 'month', dateFrom, dateTo } = {},
 ) => {
   const XLSX = await import('xlsx-js-style')
 
   const { project, stats, rows } = data
-  const reportDate = data.generatedAt || dayjs()
-  const { min, max } = buildReportDateRange(project, rows, reportDate)
+  const reportDate = data.reportDate || data.generatedAt || dayjs()
+  const { min, max, isCustomRange } = buildReportDateRange(project, rows, reportDate, {
+    dateFrom,
+    dateTo,
+  })
   const allDays = buildTimelineDays(min, max)
   const pages = splitTimelinePages(allDays, pageBreak)
   const wbsWidths = calcWbsColumnWidths(rows)
@@ -208,7 +211,11 @@ export const downloadProjectReportExcel = async (
       SPI: s.spi ?? '',
       'Task hoàn thành': s.tasks_completed ?? '',
       'Tổng task': s.tasks_total ?? '',
-      'Ngày báo cáo': data.generatedAt?.format?.('YYYY-MM-DD HH:mm') || '',
+      'Ngày báo cáo': reportDate.format('YYYY-MM-DD'),
+      'Timeline từ': min.format('YYYY-MM-DD'),
+      'Timeline đến': max.format('YYYY-MM-DD'),
+      'Timeline tùy chọn': isCustomRange ? 'Có' : 'Không (tự động)',
+      'Xuất lúc': data.generatedAt?.format?.('YYYY-MM-DD HH:mm') || '',
       'Chia trang timeline': pageBreak,
       'Nguồn dữ liệu': 'GET /projects/{id}/wbs-tree/',
       'Phiên bản WBS': data.version ?? '',

@@ -1,37 +1,85 @@
-import { useState } from 'react'
-import { Modal, Radio, Space, message } from 'antd'
+import { useEffect, useState } from 'react'
+import { Modal, Radio, Space, DatePicker, message } from 'antd'
+import dayjs from 'dayjs'
 import { loadLogoHTML } from '../../../utils/reportLogo'
-import { loadProjectReportData } from './projectReportData'
+import { loadProjectReportData, REPORT_MAX_TIMELINE_DAYS } from './projectReportData'
 import { buildReportHtml, openReportPrintWindow } from './projectReportHtml'
 import { downloadProjectReportExcel } from './projectReportExcel'
 
-const ProjectReportExportModal = ({ open, projectId, projectName, onClose }) => {
+const { RangePicker } = DatePicker
+
+const ProjectReportExportModal = ({
+  open,
+  projectId,
+  projectName,
+  projectStartDate,
+  projectPlannedEndDate,
+  onClose,
+}) => {
   const [format, setFormat] = useState('pdf')
   const [pageBreak, setPageBreak] = useState('month')
+  const [reportDate, setReportDate] = useState(() => dayjs())
+  const [timelineRange, setTimelineRange] = useState(null)
   const [loading, setLoading] = useState(false)
 
+  useEffect(() => {
+    if (!open) return
+    setFormat('pdf')
+    setPageBreak('month')
+    setReportDate(dayjs())
+    setTimelineRange(null)
+  }, [open, projectId])
+
+  const buildExportOptions = () => {
+    const pageBreakMode = pageBreak === 'none' ? 'none' : pageBreak
+    const options = { pageBreak: pageBreakMode }
+
+    if (timelineRange?.[0] && timelineRange?.[1]) {
+      options.dateFrom = timelineRange[0].format('YYYY-MM-DD')
+      options.dateTo = timelineRange[1].format('YYYY-MM-DD')
+    }
+
+    return options
+  }
+
+  const validateExport = () => {
+    if (timelineRange && (!timelineRange[0] || !timelineRange[1])) {
+      message.warning('Vui lòng chọn đủ từ ngày và đến ngày cho khoảng timeline')
+      return false
+    }
+
+    if (timelineRange?.[0] && timelineRange?.[1]) {
+      const days = timelineRange[1].diff(timelineRange[0], 'day')
+      if (days > REPORT_MAX_TIMELINE_DAYS) {
+        message.warning(`Khoảng timeline tối đa ${REPORT_MAX_TIMELINE_DAYS} ngày`)
+        return false
+      }
+    }
+
+    return true
+  }
+
   const handleExport = async () => {
-    if (!projectId) return
+    if (!projectId || !validateExport()) return
+
     setLoading(true)
     const hide = message.loading('Đang tải dữ liệu báo cáo (wbs-tree)...', 0)
+    const exportOptions = buildExportOptions()
+    const asOf = reportDate.format('YYYY-MM-DD')
+
     try {
-      const data = await loadProjectReportData(projectId)
+      const data = await loadProjectReportData(projectId, { asOf })
       hide()
 
       if (format === 'excel') {
-        await downloadProjectReportExcel(data, projectName || data.project?.code, {
-          pageBreak: pageBreak === 'none' ? 'none' : pageBreak,
-        })
+        await downloadProjectReportExcel(data, projectName || data.project?.code, exportOptions)
         message.success('Đã tải file Excel')
         onClose?.()
         return
       }
 
       const logoHtml = await loadLogoHTML()
-      const html = buildReportHtml(data, {
-        pageBreak: pageBreak === 'none' ? 'none' : pageBreak,
-        logoHtml,
-      })
+      const html = buildReportHtml(data, { ...exportOptions, logoHtml })
       openReportPrintWindow(html)
       message.success('Đang mở báo cáo PDF...')
       onClose?.()
@@ -63,6 +111,43 @@ const ProjectReportExportModal = ({ open, projectId, projectName, onClose }) => 
             <Radio value="excel">Excel (.xlsx)</Radio>
           </Radio.Group>
         </div>
+
+        <div>
+          <div style={{ marginBottom: 8, fontWeight: 600 }}>Ngày báo cáo</div>
+          <DatePicker
+            style={{ width: '100%' }}
+            format="DD/MM/YYYY"
+            value={reportDate}
+            onChange={(value) => setReportDate(value || dayjs())}
+            allowClear={false}
+          />
+          <div style={{ marginTop: 4, fontSize: 12, color: '#666' }}>
+            Tiến độ và trạng thái quá hạn trên Gantt được tính tại ngày này.
+          </div>
+        </div>
+
+        <div>
+          <div style={{ marginBottom: 8, fontWeight: 600 }}>Khoảng timeline (tùy chọn)</div>
+          <RangePicker
+            style={{ width: '100%' }}
+            format="DD/MM/YYYY"
+            placeholder={['Từ ngày', 'Đến ngày']}
+            value={timelineRange}
+            onChange={setTimelineRange}
+            allowEmpty={[true, true]}
+          />
+          <div style={{ marginTop: 4, fontSize: 12, color: '#666' }}>
+            Để trống = tự động theo lịch dự án và WBS (tối đa {REPORT_MAX_TIMELINE_DAYS} ngày).
+            {projectStartDate || projectPlannedEndDate ? (
+              <>
+                {' '}
+                Dự án: {projectStartDate ? dayjs(projectStartDate).format('DD/MM/YYYY') : '—'} →{' '}
+                {projectPlannedEndDate ? dayjs(projectPlannedEndDate).format('DD/MM/YYYY') : '—'}
+              </>
+            ) : null}
+          </div>
+        </div>
+
         {format === 'pdf' && (
           <div>
             <div style={{ marginBottom: 8, fontWeight: 600 }}>Chia trang timeline</div>

@@ -555,7 +555,6 @@ const WbsTreeTable = ({
         rowClassName={(record) => {
           const classes = []
           if (record.key === focusedCell.rowKey) classes.push('wbs-row-active')
-          if (record.isCritical) classes.push('wbs-row-critical')
           return classes.join(' ')
         }}
         expandable={{

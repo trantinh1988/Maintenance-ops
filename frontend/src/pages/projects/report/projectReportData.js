@@ -4,10 +4,16 @@ import { fetchWbsTree } from '../api/projectApi'
 import { mapWbsTreeResponse } from '../workspace/mapWbsTreeResponse'
 import { flattenAllRows } from '../workspace/buildWbsTree'
 
+export const REPORT_MAX_TIMELINE_DAYS = 365
+
 /** Single source: wbs-tree + dashboard meta (Sprint 5). */
-export const loadProjectReportData = async (projectId) => {
+export const loadProjectReportData = async (projectId, { asOf } = {}) => {
+  const asOfIso = asOf
+    ? (dayjs.isDayjs(asOf) ? asOf : dayjs(asOf)).format('YYYY-MM-DD')
+    : undefined
+
   const [wbsData, dashRes] = await Promise.all([
-    fetchWbsTree(projectId),
+    fetchWbsTree(projectId, { asOf: asOfIso }),
     api.get(`/projects/${projectId}/dashboard/`),
   ])
   const dash = getResponseObject(dashRes)
@@ -31,38 +37,58 @@ export const loadProjectReportData = async (projectId) => {
     tree,
     rows,
     generatedAt: dayjs(),
-    asOf: wbsData?.as_of,
+    reportDate: asOfIso ? dayjs(asOfIso) : dayjs(),
+    asOf: wbsData?.as_of || asOfIso,
     version: wbsData?.version,
   }
 }
 
-export const buildReportDateRange = (project, rows, reportDate = dayjs()) => {
-  let min = project?.start_date ? dayjs(project.start_date) : null
-  let max = project?.planned_end_date ? dayjs(project.planned_end_date) : null
+export const buildReportDateRange = (
+  project,
+  rows,
+  reportDate = dayjs(),
+  { dateFrom, dateTo } = {},
+) => {
+  let min
+  let max
+  let isCustomRange = false
 
-  rows.forEach((node) => {
-    if (node.startDate) {
-      const s = dayjs(node.startDate)
-      if (!min || s.isBefore(min)) min = s
+  if (dateFrom && dateTo) {
+    min = dayjs(dateFrom).startOf('day')
+    max = dayjs(dateTo).startOf('day')
+    if (max.isBefore(min, 'day')) {
+      const swap = min
+      min = max
+      max = swap
     }
-    if (node.finishDate) {
-      const e = dayjs(node.finishDate)
-      if (!max || e.isAfter(max)) max = e
-    }
-  })
+    isCustomRange = true
+  } else {
+    min = project?.start_date ? dayjs(project.start_date) : null
+    max = project?.planned_end_date ? dayjs(project.planned_end_date) : null
 
-  if (!min) min = reportDate.startOf('month')
-  if (!max) max = min.add(30, 'day')
+    rows.forEach((node) => {
+      if (node.startDate) {
+        const s = dayjs(node.startDate)
+        if (!min || s.isBefore(min)) min = s
+      }
+      if (node.finishDate) {
+        const e = dayjs(node.finishDate)
+        if (!max || e.isAfter(max)) max = e
+      }
+    })
 
-  min = min.startOf('day')
-  max = max.endOf('month').startOf('day')
+    if (!min) min = reportDate.startOf('month')
+    if (!max) max = min.add(30, 'day')
 
-  const MAX_DAYS = 365
-  if (max.diff(min, 'day') > MAX_DAYS) {
-    max = min.add(MAX_DAYS, 'day')
+    min = min.startOf('day')
+    max = max.endOf('month').startOf('day')
   }
 
-  return { min, max }
+  if (max.diff(min, 'day') > REPORT_MAX_TIMELINE_DAYS) {
+    max = min.add(REPORT_MAX_TIMELINE_DAYS, 'day')
+  }
+
+  return { min, max, isCustomRange }
 }
 
 export const buildTimelineDays = (min, max) => {

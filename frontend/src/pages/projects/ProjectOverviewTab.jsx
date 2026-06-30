@@ -8,7 +8,6 @@ import {
   TableOutlined,
   WarningOutlined,
   ApartmentOutlined,
-  FlagOutlined,
   TeamOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -89,17 +88,6 @@ const ProjectOverviewTab = ({
   wbsTree = [],
   onGoWorkspace,
 }) => {
-  const criticalCount = useMemo(() => {
-    if (!wbsTree?.length) return 0
-    const walk = (nodes) =>
-      nodes.reduce((count, node) => {
-        let c = node.isCritical ? 1 : 0
-        if (node.children?.length) c += walk(node.children)
-        return count + c
-      }, 0)
-    return walk(wbsTree)
-  }, [wbsTree])
-
   const phaseRows = useMemo(() => {
     const root = wbsTree?.[0]
     const wbsPhases = (root?.children || []).filter(
@@ -249,16 +237,6 @@ const ProjectOverviewTab = ({
         </Col>
         <Col {...STAT_COL}>
           <StatCard
-            title="Đường găng"
-            value={criticalCount}
-            icon={FlagOutlined}
-            color={criticalCount > 0 ? '#c00000' : '#8c8c8c'}
-            sub="hoạt động critical"
-            loading={loading}
-          />
-        </Col>
-        <Col {...STAT_COL}>
-          <StatCard
             title="Thành viên"
             value={stats?.assignments_count ?? 0}
             icon={TeamOutlined}
@@ -340,14 +318,12 @@ const ProjectOverviewTab = ({
           <tr>
             <th>Chế độ lịch</th>
             <td>{getOptionLabel(SCHEDULE_MODE_OPTIONS, project?.schedule_mode || 'manual')}</td>
-            <th>Baseline</th>
-            <td>{project?.active_baseline ? `#${project.active_baseline} (đang dùng)` : 'Chưa có'}</td>
-          </tr>
-          <tr>
             <th>Phiên bản WBS</th>
             <td>{project?.version ?? '—'}</td>
+          </tr>
+          <tr>
             <th>Xuất báo cáo</th>
-            <td>PDF / Excel — WBS + Gantt (header trang)</td>
+            <td colSpan={3}>PDF / Excel — WBS + Gantt (header trang)</td>
           </tr>
           <tr>
             <th>Phạm vi</th>

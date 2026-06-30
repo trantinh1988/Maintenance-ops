@@ -132,14 +132,6 @@ export const isWeekendDay = (d) => {
   return day === 0 || day === 6
 }
 
-export const entityRefToNodeKey = (entityType, entityId) => {
-  if (entityType === 'project') return `project-${entityId}`
-  if (entityType === 'phase') return `phase-${entityId}`
-  if (entityType === 'item') return `item-${entityId}`
-  if (entityType === 'task' || entityType === 'subtask') return `task-${entityId}`
-  return `${entityType}-${entityId}`
-}
-
 /**
  * Milestone: a true zero-duration event.
  *
@@ -226,50 +218,7 @@ export const calcBarPosition = (node, rangeStart, totalDays) => {
     isPhase: node.nodeType === NODE_TYPES.PHASE,
     isOverdue: isOverdueBar,
     progress,
-    isCritical: node.isCritical ?? false,
   }
-}
-
-/** Baseline comparison bar (ghost) from baselineStart / baselineFinish */
-export const calcBaselineBarPosition = (node, rangeStart, totalDays) => {
-  const startRaw = node.baselineStart
-  const endRaw = node.baselineFinish || node.baselineStart
-  if (!startRaw && !endRaw) return null
-  if (!node.showGanttBar && !node.isSummary) return null
-
-  const start = dayjs(startRaw || endRaw).startOf('day')
-  const end = dayjs(endRaw || startRaw).startOf('day')
-  const range = dayjs(rangeStart).startOf('day')
-
-  const startOffset = start.diff(range, 'day')
-  const duration = Math.max(end.diff(start, 'day') + 1, 1)
-  const left = (startOffset / totalDays) * 100
-  const width = (duration / totalDays) * 100
-  if (left + width < 0 || left > 100) return null
-
-  return {
-    left: Math.max(left, 0),
-    width: Math.min(width, 100 - Math.max(left, 0)),
-  }
-}
-
-/** Pixel X for dependency connector (finish edge or milestone center). */
-export const calcBarFinishPx = (node, rangeStart, totalDays, chartWidth) => {
-  const bar = calcBarPosition(node, rangeStart, totalDays)
-  if (!bar) return null
-  if (bar.variant === 'milestone') {
-    return (bar.center / 100) * chartWidth
-  }
-  return ((bar.left + bar.width) / 100) * chartWidth
-}
-
-export const calcBarStartPx = (node, rangeStart, totalDays, chartWidth) => {
-  const bar = calcBarPosition(node, rangeStart, totalDays)
-  if (!bar) return null
-  if (bar.variant === 'milestone') {
-    return (bar.center / 100) * chartWidth
-  }
-  return (bar.left / 100) * chartWidth
 }
 
 /** Today marker position as percentage */

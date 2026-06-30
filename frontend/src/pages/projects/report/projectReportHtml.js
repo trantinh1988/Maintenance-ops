@@ -154,10 +154,16 @@ const REPORT_STYLES = `
   @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 `
 
-export const buildReportHtml = (data, { pageBreak = 'month', logoHtml = '' } = {}) => {
+export const buildReportHtml = (
+  data,
+  { pageBreak = 'month', logoHtml = '', dateFrom, dateTo } = {},
+) => {
   const { project, stats, rows } = data
-  const reportDate = data.generatedAt || dayjs()
-  const { min, max } = buildReportDateRange(project, rows, reportDate)
+  const reportDate = data.reportDate || data.generatedAt || dayjs()
+  const { min, max, isCustomRange } = buildReportDateRange(project, rows, reportDate, {
+    dateFrom,
+    dateTo,
+  })
   const allDays = buildTimelineDays(min, max)
   const pages = splitTimelinePages(allDays, pageBreak)
   const wbsWidths = calcWbsColumnWidths(rows)
@@ -193,6 +199,7 @@ export const buildReportHtml = (data, { pageBreak = 'month', logoHtml = '' } = {
               <div><span>Dự án:</span> ${escapeHtml(project.name)} (${escapeHtml(project.code)})</div>
               <div><span>Ngày bắt đầu:</span> ${projectStartStr}</div>
               <div><span>Ngày báo cáo:</span> ${reportDateStr}</div>
+              <div><span>Timeline:</span> ${fmtShort(min)} — ${fmtShort(max)}${isCustomRange ? ' (tùy chọn)' : ''}</div>
               <div><span>QL dự án:</span> ${escapeHtml(project.manager_name || project.project_manager_name || '—')}</div>
             </div>
             ${kpiStrip}

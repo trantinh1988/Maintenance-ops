@@ -166,14 +166,13 @@ const GanttBar = ({
         ? ' summary'
         : ''
 
-  const criticalClass = bar.isCritical ? ' critical' : ''
   const dragClass = canDrag ? ' draggable' : ''
   const draggingClass = isDragging ? ' dragging' : ''
 
   return (
     <Tooltip title={title} open={isDragging ? true : undefined}>
       <div
-        className={`gantt-bar${variantClass}${criticalClass}${dragClass}${draggingClass}${bar.isOverdue ? ' overdue' : ''}`}
+        className={`gantt-bar${variantClass}${dragClass}${draggingClass}${bar.isOverdue ? ' overdue' : ''}`}
         style={{
           left: `${displayBar.left}%`,
           width: `${displayBar.width}%`,

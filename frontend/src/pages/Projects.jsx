@@ -879,6 +879,8 @@ const Projects = () => {
         open={!!reportProject}
         projectId={reportProject?.id}
         projectName={reportProject?.name}
+        projectStartDate={reportProject?.start_date}
+        projectPlannedEndDate={reportProject?.planned_end_date}
         onClose={() => setReportProject(null)}
       />
     </div>
