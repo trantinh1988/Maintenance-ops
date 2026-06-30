@@ -94,29 +94,30 @@ class UserSerializer(serializers.ModelSerializer):
             counter += 1
         return username
     
-    def _ensure_unique_email(self, email, username):
+    def _ensure_unique_email(self, email, username, role=None):
         """Tránh trùng email khi tạo tài khoản mới (vd. project_manager từ nhân viên)."""
-        if not email or not str(email).strip():
-            base_email = f"{username}@example.com"
-            email = base_email
-            counter = 1
-            while User.objects.filter(email=email).exists():
-                email = f"{username}{counter}@example.com"
+        username = (username or '').strip() or 'user'
+        preferred = (email or '').strip()
+
+        def unique_from_local(local_part, domain):
+            domain = domain or 'example.com'
+            local = (local_part or username).lower().replace(' ', '')
+            candidate = f"{local}@{domain}"
+            counter = 0
+            while User.objects.filter(email=candidate).exists():
                 counter += 1
-            return email
+                candidate = f"{local}{counter}@{domain}"
+            return candidate
 
-        email = str(email).strip()
-        if not User.objects.filter(email=email).exists():
-            return email
+        if preferred and not User.objects.filter(email=preferred).exists():
+            return preferred
 
-        local, _, domain = email.partition('@')
-        domain = domain or 'example.com'
-        counter = 1
-        candidate = f"{local}+login{counter}@{domain}"
-        while User.objects.filter(email=candidate).exists():
-            counter += 1
-            candidate = f"{local}+login{counter}@{domain}"
-        return candidate
+        if preferred and '@' in preferred:
+            local, _, domain = preferred.partition('@')
+            # project_manager trùng email nhân viên → email theo username, cùng domain
+            return unique_from_local(username, domain)
+
+        return unique_from_local(username, 'example.com')
     
     def create(self, validated_data):
         password = validated_data.pop('password', None)
@@ -124,6 +125,7 @@ class UserSerializer(serializers.ModelSerializer):
         email = validated_data.pop('email', None)
         phone = validated_data.get('phone', None)
         full_name = validated_data.get('full_name', None)
+        role = validated_data.get('role')
         
         # Xử lý username: loại bỏ khoảng trắng và kiểm tra rỗng
         if username:
@@ -132,30 +134,22 @@ class UserSerializer(serializers.ModelSerializer):
             # Auto-generate username if not provided
             username = self.generate_username(email=email, phone=phone, full_name=full_name)
         
-        # Xử lý email: loại bỏ khoảng trắng; tự sinh nếu trống hoặc trùng user khác
+        # Xử lý email: ưu tiên email nhân viên; nếu trùng thì sinh theo username
         if email:
-            email = email.strip()
-        email = self._ensure_unique_email(email, username)
+            email = str(email).strip()
+        email = self._ensure_unique_email(email, username, role=role)
         
         # Auto-generate default password if not provided (for employees)
         if not password or (isinstance(password, str) and not password.strip()):
             # Generate default password: username + "123456"
             password = f"{username}123456"
         
-        try:
-            user = User.objects.create_user(
-                username=username,
-                email=email,
-                password=password,
-                **validated_data
-            )
-        except Exception as e:
-            err = str(e).lower()
-            if 'email' in err or 'duplicate' in err or 'unique' in err:
-                raise serializers.ValidationError({
-                    'email': 'Email đã được sử dụng. Hệ thống không thể tạo email thay thế — vui lòng để trống email.',
-                })
-            raise
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+            **validated_data
+        )
         return user
     
     def update(self, instance, validated_data):

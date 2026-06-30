@@ -178,9 +178,12 @@ const Users = () => {
         // Create user
         const submitData = { ...restValues, permissions }
 
-        // Tài khoản project_manager từ nhân viên: không gửi email nhân viên (trùng unique)
+        // project_manager: luôn gửi email nhân viên (backend tự xử lý nếu trùng với tài khoản technician)
         if (submitData.role === 'project_manager' && _employeeSource) {
-          delete submitData.email
+          const emp = employeeUsers.find((u) => u.id === _employeeSource)
+          if (emp?.email) {
+            submitData.email = emp.email
+          }
         }
         
         // Đối với tab "Nhân viên": không gửi username và password
@@ -855,7 +858,7 @@ const Users = () => {
                       full_name: emp.full_name,
                       phone: emp.phone || '',
                       department: emp.department || '',
-                      email: '',
+                      email: emp.email || '',
                     })
                   }
                 }}
@@ -893,15 +896,23 @@ const Users = () => {
             <Input placeholder="Nhập phòng ban" />
           </Form.Item>
           
-          {/* 4. Email - Không bắt buộc */}
+          {/* 4. Email */}
           <Form.Item
             name="email"
             label="Email"
             rules={[
               { type: 'email', message: 'Email không hợp lệ' },
             ]}
+            help={
+              isProjectManagerCreate
+                ? 'Email lấy từ nhân viên. Nếu email đã dùng cho tài khoản Nhân viên, hệ thống tự tạo email theo tên đăng nhập (cùng domain).'
+                : undefined
+            }
           >
-            <Input placeholder="Nhập email (không bắt buộc)" />
+            <Input
+              placeholder={isProjectManagerCreate ? 'Chọn nhân viên ở trên' : 'Nhập email (không bắt buộc)'}
+              disabled={isProjectManagerCreate}
+            />
           </Form.Item>
           
           {/* 5. Vai trò - Bắt buộc */}
