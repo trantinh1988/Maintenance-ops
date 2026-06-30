@@ -11,14 +11,29 @@ const calcDurationDays = (start, end) => {
 }
 
 const taskPlannedDays = (task) => {
+  const fromDates = calcDurationDays(task.start_date, task.due_date)
+  if (fromDates) return fromDates
   const stored = parseInt(task.duration_days, 10)
   if (stored > 0) return stored
-  return calcDurationDays(task.start_date, task.due_date) || 1
+  return 1
 }
 
 const taskActualDays = (task) => {
   if (task.status !== 'completed') return 0
-  return calcDurationDays(task.start_date, task.completed_date || task.due_date) || 0
+  if (task.start_date && task.completed_date) {
+    return calcDurationDays(task.start_date, task.completed_date) || 0
+  }
+  if (task.start_date && task.due_date) {
+    return calcDurationDays(task.start_date, task.due_date) || 0
+  }
+  const stored = parseInt(task.duration_days, 10)
+  return stored > 0 ? stored : 0
+}
+
+const projectPlannedDays = (proj) => {
+  const fromDates = calcDurationDays(proj?.start_date, proj?.planned_end_date)
+  if (fromDates) return fromDates
+  return 0
 }
 
 const splitDays = (totalDays, count, index) => {
@@ -209,12 +224,18 @@ export const buildPersonnelContributionLocal = ({
 
   scaledPersonnel.sort((a, b) => a.name.localeCompare(b.name, 'vi'))
 
+  const assignedTasks = tasks.filter((t) => (t.assignments || []).length > 0)
+  const summaryPlanned =
+    projectPlannedDays(project) ||
+    assignedTasks.reduce((s, t) => s + taskPlannedDays(t), 0)
+  const summaryActual = assignedTasks.reduce((s, t) => s + taskActualDays(t), 0)
+
   const summary = {
     total_personnel: scaledPersonnel.length,
     registered_count: scaledPersonnel.filter((p) => !p.workspace_only).length,
     workspace_only_count: scaledPersonnel.filter((p) => p.workspace_only).length,
-    total_planned_days: scaledPersonnel.reduce((s, p) => s + p.planned_days, 0),
-    total_actual_days: scaledPersonnel.reduce((s, p) => s + p.actual_days, 0),
+    total_planned_days: summaryPlanned,
+    total_actual_days: summaryActual,
     total_tasks_assigned: totalAssignedTasks,
   }
 

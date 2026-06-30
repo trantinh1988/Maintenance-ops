@@ -114,3 +114,55 @@ class PersonnelContributionTests(TestCase):
         manager = next(p for p in data['personnel'] if p['user_id'] == self.manager.id)
         self.assertEqual(manager['weighted_contribution'], 0)
         self.assertEqual(data['summary']['total_tasks_assigned'], 1)
+
+    def test_planned_days_prefers_dates_over_stale_duration_cache(self):
+        """Khớp cột Số ngày Workspace — tính từ ngày, không dùng duration_days cache cũ."""
+        self.task.duration_days = 5
+        self.task.save(update_fields=['duration_days'])
+        data = compute_personnel_contribution(self.project.id)
+        worker = next(p for p in data['personnel'] if p['user_id'] == self.worker.id)
+        # 05/01→15/01 = 11 ngày / 2 người → 6 + 5
+        self.assertEqual(worker['planned_days'], 6)
+        task_row = worker['tasks'][0]
+        self.assertEqual(task_row['planned_days'], 6)
+
+    def test_summary_uses_project_calendar_days_not_person_sum(self):
+        """Tổng Ngày KH/TH khớp dự án & CV — không cộng trùng theo từng NS."""
+        self.project.start_date = date(2026, 6, 29)
+        self.project.planned_end_date = date(2026, 6, 30)
+        self.project.save(update_fields=['start_date', 'planned_end_date'])
+
+        task_a = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='CV A',
+            duration_days=2,
+            start_date=date(2026, 6, 29),
+            due_date=date(2026, 6, 29),
+            completed_date=date(2026, 6, 29),
+            status='completed',
+            progress_percent=100,
+        )
+        task_b = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='CV B',
+            duration_days=2,
+            start_date=date(2026, 6, 30),
+            due_date=date(2026, 6, 30),
+            status='in_progress',
+            progress_percent=50,
+        )
+        ProjectTaskAssignment.objects.create(task=task_a, user=self.manager)
+        ProjectTaskAssignment.objects.create(task=task_b, user=self.workspace_only)
+
+        data = compute_personnel_contribution(self.project.id)
+        summary = data['summary']
+        # Dòng dự án Workspace: 29/06→30/06 = 2 ngày
+        self.assertEqual(summary['total_planned_days'], 2)
+        # Chỉ CV A hoàn thành, 1 ngày — không cộng theo NS
+        self.assertEqual(summary['total_actual_days'], 1)
+        person_planned_sum = sum(p['planned_days'] for p in data['personnel'])
+        self.assertGreater(person_planned_sum, summary['total_planned_days'])

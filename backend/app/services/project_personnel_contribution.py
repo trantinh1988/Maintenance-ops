@@ -36,12 +36,14 @@ def _to_iso(value) -> Optional[str]:
 
 
 def _task_planned_days(task: ProjectTask) -> int:
-    """Số ngày kế hoạch — khớp cột Số ngày trên Workspace."""
+    """Số ngày kế hoạch — khớp cột Số ngày trên Workspace (tính từ ngày, không dùng cache cũ)."""
+    if task.start_date and task.due_date:
+        from_dates = calc_duration_days(task.start_date, task.due_date)
+        if from_dates:
+            return from_dates
     duration = int(task.duration_days or 0)
     if duration > 0:
         return duration
-    if task.start_date and task.due_date:
-        return calc_duration_days(task.start_date, task.due_date) or 1
     return 1
 
 
@@ -51,7 +53,10 @@ def _task_actual_days(task: ProjectTask) -> int:
         return 0
     if task.start_date and task.completed_date:
         return calc_duration_days(task.start_date, task.completed_date) or 0
-    return _task_planned_days(task) if task.status == 'completed' else 0
+    if task.start_date and task.due_date:
+        return calc_duration_days(task.start_date, task.due_date) or 0
+    duration = int(task.duration_days or 0)
+    return duration if duration > 0 else 0
 
 
 def _split_days(total_days: int, assignee_count: int, assignee_index: int) -> int:
@@ -324,11 +329,13 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
     phase_acc: Dict[int, Dict[int, PhaseContribution]] = defaultdict(dict)
     item_acc: Dict[int, Dict[int, ItemContribution]] = defaultdict(dict)
     total_assigned_tasks = 0
+    assigned_tasks: List[ProjectTask] = []
 
     for task in tasks:
         assignments = list(task.assignments.all())
         if not assignments:
             continue
+        assigned_tasks.append(task)
         total_assigned_tasks += 1
         assignee_count = len(assignments)
         planned_total = _task_planned_days(task)
@@ -462,8 +469,11 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
         p.name,
     ))
 
-    summary_planned = sum(p.planned_days for p in result_list)
-    summary_actual = sum(p.actual_days for p in result_list)
+    summary_planned = calc_duration_days(project.start_date, project.planned_end_date) or 0
+    if not summary_planned and assigned_tasks:
+        summary_planned = sum(_task_planned_days(t) for t in assigned_tasks)
+    # Ngày TH tổng: mỗi CV tính một lần (không cộng theo từng người được giao)
+    summary_actual = sum(_task_actual_days(t) for t in assigned_tasks)
 
     return {
         'project_id': project_id,

@@ -339,8 +339,12 @@ const ProjectTeamTab = ({
           {summary && (
             <>
               <Tag>Tổng: {summary.total_personnel} NS</Tag>
-              <Tag>Ngày KH: {formatDaysWithUnit(readSummaryPlannedDays(summary))}</Tag>
-              <Tag>Ngày TH: {formatDaysWithUnit(readSummaryActualDays(summary), { actual: true })}</Tag>
+              <Tooltip title="Số ngày kế hoạch dự án — khớp cột Số ngày trên Workspace (dòng dự án)">
+                <Tag>Ngày KH: {formatDaysWithUnit(readSummaryPlannedDays(summary))}</Tag>
+              </Tooltip>
+              <Tooltip title="Tổng ngày thực tế các CV đã hoàn thành (mỗi CV tính một lần, không cộng theo NS)">
+                <Tag>Ngày TH: {formatDaysWithUnit(readSummaryActualDays(summary), { actual: true })}</Tag>
+              </Tooltip>
             </>
           )}
         </Space>
