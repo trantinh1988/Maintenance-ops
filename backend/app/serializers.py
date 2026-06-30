@@ -1,4 +1,9 @@
 import os
+import re
+import unicodedata
+import logging
+
+from django.db import IntegrityError
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -15,6 +20,7 @@ from .models import (
 )
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -94,14 +100,36 @@ class UserSerializer(serializers.ModelSerializer):
             counter += 1
         return username
     
+    @staticmethod
+    def _sanitize_email_local(raw):
+        if not raw:
+            return 'user'
+        text = unicodedata.normalize('NFD', str(raw))
+        text = ''.join(c for c in text if unicodedata.category(c) != 'Mn')
+        text = text.lower().replace(' ', '')
+        text = re.sub(r'[^a-z0-9._+-]', '', text)
+        return (text[:64] or 'user')
+
+    @staticmethod
+    def _normalize_permissions(value):
+        if not value or not isinstance(value, dict):
+            return {}
+        cleaned = {}
+        for module, actions in value.items():
+            if isinstance(actions, dict):
+                cleaned[str(module)] = {
+                    str(k): bool(v) for k, v in actions.items()
+                }
+        return cleaned
+
     def _ensure_unique_email(self, email, username, role=None):
         """Tránh trùng email khi tạo tài khoản mới (vd. project_manager từ nhân viên)."""
         username = (username or '').strip() or 'user'
         preferred = (email or '').strip()
 
         def unique_from_local(local_part, domain):
-            domain = domain or 'example.com'
-            local = (local_part or username).lower().replace(' ', '')
+            domain = (domain or 'example.com').strip().lower()
+            local = self._sanitize_email_local(local_part or username)
             candidate = f"{local}@{domain}"
             counter = 0
             while User.objects.filter(email=candidate).exists():
@@ -109,12 +137,11 @@ class UserSerializer(serializers.ModelSerializer):
                 candidate = f"{local}{counter}@{domain}"
             return candidate
 
-        if preferred and not User.objects.filter(email=preferred).exists():
+        if preferred and '@' in preferred and not User.objects.filter(email=preferred).exists():
             return preferred
 
         if preferred and '@' in preferred:
-            local, _, domain = preferred.partition('@')
-            # project_manager trùng email nhân viên → email theo username, cùng domain
+            _, _, domain = preferred.partition('@')
             return unique_from_local(username, domain)
 
         return unique_from_local(username, 'example.com')
@@ -126,31 +153,66 @@ class UserSerializer(serializers.ModelSerializer):
         phone = validated_data.get('phone', None)
         full_name = validated_data.get('full_name', None)
         role = validated_data.get('role')
+
+        if 'permissions' in validated_data:
+            validated_data['permissions'] = self._normalize_permissions(validated_data.get('permissions'))
         
         # Xử lý username: loại bỏ khoảng trắng và kiểm tra rỗng
         if username:
             username = username.strip()
         if not username:
-            # Auto-generate username if not provided
             username = self.generate_username(email=email, phone=phone, full_name=full_name)
+
+        if User.objects.filter(username=username).exists():
+            raise serializers.ValidationError({'username': 'Tên đăng nhập đã tồn tại'})
         
-        # Xử lý email: ưu tiên email nhân viên; nếu trùng thì sinh theo username
         if email:
             email = str(email).strip()
         email = self._ensure_unique_email(email, username, role=role)
         
-        # Auto-generate default password if not provided (for employees)
         if not password or (isinstance(password, str) and not password.strip()):
-            # Generate default password: username + "123456"
             password = f"{username}123456"
-        
-        user = User.objects.create_user(
-            username=username,
-            email=email,
-            password=password,
-            **validated_data
-        )
-        return user
+
+        try:
+            return User.objects.create_user(
+                username=username,
+                email=email,
+                password=password,
+                **validated_data
+            )
+        except IntegrityError as exc:
+            err = str(exc).lower()
+            logger.warning('[UserSerializer.create] IntegrityError: %s', exc)
+            if 'username' in err:
+                raise serializers.ValidationError({'username': 'Tên đăng nhập đã tồn tại'})
+            if 'email' in err:
+                retry_email = self._ensure_unique_email(None, f"{username}pm", role=role)
+                try:
+                    return User.objects.create_user(
+                        username=username,
+                        email=retry_email,
+                        password=password,
+                        **validated_data
+                    )
+                except IntegrityError as retry_exc:
+                    logger.error('[UserSerializer.create] email retry failed: %s', retry_exc)
+                    raise serializers.ValidationError({
+                        'email': 'Không thể tạo email duy nhất. Thử đổi tên đăng nhập.',
+                    })
+            raise serializers.ValidationError({
+                'detail': 'Không thể tạo người dùng — dữ liệu trùng hoặc không hợp lệ.',
+            })
+        except ValueError as exc:
+            logger.warning('[UserSerializer.create] ValueError: %s', exc)
+            raise serializers.ValidationError({'detail': str(exc)})
+        except Exception as exc:
+            err = str(exc).lower()
+            logger.exception('[UserSerializer.create] unexpected error')
+            if 'unknown column' in err or 'permissions' in err and 'does not exist' in err:
+                raise serializers.ValidationError({
+                    'detail': 'Database chưa cập nhật. Chạy: python3 manage.py migrate app --noinput',
+                })
+            raise
     
     def update(self, instance, validated_data):
         password = validated_data.pop('password', None)

@@ -5,6 +5,7 @@ import logging
 import os
 import hashlib
 from rest_framework import viewsets
+from rest_framework import serializers as drf_serializers
 from rest_framework import status as http_status
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
@@ -738,6 +739,24 @@ class UserViewSet(viewsets.ModelViewSet):
         """Get current user info - tất cả user đều có quyền"""
         serializer = self.get_serializer(request.user)
         return Response(serializer.data)
+
+    def create(self, request, *args, **kwargs):
+        try:
+            return super().create(request, *args, **kwargs)
+        except drf_serializers.ValidationError:
+            raise
+        except Exception as exc:
+            logger.exception('[USER CREATE] failed: %s', exc)
+            err = str(exc).lower()
+            if 'unknown column' in err or 'does not exist' in err:
+                return Response(
+                    {'detail': 'Database chưa cập nhật. Chạy: python3 manage.py migrate app --noinput'},
+                    status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+            return Response(
+                {'detail': f'Không thể tạo người dùng: {exc}'},
+                status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
     
     def destroy(self, request, *args, **kwargs):
         """
