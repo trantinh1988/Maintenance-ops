@@ -13,22 +13,30 @@ class UserRole:
     ADMIN = 'admin'
     MANAGER = 'manager'
     TECHNICIAN = 'technician'
+    PROJECT_MANAGER = 'project_manager'
     
     CHOICES = [
         (ADMIN, 'Administrator'),
         (MANAGER, 'Manager'),
         (TECHNICIAN, 'Technician'),
+        (PROJECT_MANAGER, 'Project Manager'),
     ]
     
     @classmethod
     def get_all(cls):
         """Get all role codes"""
-        return [cls.ADMIN, cls.MANAGER, cls.TECHNICIAN]
+        return [cls.ADMIN, cls.MANAGER, cls.TECHNICIAN, cls.PROJECT_MANAGER]
     
     @classmethod
     def is_valid(cls, role):
-        """Check if role is valid"""
-        return role in cls.get_all()
+        """Check if role is valid (built-in or registered in roles table)."""
+        if role in cls.get_all():
+            return True
+        try:
+            from app.models import Role
+            return Role.objects.filter(code=role, status='active').exists()
+        except Exception:
+            return False
 
 
 # =====================================================

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Form, Input, Button, Card, message } from 'antd'
 import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import { useAuthStore } from '../store/authStore'
+import { getDefaultRoute } from '../utils/permissions'
 import { useNavigate } from 'react-router-dom'
 import { cancelAllPendingRequests } from '../utils/api'
 
@@ -24,7 +25,8 @@ const Login = () => {
       
       if (result.success) {
         message.success('Đăng nhập thành công!')
-        navigate('/')
+        const loggedInUser = useAuthStore.getState().user
+        navigate(getDefaultRoute(loggedInUser))
       } else {
         const errorMsg = result.message || 'Đăng nhập thất bại'
         console.error('[Login] Login failed:', errorMsg)

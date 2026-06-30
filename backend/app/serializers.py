@@ -94,6 +94,30 @@ class UserSerializer(serializers.ModelSerializer):
             counter += 1
         return username
     
+    def _ensure_unique_email(self, email, username):
+        """Tránh trùng email khi tạo tài khoản mới (vd. project_manager từ nhân viên)."""
+        if not email or not str(email).strip():
+            base_email = f"{username}@example.com"
+            email = base_email
+            counter = 1
+            while User.objects.filter(email=email).exists():
+                email = f"{username}{counter}@example.com"
+                counter += 1
+            return email
+
+        email = str(email).strip()
+        if not User.objects.filter(email=email).exists():
+            return email
+
+        local, _, domain = email.partition('@')
+        domain = domain or 'example.com'
+        counter = 1
+        candidate = f"{local}+login{counter}@{domain}"
+        while User.objects.filter(email=candidate).exists():
+            counter += 1
+            candidate = f"{local}+login{counter}@{domain}"
+        return candidate
+    
     def create(self, validated_data):
         password = validated_data.pop('password', None)
         username = validated_data.pop('username', None)
@@ -108,30 +132,30 @@ class UserSerializer(serializers.ModelSerializer):
             # Auto-generate username if not provided
             username = self.generate_username(email=email, phone=phone, full_name=full_name)
         
-        # Xử lý email: loại bỏ khoảng trắng và kiểm tra rỗng
+        # Xử lý email: loại bỏ khoảng trắng; tự sinh nếu trống hoặc trùng user khác
         if email:
             email = email.strip()
-        if not email:
-            # Email is optional, but if not provided, use a placeholder
-            # Đảm bảo email là unique
-            base_email = f"{username}@example.com"
-            email = base_email
-            counter = 1
-            while User.objects.filter(email=email).exists():
-                email = f"{username}{counter}@example.com"
-                counter += 1
+        email = self._ensure_unique_email(email, username)
         
         # Auto-generate default password if not provided (for employees)
         if not password or (isinstance(password, str) and not password.strip()):
             # Generate default password: username + "123456"
             password = f"{username}123456"
         
-        user = User.objects.create_user(
-            username=username,
-            email=email,
-            password=password,
-            **validated_data
-        )
+        try:
+            user = User.objects.create_user(
+                username=username,
+                email=email,
+                password=password,
+                **validated_data
+            )
+        except Exception as e:
+            err = str(e).lower()
+            if 'email' in err or 'duplicate' in err or 'unique' in err:
+                raise serializers.ValidationError({
+                    'email': 'Email đã được sử dụng. Hệ thống không thể tạo email thay thế — vui lòng để trống email.',
+                })
+            raise
         return user
     
     def update(self, instance, validated_data):

@@ -82,7 +82,10 @@ class UserService:
         Returns:
             True if valid, False otherwise
         """
-        return UserRole.is_valid(role)
+        from ..models import Role
+        if UserRole.is_valid(role):
+            return True
+        return Role.objects.filter(code=role, status='active').exists()
     
     @staticmethod
     def validate_status(status: str) -> bool:

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   Layout,
@@ -39,6 +39,7 @@ import {
   ProjectOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
+import { filterMenuItems } from '../../utils/permissions'
 import api, { getResponseData } from '../../utils/api'
 import { fetchDashboardSummary, getStoredOperatingYear, peekDashboardSummaryCache } from '../../utils/apiCache'
 import { setVisibleInterval } from '../../utils/visibilityPoll'
@@ -282,7 +283,10 @@ const AppLayout = () => {
     children: systemMenuChildren,
   }] : []
 
-  const menuItems = [...baseMenuItems, ...adminMenuItems]
+  const menuItems = useMemo(
+    () => filterMenuItems([...baseMenuItems, ...adminMenuItems], user),
+    [user]
+  )
 
   const userMenuItems = [
     {

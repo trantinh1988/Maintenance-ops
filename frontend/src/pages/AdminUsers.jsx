@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Table, Tag, Card, Row, Col, Statistic, Avatar, Space, Button, Empty, Input, Modal, Form, Select, message, Popconfirm, Badge, Tooltip, Divider } from 'antd'
 import { UserOutlined, ReloadOutlined, SearchOutlined, SafetyOutlined, PlusOutlined, EditOutlined, DeleteOutlined, LockOutlined, CheckCircleOutlined, DashboardOutlined, ProjectOutlined, HomeOutlined, ToolOutlined, SettingOutlined, AlertOutlined, TeamOutlined, BarChartOutlined, UsergroupAddOutlined } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { mergeSystemRoles, permissionsForRoleCode } from '../utils/rolePermissions'
 
 // Định nghĩa các hạng mục và quyền
 const MODULES = [
@@ -57,10 +58,10 @@ const AdminUsers = () => {
     try {
       const response = await api.get('/roles')
       const rolesData = getResponseData(response)
-      setRoles(rolesData || [])
+      setRoles(mergeSystemRoles(rolesData || []))
     } catch (error) {
       console.error('Error fetching roles:', error)
-      setRoles([])
+      setRoles(mergeSystemRoles([]))
     }
   }
 
@@ -177,7 +178,7 @@ const AdminUsers = () => {
     try {
       // Lấy permissions từ role đã chọn
       const selectedRoleData = roles.find(r => r.code === values.role)
-      const permissions = selectedRoleData?.permissions || {}
+      const permissions = permissionsForRoleCode(values.role, selectedRoleData)
       
       const submitData = {
         ...values,

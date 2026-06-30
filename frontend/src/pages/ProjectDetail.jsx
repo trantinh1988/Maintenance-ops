@@ -974,6 +974,20 @@ const ProjectDetail = () => {
 
   return (
     <div className="project-detail-page" style={{ padding: '0 4px' }}>
+      {access.isObserver && (
+        <div
+          style={{
+            marginBottom: 12,
+            padding: '8px 12px',
+            background: '#fff7e6',
+            border: '1px solid #ffd591',
+            borderRadius: 8,
+            color: '#ad6800',
+          }}
+        >
+          Chế độ xem — bạn không phải quản lý dự án này nên không thể chỉnh sửa.
+        </div>
+      )}
       <div className="project-detail-header">
         <Space wrap>
           <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/projects')}>

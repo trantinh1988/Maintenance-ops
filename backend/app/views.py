@@ -697,6 +697,11 @@ from .serializers import (
     ConstructionWorkSerializer, ConstructionWorkListSerializer, WarrantyProjectSerializer,
     BackupSerializer, LoginHistorySerializer, SystemLogSerializer
 )
+from .mixins.project_access import (
+    ProjectRelatedAccessMixin,
+    ProjectViewSetAccessMixin,
+    project_edit_required,
+)
 from .permissions import IsAdminUser, IsAdminOrReadOnly, IsAdminOrManager, IsAdminOrManagerOrReadOnly
 from .constants import UserRole, Status, IncidentStatus, RepairStatus, WarrantyStatus
 from .services import UserService
@@ -2483,7 +2488,7 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 # PROJECT MODULE VIEWSETS
 # =====================================================
 
-class ProjectViewSet(viewsets.ModelViewSet):
+class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
     queryset = Project.objects.select_related(
         'organization', 'building', 'created_by', 'project_manager',
         'accepted_by', 'closed_by'
@@ -2499,18 +2504,15 @@ class ProjectViewSet(viewsets.ModelViewSet):
         return ProjectSerializer
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        from app.services.project_access import filter_projects_queryset_for_user
+
+        queryset = filter_projects_queryset_for_user(super().get_queryset(), self.request.user)
         if self.action == 'retrieve':
             queryset = queryset.prefetch_related(
                 Prefetch('phases', queryset=ProjectPhase.objects.prefetch_related('items')),
                 'assignments',
             )
         return queryset
-
-    def perform_create(self, serializer):
-        """Override create to set created_by"""
-        # Set created_by to current user
-        serializer.save(created_by=self.request.user)
 
     def list(self, request, *args, **kwargs):
         try:
@@ -2902,6 +2904,9 @@ class ProjectViewSet(viewsets.ModelViewSet):
                 'baselines': [s.to_dict() for s in summaries],
             })
 
+        from app.services.project_access import ensure_can_edit_project
+        ensure_can_edit_project(request.user, project)
+
         ser = ProjectBaselineCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
@@ -2927,6 +2932,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         methods=['post'],
         url_path=r'baselines/(?P<baseline_id>[0-9]+)/activate',
     )
+    @project_edit_required
     def activate_baseline(self, request, pk=None, baseline_id=None):
         from app.services.project_baseline import activate_baseline as activate_svc
         from app.serializers import ProjectBaselineSerializer
@@ -2947,6 +2953,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         })
 
     @action(detail=True, methods=['post'], url_path='critical-path/recalculate')
+    @project_edit_required
     def recalculate_critical_path(self, request, pk=None):
         """Recompute CPM and persist task.is_critical flags."""
         from app.services.project_critical_path import recalculate_and_persist_critical_path
@@ -2956,6 +2963,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         return Response(result.to_dict())
 
     @action(detail=True, methods=['post'])
+    @project_edit_required
     def recalculate(self, request, pk=None):
         """Recalculate full project rollup (progress, planned progress, weights)."""
         from app.services.project_recalc_executor import RecalculateExecutor
@@ -3037,6 +3045,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         return Response(result)
 
     @action(detail=True, methods=['post'], url_path='schedule/apply')
+    @project_edit_required
     def schedule_apply(self, request, pk=None):
         from app.services.project_concurrency import ProjectVersionConflictError
         from app.services.project_orchestrator import apply_schedule_change
@@ -3071,6 +3080,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         return Response(ProjectScheduleLogSerializer(logs, many=True).data)
 
     @action(detail=True, methods=['post'])
+    @project_edit_required
     def update_progress(self, request, pk=None):
         """Update project overall progress via full recalculate."""
         from app.services.project_rollup import recalculate_project
@@ -3085,6 +3095,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         })
 
     @action(detail=True, methods=['post'])
+    @project_edit_required
     def accept(self, request, pk=None):
         """Accept project (nghiệm thu)"""
         project = self.get_object()
@@ -3128,6 +3139,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         return Response(ProjectAcceptanceSerializer(acceptance).data)
 
     @action(detail=True, methods=['post'])
+    @project_edit_required
     def close(self, request, pk=None):
         """Close project (đóng dự án)"""
         project = self.get_object()
@@ -3148,6 +3160,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         return Response(ProjectSerializer(project).data)
 
     @action(detail=True, methods=['post'])
+    @project_edit_required
     def convert_to_maintenance(self, request, pk=None):
         """Convert project to maintenance contract"""
         project = self.get_object()
@@ -3213,10 +3226,15 @@ class ProjectViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):
         """KPI tổng hợp toàn bộ module dự án"""
+        from app.services.project_access import filter_projects_queryset_for_user
+
         today = date.today()
         active_statuses = ['planning', 'in_progress', 'pending_acceptance']
 
-        projects_qs = Project.objects.all()
+        projects_qs = filter_projects_queryset_for_user(
+            Project.objects.all(), request.user
+        )
+        project_ids = list(projects_qs.values_list('id', flat=True))
 
         total_projects = projects_qs.count()
         in_progress = projects_qs.filter(status='in_progress').count()
@@ -3227,7 +3245,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         overdue_tasks = 0
 
         try:
-            tasks_qs = ProjectTask.objects.all()
+            tasks_qs = ProjectTask.objects.filter(project_id__in=project_ids) if project_ids else ProjectTask.objects.none()
             total_tasks = tasks_qs.count()
             completed_tasks = tasks_qs.filter(status='completed').count()
             in_progress_tasks = tasks_qs.filter(status='in_progress').count()
@@ -3424,7 +3442,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         })
 
 
-class ProjectPhaseViewSet(viewsets.ModelViewSet):
+class ProjectPhaseViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectPhase.objects.select_related('project').prefetch_related('items')
     serializer_class = ProjectPhaseSerializer
     permission_classes = [IsAuthenticated]
@@ -3449,7 +3467,7 @@ class ProjectPhaseViewSet(viewsets.ModelViewSet):
         })
 
 
-class ProjectItemViewSet(viewsets.ModelViewSet):
+class ProjectItemViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectItem.objects.select_related('phase', 'phase__project').prefetch_related('tasks')
     serializer_class = ProjectItemSerializer
     permission_classes = [IsAuthenticated]
@@ -3474,7 +3492,7 @@ class ProjectItemViewSet(viewsets.ModelViewSet):
         })
 
 
-class ProjectTaskViewSet(viewsets.ModelViewSet):
+class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     serializer_class = ProjectTaskSerializer
     permission_classes = [IsAuthenticated]
     filterset_fields = ['project', 'phase', 'item', 'status', 'priority', 'parent_task']
@@ -3508,7 +3526,7 @@ class ProjectTaskViewSet(viewsets.ModelViewSet):
         super().perform_destroy(instance)
 
 
-class ProjectTaskDocumentViewSet(viewsets.ModelViewSet):
+class ProjectTaskDocumentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectTaskDocument.objects.select_related('task', 'uploaded_by', 'task__project')
     serializer_class = ProjectTaskDocumentSerializer
     permission_classes = [IsAuthenticated]
@@ -3553,21 +3571,21 @@ class ProjectTaskDocumentViewSet(viewsets.ModelViewSet):
             )
 
 
-class ProjectTaskAssignmentViewSet(viewsets.ModelViewSet):
+class ProjectTaskAssignmentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectTaskAssignment.objects.select_related('task', 'user')
     serializer_class = ProjectTaskAssignmentSerializer
     permission_classes = [IsAuthenticated]
     filterset_fields = ['task', 'user', 'status', 'task__project']
 
 
-class ProjectAssignmentViewSet(viewsets.ModelViewSet):
+class ProjectAssignmentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectAssignment.objects.select_related('project', 'user')
     serializer_class = ProjectAssignmentSerializer
     permission_classes = [IsAuthenticated]
     filterset_fields = ['project', 'user', 'status']
 
 
-class ProjectScheduleDependencyViewSet(viewsets.ModelViewSet):
+class ProjectScheduleDependencyViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectScheduleDependency.objects.select_related('project')
     serializer_class = ProjectScheduleDependencySerializer
     permission_classes = [IsAuthenticated]

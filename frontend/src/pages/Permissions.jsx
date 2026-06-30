@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Table, Tag, Card, Row, Col, Space, Button, Modal, Form, Input, Select, message, Popconfirm, Checkbox, Divider } from 'antd'
 import { LockOutlined, ReloadOutlined, SafetyOutlined, PlusOutlined, EditOutlined, DeleteOutlined, CheckCircleOutlined, CloseCircleOutlined, DashboardOutlined, ProjectOutlined, HomeOutlined, ToolOutlined, SettingOutlined, AlertOutlined, TeamOutlined, BarChartOutlined, UsergroupAddOutlined } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { mergeSystemRoles } from '../utils/rolePermissions'
 
 const { Group: CheckboxGroup } = Checkbox
 const { TextArea } = Input
@@ -48,10 +49,10 @@ const Permissions = () => {
     try {
       setLoading(true)
       const response = await api.get('/roles')
-      setRoles(getResponseData(response))
+      setRoles(mergeSystemRoles(getResponseData(response) || []))
     } catch (error) {
       console.error('Error fetching roles:', error)
-      setRoles([])
+      setRoles(mergeSystemRoles([]))
     } finally {
       setLoading(false)
     }

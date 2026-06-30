@@ -53,12 +53,26 @@ import {
   findBuildingPath,
 } from './projects/buildingHelpers'
 import { ProjectReportExportModal } from './projects/ProjectReportExport'
+import { useAuthStore } from '../store/authStore'
+import { hasPermission } from '../utils/permissions'
+import { resolveProjectAccess } from './projects/permissions'
 
 const { TextArea } = Input
 const { Text } = Typography
 
+const PROJECT_LEADER_ROLES = ['admin', 'manager', 'project_manager']
+
+const ROLE_LABELS = {
+  admin: 'Quản trị viên',
+  manager: 'Quản lý',
+  project_manager: 'QL dự án',
+}
+
 const Projects = () => {
   const navigate = useNavigate()
+  const user = useAuthStore((state) => state.user)
+  const canCreateProject = user?.role === 'admin' || user?.role === 'manager' || hasPermission(user, 'projects', 'create')
+  const projectAccessFor = (record) => resolveProjectAccess(user, [], record)
   const [loading, setLoading] = useState(false)
   const [projects, setProjects] = useState([])
   const [total, setTotal] = useState(0)
@@ -146,6 +160,17 @@ const Projects = () => {
     [buildingsTree, selectedZoneId]
   )
 
+  const projectManagerOptions = useMemo(
+    () =>
+      users
+        .filter((u) => PROJECT_LEADER_ROLES.includes(u.role))
+        .map((u) => ({
+          value: u.id,
+          label: `${u.full_name || u.username}${ROLE_LABELS[u.role] ? ` — ${ROLE_LABELS[u.role]}` : ''}`,
+        })),
+    [users]
+  )
+
   const resetBuildingPicker = () => {
     setSelectedCategoryId(null)
     setSelectedZoneId(null)
@@ -156,7 +181,11 @@ const Projects = () => {
     setEditingProject(null)
     form.resetFields()
     resetBuildingPicker()
-    form.setFieldsValue({ status: 'planning' })
+    const defaults = { status: 'planning' }
+    if (user?.role === 'project_manager') {
+      defaults.project_manager = user.id
+    }
+    form.setFieldsValue(defaults)
     setModalVisible(true)
   }
 
@@ -374,12 +403,16 @@ const Projects = () => {
               Báo cáo
             </Button>
           </Tooltip>,
-          <Tooltip title="Sửa" key="edit">
-            <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(project)} />
-          </Tooltip>,
-          <Popconfirm key="del" title="Xóa dự án này?" onConfirm={() => handleDelete(project.id)}>
-            <Button type="link" danger icon={<DeleteOutlined />} />
-          </Popconfirm>,
+          ...(projectAccessFor(project).canEditProject ? [
+            <Tooltip title="Sửa" key="edit">
+              <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(project)} />
+            </Tooltip>,
+          ] : []),
+          ...(projectAccessFor(project).canDeleteProject ? [
+            <Popconfirm key="del" title="Xóa dự án này?" onConfirm={() => handleDelete(project.id)}>
+              <Button type="link" danger icon={<DeleteOutlined />} />
+            </Popconfirm>,
+          ] : []),
         ]}
       >
         {/* Header: code + status */}
@@ -559,12 +592,16 @@ const Projects = () => {
               onClick={() => handleExportReport(record)}
             />
           </Tooltip>
-          <Tooltip title="Sửa">
-            <Button type="text" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
-          </Tooltip>
-          <Popconfirm title="Xóa dự án này?" onConfirm={() => handleDelete(record.id)}>
-            <Button type="text" danger icon={<DeleteOutlined />} />
-          </Popconfirm>
+          {projectAccessFor(record).canEditProject && (
+            <Tooltip title="Sửa">
+              <Button type="text" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
+            </Tooltip>
+          )}
+          {projectAccessFor(record).canDeleteProject && (
+            <Popconfirm title="Xóa dự án này?" onConfirm={() => handleDelete(record.id)}>
+              <Button type="text" danger icon={<DeleteOutlined />} />
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -591,9 +628,11 @@ const Projects = () => {
             <Button icon={<ReloadOutlined />} onClick={() => { fetchProjects(); fetchSummary() }}>
               Tải lại
             </Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
-              Thêm dự án
-            </Button>
+            {canCreateProject && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
+                Thêm dự án
+              </Button>
+            )}
           </Space>
         }
       >
@@ -856,10 +895,11 @@ const Projects = () => {
               <Form.Item name="project_manager" label="Quản lý dự án">
                 <Select
                   placeholder="Chọn người quản lý"
-                  allowClear
+                  allowClear={user?.role !== 'project_manager'}
+                  disabled={user?.role === 'project_manager'}
                   showSearch
                   optionFilterProp="label"
-                  options={users.map((u) => ({ value: u.id, label: u.full_name || u.username }))}
+                  options={projectManagerOptions}
                 />
               </Form.Item>
             </Col>

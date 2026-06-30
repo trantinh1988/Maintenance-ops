@@ -67,7 +67,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
                         # Ghi login history (admin/manager) — không chặn response; prune chỉ khi vượt ngưỡng.
                         try:
                             from .models import LoginHistory, LOGIN_HISTORY_MAX_ROWS
-                            if user.role in ['admin', 'manager']:
+                            if user.role in ['admin', 'manager', 'project_manager']:
                                 try:
                                     ip_address = self.get_client_ip(request)
                                     user_agent = request.META.get('HTTP_USER_AGENT', '')

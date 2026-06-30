@@ -26,6 +26,8 @@ import Backup from './pages/Backup'
 import { useAuthStore } from './store/authStore'
 import ProtectedRoute from './components/ProtectedRoute'
 import AdminRoute from './components/AdminRoute'
+import PermissionRoute from './components/PermissionRoute'
+import { getDefaultRoute } from './utils/permissions'
 
 const Projects = lazy(() => import('./pages/Projects'))
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'))
@@ -38,6 +40,7 @@ const PageLoader = () => (
 
 function App() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+  const user = useAuthStore((state) => state.user)
 
   useEffect(() => {
     // localStorage persists across F5 but sessionStorage does not.
@@ -69,13 +72,15 @@ function App() {
       <Routes>
         <Route 
           path="/login" 
-          element={!isAuthenticated ? <Login /> : <Navigate to="/" replace />} 
+          element={!isAuthenticated ? <Login /> : <Navigate to={getDefaultRoute(user)} replace />}
         />
         <Route
           path="/"
           element={
             <ProtectedRoute>
-              <AppLayout />
+              <PermissionRoute>
+                <AppLayout />
+              </PermissionRoute>
             </ProtectedRoute>
           }
         >

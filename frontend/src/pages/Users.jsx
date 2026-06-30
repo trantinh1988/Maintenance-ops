@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Table, Tag, Card, Row, Col, Statistic, Avatar, Space, Button, Empty, Input, Tabs, Badge, Modal, Form, Select, message, Popconfirm, Tooltip } from 'antd'
 import { UserOutlined, ReloadOutlined, SafetyOutlined, UsergroupAddOutlined, PlusOutlined, EditOutlined, DeleteOutlined, SettingOutlined, HistoryOutlined } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { mergeSystemRoles, permissionsForRoleCode } from '../utils/rolePermissions'
 import dayjs from 'dayjs'
 
 const Users = () => {
@@ -15,16 +16,13 @@ const Users = () => {
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
   const [loginHistory, setLoginHistory] = useState([])
   const [loginHistoryLoading, setLoginHistoryLoading] = useState(false)
-  const [roles, setRoles] = useState([
-    { id: 'admin', code: 'admin', name: 'Quản trị viên', description: 'Quyền quản trị cao nhất', color: 'red' },
-    { id: 'manager', code: 'manager', name: 'Quản lý', description: 'Quyền quản lý và phân công công việc', color: 'orange' },
-    { id: 'technician', code: 'technician', name: 'Kỹ thuật viên', description: 'Quyền thực hiện công việc bảo trì', color: 'blue' },
-  ])
+  const [roles, setRoles] = useState([])
   const [form] = Form.useForm()
   const [roleForm] = Form.useForm()
 
   useEffect(() => {
     fetchUsers()
+    fetchRoles()
   }, [])
 
   useEffect(() => {
@@ -34,6 +32,17 @@ const Users = () => {
       fetchLoginHistory()
     }
   }, [activeTab])
+
+  const fetchRoles = async () => {
+    try {
+      const response = await api.get('/roles')
+      const rolesData = getResponseData(response) || []
+      setRoles(mergeSystemRoles(rolesData))
+    } catch (error) {
+      console.error('Error fetching roles:', error)
+      setRoles(mergeSystemRoles([]))
+    }
+  }
 
   const fetchUsers = async () => {
     try {
@@ -86,10 +95,18 @@ const Users = () => {
     return role?.name || roleCode
   }
 
-  // Tab "Quản trị": Hiển thị user có vai trò "admin" hoặc "manager"
-  const adminUsers = users.filter(user => user.role === 'admin' || user.role === 'manager')
-  // Tab "Nhân viên": Hiển thị các user còn lại (chủ yếu là "technician")
-  const employeeUsers = users.filter(user => user.role !== 'admin' && user.role !== 'manager')
+  const EMPLOYEE_ROLES = ['technician']
+  const adminUsers = users.filter((user) => !EMPLOYEE_ROLES.includes(user.role))
+  const employeeUsers = users.filter((user) => EMPLOYEE_ROLES.includes(user.role))
+
+  const selectedRoleCode = Form.useWatch('role', form)
+  const isProjectManagerCreate =
+    selectedRoleCode === 'project_manager' && !editingUser && activeTab === 'admin'
+
+  const rolesForUserForm =
+    activeTab === 'employee'
+      ? roles.filter((r) => r.code === 'technician')
+      : roles.filter((r) => r.code !== 'technician')
 
   const handleAddUser = (defaultRole = null) => {
     setEditingUser(null)
@@ -140,9 +157,12 @@ const Users = () => {
 
   const handleUserSubmit = async (values) => {
     try {
+      const selectedRole = roles.find((r) => r.code === values.role)
+      const permissions = permissionsForRoleCode(values.role, selectedRole)
+      const { employee_source_id: _employeeSource, ...restValues } = values
+
       if (editingUser) {
-        // Update user
-        const updateData = { ...values }
+        const updateData = { ...restValues, permissions }
         
         // Không gửi password nếu rỗng hoặc không có
         if (!updateData.password || updateData.password.trim() === '') {
@@ -156,7 +176,12 @@ const Users = () => {
         message.success('Cập nhật người dùng thành công')
       } else {
         // Create user
-        const submitData = { ...values }
+        const submitData = { ...restValues, permissions }
+
+        // Tài khoản project_manager từ nhân viên: không gửi email nhân viên (trùng unique)
+        if (submitData.role === 'project_manager' && _employeeSource) {
+          delete submitData.email
+        }
         
         // Đối với tab "Nhân viên": không gửi username và password
         if (activeTab === 'employee') {
@@ -178,12 +203,17 @@ const Users = () => {
       setEditingUser(null)
       fetchUsers()
     } catch (error) {
-      const errorMessage = error.response?.data?.detail || 
-                          error.response?.data?.message || 
-                          (error.response?.data && typeof error.response.data === 'object' && Object.keys(error.response.data).length > 0
-                            ? Object.entries(error.response.data).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : value}`).join('; ')
+      const data = error.response?.data
+      const errorMessage = data?.detail ||
+                          data?.message ||
+                          (data && typeof data === 'object' && !data.detail
+                            ? Object.entries(data).map(([key, value]) =>
+                                `${key}: ${Array.isArray(value) ? value.join(', ') : value}`
+                              ).join('; ')
                             : null) ||
-                          'Có lỗi xảy ra'
+                          (error.response?.status === 500
+                            ? 'Lỗi server (500). Kiểm tra log backend hoặc chạy migration: python3 manage.py migrate'
+                            : 'Có lỗi xảy ra')
       message.error(errorMessage || (editingUser ? 'Cập nhật người dùng thất bại' : 'Thêm người dùng thất bại'))
       console.error('Error saving user:', error)
       console.error('Error response:', error.response?.data)
@@ -207,41 +237,42 @@ const Users = () => {
     setRoleModalVisible(true)
   }
 
-  const handleDeleteRole = (roleId) => {
-    // Check if any user is using this role
-    const usersWithRole = users.filter(u => u.role === roleId)
+  const handleDeleteRole = async (role) => {
+    const usersWithRole = users.filter((u) => u.role === role.code)
     if (usersWithRole.length > 0) {
       message.warning(`Không thể xóa vai trò này vì có ${usersWithRole.length} người dùng đang sử dụng`)
       return
     }
-    setRoles(roles.filter(r => r.id !== roleId))
-    message.success('Xóa vai trò thành công')
+    try {
+      await api.delete(`/roles/${role.id}/`)
+      message.success('Xóa vai trò thành công')
+      fetchRoles()
+    } catch (error) {
+      message.error('Xóa vai trò thất bại')
+      console.error('Error deleting role:', error)
+    }
   }
 
   const handleRoleSubmit = async (values) => {
     try {
+      const submitData = {
+        ...values,
+        status: 'active',
+        permissions: editingRole?.permissions || {},
+      }
       if (editingRole) {
-        // Update role
-        setRoles(roles.map(r => 
-          r.id === editingRole.id 
-            ? { ...r, ...values, id: r.id }
-            : r
-        ))
+        await api.patch(`/roles/${editingRole.id}/`, submitData)
         message.success('Cập nhật vai trò thành công')
       } else {
-        // Create new role
-        const newRole = {
-          id: values.code,
-          ...values,
-        }
-        setRoles([...roles, newRole])
+        await api.post('/roles/', submitData)
         message.success('Thêm vai trò thành công')
       }
       setRoleModalVisible(false)
       roleForm.resetFields()
       setEditingRole(null)
+      fetchRoles()
     } catch (error) {
-      message.error('Có lỗi xảy ra')
+      message.error(editingRole ? 'Cập nhật vai trò thất bại' : 'Thêm vai trò thất bại')
       console.error('Error saving role:', error)
     }
   }
@@ -744,7 +775,7 @@ const Users = () => {
                             <Popconfirm
                               title="Bạn có chắc chắn muốn xóa vai trò này?"
                               description="Chỉ có thể xóa vai trò khi không có người dùng nào sử dụng"
-                              onConfirm={() => handleDeleteRole(record.id)}
+                              onConfirm={() => handleDeleteRole(record)}
                               okText="Xóa"
                               cancelText="Hủy"
                             >
@@ -802,6 +833,35 @@ const Users = () => {
               <Input placeholder="Nhập tên đăng nhập" disabled={!!editingUser} />
             </Form.Item>
           )}
+
+          {isProjectManagerCreate && (
+            <Form.Item
+              name="employee_source_id"
+              label="Chọn nhân viên"
+              rules={[{ required: true, message: 'Vui lòng chọn nhân viên từ danh sách Nhân viên' }]}
+            >
+              <Select
+                placeholder="Chọn từ danh sách Nhân viên"
+                showSearch
+                optionFilterProp="label"
+                options={employeeUsers.map((u) => ({
+                  value: u.id,
+                  label: `${u.full_name || u.username}${u.department ? ` — ${u.department}` : ''}`,
+                }))}
+                onChange={(userId) => {
+                  const emp = employeeUsers.find((u) => u.id === userId)
+                  if (emp) {
+                    form.setFieldsValue({
+                      full_name: emp.full_name,
+                      phone: emp.phone || '',
+                      department: emp.department || '',
+                      email: '',
+                    })
+                  }
+                }}
+              />
+            </Form.Item>
+          )}
           
           {/* 1. Họ và tên - Bắt buộc */}
           <Form.Item
@@ -809,7 +869,10 @@ const Users = () => {
             label="Họ và tên"
             rules={[{ required: true, message: 'Vui lòng nhập họ và tên' }]}
           >
-            <Input placeholder="Nhập họ và tên" />
+            <Input
+              placeholder={isProjectManagerCreate ? 'Chọn nhân viên ở trên' : 'Nhập họ và tên'}
+              disabled={isProjectManagerCreate}
+            />
           </Form.Item>
           
           {/* 2. Số điện thoại - Bắt buộc */}
@@ -848,7 +911,7 @@ const Users = () => {
             rules={[{ required: true, message: 'Vui lòng chọn vai trò' }]}
           >
             <Select placeholder="Chọn vai trò">
-              {roles.map(role => (
+              {rolesForUserForm.map((role) => (
                 <Select.Option key={role.code} value={role.code}>
                   {role.name}
                 </Select.Option>
