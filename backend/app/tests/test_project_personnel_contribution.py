@@ -166,3 +166,39 @@ class PersonnelContributionTests(TestCase):
         self.assertEqual(summary['total_actual_days'], 1)
         person_planned_sum = sum(p['planned_days'] for p in data['personnel'])
         self.assertGreater(person_planned_sum, summary['total_planned_days'])
+
+    def test_participation_dates_from_workspace_not_stale_team_dates(self):
+        """Tham gia từ/đến lấy từ ngày CV Workspace — không bị ghi đè bởi ngày team cũ."""
+        pa = ProjectAssignment.objects.get(project=self.project, user=self.manager)
+        pa.participation_from = date(2026, 6, 30)
+        pa.participation_to = date(2026, 6, 30)
+        pa.save(update_fields=['participation_from', 'participation_to'])
+
+        task_early = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='CV sớm',
+            start_date=date(2026, 6, 29),
+            due_date=date(2026, 6, 29),
+            status='completed',
+            progress_percent=100,
+        )
+        task_late = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='CV muộn',
+            start_date=date(2026, 6, 30),
+            due_date=date(2026, 6, 30),
+            status='in_progress',
+            progress_percent=50,
+        )
+        ProjectTaskAssignment.objects.create(task=task_early, user=self.manager)
+        ProjectTaskAssignment.objects.create(task=task_late, user=self.manager)
+
+        data = compute_personnel_contribution(self.project.id)
+        manager = next(p for p in data['personnel'] if p['user_id'] == self.manager.id)
+
+        self.assertEqual(manager['participation_from'], '2026-06-29')
+        self.assertEqual(manager['participation_to'], '2026-06-30')

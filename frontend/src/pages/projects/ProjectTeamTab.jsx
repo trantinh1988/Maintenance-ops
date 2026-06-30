@@ -40,7 +40,12 @@ const fmtDate = (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—')
 const fmtDateTime = (d) => (d ? dayjs(d).format('DD/MM/YYYY HH:mm') : '—')
 
 const canEditParticipationDates = (record, access) =>
-  Boolean(record.assignment_id && !record.workspace_only && access?.canManageTeam)
+  Boolean(
+    record.assignment_id &&
+      !record.workspace_only &&
+      access?.canManageTeam &&
+      !(record.tasks_count > 0),
+  )
 
 const ParticipationDateCell = ({ value, record, field, access, onUpdateParticipationDates }) => {
   if (!canEditParticipationDates(record, access) || !onUpdateParticipationDates) {
@@ -193,7 +198,11 @@ const ProjectTeamTab = ({
       render: (r, record) => record.project_role_label || getOptionLabel(PROJECT_ROLE_OPTIONS, r),
     },
     {
-      title: 'Tham gia từ',
+      title: (
+        <Tooltip title="Tự cập nhật từ ngày Bắt đầu / Kết thúc các CV trên Workspace (sớm nhất → muộn nhất)">
+          Tham gia từ
+        </Tooltip>
+      ),
       dataIndex: 'participation_from',
       key: 'from',
       width: 130,
@@ -214,7 +223,11 @@ const ProjectTeamTab = ({
       },
     },
     {
-      title: 'Đến',
+      title: (
+        <Tooltip title="Tự cập nhật từ ngày Bắt đầu / Kết thúc các CV trên Workspace (sớm nhất → muộn nhất)">
+          Đến
+        </Tooltip>
+      ),
       dataIndex: 'participation_to',
       key: 'to',
       width: 130,

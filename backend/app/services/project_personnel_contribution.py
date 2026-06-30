@@ -316,8 +316,8 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
             assignment_id=pa.id if pa else None,
             assignment_status=pa.status if pa else None,
             project_joined_at=pa.assigned_at if pa else None,
-            participation_from=pa.participation_from if pa and not workspace_only else None,
-            participation_to=pa.participation_to if pa and not workspace_only else None,
+            participation_from=None,
+            participation_to=None,
             workspace_only=workspace_only,
         )
         personnel[user_id] = entry
@@ -389,10 +389,9 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
             person.actual_days += actual_share
             person.weighted_contribution += weighted_base
 
-            p_from = _to_date(ta.assigned_at) or task_from
-            p_to = _to_date(ta.completed_at) or _to_date(task.completed_date) or task_to
+            # Khớp ngày Bắt đầu / Kết thúc trên Workspace — ưu tiên ngày CV, không assigned_at
             person.participation_from, person.participation_to = _extend_date_range(
-                person.participation_from, person.participation_to, p_from, p_to,
+                person.participation_from, person.participation_to, task_from, task_to,
             )
             if person.project_joined_at is None and ta.assigned_at:
                 person.project_joined_at = ta.assigned_at
@@ -445,19 +444,15 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
         )
         person.tasks.sort(key=lambda t: (t.phase_name, t.item_name, t.task_name))
 
-        if not person.workspace_only:
+        if not person.workspace_only and person.tasks_count <= 0:
             pa = project_assignments.get(person.user_id)
             if pa:
-                computed_from = person.participation_from
-                computed_to = person.participation_to
                 if pa.participation_from is not None:
                     person.participation_from = pa.participation_from
-                elif computed_from is None and pa.assigned_at:
+                elif pa.assigned_at:
                     person.participation_from = pa.assigned_at.date()
                 if pa.participation_to is not None:
                     person.participation_to = pa.participation_to
-                elif computed_to is not None and pa.participation_to is None:
-                    person.participation_to = computed_to
 
         result_list.append(person)
 

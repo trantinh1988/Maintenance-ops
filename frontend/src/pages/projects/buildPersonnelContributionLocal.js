@@ -83,8 +83,8 @@ export const buildPersonnelContributionLocal = ({
       assignment_id: pa?.id ?? null,
       assignment_status: pa?.status ?? null,
       project_joined_at: pa?.assigned_at ?? null,
-      participation_from: pa?.participation_from ?? null,
-      participation_to: pa?.participation_to ?? null,
+      participation_from: null,
+      participation_to: null,
       tasks_count: 0,
       tasks_completed: 0,
       planned_days: 0,
@@ -160,18 +160,14 @@ export const buildPersonnelContributionLocal = ({
 
   const personnel = Object.values(personnelMap).map((p) => {
     const pa = assignmentByUser[p.user_id]
-    if (pa && !p.workspace_only) {
-      const computedFrom = p.participation_from
-      const computedTo = p.participation_to
+    if (pa && !p.workspace_only && p.tasks_count <= 0) {
       if (pa.participation_from) {
         p.participation_from = pa.participation_from
-      } else if (!computedFrom && pa.assigned_at) {
+      } else if (pa.assigned_at) {
         p.participation_from = pa.assigned_at.slice(0, 10)
       }
       if (pa.participation_to) {
         p.participation_to = pa.participation_to
-      } else if (computedTo && !pa.participation_to) {
-        p.participation_to = computedTo
       }
     }
     const phaseMap = {}
