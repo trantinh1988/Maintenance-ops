@@ -108,6 +108,15 @@ const Users = () => {
       ? roles.filter((r) => r.code === 'technician')
       : roles.filter((r) => r.code !== 'technician')
 
+  const suggestPmUsername = (employeeUsername) => {
+    if (!employeeUsername) return ''
+    const base = `${employeeUsername}.pm`
+    if (!users.some((u) => u.username === base)) return base
+    let n = 1
+    while (users.some((u) => u.username === `${employeeUsername}.pm${n}`)) n += 1
+    return `${employeeUsername}.pm${n}`
+  }
+
   const handleAddUser = (defaultRole = null) => {
     setEditingUser(null)
     form.resetFields()
@@ -832,6 +841,11 @@ const Users = () => {
               name="username"
               label="Tên đăng nhập"
               rules={[{ required: true, message: 'Vui lòng nhập tên đăng nhập' }]}
+              help={
+                isProjectManagerCreate
+                  ? 'Tự đề xuất dạng {username_nhân_vien}.pm — khác tài khoản Nhân viên.'
+                  : undefined
+              }
             >
               <Input placeholder="Nhập tên đăng nhập" disabled={!!editingUser} />
             </Form.Item>
@@ -855,6 +869,7 @@ const Users = () => {
                   const emp = employeeUsers.find((u) => u.id === userId)
                   if (emp) {
                     form.setFieldsValue({
+                      username: suggestPmUsername(emp.username),
                       full_name: emp.full_name,
                       phone: emp.phone || '',
                       department: emp.department || '',

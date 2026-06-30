@@ -145,6 +145,29 @@ class UserSerializer(serializers.ModelSerializer):
             return unique_from_local(username, domain)
 
         return unique_from_local(username, 'example.com')
+
+    def _ensure_unique_username(self, username, role=None):
+        """Sinh username duy nhất — project_manager ưu tiên hậu tố .pm."""
+        from .constants import UserRole
+
+        base = (username or '').strip()
+        if not base:
+            return base
+
+        if not User.objects.filter(username=base).exists():
+            return base
+
+        if role == UserRole.PROJECT_MANAGER:
+            candidate = f"{base}.pm"
+            if not User.objects.filter(username=candidate).exists():
+                return candidate
+
+        counter = 1
+        candidate = f"{base}{counter}"
+        while User.objects.filter(username=candidate).exists():
+            counter += 1
+            candidate = f"{base}{counter}"
+        return candidate
     
     def create(self, validated_data):
         password = validated_data.pop('password', None)
@@ -163,8 +186,7 @@ class UserSerializer(serializers.ModelSerializer):
         if not username:
             username = self.generate_username(email=email, phone=phone, full_name=full_name)
 
-        if User.objects.filter(username=username).exists():
-            raise serializers.ValidationError({'username': 'Tên đăng nhập đã tồn tại'})
+        username = self._ensure_unique_username(username, role=role)
         
         if email:
             email = str(email).strip()

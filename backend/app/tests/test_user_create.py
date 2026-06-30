@@ -1,6 +1,5 @@
 """Tests for UserSerializer create (project_manager + duplicate email)."""
 from django.test import TestCase
-from rest_framework import serializers
 
 from app.constants import UserRole
 from app.models import User
@@ -37,17 +36,17 @@ class UserCreateSerializerTests(TestCase):
         self.assertNotEqual(user.email, self.technician.email)
         self.assertTrue(user.email.endswith('@company.com'))
 
-    def test_duplicate_username_rejected(self):
+    def test_duplicate_username_auto_suffix_pm(self):
         ser = UserSerializer(data={
             'username': 'tech1',
             'password': 'Secret123!',
-            'full_name': 'Another',
-            'phone': '0900000002',
-            'department': 'IT',
+            'full_name': 'Nguyen Van A PM',
+            'phone': '0900000003',
+            'department': 'Ky thuat',
             'role': UserRole.PROJECT_MANAGER,
             'status': 'active',
-            'email': 'other@company.com',
+            'email': 'worker@company.com',
         })
         self.assertTrue(ser.is_valid(), ser.errors)
-        with self.assertRaises(serializers.ValidationError):
-            ser.save()
+        user = ser.save()
+        self.assertEqual(user.username, 'tech1.pm')
