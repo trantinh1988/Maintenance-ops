@@ -20,7 +20,8 @@ const StaffingReportExportModal = ({
   projectPlannedEndDate,
   phases = [],
   users = [],
-  initialTaskId = null,
+  contextTaskId = null,
+  contextTaskName = null,
   initialFormat = 'pdf',
   onClose,
 }) => {
@@ -28,7 +29,7 @@ const StaffingReportExportModal = ({
   const [dateRange, setDateRange] = useState(null)
   const [phaseId, setPhaseId] = useState(null)
   const [userId, setUserId] = useState(null)
-  const [taskId, setTaskId] = useState(null)
+  const [scope, setScope] = useState('project')
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
@@ -37,8 +38,8 @@ const StaffingReportExportModal = ({
     setDateRange(null)
     setPhaseId(null)
     setUserId(null)
-    setTaskId(initialTaskId || null)
-  }, [open, projectId, initialTaskId, initialFormat])
+    setScope('project')
+  }, [open, projectId, initialFormat])
 
   const phaseOptions = useMemo(
     () => phases.map((p) => ({ value: p.id, label: p.name })),
@@ -62,7 +63,7 @@ const StaffingReportExportModal = ({
     }
     if (phaseId != null) params.phaseId = phaseId
     if (userId != null) params.userId = userId
-    if (taskId != null) params.taskId = taskId
+    if (scope === 'task' && contextTaskId != null) params.taskId = contextTaskId
     return params
   }
 
@@ -163,6 +164,19 @@ const StaffingReportExportModal = ({
           </div>
         </div>
 
+        <div>
+          <div style={{ marginBottom: 8, fontWeight: 600 }}>Phạm vi xuất</div>
+          <Radio.Group value={scope} onChange={(e) => setScope(e.target.value)}>
+            <Space direction="vertical">
+              <Radio value="project">Toàn bộ dự án (tất cả công việc có lịch NS)</Radio>
+              <Radio value="task" disabled={contextTaskId == null}>
+                Chỉ công việc đang chọn
+                {contextTaskName ? `: ${contextTaskName}` : contextTaskId ? ` (#${contextTaskId})` : ''}
+              </Radio>
+            </Space>
+          </Radio.Group>
+        </div>
+
         {phaseOptions.length > 0 && (
           <div>
             <div style={{ marginBottom: 8, fontWeight: 600 }}>Giai đoạn</div>
@@ -190,26 +204,6 @@ const StaffingReportExportModal = ({
               value={userId}
               onChange={setUserId}
             />
-          </div>
-        )}
-
-        {taskId != null && (
-          <div style={{ fontSize: 12, color: '#666' }}>
-            Đang lọc theo công việc #{taskId}.
-            <button
-              type="button"
-              style={{
-                marginLeft: 8,
-                border: 'none',
-                background: 'none',
-                color: '#1677ff',
-                cursor: 'pointer',
-                padding: 0,
-              }}
-              onClick={() => setTaskId(null)}
-            >
-              Bỏ lọc CV
-            </button>
           </div>
         )}
 

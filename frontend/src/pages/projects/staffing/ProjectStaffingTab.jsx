@@ -127,7 +127,8 @@ const ProjectStaffingTab = ({
         projectPlannedEndDate={project?.planned_end_date}
         phases={phases}
         users={users}
-        initialTaskId={selectedTaskId}
+        contextTaskId={selectedTaskId}
+        contextTaskName={taskNode?.name || taskRecord?.name}
         initialFormat={exportFormat}
         onClose={() => setExportOpen(false)}
       />
