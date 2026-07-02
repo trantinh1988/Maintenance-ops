@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Alert, Button, Checkbox, Select, Space, Spin, Table, message } from 'antd'
+import { CopyOutlined, SaveOutlined } from '@ant-design/icons'
+import dayjs from 'dayjs'
+import {
+  bulkUpdateTaskDailyStaffing,
+  fetchTaskDailyStaffing,
+} from '../api/projectApi'
+import {
+  formatStaffingHeadcountLabel,
+  enumerateTaskDates,
+} from './staffingUtils'
+
+const fmtDayHeader = (d) => dayjs(d).format('DD/MM')
+
+const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => {
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [staffingData, setStaffingData] = useState(null)
+  const [checked, setChecked] = useState(new Map())
+  const [extraUserIds, setExtraUserIds] = useState([])
+
+  const taskId = taskNode?.entityId
+  const startDate = taskNode?.startDate || taskRecord?.start_date
+  const finishDate = taskNode?.finishDate || taskRecord?.due_date
+  const dateColumns = useMemo(
+    () => enumerateTaskDates(startDate, finishDate),
+    [startDate, finishDate]
+  )
+
+  const loadStaffing = useCallback(async () => {
+    if (!taskId) return
+    setLoading(true)
+    try {
+      const data = await fetchTaskDailyStaffing(taskId)
+      setStaffingData(data)
+      const map = new Map()
+      ;(data?.days || []).forEach((day) => {
+        ;(day.user_ids || []).forEach((uid) => {
+          if (!map.has(uid)) map.set(uid, new Set())
+          map.get(uid).add(day.work_date)
+        })
+      })
+      setChecked(map)
+    } catch {
+      message.error('Không tải được lịch phân công')
+    } finally {
+      setLoading(false)
+    }
+  }, [taskId])
+
+  useEffect(() => {
+    loadStaffing()
+  }, [loadStaffing])
+
+  const rowUserIds = useMemo(() => {
+    const ids = new Set(extraUserIds)
+    ;(taskRecord?.assignments || []).forEach((a) => ids.add(a.user))
+    checked.forEach((_, uid) => ids.add(Number(uid)))
+    ;(staffingData?.days || []).forEach((d) => {
+      ;(d.user_ids || []).forEach((id) => ids.add(id))
+    })
+    return Array.from(ids).sort((a, b) => a - b)
+  }, [taskRecord, checked, staffingData, extraUserIds])
+
+  const usersById = useMemo(
+    () => Object.fromEntries((users || []).map((u) => [u.id, u])),
+    [users]
+  )
+
+  const toggleCell = (userId, dateStr) => {
+    if (!canEdit) return
+    setChecked((prev) => {
+      const next = new Map(prev)
+      const set = new Set(next.get(userId) || [])
+      if (set.has(dateStr)) set.delete(dateStr)
+      else set.add(dateStr)
+      if (set.size) next.set(userId, set)
+      else next.delete(userId)
+      return next
+    })
+  }
+
+  const copyFromPreviousDay = () => {
+    if (!canEdit || dateColumns.length < 2) return
+    setChecked((prev) => {
+      const next = new Map(prev)
+      for (let i = 1; i < dateColumns.length; i += 1) {
+        const prevDate = dateColumns[i - 1]
+        const curDate = dateColumns[i]
+        rowUserIds.forEach((uid) => {
+          if (next.get(uid)?.has(prevDate)) {
+            if (!next.has(uid)) next.set(uid, new Set())
+            next.get(uid).add(curDate)
+          }
+        })
+      }
+      return next
+    })
+    message.success('Đã sao chép từ ngày trước sang các ngày liền kề')
+  }
+
+  const handleSave = async () => {
+    if (!taskId || !dateColumns.length) return
+    setSaving(true)
+    try {
+      const days = dateColumns.map((workDate) => ({
+        work_date: workDate,
+        user_ids: rowUserIds.filter((uid) => checked.get(uid)?.has(workDate)),
+      }))
+      await bulkUpdateTaskDailyStaffing(taskId, {
+        from_date: dateColumns[0],
+        to_date: dateColumns[dateColumns.length - 1],
+        replace_range: true,
+        days,
+      })
+      message.success('Đã lưu phân công nhân sự')
+      await loadStaffing()
+      onSaved?.()
+    } catch {
+      message.error('Không lưu được phân công')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const dailyTotals = useMemo(() => {
+    const totals = {}
+    dateColumns.forEach((d) => {
+      totals[d] = rowUserIds.filter((uid) => checked.get(uid)?.has(d)).length
+    })
+    return totals
+  }, [dateColumns, rowUserIds, checked])
+
+  const summaryLabel = formatStaffingHeadcountLabel(staffingData?.staffing_summary)
+
+  if (!taskNode) {
+    return (
+      <div className="staffing-grid-empty">
+        Chọn một công việc ở cây bên trái để lập phân công theo ngày.
+      </div>
+    )
+  }
+
+  if (!dateColumns.length) {
+    return (
+      <Alert
+        type="warning"
+        showIcon
+        message="Công việc chưa có ngày bắt đầu / kết thúc"
+        description="Thiết lập Start và Finish trên Workspace trước khi lập lịch nhân sự."
+      />
+    )
+  }
+
+  const columns = [
+    {
+      title: 'Nhân sự',
+      dataIndex: 'userId',
+      key: 'user',
+      fixed: 'left',
+      width: 160,
+      render: (userId) => usersById[userId]?.full_name || usersById[userId]?.username || `#${userId}`,
+    },
+    ...dateColumns.map((d) => ({
+      title: fmtDayHeader(d),
+      key: d,
+      width: 52,
+      align: 'center',
+      render: (_, row) => (
+        <Checkbox
+          checked={checked.get(row.userId)?.has(d) || false}
+          disabled={!canEdit}
+          onChange={() => toggleCell(row.userId, d)}
+        />
+      ),
+    })),
+  ]
+
+  const dataSource = rowUserIds.map((userId) => ({ key: userId, userId }))
+
+  const addableUsers = (users || []).filter((u) => !rowUserIds.includes(u.id))
+
+  return (
+    <div className="staffing-task-grid">
+      <div className="staffing-grid-header">
+        <div>
+          <div className="staffing-grid-title">{taskNode.name}</div>
+          <div className="staffing-grid-meta">
+            {dayjs(startDate).format('DD/MM/YYYY')} — {dayjs(finishDate).format('DD/MM/YYYY')}
+            {summaryLabel ? (
+              <span className="staffing-grid-summary"> · NS: {summaryLabel}</span>
+            ) : null}
+          </div>
+        </div>
+        <Space wrap>
+          {canEdit && (
+            <>
+              <Button size="small" icon={<CopyOutlined />} onClick={copyFromPreviousDay}>
+                Sao chép ngày trước
+              </Button>
+              <Button
+                type="primary"
+                size="small"
+                icon={<SaveOutlined />}
+                loading={saving}
+                onClick={handleSave}
+              >
+                Lưu
+              </Button>
+            </>
+          )}
+        </Space>
+      </div>
+
+      {loading ? (
+        <div className="staffing-grid-loading">
+          <Spin />
+        </div>
+      ) : (
+        <>
+          <Table
+            className="staffing-grid-table"
+            size="small"
+            bordered
+            pagination={false}
+            scroll={{ x: 160 + dateColumns.length * 52 }}
+            columns={columns}
+            dataSource={dataSource}
+            summary={() => (
+              <Table.Summary fixed>
+                <Table.Summary.Row>
+                  <Table.Summary.Cell index={0}>
+                    <strong>Tổng</strong>
+                  </Table.Summary.Cell>
+                  {dateColumns.map((d, i) => (
+                    <Table.Summary.Cell key={d} index={i + 1} align="center">
+                      <strong>{dailyTotals[d] || 0}</strong>
+                    </Table.Summary.Cell>
+                  ))}
+                </Table.Summary.Row>
+              </Table.Summary>
+            )}
+          />
+          {canEdit && addableUsers.length > 0 && (
+            <div className="staffing-add-user">
+              <Select
+                showSearch
+                allowClear
+                placeholder="Thêm nhân sự vào lưới"
+                style={{ width: 280 }}
+                optionFilterProp="label"
+                options={addableUsers.map((u) => ({
+                  value: u.id,
+                  label: u.full_name || u.username,
+                }))}
+                onChange={(id) => {
+                  if (id && !extraUserIds.includes(id)) {
+                    setExtraUserIds((prev) => [...prev, id])
+                  }
+                }}
+              />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+export default StaffingTaskGrid

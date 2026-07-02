@@ -21,6 +21,27 @@ from app.services.project_planned_progress import (
 UNASSIGNED_PHASE_KEY = 'virtual-unassigned-phase'
 UNASSIGNED_ITEM_KEY = 'virtual-unassigned-item'
 
+
+def _rollup_dates_from_children(children: List[dict]) -> tuple[Optional[date], Optional[date]]:
+    """Min start / max finish from descendant WBS nodes."""
+    min_start: Optional[date] = None
+    max_finish: Optional[date] = None
+
+    def walk(nodes: List[dict]) -> None:
+        for node in nodes:
+            if node.get('start_date'):
+                s = date.fromisoformat(node['start_date'])
+                if min_start is None or s < min_start:
+                    min_start = s
+            if node.get('finish_date'):
+                f = date.fromisoformat(node['finish_date'])
+                if max_finish is None or f > max_finish:
+                    max_finish = f
+            walk(node.get('children') or [])
+
+    walk(children)
+    return min_start, max_finish
+
 NODE_TYPE_TO_ENTITY = {
     'project': 'project',
     'phase': 'phase',
@@ -83,10 +104,11 @@ def _build_task_node(
     subtasks_by_parent: Dict[int, List[ProjectTask]],
     depth: int,
     as_of: date,
+    staffing_by_task: Optional[Dict[int, List]] = None,
 ) -> dict:
     subtasks = subtasks_by_parent.get(task.id, [])
     children = [
-        _build_task_node(st, subtasks_by_parent, depth + 1, as_of)
+        _build_task_node(st, subtasks_by_parent, depth + 1, as_of, staffing_by_task)
         for st in sorted(subtasks, key=lambda t: t.name or '')
     ]
     is_rollup = len(children) > 0
@@ -100,7 +122,15 @@ def _build_task_node(
         as_of,
     )
 
-    return {
+    staffing_summary = None
+    if staffing_by_task is not None:
+        from app.services.project_task_daily_staffing import compute_task_staffing_summary
+        staffing_summary = compute_task_staffing_summary(
+            task.id,
+            staffing_by_task.get(task.id, []),
+        )
+
+    node = {
         'key': f'task-{task.id}',
         'node_type': node_type,
         'entity_id': task.id,
@@ -125,6 +155,9 @@ def _build_task_node(
         **metrics,
         'children': children,
     }
+    if staffing_summary is not None:
+        node['staffing_summary'] = staffing_summary
+    return node
 
 
 def _build_item_node(
@@ -134,10 +167,11 @@ def _build_item_node(
     subtasks_by_parent: Dict[int, List[ProjectTask]],
     depth: int,
     as_of: date,
+    staffing_by_task: Optional[Dict[int, List]] = None,
 ) -> dict:
     root_tasks = [t for t in phase_tasks if t.item_id == item.id and not t.parent_task_id]
     children = [
-        _build_task_node(t, subtasks_by_parent, depth + 1, as_of)
+        _build_task_node(t, subtasks_by_parent, depth + 1, as_of, staffing_by_task)
         for t in root_tasks
     ]
     metrics = _node_metrics(
@@ -189,9 +223,10 @@ def _build_virtual_item_node(
     subtasks_by_parent: Dict[int, List[ProjectTask]],
     depth: int,
     as_of: date,
+    staffing_by_task: Optional[Dict[int, List]] = None,
 ) -> dict:
     children = [
-        _build_task_node(t, subtasks_by_parent, depth + 1, as_of)
+        _build_task_node(t, subtasks_by_parent, depth + 1, as_of, staffing_by_task)
         for t in tasks
     ]
     if children:
@@ -235,17 +270,18 @@ def _build_phase_node(
     subtasks_by_parent: Dict[int, List[ProjectTask]],
     depth: int,
     as_of: date,
+    staffing_by_task: Optional[Dict[int, List]] = None,
 ) -> dict:
     phase_tasks = [t for t in all_tasks if t.phase_id == phase.id]
     items = sorted(phase.items.all(), key=lambda i: i.order or 0)
     children = [
-        _build_item_node(item, phase.id, phase_tasks, subtasks_by_parent, depth + 1, as_of)
+        _build_item_node(item, phase.id, phase_tasks, subtasks_by_parent, depth + 1, as_of, staffing_by_task)
         for item in items
     ]
     orphan = [t for t in phase_tasks if not t.item_id and not t.parent_task_id]
     if orphan:
         children.append(
-            _build_virtual_item_node(phase.id, orphan, subtasks_by_parent, depth + 1, as_of)
+            _build_virtual_item_node(phase.id, orphan, subtasks_by_parent, depth + 1, as_of, staffing_by_task)
         )
     metrics = _node_metrics(
         phase.progress_percent,
@@ -317,6 +353,9 @@ def build_wbs_tree(
             'assignments__user',
         )
     )
+    from app.services.project_task_daily_staffing import load_staffing_rows_by_task
+    staffing_by_task = load_staffing_rows_by_task(project_id)
+
     subtasks_by_parent: Dict[int, List[ProjectTask]] = defaultdict(list)
     for t in tasks:
         if t.parent_task_id:
@@ -325,7 +364,7 @@ def build_wbs_tree(
     root_tasks = [t for t in tasks if not t.parent_task_id]
     phases = sorted(project.phases.all(), key=lambda p: p.order or 0)
     phase_nodes = [
-        _build_phase_node(phase, tasks, subtasks_by_parent, 1, as_of)
+        _build_phase_node(phase, tasks, subtasks_by_parent, 1, as_of, staffing_by_task)
         for phase in phases
     ]
 
@@ -333,7 +372,7 @@ def build_wbs_tree(
     if orphan_root:
         from app.services.project_progress import rollup_planned_progress, rollup_progress
         orphan_children = [
-            _build_task_node(t, subtasks_by_parent, 2, as_of)
+            _build_task_node(t, subtasks_by_parent, 2, as_of, staffing_by_task)
             for t in orphan_root
         ]
         progress = rollup_progress(orphan_children)
@@ -376,6 +415,23 @@ def build_wbs_tree(
         project.planned_end_date,
         as_of,
     )
+    proj_start = project.start_date
+    proj_finish = project.planned_end_date
+    if not proj_start or not proj_finish:
+        roll_min, roll_max = _rollup_dates_from_children(phase_nodes)
+        if not proj_start and roll_min:
+            proj_start = roll_min
+        if not proj_finish and roll_max:
+            proj_finish = roll_max
+    if proj_start or proj_finish:
+        project_metrics = _node_metrics(
+            project.overall_progress,
+            project.planned_progress,
+            proj_start,
+            proj_finish,
+            as_of,
+        )
+
     tree = {
         'key': f'project-{project.id}',
         'node_type': 'project',
@@ -383,10 +439,10 @@ def build_wbs_tree(
         'name': project.name,
         'depth': 0,
         'is_summary': True,
-        'show_gantt_bar': False,
+        'show_gantt_bar': bool(proj_start or proj_finish),
         'is_rollup': True,
-        'start_date': project.start_date.isoformat() if project.start_date else None,
-        'finish_date': project.planned_end_date.isoformat() if project.planned_end_date else None,
+        'start_date': proj_start.isoformat() if proj_start else None,
+        'finish_date': proj_finish.isoformat() if proj_finish else None,
         'status': project.status,
         'weight': None,
         'planned_effort': None,

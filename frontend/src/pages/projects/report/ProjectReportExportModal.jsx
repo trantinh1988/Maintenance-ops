@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Modal, Radio, Space, DatePicker, message } from 'antd'
+import { Modal, Radio, Space, DatePicker, Checkbox, message } from 'antd'
 import dayjs from 'dayjs'
 import { loadLogoHTML } from '../../../utils/reportLogo'
 import { loadProjectReportData, REPORT_MAX_TIMELINE_DAYS } from './projectReportData'
+import { GANTT_BAR_LEVELS_NOTE, GANTT_REPORT_STAFFING_MIN_CELL_PX } from './projectReportLayout'
 import { buildReportHtml, openReportPrintWindow } from './projectReportHtml'
 import { downloadProjectReportExcel } from './projectReportExcel'
 
@@ -20,6 +21,7 @@ const ProjectReportExportModal = ({
   const [pageBreak, setPageBreak] = useState('month')
   const [reportDate, setReportDate] = useState(() => dayjs())
   const [timelineRange, setTimelineRange] = useState(null)
+  const [showStaffingOnGantt, setShowStaffingOnGantt] = useState(false)
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
@@ -28,11 +30,12 @@ const ProjectReportExportModal = ({
     setPageBreak('month')
     setReportDate(dayjs())
     setTimelineRange(null)
+    setShowStaffingOnGantt(false)
   }, [open, projectId])
 
   const buildExportOptions = () => {
     const pageBreakMode = pageBreak === 'none' ? 'none' : pageBreak
-    const options = { pageBreak: pageBreakMode }
+    const options = { pageBreak: pageBreakMode, showStaffingOnGantt }
 
     if (timelineRange?.[0] && timelineRange?.[1]) {
       options.dateFrom = timelineRange[0].format('YYYY-MM-DD')
@@ -168,8 +171,22 @@ const ProjectReportExportModal = ({
             </Radio.Group>
           </div>
         )}
+        <div>
+          <Checkbox
+            checked={showStaffingOnGantt}
+            onChange={(e) => setShowStaffingOnGantt(e.target.checked)}
+          >
+            Hiện số NS trên Gantt
+          </Checkbox>
+          <div style={{ marginTop: 4, fontSize: 12, color: '#666', paddingLeft: 24 }}>
+            In số nhân sự/ngày trên bar công việc (phân công theo ngày). Chỉ hiện khi ô timeline
+            đủ rộng (≥{GANTT_REPORT_STAFFING_MIN_CELL_PX}px — tương tự zoom Ngày trên Workspace).
+          </div>
+        </div>
         <div style={{ fontSize: 12, color: '#666' }}>
           Dữ liệu WBS lấy từ <strong>wbs-tree API</strong> — khớp Workspace sau khi cập nhật tiến độ/lịch.
+          <br />
+          {GANTT_BAR_LEVELS_NOTE}
         </div>
       </Space>
     </Modal>

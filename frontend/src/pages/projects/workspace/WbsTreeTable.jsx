@@ -1,8 +1,14 @@
 import { useMemo, useEffect, useRef, useState, useCallback } from 'react'
 import { Table, Button, Popconfirm, Tooltip } from 'antd'
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
+import { DeleteOutlined, EditOutlined, PlusOutlined, TeamOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { NODE_TYPES, flattenVisibleRows, isMetricFieldEditable, ROW_HEIGHT } from './buildWbsTree'
+import {
+  NODE_TYPES,
+  buildWbsNumberMap,
+  flattenVisibleRows,
+  isMetricFieldEditable,
+  ROW_HEIGHT,
+} from './buildWbsTree'
 import InlineEditCell from './InlineEditCell'
 import { formatDisplayDate } from './ganttUtils'
 import {
@@ -11,6 +17,56 @@ import {
   PROJECT_STATUS_OPTIONS,
   getOptionLabel,
 } from '../constants'
+import {
+  formatStaffingHeadcountLabel,
+  formatStaffingTooltip,
+} from '../staffing/staffingUtils'
+
+const NAME_COLUMN_DEFAULT_WIDTH = 240
+const NAME_COLUMN_MIN_WIDTH = 120
+const NAME_COLUMN_MAX_WIDTH = 560
+
+/** Sum of columns that are not user-resizable (excludes name column). */
+const WBS_STATIC_COLUMNS_WIDTH = 564
+
+const createColumnResizeHandler = (getWidth, setWidth, minWidth, maxWidth) => (e) => {
+  e.preventDefault()
+  e.stopPropagation()
+  const startX = e.clientX
+  const startWidth = getWidth()
+
+  const onMouseMove = (moveEvent) => {
+    const delta = moveEvent.clientX - startX
+    const next = Math.max(minWidth, Math.min(maxWidth, startWidth + delta))
+    setWidth(next)
+  }
+
+  const onMouseUp = () => {
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+    window.removeEventListener('mousemove', onMouseMove)
+    window.removeEventListener('mouseup', onMouseUp)
+  }
+
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+  window.addEventListener('mousemove', onMouseMove)
+  window.addEventListener('mouseup', onMouseUp)
+}
+
+const ResizableColumnTitle = ({ label, ariaLabel, onResizeStart }) => (
+  <div className="wbs-resizable-col-header">
+    <span className="wbs-resizable-col-title">{label}</span>
+    <span
+      className="wbs-col-resize-handle"
+      onMouseDown={onResizeStart}
+      onClick={(e) => e.stopPropagation()}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={ariaLabel}
+    />
+  </div>
+)
 
 const nameClass = (nodeType) => {
   if (nodeType === NODE_TYPES.PROJECT) return 'project'
@@ -103,18 +159,35 @@ const WbsTreeTable = ({
   onDeleteNode,
   onEditNode,
   onAddChild,
-  userOptions = [],
+  onOpenStaffing,
 }) => {
   const tableWrapRef = useRef(null)
   const cellRefs = useRef({})
   const [focusedCell, setFocusedCell] = useState({ rowKey: null, col: 'name' })
   const [editSignal, setEditSignal] = useState(0)
   const [isEditing, setIsEditing] = useState(false)
+  const [pinnedActionsKey, setPinnedActionsKey] = useState(null)
+  const [nameColumnWidth, setNameColumnWidth] = useState(NAME_COLUMN_DEFAULT_WIDTH)
+
+  const nameColumnWidthRef = useRef(nameColumnWidth)
+  nameColumnWidthRef.current = nameColumnWidth
+
+  const handleNameColumnResizeStart = useCallback(
+    createColumnResizeHandler(
+      () => nameColumnWidthRef.current,
+      setNameColumnWidth,
+      NAME_COLUMN_MIN_WIDTH,
+      NAME_COLUMN_MAX_WIDTH
+    ),
+    []
+  )
 
   const visibleRows = useMemo(
     () => flattenVisibleRows(treeData, expandedRowKeys, true),
     [treeData, expandedRowKeys]
   )
+
+  const wbsNumberMap = useMemo(() => buildWbsNumberMap(treeData), [treeData])
 
   useEffect(() => {
     if (!scrollRef) return undefined
@@ -196,9 +269,6 @@ const WbsTreeTable = ({
     if (!canEditNode?.(record)) return false
     if (record.nodeType === NODE_TYPES.PROJECT || record.nodeType === NODE_TYPES.VIRTUAL) return false
     if (!isMetricFieldEditable(record, field)) return false
-    if (field === 'assignees') {
-      return record.nodeType === NODE_TYPES.TASK || record.nodeType === NODE_TYPES.SUBTASK
-    }
     if (field === 'status') {
       return statusOptionsFor(record.nodeType).length > 0
     }
@@ -212,8 +282,10 @@ const WbsTreeTable = ({
     const showDelete = canDeleteRow(record) && editable
     if (!showAdd && !showEdit && !showDelete) return null
 
+    const pinned = pinnedActionsKey === record.key
+
     return (
-      <span className="wbs-row-actions">
+      <span className={`wbs-row-actions${pinned ? ' wbs-row-actions-pinned' : ''}`}>
         {showEdit && (
           <Tooltip title="Sửa">
             <Button
@@ -248,7 +320,11 @@ const WbsTreeTable = ({
             okText="Xóa"
             cancelText="Hủy"
             okButtonProps={{ danger: true }}
-            onConfirm={() => onDeleteNode?.(record)}
+            onOpenChange={(open) => setPinnedActionsKey(open ? record.key : null)}
+            onConfirm={() => {
+              setPinnedActionsKey(null)
+              onDeleteNode?.(record)
+            }}
           >
             <Tooltip title="Xóa">
               <Button
@@ -273,10 +349,16 @@ const WbsTreeTable = ({
   const columns = useMemo(
     () => [
       {
-        title: 'Tên công việc / Giai đoạn',
+        title: (
+          <ResizableColumnTitle
+            label="Tên công việc / Giai đoạn"
+            ariaLabel="Điều chỉnh độ rộng cột Tên công việc"
+            onResizeStart={handleNameColumnResizeStart}
+          />
+        ),
         dataIndex: 'name',
         key: 'name',
-        width: 240,
+        width: nameColumnWidth,
         ellipsis: true,
         onCell: (record) => ({
           className: isCellFocused(record.key, 'name') ? 'wbs-td-focused' : '',
@@ -285,53 +367,75 @@ const WbsTreeTable = ({
             tableWrapRef.current?.focus()
           },
         }),
-        render: (_, record) => (
-          <div className={`wbs-name-cell summary ${nameClass(record.nodeType)}`}>
-            <InlineEditCell
-              ref={bindCellRef(record.key, 'name')}
-              value={record.name}
-              type="text"
-              editable={fieldEditable(record, 'name')}
-              isFocused={isCellFocused(record.key, 'name')}
-              editSignal={editSignal}
-              onEditingChange={setIsEditing}
-              onSave={(v) => onSaveNode?.(record, 'name', v)}
-            />
-            {renderRowActions(record)}
-          </div>
-        ),
+        render: (_, record) => {
+          const wbsPrefix = wbsNumberMap.get(record.key)
+          return (
+            <div className={`wbs-name-cell summary ${nameClass(record.nodeType)}`}>
+              {wbsPrefix ? (
+                <span className="wbs-number-prefix" aria-hidden="true">
+                  {wbsPrefix}
+                </span>
+              ) : null}
+              <InlineEditCell
+                ref={bindCellRef(record.key, 'name')}
+                value={record.name}
+                type="text"
+                editable={fieldEditable(record, 'name')}
+                isFocused={isCellFocused(record.key, 'name')}
+                editSignal={editSignal}
+                onEditingChange={setIsEditing}
+                onSave={(v) => onSaveNode?.(record, 'name', v)}
+              />
+              {renderRowActions(record)}
+            </div>
+          )
+        },
       },
       {
-        title: 'Người phụ trách',
-        dataIndex: 'assignees',
-        key: 'assignees',
-        width: 130,
+        title: (
+          <Tooltip title="Nhân sự/ngày: một số nếu cố định, min–max nếu thay đổi. Rê chuột xem từng ngày.">
+            NS
+          </Tooltip>
+        ),
+        key: 'staffing',
+        width: 56,
+        align: 'center',
         ellipsis: true,
-        onCell: (record) => ({
-          className: isCellFocused(record.key, 'assignees') ? 'wbs-td-focused' : '',
-          onClick: () => setFocusedCell({ rowKey: record.key, col: 'assignees' }),
-        }),
         render: (_, record) => {
-          const isTask = record.nodeType === NODE_TYPES.TASK || record.nodeType === NODE_TYPES.SUBTASK
-          const assigneeIds = isTask ? (record.raw?.assignments || []).map((a) => a.user) : []
-          const editable = fieldEditable(record, 'assignees')
-          if (!editable) {
-            return <span className="wbs-cell-readonly">{record.assignees || '—'}</span>
+          const isTask =
+            record.nodeType === NODE_TYPES.TASK || record.nodeType === NODE_TYPES.SUBTASK
+          if (!isTask) return <span className="wbs-cell-readonly">—</span>
+          const label = formatStaffingHeadcountLabel(record.staffingSummary)
+          const tooltip = formatStaffingTooltip(record.staffingSummary)
+          if (!label) {
+            return (
+              <Tooltip title={tooltip}>
+                <button
+                  type="button"
+                  className="wbs-staffing-link muted"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onOpenStaffing?.(record)
+                  }}
+                >
+                  <TeamOutlined /> —
+                </button>
+              </Tooltip>
+            )
           }
           return (
-            <InlineEditCell
-              ref={bindCellRef(record.key, 'assignees')}
-              value={assigneeIds}
-              displayValue={record.assignees || '—'}
-              type="select"
-              multi
-              editable
-              isFocused={isCellFocused(record.key, 'assignees')}
-              editSignal={editSignal}
-              onEditingChange={setIsEditing}
-              options={userOptions}
-              onSave={(v) => onSaveNode?.(record, 'assignee_ids', v)}
-            />
+            <Tooltip title={tooltip}>
+              <button
+                type="button"
+                className="wbs-staffing-link"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpenStaffing?.(record)
+                }}
+              >
+                {label}
+              </button>
+            </Tooltip>
           )
         },
       },
@@ -531,7 +635,7 @@ const WbsTreeTable = ({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canEditNode, onSaveNode, userOptions, focusedCell, editSignal, isEditing]
+    [canEditNode, onSaveNode, focusedCell, editSignal, isEditing, pinnedActionsKey, nameColumnWidth, handleNameColumnResizeStart, wbsNumberMap, onOpenStaffing]
   )
 
   return (
@@ -562,12 +666,10 @@ const WbsTreeTable = ({
           onExpandedRowsChange,
           indentSize: 16,
         }}
-        scroll={{ x: 700, y: 'calc(100vh - 333px)' }}
-        onRow={(record) => ({
-          onMouseEnter: () => {
-            if (!isEditing) setFocusedCell((prev) => ({ ...prev, rowKey: record.key }))
-          },
-        })}
+        scroll={{
+          x: nameColumnWidth + WBS_STATIC_COLUMNS_WIDTH,
+          y: 'calc(100vh - 333px)',
+        }}
       />
     </div>
   )

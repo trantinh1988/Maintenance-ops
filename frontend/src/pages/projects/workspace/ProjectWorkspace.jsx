@@ -6,6 +6,11 @@ import {
   ShrinkOutlined,
 } from '@ant-design/icons'
 import { collectExpandableKeys } from './buildWbsTree'
+import {
+  collectOverviewExpandKeys,
+  readStoredGanttViewMode,
+  writeStoredGanttViewMode,
+} from './ganttViewMode'
 import WbsTreeTable from './WbsTreeTable'
 import GanttPanel from './GanttPanel'
 import SplitPane from './SplitPane'
@@ -21,8 +26,6 @@ const DATE_FIELDS = new Set(['start_date', 'planned_end_date', 'due_date'])
 const ProjectWorkspace = ({
   project,
   phases,
-  tasks,
-  users,
   treeData: treeDataProp,
   access,
   userId,
@@ -36,9 +39,9 @@ const ProjectWorkspace = ({
   onSavePhase,
   onSaveItem,
   onSaveTask,
-  onSyncTaskAssignees,
   onScheduleDateChange,
   onScheduleModeChange,
+  onOpenStaffing,
 }) => {
   const leftScrollRef = useRef(null)
   const rightScrollRef = useRef(null)
@@ -51,19 +54,21 @@ const ProjectWorkspace = ({
 
   const allExpandableKeys = useMemo(() => collectExpandableKeys(treeData), [treeData])
   const [expandedRowKeys, setExpandedRowKeys] = useState([])
+  const [ganttViewMode, setGanttViewMode] = useState(readStoredGanttViewMode)
   const initialized = useRef(false)
 
   useEffect(() => {
     if (treeData.length && !initialized.current) {
-      setExpandedRowKeys(collectExpandableKeys(treeData))
+      const mode = readStoredGanttViewMode()
+      setGanttViewMode(mode)
+      setExpandedRowKeys(
+        mode === 'overview'
+          ? collectOverviewExpandKeys(treeData)
+          : collectExpandableKeys(treeData)
+      )
       initialized.current = true
     }
   }, [treeData])
-
-  const userOptions = useMemo(
-    () => users.map((u) => ({ value: u.id, label: u.full_name || u.username })),
-    [users]
-  )
 
   const canEditNode = useCallback(
     (node) => {
@@ -94,13 +99,8 @@ const ProjectWorkspace = ({
         } else if (node.nodeType === NODE_TYPES.ITEM) {
           await onSaveItem?.(node.entityId, { [field]: value })
         } else if (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) {
-          if (field === 'assignee_ids') {
-            await onSyncTaskAssignees?.(node.entityId, value)
-            await onRefresh?.()
-          } else {
-            const patch = buildSyncedTaskPatch(node, field, value)
-            await onSaveTask?.(node.entityId, patch)
-          }
+          const patch = buildSyncedTaskPatch(node, field, value)
+          await onSaveTask?.(node.entityId, patch)
         } else {
           return
         }
@@ -112,7 +112,7 @@ const ProjectWorkspace = ({
         message.error('Không cập nhật được')
       }
     },
-    [onSavePhase, onSaveItem, onSaveTask, onSyncTaskAssignees, onRefresh, onScheduleDateChange, project?.schedule_mode]
+    [onSavePhase, onSaveItem, onSaveTask, onRefresh, onScheduleDateChange, project?.schedule_mode]
   )
 
   const handleGanttDateChange = useCallback(
@@ -197,8 +197,29 @@ const ProjectWorkspace = ({
     [onDeletePhase, onDeleteTask, onDeleteItem]
   )
 
-  const expandAll = () => setExpandedRowKeys(allExpandableKeys)
-  const collapseAll = () => setExpandedRowKeys([treeData[0]?.key].filter(Boolean))
+  const expandAll = () => {
+    setGanttViewMode('detail')
+    writeStoredGanttViewMode('detail')
+    setExpandedRowKeys(allExpandableKeys)
+  }
+  const collapseAll = () => {
+    setGanttViewMode('overview')
+    writeStoredGanttViewMode('overview')
+    setExpandedRowKeys(collectOverviewExpandKeys(treeData))
+  }
+
+  const handleGanttViewModeChange = useCallback(
+    (mode) => {
+      setGanttViewMode(mode)
+      writeStoredGanttViewMode(mode)
+      setExpandedRowKeys(
+        mode === 'overview'
+          ? collectOverviewExpandKeys(treeData)
+          : allExpandableKeys
+      )
+    },
+    [treeData, allExpandableKeys]
+  )
 
   return (
     <div className="project-workspace">
@@ -257,7 +278,7 @@ const ProjectWorkspace = ({
             onDeleteNode={handleDeleteNode}
             onEditNode={handleSelectNode}
             onAddChild={handleAddChild}
-            userOptions={userOptions}
+            onOpenStaffing={onOpenStaffing}
           />
         }
         right={
@@ -269,6 +290,9 @@ const ProjectWorkspace = ({
             onSelectNode={handleSelectNode}
             canEditNode={canEditNode}
             onGanttDateChange={handleGanttDateChange}
+            onOpenStaffing={onOpenStaffing}
+            viewMode={ganttViewMode}
+            onViewModeChange={handleGanttViewModeChange}
           />
         }
       />

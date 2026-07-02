@@ -1,5 +1,6 @@
 import dayjs from 'dayjs'
-import { NODE_TYPES } from '../workspace/buildWbsTree'
+import { NODE_TYPES, buildWbsNumberMap, formatWbsDisplayName } from '../workspace/buildWbsTree'
+import { formatDisplayDate } from '../workspace/ganttUtils'
 import {
   buildReportDateRange,
   buildTimelineDays,
@@ -10,13 +11,19 @@ import {
   calcGanttDayWidth,
   calcWbsColumnWidths,
   fmtDay,
-  fmtShort,
+  formatReportDurationDays,
+  formatReportProgressCell,
+  formatReportStaffingCell,
   getDow,
   getGanttCellFill,
+  getGanttCellStaffingLabel,
   getGanttReportDayBg,
   getGanttWeekendBg,
+  GANTT_COLORS,
   hexToExcelArgb,
   pxToExcelColWidth,
+  REPORT_NAME_COL_LABEL,
+  REPORT_WBS_COL_COUNT,
 } from './projectReportLayout'
 
 const BORDER = {
@@ -35,16 +42,47 @@ const headerStyle = (bg = 'FFF0F0F0') => ({
 
 const dataStyle = (opts = {}) => ({
   font: { sz: 9, bold: opts.bold || false },
-  alignment: { horizontal: opts.align || 'left', vertical: 'center', wrapText: false },
+  alignment: {
+    horizontal: opts.align || 'left',
+    vertical: 'center',
+    wrapText: opts.wrapText ?? false,
+  },
   fill: opts.fill ? { patternType: 'solid', fgColor: { rgb: opts.fill } } : undefined,
   border: BORDER,
 })
 
-const ganttStyle = (fillHex) => {
+const ganttStyle = (fillHex, { staffing = false } = {}) => {
+  const baseFont = staffing
+    ? { sz: 8, bold: true, color: { rgb: 'FF0F172A' } }
+    : { sz: 8 }
+  const alignment = { horizontal: 'center', vertical: 'center' }
+
+  if (fillHex === GANTT_COLORS.overdue) {
+    return {
+      font: baseFont,
+      alignment,
+      fill: {
+        patternType: 'darkUp',
+        fgColor: { rgb: hexToExcelArgb('#DC2626') },
+        bgColor: { rgb: hexToExcelArgb('#B91C1C') },
+      },
+      border: BORDER,
+    }
+  }
+
+  if (fillHex === GANTT_COLORS.pending) {
+    return {
+      font: baseFont,
+      alignment,
+      fill: { patternType: 'solid', fgColor: { rgb: hexToExcelArgb('#CBD5E1') } },
+      border: BORDER,
+    }
+  }
+
   const rgb = hexToExcelArgb(fillHex)
   return {
-    font: { sz: 8 },
-    alignment: { horizontal: 'center', vertical: 'center' },
+    font: baseFont,
+    alignment,
     fill: rgb ? { patternType: 'solid', fgColor: { rgb } } : undefined,
     border: BORDER,
   }
@@ -64,15 +102,26 @@ const rowBgForNode = (node) => {
   return null
 }
 
-const buildGanttSheet = (ws, encodeCell, rows, timelineDays, reportDate, wbsWidths, cellW) => {
+const buildGanttSheet = (
+  ws,
+  encodeCell,
+  rows,
+  timelineDays,
+  reportDate,
+  wbsWidths,
+  cellW,
+  wbsNumberMap,
+  { showStaffingOnGantt = false } = {},
+) => {
   const monthSpans = buildMonthSpans(timelineDays)
-  const ganttStartCol = 5
+  const ganttStartCol = REPORT_WBS_COL_COUNT
 
-  writeCell(ws, encodeCell, 0, 0, 'Tên WBS', headerStyle())
-  writeCell(ws, encodeCell, 0, 1, 'Phụ trách', headerStyle())
-  writeCell(ws, encodeCell, 0, 2, 'Start', headerStyle())
-  writeCell(ws, encodeCell, 0, 3, 'Finish', headerStyle())
-  writeCell(ws, encodeCell, 0, 4, '%', headerStyle())
+  writeCell(ws, encodeCell, 0, 0, REPORT_NAME_COL_LABEL, headerStyle())
+  writeCell(ws, encodeCell, 0, 1, 'NS', headerStyle())
+  writeCell(ws, encodeCell, 0, 2, 'Bắt đầu', headerStyle())
+  writeCell(ws, encodeCell, 0, 3, 'Kết thúc', headerStyle())
+  writeCell(ws, encodeCell, 0, 4, 'Số ngày', headerStyle())
+  writeCell(ws, encodeCell, 0, 5, '% HT', headerStyle())
 
   let col = ganttStartCol
   monthSpans.forEach((m) => {
@@ -100,7 +149,7 @@ const buildGanttSheet = (ws, encodeCell, rows, timelineDays, reportDate, wbsWidt
     const bg = reportBg || (isWeekend ? '#E8E8E8' : '#F0F0F0')
     const style = headerStyle(hexToExcelArgb(bg))
     if (isWeekend && !reportBg) {
-      style.font = { bold: false, sz: 9, color: { rgb: 'FFC00000' } }
+      style.font = { bold: false, sz: 9, color: { rgb: 'FFDC2626' } }
     }
     writeCell(ws, encodeCell, 2, c, getDow(d), style)
   })
@@ -115,18 +164,47 @@ const buildGanttSheet = (ws, encodeCell, rows, timelineDays, reportDate, wbsWidt
       encodeCell,
       r,
       0,
-      `${indent}${node.name || ''}`,
-      dataStyle({ bold: node.isSummary, fill: rowFill, align: 'left' }),
+      `${indent}${formatWbsDisplayName(node, wbsNumberMap)}`,
+      dataStyle({ bold: node.isSummary, fill: rowFill, align: 'left', wrapText: true }),
     )
-    writeCell(ws, encodeCell, r, 1, node.assignees || '—', dataStyle({ fill: rowFill, align: 'center' }))
-    writeCell(ws, encodeCell, r, 2, fmtShort(node.startDate), dataStyle({ fill: rowFill, align: 'center' }))
-    writeCell(ws, encodeCell, r, 3, fmtShort(node.finishDate), dataStyle({ fill: rowFill, align: 'center' }))
+    writeCell(
+      ws,
+      encodeCell,
+      r,
+      1,
+      formatReportStaffingCell(node),
+      dataStyle({ fill: rowFill, align: 'center' }),
+    )
+    writeCell(
+      ws,
+      encodeCell,
+      r,
+      2,
+      formatDisplayDate(node.startDate),
+      dataStyle({ fill: rowFill, align: 'center' }),
+    )
+    writeCell(
+      ws,
+      encodeCell,
+      r,
+      3,
+      formatDisplayDate(node.finishDate),
+      dataStyle({ fill: rowFill, align: 'center' }),
+    )
     writeCell(
       ws,
       encodeCell,
       r,
       4,
-      node.progressPercent ?? 0,
+      formatReportDurationDays(node),
+      dataStyle({ fill: rowFill, align: 'center' }),
+    )
+    writeCell(
+      ws,
+      encodeCell,
+      r,
+      5,
+      formatReportProgressCell(node),
       dataStyle({ fill: rowFill, align: 'center' }),
     )
 
@@ -135,7 +213,19 @@ const buildGanttSheet = (ws, encodeCell, rows, timelineDays, reportDate, wbsWidt
       const fill = getGanttCellFill(d, node, reportDate)
       const weekendBg = getGanttWeekendBg(d, fill)
       const bg = fill || weekendBg
-      writeCell(ws, encodeCell, r, c, '', ganttStyle(bg))
+      const staffingLabel = getGanttCellStaffingLabel(d, node, reportDate, {
+        showStaffingOnGantt,
+        cellWidthPx: cellW,
+      })
+      const cellValue = staffingLabel ?? ''
+      writeCell(
+        ws,
+        encodeCell,
+        r,
+        c,
+        cellValue,
+        ganttStyle(bg, { staffing: Boolean(staffingLabel) }),
+      )
     })
   })
 
@@ -144,7 +234,7 @@ const buildGanttSheet = (ws, encodeCell, rows, timelineDays, reportDate, wbsWidt
   ws['!ref'] = `${encodeCell({ r: 0, c: 0 })}:${encodeCell({ r: lastRow, c: lastCol })}`
 
   const merges = []
-  for (let c = 0; c < 5; c += 1) {
+  for (let c = 0; c < REPORT_WBS_COL_COUNT; c += 1) {
     merges.push({ s: { r: 0, c }, e: { r: 2, c } })
   }
   let mergeCol = ganttStartCol
@@ -158,9 +248,10 @@ const buildGanttSheet = (ws, encodeCell, rows, timelineDays, reportDate, wbsWidt
 
   ws['!cols'] = [
     { wch: pxToExcelColWidth(wbsWidths.name) },
-    { wch: pxToExcelColWidth(wbsWidths.owner) },
+    { wch: pxToExcelColWidth(wbsWidths.staffing) },
     { wch: pxToExcelColWidth(wbsWidths.start) },
     { wch: pxToExcelColWidth(wbsWidths.finish) },
+    { wch: pxToExcelColWidth(wbsWidths.duration) },
     { wch: pxToExcelColWidth(wbsWidths.pct) },
     ...timelineDays.map(() => ({ wch: pxToExcelColWidth(cellW) })),
   ]
@@ -186,57 +277,46 @@ const sanitizeSheetName = (name, used) => {
 export const downloadProjectReportExcel = async (
   data,
   filenameBase,
-  { pageBreak = 'month', dateFrom, dateTo } = {},
+  { pageBreak = 'month', dateFrom, dateTo, showStaffingOnGantt = false } = {},
 ) => {
   const XLSX = await import('xlsx-js-style')
 
-  const { project, stats, rows } = data
+  const { project, rows, wbsNumberMap: dataNumberMap, tree } = data
+  const wbsNumberMap = dataNumberMap ?? buildWbsNumberMap(tree ?? [])
   const reportDate = data.reportDate || data.generatedAt || dayjs()
-  const { min, max, isCustomRange } = buildReportDateRange(project, rows, reportDate, {
+  const { min, max } = buildReportDateRange(project, rows, reportDate, {
     dateFrom,
     dateTo,
   })
   const allDays = buildTimelineDays(min, max)
   const pages = splitTimelinePages(allDays, pageBreak)
-  const wbsWidths = calcWbsColumnWidths(rows)
+  const wbsWidths = calcWbsColumnWidths(rows, wbsNumberMap)
 
   const p = project || {}
-  const s = stats || {}
-  const kpiRows = [
-    {
-      'Mã dự án': p.code,
-      'Tên dự án': p.name,
-      'Tiến độ TH': s.overall_progress ?? p.overall_progress ?? 0,
-      'Tiến độ KH': s.planned_progress ?? p.planned_progress ?? 0,
-      SPI: s.spi ?? '',
-      'Task hoàn thành': s.tasks_completed ?? '',
-      'Tổng task': s.tasks_total ?? '',
-      'Ngày báo cáo': reportDate.format('YYYY-MM-DD'),
-      'Timeline từ': min.format('YYYY-MM-DD'),
-      'Timeline đến': max.format('YYYY-MM-DD'),
-      'Timeline tùy chọn': isCustomRange ? 'Có' : 'Không (tự động)',
-      'Xuất lúc': data.generatedAt?.format?.('YYYY-MM-DD HH:mm') || '',
-      'Chia trang timeline': pageBreak,
-      'Nguồn dữ liệu': 'GET /projects/{id}/wbs-tree/',
-      'Phiên bản WBS': data.version ?? '',
-    },
-  ]
 
   const wb = XLSX.utils.book_new()
-  const usedNames = new Set(['KPI'])
+  const usedNames = new Set()
 
   pages.forEach((page) => {
     const cellW = calcGanttDayWidth(page.days.length, wbsWidths)
     const ws = {}
-    buildGanttSheet(ws, XLSX.utils.encode_cell, rows, page.days, reportDate, wbsWidths, cellW)
+    buildGanttSheet(
+      ws,
+      XLSX.utils.encode_cell,
+      rows,
+      page.days,
+      reportDate,
+      wbsWidths,
+      cellW,
+      wbsNumberMap,
+      { showStaffingOnGantt },
+    )
     const sheetName = sanitizeSheetName(
       pages.length > 1 ? `Gantt ${page.label}` : 'Gantt',
       usedNames,
     )
     XLSX.utils.book_append_sheet(wb, ws, sheetName)
   })
-
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(kpiRows), 'KPI')
 
   const safeName = (filenameBase || p.code || 'project').replace(/[^\w\-]+/g, '_')
   XLSX.writeFile(

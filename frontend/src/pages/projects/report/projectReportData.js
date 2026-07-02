@@ -2,7 +2,7 @@ import dayjs from 'dayjs'
 import api, { getResponseObject } from '../../../utils/api'
 import { fetchWbsTree } from '../api/projectApi'
 import { mapWbsTreeResponse } from '../workspace/mapWbsTreeResponse'
-import { flattenAllRows } from '../workspace/buildWbsTree'
+import { flattenAllRows, buildWbsNumberMap } from '../workspace/buildWbsTree'
 
 export const REPORT_MAX_TIMELINE_DAYS = 365
 
@@ -22,6 +22,7 @@ export const loadProjectReportData = async (projectId, { asOf } = {}) => {
     phases: [],
     tasks: [],
   })
+  const wbsNumberMap = buildWbsNumberMap(tree)
   const rows = flattenAllRows(tree)
 
   return {
@@ -35,6 +36,7 @@ export const loadProjectReportData = async (projectId, { asOf } = {}) => {
     stats: dash?.stats || {},
     wbsData,
     tree,
+    wbsNumberMap,
     rows,
     generatedAt: dayjs(),
     reportDate: asOfIso ? dayjs(asOfIso) : dayjs(),
@@ -101,7 +103,23 @@ export const buildTimelineDays = (min, max) => {
   return days
 }
 
-/** Split timeline for multi-page PDF. mode: 'month' | 'quarter' | 'none' */
+const buildFullMonthDays = (monthKey) => {
+  const start = dayjs(`${monthKey}-01`).startOf('month')
+  const end = start.endOf('month').startOf('day')
+  return buildTimelineDays(start, end)
+}
+
+const buildFullQuarterDays = (quarterKey) => {
+  const [y, qStr] = quarterKey.split('-Q')
+  const quarter = parseInt(qStr, 10)
+  const start = dayjs(`${y}-01-01`)
+    .month((quarter - 1) * 3)
+    .startOf('month')
+  const end = start.add(2, 'month').endOf('month').startOf('day')
+  return buildTimelineDays(start, end)
+}
+
+/** Split timeline for multi-page PDF/Excel. mode: 'month' | 'quarter' | 'none' */
 export const splitTimelinePages = (days, mode = 'month') => {
   if (!days.length || mode === 'none') {
     return [{ label: 'full', days }]
@@ -127,17 +145,27 @@ export const splitTimelinePages = (days, mode = 'month') => {
     return dayjs(`${k}-01`).format('MM/YYYY')
   }
 
+  const pageDays = (k, modeType) => {
+    if (modeType === 'month') return buildFullMonthDays(k)
+    if (modeType === 'quarter') return buildFullQuarterDays(k)
+    return bucket
+  }
+
+  const pushPage = (k) => {
+    pages.push({ label: pageLabel(k, mode), days: pageDays(k, mode), key: k })
+  }
+
   days.forEach((d) => {
     const k = pageKey(d)
     if (key !== null && k !== key && bucket.length) {
-      pages.push({ label: pageLabel(key, mode), days: bucket, key })
+      pushPage(key)
       bucket = []
     }
     key = k
     bucket.push(d)
   })
   if (bucket.length) {
-    pages.push({ label: pageLabel(key, mode), days: bucket, key })
+    pushPage(key)
   }
   return pages
 }

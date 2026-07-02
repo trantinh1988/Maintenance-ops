@@ -9,6 +9,7 @@ import {
   WarningOutlined,
   ApartmentOutlined,
   TeamOutlined,
+  UsergroupAddOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
@@ -87,6 +88,7 @@ const ProjectOverviewTab = ({
   workloadByUser = [],
   wbsTree = [],
   onGoWorkspace,
+  onGoStaffing,
 }) => {
   const phaseRows = useMemo(() => {
     const root = wbsTree?.[0]
@@ -133,6 +135,13 @@ const ProjectOverviewTab = ({
 
   const scheduleStatus = stats?.schedule_status || 'on_track'
 
+  const peakHeadcountLabel =
+    stats?.peak_headcount != null
+      ? `${stats.peak_headcount}${stats.peak_date ? ` (${dayjs(stats.peak_date).format('DD/MM')})` : ''}`
+      : '—'
+
+  const usesPersonDayWorkload = workloadByUser.some((x) => x.unit === 'person_days')
+
   return (
     <div className="project-overview-compact">
       {access?.isObserver && (
@@ -152,6 +161,11 @@ const ProjectOverviewTab = ({
         {onGoWorkspace && (
           <Button size="small" icon={<TableOutlined />} onClick={onGoWorkspace}>
             Mở Workspace
+          </Button>
+        )}
+        {onGoStaffing && (
+          <Button size="small" icon={<UsergroupAddOutlined />} onClick={onGoStaffing}>
+            Phân công
           </Button>
         )}
       </div>
@@ -246,6 +260,32 @@ const ProjectOverviewTab = ({
         </Col>
       </Row>
 
+      {(stats?.total_person_days > 0 || stats?.tasks_with_daily_staffing > 0) && (
+        <Row gutter={[12, 12]} className="project-overview-stat-row">
+          <Col {...STAT_COL}>
+            <StatCard
+              title="Ngày công KH"
+              value={stats?.total_person_days ?? 0}
+              suffix=" ngày"
+              icon={UsergroupAddOutlined}
+              color="#1677ff"
+              loading={loading}
+              sub={`${stats?.tasks_with_daily_staffing ?? 0} CV có lịch NS`}
+            />
+          </Col>
+          <Col {...STAT_COL}>
+            <StatCard
+              title="Đỉnh nhân sự"
+              value={peakHeadcountLabel}
+              icon={TeamOutlined}
+              color="#722ed1"
+              loading={loading}
+              sub="Theo lịch phân công ngày"
+            />
+          </Col>
+        </Row>
+      )}
+
       {phaseRows.length > 0 && (
         <>
           <div className="project-overview-section-title">Tiến độ theo giai đoạn</div>
@@ -338,13 +378,21 @@ const ProjectOverviewTab = ({
 
       {workloadByUser.length > 0 && (
         <>
-          <div className="project-overview-section-title">Khối lượng công việc (chưa hoàn thành)</div>
+          <div className="project-overview-section-title">
+            {usesPersonDayWorkload
+              ? 'Khối lượng còn lại (ngày công theo lịch phân công)'
+              : 'Khối lượng công việc (chưa hoàn thành)'}
+          </div>
           <table className="project-overview-meta-table">
             <tbody>
-              {workloadByUser.map(({ user: u, count }) => (
+              {workloadByUser.map(({ user: u, count, unit }) => (
                 <tr key={u.id}>
                   <th>{u.full_name || u.username}</th>
-                  <td colSpan={3}>{count} công việc đang mở</td>
+                  <td colSpan={3}>
+                    {unit === 'person_days'
+                      ? `${count} ngày công còn lại (từ hôm nay)`
+                      : `${count} công việc đang mở`}
+                  </td>
                 </tr>
               ))}
             </tbody>

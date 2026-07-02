@@ -690,6 +690,7 @@ from .serializers import (
     IncidentSerializer, IncidentListSerializer, ProjectSerializer, ProjectPhaseSerializer, ProjectItemSerializer,
     ProjectAssignmentSerializer, ProjectTaskSerializer, ProjectTaskAssignmentSerializer, ProjectAcceptanceSerializer,
     ProjectTaskDocumentSerializer, ProjectListSerializer,
+    DailyStaffingBulkSerializer,
     ProjectScheduleDependencySerializer, ProjectScheduleLogSerializer,
     UserBuildingAssignmentSerializer, IncidentAssignmentSerializer,
     PersonnelTaskSerializer, WorkLogSerializer, MaintenanceCycleSerializer,
@@ -2589,6 +2590,16 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             delta = (project.planned_end_date - today).days
             stats['days_remaining'] = delta if delta > 0 else 0
 
+        from app.services.project_task_daily_staffing import build_project_staffing_plan
+        resource = build_project_staffing_plan(project.id)
+        resource_summary = resource.get('summary') or {}
+        stats.update({
+            'total_person_days': resource_summary.get('total_person_days') or 0,
+            'tasks_with_daily_staffing': resource_summary.get('tasks_with_daily_staffing') or 0,
+            'peak_headcount': resource_summary.get('peak_headcount'),
+            'peak_date': resource_summary.get('peak_date'),
+        })
+
         from app.services.project_earned_value import compute_earned_value
         evm = compute_earned_value(project.id)
         stats.update({
@@ -2906,6 +2917,54 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             as_of=parsed_as_of,
             include_baseline=include_baseline,
             include_critical=include_critical,
+        ))
+
+    @action(detail=True, methods=['get'], url_path='staffing-plan')
+    def staffing_plan(self, request, pk=None):
+        """Kế hoạch phân công nhân sự theo ngày — nguồn cho Tab Phân công."""
+        from app.services.project_task_daily_staffing import build_project_staffing_plan
+
+        project = self.get_object()
+        parsed_from = parsed_to = None
+        date_from = request.query_params.get('from')
+        date_to = request.query_params.get('to')
+        if date_from:
+            try:
+                parsed_from = date.fromisoformat(date_from)
+            except ValueError:
+                return Response(
+                    {'detail': 'from must be ISO date YYYY-MM-DD'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+        if date_to:
+            try:
+                parsed_to = date.fromisoformat(date_to)
+            except ValueError:
+                return Response(
+                    {'detail': 'to must be ISO date YYYY-MM-DD'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+
+        phase_id = request.query_params.get('phase_id')
+        item_id = request.query_params.get('item_id')
+        task_id = request.query_params.get('task_id')
+        try:
+            phase_id = int(phase_id) if phase_id else None
+            item_id = int(item_id) if item_id else None
+            task_id = int(task_id) if task_id else None
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': 'phase_id, item_id, task_id must be integers'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(build_project_staffing_plan(
+            project.id,
+            date_from=parsed_from,
+            date_to=parsed_to,
+            phase_id=phase_id,
+            item_id=item_id,
+            task_id=task_id,
         ))
 
     @action(detail=True, methods=['get', 'post'], url_path='baselines')
@@ -3543,6 +3602,53 @@ class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
 
     def perform_destroy(self, instance):
         super().perform_destroy(instance)
+
+    @action(detail=True, methods=['get', 'put'], url_path='daily-staffing')
+    def daily_staffing(self, request, pk=None):
+        """Lịch phân công nhân sự theo ngày cho một công việc."""
+        from app.services.project_access import ensure_can_edit_project
+        from app.services.project_task_daily_staffing import (
+            bulk_set_task_daily_staffing,
+            get_task_daily_staffing,
+        )
+
+        task = self.get_object()
+
+        if request.method == 'GET':
+            date_from = request.query_params.get('from')
+            date_to = request.query_params.get('to')
+            parsed_from = parsed_to = None
+            if date_from:
+                try:
+                    parsed_from = date.fromisoformat(date_from)
+                except ValueError:
+                    return Response(
+                        {'detail': 'from must be ISO date YYYY-MM-DD'},
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
+            if date_to:
+                try:
+                    parsed_to = date.fromisoformat(date_to)
+                except ValueError:
+                    return Response(
+                        {'detail': 'to must be ISO date YYYY-MM-DD'},
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
+            return Response(get_task_daily_staffing(task, date_from=parsed_from, date_to=parsed_to))
+
+        ensure_can_edit_project(request.user, task.project)
+        ser = DailyStaffingBulkSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+        payload = bulk_set_task_daily_staffing(
+            task,
+            days=data.get('days') or [],
+            date_from=data.get('from_date'),
+            date_to=data.get('to_date'),
+            replace_range=data.get('replace_range', True),
+            created_by=request.user if request.user.is_authenticated else None,
+        )
+        return Response(payload)
 
 
 class ProjectTaskDocumentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):

@@ -49,14 +49,17 @@ import { resolveProjectAccess, canEditTask } from './projects/permissions'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
 import { mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
-import { fetchWbsTree, recalculateProject, previewScheduleChange, applyScheduleChange, updateProjectScheduleMode } from './projects/api/projectApi'
+import { fetchWbsTree, fetchProjectStaffingPlan, recalculateProject, previewScheduleChange, applyScheduleChange, updateProjectScheduleMode } from './projects/api/projectApi'
+import { computeWorkloadByUserFromStaffingPlan } from './projects/staffing/staffingUtils'
 import { showProjectVersionConflict } from './projects/utils/projectConflict'
 import SchedulePreviewModal from './projects/workspace/SchedulePreviewModal'
 import { NODE_TYPES } from './projects/workspace/buildWbsTree'
 import ProjectOverviewTab from './projects/ProjectOverviewTab'
 import ProjectTeamTab from './projects/ProjectTeamTab'
+import ProjectStaffingTab from './projects/staffing/ProjectStaffingTab'
 import { applyTaskStatusProgressSync } from './projects/workspace/taskStatusProgress'
 import './projects/projectWorkspace.css'
+import './projects/staffing/projectStaffing.css'
 
 const { TextArea } = Input
 
@@ -96,6 +99,7 @@ const ProjectDetail = () => {
   const [assignments, setAssignments] = useState([])
   const [users, setUsers] = useState([])
   const [activeTab, setActiveTab] = useState('workspace')
+  const [staffingFocusTaskId, setStaffingFocusTaskId] = useState(null)
 
   const [phaseModalOpen, setPhaseModalOpen] = useState(false)
   const [itemModalOpen, setItemModalOpen] = useState(false)
@@ -119,6 +123,7 @@ const ProjectDetail = () => {
   const [taskModalParent, setTaskModalParent] = useState(null)
   const [allDocuments, setAllDocuments] = useState([])
   const [wbsTree, setWbsTree] = useState([])
+  const [staffingPlan, setStaffingPlan] = useState(null)
   const [reportModalOpen, setReportModalOpen] = useState(false)
   const [teamRefreshToken, setTeamRefreshToken] = useState(0)
   const [schedulePreviewOpen, setSchedulePreviewOpen] = useState(false)
@@ -160,11 +165,12 @@ const ProjectDetail = () => {
 
     const promise = (async () => {
       try {
-        const [phRes, taskList, dashRes, wbsData] = await Promise.all([
+        const [phRes, taskList, dashRes, wbsData, staffingPlanData] = await Promise.all([
           api.get('/project-phases/', { params: { project: id } }),
           getAllPaginatedData('/project-tasks/', { project: id }, { pageSize: 500, maxPages: 20 }),
           api.get(`/projects/${id}/dashboard/`),
           fetchWbsTree(id),
+          fetchProjectStaffingPlan(id).catch(() => null),
         ])
 
         const freshPhases = getResponseData(phRes) || []
@@ -187,6 +193,8 @@ const ProjectDetail = () => {
             tasks: freshTasks,
           })
         )
+        setStaffingPlan(staffingPlanData)
+        setTeamRefreshToken((t) => t + 1)
       } catch (error) {
         console.error('[refreshWorkspaceData]', error)
       }
@@ -304,19 +312,29 @@ const ProjectDetail = () => {
   }, [phases])
 
   const workloadByUser = useMemo(() => {
-    const counts = {}
-    tasks.forEach((task) => {
-      if (task.status === 'completed') return
-      ;(task.assignments || []).forEach((a) => {
-        const uid = a.user
-        counts[uid] = (counts[uid] || 0) + 1
+    const staffingCounts = computeWorkloadByUserFromStaffingPlan(staffingPlan, tasks)
+    const usePersonDays = Object.keys(staffingCounts).length > 0
+    const counts = usePersonDays ? staffingCounts : {}
+
+    if (!usePersonDays) {
+      tasks.forEach((task) => {
+        if (task.status === 'completed') return
+        ;(task.assignments || []).forEach((a) => {
+          const uid = a.user
+          counts[uid] = (counts[uid] || 0) + 1
+        })
       })
-    })
+    }
+
     return users
-      .map((u) => ({ user: u, count: counts[u.id] || 0 }))
+      .map((u) => ({
+        user: u,
+        count: counts[u.id] || 0,
+        unit: usePersonDays ? 'person_days' : 'tasks',
+      }))
       .filter((x) => x.count > 0)
       .sort((a, b) => b.count - a.count)
-  }, [tasks, users])
+  }, [staffingPlan, tasks, users])
 
   const rootTasks = useMemo(() => tasks.filter((t) => !t.parent_task), [tasks])
 
@@ -663,18 +681,18 @@ const ProjectDetail = () => {
     [id]
   )
 
-  const handleSyncTaskAssigneesOnly = useCallback(
-    async (taskId, assigneeIds) => {
-      await syncTaskAssignees(taskId, assigneeIds || [])
-      // Refresh workspace (wbs-tree + dashboard) so assignees appear in Gantt immediately
-      await refreshWorkspaceData()
-    },
-    [refreshWorkspaceData]
-  )
-
   const refreshWorkspace = useCallback(async () => {
     await refreshWorkspaceData()
   }, [refreshWorkspaceData])
+
+  const handleOpenStaffing = useCallback((nodeOrTaskId) => {
+    const taskId =
+      typeof nodeOrTaskId === 'object' && nodeOrTaskId != null
+        ? nodeOrTaskId.entityId
+        : nodeOrTaskId
+    if (taskId) setStaffingFocusTaskId(taskId)
+    setActiveTab('staffing')
+  }, [])
 
   const onTaskFormValuesChange = (changedValues, allValues) => {
     if (!('status' in changedValues) && !('progress_percent' in changedValues)) return
@@ -874,8 +892,6 @@ const ProjectDetail = () => {
         <ProjectWorkspace
           project={{ ...project, overall_progress: stats?.overall_progress }}
           phases={phases}
-          tasks={tasks}
-          users={users}
           treeData={wbsTree}
           access={access}
           userId={user?.id}
@@ -889,9 +905,28 @@ const ProjectDetail = () => {
           onSavePhase={patchPhase}
           onSaveItem={patchItem}
           onSaveTask={patchTask}
-          onSyncTaskAssignees={handleSyncTaskAssigneesOnly}
           onScheduleDateChange={handleScheduleDateChange}
           onScheduleModeChange={handleScheduleModeChange}
+          onOpenStaffing={handleOpenStaffing}
+        />
+      ),
+    },
+    {
+      key: 'staffing',
+      label: 'Phân công',
+      children: (
+        <ProjectStaffingTab
+          projectId={id}
+          project={project}
+          phases={phases}
+          wbsTree={wbsTree}
+          tasks={tasks}
+          users={users}
+          access={access}
+          userId={user?.id}
+          focusTaskId={staffingFocusTaskId}
+          onFocusTaskHandled={() => setStaffingFocusTaskId(null)}
+          onRefresh={refreshWorkspace}
         />
       ),
     },
@@ -908,6 +943,7 @@ const ProjectDetail = () => {
           workloadByUser={workloadByUser}
           wbsTree={wbsTree}
           onGoWorkspace={() => setActiveTab('workspace')}
+          onGoStaffing={() => setActiveTab('staffing')}
         />
       ),
     },
@@ -928,6 +964,8 @@ const ProjectDetail = () => {
           onDeleteMember={deleteMember}
           onAddMemberFromWorkspace={addMemberFromWorkspace}
           onUpdateParticipationDates={updateMemberParticipationDates}
+          staffingPlan={staffingPlan}
+          wbsTree={wbsTree}
         />
       ),
     },

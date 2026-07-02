@@ -54,7 +54,8 @@ export const mapWbsTreeNode = (
     status: apiNode.status || '',
     depth: apiNode.depth ?? depth,
     isSummary: apiNode.is_summary ?? false,
-    showGanttBar: apiNode.show_gantt_bar ?? true,
+    showGanttBar:
+      nodeType === NODE_TYPES.ITEM ? false : (apiNode.show_gantt_bar ?? true),
     isRollup: apiNode.is_rollup ?? false,
     weight: apiNode.weight,
     plannedEffort: apiNode.planned_effort,
@@ -63,6 +64,7 @@ export const mapWbsTreeNode = (
     itemId: apiNode.item_id,
     taskCount: apiNode.task_count ?? null,
     totalTaskCount: apiNode.total_task_count ?? null,
+    staffingSummary: apiNode.staffing_summary ?? null,
     children,
     raw: attachRaw(apiNode, context),
   }

@@ -39,7 +39,6 @@ export const applyTaskStatusProgressSync = (
 
 /** Gộp patch inline/modal với giá trị hiện tại của node */
 export const buildSyncedTaskPatch = (node, field, value) => {
-  if (field === 'assignee_ids') return { assignee_ids: value }
   if (field === 'name') return { name: value }
   if (field === 'start_date') return { start_date: value }
   if (field === 'due_date') return { due_date: value }

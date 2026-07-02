@@ -1001,7 +1001,7 @@ class ProjectTask(models.Model):
             models.Index(fields=['project_id']),
             models.Index(fields=['phase_id']),
             models.Index(fields=['item_id']),
-            models.Index(fields=['parent_task_id']),
+            models.Index(fields=['parent_task_id'], name='project_tas_parent__idx'),
             models.Index(fields=['status']),
             models.Index(fields=['priority']),
             models.Index(fields=['due_date']),
@@ -1042,6 +1042,46 @@ class ProjectTaskAssignment(models.Model):
 
     def __str__(self):
         return f"{self.task.name} - {self.user.full_name}"
+
+
+# =====================================================
+# PROJECT TASK DAILY STAFFING – Phân công nhân sự theo ngày (Tab Phân công)
+# =====================================================
+class ProjectTaskDailyStaffing(models.Model):
+    task = models.ForeignKey(
+        ProjectTask,
+        on_delete=models.CASCADE,
+        related_name='daily_staffing',
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='project_task_daily_staffing',
+    )
+    work_date = models.DateField(db_index=True, help_text='Ngày làm việc trên công việc')
+    notes = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_task_daily_staffing',
+    )
+
+    class Meta:
+        db_table = 'project_task_daily_staffing'
+        unique_together = [['task', 'user', 'work_date']]
+        indexes = [
+            models.Index(fields=['task_id', 'work_date'], name='project_tas_task_id_8a1f2d_idx'),
+            models.Index(fields=['user_id', 'work_date'], name='project_tas_user_id_4c9e81_idx'),
+            models.Index(fields=['task_id', 'user_id'], name='project_tas_task_id_2b7f04_idx'),
+        ]
+        ordering = ['work_date', 'user_id']
+
+    def __str__(self):
+        return f"{self.task.name} - {self.user.full_name} @ {self.work_date}"
 
 
 # =====================================================
@@ -1172,7 +1212,7 @@ class ProjectBaseline(models.Model):
         db_table = 'project_baselines'
         ordering = ['-created_at']
         indexes = [
-            models.Index(fields=['project_id', 'created_at']),
+            models.Index(fields=['project_id', 'created_at'], name='proj_baseline_proj_dt_idx'),
         ]
 
     def __str__(self):
@@ -1204,7 +1244,10 @@ class ProjectBaselineItem(models.Model):
             ),
         ]
         indexes = [
-            models.Index(fields=['baseline_id', 'entity_type', 'entity_id']),
+            models.Index(
+                fields=['baseline_id', 'entity_type', 'entity_id'],
+                name='proj_baseline_item_ent_idx',
+            ),
         ]
 
 

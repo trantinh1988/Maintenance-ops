@@ -8,7 +8,14 @@ from typing import Dict, List, Optional, Set
 
 from django.utils import timezone
 
-from app.models import Project, ProjectAssignment, ProjectTask, ProjectTaskAssignment, User
+from app.models import (
+    Project,
+    ProjectAssignment,
+    ProjectTask,
+    ProjectTaskAssignment,
+    ProjectTaskDailyStaffing,
+    User,
+)
 from app.services.project_planned_progress import calc_duration_days
 
 
@@ -68,6 +75,74 @@ def _split_days(total_days: int, assignee_count: int, assignee_index: int) -> in
     return base + (1 if assignee_index < remainder else 0)
 
 
+def _load_staffing_index(project_id: int) -> Dict[int, List[ProjectTaskDailyStaffing]]:
+    index: Dict[int, List[ProjectTaskDailyStaffing]] = defaultdict(list)
+    rows = ProjectTaskDailyStaffing.objects.filter(task__project_id=project_id).order_by(
+        'work_date', 'user_id',
+    )
+    for row in rows:
+        index[row.task_id].append(row)
+    return index
+
+
+def _user_work_dates(task_id: int, user_id: int, staffing_index: dict) -> List[date]:
+    rows = staffing_index.get(task_id, [])
+    return sorted({r.work_date for r in rows if r.user_id == user_id})
+
+
+def _user_planned_days(
+    task_id: int,
+    user_id: int,
+    staffing_index: dict,
+    planned_total: int,
+    assignee_count: int,
+    assignee_index: int,
+) -> int:
+    dates = _user_work_dates(task_id, user_id, staffing_index)
+    if dates:
+        return len(dates)
+    return _split_days(planned_total, assignee_count, assignee_index)
+
+
+def _user_actual_days(
+    task: ProjectTask,
+    user_id: int,
+    staffing_index: dict,
+    actual_total: int,
+    assignee_count: int,
+    assignee_index: int,
+) -> int:
+    dates = _user_work_dates(task.id, user_id, staffing_index)
+    if dates:
+        if task.status != 'completed':
+            return 0
+        completed = _to_date(task.completed_date)
+        if completed:
+            return sum(1 for d in dates if d <= completed)
+        return len(dates)
+    if actual_total <= 0:
+        return 0
+    return _split_days(actual_total, assignee_count, assignee_index)
+
+
+def _task_person_days(task_id: int, staffing_index: dict) -> int:
+    return len(staffing_index.get(task_id, []))
+
+
+def _weighted_contribution(
+    weight: int,
+    progress: int,
+    user_days: int,
+    task_person_days: int,
+    assignee_count: int,
+) -> float:
+    progress = progress or 0
+    if task_person_days > 0:
+        return round(weight * progress / 100.0 * user_days / task_person_days)
+    count = max(assignee_count, 1)
+    return round(weight * progress / 100.0 / count)
+
+
 @dataclass
 class TaskContribution:
     task_id: int
@@ -88,6 +163,8 @@ class TaskContribution:
     planned_days: int
     actual_days: int
     weighted_contribution: float
+    work_dates: List[date] = field(default_factory=list)
+    staffing_source: str = 'assignment'
 
     def to_dict(self) -> dict:
         return {
@@ -109,6 +186,8 @@ class TaskContribution:
             'planned_days': self.planned_days,
             'actual_days': self.actual_days,
             'weighted_contribution': self.weighted_contribution,
+            'work_dates': [_to_iso(d) for d in self.work_dates],
+            'staffing_source': self.staffing_source,
         }
 
 
@@ -273,11 +352,14 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
         .prefetch_related('assignments__user')
         .order_by('start_date', 'due_date', 'name')
     )
+    staffing_index = _load_staffing_index(project_id)
 
     user_ids: Set[int] = set(project_assignments.keys())
     for task in tasks:
         for ta in task.assignments.all():
             user_ids.add(ta.user_id)
+        for row in staffing_index.get(task.id, []):
+            user_ids.add(row.user_id)
     if project.project_manager_id:
         user_ids.add(project.project_manager_id)
 
@@ -333,33 +415,59 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
 
     for task in tasks:
         assignments = list(task.assignments.all())
-        if not assignments:
+        staffing_rows = staffing_index.get(task.id, [])
+        if not assignments and not staffing_rows:
             continue
+
+        assignment_by_user = {a.user_id: a for a in assignments}
+        participant_ids = sorted(set(assignment_by_user.keys()) | {r.user_id for r in staffing_rows})
+        if not participant_ids:
+            continue
+
         assigned_tasks.append(task)
         total_assigned_tasks += 1
-        assignee_count = len(assignments)
+        assignee_count = len(participant_ids)
         planned_total = _task_planned_days(task)
         actual_total = _task_actual_days(task)
         weight = int(task.weight or 0)
-        weighted_base = round(weight * (task.progress_percent or 0) / 100.0 / assignee_count)
-
-        task_from = _to_date(task.start_date) or _to_date(
-            task.assignments.first().assigned_at if assignments else None
-        )
-        task_to = _to_date(task.completed_date) or _to_date(task.due_date) or as_of
+        task_person_days = _task_person_days(task.id, staffing_index)
+        has_daily = task_person_days > 0
 
         phase_id = task.phase_id
         phase_name = task.phase.name if task.phase else '—'
         item_id = task.item_id
         item_name = task.item.name if task.item else '—'
 
-        for assignee_index, ta in enumerate(assignments):
-            person = ensure_personnel(ta.user_id)
+        for assignee_index, user_id in enumerate(participant_ids):
+            ta = assignment_by_user.get(user_id)
+            person = ensure_personnel(user_id)
             if not person:
                 continue
 
-            planned_share = _split_days(planned_total, assignee_count, assignee_index)
-            actual_share = _split_days(actual_total, assignee_count, assignee_index) if actual_total > 0 else 0
+            work_dates = _user_work_dates(task.id, user_id, staffing_index)
+            planned_share = _user_planned_days(
+                task.id, user_id, staffing_index,
+                planned_total, assignee_count, assignee_index,
+            )
+            actual_share = _user_actual_days(
+                task, user_id, staffing_index,
+                actual_total, assignee_count, assignee_index,
+            )
+            weighted_base = _weighted_contribution(
+                weight,
+                task.progress_percent or 0,
+                planned_share,
+                task_person_days,
+                assignee_count,
+            )
+
+            if work_dates:
+                task_from, task_to = work_dates[0], work_dates[-1]
+            else:
+                task_from = _to_date(task.start_date) or _to_date(
+                    ta.assigned_at if ta else None
+                )
+                task_to = _to_date(task.completed_date) or _to_date(task.due_date) or as_of
 
             tc = TaskContribution(
                 task_id=task.id,
@@ -374,12 +482,14 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
                 start_date=_to_date(task.start_date),
                 due_date=_to_date(task.due_date),
                 completed_date=_to_date(task.completed_date),
-                assigned_at=ta.assigned_at,
-                started_at=ta.started_at,
-                completed_at=ta.completed_at,
+                assigned_at=ta.assigned_at if ta else None,
+                started_at=ta.started_at if ta else None,
+                completed_at=ta.completed_at if ta else None,
                 planned_days=planned_share,
                 actual_days=actual_share,
                 weighted_contribution=weighted_base,
+                work_dates=work_dates,
+                staffing_source='daily' if has_daily else 'assignment',
             )
             person.tasks.append(tc)
             person.tasks_count += 1
@@ -389,22 +499,21 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
             person.actual_days += actual_share
             person.weighted_contribution += weighted_base
 
-            # Khớp ngày Bắt đầu / Kết thúc trên Workspace — ưu tiên ngày CV, không assigned_at
             person.participation_from, person.participation_to = _extend_date_range(
                 person.participation_from, person.participation_to, task_from, task_to,
             )
-            if person.project_joined_at is None and ta.assigned_at:
-                person.project_joined_at = ta.assigned_at
-            elif person.project_joined_at and ta.assigned_at:
-                if ta.assigned_at < person.project_joined_at:
+            if ta:
+                if person.project_joined_at is None and ta.assigned_at:
+                    person.project_joined_at = ta.assigned_at
+                elif person.project_joined_at and ta.assigned_at and ta.assigned_at < person.project_joined_at:
                     person.project_joined_at = ta.assigned_at
 
             phase_key = phase_id or 0
-            if phase_key not in phase_acc[ta.user_id]:
-                phase_acc[ta.user_id][phase_key] = PhaseContribution(
+            if phase_key not in phase_acc[user_id]:
+                phase_acc[user_id][phase_key] = PhaseContribution(
                     phase_id=phase_id, phase_name=phase_name,
                 )
-            ph = phase_acc[ta.user_id][phase_key]
+            ph = phase_acc[user_id][phase_key]
             ph.tasks_count += 1
             if task.status == 'completed':
                 ph.tasks_completed += 1
@@ -415,14 +524,14 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
             )
 
             if item_id:
-                if item_id not in item_acc[ta.user_id]:
-                    item_acc[ta.user_id][item_id] = ItemContribution(
+                if item_id not in item_acc[user_id]:
+                    item_acc[user_id][item_id] = ItemContribution(
                         item_id=item_id,
                         item_name=item_name,
                         phase_id=phase_id,
                         phase_name=phase_name,
                     )
-                it = item_acc[ta.user_id][item_id]
+                it = item_acc[user_id][item_id]
                 it.tasks_count += 1
                 if task.status == 'completed':
                     it.tasks_completed += 1
@@ -467,8 +576,11 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
     summary_planned = calc_duration_days(project.start_date, project.planned_end_date) or 0
     if not summary_planned and assigned_tasks:
         summary_planned = sum(_task_planned_days(t) for t in assigned_tasks)
-    # Ngày TH tổng: mỗi CV tính một lần (không cộng theo từng người được giao)
     summary_actual = sum(_task_actual_days(t) for t in assigned_tasks)
+
+    from app.services.project_task_daily_staffing import build_project_staffing_plan
+    resource = build_project_staffing_plan(project_id)
+    resource_summary = resource.get('summary') or {}
 
     return {
         'project_id': project_id,
@@ -483,6 +595,10 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
             'total_planned_days': summary_planned,
             'total_actual_days': summary_actual,
             'total_tasks_assigned': total_assigned_tasks,
+            'total_person_days': resource_summary.get('total_person_days') or 0,
+            'tasks_with_daily_staffing': resource_summary.get('tasks_with_daily_staffing') or 0,
+            'peak_headcount': resource_summary.get('peak_headcount'),
+            'peak_date': resource_summary.get('peak_date'),
         },
         'personnel': [p.to_dict() for p in result_list],
     }

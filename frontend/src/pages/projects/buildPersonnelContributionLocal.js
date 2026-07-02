@@ -1,5 +1,10 @@
 import { getOptionLabel, PROJECT_ROLE_OPTIONS } from './constants'
-import { scalePersonnelWeightedScores } from './personnelEffort'
+import { scalePersonnelWeightedScores, sortPersonnelByRole } from './personnelEffort'
+import {
+  computeResourceSummaryFromStaffingPlan,
+  computeResourceSummaryFromWbs,
+} from './staffing/staffingUtils'
+import { buildStaffingReportAggregates } from './report/staffingReportData'
 
 const roleLabel = (role) => getOptionLabel(PROJECT_ROLE_OPTIONS, role) || role || '—'
 
@@ -44,15 +49,117 @@ const splitDays = (totalDays, count, index) => {
   return base + (index < remainder ? 1 : 0)
 }
 
-/** Fallback khi API personnel-contribution chưa sẵn sàng — dùng tasks/assignments đã load ở ProjectDetail */
+const buildStaffingIndex = (staffingPlan) => {
+  const index = {}
+  ;(staffingPlan?.tasks || []).forEach((taskRow) => {
+    ;(taskRow.days || []).forEach((day) => {
+      ;(day.user_ids || []).forEach((uid) => {
+        if (!index[taskRow.task_id]) index[taskRow.task_id] = []
+        index[taskRow.task_id].push({ user_id: uid, work_date: day.work_date })
+      })
+    })
+  })
+  return index
+}
+
+const userWorkDates = (taskId, userId, staffingIndex) => {
+  const rows = staffingIndex[taskId] || []
+  return [...new Set(rows.filter((r) => r.user_id === userId).map((r) => r.work_date))].sort()
+}
+
+const taskPersonDays = (taskId, staffingIndex) => (staffingIndex[taskId] || []).length
+
+const userPlannedDays = (taskId, userId, staffingIndex, plannedTotal, assigneeCount, assigneeIndex) => {
+  const dates = userWorkDates(taskId, userId, staffingIndex)
+  if (dates.length) return dates.length
+  return splitDays(plannedTotal, assigneeCount, assigneeIndex)
+}
+
+const userActualDays = (task, userId, staffingIndex, actualTotal, assigneeCount, assigneeIndex) => {
+  const dates = userWorkDates(task.id, userId, staffingIndex)
+  if (dates.length) {
+    if (task.status !== 'completed') return 0
+    const completed = task.completed_date
+    if (completed) {
+      return dates.filter((d) => d <= completed).length
+    }
+    return dates.length
+  }
+  if (actualTotal <= 0) return 0
+  return splitDays(actualTotal, assigneeCount, assigneeIndex)
+}
+
+const weightedContribution = (weight, progress, userDays, taskPersonDaysCount, assigneeCount) => {
+  const p = progress || 0
+  if (taskPersonDaysCount > 0) {
+    return Math.round((weight * p) / 100 * (userDays / taskPersonDaysCount))
+  }
+  const count = Math.max(assigneeCount, 1)
+  return Math.round((weight * p) / 100 / count)
+}
+
+/** Gộp metadata team từ API vào kết quả tính từ Tab Phân công (nguồn lực theo ngày). */
+export const mergeApiPersonnelMetadata = (local, apiResult) => {
+  if (!local?.personnel || !apiResult?.personnel?.length) return local
+
+  const apiByUser = Object.fromEntries(apiResult.personnel.map((p) => [p.user_id, p]))
+  const mergedPersonnel = local.personnel.map((person) => {
+    const apiPerson = apiByUser[person.user_id]
+    if (!apiPerson) return person
+
+    const merged = {
+      ...person,
+      assignment_id: apiPerson.assignment_id ?? person.assignment_id,
+      project_role: apiPerson.project_role ?? person.project_role,
+      project_role_label: apiPerson.project_role_label ?? person.project_role_label,
+      role_source: apiPerson.role_source ?? person.role_source,
+      workspace_only: apiPerson.workspace_only ?? person.workspace_only,
+      assignment_status: apiPerson.assignment_status ?? person.assignment_status,
+      project_joined_at: apiPerson.project_joined_at ?? person.project_joined_at,
+    }
+
+    if (person.tasks_count <= 0) {
+      merged.participation_from = apiPerson.participation_from ?? person.participation_from
+      merged.participation_to = apiPerson.participation_to ?? person.participation_to
+    }
+
+    return merged
+  })
+
+  const localUserIds = new Set(mergedPersonnel.map((p) => p.user_id))
+  apiResult.personnel.forEach((apiPerson) => {
+    if (!localUserIds.has(apiPerson.user_id)) {
+      mergedPersonnel.push(apiPerson)
+    }
+  })
+
+  return {
+    ...local,
+    source: apiResult.source || local.source,
+    summary: {
+      ...local.summary,
+      total_planned_days:
+        apiResult.summary?.total_planned_days ?? local.summary.total_planned_days,
+      total_actual_days:
+        apiResult.summary?.total_actual_days ?? local.summary.total_actual_days,
+      total_tasks_assigned:
+        apiResult.summary?.total_tasks_assigned ?? local.summary.total_tasks_assigned,
+    },
+    personnel: sortPersonnelByRole(mergedPersonnel),
+  }
+}
+
 export const buildPersonnelContributionLocal = ({
   project,
   assignments = [],
   tasks = [],
   users = [],
+  staffingPlan = null,
+  wbsTree = null,
 }) => {
   const userMap = Object.fromEntries(users.map((u) => [u.id, u]))
   const assignmentByUser = Object.fromEntries(assignments.map((a) => [a.user, a]))
+  const staffingIndex = buildStaffingIndex(staffingPlan)
   const personnelMap = {}
 
   const ensurePerson = (userId) => {
@@ -105,20 +212,56 @@ export const buildPersonnelContributionLocal = ({
 
   tasks.forEach((task) => {
     const assignees = task.assignments || []
-    if (!assignees.length) return
+    const staffingRows = staffingIndex[task.id] || []
+    if (!assignees.length && !staffingRows.length) return
+
+    const assignmentByUserId = Object.fromEntries(assignees.map((a) => [a.user, a]))
+    const participantIds = [
+      ...new Set([
+        ...assignees.map((a) => a.user),
+        ...staffingRows.map((r) => r.user_id),
+      ]),
+    ].sort((a, b) => a - b)
+
+    if (!participantIds.length) return
+
     totalAssignedTasks += 1
-    const count = assignees.length
+    const assigneeCount = participantIds.length
     const plannedTotal = taskPlannedDays(task)
     const actualTotal = taskActualDays(task)
     const weight = parseInt(task.weight, 10) || 0
-    const weighted = Math.round((weight * (task.progress_percent || 0)) / 100 / count)
+    const taskPersonDaysCount = taskPersonDays(task.id, staffingIndex)
+    const hasDaily = taskPersonDaysCount > 0
 
-    assignees.forEach((a, index) => {
-      const person = ensurePerson(a.user)
+    participantIds.forEach((userId, assigneeIndex) => {
+      const a = assignmentByUserId[userId]
+      const person = ensurePerson(userId)
       if (!person) return
 
-      const plannedShare = splitDays(plannedTotal, count, index)
-      const actualShare = actualTotal > 0 ? splitDays(actualTotal, count, index) : 0
+      const workDates = userWorkDates(task.id, userId, staffingIndex)
+      const plannedShare = userPlannedDays(
+        task.id,
+        userId,
+        staffingIndex,
+        plannedTotal,
+        assigneeCount,
+        assigneeIndex,
+      )
+      const actualShare = userActualDays(
+        task,
+        userId,
+        staffingIndex,
+        actualTotal,
+        assigneeCount,
+        assigneeIndex,
+      )
+      const weighted = weightedContribution(
+        weight,
+        task.progress_percent || 0,
+        plannedShare,
+        taskPersonDaysCount,
+        assigneeCount,
+      )
 
       const taskRow = {
         task_id: task.id,
@@ -133,12 +276,14 @@ export const buildPersonnelContributionLocal = ({
         start_date: task.start_date,
         due_date: task.due_date,
         completed_date: task.completed_date,
-        assigned_at: a.assigned_at,
-        started_at: a.started_at,
-        completed_at: a.completed_at,
+        assigned_at: a?.assigned_at,
+        started_at: a?.started_at,
+        completed_at: a?.completed_at,
         planned_days: plannedShare,
         actual_days: actualShare,
         weighted_contribution: weighted,
+        work_dates: workDates,
+        staffing_source: hasDaily ? 'daily' : 'assignment',
       }
       person.tasks.push(taskRow)
       person.tasks_count += 1
@@ -147,8 +292,15 @@ export const buildPersonnelContributionLocal = ({
       person.actual_days += actualShare
       person.weighted_contribution += weighted
 
-      const from = task.start_date || a.assigned_at
-      const to = task.completed_date || task.due_date
+      let from
+      let to
+      if (workDates.length) {
+        from = workDates[0]
+        to = workDates[workDates.length - 1]
+      } else {
+        from = task.start_date || a?.assigned_at
+        to = task.completed_date || task.due_date
+      }
       if (from && (!person.participation_from || from < person.participation_from)) {
         person.participation_from = from
       }
@@ -218,21 +370,47 @@ export const buildPersonnelContributionLocal = ({
 
   const scaledPersonnel = scalePersonnelWeightedScores(personnel, totalAssignedTasks)
 
-  scaledPersonnel.sort((a, b) => a.name.localeCompare(b.name, 'vi'))
+  if (staffingPlan) {
+    const aggregates = buildStaffingReportAggregates(staffingPlan)
+    const personDaysByUser = Object.fromEntries(
+      (aggregates.userRows || []).map((row) => [row.user_id, row.person_days])
+    )
+    scaledPersonnel.forEach((person) => {
+      const personDays = personDaysByUser[person.user_id]
+      if (personDays != null) {
+        person.person_days = personDays
+      }
+    })
+  }
 
-  const assignedTasks = tasks.filter((t) => (t.assignments || []).length > 0)
+  const sortedPersonnel = sortPersonnelByRole(scaledPersonnel)
+
+  const assignedTasks = tasks.filter((t) => {
+    const hasAssignees = (t.assignments || []).length > 0
+    const hasStaffing = (staffingIndex[t.id] || []).length > 0
+    return hasAssignees || hasStaffing
+  })
   const summaryPlanned =
     projectPlannedDays(project) ||
     assignedTasks.reduce((s, t) => s + taskPlannedDays(t), 0)
   const summaryActual = assignedTasks.reduce((s, t) => s + taskActualDays(t), 0)
 
+  const resourceSummary =
+    computeResourceSummaryFromStaffingPlan(staffingPlan) ||
+    (wbsTree?.length ? computeResourceSummaryFromWbs(wbsTree) : null) ||
+    {}
+
   const summary = {
-    total_personnel: scaledPersonnel.length,
-    registered_count: scaledPersonnel.filter((p) => !p.workspace_only).length,
-    workspace_only_count: scaledPersonnel.filter((p) => p.workspace_only).length,
+    total_personnel: sortedPersonnel.length,
+    registered_count: sortedPersonnel.filter((p) => !p.workspace_only).length,
+    workspace_only_count: sortedPersonnel.filter((p) => p.workspace_only).length,
     total_planned_days: summaryPlanned,
     total_actual_days: summaryActual,
     total_tasks_assigned: totalAssignedTasks,
+    total_person_days: resourceSummary?.total_person_days ?? 0,
+    tasks_with_daily_staffing: resourceSummary?.tasks_with_daily_staffing ?? 0,
+    peak_headcount: resourceSummary?.peak_headcount ?? null,
+    peak_date: resourceSummary?.peak_date ?? null,
   }
 
   return {
@@ -241,6 +419,6 @@ export const buildPersonnelContributionLocal = ({
     project_name: project?.name,
     source: 'local',
     summary,
-    personnel: scaledPersonnel,
+    personnel: sortedPersonnel,
   }
 }

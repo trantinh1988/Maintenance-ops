@@ -5,7 +5,7 @@ from django.contrib import admin
 from .models import (
     Organization, Building, SystemType, User, Equipment, Role,
     MaintenanceSchedule, MaintenanceLog, Incident, IncidentAssignment,
-    Project, ProjectPhase, ProjectItem, ProjectTask, ProjectTaskAssignment,
+    Project, ProjectPhase, ProjectItem, ProjectTask, ProjectTaskAssignment, ProjectTaskDailyStaffing,
     ProjectAssignment, ProjectAcceptance,
     UserBuildingAssignment, Alert, PersonnelTask, WorkLog,
     MaintenanceCycle, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory,
@@ -140,6 +140,17 @@ class ProjectTaskAssignmentAdmin(admin.ModelAdmin):
     list_filter = ['status', 'assigned_at']
     raw_id_fields = ['task', 'user']
     readonly_fields = ['assigned_at']
+    show_full_result_count = False
+    list_select_related = ['task', 'user']
+
+
+@admin.register(ProjectTaskDailyStaffing)
+class ProjectTaskDailyStaffingAdmin(admin.ModelAdmin):
+    list_display = ['task', 'user', 'work_date', 'created_at']
+    search_fields = ['task__name', 'user__full_name']
+    list_filter = ['work_date']
+    raw_id_fields = ['task', 'user', 'created_by']
+    readonly_fields = ['created_at', 'updated_at']
     show_full_result_count = False
     list_select_related = ['task', 'user']
 

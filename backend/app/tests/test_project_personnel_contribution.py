@@ -10,6 +10,7 @@ from app.models import (
     ProjectPhase,
     ProjectTask,
     ProjectTaskAssignment,
+    ProjectTaskDailyStaffing,
     User,
 )
 from app.services.project_personnel_contribution import compute_personnel_contribution
@@ -202,3 +203,33 @@ class PersonnelContributionTests(TestCase):
 
         self.assertEqual(manager['participation_from'], '2026-06-29')
         self.assertEqual(manager['participation_to'], '2026-06-30')
+
+    def test_daily_staffing_overrides_equal_split(self):
+        """Ngày công KH lấy từ lịch phân công theo ngày — không chia đều."""
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.worker, work_date=date(2026, 1, 5),
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.worker, work_date=date(2026, 1, 6),
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.worker, work_date=date(2026, 1, 7),
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.workspace_only, work_date=date(2026, 1, 5),
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.workspace_only, work_date=date(2026, 1, 6),
+        )
+
+        data = compute_personnel_contribution(self.project.id)
+        worker = next(p for p in data['personnel'] if p['user_id'] == self.worker.id)
+        ws = next(p for p in data['personnel'] if p['user_id'] == self.workspace_only.id)
+
+        self.assertEqual(worker['planned_days'], 3)
+        self.assertEqual(ws['planned_days'], 2)
+        task_row = worker['tasks'][0]
+        self.assertEqual(task_row['staffing_source'], 'daily')
+        self.assertEqual(len(task_row['work_dates']), 3)
+        self.assertEqual(data['summary']['total_person_days'], 5)
+        self.assertEqual(data['summary']['tasks_with_daily_staffing'], 1)

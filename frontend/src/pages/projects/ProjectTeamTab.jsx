@@ -21,19 +21,18 @@ import {
 import dayjs from 'dayjs'
 import { PROJECT_ROLE_OPTIONS, getOptionLabel } from './constants'
 import { fetchProjectPersonnelContribution } from './api/projectApi'
-import { buildPersonnelContributionLocal } from './buildPersonnelContributionLocal'
+import { buildPersonnelContributionLocal, mergeApiPersonnelMetadata } from './buildPersonnelContributionLocal'
 import { openPersonnelReportPrintWindow, buildPersonnelReportHtml } from './report/projectPersonnelReportHtml'
 import { loadLogoHTML } from '../../utils/reportLogo'
 import {
   formatActualDays,
   formatDaysWithUnit,
-  formatPlannedDays,
+  formatPersonDays,
   readActualDays,
-  readPlannedDays,
   readSummaryActualDays,
-  readSummaryPlannedDays,
   formatWeightedContribution,
 } from './personnelEffort'
+import { formatWorkDatesShort } from './staffing/staffingUtils'
 import './projectTeam.css'
 
 const fmtDate = (d) => (d ? dayjs(d).format('DD/MM/YYYY') : '—')
@@ -85,7 +84,8 @@ const TaskDetailTable = ({ tasks }) => (
         <th>Công việc</th>
         <th>Bắt đầu</th>
         <th>Kết thúc</th>
-        <th>Ngày KH</th>
+        <th>Ngày tham gia</th>
+        <th>Ngày công</th>
         <th>Ngày TH</th>
         <th>TT%</th>
         <th>Trạng thái</th>
@@ -99,7 +99,20 @@ const TaskDetailTable = ({ tasks }) => (
           <td>{t.task_name}</td>
           <td>{fmtDate(t.start_date)}</td>
           <td>{fmtDate(t.completed_date || t.due_date)}</td>
-          <td>{formatPlannedDays(t.planned_days ?? readPlannedDays(t))}</td>
+          <td>
+            {t.staffing_source === 'daily' && t.work_dates?.length ? (
+              <Tooltip title={t.work_dates.map((d) => dayjs(d).format('DD/MM/YYYY')).join(', ')}>
+                {formatWorkDatesShort(t.work_dates)}
+              </Tooltip>
+            ) : (
+              '—'
+            )}
+          </td>
+          <td>
+            {t.staffing_source === 'daily'
+              ? formatPersonDays(t.planned_days)
+              : '—'}
+          </td>
           <td>{formatActualDays(t.actual_days ?? readActualDays(t))}</td>
           <td>{t.progress_percent}%</td>
           <td>{t.status}</td>
@@ -122,6 +135,8 @@ const ProjectTeamTab = ({
   onDeleteMember,
   onAddMemberFromWorkspace,
   onUpdateParticipationDates,
+  staffingPlan = null,
+  wbsTree = null,
 }) => {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -132,18 +147,41 @@ const ProjectTeamTab = ({
     if (!projectId) return
     setLoading(true)
     setUsingLocalFallback(false)
+
     try {
+      const local = buildPersonnelContributionLocal({
+        project,
+        assignments,
+        tasks,
+        users,
+        staffingPlan,
+        wbsTree,
+      })
+
       try {
-        const result = await fetchProjectPersonnelContribution(projectId)
-        if (result?.personnel) {
-          setData(result)
+        const apiResult = await fetchProjectPersonnelContribution(projectId)
+        if (apiResult?.personnel?.length) {
+          const staffingHasDaily = (staffingPlan?.tasks || []).some(
+            (t) =>
+              t.staffing_summary?.staffing_mode === 'daily' ||
+              (t.days || []).some((d) => (d.user_ids || []).length),
+          )
+          const apiHasDaily = apiResult.personnel.some((p) =>
+            (p.tasks || []).some((t) => t.staffing_source === 'daily'),
+          )
+
+          if (staffingHasDaily && !apiHasDaily) {
+            setData(local)
+            setUsingLocalFallback(true)
+          } else {
+            setData(mergeApiPersonnelMetadata(local, apiResult))
+          }
           return
         }
       } catch (err) {
-        console.warn('[ProjectTeamTab] API failed, using local fallback', err)
+        console.warn('[ProjectTeamTab] API failed, using staffing-based local calc', err)
       }
 
-      const local = buildPersonnelContributionLocal({ project, assignments, tasks, users })
       setData(local)
       setUsingLocalFallback(true)
       if (!local.personnel?.length) {
@@ -152,7 +190,7 @@ const ProjectTeamTab = ({
     } finally {
       setLoading(false)
     }
-  }, [projectId, project, assignments, tasks, users])
+  }, [projectId, project, assignments, tasks, users, staffingPlan, wbsTree])
 
   useEffect(() => {
     loadData()
@@ -259,14 +297,14 @@ const ProjectTeamTab = ({
     },
     {
       title: (
-        <Tooltip title="Số ngày kế hoạch (cột Số ngày trên Workspace). Chia đều khi nhiều người cùng làm một CV.">
-          Ngày KH
+        <Tooltip title="Tổng ngày công theo lịch phân công ngày (Tab Phân công)">
+          Ngày công
         </Tooltip>
       ),
-      key: 'planned',
-      width: 80,
+      key: 'person_days',
+      width: 88,
       align: 'right',
-      render: (_, r) => formatPlannedDays(r.planned_days ?? readPlannedDays(r)),
+      render: (_, r) => formatPersonDays(r.person_days),
     },
     {
       title: (
@@ -282,7 +320,7 @@ const ProjectTeamTab = ({
     {
       title: (
         <Tooltip title="Thang 1–100: tham gia đủ tất cả CV trên Workspace = 100; còn lại theo tỷ lệ trọng số × tiến độ so với người tham gia đủ CV.">
-          Điểm weight
+          % Tham Gia
         </Tooltip>
       ),
       dataIndex: 'weighted_contribution',
@@ -331,11 +369,11 @@ const ProjectTeamTab = ({
     <div className="project-team-tab">
       {usingLocalFallback && (
         <Alert
-          type="warning"
+          type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message="Đang dùng dữ liệu từ Workspace (API personnel-contribution chưa phản hồi)"
-          description="Trên VPS chạy: git pull && docker-compose restart backend && docker-compose build frontend nginx && docker-compose up -d"
+          message="Ngày công và phân bổ theo nhân sự được tính từ Tab Phân công (nhân công)"
+          description="Số liệu cập nhật sau mỗi lần lưu lịch phân công theo ngày trên Tab Phân công."
         />
       )}
       {summary?.workspace_only_count > 0 && access?.canManageTeam && (
@@ -352,12 +390,24 @@ const ProjectTeamTab = ({
           {summary && (
             <>
               <Tag>Tổng: {summary.total_personnel} NS</Tag>
-              <Tooltip title="Số ngày kế hoạch dự án — khớp cột Số ngày trên Workspace (dòng dự án)">
-                <Tag>Ngày KH: {formatDaysWithUnit(readSummaryPlannedDays(summary))}</Tag>
-              </Tooltip>
               <Tooltip title="Tổng ngày thực tế các CV đã hoàn thành (mỗi CV tính một lần, không cộng theo NS)">
                 <Tag>Ngày TH: {formatDaysWithUnit(readSummaryActualDays(summary), { actual: true })}</Tag>
               </Tooltip>
+              {(summary.total_person_days > 0 || summary.tasks_with_daily_staffing > 0) && (
+                <>
+                  <Tooltip title="Tổng ngày công theo lịch phân công ngày">
+                    <Tag>Ngày công: {summary.total_person_days} ngày</Tag>
+                  </Tooltip>
+                  {summary.peak_headcount != null && (
+                    <Tooltip title="Đỉnh nhân sự trên dự án theo lịch phân công">
+                      <Tag>
+                        Đỉnh NS: {summary.peak_headcount}
+                        {summary.peak_date ? ` (${dayjs(summary.peak_date).format('DD/MM')})` : ''}
+                      </Tag>
+                    </Tooltip>
+                  )}
+                </>
+              )}
             </>
           )}
         </Space>
@@ -396,7 +446,7 @@ const ProjectTeamTab = ({
                     <div className="project-team-phase-chips">
                       {record.phases.map((ph) => (
                         <Tag key={ph.phase_id || ph.phase_name}>
-                          {ph.phase_name}: {ph.tasks_count} CV · {formatDaysWithUnit(ph.planned_days ?? readPlannedDays(ph))} KH
+                          {ph.phase_name}: {ph.tasks_count} CV
                         </Tag>
                       ))}
                     </div>

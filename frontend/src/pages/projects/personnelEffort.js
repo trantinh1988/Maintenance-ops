@@ -45,6 +45,28 @@ export const formatWeightedContribution = (value) => {
   return String(Math.round(n))
 }
 
+export const formatPersonDays = (days) => {
+  const d = parseInt(days, 10)
+  if (Number.isNaN(d) || d <= 0) return '—'
+  return String(d)
+}
+
+export const isProjectManagerRole = (person) =>
+  person?.project_role === 'manager' || person?.role_source === 'project_manager'
+
+/** Quản lý dự án luôn đầu danh sách, sau đó theo vai trò và tên. */
+export const sortPersonnelByRole = (personnel) => {
+  if (!personnel?.length) return personnel
+  return [...personnel].sort((a, b) => {
+    const aMgr = isProjectManagerRole(a) ? 0 : 1
+    const bMgr = isProjectManagerRole(b) ? 0 : 1
+    if (aMgr !== bMgr) return aMgr - bMgr
+    const roleCmp = (a.project_role || 'z').localeCompare(b.project_role || 'z')
+    if (roleCmp !== 0) return roleCmp
+    return (a.name || '').localeCompare(b.name || '', 'vi')
+  })
+}
+
 /**
  * Chuẩn hóa điểm weight theo thang 1–100.
  * Nhân sự tham gia đủ tất cả CV (có người giao) → 100; còn lại tỷ lệ theo điểm thô (trọng số × tiến độ).

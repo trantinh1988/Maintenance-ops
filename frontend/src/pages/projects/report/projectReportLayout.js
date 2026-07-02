@@ -1,5 +1,33 @@
 import dayjs from 'dayjs'
-import { NODE_TYPES } from '../workspace/buildWbsTree'
+import { NODE_TYPES, formatWbsDisplayName } from '../workspace/buildWbsTree'
+import { formatDisplayDate } from '../workspace/ganttUtils'
+import { formatStaffingHeadcountLabel } from '../staffing/staffingUtils'
+import { GANTT_COLORS, getGanttStatusColor, GANTT_BAR_LEVELS_NOTE } from '../workspace/ganttUtils'
+
+export { GANTT_COLORS, GANTT_BAR_LEVELS_NOTE }
+
+export const REPORT_NAME_COL_LABEL = 'Tên công việc / Giai đoạn'
+export const REPORT_WBS_COL_COUNT = 6
+
+export const formatReportDurationDays = (node) => {
+  const v = node.durationDays
+  return v != null && v > 0 ? String(v) : '—'
+}
+
+export const formatReportStaffingCell = (node) => {
+  const isTask = node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK
+  if (!isTask) return '—'
+  return formatStaffingHeadcountLabel(node.staffingSummary) ?? '—'
+}
+
+export const formatReportProgressCell = (node) => {
+  const pct = node.progressPercent ?? 0
+  if (node.nodeType === NODE_TYPES.ITEM) {
+    const hasTasks = node.taskCount != null ? node.taskCount > 0 : node.isRollup
+    if (!hasTasks) return '—'
+  }
+  return `${pct}%`
+}
 
 /** Chiều rộng in khả dụng A4 ngang (~297mm − margin). */
 export const PRINTABLE_WIDTH_PX = 1040
@@ -16,29 +44,32 @@ const measureTextPx = (text, extraPx = 0) => {
   return w
 }
 
-/** Cột WBS co theo nội dung — phần còn lại trang dành cho Gantt. */
-export const calcWbsColumnWidths = (rows = []) => {
-  let nameW = measureTextPx('Tên WBS')
-  let ownerW = measureTextPx('Phụ trách')
-  let startW = measureTextPx('Start')
-  let finishW = measureTextPx('Finish')
-  let pctW = measureTextPx('100%')
+/** Cột WBS co theo nội dung — phần còn lại trang dành cho Gantt (khớp Workspace, không Còn lại/Trạng thái). */
+export const calcWbsColumnWidths = (rows = [], wbsNumberMap) => {
+  let nameW = measureTextPx(REPORT_NAME_COL_LABEL)
+  let staffingW = measureTextPx('NS')
+  let startW = measureTextPx('Bắt đầu')
+  let finishW = measureTextPx('Kết thúc')
+  let durationW = measureTextPx('Số ngày')
+  let pctW = measureTextPx('% HT')
 
   rows.forEach((node) => {
     const indent = Math.max(0, node.depth ?? 0) * 10
-    nameW = Math.max(nameW, measureTextPx(node.name, indent))
-    ownerW = Math.max(ownerW, measureTextPx(node.assignees || '—'))
-    startW = Math.max(startW, measureTextPx(fmtShort(node.startDate)))
-    finishW = Math.max(finishW, measureTextPx(fmtShort(node.finishDate)))
-    pctW = Math.max(pctW, measureTextPx(`${node.progressPercent ?? 0}%`))
+    nameW = Math.max(nameW, measureTextPx(formatWbsDisplayName(node, wbsNumberMap), indent))
+    staffingW = Math.max(staffingW, measureTextPx(formatReportStaffingCell(node)))
+    startW = Math.max(startW, measureTextPx(formatDisplayDate(node.startDate)))
+    finishW = Math.max(finishW, measureTextPx(formatDisplayDate(node.finishDate)))
+    durationW = Math.max(durationW, measureTextPx(formatReportDurationDays(node)))
+    pctW = Math.max(pctW, measureTextPx(formatReportProgressCell(node)))
   })
 
   return {
     name: Math.min(Math.max(nameW, 72), 280),
-    owner: Math.min(Math.max(ownerW, 48), 140),
+    staffing: Math.min(Math.max(staffingW, 28), 56),
     start: Math.max(startW, 58),
     finish: Math.max(finishW, 58),
-    pct: Math.max(pctW, 28),
+    duration: Math.max(durationW, 36),
+    pct: Math.max(pctW, 32),
   }
 }
 
@@ -71,45 +102,58 @@ export const buildMonthSpans = (days) => {
 /** Màu nền ô Gantt — dùng chung PDF + Excel. Trả về #RRGGBB hoặc null. */
 export const getGanttCellFill = (day, node, reportDate) => {
   if (!node.showGanttBar) return null
+  if (node.nodeType === NODE_TYPES.ITEM) return null
   if (!node.startDate && !node.finishDate) return null
 
   const d = dayjs(day).startOf('day')
   const report = reportDate.startOf('day')
   const start = node.startDate ? dayjs(node.startDate).startOf('day') : null
   const finish = node.finishDate ? dayjs(node.finishDate).startOf('day') : null
-  const isDone = node.status === 'completed'
+
+  if (node.nodeType === NODE_TYPES.PROJECT) {
+    if (start && finish && !d.isBefore(start, 'day') && !d.isAfter(finish, 'day')) {
+      return GANTT_COLORS.project
+    }
+    return null
+  }
 
   if (node.nodeType === NODE_TYPES.PHASE) {
     if (start && finish && !d.isBefore(start, 'day') && !d.isAfter(finish, 'day')) {
-      return '#1A1A1A'
+      return GANTT_COLORS.phase
     }
     return null
   }
 
   if (!start && finish) {
-    if (d.isSame(finish, 'day')) return '#1B4F8A'
+    if (d.isSame(finish, 'day')) return getGanttStatusColor(node, reportDate)
   }
   if (!start || !finish) return null
 
   if (!d.isBefore(start, 'day') && !d.isAfter(finish, 'day')) {
-    if (isDone) return '#1B4F8A'
-    if (node.status === 'overdue' || finish.isBefore(report, 'day')) return '#C00000'
-    return '#0078D4'
+    return getGanttStatusColor(node, reportDate)
   }
 
-  if (!isDone && finish.isBefore(report, 'day')) {
+  if (node.status !== 'completed' && finish.isBefore(report, 'day')) {
     const overdueStart = finish.add(1, 'day')
     if (!d.isBefore(overdueStart, 'day') && !d.isAfter(report, 'day')) {
-      return '#C00000'
+      return GANTT_COLORS.overdue
     }
   }
 
   return null
 }
 
+/** Inline style cho ô Gantt PDF — pattern khớp workspace (pending nhạt, overdue sọc). */
 export const getGanttCellStyle = (day, node, reportDate) => {
   const fill = getGanttCellFill(day, node, reportDate)
-  return fill ? `background:${fill};` : ''
+  if (!fill) return ''
+  if (fill === GANTT_COLORS.overdue) {
+    return 'background:repeating-linear-gradient(-45deg,#DC2626,#DC2626 2px,#B91C1C 2px,#B91C1C 4px);'
+  }
+  if (fill === GANTT_COLORS.pending) {
+    return 'background:rgba(148,163,184,0.42);'
+  }
+  return `background:${fill};`
 }
 
 export const getGanttWeekendBg = (day, hasFill) => {
@@ -120,6 +164,39 @@ export const getGanttWeekendBg = (day, hasFill) => {
 
 export const getGanttReportDayBg = (day, reportDate) =>
   day.isSame(reportDate, 'day') ? '#FFF2CC' : null
+
+/** Min width (px) of a day column to print headcount on task bars (≈ Workspace zoom Ngày). */
+export const GANTT_REPORT_STAFFING_MIN_CELL_PX = 14
+
+const isStaffingTaskNode = (node) =>
+  node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK
+
+/**
+ * Số NS trong ô ngày trên bar task — chỉ khi bật tùy chọn và cột đủ rộng.
+ * Trả về chuỗi số hoặc null.
+ */
+export const getGanttCellStaffingLabel = (
+  day,
+  node,
+  reportDate,
+  { showStaffingOnGantt = false, cellWidthPx = 0 } = {},
+) => {
+  if (!showStaffingOnGantt) return null
+  if (!cellWidthPx || cellWidthPx < GANTT_REPORT_STAFFING_MIN_CELL_PX) return null
+  if (!isStaffingTaskNode(node)) return null
+
+  const summary = node.staffingSummary
+  if (!summary || summary.staffing_mode !== 'daily') return null
+
+  const fill = getGanttCellFill(day, node, reportDate)
+  if (!fill) return null
+
+  const dateStr = dayjs(day).format('YYYY-MM-DD')
+  const count = summary.by_date?.[dateStr]
+  if (count == null) return null
+
+  return String(count)
+}
 
 /** Excel: ARGB cho xlsx-js-style */
 export const hexToExcelArgb = (hex) => {

@@ -1256,6 +1256,30 @@ class ProjectTaskAssignmentSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'assigned_at']
 
 
+class DailyStaffingDaySerializer(serializers.Serializer):
+    work_date = serializers.DateField()
+    user_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=True,
+        required=False,
+        default=list,
+    )
+
+
+class DailyStaffingBulkSerializer(serializers.Serializer):
+    from_date = serializers.DateField(required=False, allow_null=True)
+    to_date = serializers.DateField(required=False, allow_null=True)
+    replace_range = serializers.BooleanField(required=False, default=True)
+    days = DailyStaffingDaySerializer(many=True)
+
+    def validate(self, attrs):
+        from_date = attrs.get('from_date')
+        to_date = attrs.get('to_date')
+        if from_date and to_date and to_date < from_date:
+            raise serializers.ValidationError({'to_date': 'Ngày đến phải sau hoặc bằng ngày từ.'})
+        return attrs
+
+
 class ProjectAcceptanceSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source='project.name', read_only=True)
     accepted_by_name = serializers.CharField(source='accepted_by.full_name', read_only=True)

@@ -21,8 +21,18 @@ import { defaultHolidayProvider } from './holidayProvider'
 import GanttTimeline from './GanttTimeline'
 import GanttGridLayers from './GanttGridLayers'
 import GanttBar from './GanttBar'
+import GanttStaffingHeadcounts from './GanttStaffingHeadcounts'
 import { canDragGanttBar } from './ganttBarDrag'
 import GanttZoomControl from './GanttZoomControl'
+import GanttViewModeControl from './GanttViewModeControl'
+import GanttLegend from './GanttLegend'
+import GanttToolbarActions from './GanttToolbarActions'
+import {
+  GANTT_VIEW_MODES,
+  calcScrollLeftForToday,
+  readStoredGanttShowStaffing,
+  writeStoredGanttShowStaffing,
+} from './ganttViewMode'
 import { useVirtualRange } from './useVirtualRange'
 
 const readStoredZoom = () => readStoredGanttScale()
@@ -35,6 +45,9 @@ const GanttPanel = ({
   onSelectNode,
   canEditNode,
   onGanttDateChange,
+  onOpenStaffing,
+  viewMode = 'overview',
+  onViewModeChange,
   holidayProvider = defaultHolidayProvider,
 }) => {
   const hScrollRef = useRef(null)
@@ -44,6 +57,7 @@ const GanttPanel = ({
   const [viewportHeight, setViewportHeight] = useState(480)
   const [viewportWidth, setViewportWidth] = useState(800)
   const [ganttScale, setGanttScale] = useState(readStoredZoom)
+  const [showStaffing, setShowStaffing] = useState(readStoredGanttShowStaffing)
 
   const dayWidth = ganttScale.dayWidth
   const zoomPreset = ganttScale.preset
@@ -98,6 +112,24 @@ const GanttPanel = ({
     setGanttScale(next)
     writeStoredGanttScale(next.dayWidth, next.preset)
   }, [])
+
+  useEffect(() => {
+    const zoomPreset = GANTT_VIEW_MODES[viewMode]?.zoomPreset
+    if (zoomPreset) setZoomPreset(zoomPreset)
+  }, [viewMode, setZoomPreset])
+
+  const handleShowStaffingChange = useCallback((checked) => {
+    setShowStaffing(checked)
+    writeStoredGanttShowStaffing(checked)
+  }, [])
+
+  const scrollToToday = useCallback(() => {
+    const container = hScrollRef.current
+    if (!container || todayPos == null) return
+    const nextLeft = calcScrollLeftForToday(todayPos, chartWidth, container.clientWidth)
+    if (nextLeft == null) return
+    container.scrollLeft = nextLeft
+  }, [todayPos, chartWidth])
 
   const applyWheelZoom = useCallback(
     (e) => {
@@ -195,9 +227,20 @@ const GanttPanel = ({
   return (
     <div className="gantt-panel">
       <div className="gantt-toolbar">
+        <GanttViewModeControl value={viewMode} onChange={onViewModeChange} />
         <GanttZoomControl value={zoomPreset} onChange={setZoomPreset} />
-        <span className="gantt-toolbar-meta">
-          {totalDays} ngày · {visibleRows.length} dòng · Lăn chuột trên dòng thời gian hoặc Ctrl+lăn để zoom
+        <GanttToolbarActions
+          showStaffing={showStaffing}
+          onShowStaffingChange={handleShowStaffingChange}
+          onScrollToToday={scrollToToday}
+          todayInRange={todayPos != null}
+        />
+        <GanttLegend />
+        <span
+          className="gantt-toolbar-meta"
+          title="Lăn chuột trên dòng thời gian hoặc Ctrl+lăn để zoom"
+        >
+          {totalDays} ngày · {visibleRows.length} dòng
         </span>
       </div>
       <div ref={hScrollRef} className="gantt-h-scroll">
@@ -279,6 +322,16 @@ const GanttPanel = ({
                           onDateRangeChange={onGanttDateChange}
                           onSelect={onSelectNode}
                         />
+                        {showStaffing && (
+                          <GanttStaffingHeadcounts
+                            node={node}
+                            bar={bar}
+                            rangeStart={rangeStart}
+                            dayWidth={dayWidth}
+                            totalDays={totalDays}
+                            onOpenStaffing={onOpenStaffing}
+                          />
+                        )}
                       </div>
                     </div>
                   )

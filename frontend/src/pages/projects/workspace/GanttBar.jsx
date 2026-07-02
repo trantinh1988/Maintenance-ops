@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Tooltip } from 'antd'
 import dayjs from 'dayjs'
-import { calcBarPosition, formatDisplayDate } from './ganttUtils'
+import { calcBarPosition, formatDisplayDate, getTaskGanttBarVisual } from './ganttUtils'
 import {
   calcDurationDays,
   computeDraggedDates,
@@ -127,6 +127,7 @@ const GanttBar = ({
     isDragging && dragPreview?.bar ? { ...bar, ...dragPreview.bar } : bar
   const tooltipDates = isDragging && dragPreview?.dates ? dragPreview.dates : null
   const progress = displayBar.progress ?? 0
+  const statusKey = displayBar.statusKey ?? bar.statusKey
 
   const title = (() => {
     const start = tooltipDates?.startDate ?? node.startDate
@@ -144,10 +145,11 @@ const GanttBar = ({
   }
 
   if (bar.variant === 'milestone') {
+    const statusClass = bar.statusKey ? ` status-${bar.statusKey}` : ''
     return (
       <Tooltip title={title} open={isDragging ? true : undefined}>
         <div
-          className={`gantt-milestone${bar.isOverdue ? ' overdue' : ''}${canDrag ? ' draggable' : ''}${isDragging ? ' dragging' : ''}`}
+          className={`gantt-milestone${statusClass}${canDrag ? ' draggable' : ''}${isDragging ? ' dragging' : ''}`}
           style={{ left: `${displayBar.center}%` }}
           onMouseDown={canDrag ? (e) => startDrag(e, 'move') : undefined}
           onClick={handleClick}
@@ -160,23 +162,30 @@ const GanttBar = ({
   }
 
   const variantClass =
-    bar.variant === 'phase'
-      ? ' phase'
-      : bar.variant === 'summary'
-        ? ' summary'
-        : ''
+    bar.variant === 'project'
+      ? ' project'
+      : bar.variant === 'phase'
+        ? ' phase'
+        : bar.variant === 'item'
+          ? ' item'
+          : bar.variant === 'summary'
+            ? ' summary'
+            : ''
 
   const dragClass = canDrag ? ' draggable' : ''
   const draggingClass = isDragging ? ' dragging' : ''
+  const hasProgressVisual = ['project', 'task', 'item', 'summary', 'phase'].includes(bar.variant)
+  const barVisual = hasProgressVisual
+    ? getTaskGanttBarVisual(statusKey, progress, bar.variant)
+    : null
 
   return (
     <Tooltip title={title} open={isDragging ? true : undefined}>
       <div
-        className={`gantt-bar${variantClass}${dragClass}${draggingClass}${bar.isOverdue ? ' overdue' : ''}`}
+        className={`gantt-bar${variantClass}${dragClass}${draggingClass}`}
         style={{
           left: `${displayBar.left}%`,
           width: `${displayBar.width}%`,
-          background: bar.isOverdue ? undefined : bar.color,
         }}
         onMouseDown={canDrag ? (e) => startDrag(e, 'move') : undefined}
         onClick={handleClick}
@@ -184,6 +193,33 @@ const GanttBar = ({
         tabIndex={0}
         onKeyDown={(e) => e.key === 'Enter' && onSelect?.(node)}
       >
+        {barVisual && (
+          <>
+            <div
+              className="gantt-bar-fill-layer"
+              style={{
+                background: barVisual.trackBackground,
+                border: barVisual.trackBorder,
+              }}
+            />
+            {barVisual.showFill && (
+              <div
+                className="gantt-bar-progress"
+                style={{
+                  width: `${barVisual.fillWidth}%`,
+                  background: barVisual.fillBackground,
+                }}
+              />
+            )}
+            {barVisual.showFill && barVisual.fillWidth > 0 && barVisual.fillWidth < 100 && (
+              <div
+                className="gantt-bar-progress-edge"
+                style={{ left: `${barVisual.fillWidth}%` }}
+                aria-hidden
+              />
+            )}
+          </>
+        )}
         {canDrag && (
           <>
             <div
@@ -195,9 +231,6 @@ const GanttBar = ({
               onMouseDown={(e) => startDrag(e, 'resize-end')}
             />
           </>
-        )}
-        {progress > 0 && (
-          <div className="gantt-bar-progress" style={{ width: `${progress}%` }} />
         )}
       </div>
     </Tooltip>

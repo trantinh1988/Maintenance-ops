@@ -56,6 +56,91 @@ export const flattenVisibleRows = (nodes, expandedKeys = [], includeRoot = true)
   return rows
 }
 
+/** Chuyển số nguyên dương sang số La Mã (I, II, III, …). */
+export const toRomanNumeral = (num) => {
+  if (num <= 0 || num > 3999) return String(num)
+  const values = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+  const numerals = ['M', 'CM', 'D', 'CD', 'C', 'XC', 'L', 'XL', 'X', 'IX', 'V', 'IV', 'I']
+  let n = num
+  let result = ''
+  for (let i = 0; i < values.length; i += 1) {
+    while (n >= values[i]) {
+      result += numerals[i]
+      n -= values[i]
+    }
+  }
+  return result
+}
+
+/**
+ * Map key → tiền tố hiển thị WBS:
+ * Giai đoạn: I., II. | Hạng mục: 1., 2. | Công việc: 1.1, 1.2 | Công việc con: 1.1.1, …
+ */
+export const buildWbsNumberMap = (nodes) => {
+  const map = new Map()
+
+  const walkSubtasks = (list, parentPrefix) => {
+    let subIdx = 0
+    list.forEach((node) => {
+      if (node.nodeType !== NODE_TYPES.SUBTASK) return
+      subIdx += 1
+      const prefix = `${parentPrefix}.${subIdx}`
+      map.set(node.key, prefix)
+      walkSubtasks(node.children || [], prefix)
+    })
+  }
+
+  const walkTasks = (list, itemIdx) => {
+    let taskIdx = 0
+    list.forEach((node) => {
+      if (node.nodeType !== NODE_TYPES.TASK) return
+      taskIdx += 1
+      const prefix = `${itemIdx}.${taskIdx}`
+      map.set(node.key, prefix)
+      walkSubtasks(node.children || [], prefix)
+    })
+  }
+
+  const walkPhaseChildren = (list) => {
+    let itemIdx = 0
+    list.forEach((node) => {
+      if (node.nodeType === NODE_TYPES.ITEM || node.nodeType === NODE_TYPES.VIRTUAL) {
+        itemIdx += 1
+        map.set(node.key, `${itemIdx}.`)
+        walkTasks(node.children || [], itemIdx)
+      }
+    })
+  }
+
+  const walkPhases = (list) => {
+    let phaseIdx = 0
+    list.forEach((node) => {
+      if (node.nodeType !== NODE_TYPES.PHASE) return
+      phaseIdx += 1
+      map.set(node.key, `${toRomanNumeral(phaseIdx)}.`)
+      walkPhaseChildren(node.children || [])
+    })
+  }
+
+  nodes.forEach((root) => {
+    if (root.nodeType === NODE_TYPES.PROJECT) {
+      walkPhases(root.children || [])
+    } else {
+      walkPhases([root])
+    }
+  })
+
+  return map
+}
+
+/** Tên hiển thị WBS kèm tiền tố số thứ tự (dùng chung Workspace + báo cáo). */
+export const formatWbsDisplayName = (node, wbsNumberMap) => {
+  const name = node?.name ?? ''
+  const prefix = wbsNumberMap?.get(node?.key)
+  if (!prefix) return name
+  return `${prefix} ${name}`
+}
+
 /** Flatten all WBS rows for print (fully expanded) */
 export const flattenAllRows = (nodes) => {
   const rows = []

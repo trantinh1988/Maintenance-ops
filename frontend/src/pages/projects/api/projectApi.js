@@ -56,3 +56,30 @@ export const fetchProjectPersonnelContribution = async (projectId, { asOf } = {}
   const res = await api.get(`/projects/${projectId}/personnel-contribution/`, { params })
   return getResponseObject(res)
 }
+
+export const fetchTaskDailyStaffing = async (taskId, { from, to } = {}) => {
+  const params = {}
+  if (from) params.from = from
+  if (to) params.to = to
+  const res = await api.get(`/project-tasks/${taskId}/daily-staffing/`, { params })
+  return getResponseObject(res)
+}
+
+export const bulkUpdateTaskDailyStaffing = async (taskId, payload) => {
+  const res = await api.put(`/project-tasks/${taskId}/daily-staffing/`, payload)
+  return getResponseObject(res)
+}
+
+export const fetchProjectStaffingPlan = async (
+  projectId,
+  { from, to, phaseId, itemId, taskId } = {},
+) => {
+  const params = {}
+  if (from) params.from = from
+  if (to) params.to = to
+  if (phaseId != null) params.phase_id = phaseId
+  if (itemId != null) params.item_id = itemId
+  if (taskId != null) params.task_id = taskId
+  const res = await api.get(`/projects/${projectId}/staffing-plan/`, { params })
+  return getResponseObject(res)
+}
