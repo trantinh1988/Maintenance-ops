@@ -60,11 +60,11 @@ export const buildStaffingReportAggregates = (plan, { userId } = {}) => {
           userMap[uid] = {
             user_id: uid,
             name: fromApi?.name || `NS #${uid}`,
-            person_days: 0,
+            work_dates: new Set(),
             task_ids: new Set(),
           }
         }
-        userMap[uid].person_days += 1
+        userMap[uid].work_dates.add(date)
         userMap[uid].task_ids.add(task.task_id)
         if (fromApi?.name) userNameById[uid] = fromApi.name
         else if (!userNameById[uid]) userNameById[uid] = userMap[uid].name
@@ -92,7 +92,7 @@ export const buildStaffingReportAggregates = (plan, { userId } = {}) => {
     .map((u) => ({
       user_id: u.user_id,
       name: userNameById[u.user_id] || u.name,
-      person_days: u.person_days,
+      person_days: u.work_dates.size,
       task_count: u.task_ids.size,
     }))
     .sort((a, b) => b.person_days - a.person_days || a.name.localeCompare(b.name, 'vi'))

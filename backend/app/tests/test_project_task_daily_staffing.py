@@ -142,3 +142,32 @@ class DailyStaffingApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data['summary']['total_person_days'], 1)
         self.assertEqual(len(res.data['tasks']), 1)
+
+    def test_staffing_plan_dedupes_person_days_across_tasks(self):
+        worker2 = User.objects.create_user(
+            username='w2', email='w2@test.com', password='test', full_name='Worker Two',
+        )
+        task2 = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            name='Task API 2',
+            start_date=date(2026, 6, 28),
+            due_date=date(2026, 6, 30),
+        )
+        for task, work_date in (
+            (self.task, date(2026, 6, 29)),
+            (task2, date(2026, 6, 29)),
+            (self.task, date(2026, 6, 30)),
+            (task2, date(2026, 6, 30)),
+        ):
+            for worker in (self.worker, worker2):
+                ProjectTaskDailyStaffing.objects.create(
+                    task=task, user=worker, work_date=work_date,
+                )
+
+        res = self.client.get(f'/api/projects/{self.project.id}/staffing-plan/')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['summary']['total_person_days'], 4)
+        self.assertEqual(res.data['daily_totals']['2026-06-29'], 2)
+        self.assertEqual(res.data['daily_totals']['2026-06-30'], 2)
+        self.assertEqual(res.data['summary']['peak_headcount'], 2)

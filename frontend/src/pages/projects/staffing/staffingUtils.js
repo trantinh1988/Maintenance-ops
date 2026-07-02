@@ -122,36 +122,30 @@ export const computeResourceSummaryFromStaffingPlan = (plan) => {
   if (plan.summary?.total_person_days != null) return plan.summary
 
   const dailyTotals = {}
-  let totalPersonDays = 0
   let tasksWithDaily = 0
+  const dailyUserSets = {}
 
   ;(plan.tasks || []).forEach((task) => {
     let summary = task.staffing_summary
     if (!summary || summary.staffing_mode !== 'daily') {
       const dayRows = task.days || []
       if (!dayRows.some((d) => (d.user_ids || []).length)) return
-      const byDate = {}
-      dayRows.forEach((day) => {
-        if (!day.work_date) return
-        const count = (day.user_ids || []).length
-        if (count) byDate[day.work_date] = count
-      })
-      const counts = Object.values(byDate)
-      if (!counts.length) return
-      summary = {
-        staffing_mode: 'daily',
-        total_person_days: counts.reduce((s, n) => s + n, 0),
-        by_date: byDate,
-      }
+      summary = { staffing_mode: 'daily' }
     }
 
     if (summary.staffing_mode !== 'daily') return
     tasksWithDaily += 1
-    totalPersonDays += summary.total_person_days || 0
-    Object.entries(summary.by_date || {}).forEach(([d, count]) => {
-      dailyTotals[d] = (dailyTotals[d] || 0) + count
+    ;(task.days || []).forEach((day) => {
+      if (!day.work_date) return
+      if (!dailyUserSets[day.work_date]) dailyUserSets[day.work_date] = new Set()
+      ;(day.user_ids || []).forEach((uid) => dailyUserSets[day.work_date].add(uid))
     })
   })
+
+  Object.entries(dailyUserSets).forEach(([d, users]) => {
+    dailyTotals[d] = users.size
+  })
+  const totalPersonDays = Object.values(dailyUserSets).reduce((s, users) => s + users.size, 0)
 
   let peakHeadcount = null
   let peakDate = null
@@ -217,15 +211,21 @@ export const computeWorkloadByUserFromStaffingPlan = (staffingPlan, tasks = [], 
     (tasks || []).filter((t) => t.status === 'completed').map((t) => t.id)
   )
   const counts = {}
+  const datesByUser = {}
 
   ;(staffingPlan?.tasks || []).forEach((taskRow) => {
     if (completedIds.has(taskRow.task_id)) return
     ;(taskRow.days || []).forEach((day) => {
       if (!day.work_date || day.work_date < today) return
       ;(day.user_ids || []).forEach((uid) => {
-        counts[uid] = (counts[uid] || 0) + 1
+        if (!datesByUser[uid]) datesByUser[uid] = new Set()
+        datesByUser[uid].add(day.work_date)
       })
     })
+  })
+
+  Object.entries(datesByUser).forEach(([uid, dates]) => {
+    counts[uid] = dates.size
   })
 
   return counts

@@ -259,7 +259,7 @@ def build_project_staffing_plan(
     for row in staffing_qs.order_by('work_date', 'user_id'):
         rows_by_task[row.task_id].append(row)
 
-    daily_totals: Dict[str, int] = defaultdict(int)
+    daily_users: Dict[str, set] = defaultdict(set)
     task_payloads = []
 
     for task in tasks_qs.order_by('phase_id', 'item_id', 'start_date', 'name'):
@@ -267,7 +267,8 @@ def build_project_staffing_plan(
         summary = compute_task_staffing_summary(task.id, task_rows)
         day_entries = _serialize_day_rows(task_rows)
         for day in day_entries:
-            daily_totals[day['work_date']] += day['headcount']
+            for uid in day['user_ids']:
+                daily_users[day['work_date']].add(uid)
 
         task_payloads.append({
             'task_id': task.id,
@@ -284,6 +285,7 @@ def build_project_staffing_plan(
         })
 
     tasks_with_staffing = sum(1 for t in task_payloads if t['staffing_summary']['staffing_mode'] == 'daily')
+    daily_totals = {day: len(users) for day, users in sorted(daily_users.items())}
     peak_day = None
     peak_count = 0
     for day, count in daily_totals.items():
@@ -291,16 +293,17 @@ def build_project_staffing_plan(
             peak_count = count
             peak_day = day
 
+    total_person_days = sum(daily_totals.values())
     return {
         'project_id': project_id,
         'from': date_from.isoformat() if date_from else None,
         'to': date_to.isoformat() if date_to else None,
         'summary': {
             'tasks_with_daily_staffing': tasks_with_staffing,
-            'total_person_days': sum(daily_totals.values()),
+            'total_person_days': total_person_days,
             'peak_headcount': peak_count or None,
             'peak_date': peak_day,
         },
-        'daily_totals': dict(sorted(daily_totals.items())),
+        'daily_totals': daily_totals,
         'tasks': task_payloads,
     }

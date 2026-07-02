@@ -370,10 +370,10 @@ export const buildPersonnelContributionLocal = ({
 
   const scaledPersonnel = scalePersonnelWeightedScores(personnel, totalAssignedTasks)
 
-  if (staffingPlan) {
-    const aggregates = buildStaffingReportAggregates(staffingPlan)
+  const staffingAggregates = staffingPlan ? buildStaffingReportAggregates(staffingPlan) : null
+  if (staffingAggregates) {
     const personDaysByUser = Object.fromEntries(
-      (aggregates.userRows || []).map((row) => [row.user_id, row.person_days])
+      (staffingAggregates.userRows || []).map((row) => [row.user_id, row.person_days])
     )
     scaledPersonnel.forEach((person) => {
       const personDays = personDaysByUser[person.user_id]
@@ -407,10 +407,14 @@ export const buildPersonnelContributionLocal = ({
     total_planned_days: summaryPlanned,
     total_actual_days: summaryActual,
     total_tasks_assigned: totalAssignedTasks,
-    total_person_days: resourceSummary?.total_person_days ?? 0,
-    tasks_with_daily_staffing: resourceSummary?.tasks_with_daily_staffing ?? 0,
-    peak_headcount: resourceSummary?.peak_headcount ?? null,
-    peak_date: resourceSummary?.peak_date ?? null,
+    total_person_days:
+      staffingAggregates?.total_person_days ?? resourceSummary?.total_person_days ?? 0,
+    tasks_with_daily_staffing:
+      staffingAggregates?.tasks_with_daily_staffing ??
+      resourceSummary?.tasks_with_daily_staffing ??
+      0,
+    peak_headcount: staffingAggregates?.peak_headcount ?? resourceSummary?.peak_headcount ?? null,
+    peak_date: staffingAggregates?.peak_date ?? resourceSummary?.peak_date ?? null,
   }
 
   return {
