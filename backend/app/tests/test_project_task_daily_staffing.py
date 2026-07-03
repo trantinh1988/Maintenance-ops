@@ -15,6 +15,7 @@ from app.models import (
 from app.services.project_task_daily_staffing import (
     bulk_set_task_daily_staffing,
     compute_task_staffing_summary,
+    sync_task_personnel_pool,
 )
 from app.services.project_wbs_tree import build_wbs_tree
 
@@ -66,6 +67,48 @@ class DailyStaffingServiceTests(TestCase):
             ProjectTaskAssignment.objects.filter(task=self.task).values_list('user_id', flat=True)
         )
         self.assertEqual(assigned, {self.user1.id, self.user2.id})
+
+    def test_personnel_ids_syncs_assignments_and_prunes_staffing(self):
+        ProjectTaskAssignment.objects.create(task=self.task, user=self.user1)
+        ProjectTaskAssignment.objects.create(task=self.task, user=self.user2)
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.user1, work_date=date(2026, 6, 28),
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.user2, work_date=date(2026, 6, 28),
+        )
+
+        bulk_set_task_daily_staffing(
+            self.task,
+            days=[{'work_date': '2026-06-28', 'user_ids': [self.user1.id]}],
+            personnel_ids=[self.user1.id],
+        )
+
+        assigned = set(
+            ProjectTaskAssignment.objects.filter(task=self.task).values_list('user_id', flat=True)
+        )
+        self.assertEqual(assigned, {self.user1.id})
+        staffed = set(
+            ProjectTaskDailyStaffing.objects.filter(task=self.task).values_list('user_id', flat=True)
+        )
+        self.assertEqual(staffed, {self.user1.id})
+
+    def test_sync_task_personnel_pool_from_workspace(self):
+        ProjectTaskAssignment.objects.create(task=self.task, user=self.user1)
+        ProjectTaskAssignment.objects.create(task=self.task, user=self.user2)
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.user2, work_date=date(2026, 6, 29),
+        )
+
+        sync_task_personnel_pool(self.task.id, [self.user3.id])
+
+        assigned = set(
+            ProjectTaskAssignment.objects.filter(task=self.task).values_list('user_id', flat=True)
+        )
+        self.assertEqual(assigned, {self.user3.id})
+        self.assertFalse(
+            ProjectTaskDailyStaffing.objects.filter(task=self.task).exists()
+        )
 
     def test_wbs_tree_includes_staffing_summary(self):
         bulk_set_task_daily_staffing(
@@ -133,6 +176,16 @@ class DailyStaffingApiTests(TestCase):
         get_res = self.client.get(f'/api/project-tasks/{self.task.id}/daily-staffing/')
         self.assertEqual(get_res.status_code, 200)
         self.assertEqual(len(get_res.data['days']), 2)
+
+    def test_personnel_pool_endpoint(self):
+        ProjectTaskAssignment.objects.create(task=self.task, user=self.worker)
+        res = self.client.put(
+            f'/api/project-tasks/{self.task.id}/personnel-pool/',
+            {'user_ids': []},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(ProjectTaskAssignment.objects.filter(task=self.task).exists())
 
     def test_staffing_plan_endpoint(self):
         ProjectTaskDailyStaffing.objects.create(

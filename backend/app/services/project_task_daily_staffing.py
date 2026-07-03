@@ -33,6 +33,50 @@ def _empty_staffing_summary() -> dict:
     }
 
 
+def _assigned_user_ids(task_id: int) -> set:
+    return set(
+        ProjectTaskAssignment.objects.filter(task_id=task_id)
+        .values_list('user_id', flat=True)
+    )
+
+
+def _load_assigned_user_ids_by_task(task_ids: Iterable[int]) -> Dict[int, set]:
+    by_task: Dict[int, set] = defaultdict(set)
+    if not task_ids:
+        return by_task
+    for tid, uid in ProjectTaskAssignment.objects.filter(
+        task_id__in=task_ids,
+    ).values_list('task_id', 'user_id'):
+        by_task[tid].add(uid)
+    return by_task
+
+
+def _filter_rows_to_assigned_pool(
+    task_id: int,
+    rows: Sequence[ProjectTaskDailyStaffing],
+    assigned_ids: Optional[set] = None,
+) -> List[ProjectTaskDailyStaffing]:
+    """Chỉ giữ lịch ngày của nhân sự còn trong pool phân công; xóa bản ghi mồ côi."""
+    assigned = assigned_ids if assigned_ids is not None else _assigned_user_ids(task_id)
+    if not assigned:
+        orphan_ids = {r.user_id for r in rows}
+        if orphan_ids:
+            ProjectTaskDailyStaffing.objects.filter(
+                task_id=task_id,
+                user_id__in=orphan_ids,
+            ).delete()
+        return []
+
+    valid = [r for r in rows if r.user_id in assigned]
+    orphan_ids = {r.user_id for r in rows if r.user_id not in assigned}
+    if orphan_ids:
+        ProjectTaskDailyStaffing.objects.filter(
+            task_id=task_id,
+            user_id__in=orphan_ids,
+        ).delete()
+    return valid
+
+
 def compute_task_staffing_summary(
     task_id: int,
     rows: Optional[Sequence[ProjectTaskDailyStaffing]] = None,
@@ -61,14 +105,23 @@ def compute_task_staffing_summary(
 
 
 def load_staffing_rows_by_task(project_id: int) -> Dict[int, List[ProjectTaskDailyStaffing]]:
-    """Prefetch toàn bộ daily staffing của dự án — phục vụ build wbs-tree."""
+    """Prefetch daily staffing của dự án — chỉ nhân sự còn trong pool phân công."""
     by_task: Dict[int, List[ProjectTaskDailyStaffing]] = defaultdict(list)
     rows = ProjectTaskDailyStaffing.objects.filter(
         task__project_id=project_id,
     ).select_related('user').order_by('work_date', 'user_id')
     for row in rows:
         by_task[row.task_id].append(row)
-    return by_task
+
+    assigned_by_task = _load_assigned_user_ids_by_task(by_task.keys())
+    filtered: Dict[int, List[ProjectTaskDailyStaffing]] = {}
+    for task_id, task_rows in by_task.items():
+        filtered[task_id] = _filter_rows_to_assigned_pool(
+            task_id,
+            task_rows,
+            assigned_ids=assigned_by_task.get(task_id, set()),
+        )
+    return filtered
 
 
 def _validate_work_date_for_task(task: ProjectTask, work_date: date) -> None:
@@ -97,10 +150,11 @@ def _serialize_day_rows(rows: Iterable[ProjectTaskDailyStaffing]) -> List[dict]:
             }
             for r in day_rows
         ]
+        user_ids = sorted({r.user_id for r in day_rows})
         days.append({
             'work_date': work_date,
-            'user_ids': [r.user_id for r in day_rows],
-            'headcount': len(day_rows),
+            'user_ids': user_ids,
+            'headcount': len(user_ids),
             'users': users,
         })
     return days
@@ -118,6 +172,7 @@ def get_task_daily_staffing(
     if date_to:
         qs = qs.filter(work_date__lte=date_to)
     rows = list(qs.order_by('work_date', 'user_id'))
+    rows = _filter_rows_to_assigned_pool(task.id, rows)
     return {
         'task_id': task.id,
         'project_id': task.project_id,
@@ -131,25 +186,40 @@ def get_task_daily_staffing(
     }
 
 
-def sync_assignments_from_daily_staffing(task_id: int) -> None:
-    """Thêm user vào ProjectTaskAssignment nếu có trong lịch ngày (giữ pool)."""
-    user_ids = set(
-        ProjectTaskDailyStaffing.objects.filter(task_id=task_id)
-        .values_list('user_id', flat=True)
-        .distinct()
-    )
-    if not user_ids:
-        return
+def sync_task_personnel_pool(task_id: int, user_ids: Iterable[int]) -> None:
+    """Đồng bộ pool nhân sự công việc: assignments và xóa lịch ngày của user bị loại."""
+    pool = {int(uid) for uid in user_ids if uid is not None}
+
     existing = set(
         ProjectTaskAssignment.objects.filter(task_id=task_id)
         .values_list('user_id', flat=True)
     )
-    to_create = user_ids - existing
+    to_create = pool - existing
+    to_remove = existing - pool
+    if to_remove:
+        ProjectTaskAssignment.objects.filter(task_id=task_id, user_id__in=to_remove).delete()
     if to_create:
         ProjectTaskAssignment.objects.bulk_create([
             ProjectTaskAssignment(task_id=task_id, user_id=uid)
             for uid in to_create
         ])
+
+    if pool:
+        ProjectTaskDailyStaffing.objects.filter(task_id=task_id).exclude(
+            user_id__in=pool,
+        ).delete()
+    else:
+        ProjectTaskDailyStaffing.objects.filter(task_id=task_id).delete()
+
+
+def sync_assignments_from_daily_staffing(task_id: int) -> None:
+    """Đồng bộ assignments theo user có trong lịch ngày (legacy — dùng khi không gửi personnel_ids)."""
+    user_ids = set(
+        ProjectTaskDailyStaffing.objects.filter(task_id=task_id)
+        .values_list('user_id', flat=True)
+        .distinct()
+    )
+    sync_task_personnel_pool(task_id, user_ids)
 
 
 @transaction.atomic
@@ -160,6 +230,7 @@ def bulk_set_task_daily_staffing(
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
     replace_range: bool = True,
+    personnel_ids: Optional[Sequence[int]] = None,
     created_by=None,
 ) -> dict:
     """
@@ -219,7 +290,10 @@ def bulk_set_task_daily_staffing(
     if to_create:
         ProjectTaskDailyStaffing.objects.bulk_create(to_create, ignore_conflicts=True)
 
-    sync_assignments_from_daily_staffing(task.id)
+    if personnel_ids is not None:
+        sync_task_personnel_pool(task.id, personnel_ids)
+    else:
+        sync_assignments_from_daily_staffing(task.id)
     return get_task_daily_staffing(task, date_from=date_from, date_to=date_to)
 
 
@@ -259,11 +333,19 @@ def build_project_staffing_plan(
     for row in staffing_qs.order_by('work_date', 'user_id'):
         rows_by_task[row.task_id].append(row)
 
+    task_list = list(tasks_qs.order_by('phase_id', 'item_id', 'start_date', 'name'))
+    assigned_by_task = _load_assigned_user_ids_by_task(t.id for t in task_list)
+
     daily_users: Dict[str, set] = defaultdict(set)
     task_payloads = []
 
-    for task in tasks_qs.order_by('phase_id', 'item_id', 'start_date', 'name'):
-        task_rows = rows_by_task.get(task.id, [])
+    for task in task_list:
+        assigned = assigned_by_task.get(task.id, set())
+        task_rows = _filter_rows_to_assigned_pool(
+            task.id,
+            rows_by_task.get(task.id, []),
+            assigned_ids=assigned,
+        )
         summary = compute_task_staffing_summary(task.id, task_rows)
         day_entries = _serialize_day_rows(task_rows)
         for day in day_entries:
@@ -280,6 +362,7 @@ def build_project_staffing_plan(
             'parent_task_id': task.parent_task_id,
             'start_date': task.start_date.isoformat() if task.start_date else None,
             'due_date': task.due_date.isoformat() if task.due_date else None,
+            'assignee_ids': sorted(assigned),
             'staffing_summary': summary,
             'days': day_entries,
         })
