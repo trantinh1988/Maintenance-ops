@@ -1,5 +1,21 @@
 /** Số ngày công từ Workspace (duration_days) — luôn số nguyên */
 
+/** Nhãn cột/tab Nhân sự — tách rõ hai loại đếm ngày. */
+export const PERSONNEL_DAY_LABELS = {
+  staffingPersonDays: 'Ngày công',
+  taskWorkDays: 'Ngày làm CV',
+  projectActualDays: 'Ngày HT dự án',
+}
+
+export const PERSONNEL_DAY_TOOLTIPS = {
+  staffingPersonDays:
+    'Số ngày lịch được phân công (Tab Phân công). Mỗi ngày chỉ đếm một lần, dù có nhiều CV.',
+  taskWorkDays:
+    'Tổng ngày phân công trên các CV đã hoàn thành — cộng theo từng CV. Cùng một ngày làm nhiều CV có thể lớn hơn Ngày công.',
+  projectActualDays:
+    'Tổng ngày thực tế các CV đã hoàn thành trên Workspace (mỗi CV tính một lần, không cộng theo NS).',
+}
+
 export const formatPlannedDays = (days) => {
   const d = parseInt(days, 10)
   return Number.isNaN(d) || d < 0 ? '0' : String(d)

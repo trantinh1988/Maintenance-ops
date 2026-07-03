@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Card,
   Table,
@@ -17,6 +17,7 @@ import {
   Divider,
   Badge,
   Space,
+  Select,
 } from 'antd'
 import {
   ArrowLeftOutlined,
@@ -29,23 +30,58 @@ import {
   FileExcelOutlined,
   FilePdfOutlined,
 } from '@ant-design/icons'
-import api from '../utils/api'
+import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
 import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
+import { formatMaintenanceContractPeriod, isMaintenanceContractExpired } from './Maintenance/utils'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
+
+const formatContractPeriodFromSchedule = (s) => {
+  if (!s) return '—'
+  return formatMaintenanceContractPeriod(s)
+}
 
 const SystemDetails = () => {
   const { buildingId, systemTypeId } = useParams()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const scheduleIdParam = searchParams.get('schedule_id')
   const [loading, setLoading] = useState(false)
   const [systemDetail, setSystemDetail] = useState(null)
+  const [contractSchedules, setContractSchedules] = useState([])
 
-  const fetchSystemDetails = useCallback(async (silent = false) => {
+  const fetchContractSchedules = useCallback(async () => {
+    try {
+      const response = await api.get('/maintenance/schedules/', {
+        params: {
+          building: buildingId,
+          system_type: systemTypeId,
+          page_size: 100,
+        },
+      })
+      const items = getResponseData(response)
+      const list = (Array.isArray(items) ? items : []).slice().sort((a, b) => {
+        const aStart = a.last_maintenance_date || ''
+        const bStart = b.last_maintenance_date || ''
+        return bStart.localeCompare(aStart)
+      })
+      setContractSchedules(list)
+    } catch (error) {
+      console.error('Error loading contract schedules:', error)
+      setContractSchedules([])
+    }
+  }, [buildingId, systemTypeId])
+
+  const fetchSystemDetails = useCallback(async (silent = false, scheduleIdOverride = null) => {
     try {
       if (!silent) {
         setLoading(true)
       }
       const params = {}
+      const scheduleId = scheduleIdOverride ?? scheduleIdParam
+      if (scheduleId) {
+        params.schedule_id = scheduleId
+      }
       try {
         const operatingYear = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
         if (Number.isFinite(operatingYear)) {
@@ -64,18 +100,31 @@ const SystemDetails = () => {
         setLoading(false)
       }
     }
-  }, [buildingId, systemTypeId])
+  }, [buildingId, systemTypeId, scheduleIdParam])
+
+  useEffect(() => {
+    fetchContractSchedules()
+  }, [fetchContractSchedules])
 
   useEffect(() => {
     fetchSystemDetails()
     
-    // Real-time updates: refresh every 30 seconds
     const interval = setInterval(() => {
-      fetchSystemDetails(true) // silent refresh
-    }, 30000) // 30 seconds
+      fetchSystemDetails(true)
+    }, 30000)
 
     return () => clearInterval(interval)
   }, [fetchSystemDetails])
+
+  const handleContractChange = (scheduleId) => {
+    const next = new URLSearchParams(searchParams)
+    if (scheduleId) {
+      next.set('schedule_id', String(scheduleId))
+    } else {
+      next.delete('schedule_id')
+    }
+    setSearchParams(next, { replace: true })
+  }
 
   const getStatusColor = (statusColor) => {
     const colors = {
@@ -534,6 +583,38 @@ const SystemDetails = () => {
               <p style={{ margin: '4px 0 0 0', color: 'rgba(255,255,255,0.9)', fontSize: 12 }}>
                 Siêu thị: {systemDetail.building_name}
               </p>
+              {contractSchedules.length > 0 && (
+                <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ color: 'rgba(255,255,255,0.95)', fontSize: 12, fontWeight: 600 }}>Kỳ HĐ:</span>
+                  <Select
+                    size="small"
+                    style={{ minWidth: 240 }}
+                    value={
+                      scheduleIdParam
+                        ? Number(scheduleIdParam)
+                        : systemDetail.schedule_id ?? undefined
+                    }
+                    onChange={handleContractChange}
+                    options={contractSchedules.map((s) => ({
+                      value: s.id,
+                      label: formatContractPeriodFromSchedule(s),
+                    }))}
+                  />
+                  {(() => {
+                    const activeId = scheduleIdParam
+                      ? Number(scheduleIdParam)
+                      : systemDetail.schedule_id
+                    const selected = contractSchedules.find((s) => s.id === activeId)
+                    if (!selected) return null
+                    const expired = isMaintenanceContractExpired(selected)
+                    return (
+                      <Tag color={expired ? 'error' : 'success'}>
+                        {expired ? 'Hết hạn HĐ' : 'Đang hiệu lực'}
+                      </Tag>
+                    )
+                  })()}
+                </div>
+              )}
             </Col>
             <Col>
               <Space size="small">
@@ -787,6 +868,15 @@ const SystemDetails = () => {
                 {formatDate(systemDetail.next_maintenance_date)}
               </span>
             )}
+          </Descriptions.Item>
+          <Descriptions.Item label={<span style={{ fontWeight: 600 }}>Kỳ hợp đồng</span>}>
+            <span style={{ fontWeight: 600 }}>
+              {systemDetail.contract_start_date && systemDetail.contract_end_date
+                ? `${formatDate(systemDetail.contract_start_date)} – ${formatDate(systemDetail.contract_end_date)}`
+                : systemDetail.plan_end_date
+                  ? `– ${formatDate(systemDetail.plan_end_date)}`
+                  : 'Chưa thiết lập'}
+            </span>
           </Descriptions.Item>
           <Descriptions.Item label={<span style={{ fontWeight: 600 }}>Trạng thái bảo trì</span>}>
             <Tag color={systemDetail.status_color} style={{ fontWeight: 600 }}>

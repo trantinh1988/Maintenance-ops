@@ -281,13 +281,70 @@ export const filterSchedules = (schedules, filters, buildingsTree, getBuildingsB
     )
   }
 
+  // Ẩn HĐ hết hạn khi đã có HĐ đang hoạt động cùng công trình + hệ thống (trừ khi lọc "Hết hạn HĐ")
+  if (!filters.status || filters.status === 'all') {
+    filtered = hideExpiredWhenActiveRenewalExists(filtered)
+  }
+
   return filtered
+}
+
+/** Key công trình + hệ thống cho gom schedule */
+export const getScheduleBuildingSystemKey = (item) => {
+  const buildingId = item?.building ?? item?.building_id
+  const systemTypeId = item?.system_type ?? item?.system_type_id
+  if (buildingId == null || systemTypeId == null) return null
+  return `${buildingId}-${systemTypeId}`
+}
+
+/** Ẩn dòng hết hạn nếu cùng công trình+hệ thống đã có HĐ đang hoạt động */
+export const hideExpiredWhenActiveRenewalExists = (schedules) => {
+  const list = Array.isArray(schedules) ? schedules : []
+  const activeKeys = new Set()
+  list.forEach((item) => {
+    if (isMaintenanceBuildingStopped(item)) return
+    if (isMaintenanceContractExpired(item)) return
+    const key = getScheduleBuildingSystemKey(item)
+    if (key) activeKeys.add(key)
+  })
+  return list.filter((item) => {
+    if (!isMaintenanceContractExpired(item)) return true
+    const key = getScheduleBuildingSystemKey(item)
+    return !key || !activeKeys.has(key)
+  })
+}
+
+/** Nhãn kỳ HĐ cho cột danh sách */
+export const formatMaintenanceContractPeriod = (item) => {
+  const start = getMaintenanceContractStartDate(item)
+  const end = getMaintenanceContractEndDate(item)
+  if (start && end) return `${start.format('DD/MM/YYYY')} – ${end.format('DD/MM/YYYY')}`
+  if (end) return `– ${end.format('DD/MM/YYYY')}`
+  if (start) return `${start.format('DD/MM/YYYY')} –`
+  return '—'
+}
+
+/** Ngày HĐ gợi ý khi gia hạn: bắt đầu = ngày sau HĐ cũ, kết thúc = +1 năm − 1 ngày */
+export const computeRenewalContractDates = (record) => {
+  const oldEnd = getMaintenanceContractEndDate(record)
+    || (record?.next_maintenance_date ? dayjs(record.next_maintenance_date).startOf('day') : null)
+  const start = oldEnd ? oldEnd.add(1, 'day') : dayjs().startOf('day')
+  const end = start.add(1, 'year').subtract(1, 'day')
+  return { start, end }
 }
 
 /** Cùng logic cột Trạng thái tab "Danh sách công trình bảo trì": Ngừng khi building không active */
 export const isMaintenanceBuildingStopped = (item) => {
   const buildingStatus = item?.building_status || item?.building?.status || 'active'
   return buildingStatus !== 'active'
+}
+
+/** Ngày bắt đầu HĐ */
+export const getMaintenanceContractStartDate = (item) => {
+  const raw = item?.last_maintenance_date || item?.plan_start_date || item?.start_date_hd
+  if (!raw) return null
+  const d = dayjs(raw).startOf('day')
+  return d.isValid() ? d : null
 }
 
 /** Ngày hết hạn HĐ — ưu tiên next_maintenance_date (nguồn UI), fallback plan/end_date_hd */

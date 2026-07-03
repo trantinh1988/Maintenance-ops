@@ -6,6 +6,8 @@ import {
   readActualDays,
   readSummaryActualDays,
   formatWeightedContribution,
+  PERSONNEL_DAY_LABELS,
+  PERSONNEL_DAY_TOOLTIPS,
 } from '../personnelEffort'
 import { formatWorkDatesShort } from '../staffing/staffingUtils'
 
@@ -95,7 +97,7 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
           <thead>
             <tr>
               <th>Giai đoạn</th><th>Hạng mục</th><th>Công việc</th>
-              <th>Bắt đầu</th><th>Kết thúc</th><th>Ngày tham gia</th><th>Ngày công</th><th>Ngày TH</th><th>TT%</th>
+              <th>Bắt đầu</th><th>Kết thúc</th><th>Ngày tham gia</th><th>${PERSONNEL_DAY_LABELS.staffingPersonDays}</th><th>${PERSONNEL_DAY_LABELS.taskWorkDays}</th><th>TT%</th>
             </tr>
           </thead>
           <tbody>${taskRows}</tbody>
@@ -137,15 +139,15 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
     <thead>
       <tr>
         <th>Họ tên</th><th>Vai trò</th><th>Từ</th><th>Đến</th>
-        <th>CV HT/Tổng</th><th>Ngày công</th><th>Ngày TH</th><th>% Tham Gia</th>
+        <th>CV HT/Tổng</th><th>${PERSONNEL_DAY_LABELS.staffingPersonDays}</th><th>${PERSONNEL_DAY_LABELS.taskWorkDays}</th><th>% Tham Gia</th>
       </tr>
     </thead>
     <tbody>${summaryRows || '<tr><td colspan="8" style="text-align:center">Không có dữ liệu</td></tr>'}</tbody>
   </table>
 
   <div class="note-box">
-    Ngày công lấy từ lịch phân công theo ngày (Tab Phân công).
-    Ngày TH tính từ ngày bắt đầu đến ngày hoàn thành trên Workspace (chỉ CV đã xong).
+    ${PERSONNEL_DAY_TOOLTIPS.staffingPersonDays}
+    ${PERSONNEL_DAY_TOOLTIPS.taskWorkDays}
     % Tham gia (thang 1–100): tính theo trọng số × tiến độ CV và mức tham gia (ngày công),
     chuẩn hóa so với người tham gia đủ CV, rồi nhân với % tiến độ tổng dự án.
   </div>

@@ -1118,6 +1118,29 @@ class ProjectTaskDocument(models.Model):
 
 
 # =====================================================
+# PROJECT FILE – Tài liệu đính kèm dự án (tách khỏi tài liệu công việc)
+# =====================================================
+class ProjectFile(models.Model):
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='files')
+    name = models.CharField(max_length=255, help_text='Tên file')
+    file = models.FileField(upload_to='project_files/%Y/%m/', max_length=500)
+    uploaded_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='uploaded_project_files'
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'project_files'
+        indexes = [
+            models.Index(fields=['project_id'], name='project_file_project_idx'),
+        ]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.project.name} - {self.name}"
+
+
+# =====================================================
 # PROJECT SCHEDULE DEPENDENCY – FS liên kết đa cấp (Project/Phase/Item/Task)
 # =====================================================
 class ProjectScheduleDependency(models.Model):

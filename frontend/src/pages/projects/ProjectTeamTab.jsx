@@ -31,6 +31,8 @@ import {
   readActualDays,
   readSummaryActualDays,
   formatWeightedContribution,
+  PERSONNEL_DAY_LABELS,
+  PERSONNEL_DAY_TOOLTIPS,
 } from './personnelEffort'
 import { formatWorkDatesShort } from './staffing/staffingUtils'
 import './projectTeam.css'
@@ -85,8 +87,8 @@ const TaskDetailTable = ({ tasks }) => (
         <th>Bắt đầu</th>
         <th>Kết thúc</th>
         <th>Ngày tham gia</th>
-        <th>Ngày công</th>
-        <th>Ngày TH</th>
+        <th>{PERSONNEL_DAY_LABELS.staffingPersonDays}</th>
+        <th>{PERSONNEL_DAY_LABELS.taskWorkDays}</th>
         <th>TT%</th>
         <th>Trạng thái</th>
       </tr>
@@ -297,8 +299,8 @@ const ProjectTeamTab = ({
     },
     {
       title: (
-        <Tooltip title="Tổng ngày công theo lịch phân công ngày (Tab Phân công)">
-          Ngày công
+        <Tooltip title={PERSONNEL_DAY_TOOLTIPS.staffingPersonDays}>
+          {PERSONNEL_DAY_LABELS.staffingPersonDays}
         </Tooltip>
       ),
       key: 'person_days',
@@ -308,8 +310,8 @@ const ProjectTeamTab = ({
     },
     {
       title: (
-        <Tooltip title="Số ngày thực tế (từ ngày bắt đầu đến ngày hoàn thành trên Workspace).">
-          Ngày TH
+        <Tooltip title={PERSONNEL_DAY_TOOLTIPS.taskWorkDays}>
+          {PERSONNEL_DAY_LABELS.taskWorkDays}
         </Tooltip>
       ),
       key: 'actual',
@@ -319,7 +321,7 @@ const ProjectTeamTab = ({
     },
     {
       title: (
-        <Tooltip title="Thang 1–100: tham gia đủ tất cả CV trên Workspace = 100; còn lại theo tỷ lệ trọng số × tiến độ so với người tham gia đủ CV.">
+        <Tooltip title="Thang 1–100: tham gia đủ CV và theo trọng số × tiến độ, sau đó nhân với % tiến độ tổng dự án (Workspace). Dự án 80% → tối đa ~80%.">
           % Tham Gia
         </Tooltip>
       ),
@@ -390,8 +392,11 @@ const ProjectTeamTab = ({
           {summary && (
             <>
               <Tag>Tổng: {summary.total_personnel} NS</Tag>
-              <Tooltip title="Tổng ngày thực tế các CV đã hoàn thành (mỗi CV tính một lần, không cộng theo NS)">
-                <Tag>Ngày TH: {formatDaysWithUnit(readSummaryActualDays(summary), { actual: true })}</Tag>
+              <Tooltip title={PERSONNEL_DAY_TOOLTIPS.projectActualDays}>
+                <Tag>
+                  {PERSONNEL_DAY_LABELS.projectActualDays}:{' '}
+                  {formatDaysWithUnit(readSummaryActualDays(summary), { actual: true })}
+                </Tag>
               </Tooltip>
               {(summary.total_person_days > 0 || summary.tasks_with_daily_staffing > 0) && (
                 <>

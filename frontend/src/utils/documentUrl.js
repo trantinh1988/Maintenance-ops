@@ -25,6 +25,13 @@ export const isExternalDocumentLink = (doc) => {
 export const canOpenProjectDocument = (doc) =>
   Boolean(doc?.id || isExternalDocumentLink(doc))
 
+const getDocumentDownloadPath = (doc) => {
+  if (doc?._downloadEndpoint === 'project-files') {
+    return `/project-files/${doc.id}/download/`
+  }
+  return `/project-task-documents/${doc.id}/download/`
+}
+
 /**
  * Open a project document in a new tab.
  */
@@ -40,7 +47,7 @@ export const openProjectDocument = async (doc, api, message) => {
   }
 
   const isPdf = String(doc.name || '').toLowerCase().endsWith('.pdf')
-  const downloadUrl = `/project-task-documents/${doc.id}/download/`
+  const downloadUrl = getDocumentDownloadPath(doc)
 
   try {
     const response = await api.get(downloadUrl, {

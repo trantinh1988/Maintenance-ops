@@ -19,12 +19,12 @@ import {
   Progress,
   Spin,
   Typography,
+  Upload,
 } from 'antd'
 import {
   PlusOutlined,
   EditOutlined,
   DeleteOutlined,
-  EyeOutlined,
   ReloadOutlined,
   ProjectOutlined,
   FilePdfOutlined,
@@ -36,10 +36,14 @@ import {
   FundProjectionScreenOutlined,
   SyncOutlined,
   ClockCircleOutlined,
+  PaperClipOutlined,
+  LinkOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import api, { getResponseObject } from '../utils/api'
+import api, { getResponseObject, getAllPaginatedData } from '../utils/api'
+import { canOpenProjectDocument, openProjectDocument } from '../utils/documentUrl'
 import {
+  DOC_TYPE_OPTIONS,
   PROJECT_STATUS_OPTIONS,
   SCHEDULE_STATUS_OPTIONS,
   getOptionLabel,
@@ -86,6 +90,12 @@ const Projects = () => {
   const [selectedZoneId, setSelectedZoneId] = useState(null)
   const [viewMode, setViewMode] = useState('table') // 'table' | 'card'
   const [reportProject, setReportProject] = useState(null)
+  const [pendingFiles, setPendingFiles] = useState([])
+  const [existingFiles, setExistingFiles] = useState([])
+  const [filesToDelete, setFilesToDelete] = useState([])
+  const [documentsModalProject, setDocumentsModalProject] = useState(null)
+  const [projectDocuments, setProjectDocuments] = useState([])
+  const [documentsLoading, setDocumentsLoading] = useState(false)
 
   const [filters, setFilters] = useState({ search: '', status: null, behindSchedule: false })
   const [kpi, setKpi] = useState(null)
@@ -178,10 +188,79 @@ const Projects = () => {
     form.setFieldsValue({ category_id: undefined, zone_id: undefined, building: undefined })
   }
 
+  const resetModalState = () => {
+    setPendingFiles([])
+    setExistingFiles([])
+    setFilesToDelete([])
+  }
+
+  const uploadProjectFiles = async (projectId, files = []) => {
+    if (!files.length) return { uploaded: 0, failed: 0 }
+
+    let uploaded = 0
+    let failed = 0
+    for (const item of files) {
+      const file = item.originFileObj || item
+      if (!file) continue
+      try {
+        const fd = new FormData()
+        fd.append('project', projectId)
+        fd.append('name', file.name)
+        fd.append('file', file)
+        await api.post('/project-files/', fd)
+        uploaded += 1
+      } catch {
+        failed += 1
+      }
+    }
+    return { uploaded, failed }
+  }
+
+  const deleteProjectFiles = async (ids = []) => {
+    for (const fileId of ids) {
+      await api.delete(`/project-files/${fileId}/`)
+    }
+  }
+
+  const loadProjectFiles = async (projectId) => {
+    const files = await getAllPaginatedData(
+      '/project-files/',
+      { project: projectId },
+      { maxPages: 20 }
+    )
+    setExistingFiles(files)
+    setFilesToDelete([])
+  }
+
+  const openProjectDocuments = async (project) => {
+    setDocumentsModalProject(project)
+    setProjectDocuments([])
+    setDocumentsLoading(true)
+    try {
+      const docs = await getAllPaginatedData(
+        '/project-files/',
+        { project: project.id },
+        { maxPages: 20 }
+      )
+      setProjectDocuments(
+        docs.map((doc) => ({
+          ...doc,
+          doc_type: 'file',
+          _downloadEndpoint: 'project-files',
+        }))
+      )
+    } catch {
+      message.error('Không tải được tài liệu dự án')
+    } finally {
+      setDocumentsLoading(false)
+    }
+  }
+
   const handleAdd = () => {
     setEditingProject(null)
     form.resetFields()
     resetBuildingPicker()
+    resetModalState()
     const defaults = { status: 'planning' }
     if (user?.role === 'project_manager') {
       defaults.project_manager = user.id
@@ -211,6 +290,13 @@ const Projects = () => {
         start_date: project.start_date ? dayjs(project.start_date) : null,
         planned_end_date: project.planned_end_date ? dayjs(project.planned_end_date) : null,
       })
+      setPendingFiles([])
+      try {
+        await loadProjectFiles(project.id)
+      } catch {
+        setExistingFiles([])
+        message.warning('Không tải được danh sách tài liệu đính kèm')
+      }
       setModalVisible(true)
     } catch (error) {
       message.error('Không tải được thông tin dự án')
@@ -249,15 +335,51 @@ const Projects = () => {
       }
       if (editingProject) {
         await api.patch(`/projects/${editingProject.id}/`, payload)
-        message.success('Cập nhật dự án thành công')
+        const newFiles = pendingFiles.filter((f) => f.originFileObj || f instanceof File)
+        const deleteIds = [...filesToDelete]
+        if (deleteIds.length || newFiles.length) {
+          try {
+            if (deleteIds.length) {
+              await deleteProjectFiles(deleteIds)
+            }
+            const { uploaded, failed } = await uploadProjectFiles(editingProject.id, newFiles)
+            if (failed > 0) {
+              message.warning(`Cập nhật dự án thành công. Đã tải ${uploaded} file, ${failed} file thất bại.`)
+            } else if (newFiles.length) {
+              message.success(`Cập nhật dự án thành công và đã tải ${uploaded} tài liệu`)
+            } else {
+              message.success('Cập nhật dự án thành công')
+            }
+          } catch {
+            message.warning('Cập nhật dự án thành công nhưng không lưu được thay đổi tài liệu')
+          }
+        } else {
+          message.success('Cập nhật dự án thành công')
+        }
       } else {
-        await api.post('/projects/', payload)
-        message.success('Tạo dự án thành công')
+        const createRes = await api.post('/projects/', payload)
+        const createdProject = getResponseObject(createRes)
+        const filesToUpload = pendingFiles.filter((f) => f.originFileObj || f instanceof File)
+        if (createdProject?.id && filesToUpload.length) {
+          try {
+            const { uploaded, failed } = await uploadProjectFiles(createdProject.id, filesToUpload)
+            if (failed > 0) {
+              message.warning(`Tạo dự án thành công. Đã tải ${uploaded} file, ${failed} file thất bại.`)
+            } else {
+              message.success(`Tạo dự án thành công và đã tải ${uploaded} tài liệu`)
+            }
+          } catch {
+            message.warning('Tạo dự án thành công nhưng không lưu được tài liệu đính kèm')
+          }
+        } else {
+          message.success('Tạo dự án thành công')
+        }
       }
       setModalVisible(false)
       setEditingProject(null)
       form.resetFields()
       resetBuildingPicker()
+      resetModalState()
       fetchProjects()
       fetchSummary()
     } catch (error) {
@@ -409,15 +531,17 @@ const Projects = () => {
         style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
         bodyStyle={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}
         actions={[
-          <Tooltip title="Xem chi tiết" key="view">
-            <Button
-              type="link"
-              icon={<EyeOutlined />}
-              onClick={() => navigate(`/projects/${project.id}`)}
-            >
-              Chi tiết
-            </Button>
-          </Tooltip>,
+          ...(project.file_count > 0 ? [
+            <Tooltip title="Tài liệu dự án" key="files">
+              <Button
+                type="link"
+                icon={<PaperClipOutlined />}
+                onClick={() => openProjectDocuments(project)}
+              >
+                Tài liệu
+              </Button>
+            </Tooltip>,
+          ] : []),
           <Tooltip title="Xuất báo cáo PDF" key="report">
             <Button
               type="link"
@@ -608,9 +732,15 @@ const Projects = () => {
       fixed: 'right',
       render: (_, record) => (
         <Space size="small">
-          <Tooltip title="Chi tiết">
-            <Button type="text" icon={<EyeOutlined />} onClick={() => navigate(`/projects/${record.id}`)} />
-          </Tooltip>
+          {record.file_count > 0 && (
+            <Tooltip title="Tài liệu dự án">
+              <Button
+                type="text"
+                icon={<PaperClipOutlined />}
+                onClick={() => openProjectDocuments(record)}
+              />
+            </Tooltip>
+          )}
           <Tooltip title="Xuất báo cáo PDF">
             <Button
               type="text"
@@ -846,6 +976,7 @@ const Projects = () => {
           setEditingProject(null)
           form.resetFields()
           resetBuildingPicker()
+          resetModalState()
         }}
         onOk={() => form.submit()}
         width={720}
@@ -951,7 +1082,128 @@ const Projects = () => {
           <Form.Item name="description" label="Mô tả">
             <TextArea rows={2} />
           </Form.Item>
+
+          <Form.Item
+            label="Tài liệu đính kèm"
+            extra="File lưu riêng theo dự án, hiển thị trong tab Tài liệu (Công việc = tên dự án)"
+          >
+            {editingProject && existingFiles.length > 0 && (
+              <div style={{ marginBottom: 8 }}>
+                {existingFiles
+                  .filter((file) => !filesToDelete.includes(file.id))
+                  .map((file) => (
+                    <div
+                      key={file.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: 4,
+                        padding: '4px 8px',
+                        background: '#fafafa',
+                        borderRadius: 6,
+                      }}
+                    >
+                      <Text ellipsis style={{ flex: 1, marginRight: 8 }}>
+                        {file.name}
+                      </Text>
+                      <Button
+                        type="link"
+                        danger
+                        size="small"
+                        onClick={() => setFilesToDelete((prev) => [...prev, file.id])}
+                      >
+                        Xóa
+                      </Button>
+                    </div>
+                  ))}
+              </div>
+            )}
+            <Upload
+              multiple
+              beforeUpload={() => false}
+              fileList={pendingFiles}
+              onChange={({ fileList }) => setPendingFiles(fileList)}
+            >
+              <Button icon={<PaperClipOutlined />}>
+                {editingProject ? 'Thêm / thay file' : 'Chọn file'}
+              </Button>
+            </Upload>
+          </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title={
+          documentsModalProject
+            ? `Tài liệu — ${documentsModalProject.name}`
+            : 'Tài liệu dự án'
+        }
+        open={!!documentsModalProject}
+        onCancel={() => {
+          setDocumentsModalProject(null)
+          setProjectDocuments([])
+        }}
+        footer={[
+          <Button
+            key="detail"
+            type="primary"
+            onClick={() => {
+              if (documentsModalProject?.id) {
+                navigate(`/projects/${documentsModalProject.id}`)
+              }
+            }}
+          >
+            Mở dự án
+          </Button>,
+          <Button
+            key="close"
+            onClick={() => {
+              setDocumentsModalProject(null)
+              setProjectDocuments([])
+            }}
+          >
+            Đóng
+          </Button>,
+        ]}
+        width={720}
+        destroyOnClose
+      >
+        <Table
+          size="small"
+          rowKey="id"
+          loading={documentsLoading}
+          dataSource={projectDocuments}
+          pagination={projectDocuments.length > 10 ? { pageSize: 10 } : false}
+          locale={{ emptyText: 'Chưa có tài liệu' }}
+          columns={[
+            {
+              title: 'Loại',
+              dataIndex: 'doc_type',
+              width: 110,
+              render: () => getOptionLabel(DOC_TYPE_OPTIONS, 'file'),
+            },
+            { title: 'Tên', dataIndex: 'name', ellipsis: true },
+            {
+              title: 'Mở',
+              width: 80,
+              render: (_, row) =>
+                canOpenProjectDocument(row) ? (
+                  <Button
+                    type="link"
+                    size="small"
+                    icon={<LinkOutlined />}
+                    style={{ padding: 0 }}
+                    onClick={() => openProjectDocument(row, api, message)}
+                  >
+                    Mở
+                  </Button>
+                ) : (
+                  '—'
+                ),
+            },
+          ]}
+        />
       </Modal>
 
       <ProjectReportExportModal

@@ -39,6 +39,7 @@ def _find_file_by_basename(basename: str) -> str | None:
         return None
 
     preferred_roots = [
+        os.path.join(media_root, 'project_files'),
         os.path.join(media_root, 'project_tasks'),
         media_root,
     ]

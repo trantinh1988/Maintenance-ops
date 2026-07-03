@@ -43,6 +43,7 @@ import {
   ExclamationCircleOutlined,
   EyeOutlined,
   AppstoreOutlined,
+  RedoOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import api, { getResponseData } from '../utils/api'
@@ -73,6 +74,8 @@ import {
   isMaintenanceContractExpired,
   getMaintenanceScheduleStatus,
   sortOverdueItemsByExpectedDate,
+  formatMaintenanceContractPeriod,
+  computeRenewalContractDates,
 } from './Maintenance/utils'
 import {
   useSchedules,
@@ -174,6 +177,7 @@ const Maintenance = () => {
   const [batchForm] = Form.useForm()
   const [modalVisible, setModalVisible] = useState(false)
   const [editingSchedule, setEditingSchedule] = useState(null)
+  const [renewalSourceSchedule, setRenewalSourceSchedule] = useState(null)
   const [selectedCategoryInModal, setSelectedCategoryInModal] = useState(null)
   const [selectedZoneInModal, setSelectedZoneInModal] = useState(null)
   const [selectedBuildingInModal, setSelectedBuildingInModal] = useState(null)
@@ -1060,6 +1064,25 @@ const Maintenance = () => {
     }
   }, [modalVisible, editingSchedule, selectedCategoryInModal, selectedZoneInModal, form])
 
+  // Prefill form gia hạn HĐ (tạo mới từ bản ghi hết hạn)
+  useEffect(() => {
+    if (!modalVisible || editingSchedule || !renewalSourceSchedule) return
+    const timer = setTimeout(() => {
+      const { start, end } = computeRenewalContractDates(renewalSourceSchedule)
+      form.setFieldsValue({
+        category: selectedCategoryInModal,
+        zone: selectedZoneInModal,
+        building: renewalSourceSchedule.building || renewalSourceSchedule.building_id,
+        system_type: renewalSourceSchedule.system_type ?? renewalSourceSchedule.system_type_id ?? null,
+        cycle_months: renewalSourceSchedule.cycle_months || 3,
+        last_maintenance_date: start,
+        next_maintenance_date: end,
+        status: 'active',
+      })
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [modalVisible, editingSchedule, renewalSourceSchedule, selectedCategoryInModal, selectedZoneInModal, form])
+
   // Thống kê cho tab PLAN - theo đợt hiện tại đang chọn (real-time)
   // Cập nhật từ "Trạng thái" theo thời gian thực
   const planStatsForCurrentDot = useMemo(() => {
@@ -1827,6 +1850,7 @@ const Maintenance = () => {
 
   const handleCreate = () => {
     setEditingSchedule(null)
+    setRenewalSourceSchedule(null)
     setSelectedCategoryInModal(null)
     setSelectedZoneInModal(null)
     setSelectedBuildingInModal(null)
@@ -1835,63 +1859,67 @@ const Maintenance = () => {
     setModalVisible(true)
   }
 
-  const handleEdit = async (record) => {
-    setEditingSchedule(record)
-    
+  const openScheduleModalFromRecord = async (record, { isRenewal = false } = {}) => {
     const buildingId = record.building || record.building_id
-    
-    // Find category and zone trực tiếp từ buildingsTree bằng buildingId (không cần building object)
     const categoryObj = buildingId ? findCategoryForBuilding(buildingsTree, buildingId) : null
-    const categoryId = categoryObj ? (categoryObj.id ?? categoryObj) : null
-    
-    // Fallback: tìm category từ record.category_name
-    let finalCategoryId = categoryId
+    let finalCategoryId = categoryObj ? (categoryObj.id ?? categoryObj) : null
     if (!finalCategoryId && record.category_name) {
       const categories = getCategories(buildingsTree)
-      const foundCategory = categories.find(c => (c.name || '').trim() === (record.category_name || '').trim())
-      if (foundCategory) {
-        finalCategoryId = foundCategory.id
-      }
+      const foundCategory = categories.find(
+        (c) => (c.name || '').trim() === (record.category_name || '').trim()
+      )
+      if (foundCategory) finalCategoryId = foundCategory.id
     }
-    
-    // Zone: ưu tiên từ buildingsTree, fallback từ record.zone_name
     let zoneId = buildingId ? findZoneForBuilding(buildingsTree, buildingId) : null
     if (!zoneId && record.zone_name && finalCategoryId) {
       const zones = getZonesByCategory(buildingsTree, finalCategoryId)
-      const foundZone = zones.find(z => (z.name || '').trim() === (record.zone_name || '').trim())
-      if (foundZone) {
-        zoneId = foundZone.id
-      }
+      const foundZone = zones.find((z) => (z.name || '').trim() === (record.zone_name || '').trim())
+      if (foundZone) zoneId = foundZone.id
     }
-    
     setSelectedCategoryInModal(finalCategoryId)
     setSelectedZoneInModal(zoneId)
     setSelectedBuildingInModal(buildingId)
-    
-    // Fetch building system types
     if (buildingId) {
       try {
         const response = await api.get(`/buildings/${buildingId}/`)
-        const buildingData = response.data
-        const systemTypes = buildingData?.system_types || []
-        const formattedSystemTypes = systemTypes.map(st => ({
-          id: st.id,
-          name: st.name || st.code || 'Unknown',
-          code: st.code || '',
-        }))
-        setBuildingSystemTypes(formattedSystemTypes)
-      } catch (error) {
-        console.error('Error fetching building system types in handleEdit:', error)
+        const systemTypes = response.data?.system_types || []
+        setBuildingSystemTypes(
+          systemTypes.map((st) => ({
+            id: st.id,
+            name: st.name || st.code || 'Unknown',
+            code: st.code || '',
+          }))
+        )
+      } catch {
         setBuildingSystemTypes([])
       }
     } else {
       setBuildingSystemTypes([])
     }
-    
-    const systemTypeId = record.system_type ?? record.system_type_id ?? null
-    
-    // Mở modal - useEffect sẽ tự động set form values khi modal đã mở và state đã sẵn sàng
+    setEditingSchedule(isRenewal ? null : record)
+    setRenewalSourceSchedule(isRenewal ? record : null)
     setModalVisible(true)
+  }
+
+  const handleRenewContract = (record) => {
+    openScheduleModalFromRecord(record, { isRenewal: true })
+  }
+
+  const handleEdit = async (record) => {
+    if (isMaintenanceContractExpired(record)) {
+      Modal.confirm({
+        title: 'Sửa hợp đồng đã hết hạn?',
+        icon: <ExclamationCircleOutlined />,
+        content:
+          'Hợp đồng này đã hết hạn. Nên dùng "Gia hạn HĐ" để tạo hợp đồng mới và giữ lịch sử. Bạn vẫn muốn sửa bản ghi cũ?',
+        okText: 'Vẫn sửa',
+        cancelText: 'Gia hạn HĐ',
+        onCancel: () => handleRenewContract(record),
+        onOk: () => openScheduleModalFromRecord(record, { isRenewal: false }),
+      })
+      return
+    }
+    await openScheduleModalFromRecord(record, { isRenewal: false })
   }
 
   const handleDelete = async (id) => {
@@ -1933,12 +1961,14 @@ const Maintenance = () => {
   }
 
   const handleSubmit = async (values) => {
+    const isRenewalSubmit = !!renewalSourceSchedule
     try {
       const lastMaintenanceStr = values.last_maintenance_date ? dayjs(values.last_maintenance_date).format('YYYY-MM-DD') : null
       const nextMaintenanceStr = values.next_maintenance_date ? dayjs(values.next_maintenance_date).format('YYYY-MM-DD') : null
 
       // Khi thêm mới: cho phép chọn nhiều hệ thống — mỗi hệ thống tạo 1 schedule
-      const systemTypeIds = editingSchedule
+      const isSingleSystemMode = !!(editingSchedule || renewalSourceSchedule)
+      const systemTypeIds = isSingleSystemMode
         ? [values.system_type]
         : (Array.isArray(values.system_type) ? values.system_type : (values.system_type != null ? [values.system_type] : []))
 
@@ -2009,11 +2039,16 @@ const Maintenance = () => {
             status: values.status === 'active' ? 'active' : 'inactive',
           })
         }
-        message.success(created === 1 ? 'Tạo mới thành công' : `Đã tạo ${created} công trình bảo trì`)
+        message.success(
+          isRenewalSubmit
+            ? (created === 1 ? 'Gia hạn hợp đồng thành công' : `Đã gia hạn ${created} hợp đồng bảo trì`)
+            : (created === 1 ? 'Tạo mới thành công' : `Đã tạo ${created} công trình bảo trì`)
+        )
       }
 
       setModalVisible(false)
       setEditingSchedule(null)
+      setRenewalSourceSchedule(null)
       setSelectedCategoryInModal(null)
       setSelectedZoneInModal(null)
       setSelectedBuildingInModal(null)
@@ -2146,8 +2181,10 @@ const Maintenance = () => {
   const handleViewSystemDetails = (record) => {
     const buildingId = record?.building ?? record?.building_id
     const systemTypeId = record?.system_type ?? record?.system_type_id
+    const scheduleId = record?.id
     if (!buildingId || !systemTypeId) return
-    navigate(`/buildings/${buildingId}/systems/${systemTypeId}`)
+    const query = scheduleId ? `?schedule_id=${scheduleId}` : ''
+    navigate(`/buildings/${buildingId}/systems/${systemTypeId}${query}`)
   }
 
   // Cycle management handlers
@@ -3296,21 +3333,31 @@ const Maintenance = () => {
     {
       title: 'Thao tác',
       key: 'action',
-      width: 80,
-      render: (_, record) => (
-        <Space>
-          <Tooltip title="Sửa">
-            <Button
-              type="link"
-              icon={<EditOutlined />}
-              onClick={(e) => {
-                e.stopPropagation()
-                handleEdit(record)
-              }}
-            />
-          </Tooltip>
-        </Space>
-      ),
+      width: 100,
+      fixed: 'right',
+      render: (_, record) => {
+        const showRenew = getMaintenanceScheduleStatus(record).label === 'Hết hạn HĐ'
+        return (
+          <Space onClick={(e) => e.stopPropagation()}>
+            {showRenew && (
+              <Tooltip title="Gia hạn HĐ (tạo hợp đồng mới)">
+                <Button
+                  type="link"
+                  icon={<RedoOutlined />}
+                  onClick={() => handleRenewContract(record)}
+                />
+              </Tooltip>
+            )}
+            <Tooltip title="Sửa">
+              <Button
+                type="link"
+                icon={<EditOutlined />}
+                onClick={() => handleEdit(record)}
+              />
+            </Tooltip>
+          </Space>
+        )
+      },
     },
   ]
 
@@ -3921,7 +3968,7 @@ const Maintenance = () => {
                     }}
                     pagination={false}
                     scroll={{ 
-                      x: 1000,
+                      x: 1100,
                     }}
                     onRow={(record) => ({
                       onClick: (e) => {
@@ -5595,13 +5642,20 @@ const Maintenance = () => {
         title={
           <Space>
             <ToolOutlined style={{ color: '#667eea' }} />
-            <span>{editingSchedule ? 'Sửa công trình bảo trì' : 'Thêm công trình bảo trì mới'}</span>
+            <span>
+              {renewalSourceSchedule
+                ? 'Gia hạn hợp đồng bảo trì'
+                : editingSchedule
+                  ? 'Sửa công trình bảo trì'
+                  : 'Thêm công trình bảo trì mới'}
+            </span>
           </Space>
         }
         open={modalVisible}
         onCancel={() => {
           setModalVisible(false)
           setEditingSchedule(null)
+          setRenewalSourceSchedule(null)
           setSelectedCategoryInModal(null)
           setSelectedZoneInModal(null)
           setSelectedBuildingInModal(null)
@@ -5613,6 +5667,15 @@ const Maintenance = () => {
         okText="Lưu"
         cancelText="Hủy"
       >
+        {renewalSourceSchedule && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="Gia hạn tạo hợp đồng mới"
+            description={`HĐ cũ (${formatMaintenanceContractPeriod(renewalSourceSchedule)}) được giữ để tra cứu lịch sử. Vui lòng kiểm tra ngày bắt đầu và ngày hết hạn HĐ mới.`}
+          />
+        )}
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
           <Form.Item
             name="category"
@@ -5703,11 +5766,11 @@ const Maintenance = () => {
             name="system_type"
             label="Hệ thống"
             rules={[{ required: true, message: 'Vui lòng chọn ít nhất một hệ thống' }]}
-            extra={!editingSchedule ? 'Chọn một hoặc nhiều hệ thống — mỗi hệ thống sẽ tạo một công trình bảo trì riêng.' : null}
+            extra={!editingSchedule && !renewalSourceSchedule ? 'Chọn một hoặc nhiều hệ thống — mỗi hệ thống sẽ tạo một công trình bảo trì riêng.' : null}
           >
             <Select
-              mode={editingSchedule ? undefined : 'multiple'}
-              placeholder={selectedBuildingInModal ? (editingSchedule ? "Chọn hệ thống" : "Chọn một hoặc nhiều hệ thống") : "Vui lòng chọn công trình trước"}
+              mode={editingSchedule || renewalSourceSchedule ? undefined : 'multiple'}
+              placeholder={selectedBuildingInModal ? (editingSchedule || renewalSourceSchedule ? "Chọn hệ thống" : "Chọn một hoặc nhiều hệ thống") : "Vui lòng chọn công trình trước"}
               disabled={!selectedBuildingInModal}
               showSearch
               filterOption={(input, option) =>

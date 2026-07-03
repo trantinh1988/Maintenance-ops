@@ -354,26 +354,35 @@ const ProjectDetail = () => {
   const rootTasks = useMemo(() => tasks.filter((t) => !t.parent_task), [tasks])
 
   const loadProjectDocuments = useCallback(async () => {
+    if (!id) return
     const taskIds = new Set(tasks.map((t) => t.id))
-    if (taskIds.size === 0) {
-      setAllDocuments([])
-      return
-    }
     try {
-      const all = await getAllPaginatedData(
-        '/project-task-documents/',
-        { task__project: id },
-        { maxPages: 20 }
-      )
-      setAllDocuments(all.filter((d) => taskIds.has(d.task)))
+      const [taskDocs, projectFiles] = await Promise.all([
+        taskIds.size
+          ? getAllPaginatedData(
+              '/project-task-documents/',
+              { task__project: id },
+              { maxPages: 20 }
+            )
+          : Promise.resolve([]),
+        getAllPaginatedData('/project-files/', { project: id }, { maxPages: 20 }),
+      ])
+      const filteredTaskDocs = taskDocs.filter((d) => taskIds.has(d.task))
+      const mappedProjectFiles = projectFiles.map((file) => ({
+        ...file,
+        doc_type: 'file',
+        task_name: project?.name,
+        _downloadEndpoint: 'project-files',
+      }))
+      setAllDocuments([...mappedProjectFiles, ...filteredTaskDocs])
     } catch (e) {
       console.error(e)
     }
-  }, [tasks])
+  }, [id, tasks, project?.name])
 
   useEffect(() => {
-    if (tasks.length) loadProjectDocuments()
-  }, [tasks, loadProjectDocuments])
+    if (project) loadProjectDocuments()
+  }, [project, loadProjectDocuments])
 
   // --- Phase CRUD ---
   const openPhaseModal = (phase = null) => {

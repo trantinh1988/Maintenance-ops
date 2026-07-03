@@ -13,7 +13,7 @@ from .models import (
     MaintenanceReport,
     Equipment, Incident, IncidentEquipment, IncidentAssignment, UserBuildingAssignment, PersonnelTask, WorkLog,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
-    ProjectTaskDocument, ProjectScheduleDependency, ProjectScheduleLog,
+    ProjectTaskDocument, ProjectFile, ProjectScheduleDependency, ProjectScheduleLog,
     ProjectBaseline, ProjectBaselineItem,
     MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
     Backup, BackupSchedule, LoginHistory, SystemLog
@@ -1011,6 +1011,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
     duration_days = serializers.SerializerMethodField()
     remaining_days = serializers.SerializerMethodField()
     schedule_status = serializers.SerializerMethodField()
+    file_count = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = Project
@@ -1023,6 +1024,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
             'project_manager', 'project_manager_name',
             'created_by', 'created_by_name',
             'converted_to_maintenance', 'maintenance_schedule_id',
+            'file_count',
             'created_at', 'updated_at',
         ]
 
@@ -1248,6 +1250,21 @@ class ProjectTaskDocumentSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
+class ProjectFileSerializer(serializers.ModelSerializer):
+    uploaded_by_name = serializers.CharField(source='uploaded_by.full_name', read_only=True)
+
+    class Meta:
+        model = ProjectFile
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'uploaded_by']
+
+    def create(self, validated_data):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            validated_data['uploaded_by'] = request.user
+        return super().create(validated_data)
+
+
 class ProjectTaskAssignmentSerializer(serializers.ModelSerializer):
     user_name = serializers.CharField(source='user.full_name', read_only=True)
     task_name = serializers.CharField(source='task.name', read_only=True)
@@ -1273,6 +1290,11 @@ class DailyStaffingBulkSerializer(serializers.Serializer):
     to_date = serializers.DateField(required=False, allow_null=True)
     replace_range = serializers.BooleanField(required=False, default=True)
     days = DailyStaffingDaySerializer(many=True)
+    personnel_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        allow_null=True,
+    )
 
     def validate(self, attrs):
         from_date = attrs.get('from_date')

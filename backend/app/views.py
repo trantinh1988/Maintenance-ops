@@ -254,14 +254,15 @@ def _compute_maintenance_trang_thai(execution_date, ngay_du_kien):
 def _fetch_plan_dates_by_task_keys(task_keys):
     """
     Bulk lookup ngay_du_kien theo (building_id, system_type_id, so_thu_tu_dot).
-    Dùng IN-query thay correlated Subquery — tránh treo Gunicorn worker trên bảng lớn.
+    Tuple thứ 4 (optional): execution_date — khi nhiều HĐ cùng số đợt, chọn plan thuộc HĐ chứa ngày TH.
     """
     normalized = []
     seen = set()
     for key in task_keys:
-        if not key or len(key) != 3:
+        if not key or len(key) < 3:
             continue
-        building_id, system_type_id, so_thu_tu_dot = key
+        building_id, system_type_id, so_thu_tu_dot = key[0], key[1], key[2]
+        execution_date = key[3] if len(key) > 3 else None
         if not building_id or not system_type_id or so_thu_tu_dot is None:
             continue
         norm_key = (
@@ -269,37 +270,69 @@ def _fetch_plan_dates_by_task_keys(task_keys):
             int(system_type_id),
             _normalize_dot_key(so_thu_tu_dot),
         )
-        if norm_key in seen:
+        lookup_key = (*norm_key, _to_date(execution_date))
+        if lookup_key in seen:
             continue
-        seen.add(norm_key)
-        normalized.append(norm_key)
+        seen.add(lookup_key)
+        normalized.append((norm_key, _to_date(execution_date)))
+
     if not normalized:
         return {}
 
-    building_ids = {k[0] for k in normalized}
-    system_type_ids = {k[1] for k in normalized}
-    dot_ids = {k[2] for k in normalized if k[2] is not None}
+    building_ids = {k[0][0] for k in normalized}
+    system_type_ids = {k[0][1] for k in normalized}
+    dot_ids = {k[0][2] for k in normalized if k[0][2] is not None}
 
-    rows = MaintenancePlanItem.objects.filter(
-        plan__schedule__building_id__in=building_ids,
-        plan__schedule__system_type_id__in=system_type_ids,
-        so_thu_tu_dot__in=dot_ids,
-    ).values(
-        'ngay_du_kien',
-        'so_thu_tu_dot',
-        'plan__schedule__building_id',
-        'plan__schedule__system_type_id',
+    rows = list(
+        MaintenancePlanItem.objects.filter(
+            plan__schedule__building_id__in=building_ids,
+            plan__schedule__system_type_id__in=system_type_ids,
+            so_thu_tu_dot__in=dot_ids,
+        )
+        .values(
+            'ngay_du_kien',
+            'so_thu_tu_dot',
+            'plan__schedule__building_id',
+            'plan__schedule__system_type_id',
+            'plan__schedule_id',
+            'plan__start_date',
+            'plan__end_date',
+            'plan__schedule__last_maintenance_date',
+            'plan__schedule__next_maintenance_date',
+        )
+        .order_by('-plan__schedule_id')
     )
 
-    result = {}
+    candidates_by_dot = {}
     for row in rows:
         key = (
             row['plan__schedule__building_id'],
             row['plan__schedule__system_type_id'],
             _normalize_dot_key(row['so_thu_tu_dot']),
         )
-        if key not in result:
-            result[key] = row['ngay_du_kien']
+        candidates_by_dot.setdefault(key, []).append(row)
+
+    result = {}
+    for norm_key, exec_d in normalized:
+        rows_for_key = candidates_by_dot.get(norm_key, [])
+        if not rows_for_key:
+            continue
+        chosen = rows_for_key[0]
+        if exec_d and len(rows_for_key) > 1:
+            for row in rows_for_key:
+                start = _to_date(row.get('plan__start_date')) or _to_date(
+                    row.get('plan__schedule__last_maintenance_date')
+                )
+                end = _to_date(row.get('plan__end_date')) or _to_date(
+                    row.get('plan__schedule__next_maintenance_date')
+                )
+                if start and exec_d < start:
+                    continue
+                if end and exec_d > end:
+                    continue
+                chosen = row
+                break
+        result[norm_key] = chosen['ngay_du_kien']
     return result
 
 
@@ -566,6 +599,47 @@ def _schedule_overlaps_operating_year(schedule, year):
     return True
 
 
+def _resolve_maintenance_schedule_for_task(building, system_type, execution_date=None, operating_year=None):
+    """
+    Chọn schedule cho phân công bảo trì:
+    - Ưu tiên HĐ có khoảng ngày chứa execution_date
+    - Fallback: _get_current_maintenance_schedule (HĐ chưa hết hạn, start_date mới nhất)
+    """
+    from .models import MaintenancePlan
+    building_id = building.id if hasattr(building, 'id') else building
+    system_type_id = system_type.id if hasattr(system_type, 'id') else system_type
+    candidates = list(
+        MaintenanceSchedule.objects.filter(
+            building_id=building_id,
+            system_type_id=system_type_id,
+            status='active',
+        ).order_by('-id')
+    )
+    if operating_year is not None:
+        try:
+            year = int(operating_year)
+            candidates = [s for s in candidates if _schedule_overlaps_operating_year(s, year)]
+        except (ValueError, TypeError):
+            pass
+    exec_d = _to_date(execution_date)
+    if exec_d and candidates:
+        in_period = []
+        for schedule in candidates:
+            plan = MaintenancePlan.objects.filter(schedule=schedule).first()
+            start_date, end_date = _resolve_contract_dates(schedule, plan)
+            start_date = _to_date(start_date)
+            end_date = _to_date(end_date)
+            if start_date and exec_d < start_date:
+                continue
+            if end_date and exec_d > end_date:
+                continue
+            in_period.append((start_date or date.min, schedule.id, schedule))
+        if in_period:
+            in_period.sort(key=lambda x: (x[0], x[1]), reverse=True)
+            return in_period[0][2]
+    return _get_current_maintenance_schedule(building, system_type, operating_year)
+
+
 def _get_current_maintenance_schedule(building, system_type, operating_year=None):
     """
     Lấy hợp đồng bảo trì hiện hành cho công trình + hệ thống.
@@ -678,7 +752,7 @@ from .models import (
     User, Organization, Building, BuildingSystemType, SystemType, Equipment,
     MaintenanceSchedule, MaintenanceLog, Incident, IncidentAssignment, IncidentEquipment,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
-    ProjectTaskDocument, ProjectScheduleDependency, ProjectScheduleLog, ProjectBaseline,
+    ProjectTaskDocument, ProjectFile, ProjectScheduleDependency, ProjectScheduleLog, ProjectBaseline,
     UserBuildingAssignment, IncidentTransfer, PersonnelTask, WorkLog,
     MaintenanceCycle, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory, MaintenanceReport, Repair, Role,
     ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
@@ -689,7 +763,7 @@ from .serializers import (
     EquipmentSerializer, MaintenanceScheduleSerializer, MaintenanceLogSerializer,
     IncidentSerializer, IncidentListSerializer, ProjectSerializer, ProjectPhaseSerializer, ProjectItemSerializer,
     ProjectAssignmentSerializer, ProjectTaskSerializer, ProjectTaskAssignmentSerializer, ProjectAcceptanceSerializer,
-    ProjectTaskDocumentSerializer, ProjectListSerializer,
+    ProjectTaskDocumentSerializer, ProjectFileSerializer, ProjectListSerializer,
     DailyStaffingBulkSerializer,
     ProjectScheduleDependencySerializer, ProjectScheduleLogSerializer,
     UserBuildingAssignmentSerializer, IncidentAssignmentSerializer,
@@ -1174,7 +1248,21 @@ class BuildingViewSet(viewsets.ModelViewSet):
 
             equipment = Equipment.objects.filter(building=building, system_type=system_type)
             operating_year = request.query_params.get('operating_year')
-            maintenance = _get_current_maintenance_schedule(building, system_type, operating_year)
+            schedule_id_param = request.query_params.get('schedule_id')
+            maintenance = None
+            if schedule_id_param:
+                try:
+                    sid = int(schedule_id_param)
+                    maintenance = MaintenanceSchedule.objects.filter(
+                        id=sid,
+                        building=building,
+                        system_type=system_type,
+                        status='active',
+                    ).first()
+                except (TypeError, ValueError):
+                    maintenance = None
+            if not maintenance:
+                maintenance = _get_current_maintenance_schedule(building, system_type, operating_year)
 
             today = date.today()
             maintenance_status = 'ok'
@@ -1614,6 +1702,9 @@ class BuildingViewSet(viewsets.ModelViewSet):
                 'system_code': system_type.code,
                 'building_id': building.id,
                 'building_name': building.name,
+                'schedule_id': maintenance.id if maintenance else None,
+                'contract_start_date': contract_start,
+                'contract_end_date': contract_end,
                 'total_equipment': equipment.count(),
                 'active_equipment': equipment.filter(status='active').count(),
                 'error_equipment': error_eq,
@@ -1947,7 +2038,18 @@ class MaintenanceScheduleViewSet(viewsets.ModelViewSet):
                 'detail': 'Đã tồn tại công trình bảo trì với cùng Danh mục, Khu vực, Tên công trình, Chu kỳ, Hệ thống, Ngày bắt đầu HĐ và Ngày hết hạn HĐ. Vui lòng không tạo trùng.'
             })
         schedule = serializer.save()
-        plan = getattr(schedule, 'plan', None)
+        from .models import MaintenancePlan
+        plan = MaintenancePlan.objects.filter(schedule=schedule).first()
+        if not plan:
+            start_d = _to_date(schedule.last_maintenance_date)
+            end_d = _to_date(schedule.next_maintenance_date)
+            if start_d and end_d:
+                plan = MaintenancePlan.objects.create(
+                    schedule=schedule,
+                    start_date=start_d,
+                    end_date=end_d,
+                    status='active',
+                )
         if plan:
             _sync_plan_contract_dates(plan, schedule)
             _bump_from_schedules_cache_version()
@@ -2524,12 +2626,13 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         return ProjectSerializer
 
     def get_queryset(self):
-        from django.db.models import Case, F, IntegerField, Value, When
+        from django.db.models import Case, F, IntegerField, Value, When, Count
         from app.services.project_access import filter_projects_queryset_for_user
         from app.services.project_planned_progress import SCHEDULE_STATUS_THRESHOLD
 
         queryset = filter_projects_queryset_for_user(super().get_queryset(), self.request.user)
         if self.action == 'list':
+            queryset = queryset.annotate(file_count=Count('files'))
             behind = self.request.query_params.get('behind_schedule')
             if behind in ('true', '1'):
                 queryset = queryset.filter(
@@ -3701,7 +3804,7 @@ class ProjectTaskDocumentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSe
     serializer_class = ProjectTaskDocumentSerializer
     permission_classes = [IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
-    filterset_fields = ['task', 'doc_type']
+    filterset_fields = ['task', 'doc_type', 'task__project']
 
     def perform_create(self, serializer):
         serializer.save(uploaded_by=self.request.user)
@@ -3733,6 +3836,42 @@ class ProjectTaskDocumentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSe
                 doc.name,
                 file_name,
                 doc.url,
+                str(settings.MEDIA_ROOT),
+            )
+            return Response(
+                {'detail': 'Không tìm thấy file tài liệu.'},
+                status=http_status.HTTP_404_NOT_FOUND,
+            )
+
+
+class ProjectFileViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
+    queryset = ProjectFile.objects.select_related('project', 'uploaded_by')
+    serializer_class = ProjectFileSerializer
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    filterset_fields = ['project']
+
+    def perform_create(self, serializer):
+        serializer.save(uploaded_by=self.request.user)
+
+    @action(detail=True, methods=['get'])
+    def download(self, request, pk=None):
+        """Serve uploaded project file."""
+        from django.http import Http404
+        from django.conf import settings
+        from .project_document_utils import build_document_download_response
+
+        doc = self.get_object()
+        inline = request.query_params.get('inline', '').lower() in ('1', 'true', 'yes')
+        try:
+            return build_document_download_response(doc, inline=inline)
+        except Http404:
+            file_name = getattr(doc.file, 'name', None) if doc.file else None
+            logger.warning(
+                'Project file not found: id=%s name=%r file=%r media_root=%r',
+                doc.id,
+                doc.name,
+                file_name,
                 str(settings.MEDIA_ROOT),
             )
             return Response(
@@ -4086,14 +4225,10 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             
             # Kiểm tra nếu công trình và hệ thống đã được chọn
             if building_id and system_type_id:
-                # Tìm MaintenanceSchedule để kiểm tra hợp đồng bảo trì
-                schedule = MaintenanceSchedule.objects.filter(
-                    building_id=building_id,
-                    system_type_id=system_type_id,
-                    status='active'
-                ).first()
+                schedule = _resolve_maintenance_schedule_for_task(
+                    building_id, system_type_id, None, None
+                )
                 
-                # Nếu không có MaintenanceSchedule, cảnh báo
                 if not schedule:
                     import logging
                     logger = logging.getLogger(__name__)
@@ -4116,50 +4251,65 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                         execution_date = getattr(execution_date_str, 'date', lambda: execution_date_str)() if hasattr(execution_date_str, 'date') else execution_date_str
                     today = date.today()
                     
-                    # Tìm MaintenanceSchedule và MaintenancePlan
-                    schedule = MaintenanceSchedule.objects.filter(
-                        building_id=building_id,
-                        system_type_id=system_type_id,
-                        status='active'
-                    ).first()
+                    # Tìm MaintenanceSchedule và MaintenancePlan theo ngày thực hiện / HĐ hiện hành
+                    schedule = _resolve_maintenance_schedule_for_task(
+                        building_id, system_type_id, execution_date, None
+                    )
                     
                     if schedule:
                         plan = getattr(schedule, 'plan', None)
+                        if not plan:
+                            from .models import MaintenancePlan
+                            plan = MaintenancePlan.objects.filter(schedule=schedule).first()
+                        contract_start, contract_end = _resolve_contract_dates(schedule, plan)
                         
-                        if plan:
-                            # Kiểm tra nếu chọn đợt kế tiếp nhưng chưa đến ngày
-                            # Tìm đợt cuối cùng đã có phân công
-                            existing_tasks = PersonnelTask.objects.filter(
-                                building_id=building_id,
-                                system_type_id=system_type_id,
-                                work_type='maintenance',
-                                status='active'
-                            ).order_by('so_thu_tu_dot')
-                            
-                            if existing_tasks.exists():
-                                last_task = existing_tasks.last()
-                                last_dot = last_task.so_thu_tu_dot or 0
-                                
-                                # Nếu chọn đợt kế tiếp
-                                if so_thu_tu_dot and so_thu_tu_dot > last_dot:
-                                    # Tính ngày dự kiến của đợt kế tiếp dựa trên đợt trước + chu kỳ
-                                    next_expected_date = last_task.execution_date + relativedelta(months=schedule.cycle_months)
-                                    
-                                    # Nếu ngày thực hiện sớm hơn ngày dự kiến
-                                    if execution_date < next_expected_date and today < next_expected_date:
-                                        if warning_message:
-                                            warning_message += "\n"
-                                        else:
-                                            warning_message = ""
-                                        warning_message += f"Lịch bảo trì chưa đến đợt tiếp theo. Ngày dự kiến: {next_expected_date.strftime('%d/%m/%Y')}"
-                        
-                        # Kiểm tra ngày thực hiện với các phân công trước đó
-                        prev_tasks = PersonnelTask.objects.filter(
+                        # Kiểm tra nếu chọn đợt kế tiếp nhưng chưa đến ngày (trong cùng kỳ HĐ)
+                        existing_tasks_qs = PersonnelTask.objects.filter(
                             building_id=building_id,
                             system_type_id=system_type_id,
                             work_type='maintenance',
                             status='active'
-                        ).exclude(id=kwargs.get('pk') if 'pk' in kwargs else None).order_by('execution_date')
+                        )
+                        if contract_start:
+                            existing_tasks_qs = existing_tasks_qs.filter(
+                                execution_date__date__gte=_to_date(contract_start)
+                            )
+                        if contract_end:
+                            existing_tasks_qs = existing_tasks_qs.filter(
+                                execution_date__date__lte=_to_date(contract_end)
+                            )
+                        existing_tasks = existing_tasks_qs.order_by('so_thu_tu_dot')
+                        
+                        if existing_tasks.exists():
+                            last_task = existing_tasks.last()
+                            last_dot = last_task.so_thu_tu_dot or 0
+                            
+                            if so_thu_tu_dot and so_thu_tu_dot > last_dot:
+                                next_expected_date = last_task.execution_date + relativedelta(months=schedule.cycle_months)
+                                
+                                if execution_date < next_expected_date and today < next_expected_date:
+                                    if warning_message:
+                                        warning_message += "\n"
+                                    else:
+                                        warning_message = ""
+                                    warning_message += f"Lịch bảo trì chưa đến đợt tiếp theo. Ngày dự kiến: {next_expected_date.strftime('%d/%m/%Y')}"
+                        
+                        # Kiểm tra ngày thực hiện với các phân công trước đó (cùng kỳ HĐ)
+                        prev_tasks_qs = PersonnelTask.objects.filter(
+                            building_id=building_id,
+                            system_type_id=system_type_id,
+                            work_type='maintenance',
+                            status='active'
+                        ).exclude(id=kwargs.get('pk') if 'pk' in kwargs else None)
+                        if contract_start:
+                            prev_tasks_qs = prev_tasks_qs.filter(
+                                execution_date__date__gte=_to_date(contract_start)
+                            )
+                        if contract_end:
+                            prev_tasks_qs = prev_tasks_qs.filter(
+                                execution_date__date__lte=_to_date(contract_end)
+                            )
+                        prev_tasks = prev_tasks_qs.order_by('execution_date')
                         
                         if prev_tasks.exists():
                             last_task = prev_tasks.last()
@@ -4274,11 +4424,9 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             try:
                 
                 # Tìm MaintenanceSchedule và MaintenancePlan
-                schedule = MaintenanceSchedule.objects.filter(
-                    building_id=task.building_id,
-                    system_type_id=task.system_type_id,
-                    status='active'
-                ).first()
+                schedule = _resolve_maintenance_schedule_for_task(
+                    task.building, task.system_type, task.execution_date, None
+                )
                 
                 if not schedule:
                     logger.warning(f'[CREATE] No schedule found for building_id={task.building_id}, system_type_id={task.system_type_id}')
@@ -4557,14 +4705,11 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             
             # Kiểm tra nếu công trình và hệ thống đã được chọn
             if building_id and system_type_id:
-                # Tìm MaintenanceSchedule để kiểm tra hợp đồng bảo trì
-                schedule = MaintenanceSchedule.objects.filter(
-                    building_id=building_id,
-                    system_type_id=system_type_id,
-                    status='active'
-                ).first()
+                exec_for_schedule = data.get('execution_date') or instance.execution_date
+                schedule = _resolve_maintenance_schedule_for_task(
+                    building_id, system_type_id, exec_for_schedule, None
+                )
                 
-                # Nếu không có MaintenanceSchedule, cảnh báo
                 if not schedule:
                     warning_message = "Công trình chưa có hợp đồng hệ thống này"
             
@@ -4707,11 +4852,9 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                     logger.info(f'[UPDATE] ===== STARTING SYNC FOR PersonnelTask {task.id} =====')
                     logger.info(f'[UPDATE] PersonnelTask {task.id}: status={task.status}, old_status={old_status}, building_id={task.building_id}, system_type_id={task.system_type_id}, so_thu_tu_dot={task.so_thu_tu_dot}, execution_date={task.execution_date}, end_date={task.end_date}')
                     try:
-                        schedule = MaintenanceSchedule.objects.filter(
-                            building=task.building,
-                            system_type=task.system_type,
-                            status='active'
-                        ).first()
+                        schedule = _resolve_maintenance_schedule_for_task(
+                            task.building, task.system_type, task.execution_date, None
+                        )
                         
                         if not schedule:
                             import logging
@@ -4896,12 +5039,9 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         # Nếu là phân công bảo trì, reset MaintenancePlanItem
         if instance.work_type == 'maintenance' and instance.building and instance.system_type and instance.so_thu_tu_dot:
             try:
-                # Tìm MaintenanceSchedule và MaintenancePlan
-                schedule = MaintenanceSchedule.objects.filter(
-                    building=instance.building,
-                    system_type=instance.system_type,
-                    status='active'
-                ).first()
+                schedule = _resolve_maintenance_schedule_for_task(
+                    instance.building, instance.system_type, instance.execution_date, None
+                )
                 
                 if schedule:
                     plan = getattr(schedule, 'plan', None)
@@ -5559,12 +5699,9 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 if not task.building_id or not task.system_type_id:
                     continue
                 
-                # Tìm MaintenanceSchedule
-                schedule = MaintenanceSchedule.objects.filter(
-                    building_id=task.building_id,
-                    system_type_id=task.system_type_id,
-                    status='active'
-                ).first()
+                schedule = _resolve_maintenance_schedule_for_task(
+                    task.building_id, task.system_type_id, task.execution_date, None
+                )
                 
                 if not schedule:
                     continue
@@ -6385,9 +6522,14 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 # CHỈ tìm các đợt có so_thu_tu_dot > 0 (đợt trong hợp đồng), bỏ qua đợt cũ (so_thu_tu_dot < 0)
                 existing_item = existing_contract_items_by_dot.get(dot_num) if existing_contract_items_by_dot else None
                 
-                # PersonnelTask cho đợt này (dùng sớm để ưu tiên ngày từ task thay vì anchor HĐ)
+                # PersonnelTask cho đợt này — chỉ trong khoảng HĐ của schedule này
                 pair_key = (building.id, schedule.system_type_id)
-                personnel_task = _task_for_dot(active_tasks_dot_map.get(pair_key, {}), dot_num)
+                contract_active_for_schedule = [
+                    t for t in active_tasks_map.get(pair_key, [])
+                    if _task_in_contract_period(t, start_date_hd, end_date_hd)
+                ]
+                contract_tasks_dot_map_local = _build_task_dot_lookup(contract_active_for_schedule)
+                personnel_task = _task_for_dot(contract_tasks_dot_map_local, dot_num)
 
                 # Tính ngày dự kiến (ngày bắt đầu) cho đợt này
                 if personnel_task and personnel_task.execution_date:
@@ -7371,7 +7513,7 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                     'id', 'building_id', 'system_type_id', 'so_thu_tu_dot', 'execution_date',
                 ))
                 task_keys = [
-                    (b, s, d) for _, b, s, d in task_rows
+                    (b, s, d, exec) for _, b, s, d, exec in task_rows
                     if b and s and d is not None
                 ]
                 plan_dates = _fetch_plan_dates_by_task_keys(task_keys)
@@ -7410,7 +7552,7 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             paginated_tasks = list(queryset[offset:offset + page_size])
 
             page_task_keys = [
-                (t.building_id, t.system_type_id, t.so_thu_tu_dot)
+                (t.building_id, t.system_type_id, t.so_thu_tu_dot, t.execution_date)
                 for t in paginated_tasks
                 if t.building_id and t.system_type_id and t.so_thu_tu_dot is not None
             ]
