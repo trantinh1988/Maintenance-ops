@@ -44,12 +44,13 @@ import {
   DOC_TYPE_OPTIONS,
   getOptionLabel,
   getOptionColor,
+  isEmployeeUser,
 } from './projects/constants'
 import { resolveProjectAccess, canEditTask } from './projects/permissions'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
 import { mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
-import { fetchWbsTree, fetchProjectStaffingPlan, recalculateProject, previewScheduleChange, applyScheduleChange, updateProjectScheduleMode } from './projects/api/projectApi'
+import { fetchWbsTree, fetchProjectStaffingPlan, recalculateProject, previewScheduleChange, applyScheduleChange, updateProjectScheduleMode, syncTaskPersonnelPool } from './projects/api/projectApi'
 import { computeWorkloadByUserFromStaffingPlan } from './projects/staffing/staffingUtils'
 import { showProjectVersionConflict } from './projects/utils/projectConflict'
 import SchedulePreviewModal from './projects/workspace/SchedulePreviewModal'
@@ -338,7 +339,7 @@ const ProjectDetail = () => {
 
   // Tab "Nhân viên" — Quản lý người dùng: chỉ role technician
   const taskAssigneeUserOptions = useMemo(() => {
-    const employees = users.filter((u) => u.role === 'technician')
+    const employees = users.filter(isEmployeeUser)
     if (!editingTask) {
       return employees.map((u) => ({ value: u.id, label: u.full_name || u.username }))
     }
@@ -528,18 +529,7 @@ const ProjectDetail = () => {
   }
 
   const syncTaskAssignees = async (taskId, assigneeIds = []) => {
-    const response = await api.get('/project-task-assignments/', { params: { task: taskId } })
-    const existing = getResponseData(response) || []
-    const existingUserIds = existing.map((a) => a.user)
-    const toAdd = assigneeIds.filter((uid) => !existingUserIds.includes(uid))
-    const toRemove = existing.filter((a) => !assigneeIds.includes(a.user))
-
-    await Promise.all([
-      ...toAdd.map((userId) =>
-        api.post('/project-task-assignments/', { task: taskId, user: userId, status: 'assigned' })
-      ),
-      ...toRemove.map((a) => api.delete(`/project-task-assignments/${a.id}/`)),
-    ])
+    await syncTaskPersonnelPool(taskId, assigneeIds)
   }
 
   const saveTask = async (values) => {
@@ -572,8 +562,8 @@ const ProjectDetail = () => {
         taskId = getResponseObject(res)?.id
         message.success('Thêm công việc thành công')
       }
-      if (taskId && values.assignee_ids) {
-        await syncTaskAssignees(taskId, values.assignee_ids)
+      if (taskId) {
+        await syncTaskAssignees(taskId, values.assignee_ids || [])
       }
       setTaskModalOpen(false)
       setTaskModalParent(null)

@@ -70,6 +70,11 @@ export const bulkUpdateTaskDailyStaffing = async (taskId, payload) => {
   return getResponseObject(res)
 }
 
+export const syncTaskPersonnelPool = async (taskId, userIds = []) => {
+  const res = await api.put(`/project-tasks/${taskId}/personnel-pool/`, { user_ids: userIds })
+  return getResponseObject(res)
+}
+
 export const fetchProjectStaffingPlan = async (
   projectId,
   { from, to, phaseId, itemId, taskId } = {},

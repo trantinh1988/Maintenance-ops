@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Checkbox, Select, Space, Spin, Table, message } from 'antd'
-import { CopyOutlined, SaveOutlined } from '@ant-design/icons'
+import { Alert, Button, Checkbox, Popconfirm, Select, Space, Spin, Table, message } from 'antd'
+import { CopyOutlined, DeleteOutlined, SaveOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
   bulkUpdateTaskDailyStaffing,
   fetchTaskDailyStaffing,
 } from '../api/projectApi'
+import { isEmployeeUser } from '../constants'
 import {
   formatStaffingHeadcountLabel,
   enumerateTaskDates,
@@ -19,6 +20,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
   const [staffingData, setStaffingData] = useState(null)
   const [checked, setChecked] = useState(new Map())
   const [extraUserIds, setExtraUserIds] = useState([])
+  const [removedUserIds, setRemovedUserIds] = useState([])
 
   const taskId = taskNode?.entityId
   const startDate = taskNode?.startDate || taskRecord?.start_date
@@ -49,24 +51,48 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
     }
   }, [taskId])
 
-  useEffect(() => {
-    loadStaffing()
-  }, [loadStaffing])
+  const assignmentKey = useMemo(
+    () => (taskRecord?.assignments || []).map((a) => a.user).sort((a, b) => a - b).join(','),
+    [taskRecord?.assignments]
+  )
 
-  const rowUserIds = useMemo(() => {
-    const ids = new Set(extraUserIds)
-    ;(taskRecord?.assignments || []).forEach((a) => ids.add(a.user))
-    checked.forEach((_, uid) => ids.add(Number(uid)))
-    ;(staffingData?.days || []).forEach((d) => {
-      ;(d.user_ids || []).forEach((id) => ids.add(id))
-    })
-    return Array.from(ids).sort((a, b) => a - b)
-  }, [taskRecord, checked, staffingData, extraUserIds])
+  useEffect(() => {
+    setRemovedUserIds([])
+    setExtraUserIds([])
+    loadStaffing()
+  }, [taskId, assignmentKey, loadStaffing])
 
   const usersById = useMemo(
     () => Object.fromEntries((users || []).map((u) => [u.id, u])),
     [users]
   )
+
+  const removeUserFromGrid = (userId) => {
+    setRemovedUserIds((prev) => (prev.includes(userId) ? prev : [...prev, userId]))
+    setExtraUserIds((prev) => prev.filter((id) => id !== userId))
+    setChecked((prev) => {
+      const next = new Map(prev)
+      next.delete(userId)
+      return next
+    })
+  }
+
+  const rowUserIds = useMemo(() => {
+    const removed = new Set(removedUserIds)
+    const ids = new Set(extraUserIds.filter((id) => !removed.has(id)))
+    ;(taskRecord?.assignments || []).forEach((a) => {
+      if (!removed.has(a.user)) ids.add(a.user)
+    })
+    checked.forEach((_, uid) => {
+      if (!removed.has(Number(uid))) ids.add(Number(uid))
+    })
+    ;(staffingData?.days || []).forEach((d) => {
+      ;(d.user_ids || []).forEach((id) => {
+        if (!removed.has(id)) ids.add(id)
+      })
+    })
+    return Array.from(ids).sort((a, b) => a - b)
+  }, [taskRecord, checked, staffingData, extraUserIds, removedUserIds])
 
   const toggleCell = (userId, dateStr) => {
     if (!canEdit) return
@@ -113,8 +139,11 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
         to_date: dateColumns[dateColumns.length - 1],
         replace_range: true,
         days,
+        personnel_ids: rowUserIds,
       })
       message.success('Đã lưu phân công nhân sự')
+      setRemovedUserIds([])
+      setExtraUserIds([])
       await loadStaffing()
       onSaved?.()
     } catch {
@@ -175,11 +204,39 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
         />
       ),
     })),
+    ...(canEdit
+      ? [{
+          title: '',
+          key: 'actions',
+          fixed: 'right',
+          width: 48,
+          align: 'center',
+          render: (_, row) => (
+            <Popconfirm
+              title="Xóa nhân sự khỏi công việc?"
+              description="Nhân sự sẽ bị gỡ khỏi Workspace sau khi bấm Lưu."
+              onConfirm={() => removeUserFromGrid(row.userId)}
+              okText="Xóa"
+              cancelText="Hủy"
+            >
+              <Button
+                type="text"
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                aria-label="Xóa nhân sự"
+              />
+            </Popconfirm>
+          ),
+        }]
+      : []),
   ]
 
   const dataSource = rowUserIds.map((userId) => ({ key: userId, userId }))
 
-  const addableUsers = (users || []).filter((u) => !rowUserIds.includes(u.id))
+  const addableUsers = (users || []).filter(
+    (u) => isEmployeeUser(u) && !rowUserIds.includes(u.id),
+  )
 
   return (
     <div className="staffing-task-grid">
@@ -224,7 +281,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
             size="small"
             bordered
             pagination={false}
-            scroll={{ x: 160 + dateColumns.length * 52 }}
+            scroll={{ x: 160 + dateColumns.length * 52 + (canEdit ? 48 : 0) }}
             columns={columns}
             dataSource={dataSource}
             summary={() => (
@@ -242,7 +299,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
               </Table.Summary>
             )}
           />
-          {canEdit && addableUsers.length > 0 && (
+          {canEdit && (
             <div className="staffing-add-user">
               <Select
                 showSearch
@@ -255,7 +312,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
                   label: u.full_name || u.username,
                 }))}
                 onChange={(id) => {
-                  if (id && !extraUserIds.includes(id)) {
+                  if (id && !extraUserIds.includes(id) && !rowUserIds.includes(id)) {
                     setExtraUserIds((prev) => [...prev, id])
                   }
                 }}

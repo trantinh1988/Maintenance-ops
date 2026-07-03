@@ -3668,9 +3668,32 @@ class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
             date_from=data.get('from_date'),
             date_to=data.get('to_date'),
             replace_range=data.get('replace_range', True),
+            personnel_ids=data.get('personnel_ids'),
             created_by=request.user if request.user.is_authenticated else None,
         )
         return Response(payload)
+
+    @action(detail=True, methods=['put'], url_path='personnel-pool')
+    def personnel_pool(self, request, pk=None):
+        """Đồng bộ pool người thực hiện (Workspace ↔ Phân công)."""
+        from app.services.project_access import ensure_can_edit_project
+        from app.services.project_task_daily_staffing import sync_task_personnel_pool
+
+        task = self.get_object()
+        ensure_can_edit_project(request.user, task.project)
+        user_ids = request.data.get('user_ids')
+        if user_ids is None:
+            return Response(
+                {'detail': 'user_ids is required'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+        if not isinstance(user_ids, list):
+            return Response(
+                {'detail': 'user_ids must be a list'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+        sync_task_personnel_pool(task.id, user_ids)
+        return Response({'task_id': task.id, 'user_ids': user_ids})
 
 
 class ProjectTaskDocumentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
