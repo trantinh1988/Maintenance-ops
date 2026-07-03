@@ -336,6 +336,21 @@ const ProjectDetail = () => {
       .sort((a, b) => b.count - a.count)
   }, [staffingPlan, tasks, users])
 
+  // Tab "Nhân viên" — Quản lý người dùng: chỉ role technician
+  const taskAssigneeUserOptions = useMemo(() => {
+    const employees = users.filter((u) => u.role === 'technician')
+    if (!editingTask) {
+      return employees.map((u) => ({ value: u.id, label: u.full_name || u.username }))
+    }
+    const employeeIds = new Set(employees.map((u) => u.id))
+    const currentIds = new Set((editingTask.assignments || []).map((a) => a.user))
+    const extras = users.filter((u) => !employeeIds.has(u.id) && currentIds.has(u.id))
+    return [...employees, ...extras].map((u) => ({
+      value: u.id,
+      label: u.full_name || u.username,
+    }))
+  }, [users, editingTask])
+
   const rootTasks = useMemo(() => tasks.filter((t) => !t.parent_task), [tasks])
 
   const loadProjectDocuments = useCallback(async () => {
@@ -1331,7 +1346,8 @@ const ProjectDetail = () => {
               allowClear
               showSearch
               optionFilterProp="label"
-              options={users.map((u) => ({ value: u.id, label: u.full_name || u.username }))}
+              placeholder="Chọn nhân viên"
+              options={taskAssigneeUserOptions}
             />
           </Form.Item>
           <Form.Item name="progress_percent" label="Tiến độ (%)">
