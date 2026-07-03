@@ -87,7 +87,7 @@ const Projects = () => {
   const [viewMode, setViewMode] = useState('table') // 'table' | 'card'
   const [reportProject, setReportProject] = useState(null)
 
-  const [filters, setFilters] = useState({ search: '', status: null })
+  const [filters, setFilters] = useState({ search: '', status: null, behindSchedule: false })
   const [kpi, setKpi] = useState(null)
   const [summaryLoading, setSummaryLoading] = useState(false)
 
@@ -113,6 +113,7 @@ const Projects = () => {
       const params = { page: pagination.current, page_size: pagination.pageSize }
       if (filters.search?.trim()) params.search = filters.search.trim()
       if (filters.status) params.status = filters.status
+      if (filters.behindSchedule) params.behind_schedule = 'true'
       const response = await api.get('/projects/', { params })
       const data = response.data
       const list = Array.isArray(data) ? data : data?.results || []
@@ -310,15 +311,39 @@ const Projects = () => {
     return `${remaining} ngày`
   }
 
-  const StatCard = ({ title, value, icon: Icon, color, suffix, loading: cardLoading }) => (
+  const handleStatCardClick = (type) => {
+    setPagination((p) => ({ ...p, current: 1 }))
+    if (type === 'all') {
+      setFilters((f) => ({ ...f, status: null, behindSchedule: false }))
+      return
+    }
+    if (type === 'behind') {
+      setFilters((f) => ({
+        ...f,
+        status: null,
+        behindSchedule: !f.behindSchedule,
+      }))
+      return
+    }
+    setFilters((f) => ({
+      ...f,
+      behindSchedule: false,
+      status: f.status === type ? null : type,
+    }))
+  }
+
+  const StatCard = ({ title, value, icon: Icon, color, suffix, loading: cardLoading, onClick, active }) => (
     <Card
       className="card-hover fade-in"
+      hoverable={!!onClick}
+      onClick={onClick}
       style={{
         background: `linear-gradient(135deg, ${color}15 0%, #fff 100%)`,
         borderTop: `4px solid ${color}`,
         borderRadius: 16,
-        boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+        boxShadow: active ? `0 0 0 2px ${color}, 0 4px 12px rgba(0,0,0,0.12)` : '0 4px 12px rgba(0,0,0,0.08)',
         height: '100%',
+        cursor: onClick ? 'pointer' : undefined,
       }}
       bodyStyle={{ padding: '16px 18px' }}
     >
@@ -557,14 +582,16 @@ const Projects = () => {
       dataIndex: 'schedule_status',
       key: 'schedule_status',
       width: 110,
-      render: (status) =>
-        status ? (
-          <Tag color={getOptionColor(SCHEDULE_STATUS_OPTIONS, status)}>
-            {getOptionLabel(SCHEDULE_STATUS_OPTIONS, status)}
+      render: (status, record) => {
+        const displayStatus = record.status === 'planning' ? 'upcoming' : status
+        return displayStatus ? (
+          <Tag color={getOptionColor(SCHEDULE_STATUS_OPTIONS, displayStatus)}>
+            {getOptionLabel(SCHEDULE_STATUS_OPTIONS, displayStatus)}
           </Tag>
         ) : (
           '—'
-        ),
+        )
+      },
     },
     {
       title: 'QL dự án',
@@ -649,6 +676,8 @@ const Projects = () => {
               icon={ProjectOutlined}
               color="#1677ff"
               loading={summaryLoading}
+              active={!filters.status && !filters.behindSchedule}
+              onClick={() => handleStatCardClick('all')}
             />
           </Col>
           <Col flex="1 0 150px" style={{ minWidth: 150 }}>
@@ -658,6 +687,8 @@ const Projects = () => {
               icon={FundProjectionScreenOutlined}
               color="#722ed1"
               loading={summaryLoading}
+              active={filters.status === 'planning'}
+              onClick={() => handleStatCardClick('planning')}
             />
           </Col>
           <Col flex="1 0 150px" style={{ minWidth: 150 }}>
@@ -667,6 +698,8 @@ const Projects = () => {
               icon={SyncOutlined}
               color="#1890ff"
               loading={summaryLoading}
+              active={filters.status === 'in_progress'}
+              onClick={() => handleStatCardClick('in_progress')}
             />
           </Col>
           <Col flex="1 0 150px" style={{ minWidth: 150 }}>
@@ -676,6 +709,8 @@ const Projects = () => {
               icon={WarningOutlined}
               color="#fa541c"
               loading={summaryLoading}
+              active={filters.behindSchedule}
+              onClick={() => handleStatCardClick('behind')}
             />
           </Col>
           <Col flex="1 0 150px" style={{ minWidth: 150 }}>
@@ -685,6 +720,8 @@ const Projects = () => {
               icon={ClockCircleOutlined}
               color="#faad14"
               loading={summaryLoading}
+              active={filters.status === 'pending_acceptance'}
+              onClick={() => handleStatCardClick('pending_acceptance')}
             />
           </Col>
           <Col flex="1 0 150px" style={{ minWidth: 150 }}>
@@ -694,6 +731,8 @@ const Projects = () => {
               icon={CheckCircleOutlined}
               color="#52c41a"
               loading={summaryLoading}
+              active={filters.status === 'accepted'}
+              onClick={() => handleStatCardClick('accepted')}
             />
           </Col>
         </Row>
@@ -717,9 +756,9 @@ const Projects = () => {
               placeholder="Lọc trạng thái"
               allowClear
               style={{ width: '100%' }}
-              value={filters.status}
+              value={filters.behindSchedule ? undefined : filters.status}
               onChange={(v) => {
-                setFilters((f) => ({ ...f, status: v }))
+                setFilters((f) => ({ ...f, status: v, behindSchedule: false }))
                 setPagination((p) => ({ ...p, current: 1 }))
               }}
               options={PROJECT_STATUS_OPTIONS}

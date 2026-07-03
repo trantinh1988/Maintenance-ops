@@ -1052,6 +1052,8 @@ class ProjectListSerializer(serializers.ModelSerializer):
         )
 
     def get_schedule_status(self, obj):
+        if obj.status == 'planning':
+            return 'upcoming'
         return self._schedule_metrics(obj)['schedule_status']
 
 

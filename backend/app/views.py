@@ -2524,9 +2524,31 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         return ProjectSerializer
 
     def get_queryset(self):
+        from django.db.models import Case, F, IntegerField, Value, When
         from app.services.project_access import filter_projects_queryset_for_user
+        from app.services.project_planned_progress import SCHEDULE_STATUS_THRESHOLD
 
         queryset = filter_projects_queryset_for_user(super().get_queryset(), self.request.user)
+        if self.action == 'list':
+            behind = self.request.query_params.get('behind_schedule')
+            if behind in ('true', '1'):
+                queryset = queryset.filter(
+                    overall_progress__lt=F('planned_progress') - SCHEDULE_STATUS_THRESHOLD,
+                ).exclude(status='planning')
+
+            status_order = Case(
+                When(status='planning', then=Value(0)),
+                When(status='in_progress', then=Value(1)),
+                When(status='pending_acceptance', then=Value(2)),
+                When(status='accepted', then=Value(3)),
+                When(status='closed', then=Value(4)),
+                When(status='cancelled', then=Value(5)),
+                default=Value(6),
+                output_field=IntegerField(),
+            )
+            queryset = queryset.annotate(_status_order=status_order).order_by(
+                '_status_order', '-created_at',
+            )
         if self.action == 'retrieve':
             queryset = queryset.prefetch_related(
                 Prefetch('phases', queryset=ProjectPhase.objects.prefetch_related('items')),

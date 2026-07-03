@@ -51,9 +51,20 @@ export const SCHEDULE_MODE_OPTIONS = [
 ]
 
 export const SCHEDULE_STATUS_OPTIONS = [
+  { value: 'upcoming', label: 'Sắp triển khai', color: 'default' },
   { value: 'on_track', label: 'Đúng tiến độ', color: 'processing' },
   { value: 'ahead', label: 'Vượt KH', color: 'success' },
   { value: 'behind', label: 'Chậm tiến độ', color: 'error' },
+]
+
+/** Thứ tự ưu tiên hiển thị mặc định trên danh sách dự án */
+export const PROJECT_STATUS_DISPLAY_ORDER = [
+  'planning',
+  'in_progress',
+  'pending_acceptance',
+  'accepted',
+  'closed',
+  'cancelled',
 ]
 
 export const getOptionLabel = (options, value) =>
