@@ -67,6 +67,13 @@ export const PROJECT_STATUS_DISPLAY_ORDER = [
   'cancelled',
 ]
 
+/** Tab "Nhân viên" — Quản lý người dùng (Users.jsx) */
+export const EMPLOYEE_USER_ROLES = ['technician']
+
+export function isEmployeeUser(user) {
+  return EMPLOYEE_USER_ROLES.includes(user?.role)
+}
+
 export const getOptionLabel = (options, value) =>
   options.find((o) => o.value === value)?.label || value || '-'
 
