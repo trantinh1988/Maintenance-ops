@@ -148,7 +148,7 @@ export const buildStaffingReportHtml = (data, { logoHtml = '' } = {}) => {
   <div class="note-box">
     Số liệu lấy từ Tab Phân công (lịch nhân sự theo ngày trên từng công việc).
     Một ngày công = một người được phân công làm việc trong một ngày trên ít nhất một công việc trong phạm vi báo cáo.
-    Số CV (theo nhân sự) = số công việc tối đa được phân công cho nhân sự đó trong một ngày làm việc.
+    Số CV (theo nhân sự) = tổng số công việc trên tất cả các ngày tham gia (cộng Số CV từng ngày).
     Công việc chưa lập lịch phân công ngày không xuất hiện trong báo cáo này.
   </div>
 

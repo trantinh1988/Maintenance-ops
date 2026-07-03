@@ -24,145 +24,85 @@ export const loadStaffingReportData = async (
   }
 }
 
-/** Chuẩn hóa user id — tránh trùng 5 vs "5" trong Set. */
-const normalizeUserId = (uid) => {
-  if (uid == null || uid === '') return null
-  const n = Number(uid)
-  return Number.isFinite(n) ? n : uid
-}
-
-/** Khóa gom cùng một người (trùng tên từ nhiều tài khoản). */
-const normalizePersonKey = (name) =>
-  String(name || '')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLowerCase()
-
-const resolveDisplayName = (uid, dayUsers, userNameById) => {
-  const id = normalizeUserId(uid)
-  const fromDay = (dayUsers || []).find((u) => normalizeUserId(u.id) === id)
-  const raw = fromDay?.name || userNameById[id] || `NS #${id}`
-  return String(raw).trim().replace(/\s+/g, ' ')
-}
-
-const comparePersonNames = (a, b) => a.localeCompare(b, 'vi')
-
-/** Số CV tối đa trong một ngày làm việc của nhân sự (khớp cột Số CV ở bảng theo ngày). */
-const peakDailyTaskCount = (tasksByDate = {}) => {
-  const counts = Object.values(tasksByDate).map((taskIds) => taskIds.size)
-  return counts.length ? Math.max(...counts) : 0
-}
-
 const taskHasUser = (task, userId) => {
   if (!userId) return true
-  const target = normalizeUserId(userId)
-  return (task.days || []).some((d) =>
-    (d.user_ids || []).some((uid) => normalizeUserId(uid) === target),
-  )
+  return (task.days || []).some((d) => (d.user_ids || []).includes(userId))
 }
+
+/** Tổng số CV trên tất cả ngày tham gia của nhân sự (cộng Số CV từng ngày). */
+const totalTaskCountAcrossWorkDates = (tasksByDate = {}) =>
+  Object.values(tasksByDate).reduce((sum, taskIds) => sum + taskIds.size, 0)
 
 /** Gom KPI + bảng theo ngày / theo người / chi tiết CV. */
 export const buildStaffingReportAggregates = (plan, { userId } = {}) => {
-  const filterUserId = userId ? normalizeUserId(userId) : null
   const tasks = (plan?.tasks || []).filter(
-    (t) => t.staffing_summary?.staffing_mode === 'daily' && taskHasUser(t, filterUserId),
+    (t) => t.staffing_summary?.staffing_mode === 'daily' && taskHasUser(t, userId),
   )
 
   const userNameById = {}
   const dailyMap = {}
-  /** personKey -> aggregated person */
   const userMap = {}
-  /** any user id -> canonical user id (sau khi gom theo tên) */
-  const userIdToCanonical = {}
 
   tasks.forEach((task) => {
-    const assigneeSet = new Set(
-      (task.assignee_ids || [])
-        .map((id) => normalizeUserId(id))
-        .filter((id) => id != null),
-    )
-    const restrictToAssignees = assigneeSet.size > 0
-
-    ;(task.days || []).forEach((day) => {
-      ;(day.users || []).forEach((u) => {
-        const id = normalizeUserId(u.id)
-        if (id == null) return
-        if (restrictToAssignees && !assigneeSet.has(id)) return
-        if (u.name) userNameById[id] = String(u.name).trim().replace(/\s+/g, ' ')
-      })
-    })
-
     ;(task.days || []).forEach((day) => {
       const date = day.work_date
       if (!date) return
 
-      const dayUsers = (day.user_ids || []).filter((uid) => {
-        const id = normalizeUserId(uid)
-        if (id == null) return false
-        if (filterUserId && id !== filterUserId) return false
-        if (restrictToAssignees && !assigneeSet.has(id)) return false
-        return true
-      })
+      const dayUsers = (day.user_ids || []).filter((uid) => !userId || uid === userId)
       if (!dayUsers.length) return
 
       if (!dailyMap[date]) {
-        dailyMap[date] = {
-          work_date: date,
-          people: new Map(),
-          tasks: new Set(),
-        }
+        dailyMap[date] = { work_date: date, headcount: 0, user_ids: new Set(), tasks: new Set() }
       }
       const row = dailyMap[date]
+      dayUsers.forEach((uid) => {
+        row.user_ids.add(uid)
+        row.headcount = row.user_ids.size
 
-      dayUsers.forEach((rawUid) => {
-        const uid = normalizeUserId(rawUid)
-        if (uid == null) return
-
-        const displayName = resolveDisplayName(uid, day.users, userNameById)
-        const personKey = normalizePersonKey(displayName)
-        userNameById[uid] = displayName
-
-        row.people.set(personKey, displayName)
-
-        if (!userMap[personKey]) {
-          userMap[personKey] = {
+        const fromApi = (day.users || []).find((u) => u.id === uid)
+        if (!userMap[uid]) {
+          userMap[uid] = {
             user_id: uid,
-            name: displayName,
+            name: fromApi?.name || `NS #${uid}`,
             work_dates: new Set(),
             tasks_by_date: {},
           }
         }
-        const person = userMap[personKey]
-        if (uid < person.user_id) person.user_id = uid
-        person.work_dates.add(date)
-        if (!person.tasks_by_date[date]) person.tasks_by_date[date] = new Set()
-        person.tasks_by_date[date].add(task.task_id)
-        userIdToCanonical[uid] = person.user_id
+        userMap[uid].work_dates.add(date)
+        if (!userMap[uid].tasks_by_date[date]) {
+          userMap[uid].tasks_by_date[date] = new Set()
+        }
+        userMap[uid].tasks_by_date[date].add(task.task_id)
+        if (fromApi?.name) userNameById[uid] = fromApi.name
+        else if (!userNameById[uid]) userNameById[uid] = userMap[uid].name
       })
       row.tasks.add(task.task_id)
+    })
+
+    ;(task.days || []).forEach((day) => {
+      ;(day.users || []).forEach((u) => {
+        if (u.id) userNameById[u.id] = u.name || userNameById[u.id]
+      })
     })
   })
 
   const dailyRows = Object.values(dailyMap)
     .sort((a, b) => a.work_date.localeCompare(b.work_date))
-    .map((row) => {
-      const user_names = [...row.people.values()].sort(comparePersonNames)
-      return {
-        work_date: row.work_date,
-        headcount: user_names.length,
-        user_names,
-        task_count: row.tasks.size,
-      }
-    })
+    .map((row) => ({
+      work_date: row.work_date,
+      headcount: row.headcount,
+      user_names: [...row.user_ids].map((id) => userNameById[id] || `NS #${id}`).sort(),
+      task_count: row.tasks.size,
+    }))
 
   const userRows = Object.values(userMap)
     .map((u) => ({
       user_id: u.user_id,
-      name: u.name,
+      name: userNameById[u.user_id] || u.name,
       person_days: u.work_dates.size,
-      task_count: peakDailyTaskCount(u.tasks_by_date),
+      task_count: totalTaskCountAcrossWorkDates(u.tasks_by_date),
     }))
-    .sort((a, b) => b.person_days - a.person_days || comparePersonNames(a.name, b.name))
+    .sort((a, b) => b.person_days - a.person_days || a.name.localeCompare(b.name, 'vi'))
 
   let peakHeadcount = null
   let peakDate = null
@@ -184,21 +124,14 @@ export const buildStaffingReportAggregates = (plan, { userId } = {}) => {
     userRows,
     taskRows: tasks,
     userNameById,
-    userIdToCanonical,
   }
 }
 
-/** Ma trận người × ngày (số CV được phân công mỗi ngày). */
+/** Ma trận người × ngày (1 = có phân công ít nhất 1 CV trong phạm vi). */
 export const buildStaffingMatrix = (aggregates) => {
   const dates = (aggregates.dailyRows || []).map((r) => r.work_date)
   const userIds = (aggregates.userRows || []).map((r) => r.user_id)
   const matrix = {}
-  const canonical = aggregates.userIdToCanonical || {}
-
-  const toCanonical = (uid) => {
-    const n = normalizeUserId(uid)
-    return canonical[n] ?? canonical[uid] ?? n
-  }
 
   userIds.forEach((uid) => {
     matrix[uid] = {}
@@ -212,8 +145,7 @@ export const buildStaffingMatrix = (aggregates) => {
       const date = day.work_date
       if (!dates.includes(date)) return
       ;(day.user_ids || []).forEach((uid) => {
-        const canon = toCanonical(uid)
-        if (matrix[canon]) matrix[canon][date] = (matrix[canon][date] || 0) + 1
+        if (matrix[uid]) matrix[uid][date] = (matrix[uid][date] || 0) + 1
       })
     })
   })
