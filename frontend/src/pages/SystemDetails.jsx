@@ -72,6 +72,24 @@ const SystemDetails = () => {
     }
   }, [buildingId, systemTypeId])
 
+  const mapHistoryApiRow = (row) => ({
+    id: row.id || row.personnel_task_id,
+    so_thu_tu_dot: row.so_thu_tu_dot,
+    start_date: row.ngay_thuc_hien || row.start_date,
+    completion_date: row.ngay_ket_thuc || row.completion_date || row.ngay_thuc_hien,
+    status: row.status === 'completed' || row.status === 'done' ? 'done'
+      : row.status === 'in_progress' || row.status === 'active' ? 'in_progress'
+      : row.ngay_ket_thuc ? 'done' : 'pending',
+    trang_thai: row.trang_thai,
+    personnel_list: row.personnel_list?.length
+      ? row.personnel_list
+      : row.leader_name
+        ? [{ user_id: row.leader_id, user_name: row.leader_name, role: '' }]
+        : [],
+    work_description: row.work_description || '',
+    created_at: row.created_at,
+  })
+
   const fetchSystemDetails = useCallback(async (silent = false, scheduleIdOverride = null) => {
     try {
       if (!silent) {
@@ -89,7 +107,29 @@ const SystemDetails = () => {
         }
       } catch (_) {}
       const response = await api.get(`/buildings/${buildingId}/systems/${systemTypeId}/details`, { params })
-      setSystemDetail(response.data)
+      let detail = response.data
+
+      if (!detail?.maintenance_history?.length) {
+        try {
+          const histParams = {
+            building_id: buildingId,
+            system_type_id: systemTypeId,
+            page_size: 200,
+          }
+          const histResp = await api.get('/maintenance/history/', { params: histParams })
+          const rows = histResp.data?.results || getResponseData(histResp) || []
+          if (Array.isArray(rows) && rows.length > 0) {
+            detail = {
+              ...detail,
+              maintenance_history: rows.map(mapHistoryApiRow),
+            }
+          }
+        } catch (histErr) {
+          console.warn('Fallback maintenance history fetch failed:', histErr)
+        }
+      }
+
+      setSystemDetail(detail)
     } catch (error) {
       if (!silent) {
         message.error('Lỗi khi tải chi tiết hệ thống')
@@ -148,12 +188,15 @@ const SystemDetails = () => {
   }
 
   const getStatusLabel = (status) => {
+    const normalized = String(status || '').toLowerCase()
     const labels = {
       done: 'Hoàn thành',
+      completed: 'Hoàn thành',
       in_progress: 'Đang thực hiện',
+      active: 'Đang thực hiện',
       pending: 'Chờ xử lý',
     }
-    return labels[status] || status
+    return labels[normalized] || status
   }
 
   const formatDate = (dateStr) => {
@@ -950,18 +993,9 @@ const SystemDetails = () => {
                   }
                   const seen = new Set()
                   return systemDetail.maintenance_history.filter((history) => {
-                    // Sử dụng so_thu_tu_dot làm key chính (vì đã group theo đợt ở backend)
-                    let key
-                    if (history.so_thu_tu_dot) {
-                      key = `dot_${history.so_thu_tu_dot}`
-                    } else if (history.id) {
-                      key = `id_${history.id}`
-                    } else {
-                      const personnelIds = history.personnel_list && history.personnel_list.length > 0
-                        ? history.personnel_list.map(p => p.user_id || p.user_name).sort().join(',')
-                        : ''
-                      key = `combo_${history.start_date}_${history.completion_date || ''}_${personnelIds}`
-                    }
+                    const key = history.id
+                      ? `id_${history.id}`
+                      : `combo_${history.so_thu_tu_dot}_${history.start_date}_${history.completion_date || ''}`
                     if (seen.has(key)) {
                       return false
                     }
@@ -980,20 +1014,9 @@ const SystemDetails = () => {
                   // Loại bỏ các bản ghi trùng lặp dựa trên id hoặc combination của các trường unique
                   const seen = new Set()
                   const uniqueHistory = systemDetail.maintenance_history.filter((history) => {
-                    // Sử dụng so_thu_tu_dot làm key chính để deduplicate (vì đã group theo đợt ở backend)
-                    // Nếu không có so_thu_tu_dot, fallback về id hoặc combination
-                    let key
-                    if (history.so_thu_tu_dot) {
-                      key = `dot_${history.so_thu_tu_dot}`
-                    } else if (history.id) {
-                      key = `id_${history.id}`
-                    } else {
-                      const personnelIds = history.personnel_list && history.personnel_list.length > 0
-                        ? history.personnel_list.map(p => p.user_id || p.user_name).sort().join(',')
-                        : ''
-                      key = `combo_${history.start_date}_${history.completion_date || ''}_${personnelIds}`
-                    }
-                    
+                    const key = history.id
+                      ? `id_${history.id}`
+                      : `combo_${history.so_thu_tu_dot}_${history.start_date}_${history.completion_date || ''}`
                     if (seen.has(key)) {
                       return false
                     }
@@ -1006,7 +1029,7 @@ const SystemDetails = () => {
                     let statusColor = 'gray'
                     let statusText = getStatusLabel(history.status)
                     
-                    if (history.status === 'done') {
+                    if (history.status === 'done' || history.status === 'completed') {
                       statusColor = 'green'
                       // Hiển thị trạng thái chi tiết nếu có (late/early/on_time)
                       if (history.trang_thai === 'late') {
@@ -1021,12 +1044,15 @@ const SystemDetails = () => {
                     }
                     
                     return {
-                      key: history.so_thu_tu_dot ? `dot_${history.so_thu_tu_dot}` : (history.id || `history_${index}`),
+                      key: history.id ? `id_${history.id}` : `history_${index}`,
                       color: statusColor,
                       children: (
                         <div>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                            <strong>{formatDate(history.start_date)}</strong>
+                            <strong>
+                              {history.so_thu_tu_dot ? `Đợt ${history.so_thu_tu_dot} — ` : ''}
+                              {formatDate(history.start_date)}
+                            </strong>
                             <Tag color={statusColor}>
                               {statusText}
                             </Tag>
