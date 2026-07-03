@@ -44,7 +44,6 @@ import {
   DOC_TYPE_OPTIONS,
   getOptionLabel,
   getOptionColor,
-  isEmployeeUser,
 } from './projects/constants'
 import { resolveProjectAccess, canEditTask } from './projects/permissions'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
@@ -337,9 +336,9 @@ const ProjectDetail = () => {
       .sort((a, b) => b.count - a.count)
   }, [staffingPlan, tasks, users])
 
-  // Tab "Nhân viên" — Quản lý người dùng: chỉ role technician
+  // Tab "Nhân viên" — Quản lý người dùng (Users.jsx): role technician
   const taskAssigneeUserOptions = useMemo(() => {
-    const employees = users.filter(isEmployeeUser)
+    const employees = users.filter((u) => u.role === 'technician')
     if (!editingTask) {
       return employees.map((u) => ({ value: u.id, label: u.full_name || u.username }))
     }

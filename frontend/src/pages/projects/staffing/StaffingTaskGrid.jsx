@@ -6,11 +6,13 @@ import {
   bulkUpdateTaskDailyStaffing,
   fetchTaskDailyStaffing,
 } from '../api/projectApi'
-import { isEmployeeUser } from '../constants'
 import {
   formatStaffingHeadcountLabel,
   enumerateTaskDates,
 } from './staffingUtils'
+
+/** Tab "Nhân viên" — Quản lý người dùng (Users.jsx): role technician */
+const isTaskEmployee = (user) => user?.role === 'technician'
 
 const fmtDayHeader = (d) => dayjs(d).format('DD/MM')
 
@@ -235,7 +237,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
   const dataSource = rowUserIds.map((userId) => ({ key: userId, userId }))
 
   const addableUsers = (users || []).filter(
-    (u) => isEmployeeUser(u) && !rowUserIds.includes(u.id),
+    (u) => isTaskEmployee(u) && !rowUserIds.includes(u.id),
   )
 
   return (
