@@ -188,6 +188,7 @@ class DailyStaffingApiTests(TestCase):
         self.assertFalse(ProjectTaskAssignment.objects.filter(task=self.task).exists())
 
     def test_staffing_plan_endpoint(self):
+        ProjectTaskAssignment.objects.create(task=self.task, user=self.worker)
         ProjectTaskDailyStaffing.objects.create(
             task=self.task, user=self.worker, work_date=date(2026, 6, 28),
         )
@@ -195,6 +196,30 @@ class DailyStaffingApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data['summary']['total_person_days'], 1)
         self.assertEqual(len(res.data['tasks']), 1)
+
+    def test_staffing_plan_excludes_orphan_daily_rows(self):
+        huy = User.objects.create_user(
+            username='huy', email='huy@test.com', password='test', full_name='Nguyen Quoc Huy',
+        )
+        ProjectTaskAssignment.objects.create(task=self.task, user=self.worker)
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.worker, work_date=date(2026, 6, 30),
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=huy, work_date=date(2026, 6, 30),
+        )
+
+        res = self.client.get(f'/api/projects/{self.project.id}/staffing-plan/')
+        self.assertEqual(res.status_code, 200)
+        task_data = res.data['tasks'][0]
+        user_ids = set()
+        for day in task_data['days']:
+            user_ids.update(day['user_ids'])
+        self.assertEqual(user_ids, {self.worker.id})
+        self.assertEqual(task_data['assignee_ids'], [self.worker.id])
+        self.assertFalse(
+            ProjectTaskDailyStaffing.objects.filter(task=self.task, user=huy).exists()
+        )
 
     def test_staffing_plan_dedupes_person_days_across_tasks(self):
         worker2 = User.objects.create_user(
@@ -207,6 +232,13 @@ class DailyStaffingApiTests(TestCase):
             start_date=date(2026, 6, 28),
             due_date=date(2026, 6, 30),
         )
+        for task, worker in (
+            (self.task, self.worker),
+            (self.task, worker2),
+            (task2, self.worker),
+            (task2, worker2),
+        ):
+            ProjectTaskAssignment.objects.create(task=task, user=worker)
         for task, work_date in (
             (self.task, date(2026, 6, 29)),
             (task2, date(2026, 6, 29)),
