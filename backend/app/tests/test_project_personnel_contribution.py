@@ -105,16 +105,28 @@ class PersonnelContributionTests(TestCase):
         self.assertEqual(ws['role_source'], 'workspace_only')
 
     def test_weighted_contribution_scaled_to_100(self):
+        self.project.overall_progress = 100
+        self.project.save(update_fields=['overall_progress'])
         data = compute_personnel_contribution(self.project.id)
         worker = next(p for p in data['personnel'] if p['user_id'] == self.worker.id)
         ws = next(p for p in data['personnel'] if p['user_id'] == self.workspace_only.id)
-        # Tham gia đủ 1 CV → chuẩn hóa 100
+        # Tham gia đủ 1 CV, dự án 100% → chuẩn hóa 100
         self.assertEqual(worker['weighted_contribution'], 100)
         self.assertEqual(ws['weighted_contribution'], 100)
         self.assertIsInstance(worker['weighted_contribution'], int)
         manager = next(p for p in data['personnel'] if p['user_id'] == self.manager.id)
         self.assertEqual(manager['weighted_contribution'], 0)
         self.assertEqual(data['summary']['total_tasks_assigned'], 1)
+
+    def test_weighted_contribution_scaled_by_overall_progress(self):
+        """% tham gia nhân với tiến độ tổng dự án — dự án 80% thì tối đa ~80."""
+        self.project.overall_progress = 80
+        self.project.save(update_fields=['overall_progress'])
+        data = compute_personnel_contribution(self.project.id)
+        worker = next(p for p in data['personnel'] if p['user_id'] == self.worker.id)
+        ws = next(p for p in data['personnel'] if p['user_id'] == self.workspace_only.id)
+        self.assertEqual(worker['weighted_contribution'], 80)
+        self.assertEqual(ws['weighted_contribution'], 80)
 
     def test_planned_days_prefers_dates_over_stale_duration_cache(self):
         """Khớp cột Số ngày Workspace — tính từ ngày, không dùng duration_days cache cũ."""

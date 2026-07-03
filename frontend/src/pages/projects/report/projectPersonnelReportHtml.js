@@ -146,8 +146,8 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
   <div class="note-box">
     Ngày công lấy từ lịch phân công theo ngày (Tab Phân công).
     Ngày TH tính từ ngày bắt đầu đến ngày hoàn thành trên Workspace (chỉ CV đã xong).
-    % Tham gia (thang 1–100): nhân sự tham gia đủ tất cả CV được giao = 100;
-    các nhân sự khác được tính tỷ lệ theo trọng số × tiến độ, có trọng số theo ngày công khi có lịch phân công.
+    % Tham gia (thang 1–100): tính theo trọng số × tiến độ CV và mức tham gia (ngày công),
+    chuẩn hóa so với người tham gia đủ CV, rồi nhân với % tiến độ tổng dự án.
   </div>
 
   ${detailSections ? `<div style="margin-top:16px;font-weight:bold;font-size:11px">Chi tiết theo nhân sự</div>${detailSections}` : ''}

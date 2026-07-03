@@ -95,3 +95,19 @@ export const scalePersonnelWeightedScores = (personnel, totalAssignedTasks) => {
     }
   })
 }
+
+/**
+ * Nhân % tham gia với tiến độ tổng dự án — không đạt 100% khi dự án chưa hoàn thành.
+ */
+export const applyProjectProgressToParticipation = (personnel, overallProgress) => {
+  const progress = Math.max(0, Math.min(100, parseInt(overallProgress, 10) || 0))
+  if (progress >= 100) return personnel
+  const factor = progress / 100
+  return personnel.map((p) => {
+    if ((p.weighted_contribution || 0) <= 0) return p
+    return {
+      ...p,
+      weighted_contribution: Math.round(p.weighted_contribution * factor),
+    }
+  })
+}

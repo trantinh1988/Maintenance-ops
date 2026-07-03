@@ -337,6 +337,20 @@ def _scale_weighted_scores(
             person.weighted_contribution = max(1, min(100, scaled))
 
 
+def _apply_project_progress_factor(
+    personnel: List['PersonnelContribution'],
+    overall_progress: int,
+) -> None:
+    """Nhân % tham gia với tiến độ tổng dự án — không đạt 100% khi dự án chưa hoàn thành."""
+    progress = max(0, min(100, overall_progress or 0))
+    if progress >= 100:
+        return
+    factor = progress / 100.0
+    for person in personnel:
+        if person.weighted_contribution > 0:
+            person.weighted_contribution = round(person.weighted_contribution * factor)
+
+
 def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = None) -> dict:
     as_of = as_of or date.today()
     project = Project.objects.select_related('project_manager').get(pk=project_id)
@@ -566,6 +580,7 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
         result_list.append(person)
 
     _scale_weighted_scores(result_list, total_assigned_tasks)
+    _apply_project_progress_factor(result_list, project.overall_progress)
 
     result_list.sort(key=lambda p: (
         0 if p.project_role == 'manager' else 1,

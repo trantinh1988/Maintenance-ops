@@ -1,5 +1,9 @@
 import { getOptionLabel, PROJECT_ROLE_OPTIONS } from './constants'
-import { scalePersonnelWeightedScores, sortPersonnelByRole } from './personnelEffort'
+import {
+  applyProjectProgressToParticipation,
+  scalePersonnelWeightedScores,
+  sortPersonnelByRole,
+} from './personnelEffort'
 import {
   computeResourceSummaryFromStaffingPlan,
   computeResourceSummaryFromWbs,
@@ -368,7 +372,10 @@ export const buildPersonnelContributionLocal = ({
     }
   })
 
-  const scaledPersonnel = scalePersonnelWeightedScores(personnel, totalAssignedTasks)
+  const scaledPersonnel = applyProjectProgressToParticipation(
+    scalePersonnelWeightedScores(personnel, totalAssignedTasks),
+    project?.overall_progress,
+  )
 
   const staffingAggregates = staffingPlan ? buildStaffingReportAggregates(staffingPlan) : null
   if (staffingAggregates) {
