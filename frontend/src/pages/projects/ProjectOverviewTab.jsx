@@ -46,6 +46,7 @@ const calcDurationDays = (startDate, finishDate) => {
 }
 
 const STAT_COL = { xs: 12, sm: 12, md: 6, lg: 6 }
+const OVERVIEW_KPI_COL = { flex: '1 0 140px', style: { minWidth: 140 } }
 
 const StatCard = ({ title, value, icon: Icon, color, suffix, loading: cardLoading, sub }) => (
   <Card
@@ -230,8 +231,12 @@ const ProjectOverviewTab = ({
         </div>
       </div>
 
-      <Row gutter={[12, 12]} className="project-overview-stat-row">
-        <Col {...STAT_COL}>
+      <Row
+        gutter={[12, 12]}
+        className="project-overview-stat-row stats-row project-kpi-row"
+        style={{ flexWrap: 'nowrap', overflowX: 'auto' }}
+      >
+        <Col {...OVERVIEW_KPI_COL}>
           <StatCard
             title="Giai đoạn"
             value={`${stats?.phases_completed ?? 0}/${stats?.phases_total ?? 0}`}
@@ -240,7 +245,7 @@ const ProjectOverviewTab = ({
             loading={loading}
           />
         </Col>
-        <Col {...STAT_COL}>
+        <Col {...OVERVIEW_KPI_COL}>
           <StatCard
             title="Hạng mục"
             value={`${stats?.items_completed ?? 0}/${stats?.items_total ?? 0}`}
@@ -249,7 +254,7 @@ const ProjectOverviewTab = ({
             loading={loading}
           />
         </Col>
-        <Col {...STAT_COL}>
+        <Col {...OVERVIEW_KPI_COL}>
           <StatCard
             title="Thành viên"
             value={stats?.assignments_count ?? 0}
@@ -258,33 +263,28 @@ const ProjectOverviewTab = ({
             loading={loading}
           />
         </Col>
+        <Col {...OVERVIEW_KPI_COL}>
+          <StatCard
+            title="Ngày công KH"
+            value={stats?.total_person_days ?? 0}
+            suffix=" ngày"
+            icon={UsergroupAddOutlined}
+            color="#1677ff"
+            loading={loading}
+            sub={`${stats?.tasks_with_daily_staffing ?? 0} CV có lịch NS`}
+          />
+        </Col>
+        <Col {...OVERVIEW_KPI_COL}>
+          <StatCard
+            title="Đỉnh nhân sự"
+            value={peakHeadcountLabel}
+            icon={TeamOutlined}
+            color="#722ed1"
+            loading={loading}
+            sub="Theo lịch phân công ngày"
+          />
+        </Col>
       </Row>
-
-      {(stats?.total_person_days > 0 || stats?.tasks_with_daily_staffing > 0) && (
-        <Row gutter={[12, 12]} className="project-overview-stat-row">
-          <Col {...STAT_COL}>
-            <StatCard
-              title="Ngày công KH"
-              value={stats?.total_person_days ?? 0}
-              suffix=" ngày"
-              icon={UsergroupAddOutlined}
-              color="#1677ff"
-              loading={loading}
-              sub={`${stats?.tasks_with_daily_staffing ?? 0} CV có lịch NS`}
-            />
-          </Col>
-          <Col {...STAT_COL}>
-            <StatCard
-              title="Đỉnh nhân sự"
-              value={peakHeadcountLabel}
-              icon={TeamOutlined}
-              color="#722ed1"
-              loading={loading}
-              sub="Theo lịch phân công ngày"
-            />
-          </Col>
-        </Row>
-      )}
 
       {phaseRows.length > 0 && (
         <>
