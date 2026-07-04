@@ -16,7 +16,7 @@ from .models import (
     ProjectTaskDocument, ProjectFile, ProjectScheduleDependency, ProjectScheduleLog,
     ProjectBaseline, ProjectBaselineItem,
     MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
-    Backup, BackupSchedule, LoginHistory, SystemLog
+    Backup, BackupSchedule, LoginHistory, SystemLog, AdminActivityEvent
 )
 
 User = get_user_model()
@@ -1868,6 +1868,18 @@ class LoginHistorySerializer(serializers.ModelSerializer):
         model = LoginHistory
         fields = '__all__'
         read_only_fields = ['id', 'created_at']
+
+
+class AdminActivityEventSerializer(serializers.ModelSerializer):
+    actor_id = serializers.IntegerField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = AdminActivityEvent
+        fields = [
+            'id', 'event_type', 'actor_id', 'actor_name', 'entity_type', 'entity_id',
+            'entity_label', 'project_id', 'metadata', 'created_at',
+        ]
+        read_only_fields = fields
 
 
 class SystemLogSerializer(serializers.ModelSerializer):

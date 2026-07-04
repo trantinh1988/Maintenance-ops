@@ -1955,6 +1955,53 @@ class BackupSchedule(models.Model):
 
 
 # =====================================================
+# ADMIN ACTIVITY EVENT – Thông báo hoạt động cho Quản trị viên
+# =====================================================
+ADMIN_ACTIVITY_RETENTION_DAYS = 7
+ADMIN_ACTIVITY_MAX_ROWS = 2000
+
+
+class AdminActivityEvent(models.Model):
+    EVENT_TYPE_CHOICES = [
+        ('project_created', 'Tạo dự án'),
+        ('project_status_changed', 'Đổi trạng thái dự án'),
+        ('project_phase_status_changed', 'Đổi trạng thái giai đoạn'),
+        ('project_item_status_changed', 'Đổi trạng thái hạng mục'),
+        ('project_task_status_changed', 'Đổi trạng thái task dự án'),
+        ('maintenance_created', 'Tạo công việc định kỳ'),
+        ('maintenance_status_changed', 'Đổi trạng thái công việc định kỳ'),
+        ('incident_created', 'Tạo công việc đột xuất'),
+        ('incident_status_changed', 'Đổi trạng thái công việc đột xuất'),
+        ('construction_created', 'Tạo công việc thi công'),
+        ('construction_status_changed', 'Đổi trạng thái công việc thi công'),
+        ('user_login', 'Đăng nhập hệ thống'),
+    ]
+
+    event_type = models.CharField(max_length=64, db_index=True, choices=EVENT_TYPE_CHOICES)
+    actor = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='admin_activity_events',
+    )
+    actor_name = models.CharField(max_length=255, blank=True, default='')
+    entity_type = models.CharField(max_length=64, blank=True, default='')
+    entity_id = models.IntegerField(null=True, blank=True, db_index=True)
+    entity_label = models.CharField(max_length=512, blank=True, default='')
+    project_id = models.IntegerField(null=True, blank=True, db_index=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'admin_activity_events'
+        ordering = ['id']
+        indexes = [
+            models.Index(fields=['created_at']),
+            models.Index(fields=['event_type', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.event_type} #{self.id} by {self.actor_name or "?"}'
+
+
+# =====================================================
 # SYSTEM LOG – Ghi nhận log hệ thống (thao tác trên Task)
 # =====================================================
 class SystemLog(models.Model):

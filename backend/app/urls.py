@@ -9,6 +9,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .auth_views import CustomTokenObtainPairView
+from .admin_activity_views import AdminActivityFeedView
 from .views import (
     UserViewSet, RoleViewSet, OrganizationViewSet, BuildingViewSet, SystemTypeViewSet,
     EquipmentViewSet, MaintenanceScheduleViewSet, MaintenanceLogViewSet,
@@ -142,6 +143,7 @@ urlpatterns = [
     path('health/', health_check, name='health_check'),
     path('auth/login/', CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('admin-activity-feed/', AdminActivityFeedView.as_view(), name='admin-activity-feed'),
     path('dashboard/home/', DashboardView.as_view({'get': 'home'}), name='dashboard-home'),
     path('dashboard/', DashboardView.as_view({'get': 'list'}), name='dashboard'),
     path('users/me/', UserViewSet.as_view({'get': 'me'}), name='user-me'),

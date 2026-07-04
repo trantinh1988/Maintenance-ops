@@ -88,6 +88,14 @@ class CustomTokenObtainPairView(TokenObtainPairView):
                         except Exception as e:
                             logger.warning(f"Error recording login history: {e}")
                             pass
+
+                        try:
+                            from app.services.admin_activity import record_user_login
+                            record_user_login(user)
+                        except Exception as login_activity_error:
+                            logger.warning(
+                                f"Error recording admin activity login (non-critical): {login_activity_error}"
+                            )
                         
                     except Exception as e:
                         logger.error(f"Error getting user info: {e}")

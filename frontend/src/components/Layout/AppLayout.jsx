@@ -53,6 +53,7 @@ import {
 import dayjs from 'dayjs'
 import useAutoLogout from '../../hooks/useAutoLogout'
 import useDocumentTitle from '../../hooks/useDocumentTitle'
+import useAdminActivityFeed from '../../hooks/useAdminActivityFeed'
 import { APP_TITLE, APP_BRAND_SHORT, resolvePageHeading } from '../../utils/pageTitle'
 
 const { Header, Sider, Content } = Layout
@@ -68,6 +69,7 @@ const AppLayout = () => {
   // Auto logout after 20 minutes of inactivity
   useAutoLogout()
   useDocumentTitle()
+  useAdminActivityFeed(user)
   const pageHeading = resolvePageHeading(location.pathname)
   const [overdueCount, setOverdueCount] = useState(0)
   const [overdueItems, setOverdueItems] = useState([])
