@@ -82,6 +82,22 @@ export function mergeSystemRoles(apiRoles = []) {
   }))
 }
 
+/** Vai trò tab "Nhân viên" — đồng bộ Users.jsx EMPLOYEE_ROLES */
+export const EMPLOYEE_TAB_ROLES = ['technician']
+
+export function isEmployeeTabRole(roleCode) {
+  return EMPLOYEE_TAB_ROLES.includes(roleCode)
+}
+
+/** Kỹ thuật viên đang hoạt động — dùng cho dropdown phân công bảo trì/điều phối */
+export function isTechnicianUser(user) {
+  return Boolean(user && isEmployeeTabRole(user.role) && user.status === 'active')
+}
+
+export function filterTechnicianUsers(users = []) {
+  return (users || []).filter(isTechnicianUser)
+}
+
 export function permissionsForRoleCode(roleCode, roleRecord) {
   if (roleCode === 'admin' || roleCode === 'manager') {
     return fullPermissions()

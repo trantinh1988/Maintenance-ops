@@ -38,6 +38,7 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
+import { filterTechnicianUsers } from '../utils/rolePermissions'
 import dayjs from 'dayjs'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
@@ -82,11 +83,6 @@ const ConstructionWork = () => {
     date_range: null,
     leader: null,
   })
-
-  // Filter users to only include employees (manager, technician)
-  const employeeUsers = users.filter(user =>
-    user.role !== 'admin' && user.role !== 'manager'
-  )
 
   // Danh sách công trình từ các công việc thi công đã tạo trên trang (unique building_name)
   const buildingOptionsFromWorks = useMemo(() => {
@@ -178,14 +174,8 @@ const ConstructionWork = () => {
 
   const fetchUsers = async () => {
     try {
-      const response = await api.get('/users')
-      const allUsers = getResponseData(response) || []
-      // Filter to only include employee users (nhân viên từ tab "Nhân viên")
-      // Không bao gồm admin và manager
-      const employeeUsers = allUsers.filter(user => 
-        user.role !== 'admin' && user.role !== 'manager'
-      )
-      setUsers(employeeUsers)
+      const response = await api.get('/users', { params: { role: 'technician', status: 'active' } })
+      setUsers(filterTechnicianUsers(getResponseData(response) || []))
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])
@@ -1089,7 +1079,7 @@ const ConstructionWork = () => {
                 return optionText.includes(searchText)
               }}
             >
-              {employeeUsers.map((user) => (
+              {users.map((user) => (
                 <Select.Option key={user.id} value={user.id}>
                   {user.full_name || user.username || `User ${user.id}`}
                 </Select.Option>
@@ -1114,7 +1104,7 @@ const ConstructionWork = () => {
                 return optionText.includes(searchText) || optionValue.includes(searchText)
               }}
             >
-              {employeeUsers.map((user) => (
+              {users.map((user) => (
                 <Select.Option key={user.id} value={user.id}>
                   {user.full_name || user.username || `User ${user.id}`}
                 </Select.Option>

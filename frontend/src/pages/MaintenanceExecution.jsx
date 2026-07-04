@@ -29,6 +29,7 @@ import {
   FileExcelOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { filterTechnicianUsers } from '../utils/rolePermissions'
 import { fetchFromSchedules } from '../utils/apiCache'
 import dayjs from 'dayjs'
 import { getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
@@ -51,11 +52,6 @@ const getInitialOperatingYear = () => {
     if (Number.isFinite(v)) return v
   } catch (_) {}
   return dayjs().year()
-}
-
-const isEmployeeRole = (roleCode) => {
-  if (!roleCode) return false
-  return roleCode !== 'admin' && roleCode !== 'manager'
 }
 
 const EXECUTION_PLAN_STATUS_OPTIONS = [
@@ -236,10 +232,8 @@ const MaintenanceExecution = () => {
   useEffect(() => {
     const fetchExecutionUsers = async () => {
       try {
-        const response = await api.get('/users/')
-        const allUsers = getResponseData(response)
-        const employeeUsers = (allUsers || []).filter((u) => isEmployeeRole(u.role))
-        setExecutionUsers(employeeUsers)
+        const response = await api.get('/users/', { params: { role: 'technician', status: 'active' } })
+        setExecutionUsers(filterTechnicianUsers(getResponseData(response) || []))
       } catch (error) {
         console.error('Error fetching users for execution plan:', error)
       }

@@ -33,6 +33,7 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
+import { filterTechnicianUsers } from '../utils/rolePermissions'
 import {
   normalizeMediaUrl,
   loadRepairImageBlobUrls,
@@ -263,14 +264,8 @@ const Repairs = () => {
 
   const fetchUsers = async () => {
     try {
-      const response = await api.get('/users')
-      const allUsers = getResponseData(response) || []
-      // Filter to only include employee users (nhân viên từ tab "Nhân viên")
-      // Không bao gồm admin và manager
-      const employeeUsers = allUsers.filter(user => 
-        user.role !== 'admin' && user.role !== 'manager'
-      )
-      setUsers(employeeUsers)
+      const response = await api.get('/users', { params: { role: 'technician', status: 'active' } })
+      setUsers(filterTechnicianUsers(getResponseData(response) || []))
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])

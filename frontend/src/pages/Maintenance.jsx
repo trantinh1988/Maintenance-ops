@@ -381,12 +381,6 @@ const Maintenance = () => {
   const [editingCycle, setEditingCycle] = useState(null)
   const [cycleForm] = Form.useForm()
 
-  // Helper: kiểm tra role có phải nhân viên kỹ thuật (không phải admin/manager)
-  const isEmployeeRole = (roleCode) => {
-    if (!roleCode) return false
-    return roleCode !== 'admin' && roleCode !== 'manager'
-  }
-
   // Bổ sung Danh mục / Khu vực từ buildingsTree khi API chưa trả đủ
   const getCategoryNameByBuildingId = (buildingId) => {
     if (!buildingId || !buildingsTree || !Array.isArray(buildingsTree)) return null

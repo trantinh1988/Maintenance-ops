@@ -48,6 +48,7 @@ import {
   DeleteOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { filterTechnicianUsers } from '../utils/rolePermissions'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useAuthStore } from '../store/authStore'
@@ -257,23 +258,10 @@ const MaintenanceHistory = () => {
     }
   }
 
-  // Helper function to check if a role code is an employee role
-  // Helper function to check if a role code is an employee role (nhân viên)
-  // Nhân viên: role !== 'admin' && role !== 'manager' (chỉ lấy từ tab "Nhân viên")
-  const isEmployeeRole = (roleCode) => {
-    if (!roleCode) return false
-    // Chỉ lấy nhân viên, không bao gồm admin và manager
-    return roleCode !== 'admin' && roleCode !== 'manager'
-  }
-
   const fetchUsers = async () => {
     try {
-      const response = await api.get('/users')
-      const allUsers = getResponseData(response) || []
-      // Filter to only include employee users (nhân viên từ tab "Nhân viên")
-      // Không bao gồm admin và manager
-      const employeeUsers = allUsers.filter(user => isEmployeeRole(user.role))
-      setUsers(employeeUsers)
+      const response = await api.get('/users', { params: { role: 'technician', status: 'active' } })
+      setUsers(filterTechnicianUsers(getResponseData(response) || []))
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])
