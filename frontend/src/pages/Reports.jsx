@@ -52,6 +52,7 @@ import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import { filterTechnicianUsers } from '../utils/rolePermissions'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML, LOGO_CONFIG, preloadLogo } from '../utils/reportLogo'
+import { APP_TITLE } from '../utils/pageTitle'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 
 const { RangePicker } = DatePicker
@@ -1352,7 +1353,7 @@ const Reports = () => {
         companyName,
         hotline,
         title: reportTitle,
-        subtitle: 'Hệ thống quản lý bảo trì - sự cố - sửa chữa',
+        subtitle: APP_TITLE,
         exportDate: dayjs().format('DD/MM/YYYY HH:mm')
       })
       

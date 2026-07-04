@@ -5,11 +5,15 @@ import { useAuthStore } from '../store/authStore'
 import { getDefaultRoute } from '../utils/permissions'
 import { useNavigate } from 'react-router-dom'
 import { cancelAllPendingRequests } from '../utils/api'
+import useDocumentTitle from '../hooks/useDocumentTitle'
+import { APP_TITLE } from '../utils/pageTitle'
 
 const Login = () => {
   const [loading, setLoading] = useState(false)
   const { login } = useAuthStore()
   const navigate = useNavigate()
+
+  useDocumentTitle('Đăng nhập')
 
   useEffect(() => {
     cancelAllPendingRequests()
@@ -108,7 +112,7 @@ const Login = () => {
       >
         <div className="login-page-title-wrap">
           <h2 className="login-page-title">
-            HỆ THỐNG QUẢN LÝ BẢO TRÌ - SỰ CỐ - SỬA CHỮA
+            {APP_TITLE}
           </h2>
         </div>
 
@@ -144,7 +148,7 @@ const Login = () => {
             }}
             className="pulse"
           >
-            Maintenance Ops
+            {APP_TITLE}
           </h1>
           <p style={{ color: '#666', fontSize: 14 }}>Đăng nhập vào hệ thống</p>
         </div>

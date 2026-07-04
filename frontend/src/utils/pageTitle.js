@@ -1,0 +1,82 @@
+export const APP_TITLE = 'Bảo trì & Dự án - GBC'
+export const APP_BRAND_SHORT = 'GBC'
+export const HOME_PAGE_HEADING = 'Dashboard'
+
+/**
+ * Text hiển thị trên header app (không có dấu |).
+ * @param {string} pathname
+ * @returns {string}
+ */
+export function resolvePageHeading(pathname) {
+  if (!pathname || pathname === '/') return HOME_PAGE_HEADING
+  return resolvePageTitle(pathname) ?? APP_TITLE
+}
+
+/**
+ * @param {string | null | undefined} pageName
+ * @returns {string}
+ */
+export function formatPageTitle(pageName) {
+  if (!pageName) return APP_TITLE
+  return `${pageName} | ${APP_TITLE}`
+}
+
+/**
+ * Map URL → label menu (match path dài trước).
+ * Trả về null cho trang chủ → chỉ hiển thị APP_TITLE.
+ *
+ * @param {string} pathname
+ * @returns {string | null}
+ */
+export function resolvePageTitle(pathname) {
+  if (!pathname || pathname === '/') return null
+
+  if (/^\/buildings\/[^/]+\/systems\/[^/]+/.test(pathname)) {
+    return 'Chi tiết Hệ thống'
+  }
+  if (/^\/buildings\/[^/]+\/dashboard/.test(pathname)) {
+    return 'Dashboard công trình'
+  }
+
+  for (const { path, title } of ROUTE_ENTRIES) {
+    if (pathname === path || pathname.startsWith(`${path}/`)) {
+      return title
+    }
+  }
+
+  return null
+}
+
+/** Sắp xếp theo độ dài path giảm dần khi khởi tạo. */
+const ROUTE_ENTRIES = [
+  { path: '/maintenance/warranty-projects', title: 'Công Trình Bảo Hành' },
+  { path: '/maintenance/history', title: 'Lịch Sử Bảo Trì' },
+  { path: '/maintenance/reports', title: 'Quản lý Biên Bản' },
+  { path: '/maintenance/projects', title: 'Quản Lý Bảo Trì' },
+  { path: '/maintenance', title: 'Quản Lý Bảo Trì' },
+  { path: '/incidents/list', title: 'Sự cố' },
+  { path: '/incidents', title: 'Sự cố' },
+  { path: '/repairs/revenue', title: 'Doanh thu sửa chữa' },
+  { path: '/repairs', title: 'Sửa chữa' },
+  { path: '/assignments/construction', title: 'Công việc thi công' },
+  { path: '/assignments/list', title: 'Công việc đột xuất (sự cố)' },
+  { path: '/assignments/add', title: 'Công việc định kỳ (bảo trì)' },
+  { path: '/assignments', title: 'Điều phối công việc' },
+  { path: '/reports/maintenance-completed', title: 'Lịch công tác' },
+  { path: '/reports/maintenance-pending', title: 'Lịch công tác' },
+  { path: '/reports/equipment', title: 'Lịch công tác' },
+  { path: '/reports/employee', title: 'Lịch công tác' },
+  { path: '/reports', title: 'Báo Cáo' },
+  { path: '/users/employee', title: 'Quản lý người dùng' },
+  { path: '/users/admin', title: 'Quản lý người dùng' },
+  { path: '/users', title: 'Quản lý người dùng' },
+  { path: '/buildings/maintenance-planning', title: 'Công Trình Bảo Trì' },
+  { path: '/buildings/monitoring', title: 'Công Trình Bảo Trì' },
+  { path: '/buildings/dashboard', title: 'Công Trình Bảo Trì' },
+  { path: '/buildings/category', title: 'Công Trình Bảo Trì' },
+  { path: '/buildings/list', title: 'Công Trình Bảo Trì' },
+  { path: '/buildings', title: 'Công Trình Bảo Trì' },
+  { path: '/projects', title: 'Quản lý dự án' },
+  { path: '/equipment', title: 'Thiết bị' },
+  { path: '/backup', title: 'Backup' },
+].sort((a, b) => b.path.length - a.path.length)

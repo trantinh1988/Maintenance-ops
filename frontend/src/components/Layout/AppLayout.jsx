@@ -52,6 +52,8 @@ import {
 } from '../../utils/incidentRepairQuery'
 import dayjs from 'dayjs'
 import useAutoLogout from '../../hooks/useAutoLogout'
+import useDocumentTitle from '../../hooks/useDocumentTitle'
+import { APP_TITLE, APP_BRAND_SHORT, resolvePageHeading } from '../../utils/pageTitle'
 
 const { Header, Sider, Content } = Layout
 
@@ -65,6 +67,8 @@ const AppLayout = () => {
   const logout = useAuthStore((state) => state.logout)  
   // Auto logout after 20 minutes of inactivity
   useAutoLogout()
+  useDocumentTitle()
+  const pageHeading = resolvePageHeading(location.pathname)
   const [overdueCount, setOverdueCount] = useState(0)
   const [overdueItems, setOverdueItems] = useState([])
   const [openIncidents, setOpenIncidents] = useState([])
@@ -653,10 +657,10 @@ const AppLayout = () => {
           className="fade-in"
         >
           {collapsed ? (
-            <span className="pulse">MO</span>
+            <span className="pulse">{APP_BRAND_SHORT}</span>
           ) : (
             <>
-              <span>Maintenance Ops</span>
+              <span>{APP_TITLE}</span>
               <span 
                 style={{ 
                   fontSize: 12, 
@@ -714,7 +718,7 @@ const AppLayout = () => {
         <Drawer
           title={
             <div style={{ color: 'white', fontWeight: 'bold' }}>
-              Maintenance Ops
+              {APP_TITLE}
             </div>
           }
           placement="left"
@@ -794,23 +798,19 @@ const AppLayout = () => {
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 backgroundClip: 'text',
-                display: isMobile ? 'none' : 'block',
               }}
             >
-              {isMobile ? 'MO' : 'Hệ thống quản lý bảo trì - sự cố - sửa chữa'}
+              {isMobile ? APP_BRAND_SHORT : pageHeading}
             </div>
             {isMobile && (
               <div 
                 style={{ 
-                  fontSize: 16, 
-                  fontWeight: 'bold',
-                  background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                  WebkitBackgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
-                  backgroundClip: 'text',
+                  fontSize: 14, 
+                  fontWeight: 600,
+                  color: '#666',
                 }}
               >
-                MO
+                {pageHeading}
               </div>
             )}
           </div>
