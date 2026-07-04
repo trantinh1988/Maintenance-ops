@@ -2916,13 +2916,21 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         return ProjectSerializer
 
     def get_queryset(self):
-        from django.db.models import Case, F, IntegerField, Value, When, Count
+        from django.db.models import Case, Count, F, IntegerField, Max, Min, Value, When
         from app.services.project_access import filter_projects_queryset_for_user
         from app.services.project_planned_progress import SCHEDULE_STATUS_THRESHOLD
 
         queryset = filter_projects_queryset_for_user(super().get_queryset(), self.request.user)
         if self.action == 'list':
-            queryset = queryset.annotate(file_count=Count('files'))
+            queryset = queryset.annotate(
+                file_count=Count('files', distinct=True),
+                _phase_start_date=Min('phases__start_date'),
+                _item_start_date=Min('phases__items__start_date'),
+                _task_start_date=Min('tasks__start_date'),
+                _phase_finish_date=Max('phases__planned_end_date'),
+                _item_finish_date=Max('phases__items__planned_end_date'),
+                _task_finish_date=Max('tasks__due_date'),
+            )
             behind = self.request.query_params.get('behind_schedule')
             if behind in ('true', '1'):
                 queryset = queryset.filter(

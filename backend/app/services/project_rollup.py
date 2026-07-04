@@ -351,12 +351,6 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
     if project_phase_metrics:
         overall = rollup_progress(project_phase_metrics, rollup_strategy=strategy)
         planned = rollup_planned_progress(project_phase_metrics)
-        derived_start = min_date(m['start_date'] for m in project_phase_metrics)
-        derived_finish = max_date(m['finish_date'] for m in project_phase_metrics)
-        if derived_start is not None or project.start_date is None:
-            project.start_date = derived_start
-        if derived_finish is not None or project.planned_end_date is None:
-            project.planned_end_date = derived_finish
     else:
         overall = 0
         planned = calc_planned_progress(
@@ -404,13 +398,7 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
             ],
         )
 
-    project.save(update_fields=[
-        'overall_progress',
-        'planned_progress',
-        'start_date',
-        'planned_end_date',
-        'updated_at',
-    ])
+    project.save(update_fields=['overall_progress', 'planned_progress', 'updated_at'])
 
     variance = calc_variance(overall, planned)
     return RollupResult(

@@ -1008,6 +1008,8 @@ class ProjectListSerializer(serializers.ModelSerializer):
     organization_name = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
     project_manager_name = serializers.SerializerMethodField()
+    start_date = serializers.SerializerMethodField()
+    planned_end_date = serializers.SerializerMethodField()
     duration_days = serializers.SerializerMethodField()
     remaining_days = serializers.SerializerMethodField()
     schedule_status = serializers.SerializerMethodField()
@@ -1041,15 +1043,40 @@ class ProjectListSerializer(serializers.ModelSerializer):
         from app.services.project_planned_progress import schedule_metrics
         return schedule_metrics(obj.overall_progress, obj.planned_progress)
 
+    def _resolved_schedule_dates(self, obj):
+        derived_start_candidates = [
+            getattr(obj, '_phase_start_date', None),
+            getattr(obj, '_item_start_date', None),
+            getattr(obj, '_task_start_date', None),
+        ]
+        derived_finish_candidates = [
+            getattr(obj, '_phase_finish_date', None),
+            getattr(obj, '_item_finish_date', None),
+            getattr(obj, '_task_finish_date', None),
+        ]
+        derived_start = min((d for d in derived_start_candidates if d is not None), default=None)
+        derived_finish = max((d for d in derived_finish_candidates if d is not None), default=None)
+        return obj.start_date or derived_start, obj.planned_end_date or derived_finish
+
+    def get_start_date(self, obj):
+        start_date, _ = self._resolved_schedule_dates(obj)
+        return start_date
+
+    def get_planned_end_date(self, obj):
+        _, planned_end_date = self._resolved_schedule_dates(obj)
+        return planned_end_date
+
     def get_duration_days(self, obj):
         from app.services.project_planned_progress import calc_duration_days
-        return calc_duration_days(obj.start_date, obj.planned_end_date)
+        start_date, planned_end_date = self._resolved_schedule_dates(obj)
+        return calc_duration_days(start_date, planned_end_date)
 
     def get_remaining_days(self, obj):
         from app.services.project_planned_progress import calc_remaining_days
+        start_date, planned_end_date = self._resolved_schedule_dates(obj)
         return calc_remaining_days(
-            obj.start_date,
-            obj.planned_end_date,
+            start_date,
+            planned_end_date,
             progress_percent=obj.overall_progress,
         )
 

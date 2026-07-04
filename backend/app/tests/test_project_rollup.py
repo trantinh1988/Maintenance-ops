@@ -213,8 +213,8 @@ class ProjectRollupIntegrationTests(TestCase):
         self.project.refresh_from_db()
         self.assertEqual(self.phase.start_date, date(2026, 7, 1))
         self.assertEqual(self.phase.planned_end_date, date(2026, 7, 10))
-        self.assertEqual(self.project.start_date, date(2026, 7, 1))
-        self.assertEqual(self.project.planned_end_date, date(2026, 7, 10))
+        self.assertIsNone(self.project.start_date)
+        self.assertIsNone(self.project.planned_end_date)
 
     def test_recalculate_preserves_phase_manual_dates_when_child_items_have_no_dates(self):
         ProjectItem.objects.create(
@@ -232,8 +232,8 @@ class ProjectRollupIntegrationTests(TestCase):
         self.project.refresh_from_db()
         self.assertEqual(self.phase.start_date, date(2026, 8, 1))
         self.assertEqual(self.phase.planned_end_date, date(2026, 8, 15))
-        self.assertEqual(self.project.start_date, date(2026, 8, 1))
-        self.assertEqual(self.project.planned_end_date, date(2026, 8, 15))
+        self.assertIsNone(self.project.start_date)
+        self.assertIsNone(self.project.planned_end_date)
 
     def test_recalculate_preserves_item_manual_dates_when_tasks_have_no_dates(self):
         ProjectTask.objects.create(
@@ -255,8 +255,8 @@ class ProjectRollupIntegrationTests(TestCase):
         self.assertEqual(self.item.planned_end_date, date(2026, 9, 12))
         self.assertEqual(self.phase.start_date, date(2026, 9, 1))
         self.assertEqual(self.phase.planned_end_date, date(2026, 9, 12))
-        self.assertEqual(self.project.start_date, date(2026, 9, 1))
-        self.assertEqual(self.project.planned_end_date, date(2026, 9, 12))
+        self.assertIsNone(self.project.start_date)
+        self.assertIsNone(self.project.planned_end_date)
 
 
 class ProjectTaskRollupApiTests(TestCase):
@@ -315,8 +315,8 @@ class ProjectTaskRollupApiTests(TestCase):
         self.assertEqual(self.item.planned_end_date, date(2026, 2, 10))
         self.assertEqual(self.phase.start_date, date(2026, 2, 5))
         self.assertEqual(self.phase.planned_end_date, date(2026, 2, 10))
-        self.assertEqual(self.project.start_date, date(2026, 2, 5))
-        self.assertEqual(self.project.planned_end_date, date(2026, 2, 10))
+        self.assertEqual(self.project.start_date, date(2026, 1, 1))
+        self.assertEqual(self.project.planned_end_date, date(2026, 1, 31))
 
     def test_task_update_recalculates_parent_dates(self):
         task = ProjectTask.objects.create(
@@ -346,8 +346,8 @@ class ProjectTaskRollupApiTests(TestCase):
         self.assertEqual(self.item.planned_end_date, date(2026, 3, 15))
         self.assertEqual(self.phase.start_date, date(2026, 3, 1))
         self.assertEqual(self.phase.planned_end_date, date(2026, 3, 15))
-        self.assertEqual(self.project.start_date, date(2026, 3, 1))
-        self.assertEqual(self.project.planned_end_date, date(2026, 3, 15))
+        self.assertEqual(self.project.start_date, date(2026, 1, 1))
+        self.assertEqual(self.project.planned_end_date, date(2026, 1, 31))
 
     def test_task_delete_recalculates_parent_dates_from_remaining_tasks(self):
         task_to_keep = ProjectTask.objects.create(
@@ -378,5 +378,26 @@ class ProjectTaskRollupApiTests(TestCase):
         self.assertEqual(self.item.planned_end_date, task_to_keep.due_date)
         self.assertEqual(self.phase.start_date, task_to_keep.start_date)
         self.assertEqual(self.phase.planned_end_date, task_to_keep.due_date)
-        self.assertEqual(self.project.start_date, task_to_keep.start_date)
-        self.assertEqual(self.project.planned_end_date, task_to_keep.due_date)
+        self.assertEqual(self.project.start_date, date(2026, 1, 1))
+        self.assertEqual(self.project.planned_end_date, date(2026, 1, 31))
+
+    def test_project_list_falls_back_to_child_dates_when_project_dates_missing(self):
+        project = Project.objects.create(code='TASKAPI02', name='List Fallback Project')
+        phase = ProjectPhase.objects.create(project=project, name='Phase Fallback', order=1)
+        item = ProjectItem.objects.create(phase=phase, name='Item Fallback', order=1)
+        ProjectTask.objects.create(
+            project=project,
+            phase=phase,
+            item=item,
+            name='Fallback Task',
+            start_date=date(2026, 5, 1),
+            due_date=date(2026, 5, 20),
+        )
+        recalculate_project(project.id)
+
+        response = self.client.get('/api/projects/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = response.data.get('results', response.data)
+        project_row = next(row for row in rows if row['code'] == 'TASKAPI02')
+        self.assertEqual(project_row['start_date'], '2026-05-01')
+        self.assertEqual(project_row['planned_end_date'], '2026-05-20')
