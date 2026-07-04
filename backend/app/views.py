@@ -874,6 +874,92 @@ def _task_in_other_schedule_period(building, system_type, task, exclude_schedule
     return False
 
 
+def _task_in_other_schedule_period_memory(exec_d, exclude_schedule_id, contract_periods):
+    """Phiên bản in-memory của _task_in_other_schedule_period (dùng trong from_schedules)."""
+    exec_d = _to_date(exec_d)
+    if not exec_d or not contract_periods:
+        return False
+    for period in contract_periods:
+        if period.get('schedule_id') == exclude_schedule_id:
+            continue
+        start = _to_date(period.get('start'))
+        end = _to_date(period.get('end'))
+        if start and exec_d < start:
+            continue
+        if end and exec_d > end:
+            continue
+        return True
+    return False
+
+
+def _build_schedule_contract_period_index(schedules, plan_map):
+    """Precompute kỳ HĐ theo (building_id, system_type_id) — tránh N+1 SQL trong from_schedules."""
+    index = {}
+    for schedule in schedules or []:
+        plan = plan_map.get(schedule.id) if plan_map else None
+        start, end = _resolve_contract_dates(schedule, plan)
+        key = (schedule.building_id, schedule.system_type_id)
+        index.setdefault(key, []).append({
+            'schedule_id': schedule.id,
+            'start': _to_date(start),
+            'end': _to_date(end),
+        })
+    return index
+
+
+def _build_schedule_tasks_dot_map(
+    pair_key,
+    active_tasks_map,
+    historical_tasks_map,
+    schedule,
+    contract_start,
+    contract_end,
+    schedule_contract_periods,
+):
+    """
+    Map đợt → PersonnelTask cho một schedule (in-memory, không query SQL).
+    Gồm task trong HĐ và task TH sớm trước ngày bắt đầu HĐ (cùng logic _lookup_maintenance_task_by_dot).
+    """
+    seen_ids = set()
+    merged = []
+    for task in (active_tasks_map or {}).get(pair_key, []):
+        if task.id not in seen_ids:
+            seen_ids.add(task.id)
+            merged.append(task)
+    for task in (historical_tasks_map or {}).get(pair_key, []):
+        if task.id not in seen_ids:
+            seen_ids.add(task.id)
+            merged.append(task)
+    merged.sort(key=lambda t: _to_date(t.execution_date) or date.min)
+
+    contract_start = _to_date(contract_start)
+    contract_end = _to_date(contract_end)
+    schedule_id = schedule.id if schedule else None
+    dot_lookup = {}
+
+    for task in merged:
+        if not _task_in_contract_period(task, contract_start, contract_end, allow_early=False):
+            continue
+        norm = _normalize_dot_key(getattr(task, 'so_thu_tu_dot', None))
+        if norm is not None:
+            dot_lookup[norm] = task
+
+    for task in merged:
+        exec_d = _to_date(task.execution_date)
+        if not exec_d or not contract_start or exec_d >= contract_start:
+            continue
+        if contract_end and exec_d > contract_end:
+            continue
+        norm = _normalize_dot_key(getattr(task, 'so_thu_tu_dot', None))
+        if norm is None or norm in dot_lookup:
+            continue
+        if _task_in_other_schedule_period_memory(exec_d, schedule_id, schedule_contract_periods):
+            continue
+        dot_lookup[norm] = task
+
+    return dot_lookup
+
+
 def _task_in_contract_period(task, contract_start, contract_end, allow_early=False):
     """Task có ngày thực hiện nằm trong khoảng HĐ [contract_start, contract_end]."""
     exec_d = _to_date(task.execution_date)
@@ -6566,6 +6652,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         
         batches_data = []
         today = date.today()
+        schedule_contract_index = _build_schedule_contract_period_index(schedules, plan_map)
         
         for schedule in schedules:
             existing_items_dirty = {}
@@ -6722,20 +6809,24 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 anchor_start_date, anchor_end_date, cycle_months
             )
 
+            pair_key = (building.id, schedule.system_type_id)
+            schedule_tasks_dot_map = _build_schedule_tasks_dot_map(
+                pair_key,
+                active_tasks_map,
+                historical_tasks_map,
+                schedule,
+                start_date_hd,
+                end_date_hd,
+                schedule_contract_index.get(pair_key, []),
+            )
+
             while dot_num <= max_iter and dot_num <= max_dots_in_contract:
                 # Tìm existing item nếu có (để giữ lại dữ liệu đã lập kế hoạch)
                 # CHỈ tìm các đợt có so_thu_tu_dot > 0 (đợt trong hợp đồng), bỏ qua đợt cũ (so_thu_tu_dot < 0)
                 existing_item = existing_contract_items_by_dot.get(dot_num) if existing_contract_items_by_dot else None
                 
-                # PersonnelTask cho đợt này — ưu tiên HĐ, cho phép TH sớm trước ngày bắt đầu HĐ
-                personnel_task = _lookup_maintenance_task_by_dot(
-                    building,
-                    schedule.system_type,
-                    dot_num,
-                    start_date_hd,
-                    end_date_hd,
-                    schedule=schedule,
-                )
+                # PersonnelTask cho đợt này — tra cứu in-memory (kể cả TH sớm)
+                personnel_task = _task_for_dot(schedule_tasks_dot_map, dot_num)
 
                 # Tính ngày dự kiến (ngày bắt đầu) cho đợt này
                 if personnel_task and personnel_task.execution_date:

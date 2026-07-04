@@ -64,6 +64,7 @@ const Dashboard = () => {
   const [scheduleTasksPagination, setScheduleTasksPagination] = useState({ current: 1, pageSize: 5 })
   // Trạng thái loading riêng cho card "Bảo trì tới hạn / quá hạn" (phụ thuộc from_schedules nặng)
   const [maintenanceBatchesLoading, setMaintenanceBatchesLoading] = useState(true)
+  const [scheduleTasksLoading, setScheduleTasksLoading] = useState(true)
   const [historyStats, setHistoryStats] = useState({
     total: 0,
     on_time: 0,
@@ -157,10 +158,10 @@ const Dashboard = () => {
 
     let cancelled = false
     const load = async () => {
-      await fetchDashboardData(true)
-      // Trì hoãn nhẹ trước khi load Lịch công tác để không tranh worker
-      await new Promise((r) => setTimeout(r, 2000))
-      if (!cancelled) await fetchScheduleTasks()
+      await Promise.all([
+        fetchDashboardData(true),
+        fetchScheduleTasks(),
+      ])
     }
     load()
 
@@ -371,6 +372,7 @@ const Dashboard = () => {
     if (scheduleTasksFetchingRef.current) return
     if (shouldSkipFetchDueToBackoff(scheduleTasksBackoffUntilRef.current)) return
     scheduleTasksFetchingRef.current = true
+    setScheduleTasksLoading(true)
     try {
       const today = dayjs().startOf('day')
       const todayStr = today.format('YYYY-MM-DD')
@@ -390,7 +392,7 @@ const Dashboard = () => {
           cache_ttl: 120,
           active_on: todayStr,
         }
-        const paginationOpts = { pageSize: 100, maxPages: 20 }
+        const paginationOpts = { pageSize: 100, maxPages: 10 }
 
         const [maintenanceTasks, incidentTasks] = await Promise.all([
           getAllPaginatedData(
@@ -937,6 +939,7 @@ const Dashboard = () => {
       scheduleTasksAllRef.current = []
     } finally {
       scheduleTasksFetchingRef.current = false
+      setScheduleTasksLoading(false)
     }
   }
 
@@ -1531,7 +1534,11 @@ const Dashboard = () => {
               height: '100%',
             }}
           >
-            {scheduleTasks.length > 0 ? (
+            {scheduleTasksLoading ? (
+              <div style={{ textAlign: 'center', padding: '24px 0' }}>
+                <Spin tip="Đang tải lịch công tác..." />
+              </div>
+            ) : scheduleTasks.length > 0 ? (
               <>
                 <List
                   dataSource={scheduleTasks}
