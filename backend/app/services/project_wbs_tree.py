@@ -28,6 +28,7 @@ def _rollup_dates_from_children(children: List[dict]) -> tuple[Optional[date], O
     max_finish: Optional[date] = None
 
     def walk(nodes: List[dict]) -> None:
+        nonlocal min_start, max_finish
         for node in nodes:
             if node.get('start_date'):
                 s = date.fromisoformat(node['start_date'])

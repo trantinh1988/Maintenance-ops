@@ -72,3 +72,28 @@ class ProjectBaselineTests(TestCase):
         self.assertIsNotNone(task_node)
         self.assertEqual(task_node['baseline_start'], '2026-01-05')
         self.assertEqual(task_node['baseline_finish'], '2026-01-20')
+
+    def test_wbs_tree_rolls_up_project_dates_from_children_when_project_dates_missing(self):
+        project = Project.objects.create(
+            code='BL02',
+            name='Missing Project Dates',
+        )
+        phase = ProjectPhase.objects.create(
+            project=project,
+            name='Phase Missing Dates',
+            order=1,
+            start_date=date(2026, 2, 1),
+            planned_end_date=date(2026, 2, 10),
+        )
+        ProjectTask.objects.create(
+            project=project,
+            phase=phase,
+            name='Task Missing Dates',
+            start_date=date(2026, 2, 2),
+            due_date=date(2026, 2, 8),
+        )
+
+        tree_payload = build_wbs_tree(project.id)
+
+        self.assertEqual(tree_payload['tree']['start_date'], '2026-02-01')
+        self.assertEqual(tree_payload['tree']['finish_date'], '2026-02-10')
