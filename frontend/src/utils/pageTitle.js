@@ -1,6 +1,8 @@
 export const APP_TITLE = 'Bảo trì & Dự án - GBC'
 export const APP_BRAND_SHORT = 'GBC'
 export const HOME_PAGE_HEADING = 'Dashboard'
+export const LOGIN_FORM_TITLE = 'Hệ thống Quản lý Bảo trì & Dự án'
+export const LOGIN_FORM_SUBTITLE = 'Vui lòng đăng nhập vào hệ thống'
 
 /**
  * Text hiển thị trên header app (không có dấu |).

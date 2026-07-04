@@ -6,7 +6,8 @@ import { getDefaultRoute } from '../utils/permissions'
 import { useNavigate } from 'react-router-dom'
 import { cancelAllPendingRequests } from '../utils/api'
 import useDocumentTitle from '../hooks/useDocumentTitle'
-import { APP_TITLE } from '../utils/pageTitle'
+import { LOGIN_FORM_TITLE, LOGIN_FORM_SUBTITLE } from '../utils/pageTitle'
+import { LOGO_CONFIG } from '../utils/reportLogo'
 
 const Login = () => {
   const [loading, setLoading] = useState(false)
@@ -110,10 +111,12 @@ const Login = () => {
           maxWidth: 'min(900px, calc(100vw - 32px))',
         }}
       >
-        <div className="login-page-title-wrap">
-          <h2 className="login-page-title">
-            {APP_TITLE}
-          </h2>
+        <div className="login-page-logo-wrap">
+          <img
+            className="login-page-logo"
+            src={LOGO_CONFIG.path}
+            alt="Công ty Gia Bảo"
+          />
         </div>
 
       <Card
@@ -135,22 +138,9 @@ const Login = () => {
           e.currentTarget.style.boxShadow = '0 20px 60px rgba(0,0,0,0.3)'
         }}
       >
-        <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <h1 
-            style={{ 
-              fontSize: 32, 
-              marginBottom: 8,
-              background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-              backgroundClip: 'text',
-              fontWeight: 'bold',
-            }}
-            className="pulse"
-          >
-            {APP_TITLE}
-          </h1>
-          <p style={{ color: '#666', fontSize: 14 }}>Đăng nhập vào hệ thống</p>
+        <div className="login-form-header">
+          <h1 className="login-form-title">{LOGIN_FORM_TITLE}</h1>
+          <p className="login-form-subtitle">{LOGIN_FORM_SUBTITLE}</p>
         </div>
         <Form
           name="login"
