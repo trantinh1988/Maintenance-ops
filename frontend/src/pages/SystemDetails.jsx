@@ -18,6 +18,8 @@ import {
   Badge,
   Space,
   Select,
+  Input,
+  Modal,
 } from 'antd'
 import {
   ArrowLeftOutlined,
@@ -29,6 +31,8 @@ import {
   PrinterOutlined,
   FileExcelOutlined,
   FilePdfOutlined,
+  SaveOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
@@ -41,6 +45,8 @@ const formatContractPeriodFromSchedule = (s) => {
   return formatMaintenanceContractPeriod(s)
 }
 
+const { TextArea } = Input
+
 const SystemDetails = () => {
   const { buildingId, systemTypeId } = useParams()
   const navigate = useNavigate()
@@ -49,6 +55,8 @@ const SystemDetails = () => {
   const [loading, setLoading] = useState(false)
   const [systemDetail, setSystemDetail] = useState(null)
   const [contractSchedules, setContractSchedules] = useState([])
+  const [contractNotes, setContractNotes] = useState('')
+  const [notesSaving, setNotesSaving] = useState(false)
 
   const fetchContractSchedules = useCallback(async () => {
     try {
@@ -147,6 +155,10 @@ const SystemDetails = () => {
   }, [fetchContractSchedules])
 
   useEffect(() => {
+    setContractNotes(systemDetail?.notes ?? '')
+  }, [systemDetail?.notes, systemDetail?.schedule_id])
+
+  useEffect(() => {
     fetchSystemDetails()
     
     const interval = setInterval(() => {
@@ -156,14 +168,93 @@ const SystemDetails = () => {
     return () => clearInterval(interval)
   }, [fetchSystemDetails])
 
+  const notesDirty = (contractNotes ?? '') !== (systemDetail?.notes ?? '')
+  const canEditNotes = Boolean(systemDetail?.can_edit_notes && systemDetail?.schedule_id)
+
   const handleContractChange = (scheduleId) => {
-    const next = new URLSearchParams(searchParams)
-    if (scheduleId) {
-      next.set('schedule_id', String(scheduleId))
-    } else {
-      next.delete('schedule_id')
+    const applyChange = () => {
+      const next = new URLSearchParams(searchParams)
+      if (scheduleId) {
+        next.set('schedule_id', String(scheduleId))
+      } else {
+        next.delete('schedule_id')
+      }
+      setSearchParams(next, { replace: true })
     }
-    setSearchParams(next, { replace: true })
+
+    if (notesDirty) {
+      Modal.confirm({
+        title: 'Chưa lưu ghi chú',
+        content: 'Bạn có thay đổi ghi chú chưa lưu. Đổi kỳ HĐ sẽ bỏ các thay đổi này. Tiếp tục?',
+        okText: 'Tiếp tục',
+        cancelText: 'Ở lại',
+        onOk: applyChange,
+      })
+      return
+    }
+    applyChange()
+  }
+
+  const handleSaveNotes = async () => {
+    if (!systemDetail?.schedule_id) {
+      message.warning('Chưa có kỳ hợp đồng, không thể lưu ghi chú')
+      return
+    }
+    try {
+      setNotesSaving(true)
+      const response = await api.patch(
+        `/buildings/${buildingId}/systems/${systemTypeId}/notes/`,
+        {
+          notes: contractNotes,
+          schedule_id: systemDetail.schedule_id,
+        },
+      )
+      const savedNotes = response.data?.notes ?? contractNotes
+      setContractNotes(savedNotes)
+      setSystemDetail((prev) => (prev ? { ...prev, notes: savedNotes, notes_updated_at: response.data?.notes_updated_at } : prev))
+      message.success('Đã lưu ghi chú')
+    } catch (error) {
+      const detail = error.response?.data?.detail
+      message.error(detail || 'Không thể lưu ghi chú')
+      console.error(error)
+    } finally {
+      setNotesSaving(false)
+    }
+  }
+
+  const handleDeleteNotes = () => {
+    if (!systemDetail?.schedule_id) {
+      message.warning('Chưa có kỳ hợp đồng, không thể xóa ghi chú')
+      return
+    }
+    Modal.confirm({
+      title: 'Xóa ghi chú',
+      content: 'Bạn có chắc muốn xóa toàn bộ ghi chú của kỳ hợp đồng này?',
+      okText: 'Xóa',
+      okType: 'danger',
+      cancelText: 'Hủy',
+      onOk: async () => {
+        try {
+          setNotesSaving(true)
+          const response = await api.patch(
+            `/buildings/${buildingId}/systems/${systemTypeId}/notes/`,
+            {
+              notes: '',
+              schedule_id: systemDetail.schedule_id,
+            },
+          )
+          setContractNotes('')
+          setSystemDetail((prev) => (prev ? { ...prev, notes: '', notes_updated_at: response.data?.notes_updated_at } : prev))
+          message.success('Đã xóa ghi chú')
+        } catch (error) {
+          const detail = error.response?.data?.detail
+          message.error(detail || 'Không thể xóa ghi chú')
+          console.error(error)
+        } finally {
+          setNotesSaving(false)
+        }
+      },
+    })
   }
 
   const getStatusColor = (statusColor) => {
@@ -974,6 +1065,64 @@ const SystemDetails = () => {
               </ul>
             ) : (
               <Empty description="Chưa có đợt bảo trì" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+            )}
+          </Card>
+
+          <Card
+            title="Ghi chú"
+            style={{ marginTop: 16 }}
+            extra={
+              systemDetail.notes_updated_at ? (
+                <span style={{ fontSize: 12, color: '#888' }}>
+                  Cập nhật: {formatDateTime(systemDetail.notes_updated_at)}
+                </span>
+              ) : null
+            }
+          >
+            {!systemDetail.schedule_id ? (
+              <Empty
+                description="Chưa có kỳ hợp đồng — không thể ghi chú"
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+              />
+            ) : canEditNotes ? (
+              <>
+                <TextArea
+                  rows={4}
+                  value={contractNotes}
+                  onChange={(e) => setContractNotes(e.target.value)}
+                  placeholder="Ghi chú theo kỳ hợp đồng đang chọn..."
+                  maxLength={5000}
+                  showCount
+                  disabled={notesSaving}
+                  style={{ marginBottom: 12 }}
+                />
+                <Space>
+                  <Button
+                    type="primary"
+                    icon={<SaveOutlined />}
+                    onClick={handleSaveNotes}
+                    loading={notesSaving}
+                    disabled={!notesDirty}
+                  >
+                    Lưu
+                  </Button>
+                  <Button
+                    danger
+                    icon={<DeleteOutlined />}
+                    onClick={handleDeleteNotes}
+                    loading={notesSaving}
+                    disabled={!contractNotes?.trim()}
+                  >
+                    Xóa
+                  </Button>
+                </Space>
+              </>
+            ) : contractNotes?.trim() ? (
+              <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.6 }}>
+                {contractNotes}
+              </div>
+            ) : (
+              <Empty description="Chưa có ghi chú" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             )}
           </Card>
         </Col>

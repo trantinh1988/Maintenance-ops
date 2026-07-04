@@ -1858,6 +1858,9 @@ class BuildingViewSet(viewsets.ModelViewSet):
                 'contract_batches_completed': contract_batches_completed,
                 'maintenance_status': maintenance_status,
                 'status_color': status_color,
+                'notes': (maintenance.notes or '') if maintenance else '',
+                'notes_updated_at': maintenance.updated_at if maintenance else None,
+                'can_edit_notes': request.user.role in ('admin', 'manager'),
                 'equipment': EquipmentSerializer(equipment, many=True).data,
                 'maintenance_history': maintenance_history_data,
                 'maintenance_batches': maintenance_batches,
@@ -1868,6 +1871,65 @@ class BuildingViewSet(viewsets.ModelViewSet):
                 'detail': f'Internal server error: {str(e)}',
                 'error_type': type(e).__name__
             }, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=True, methods=['patch'], url_path='systems/(?P<system_type_id>[^/.]+)/notes')
+    def system_notes(self, request, pk=None, system_type_id=None):
+        """Cập nhật ghi chú theo kỳ hợp đồng (MaintenanceSchedule.notes). Chỉ admin/manager."""
+        if request.user.role not in ('admin', 'manager'):
+            return Response(
+                {'detail': 'Chỉ quản trị viên và quản lý mới được sửa ghi chú.'},
+                status=http_status.HTTP_403_FORBIDDEN,
+            )
+
+        building = self.get_object()
+        try:
+            system_type = SystemType.objects.get(id=system_type_id)
+        except SystemType.DoesNotExist:
+            return Response({'detail': 'System type not found'}, status=http_status.HTTP_404_NOT_FOUND)
+
+        schedule_id_param = request.data.get('schedule_id') or request.query_params.get('schedule_id')
+        operating_year = request.query_params.get('operating_year')
+        maintenance = None
+        if schedule_id_param:
+            try:
+                sid = int(schedule_id_param)
+                maintenance = MaintenanceSchedule.objects.filter(
+                    id=sid,
+                    building=building,
+                    system_type=system_type,
+                ).first()
+            except (TypeError, ValueError):
+                maintenance = None
+        if not maintenance:
+            maintenance = _get_current_maintenance_schedule(building, system_type, operating_year)
+
+        if not maintenance:
+            return Response(
+                {'detail': 'Chưa có kỳ hợp đồng cho hệ thống này.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        if 'notes' not in request.data:
+            return Response(
+                {'detail': 'Thiếu trường notes.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        raw_notes = request.data.get('notes')
+        if raw_notes is None:
+            notes_value = None
+        else:
+            notes_value = str(raw_notes).strip() or None
+
+        maintenance.notes = notes_value
+        maintenance.save(update_fields=['notes', 'updated_at'])
+        _bump_from_schedules_cache_version()
+
+        return Response({
+            'schedule_id': maintenance.id,
+            'notes': maintenance.notes or '',
+            'notes_updated_at': maintenance.updated_at,
+        })
 
 
 class SystemTypeViewSet(viewsets.ModelViewSet):
