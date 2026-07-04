@@ -3942,8 +3942,29 @@ class ProjectPhaseViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     filterset_fields = ['project', 'status']
     search_fields = ['name', 'description']
 
+    def perform_create(self, serializer):
+        from app.services.project_rollup import recalculate_project
+
+        super().perform_create(serializer)
+        phase = serializer.instance
+        if phase and phase.project_id:
+            recalculate_project(phase.project_id)
+
+    def perform_update(self, serializer):
+        from app.services.project_rollup import recalculate_project
+
+        super().perform_update(serializer)
+        phase = serializer.instance
+        if phase and phase.project_id:
+            recalculate_project(phase.project_id)
+
     def perform_destroy(self, instance):
+        from app.services.project_rollup import recalculate_project
+
+        project_id = instance.project_id
         super().perform_destroy(instance)
+        if project_id:
+            recalculate_project(project_id)
 
     @action(detail=True, methods=['post'])
     def update_progress(self, request, pk=None):
@@ -3967,8 +3988,31 @@ class ProjectItemViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     filterset_fields = ['phase', 'status']
     search_fields = ['name', 'description']
 
+    def perform_create(self, serializer):
+        from app.services.project_rollup import recalculate_project
+
+        super().perform_create(serializer)
+        item = serializer.instance
+        project_id = getattr(item, 'phase', None).project_id if getattr(item, 'phase', None) else None
+        if project_id:
+            recalculate_project(project_id)
+
+    def perform_update(self, serializer):
+        from app.services.project_rollup import recalculate_project
+
+        super().perform_update(serializer)
+        item = serializer.instance
+        project_id = getattr(item, 'phase', None).project_id if getattr(item, 'phase', None) else None
+        if project_id:
+            recalculate_project(project_id)
+
     def perform_destroy(self, instance):
+        from app.services.project_rollup import recalculate_project
+
+        project_id = instance.phase.project_id if instance.phase_id else None
         super().perform_destroy(instance)
+        if project_id:
+            recalculate_project(project_id)
 
     @action(detail=True, methods=['post'])
     def update_progress(self, request, pk=None):
@@ -4004,19 +4048,44 @@ class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
         return queryset
 
     def perform_create(self, serializer):
+        from app.services.project_access import ensure_can_edit_project, resolve_project_for_write
+        from app.services.project_rollup import recalculate_project
+        project = resolve_project_for_write(validated_data=serializer.validated_data)
+        if project is not None:
+            ensure_can_edit_project(self.request.user, project)
         task = serializer.save(created_by=self.request.user)
         from app.services.project_task_assignment_sync import sync_task_assignment_timestamps
         sync_task_assignment_timestamps(task)
+        if task.project_id:
+            recalculate_project(task.project_id)
 
     def perform_update(self, serializer):
+        from app.services.project_access import ensure_can_edit_project, resolve_project_for_write
+        from app.services.project_rollup import recalculate_project
+
         instance = self.get_object()
         old_status = instance.status
+        old_project_id = instance.project_id
+        project = resolve_project_for_write(
+            instance=instance,
+            validated_data=serializer.validated_data,
+        )
+        if project is not None:
+            ensure_can_edit_project(self.request.user, project)
         task = serializer.save()
         from app.services.project_task_assignment_sync import sync_task_assignment_timestamps
         sync_task_assignment_timestamps(task, old_status=old_status)
+        for project_id in {old_project_id, task.project_id}:
+            if project_id:
+                recalculate_project(project_id)
 
     def perform_destroy(self, instance):
+        from app.services.project_rollup import recalculate_project
+
+        project_id = instance.project_id
         super().perform_destroy(instance)
+        if project_id:
+            recalculate_project(project_id)
 
     @action(detail=True, methods=['get', 'put'], url_path='daily-staffing')
     def daily_staffing(self, request, pk=None):

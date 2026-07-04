@@ -2,8 +2,10 @@
 from datetime import date, timedelta
 
 from django.test import TestCase
+from rest_framework import status
+from rest_framework.test import APIClient
 
-from app.models import Project, ProjectItem, ProjectPhase, ProjectTask
+from app.models import Project, ProjectItem, ProjectPhase, ProjectTask, User
 from app.services.project_effort_weight import distribute_integer_weights, recalculate_sibling_task_weights
 from app.services.project_planned_progress import (
     calc_elapsed_days,
@@ -199,3 +201,182 @@ class ProjectRollupIntegrationTests(TestCase):
         self.project.refresh_from_db()
         self.assertEqual(result.overall_progress, 0)
         self.assertEqual(self.project.overall_progress, 0)
+
+    def test_recalculate_syncs_project_dates_from_item_dates(self):
+        self.item.start_date = date(2026, 7, 1)
+        self.item.planned_end_date = date(2026, 7, 10)
+        self.item.save(update_fields=['start_date', 'planned_end_date'])
+
+        recalculate_project(self.project.id)
+
+        self.phase.refresh_from_db()
+        self.project.refresh_from_db()
+        self.assertEqual(self.phase.start_date, date(2026, 7, 1))
+        self.assertEqual(self.phase.planned_end_date, date(2026, 7, 10))
+        self.assertEqual(self.project.start_date, date(2026, 7, 1))
+        self.assertEqual(self.project.planned_end_date, date(2026, 7, 10))
+
+    def test_recalculate_preserves_phase_manual_dates_when_child_items_have_no_dates(self):
+        ProjectItem.objects.create(
+            phase=self.phase,
+            name='Undated Item',
+            order=2,
+        )
+        self.phase.start_date = date(2026, 8, 1)
+        self.phase.planned_end_date = date(2026, 8, 15)
+        self.phase.save(update_fields=['start_date', 'planned_end_date'])
+
+        recalculate_project(self.project.id)
+
+        self.phase.refresh_from_db()
+        self.project.refresh_from_db()
+        self.assertEqual(self.phase.start_date, date(2026, 8, 1))
+        self.assertEqual(self.phase.planned_end_date, date(2026, 8, 15))
+        self.assertEqual(self.project.start_date, date(2026, 8, 1))
+        self.assertEqual(self.project.planned_end_date, date(2026, 8, 15))
+
+    def test_recalculate_preserves_item_manual_dates_when_tasks_have_no_dates(self):
+        ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='Undated Task',
+        )
+        self.item.start_date = date(2026, 9, 1)
+        self.item.planned_end_date = date(2026, 9, 12)
+        self.item.save(update_fields=['start_date', 'planned_end_date'])
+
+        recalculate_project(self.project.id)
+
+        self.item.refresh_from_db()
+        self.phase.refresh_from_db()
+        self.project.refresh_from_db()
+        self.assertEqual(self.item.start_date, date(2026, 9, 1))
+        self.assertEqual(self.item.planned_end_date, date(2026, 9, 12))
+        self.assertEqual(self.phase.start_date, date(2026, 9, 1))
+        self.assertEqual(self.phase.planned_end_date, date(2026, 9, 12))
+        self.assertEqual(self.project.start_date, date(2026, 9, 1))
+        self.assertEqual(self.project.planned_end_date, date(2026, 9, 12))
+
+
+class ProjectTaskRollupApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username='task_rollup_admin',
+            email='task_rollup_admin@test.com',
+            password='test',
+            full_name='Task Rollup Admin',
+            role='admin',
+        )
+        self.client.force_authenticate(user=self.user)
+        self.project = Project.objects.create(
+            code='TASKAPI01',
+            name='Task Rollup API',
+            start_date=date(2026, 1, 1),
+            planned_end_date=date(2026, 1, 31),
+        )
+        self.phase = ProjectPhase.objects.create(
+            project=self.project,
+            name='Phase API',
+            order=1,
+            start_date=date(2026, 1, 1),
+            planned_end_date=date(2026, 1, 31),
+        )
+        self.item = ProjectItem.objects.create(
+            phase=self.phase,
+            name='Item API',
+            order=1,
+            start_date=date(2026, 1, 1),
+            planned_end_date=date(2026, 1, 31),
+        )
+
+    def test_task_create_recalculates_parent_dates(self):
+        response = self.client.post(
+            '/api/project-tasks/',
+            {
+                'project': self.project.id,
+                'phase': self.phase.id,
+                'item': self.item.id,
+                'name': 'Created Task',
+                'priority': 'medium',
+                'status': 'pending',
+                'start_date': '2026-02-05',
+                'due_date': '2026-02-10',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        self.item.refresh_from_db()
+        self.phase.refresh_from_db()
+        self.project.refresh_from_db()
+        self.assertEqual(self.item.start_date, date(2026, 2, 5))
+        self.assertEqual(self.item.planned_end_date, date(2026, 2, 10))
+        self.assertEqual(self.phase.start_date, date(2026, 2, 5))
+        self.assertEqual(self.phase.planned_end_date, date(2026, 2, 10))
+        self.assertEqual(self.project.start_date, date(2026, 2, 5))
+        self.assertEqual(self.project.planned_end_date, date(2026, 2, 10))
+
+    def test_task_update_recalculates_parent_dates(self):
+        task = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='Task To Update',
+            start_date=date(2026, 2, 5),
+            due_date=date(2026, 2, 10),
+        )
+        recalculate_project(self.project.id)
+
+        response = self.client.patch(
+            f'/api/project-tasks/{task.id}/',
+            {
+                'start_date': '2026-03-01',
+                'due_date': '2026-03-15',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.item.refresh_from_db()
+        self.phase.refresh_from_db()
+        self.project.refresh_from_db()
+        self.assertEqual(self.item.start_date, date(2026, 3, 1))
+        self.assertEqual(self.item.planned_end_date, date(2026, 3, 15))
+        self.assertEqual(self.phase.start_date, date(2026, 3, 1))
+        self.assertEqual(self.phase.planned_end_date, date(2026, 3, 15))
+        self.assertEqual(self.project.start_date, date(2026, 3, 1))
+        self.assertEqual(self.project.planned_end_date, date(2026, 3, 15))
+
+    def test_task_delete_recalculates_parent_dates_from_remaining_tasks(self):
+        task_to_keep = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='Keep Task',
+            start_date=date(2026, 4, 5),
+            due_date=date(2026, 4, 10),
+        )
+        task_to_delete = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='Delete Task',
+            start_date=date(2026, 4, 1),
+            due_date=date(2026, 4, 20),
+        )
+        recalculate_project(self.project.id)
+
+        response = self.client.delete(f'/api/project-tasks/{task_to_delete.id}/')
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+
+        self.item.refresh_from_db()
+        self.phase.refresh_from_db()
+        self.project.refresh_from_db()
+        self.assertEqual(self.item.start_date, task_to_keep.start_date)
+        self.assertEqual(self.item.planned_end_date, task_to_keep.due_date)
+        self.assertEqual(self.phase.start_date, task_to_keep.start_date)
+        self.assertEqual(self.phase.planned_end_date, task_to_keep.due_date)
+        self.assertEqual(self.project.start_date, task_to_keep.start_date)
+        self.assertEqual(self.project.planned_end_date, task_to_keep.due_date)

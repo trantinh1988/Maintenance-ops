@@ -102,14 +102,16 @@ def _rollup_parent_task(
     planned = rollup_planned_progress(metrics)
     new_start = min_date(c.start_date for c in children)
     new_finish = max_date(c.due_date for c in children)
-    duration = calc_duration_days(new_start, new_finish)
+    effective_start = new_start if new_start is not None else task.start_date
+    effective_finish = new_finish if new_finish is not None else task.due_date
+    duration = calc_duration_days(effective_start, effective_finish)
 
     task.progress_percent = progress
     task.planned_progress = planned
     task.status = derive_rollup_status(progress)
-    if new_start:
+    if new_start is not None or task.start_date is None:
         task.start_date = new_start
-    if new_finish:
+    if new_finish is not None or task.due_date is None:
         task.due_date = new_finish
     if duration:
         task.duration_days = duration
@@ -136,20 +138,24 @@ def _rollup_item(
     planned = rollup_planned_progress(metrics)
     new_start = min_date(t.start_date for t in root_tasks)
     new_finish = max_date(t.due_date for t in root_tasks)
-    duration = calc_duration_days(new_start, new_finish)
+    effective_start = new_start if new_start is not None else item.start_date
+    effective_finish = new_finish if new_finish is not None else item.planned_end_date
+    duration = calc_duration_days(effective_start, effective_finish)
 
     item.progress_percent = progress
     item.planned_progress = planned
     item.status = derive_rollup_status(progress)
-    item.start_date = new_start
-    item.planned_end_date = new_finish
+    if new_start is not None or item.start_date is None:
+        item.start_date = new_start
+    if new_finish is not None or item.planned_end_date is None:
+        item.planned_end_date = new_finish
     return {
         'progress_percent': progress,
         'planned_progress': planned,
         'duration_days': duration or 0,
         'weight': item.weight,
-        'start_date': new_start,
-        'finish_date': new_finish,
+        'start_date': item.start_date,
+        'finish_date': item.planned_end_date,
     }
 
 
@@ -182,20 +188,24 @@ def _rollup_phase(
     planned = rollup_planned_progress(children)
     new_start = min_date(c['start_date'] for c in children)
     new_finish = max_date(c['finish_date'] for c in children)
-    duration = calc_duration_days(new_start, new_finish)
+    effective_start = new_start if new_start is not None else phase.start_date
+    effective_finish = new_finish if new_finish is not None else phase.planned_end_date
+    duration = calc_duration_days(effective_start, effective_finish)
 
     phase.progress_percent = progress
     phase.planned_progress = planned
     phase.status = derive_rollup_status(progress)
-    phase.start_date = new_start
-    phase.planned_end_date = new_finish
+    if new_start is not None or phase.start_date is None:
+        phase.start_date = new_start
+    if new_finish is not None or phase.planned_end_date is None:
+        phase.planned_end_date = new_finish
     return {
         'progress_percent': progress,
         'planned_progress': planned,
         'duration_days': duration or 0,
         'weight': phase.weight,
-        'start_date': new_start,
-        'finish_date': new_finish,
+        'start_date': phase.start_date,
+        'finish_date': phase.planned_end_date,
     }
 
 
@@ -341,6 +351,12 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
     if project_phase_metrics:
         overall = rollup_progress(project_phase_metrics, rollup_strategy=strategy)
         planned = rollup_planned_progress(project_phase_metrics)
+        derived_start = min_date(m['start_date'] for m in project_phase_metrics)
+        derived_finish = max_date(m['finish_date'] for m in project_phase_metrics)
+        if derived_start is not None or project.start_date is None:
+            project.start_date = derived_start
+        if derived_finish is not None or project.planned_end_date is None:
+            project.planned_end_date = derived_finish
     else:
         overall = 0
         planned = calc_planned_progress(
@@ -388,7 +404,13 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
             ],
         )
 
-    project.save(update_fields=['overall_progress', 'planned_progress', 'updated_at'])
+    project.save(update_fields=[
+        'overall_progress',
+        'planned_progress',
+        'start_date',
+        'planned_end_date',
+        'updated_at',
+    ])
 
     variance = calc_variance(overall, planned)
     return RollupResult(

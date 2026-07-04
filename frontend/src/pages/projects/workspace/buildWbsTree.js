@@ -13,10 +13,36 @@ export const NODE_TYPES = {
   VIRTUAL: 'virtual',
 }
 
+const hasScheduledTaskDescendants = (node) => {
+  const walk = (children = []) => children.some((child) => {
+    const isTaskNode = child.nodeType === NODE_TYPES.TASK || child.nodeType === NODE_TYPES.SUBTASK
+    if (isTaskNode && (child.startDate || child.finishDate)) return true
+    return walk(child.children || [])
+  })
+  return walk(node.children || [])
+}
+
+const hasScheduledChildSummaries = (node) => {
+  if (node.nodeType !== NODE_TYPES.PHASE) return false
+  return (node.children || []).some((child) => {
+    const isChildSummary = child.nodeType === NODE_TYPES.ITEM || child.nodeType === NODE_TYPES.VIRTUAL
+    return isChildSummary && (child.startDate || child.finishDate)
+  })
+}
+
 /** Chỉ Task/Subtask lá mới sửa được Start, Finish, %, effort (không phải rollup) */
 export const isMetricFieldEditable = (node, field) => {
   const metricFields = ['startDate', 'finishDate', 'progressPercent', 'plannedEffort']
   if (!metricFields.includes(field)) return true
+  if ((field === 'startDate' || field === 'finishDate') && node.isRollup) {
+    if (node.nodeType === NODE_TYPES.ITEM) {
+      return !hasScheduledTaskDescendants(node)
+    }
+    if (node.nodeType === NODE_TYPES.PHASE) {
+      return !hasScheduledTaskDescendants(node) && !hasScheduledChildSummaries(node)
+    }
+    return false
+  }
   if (node.isRollup) return false
   return node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK
 }
