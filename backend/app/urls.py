@@ -23,6 +23,7 @@ from .views import (
 )
 from .backup_views import BackupViewSet
 from .backup_schedule_views import BackupScheduleViewSet
+from .work_schedule_settings_views import WorkScheduleSettingsView
 
 # Health check endpoint for Docker / watchdog
 @api_view(['GET'])
@@ -147,5 +148,6 @@ urlpatterns = [
     path('dashboard/home/', DashboardView.as_view({'get': 'home'}), name='dashboard-home'),
     path('dashboard/', DashboardView.as_view({'get': 'list'}), name='dashboard'),
     path('users/me/', UserViewSet.as_view({'get': 'me'}), name='user-me'),
+    path('work-schedule/settings/', WorkScheduleSettingsView.as_view(), name='work-schedule-settings'),
     path('', include(router.urls)),
 ]

@@ -42,6 +42,8 @@ import {
 } from '../utils/media'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../utils/incidentRepairQuery'
 import { useAuthStore } from '../store/authStore'
+import { canManageOvertime, normalizeDateList } from '../utils/sundayOvertimeUtils'
+import SundayOvertimeFields from '../components/SundayOvertimeFields'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
@@ -62,6 +64,8 @@ const AFTER_IMAGE_FIELDS = [
 ]
 
 const Repairs = () => {
+  const user = useAuthStore((state) => state.user)
+  const canEditOvertime = canManageOvertime(user)
   const [repairs, setRepairs] = useState([])
   const [loading, setLoading] = useState(false)
   const [modalVisible, setModalVisible] = useState(false)
@@ -115,7 +119,6 @@ const Repairs = () => {
   const afterImageFilesRef = useRef([])
   const beforeImageInputRef = useRef(null)
   const afterImageInputRef = useRef(null)
-  const user = useAuthStore((state) => state.user)
 
   const clearDetailModalState = () => {
     setRepairImagesLoading(false)
@@ -337,6 +340,7 @@ const Repairs = () => {
       repair_cost: repairCost,
       receive_date: repair.receive_date ? dayjs(repair.receive_date) : null,
       expected_return_date: repair.expected_return_date ? dayjs(repair.expected_return_date) : null,
+      overtime_dates: normalizeDateList(repair.overtime_dates),
       title: title,
       description: description,
     })
@@ -840,6 +844,13 @@ const Repairs = () => {
         receive_date: values.receive_date ? values.receive_date.format('YYYY-MM-DDTHH:mm:ss') : null,
         expected_return_date: values.expected_return_date ? values.expected_return_date.format('YYYY-MM-DDTHH:mm:ss') : null,
         description: fullDescription || '',
+      }
+      if (
+        canEditOvertime
+        && values.repair_location === 'at_site'
+        && Array.isArray(values.overtime_dates)
+      ) {
+        repairData.overtime_dates = normalizeDateList(values.overtime_dates)
       }
 
       if (selectedRepair) {
@@ -1553,6 +1564,18 @@ const Repairs = () => {
               </Form.Item>
             </Col>
           </Row>
+
+          <Form.Item noStyle shouldUpdate={(prev, cur) => prev.repair_location !== cur.repair_location}>
+            {({ getFieldValue }) => (
+              getFieldValue('repair_location') === 'at_site' ? (
+                <SundayOvertimeFields
+                  canEdit={canEditOvertime}
+                  startField="receive_date"
+                  endField="expected_return_date"
+                />
+              ) : null
+            )}
+          </Form.Item>
 
           <Row gutter={16}>
             <Col span={8}>

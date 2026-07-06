@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
   Card,
@@ -24,6 +24,7 @@ import {
   Form,
   Popconfirm,
   Checkbox,
+  TimePicker,
 } from 'antd'
 import {
   FileExcelOutlined,
@@ -47,19 +48,71 @@ import {
   DeleteOutlined,
   PlusOutlined,
   PauseCircleOutlined,
+  FieldTimeOutlined,
+  SettingOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import { filterTechnicianUsers } from '../utils/rolePermissions'
+import { expandTasksByCalendarDay } from '../utils/scheduleExpandUtils'
+import {
+  canManageOvertime,
+  mergeOvertimeDates,
+  normalizeDateList,
+  removeOvertimeDates,
+  getOvertimeReasonLabel,
+  buildOvertimeNotePayload,
+  rowIsPausableMaintenance,
+  getOvertimeExportFields,
+  mapRowToOvertimeExportCells,
+  getOvertimeNoteFormDefaults,
+  selectionCanPause,
+  selectionCanUnpause,
+  hasManualOvertimeAssignment,
+  PAUSABLE_WORK_TYPES,
+} from '../utils/sundayOvertimeUtils'
+import { useWorkScheduleSettings } from '../hooks/useWorkScheduleSettings'
+import { useAuthStore } from '../store/authStore'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML, LOGO_CONFIG, preloadLogo } from '../utils/reportLogo'
 import { APP_TITLE } from '../utils/pageTitle'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
+import {
+  WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY,
+  STATUS_LABELS,
+  STATUS_COLORS,
+  WORK_TYPE_LABELS,
+  WORK_TYPE_COLORS,
+  OVERTIME_FILTER_OPTIONS,
+  EMPLOYEE_EXPORT_EXTRA_COLUMNS,
+  EMPLOYEE_COLUMN_WIDTH_KEY,
+  EMPLOYEE_COLUMN_DEFAULT_WIDTH,
+  EMPLOYEE_COLUMN_MIN_WIDTH,
+  EMPLOYEE_COLUMN_MAX_WIDTH,
+} from './workSchedule/constants'
+import { matchesOvertimeFilter } from './workSchedule/filters'
+import { createColumnResizeHandler, ResizableColumnTitle } from './workSchedule/resizableColumn'
+import './workSchedule/workSchedule.css'
 
 const { RangePicker } = DatePicker
-const WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY = 'work_schedule_employee_overrides_v1'
+
+const CELL_NOWRAP = {
+  display: 'block',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+  maxWidth: '100%',
+}
 
 const Reports = () => {
   const location = useLocation()
+  const user = useAuthStore((state) => state.user)
+  const canEditOvertime = canManageOvertime(user)
+  const { config: scheduleConfig, loading: scheduleSettingsLoading, saveSettings: saveScheduleSettings } = useWorkScheduleSettings()
+  const [overtimeSettingsOpen, setOvertimeSettingsOpen] = useState(false)
+  const [overtimeSettingsForm] = Form.useForm()
+  const [overtimeNoteModalOpen, setOvertimeNoteModalOpen] = useState(false)
+  const [overtimeNoteForm] = Form.useForm()
+  const [savingOvertimeSettings, setSavingOvertimeSettings] = useState(false)
   const [loading, setLoading] = useState(false)
   
   // Pre-load logo khi component mount
@@ -94,6 +147,7 @@ const Reports = () => {
   const [selectedUser, setSelectedUser] = useState(null)
   const [selectedSystem, setSelectedSystem] = useState(null)
   const [selectedWorkType, setSelectedWorkType] = useState(getDefaultWorkType())
+  const [selectedOvertimeFilter, setSelectedOvertimeFilter] = useState('all')
   const [buildings, setBuildings] = useState([])
   const [buildingsTree, setBuildingsTree] = useState([])
   const [users, setUsers] = useState([])
@@ -124,6 +178,7 @@ const Reports = () => {
   const [filterVisible, setFilterVisible] = useState(false)
   const [selectedRowKeys, setSelectedRowKeys] = useState([]) // Cho checkbox selection
   const [pauseLoading, setPauseLoading] = useState(false)
+  const [overtimeLoading, setOvertimeLoading] = useState(false)
   const refreshAfterPauseRef = useRef(false)
   const justPausedRowKeysRef = useRef([])
   const [editEmployeeModalVisible, setEditEmployeeModalVisible] = useState(false)
@@ -131,6 +186,35 @@ const Reports = () => {
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false)
   const [autoRefreshInterval, setAutoRefreshInterval] = useState(30000) // 30 giây mặc định
   const [form] = Form.useForm()
+
+  const getInitialEmployeeColumnWidth = () => {
+    try {
+      const v = parseInt(localStorage.getItem(EMPLOYEE_COLUMN_WIDTH_KEY), 10)
+      if (Number.isFinite(v) && v >= EMPLOYEE_COLUMN_MIN_WIDTH && v <= EMPLOYEE_COLUMN_MAX_WIDTH) {
+        return v
+      }
+    } catch (_) {}
+    return EMPLOYEE_COLUMN_DEFAULT_WIDTH
+  }
+  const [employeeColumnWidth, setEmployeeColumnWidth] = useState(getInitialEmployeeColumnWidth)
+  const employeeColumnWidthRef = useRef(employeeColumnWidth)
+  employeeColumnWidthRef.current = employeeColumnWidth
+
+  const handleEmployeeColumnResizeStart = useCallback(
+    createColumnResizeHandler(
+      () => employeeColumnWidthRef.current,
+      setEmployeeColumnWidth,
+      EMPLOYEE_COLUMN_MIN_WIDTH,
+      EMPLOYEE_COLUMN_MAX_WIDTH,
+    ),
+    [],
+  )
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(EMPLOYEE_COLUMN_WIDTH_KEY, String(employeeColumnWidth))
+    } catch (_) {}
+  }, [employeeColumnWidth])
 
   const getInitialOperatingYear = () => {
     try {
@@ -186,10 +270,10 @@ const Reports = () => {
   }, [autoRefreshEnabled, autoRefreshInterval, activeTab])
 
   useEffect(() => {
-    if (activeTab) {
+    if (activeTab && !scheduleSettingsLoading) {
       fetchReportData()
     }
-  }, [activeTab, dateRange, selectedCategory, selectedZone, selectedBuilding, selectedUser, selectedSystem, selectedWorkType, activeOperatingYear])
+  }, [activeTab, dateRange, selectedCategory, selectedZone, selectedBuilding, selectedUser, selectedSystem, selectedWorkType, selectedOvertimeFilter, activeOperatingYear, scheduleSettingsLoading, scheduleConfig.businessHourStart, scheduleConfig.businessHourEnd, scheduleConfig.saturdayOff, scheduleConfig.sundayOff])
 
   // Sắp xếp đệ quy các node trong tree theo ID tăng dần
   const sortTreeByIdAsc = (nodes) => {
@@ -464,6 +548,10 @@ const Reports = () => {
                 leader_id: cw.leader_id || cw.leader,
                 leader_name: cw.leader_name || null,
                 description: cw.description || null,
+                overtime_dates: cw.overtime_dates || [],
+                overtime_date_notes: cw.overtime_date_notes || {},
+                excluded_dates: cw.excluded_dates || [],
+                excluded_date_notes: cw.excluded_date_notes || {},
                 employee: cw.employee_id || cw.employee, // Giữ lại để filter
               }
             })
@@ -507,9 +595,10 @@ const Reports = () => {
               const buildingName = r.building_name || (r.equipment?.building_name) || (r.equipment?.building?.name) || null
               return {
                 id: `repair_${r.id}`,
-                execution_date: r.actual_return_date || r.receive_date,
-                incident_execution_datetime: r.receive_date,   // Ngày thực hiện (Giờ bắt đầu) từ trang Sửa chữa
-                incident_end_datetime: r.actual_return_date,  // Ngày kết thúc (Giờ kết thúc) từ trang Sửa chữa
+                execution_date: r.receive_date,
+                end_date: r.actual_return_date || r.receive_date,
+                incident_execution_datetime: r.receive_date,
+                incident_end_datetime: r.actual_return_date || r.receive_date,
                 building_name: buildingName,
                 system_type_name: r.system_type_name || (r.equipment?.system_type_name) || (r.equipment?.system_type?.name) || null,
                 so_thu_tu_dot: null,
@@ -522,6 +611,10 @@ const Reports = () => {
                 source: 'repair',
                 leader_name: null,
                 leader_id: null,
+                overtime_dates: r.overtime_dates || [],
+                overtime_date_notes: r.overtime_date_notes || {},
+                excluded_dates: r.excluded_dates || [],
+                excluded_date_notes: r.excluded_date_notes || {},
               }
             })
             data = [...data, ...transformedRepairs]
@@ -538,138 +631,8 @@ const Reports = () => {
           // Sửa chữa: incident_* đã set khi transform repairs (receive_date, actual_return_date)
           return task
         })
-        // Phát sinh nhiều dòng theo ngày: từ ngày bắt đầu đến ngày kết thúc, mỗi ngày 1 task (theo calendar day)
-        // Ngày đầu: giữ giờ bắt đầu -> 17:00; ngày cuối: 8:00 -> giờ kết thúc; ngày giữa: 8:00-17:00
-        // Quy ước: Chủ nhật là ngày nghỉ -> KHÔNG hiển thị task BẢO TRÌ (maintenance) vào Chủ nhật
-        // Ngày tạm ngưng (excluded_dates): vẫn đưa vào Lịch công tác nhưng đánh dấu status = 'paused' (Đang tạm ngừng)
-        const expandedData = []
-        data.forEach(task => {
-          // Đảm bảo excluded_dates được lấy đúng cách từ task
-          // Xử lý cả trường hợp excluded_dates là string hoặc array
-          let rawExcluded = []
-          if (task.excluded_dates != null) {
-            if (Array.isArray(task.excluded_dates)) {
-              rawExcluded = task.excluded_dates
-            } else if (typeof task.excluded_dates === 'string' && task.excluded_dates.trim() !== '') {
-              // Nếu là string, chuyển thành array
-              rawExcluded = [task.excluded_dates]
-            }
-          }
-          
-          // Normalize excluded_dates to YYYY-MM-DD format for consistent comparison
-          const excludedSet = new Set(
-            rawExcluded
-              .map((d) => {
-                if (d == null) return null
-                // Normalize date to YYYY-MM-DD format for consistent comparison
-                let dateStr = null
-                if (typeof d === 'string') {
-                  // Handle various date formats: YYYY-MM-DD, YYYY-MM-DDTHH:mm:ss, etc.
-                  dateStr = d.length >= 10 ? d.slice(0, 10) : d
-                  const parsed = dayjs(dateStr)
-                  if (parsed.isValid()) {
-                    return parsed.format('YYYY-MM-DD')
-                  }
-                  // If invalid, try to use as-is if it's already YYYY-MM-DD format
-                  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-                    return dateStr
-                  }
-                  return null
-                }
-                if (typeof d === 'object' && d.date) {
-                  const parsed = dayjs(d.date)
-                  return parsed.isValid() ? parsed.format('YYYY-MM-DD') : null
-                }
-                const parsed = dayjs(d)
-                return parsed.isValid() ? parsed.format('YYYY-MM-DD') : null
-              })
-              .filter(Boolean)
-          )
-          const startDt = task.execution_date ? dayjs(task.execution_date) : null
-          const endDt = task.end_date ? dayjs(task.end_date) : null
-          if (!startDt || !startDt.isValid()) {
-            expandedData.push(task)
-            return
-          }
-          // Clone để tránh mutate object
-          const startDay = startDt.startOf('day').clone()
-          const endDay = endDt && endDt.isValid() ? endDt.startOf('day').clone() : startDay.clone()
-          const calendarDays = endDay.diff(startDay, 'day') + 1
-          if (calendarDays <= 1) {
-            if (task.work_type === 'maintenance' && startDay.day() === 0) return
-            const dayStr = startDay.format('YYYY-MM-DD')
-            // Check if this date is in excluded_dates
-            if (excludedSet.has(dayStr)) {
-              expandedData.push({ ...task, status: 'paused' })
-              return
-            }
-            expandedData.push(task)
-            return
-          }
-          for (let i = 0; i < calendarDays; i++) {
-            // Clone startDay và add days để tránh mutate object
-            const dayDate = startDay.clone().add(i, 'day')
-            const dayStr = dayDate.format('YYYY-MM-DD')
-            // Check if this date is in excluded_dates - ensure consistent date format comparison
-            const isPaused = excludedSet.has(dayStr)
-            
-            if (task.work_type === 'maintenance' && dayDate.day() === 0 && !isPaused) continue
-            if (task.work_type === 'maintenance' && dayDate.day() === 0 && isPaused) {
-              expandedData.push({
-                ...task,
-                id: `${task.id}_day_${dayStr}`,
-                original_task_id: task.id,
-                execution_date: dayStr,
-                incident_execution_datetime: dayDate.toISOString(),
-                incident_end_datetime: dayDate.toISOString(),
-                status: 'paused',
-              })
-              continue
-            }
-            const isFirst = i === 0
-            const isLast = i === calendarDays - 1
-            let rowStart = task.incident_execution_datetime || task.execution_date
-            let rowEnd = task.incident_end_datetime || task.end_date
-            if (isFirst && isLast) {
-              rowStart = task.incident_execution_datetime || task.execution_date
-              rowEnd = task.incident_end_datetime || task.end_date
-            } else if (isFirst) {
-              rowStart = task.incident_execution_datetime || task.execution_date
-              rowEnd = dayDate.hour(17).minute(0).second(0).format('YYYY-MM-DDTHH:mm:ss')
-            } else if (isLast) {
-              rowStart = dayDate.hour(8).minute(0).second(0).format('YYYY-MM-DDTHH:mm:ss')
-              rowEnd = task.incident_end_datetime || task.end_date
-            } else {
-              rowStart = dayDate.hour(8).minute(0).second(0).format('YYYY-MM-DDTHH:mm:ss')
-              rowEnd = dayDate.hour(17).minute(0).second(0).format('YYYY-MM-DDTHH:mm:ss')
-            }
-            if (isPaused) {
-              // Đảm bảo status 'paused' được set đúng cách
-              const pausedTask = {
-                ...task,
-                id: `${task.id}_day_${dayStr}`,
-                original_task_id: task.id,
-                execution_date: dayStr,
-                incident_execution_datetime: rowStart,
-                incident_end_datetime: rowEnd,
-                status: 'paused', // Explicitly set status to 'paused'
-              }
-              expandedData.push(pausedTask)
-            } else {
-              expandedData.push({
-                ...task,
-                id: `${task.id}_day_${dayStr}`,
-                original_task_id: task.id,
-                execution_date: dayStr,
-                incident_execution_datetime: rowStart,
-                incident_end_datetime: rowEnd,
-                // Giữ nguyên status từ task gốc nếu có
-                status: task.status || 'pending',
-              })
-            }
-          }
-        })
-        data = expandedData
+        // Phát sinh nhiều dòng theo ngày (CN: ngày nghỉ; T2–T7: ngoài giờ HC theo cài đặt)
+        data = expandTasksByCalendarDay(data)
         
         // Filter by category and zone (client-side filter)
         // Logic cascade: Danh mục → Khu vực → Công trình
@@ -849,7 +812,11 @@ const Reports = () => {
             user_ids: userNames.map(u => u.user_id),
 
               status: rowStatus, // Đảm bảo status được giữ lại đúng cách (bao gồm 'paused')
-              work_type: workType || 'maintenance',
+              is_overtime: Boolean(task.is_overtime),
+              overtime_reason: task.overtime_reason || null,
+              overtime_note: task.overtime_note || null,
+              work_type: workType
+                || (source === 'construction_work' ? 'construction' : source === 'repair' ? 'repair' : 'maintenance'),
               building_id: task.building || task.building_id,
               system_type_id: task.system_type_id || task.system_type,
               leader_name: leaderName,
@@ -907,6 +874,9 @@ const Reports = () => {
             building_name: r.building_name,
             work_type: r.work_type,
             status: r.status,
+            is_overtime: Boolean(r.is_overtime),
+            overtime_reason: r.overtime_reason || null,
+            overtime_note: r.overtime_note || null,
             system_type_name: r.system_type_name || null,
             system_type_names: Array.isArray(r.system_type_names) ? r.system_type_names : [],
             user_ids: Array.isArray(r.user_ids) ? r.user_ids : [],
@@ -932,11 +902,24 @@ const Reports = () => {
               system_type_id: r.system_type_id,
               leader_name: r.leader_name,
               leader_id: r.leader_id,
+              is_overtime: Boolean(r.is_overtime),
+              overtime_reason: r.overtime_reason || null,
+              overtime_note: r.overtime_note || null,
               task_refs: [taskRef],
             })
           } else {
             const existing = groupedMap.get(groupKey)
             existing.task_refs.push(taskRef)
+
+            if (r.is_overtime) {
+              existing.is_overtime = true
+              if (r.overtime_reason && !existing.overtime_reason) {
+                existing.overtime_reason = r.overtime_reason
+              }
+            }
+            if (r.overtime_note && !existing.overtime_note) {
+              existing.overtime_note = r.overtime_note
+            }
 
             // gom đợt
             if (r.so_thu_tu_dot != null) {
@@ -1112,14 +1095,11 @@ const Reports = () => {
             return itemDate >= startDate && itemDate <= endDate
           })
         }
+        if (selectedOvertimeFilter && selectedOvertimeFilter !== 'all') {
+          data = data.filter((item) => matchesOvertimeFilter(item, selectedOvertimeFilter))
+        }
         // Luôn sắp xếp: ngày gần nhất (mới nhất) đầu danh sách
         data = [...data].sort(sortByDateNewestFirst)
-        // Sau khi nhấn Tạm ngưng: đảm bảo các dòng vừa tạm ngừng có trạng thái 'paused' (Đang tạm ngừng)
-        if (justPausedRowKeysRef.current.length > 0) {
-          const keys = justPausedRowKeysRef.current
-          data = Array.isArray(data) ? data.map((row) => (row && keys.includes(row.id) ? { ...row, status: 'paused' } : row)) : data
-          justPausedRowKeysRef.current = []
-        }
         setReportData(data)
         setReportSummary(summary)
         return
@@ -1235,73 +1215,92 @@ const Reports = () => {
   }
 
   // ========== EXPORT FUNCTIONS ==========
-  const exportToCSV = (data, filename) => {
+  const getExportColumns = () => {
+    const cols = getReportColumns()
+    if (activeTab !== 'employee') return cols
+    const otIdx = cols.findIndex((c) => c.key === 'is_overtime')
+    if (otIdx === -1) return [...cols, ...EMPLOYEE_EXPORT_EXTRA_COLUMNS]
+    return [
+      ...cols.filter((c) => c.key !== 'actions'),
+      ...EMPLOYEE_EXPORT_EXTRA_COLUMNS,
+    ]
+  }
+
+  const formatExportCell = (col, item, rowIndex) => {
+    if (col.key === 'stt') return rowIndex + 1
+    if (col.key === 'overtime_reason_label' || col.key === 'overtime_time_period' || col.key === 'overtime_note_text') {
+      return mapRowToOvertimeExportCells(item, col, rowIndex)
+    }
+    if (col.dataIndex === 'is_overtime' || col.key === 'is_overtime') {
+      return getOvertimeExportFields(item).overtime_flag
+    }
+    const value = item[col.dataIndex] || item[col.key]
+    if (col.dataIndex === 'status' || col.key === 'status') {
+      return STATUS_LABELS[value] || value || '-'
+    }
+    if (col.dataIndex === 'work_type' || col.key === 'work_type') {
+      return WORK_TYPE_LABELS[value] || value || '-'
+    }
+    if (col.dataIndex === 'start_date' || col.key === 'start_date' || col.dataIndex === 'execution_date' || col.key === 'execution_date') {
+      const showTime = item.work_type === 'incident' || item.work_type === 'repair' || item.work_type === 'maintenance' || item.work_type === 'construction'
+      const startDt = item.incident_execution_datetime || (item.work_type === 'incident' || item.work_type === 'maintenance' || item.work_type === 'construction' ? item.execution_date : null)
+      const endDt = item.incident_end_datetime || (item.work_type === 'incident' || item.work_type === 'maintenance' || item.work_type === 'construction' ? item.end_date : null)
+      const hasTime = showTime && (startDt || endDt) && (String(startDt || '').includes('T') || String(endDt || '').includes('T'))
+      if (hasTime) {
+        const d = dayjs(startDt || value)
+        const startTime = d.isValid() ? d.format('HH:mm') : ''
+        const endTime = endDt && dayjs(endDt).isValid() ? dayjs(endDt).format('HH:mm') : ''
+        const datePart = d.format('DD/MM/YYYY')
+        const timePart = [startTime, endTime].filter(Boolean).join('-')
+        return timePart ? `${datePart} | ${timePart}` : d.format('DD/MM/YYYY')
+      }
+      return value ? dayjs(value).format('DD/MM/YYYY') : '-'
+    }
+    if (col.dataIndex === 'user_names' || col.key === 'user_names') {
+      const userNamesArray = item.user_names || []
+      if (Array.isArray(userNamesArray) && userNamesArray.length > 0) {
+        const names = userNamesArray
+          .map((u) => {
+            if (typeof u === 'object' && u !== null && u.user_name) return u.user_name
+            if (typeof u === 'string') return u
+            return null
+          })
+          .filter(Boolean)
+        return names.length > 0 ? names.join(', ') : '-'
+      }
+      if (item.user_name && typeof item.user_name === 'string') return item.user_name
+      return '-'
+    }
+    if (col.dataIndex === 'system_type_names' || col.key === 'system_type_names') {
+      const systems = Array.isArray(item.system_type_names) && item.system_type_names.length
+        ? item.system_type_names
+        : (item.system_type_name ? [item.system_type_name] : [])
+      return systems.length ? systems.join(', ') : '-'
+    }
+    if (col.dataIndex === 'so_thu_tu_dot' || col.key === 'so_thu_tu_dot') {
+      const dots = Array.isArray(item.so_thu_tu_dot_list) && item.so_thu_tu_dot_list.length > 0
+        ? item.so_thu_tu_dot_list
+        : (item.so_thu_tu_dot != null ? [item.so_thu_tu_dot] : [])
+      if (!dots.length) return '-'
+      if (dots.length === 1) return `Đợt ${dots[0]}`
+      return `Đợt ${dots.join(', ')}`
+    }
+    return value ?? '-'
+  }
+
+  const exportToCSV = (data, filename, columns = null) => {
     if (!data || data.length === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
-    const reportTitle = getReportTitle()
+    const reportTitle = columns ? 'Báo cáo khoản thời gian ngoài giờ' : getReportTitle()
     const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
     const hotline = '028 6264 8569'
 
-    const headers = getReportColumns().map(col => col.title)
-    const rows = data.map((item, rowIndex) => {
-      return getReportColumns().map(col => {
-        if (col.key === 'stt') return rowIndex + 1
-        const value = item[col.dataIndex] || item[col.key]
-        if (col.render) {
-          // For rendered values, get the text content
-          if (col.dataIndex === 'status' || col.key === 'status') {
-            const statusLabels = {
-              done: 'Hoàn thành',
-              in_progress: 'Đang thực hiện',
-              pending: 'Chờ xử lý',
-            }
-            return statusLabels[value] || value
-          }
-          if (col.dataIndex === 'start_date' || col.key === 'start_date' || col.dataIndex === 'execution_date' || col.key === 'execution_date') {
-            const showTime = item.work_type === 'incident' || item.work_type === 'repair' || item.work_type === 'maintenance' || item.work_type === 'construction'
-            const startDt = item.incident_execution_datetime || (item.work_type === 'incident' || item.work_type === 'maintenance' || item.work_type === 'construction' ? item.execution_date : null)
-            const endDt = item.incident_end_datetime || (item.work_type === 'incident' || item.work_type === 'maintenance' || item.work_type === 'construction' ? item.end_date : null)
-            const hasTime = showTime && (startDt || endDt) && (String(startDt || '').includes('T') || String(endDt || '').includes('T'))
-            if (hasTime) {
-              const d = dayjs(startDt || value)
-              const startTime = d.isValid() ? d.format('HH:mm') : ''
-              const endTime = endDt && dayjs(endDt).isValid() ? dayjs(endDt).format('HH:mm') : ''
-              const datePart = d.format('DD/MM/YYYY')
-              const timePart = [startTime, endTime].filter(Boolean).join('-')
-              return timePart ? `${datePart} | ${timePart}` : d.format('DD/MM/YYYY')
-            }
-            return dayjs(value).format('DD/MM/YYYY')
-          }
-          // Xử lý đặc biệt cho user_names (Nhân viên)
-          if (col.dataIndex === 'user_names' || col.key === 'user_names') {
-            const userNamesArray = item.user_names || []
-            if (Array.isArray(userNamesArray) && userNamesArray.length > 0) {
-              // Lấy tên từ array of objects
-              const names = userNamesArray
-                .map(u => {
-                  if (typeof u === 'object' && u !== null && u.user_name) {
-                    return u.user_name
-                  } else if (typeof u === 'string') {
-                    return u
-                  }
-                  return null
-                })
-                .filter(n => n)
-              return names.length > 0 ? names.join(', ') : '-'
-            }
-            // Fallback về user_name string nếu có
-            if (item.user_name && typeof item.user_name === 'string') {
-              return item.user_name
-            }
-            return '-'
-          }
-        }
-        return value || '-'
-      })
-    })
+    const exportColumns = columns || getExportColumns()
+    const headers = exportColumns.map(col => col.title)
+    const rows = data.map((item, rowIndex) => exportColumns.map((col) => formatExportCell(col, item, rowIndex)))
 
     const csvContent = [
       `"${companyName}"`,
@@ -1324,13 +1323,17 @@ const Reports = () => {
     document.body.removeChild(link)
   }
 
+  const getEmployeeExportData = () => (
+    Array.isArray(reportData) ? reportData.filter((r) => r && r.status !== 'paused') : []
+  )
+
   const handleExportExcel = async () => {
     try {
       setExportLoading(true)
-      const reportTitle = getReportTitle()
-      const dataToExport = activeTab === 'employee' ? (Array.isArray(reportData) ? reportData.filter((r) => r && r.status !== 'paused') : []) : reportData
-      exportToCSV(dataToExport, `BaoCao_${activeTab}`)
-      message.success('Xuất file Excel thành công!')
+      const dataToExport = activeTab === 'employee' ? getEmployeeExportData() : reportData
+      const otSuffix = activeTab === 'employee' && selectedOvertimeFilter !== 'all' ? `_${selectedOvertimeFilter}` : ''
+      exportToCSV(dataToExport, `BaoCao_${activeTab}${otSuffix}`)
+      message.success('Xuất file CSV thành công!')
     } catch (error) {
       message.error('Lỗi khi xuất file Excel')
       console.error(error)
@@ -1341,10 +1344,16 @@ const Reports = () => {
 
   const handleExportPDF = async () => {
     try {
+      setExportLoading(true)
       const printWindow = window.open('', '_blank')
       const reportTitle = getReportTitle()
-      const stats = getStatistics()
-      const dataForPrint = activeTab === 'employee' ? (Array.isArray(reportData) ? reportData.filter((r) => r && r.status !== 'paused') : []) : reportData
+      const dataForPrint = activeTab === 'employee' ? getEmployeeExportData() : (Array.isArray(reportData) ? reportData : [])
+      if (dataForPrint.length === 0) {
+        message.warning('Không có dữ liệu để xuất')
+        setExportLoading(false)
+        return
+      }
+      const exportColumns = getExportColumns()
       const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
       const hotline = '028 6264 8569'
       
@@ -1384,72 +1393,16 @@ const Reports = () => {
           <table>
             <thead>
               <tr>
-                ${getReportColumns().map(col => `<th>${col.title}</th>`).join('')}
+                ${exportColumns.map(col => `<th>${col.title}</th>`).join('')}
               </tr>
             </thead>
             <tbody>
               ${dataForPrint.map((item, rowIndex) => `
                 <tr>
-                  ${getReportColumns().map(col => {
-                    let value = col.key === 'stt' ? rowIndex + 1 : (item[col.dataIndex] || item[col.key] || '-')
-                    if (col.key !== 'stt' && (col.dataIndex === 'start_date' || col.key === 'start_date' || col.dataIndex === 'execution_date' || col.key === 'execution_date')) {
-                      const showTime = item.work_type === 'incident' || item.work_type === 'repair' || item.work_type === 'maintenance' || item.work_type === 'construction'
-                      const startDt = item.incident_execution_datetime || (item.work_type === 'incident' || item.work_type === 'maintenance' || item.work_type === 'construction' ? item.execution_date : null)
-                      const endDt = item.incident_end_datetime || (item.work_type === 'incident' || item.work_type === 'maintenance' || item.work_type === 'construction' ? item.end_date : null)
-                      const hasTime = showTime && (startDt || endDt) && (String(startDt || '').includes('T') || String(endDt || '').includes('T'))
-                      if (hasTime) {
-                        const d = dayjs(startDt || value)
-                        const startTime = d.isValid() ? d.format('HH:mm') : ''
-                        const endTime = endDt && dayjs(endDt).isValid() ? dayjs(endDt).format('HH:mm') : ''
-                        value = [d.format('DD/MM/YYYY'), [startTime, endTime].filter(Boolean).join('-')].filter(Boolean).join(' | ')
-                      } else {
-                        value = dayjs(value).format('DD/MM/YYYY')
-                      }
-                    } else if (col.dataIndex === 'status' || col.key === 'status') {
-                      const statusLabels = {
-                        completed: 'Hoàn thành',
-                        done: 'Hoàn thành',
-                        in_progress: 'Đang thực hiện',
-                        active: 'Đang hoạt động',
-                        pending: 'Chờ xử lý',
-                        cancelled: 'Đã hủy',
-                        received: 'Đã tiếp nhận',
-                        returned: 'Đã trả',
-                      }
-                      value = statusLabels[value] || value
-                    } else if (col.dataIndex === 'work_type' || col.key === 'work_type') {
-                      const workTypeLabels = {
-                        maintenance: 'Bảo trì',
-                        incident: 'Sự cố',
-                        construction: 'Thi công',
-                        repair: 'Sửa chữa',
-                      }
-                      value = workTypeLabels[value] || value
-                    } else if (col.dataIndex === 'user_names' || col.key === 'user_names') {
-                      // Xử lý đặc biệt cho user_names (Nhân viên)
-                      const userNamesArray = item.user_names || []
-                      if (Array.isArray(userNamesArray) && userNamesArray.length > 0) {
-                        // Lấy tên từ array of objects
-                        const names = userNamesArray
-                          .map(u => {
-                            if (typeof u === 'object' && u !== null && u.user_name) {
-                              return u.user_name
-                            } else if (typeof u === 'string') {
-                              return u
-                            }
-                            return null
-                          })
-                          .filter(n => n)
-                        value = names.length > 0 ? names.join(', ') : '-'
-                      } else if (item.user_name && typeof item.user_name === 'string') {
-                        // Fallback về user_name string nếu có
-                        value = item.user_name
-                      } else {
-                        value = '-'
-                      }
-                    }
+                  ${exportColumns.map(col => {
+                    const value = formatExportCell(col, item, rowIndex)
                     const cellClass = (col.dataIndex === 'user_names' || col.key === 'user_names') ? 'td-employee' : ''
-                    return `<td${cellClass ? ` class="${cellClass}"` : ''}>${String(value)}</td>`
+                    return `<td${cellClass ? ` class="${cellClass}"` : ''}>${String(value).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</td>`
                   }).join('')}
                 </tr>
               `).join('')}
@@ -1471,6 +1424,8 @@ const Reports = () => {
     } catch (error) {
       message.error('Lỗi khi xuất file PDF')
       console.error(error)
+    } finally {
+      setExportLoading(false)
     }
   }
 
@@ -1502,12 +1457,14 @@ const Reports = () => {
       // Tổng số hệ thống unique
       const uniqueSystems = new Set(filteredData.map(item => item.system_type_id || item.system_type_name).filter(Boolean))
       const totalSystems = uniqueSystems.size
+      const totalOvertime = filteredData.filter((r) => r.is_overtime).length
       
       return { 
         totalSchedules, 
         totalEmployees, 
         totalBuildings, 
-        totalSystems 
+        totalSystems,
+        totalOvertime,
       }
     }
     
@@ -1526,11 +1483,39 @@ const Reports = () => {
   const getReportColumns = () => {
     // Columns for Lịch công tác (employee tab)
     if (activeTab === 'employee') {
+      const extractEmployeeNames = (record, userNames) => {
+        const userNamesArray = record.user_names || userNames || []
+        if (Array.isArray(userNamesArray) && userNamesArray.length > 0) {
+          return userNamesArray
+            .map((u) => {
+              if (typeof u === 'object' && u !== null && u.user_name) return u.user_name
+              if (typeof u === 'string' && u.trim()) return u.trim()
+              return null
+            })
+            .filter(Boolean)
+        }
+        if (record.user_name && typeof record.user_name === 'string') {
+          return record.user_name.split(',').map((n) => n.trim()).filter(Boolean)
+        }
+        return []
+      }
+
+      const renderOvertimeTooltip = (record) => {
+        const ot = getOvertimeExportFields(record, scheduleConfig)
+        const parts = []
+        if (record.is_overtime) {
+          parts.push(`Lý do: ${getOvertimeReasonLabel(record.overtime_reason, scheduleConfig)}`)
+        }
+        if (ot.overtime_time_period !== '-') parts.push(`Khoản TG: ${ot.overtime_time_period}`)
+        if (ot.overtime_note_text !== '-') parts.push(`Ghi chú: ${ot.overtime_note_text}`)
+        return parts.length ? parts.join('\n') : getOvertimeReasonLabel(record.overtime_reason, scheduleConfig)
+      }
+
       return [
         {
           title: 'STT',
           key: 'stt',
-          width: 60,
+          width: 48,
           align: 'center',
           render: (_, __, index) => (pagination.current - 1) * pagination.pageSize + index + 1,
         },
@@ -1538,23 +1523,34 @@ const Reports = () => {
           title: 'Ngày',
           dataIndex: 'execution_date',
           key: 'execution_date',
-          width: 180,
+          width: 130,
+          ellipsis: true,
           render: (date, record) => {
             if (!date) return '-'
-            // Sự cố / Bảo trì / Sửa chữa / Thi công: hiển thị thêm Giờ bắt đầu, Giờ kết thúc (Ngày thực hiện / Ngày kết thúc)
             const showTime = record.work_type === 'incident' || record.work_type === 'repair' || record.work_type === 'maintenance' || record.work_type === 'construction'
-            const startDt = record.incident_execution_datetime || (record.work_type === 'incident' || record.work_type === 'maintenance' || record.work_type === 'construction' ? record.execution_date : null)
-            const endDt = record.incident_end_datetime || (record.work_type === 'incident' || record.work_type === 'maintenance' || record.work_type === 'construction' ? record.end_date : null)
+            const startDt = record.incident_execution_datetime || (showTime ? record.execution_date : null)
+            const endDt = record.incident_end_datetime || (showTime ? record.end_date : null)
             const hasTime = showTime && (startDt || endDt) && (String(startDt || '').includes('T') || String(endDt || '').includes('T'))
-            if (hasTime) {
-              const d = dayjs(startDt || date)
-              const startTime = d.isValid() ? d.format('HH:mm') : ''
-              const endTime = endDt && dayjs(endDt).isValid() ? dayjs(endDt).format('HH:mm') : ''
-              const datePart = d.format('DD/MM/YYYY')
-              const timePart = [startTime, endTime].filter(Boolean).join('-')
-              return timePart ? `${datePart} | ${timePart}` : d.format('DD/MM/YYYY')
-            }
-            return dayjs(date).format('DD/MM/YYYY')
+            const dateLabel = (() => {
+              if (hasTime) {
+                const d = dayjs(startDt || date)
+                const startTime = d.isValid() ? d.format('HH:mm') : ''
+                const endTime = endDt && dayjs(endDt).isValid() ? dayjs(endDt).format('HH:mm') : ''
+                const datePart = d.format('DD/MM/YYYY')
+                const timePart = [startTime, endTime].filter(Boolean).join('-')
+                return timePart ? `${datePart} | ${timePart}` : d.format('DD/MM/YYYY')
+              }
+              return dayjs(date).format('DD/MM/YYYY')
+            })()
+            const content = hasManualOvertimeAssignment(record) ? (
+              <Space size={4}>
+                <span style={CELL_NOWRAP}>{dateLabel}</span>
+                <FieldTimeOutlined style={{ color: '#722ed1', flexShrink: 0 }} />
+              </Space>
+            ) : (
+              <span style={CELL_NOWRAP}>{dateLabel}</span>
+            )
+            return <Tooltip title={dateLabel}>{content}</Tooltip>
           },
           sorter: (a, b) => {
             const dateA = a.execution_date ? dayjs(a.execution_date).valueOf() : 0
@@ -1563,105 +1559,24 @@ const Reports = () => {
           },
         },
         {
-          title: 'Nhân viên',
+          title: (
+            <ResizableColumnTitle
+              label="Nhân viên"
+              ariaLabel="Kéo để thay đổi độ rộng cột Nhân viên"
+              onResizeStart={handleEmployeeColumnResizeStart}
+            />
+          ),
           dataIndex: 'user_names',
           key: 'user_names',
-          width: 300,
+          width: employeeColumnWidth,
+          ellipsis: { showTitle: false },
           render: (userNames, record) => {
-            // Luôn lấy từ record.user_names để đảm bảo có đúng structure
-            const userNamesArray = record.user_names || userNames || []
-            // Key theo nội dung nhân viên để cột luôn cập nhật khi lưu từ modal
-            const cellKey = `${record.id}-${(userNamesArray || []).map(u => (u && (u.user_id ?? u.user_name)) || '').join(',')}-${record.user_name || ''}`
-
-            // Đảm bảo là array và có dữ liệu
-            if (!Array.isArray(userNamesArray) || userNamesArray.length === 0) {
-              // Fallback: thử lấy từ user_name string
-              if (record.user_name && typeof record.user_name === 'string') {
-                const names = record.user_name.split(', ').map(name => name.trim()).filter(n => n)
-                if (names.length > 0) {
-                  return (
-                    <span key={cellKey}>
-                      <Space size={[4, 4]} wrap>
-                        {names.map((name, index) => (
-                          <Tag key={`${record.id}-${index}`} color="green" icon={<UserOutlined />}>
-                            {name}
-                          </Tag>
-                        ))}
-                      </Space>
-                    </span>
-                  )
-                }
-              }
-
-              return (
-                <span key={cellKey}>
-                  <Space wrap>
-                    <UserOutlined style={{ color: '#999' }} />
-                    <span style={{ color: '#999' }}>Chưa phân công</span>
-                  </Space>
-                </span>
-              )
-            }
-
-            // Map và filter để đảm bảo có user_name
-            const employees = userNamesArray
-              .map(u => {
-                if (typeof u === 'object' && u !== null && u.user_name) {
-                  return { user_id: u.user_id || u.user, user_name: u.user_name }
-                } else if (typeof u === 'string' && u.trim()) {
-                  return { user_name: u.trim() }
-                }
-                return null
-              })
-              .filter(u => u && u.user_name)
-
-            if (employees.length > 0) {
-              return (
-                <span key={cellKey}>
-                  <Space direction="vertical" size="small" style={{ width: '100%' }}>
-                    <div>
-                      <Space size={[4, 4]} wrap>
-                        {employees.map((emp, index) => (
-                          <Tag key={`${record.id}-${index}`} color="green" icon={<UserOutlined />}>
-                            {emp.user_name}
-                          </Tag>
-                        ))}
-                      </Space>
-                    </div>
-                    <Button
-                      type="link"
-                      size="small"
-                      icon={<EditOutlined />}
-                      onClick={() => handleEditEmployees(record)}
-                      style={{ padding: 0, height: 'auto' }}
-                    >
-                      Chỉnh sửa
-                    </Button>
-                  </Space>
-                </span>
-              )
-            }
-
+            const names = extractEmployeeNames(record, userNames)
+            const text = names.length > 0 ? names.join(', ') : 'Chưa phân công'
             return (
-              <span key={cellKey}>
-                <Space direction="vertical" size="small" style={{ width: '100%' }}>
-                  <div>
-                    <Space wrap>
-                      <UserOutlined style={{ color: '#999' }} />
-                      <span style={{ color: '#999' }}>Chưa phân công</span>
-                    </Space>
-                  </div>
-                  <Button
-                    type="link"
-                    size="small"
-                    icon={<PlusOutlined />}
-                    onClick={() => handleEditEmployees(record)}
-                    style={{ padding: 0, height: 'auto' }}
-                  >
-                    Thêm nhân viên
-                  </Button>
-                </Space>
-              </span>
+              <Tooltip title={text}>
+                <span style={{ ...CELL_NOWRAP, color: names.length ? undefined : '#999' }}>{text}</span>
+              </Tooltip>
             )
           },
         },
@@ -1669,41 +1584,40 @@ const Reports = () => {
           title: 'Công trình',
           dataIndex: 'building_name',
           key: 'building_name',
-          width: 180,
+          width: 150,
+          ellipsis: true,
           render: (text) => (
-            <Space>
-              <HomeOutlined style={{ color: '#1890ff' }} />
-              <span>{text || '-'}</span>
-            </Space>
+            <Tooltip title={text || '-'}>
+              <span style={CELL_NOWRAP}>{text || '-'}</span>
+            </Tooltip>
           ),
         },
         {
           title: 'Hệ thống',
           dataIndex: 'system_type_names',
           key: 'system_type_names',
-          width: 220,
+          width: 170,
+          ellipsis: true,
           render: (_, record) => {
             const systems = Array.isArray(record.system_type_names) && record.system_type_names.length
               ? record.system_type_names
               : (record.system_type_name ? [record.system_type_name] : [])
-            if (!systems.length) {
-              return '-'
-            }
-
+            if (!systems.length) return '-'
+            const label = systems.join(', ')
+            const maxShow = 2
             return (
-              <Space size={[4, 4]} wrap>
-                {systems.map((name) => {
-                  return (
-                    <Tag
-                      key={`${record.id}-${name}`}
-                      color="geekblue"
-                      icon={<ToolOutlined />}
-                    >
-                    {name}
-                  </Tag>
-                  )
-                })}
-              </Space>
+              <Tooltip title={label}>
+                <Space size={4} style={{ flexWrap: 'nowrap', maxWidth: '100%' }}>
+                  {systems.slice(0, maxShow).map((name) => (
+                    <Tag key={`${record.id}-${name}`} color="geekblue" style={{ margin: 0, maxWidth: 80, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {name}
+                    </Tag>
+                  ))}
+                  {systems.length > maxShow && (
+                    <Tag style={{ margin: 0 }}>+{systems.length - maxShow}</Tag>
+                  )}
+                </Space>
+              </Tooltip>
             )
           },
         },
@@ -1711,42 +1625,23 @@ const Reports = () => {
           title: 'Đợt',
           dataIndex: 'so_thu_tu_dot',
           key: 'so_thu_tu_dot',
-          width: 100,
+          width: 64,
+          align: 'center',
           render: (_dot, record) => {
             const dots = Array.isArray(record.so_thu_tu_dot_list) && record.so_thu_tu_dot_list.length > 0
               ? record.so_thu_tu_dot_list
               : (record.so_thu_tu_dot != null ? [record.so_thu_tu_dot] : [])
             if (!dots.length) return '-'
-            if (dots.length === 1) return `Đợt ${dots[0]}`
-            return `Đợt ${dots.join(', ')}`
+            const label = dots.length === 1 ? `Đợt ${dots[0]}` : `Đợt ${dots.join(',')}`
+            return <span style={CELL_NOWRAP}>{label}</span>
           },
         },
         {
           title: 'Trạng thái',
           dataIndex: 'status',
           key: 'status',
-          width: 140,
-          render: (status, record) => {
-            const statusLabels = {
-              completed: 'Hoàn thành',
-              in_progress: 'Đang thực hiện',
-              active: 'Đang hoạt động',
-              pending: 'Chờ xử lý',
-              cancelled: 'Đã hủy',
-              received: 'Đã tiếp nhận',
-              returned: 'Đã trả',
-              paused: 'Đang tạm ngừng',
-            }
-            const statusColors = {
-              completed: 'success',
-              in_progress: 'processing',
-              active: 'processing',
-              pending: 'warning',
-              cancelled: 'default',
-              received: 'cyan',
-              returned: 'green',
-              paused: 'orange',
-            }
+          width: 118,
+          render: (status) => {
             const statusIcons = {
               completed: <CheckCircleOutlined />,
               in_progress: <ClockCircleOutlined />,
@@ -1758,43 +1653,67 @@ const Reports = () => {
               paused: <PauseCircleOutlined />,
             }
             return (
-              <Tag color={statusColors[status]} icon={statusIcons[status]}>
-                {statusLabels[status] || status}
+              <Tag color={STATUS_COLORS[status]} icon={statusIcons[status]} style={{ margin: 0 }}>
+                {STATUS_LABELS[status] || status}
               </Tag>
             )
           },
         },
         {
-          title: 'Loại thực hiện',
+          title: 'Loại',
           dataIndex: 'work_type',
           key: 'work_type',
-          width: 130,
+          width: 96,
           render: (workType) => {
-            const labels = {
-              maintenance: 'Bảo trì',
-              incident: 'Sự cố',
-              construction: 'Thi công',
-              repair: 'Sửa chữa',
-            }
-            const colors = {
-              maintenance: 'blue',
-              incident: 'red',
-              construction: 'orange',
-              repair: 'purple',
-            }
+            if (!workType) return '-'
             const icons = {
               maintenance: <ToolOutlined />,
               incident: <WarningOutlined />,
               construction: <HomeOutlined />,
               repair: <ToolOutlined />,
             }
-            if (!workType) return '-'
             return (
-              <Tag color={colors[workType]} icon={icons[workType]}>
-                {labels[workType] || workType}
+              <Tag color={WORK_TYPE_COLORS[workType]} icon={icons[workType]} style={{ margin: 0 }}>
+                {WORK_TYPE_LABELS[workType] || workType}
               </Tag>
             )
           },
+        },
+        {
+          title: 'Ngoài giờ',
+          dataIndex: 'is_overtime',
+          key: 'is_overtime',
+          width: 88,
+          align: 'center',
+          render: (isOvertime, record) => {
+            const ot = getOvertimeExportFields(record, scheduleConfig)
+            if (!isOvertime && ot.overtime_time_period === '-' && ot.overtime_note_text === '-') {
+              return <span style={{ color: '#999' }}>-</span>
+            }
+            return (
+              <Tooltip title={renderOvertimeTooltip(record)}>
+                <Tag color="purple" icon={<FieldTimeOutlined />} style={{ margin: 0 }}>
+                  {isOvertime ? 'OT' : 'Ghi chú'}
+                </Tag>
+              </Tooltip>
+            )
+          },
+        },
+        {
+          title: '',
+          key: 'actions',
+          width: 44,
+          align: 'center',
+          render: (_, record) => (
+            <Tooltip title={extractEmployeeNames(record).length ? 'Chỉnh sửa nhân viên' : 'Thêm nhân viên'}>
+              <Button
+                type="text"
+                size="small"
+                icon={extractEmployeeNames(record).length ? <EditOutlined /> : <PlusOutlined />}
+                onClick={() => handleEditEmployees(record)}
+              />
+            </Tooltip>
+          ),
         },
       ]
     }
@@ -1945,12 +1864,16 @@ const Reports = () => {
   }
 
   const handleReset = () => {
-    setDateRange([dayjs().subtract(30, 'days'), dayjs()])
+    setDateRange(null)
+    setSelectedCategory(null)
+    setSelectedZone(null)
     setSelectedBuilding(null)
     setSelectedUser(null)
     setSelectedSystem(null)
     setSelectedWorkType(null)
+    setSelectedOvertimeFilter('all')
     setSelectedRowKeys([])
+    setPagination((p) => ({ ...p, current: 1 }))
   }
 
   const applyQuickDateRange = (days) => {
@@ -2129,7 +2052,93 @@ const Reports = () => {
     }
   }
 
-  // Tạm ngưng: thêm ngày đã chọn vào excluded_dates của task -> không ghi vào lịch công tác (ẩn dòng, In/PDF/Excel và Dashboard cũng ẩn)
+  // Tạm ngưng: thêm ngày vào excluded_dates -> không hiển thị trên Lịch công tác
+  const mergeExcludedDates = (curDates, newDatesArray) => {
+    const normalized = (list) => [...new Set(
+      (Array.isArray(list) ? list : []).map((d) => {
+        if (typeof d === 'string') {
+          const parsed = dayjs(d)
+          return parsed.isValid() ? parsed.format('YYYY-MM-DD') : d.slice(0, 10)
+        }
+        return d
+      }),
+    )].sort()
+    return normalized([...(Array.isArray(curDates) ? curDates : []), ...newDatesArray])
+  }
+
+  const patchExcludedDatesForRecord = async (source, id, dates, notes, mode = 'add') => {
+    const datesArray = Array.from(dates)
+    const applyPatch = async (getUrl, patchUrl) => {
+      const res = await api.get(getUrl)
+      const record = res?.data
+      let curDates = []
+      if (record?.excluded_dates) {
+        curDates = Array.isArray(record.excluded_dates) ? record.excluded_dates : [record.excluded_dates]
+      }
+      const curNotes = record?.excluded_date_notes && typeof record.excluded_date_notes === 'object'
+        ? record.excluded_date_notes
+        : {}
+      let normalizedDates
+      let newNotes = { ...curNotes }
+      if (mode === 'remove') {
+        normalizedDates = removeOvertimeDates(curDates, datesArray)
+        datesArray.forEach((d) => { delete newNotes[d] })
+      } else {
+        normalizedDates = mergeExcludedDates(curDates, datesArray)
+        newNotes = { ...curNotes, ...notes }
+      }
+      await api.patch(patchUrl, {
+        excluded_dates: normalizedDates.length ? normalizedDates : [],
+        excluded_date_notes: newNotes,
+      })
+    }
+
+    if (source === 'personnel_task') {
+      await applyPatch(`/personnel/tasks/${id}/`, `/personnel/tasks/${id}/`)
+      return
+    }
+    if (source === 'construction_work') {
+      await applyPatch(`/construction-works/${id}/`, `/construction-works/${id}/`)
+      return
+    }
+    if (source === 'repair') {
+      await applyPatch(`/repairs/${id}/`, `/repairs/${id}/`)
+    }
+  }
+
+  const collectPauseUpdatesFromRows = (selectedRows) => {
+    const updates = new Map()
+    selectedRows.forEach((row) => {
+      const dateStr = row.execution_date ? dayjs(row.execution_date).format('YYYY-MM-DD') : null
+      if (!dateStr) return
+      const refs = Array.isArray(row.task_refs) ? row.task_refs : []
+      refs.forEach((tr) => {
+        let key = null
+        let source = null
+        let recordId = null
+        if (tr.source === 'personnel_task' && tr.task_id != null && PAUSABLE_WORK_TYPES.has(tr.work_type)) {
+          key = `personnel_task:${tr.task_id}`
+          source = 'personnel_task'
+          recordId = tr.task_id
+        } else if (tr.source === 'construction_work' && tr.source_id != null && PAUSABLE_WORK_TYPES.has(tr.work_type)) {
+          key = `construction_work:${tr.source_id}`
+          source = 'construction_work'
+          recordId = tr.source_id
+        } else if (tr.source === 'repair' && tr.source_id != null && PAUSABLE_WORK_TYPES.has(tr.work_type)) {
+          key = `repair:${tr.source_id}`
+          source = 'repair'
+          recordId = tr.source_id
+        }
+        if (!key) return
+        if (!updates.has(key)) updates.set(key, { source, id: recordId, dates: new Set(), notes: {} })
+        const u = updates.get(key)
+        u.dates.add(dateStr)
+        u.notes[dateStr] = u.notes[dateStr] || 'Tạm ngưng từ Lịch công tác'
+      })
+    })
+    return updates
+  }
+
   const handlePauseSelected = async () => {
     if (selectedRowKeys.length === 0) {
       message.warning('Vui lòng tick chọn ít nhất một dòng để tạm ngưng')
@@ -2137,92 +2146,256 @@ const Reports = () => {
     }
     const arr = Array.isArray(reportData) ? reportData : []
     const selectedRows = arr.filter((r) => r && selectedRowKeys.includes(r.id))
-    
-    const taskUpdates = new Map()
-    selectedRows.forEach((row) => {
-      const dateStr = row.execution_date ? dayjs(row.execution_date).format('YYYY-MM-DD') : null
-      if (!dateStr) {
-        return
-      }
-      const refs = Array.isArray(row.task_refs) ? row.task_refs : []
-      refs.forEach((tr) => {
-        if (tr.source !== 'personnel_task' || tr.task_id == null) return
-        const tid = tr.task_id
-        if (!taskUpdates.has(tid)) taskUpdates.set(tid, { dates: new Set(), notes: {} })
-        const u = taskUpdates.get(tid)
-        u.dates.add(dateStr)
-        u.notes[dateStr] = u.notes[dateStr] || 'Tạm ngưng từ Lịch công tác'
-      })
-    })
-    
+
+    const nonPausableRows = selectedRows.filter((row) => !selectionCanPause([row]))
+    if (nonPausableRows.length > 0) {
+      message.warning('Không thể tạm ngưng một hoặc nhiều dòng đã chọn.')
+      return
+    }
+
+    const taskUpdates = collectPauseUpdatesFromRows(selectedRows)
+
     if (taskUpdates.size === 0) {
-      message.warning('Chỉ áp dụng cho công việc Bảo trì / Sự cố. Các dòng đã chọn không có task phù hợp.')
+      message.warning('Không có dòng phù hợp để tạm ngưng.')
       return
     }
     setPauseLoading(true)
     try {
-      for (const [taskId, { dates, notes }] of taskUpdates.entries()) {
-        // Lấy dữ liệu task hiện tại từ API
-        const res = await api.get(`/personnel/tasks/${taskId}/`)
-        const task = res?.data
-        
-        // Xử lý excluded_dates có thể là string hoặc array
-        let curDates = []
-        if (task?.excluded_dates) {
-          if (Array.isArray(task.excluded_dates)) {
-            curDates = task.excluded_dates
-          } else if (typeof task.excluded_dates === 'string') {
-            // Nếu là string, chuyển thành array
-            curDates = [task.excluded_dates]
-          }
-        }
-        
-        const curNotes = task?.excluded_date_notes && typeof task?.excluded_date_notes === 'object' ? task.excluded_date_notes : {}
-        
-        // Convert Set to Array before spreading
-        const datesArray = Array.isArray(dates) ? dates : Array.from(dates)
-        // Normalize all dates to YYYY-MM-DD format and remove duplicates
-        const normalizedDates = [...new Set([
-          ...curDates.map(d => {
-            if (typeof d === 'string') {
-              const parsed = dayjs(d)
-              return parsed.isValid() ? parsed.format('YYYY-MM-DD') : d.slice(0, 10)
-            }
-            return d
-          }),
-          ...datesArray.map(d => {
-            if (typeof d === 'string') {
-              const parsed = dayjs(d)
-              return parsed.isValid() ? parsed.format('YYYY-MM-DD') : d.slice(0, 10)
-            }
-            return d
-          })
-        ])].sort()
-        
-        const newNotes = { ...curNotes, ...notes }
-        
-        try {
-          await api.patch(`/personnel/tasks/${taskId}/`, { excluded_dates: normalizedDates, excluded_date_notes: newNotes })
-        } catch (patchError) {
-          console.error(`[Reports] Task ${taskId} - LỖI KHI PATCH:`, patchError)
-          throw patchError // Re-throw để catch ở ngoài xử lý
-        }
+      for (const { source, id, dates, notes } of taskUpdates.values()) {
+        await patchExcludedDatesForRecord(source, id, dates, notes)
       }
       const count = selectedRowKeys.length
-      const keysToMarkPaused = [...selectedRowKeys]
       setSelectedRowKeys([])
-      justPausedRowKeysRef.current = keysToMarkPaused
-      refreshAfterPauseRef.current = true
-      
       await fetchReportData()
-      
-      message.success(`Đã tạm ngưng ${count} dòng. Cột Trạng thái hiển thị "Đang tạm ngừng".`)
+      message.success(`Đã tạm ngưng ${count} dòng. Trạng thái hiển thị "Đang tạm ngừng".`)
     } catch (error) {
       console.error('Error pausing selected:', error)
-      justPausedRowKeysRef.current = []
       message.error(error?.response?.data?.detail || error?.response?.data?.error || 'Lỗi khi tạm ngưng')
     } finally {
       setPauseLoading(false)
+    }
+  }
+
+  const handleUnpauseSelected = async () => {
+    if (selectedRowKeys.length === 0) {
+      message.warning('Vui lòng tick chọn ít nhất một dòng để xóa tạm ngừng')
+      return
+    }
+    const arr = Array.isArray(reportData) ? reportData : []
+    const selectedRows = arr.filter((r) => r && selectedRowKeys.includes(r.id))
+
+    if (!selectionCanUnpause(selectedRows)) {
+      message.warning('Chỉ xóa tạm ngừng khi tất cả dòng đã chọn đang ở trạng thái "Đang tạm ngừng".')
+      return
+    }
+
+    const taskUpdates = collectPauseUpdatesFromRows(selectedRows)
+    if (taskUpdates.size === 0) {
+      message.warning('Không có dòng phù hợp để xóa tạm ngừng.')
+      return
+    }
+    setPauseLoading(true)
+    try {
+      for (const { source, id, dates } of taskUpdates.values()) {
+        await patchExcludedDatesForRecord(source, id, dates, {}, 'remove')
+      }
+      const count = selectedRowKeys.length
+      setSelectedRowKeys([])
+      await fetchReportData()
+      message.success(`Đã xóa tạm ngừng ${count} dòng.`)
+    } catch (error) {
+      console.error('Error unpausing selected:', error)
+      message.error(error?.response?.data?.detail || error?.response?.data?.error || 'Lỗi khi xóa tạm ngừng')
+    } finally {
+      setPauseLoading(false)
+    }
+  }
+
+  const openOvertimeSettingsModal = () => {
+    overtimeSettingsForm.setFieldsValue({
+      businessHourStart: dayjs().hour(scheduleConfig.businessHourStart).minute(0).second(0),
+      businessHourEnd: dayjs().hour(scheduleConfig.businessHourEnd).minute(0).second(0),
+      saturdayOff: scheduleConfig.saturdayOff === true,
+      sundayOff: scheduleConfig.sundayOff !== false,
+    })
+    setOvertimeSettingsOpen(true)
+  }
+
+  const handleSaveOvertimeSettings = async () => {
+    try {
+      const values = await overtimeSettingsForm.validateFields()
+      setSavingOvertimeSettings(true)
+      await saveScheduleSettings({
+        businessHourStart: values.businessHourStart.hour(),
+        businessHourEnd: values.businessHourEnd.hour(),
+        saturdayOff: values.saturdayOff,
+        sundayOff: values.sundayOff,
+      })
+      message.success('Đã lưu khung giờ hành chính')
+      setOvertimeSettingsOpen(false)
+    } catch (error) {
+      if (error?.errorFields) return
+      message.error(error?.response?.data?.detail || error?.response?.data?.business_hour_end?.[0] || 'Lỗi khi lưu cài đặt')
+    } finally {
+      setSavingOvertimeSettings(false)
+    }
+  }
+
+  const collectOvertimeUpdatesFromRows = (selectedRows, mode = 'add', notePayload = null) => {
+    const updates = new Map()
+    selectedRows.forEach((row) => {
+      const dateStr = row.execution_date ? dayjs(row.execution_date).format('YYYY-MM-DD') : null
+      if (!dateStr) return
+
+      const refs = Array.isArray(row.task_refs) ? row.task_refs : []
+      refs.forEach((tr) => {
+        let key = null
+        let source = tr.source
+        if (source === 'personnel_task' && tr.task_id != null) {
+          key = `personnel_task:${tr.task_id}`
+        } else if (source === 'construction_work' && tr.source_id != null) {
+          key = `construction_work:${tr.source_id}`
+        } else if (source === 'repair' && tr.source_id != null) {
+          key = `repair:${tr.source_id}`
+        }
+        if (!key) return
+        if (!updates.has(key)) {
+          updates.set(key, { source, id: tr.task_id ?? tr.source_id, dates: new Set(), notes: {} })
+        }
+        const u = updates.get(key)
+        u.dates.add(dateStr)
+        if (mode === 'add') {
+          u.notes[dateStr] = notePayload || buildOvertimeNotePayload({
+            timeFrom: '',
+            timeTo: '',
+            note: 'Ghi nhận ngoài giờ từ Lịch công tác',
+          })
+        }
+      })
+    })
+    return updates
+  }
+
+  const openOvertimeNoteModal = () => {
+    if (!canEditOvertime) {
+      message.warning('Chỉ quản trị viên và quản lý mới được ghi chú ngoài giờ')
+      return
+    }
+    if (selectedRowKeys.length === 0) {
+      message.warning('Vui lòng tick chọn ít nhất một dòng')
+      return
+    }
+    const arr = Array.isArray(reportData) ? reportData : []
+    const selectedRows = arr.filter((r) => r && selectedRowKeys.includes(r.id))
+    if (selectedRows.length === 0) {
+      message.warning('Vui lòng tick chọn ít nhất một dòng')
+      return
+    }
+    const primaryRow = selectedRows.find(hasManualOvertimeAssignment) || selectedRows[0]
+    overtimeNoteForm.setFieldsValue(getOvertimeNoteFormDefaults(primaryRow, scheduleConfig))
+    setOvertimeNoteModalOpen(true)
+  }
+
+  const handleSubmitOvertimeNote = async () => {
+    try {
+      const values = await overtimeNoteForm.validateFields()
+      const [timeFrom, timeTo] = values.overtimeTimeRange || []
+      const notePayload = buildOvertimeNotePayload({
+        timeFrom: timeFrom.format('HH:mm'),
+        timeTo: timeTo.format('HH:mm'),
+        note: values.note || '',
+      })
+      const arr = Array.isArray(reportData) ? reportData : []
+      const selectedRows = arr.filter((r) => r && selectedRowKeys.includes(r.id))
+      const taskUpdates = collectOvertimeUpdatesFromRows(selectedRows, 'add', notePayload)
+      if (taskUpdates.size === 0) {
+        message.warning('Không có dòng phù hợp để ghi chú ngoài giờ.')
+        return
+      }
+      setOvertimeLoading(true)
+      for (const { source, id, dates, notes } of taskUpdates.values()) {
+        await patchOvertimeForRecord(source, id, dates, notes, 'add')
+      }
+      setSelectedRowKeys([])
+      setOvertimeNoteModalOpen(false)
+      await fetchReportData()
+      message.success(`Đã lưu ghi chú ngoài giờ cho ${selectedRows.length} dòng`)
+    } catch (error) {
+      if (error?.errorFields) return
+      console.error('Error saving overtime note:', error)
+      message.error(error?.response?.data?.detail || 'Lỗi khi lưu ghi chú ngoài giờ')
+    } finally {
+      setOvertimeLoading(false)
+    }
+  }
+
+  const patchOvertimeForRecord = async (source, id, dates, notes, mode = 'add') => {
+    const datesArray = Array.from(dates)
+    const patchRecord = async (getUrl, patchUrl, currentRecord) => {
+      const curNotes = currentRecord?.overtime_date_notes && typeof currentRecord.overtime_date_notes === 'object'
+        ? currentRecord.overtime_date_notes
+        : {}
+      const newNotes = { ...curNotes, ...(notes || {}) }
+      if (mode === 'remove') {
+        datesArray.forEach((d) => { delete newNotes[d] })
+        await api.patch(patchUrl, { overtime_date_notes: newNotes })
+        return
+      }
+      const curDates = normalizeDateList(currentRecord?.overtime_dates)
+      const newDates = mergeOvertimeDates(curDates, datesArray)
+      Object.assign(newNotes, notes || {})
+      await api.patch(patchUrl, {
+        overtime_dates: newDates.length ? newDates : [],
+        overtime_date_notes: newNotes,
+      })
+    }
+
+    if (source === 'personnel_task') {
+      const res = await api.get(`/personnel/tasks/${id}/`)
+      await patchRecord(`/personnel/tasks/${id}/`, `/personnel/tasks/${id}/`, res?.data)
+      return
+    }
+    if (source === 'construction_work') {
+      const res = await api.get(`/construction-works/${id}/`)
+      await patchRecord(`/construction-works/${id}/`, `/construction-works/${id}/`, res?.data)
+      return
+    }
+    if (source === 'repair') {
+      const res = await api.get(`/repairs/${id}/`)
+      await patchRecord(`/repairs/${id}/`, `/repairs/${id}/`, res?.data)
+    }
+  }
+
+  const handleCancelOvertimeSelected = async () => {
+    if (!canEditOvertime) {
+      message.warning('Chỉ quản trị viên và quản lý mới được hủy ngoài giờ')
+      return
+    }
+    if (selectedRowKeys.length === 0) {
+      message.warning('Vui lòng tick chọn ít nhất một dòng')
+      return
+    }
+    const arr = Array.isArray(reportData) ? reportData : []
+    const selectedRows = arr.filter((r) => r && selectedRowKeys.includes(r.id))
+    const overtimeRows = selectedRows.filter((r) => r.overtime_note)
+    if (overtimeRows.length === 0) {
+      message.warning('Chọn dòng đã có ghi chú khoản thời gian ngoài giờ để xóa.')
+      return
+    }
+    const taskUpdates = collectOvertimeUpdatesFromRows(overtimeRows, 'remove')
+    setOvertimeLoading(true)
+    try {
+      for (const { source, id, dates, notes } of taskUpdates.values()) {
+        await patchOvertimeForRecord(source, id, dates, notes, 'remove')
+      }
+      setSelectedRowKeys([])
+      await fetchReportData()
+      message.success(`Đã hủy ngoài giờ cho ${overtimeRows.length} dòng`)
+    } catch (error) {
+      console.error('Error canceling overtime:', error)
+      message.error(error?.response?.data?.detail || 'Lỗi khi hủy ngoài giờ')
+    } finally {
+      setOvertimeLoading(false)
     }
   }
 
@@ -2249,17 +2422,10 @@ const Reports = () => {
             <Button
               icon={<ReloadOutlined />}
               onClick={fetchReportData}
+              loading={loading}
               className="page-pill-btn page-pill-btn-reload btn-ripple"
             >
               Làm mới
-            </Button>
-            <Button
-              type="primary"
-              icon={<SearchOutlined />}
-              onClick={fetchReportData}
-              className="page-pill-btn page-pill-btn-add btn-ripple"
-            >
-              Tìm kiếm
             </Button>
           </div>
           <div className="page-pill-toolbar page-pill-toolbar-center">
@@ -2289,7 +2455,7 @@ const Reports = () => {
               onClick={handleExportExcel}
               loading={exportLoading}
             >
-              Xuất Excel
+              Xuất CSV
             </Button>
             <Button
               className="page-pill-btn page-pill-btn-export btn-ripple"
@@ -2302,133 +2468,42 @@ const Reports = () => {
           </div>
         </div>
 
-        {/* Quick stats cards */}
-        <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-          <Col xs={12} sm={12} md={6}>
-            <Card
-              size="small"
-              className="fade-in card-hover"
-              style={{
-                textAlign: 'center',
-                borderTop: '4px solid #1890ff',
-                borderRadius: 16,
-                background: 'linear-gradient(135deg, #1890ff15 0%, #fff 100%)',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                transition: 'all 0.3s ease',
-                cursor: 'pointer',
-              }}
-              styles={{ body: { padding: '12px 16px' } }}
-              onClick={() => applyQuickDateRange(1)}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-4px)'
-                e.currentTarget.style.boxShadow = '0 8px 24px rgba(24, 144, 255, 0.4)'
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)'
-                e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-              }}
-            >
-              <Statistic
-                title="Hôm nay"
-                value={quickDateStats.today}
-                valueStyle={{ fontSize: 24, color: '#1890ff', fontWeight: 800, lineHeight: 1.1 }}
-              />
-            </Card>
-          </Col>
-          <Col xs={12} sm={12} md={6}>
-            <Card
-              size="small"
-              className="fade-in card-hover"
-              style={{
-                textAlign: 'center',
-                borderTop: '4px solid #52c41a',
-                borderRadius: 16,
-                background: 'linear-gradient(135deg, #52c41a15 0%, #fff 100%)',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                transition: 'all 0.3s ease',
-                cursor: 'pointer',
-              }}
-              styles={{ body: { padding: '12px 16px' } }}
-              onClick={() => applyQuickDateRange(3)}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-4px)'
-                e.currentTarget.style.boxShadow = '0 8px 24px rgba(82, 196, 26, 0.4)'
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)'
-                e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-              }}
-            >
-              <Statistic
-                title="3 ngày gần nhất"
-                value={quickDateStats.last3}
-                valueStyle={{ fontSize: 24, color: '#52c41a', fontWeight: 800, lineHeight: 1.1 }}
-              />
-            </Card>
-          </Col>
-          <Col xs={12} sm={12} md={6}>
-            <Card
-              size="small"
-              className="fade-in card-hover"
-              style={{
-                textAlign: 'center',
-                borderTop: '4px solid #faad14',
-                borderRadius: 16,
-                background: 'linear-gradient(135deg, #faad1415 0%, #fff 100%)',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                transition: 'all 0.3s ease',
-                cursor: 'pointer',
-              }}
-              styles={{ body: { padding: '12px 16px' } }}
-              onClick={() => applyQuickDateRange(7)}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-4px)'
-                e.currentTarget.style.boxShadow = '0 8px 24px rgba(250, 173, 20, 0.4)'
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)'
-                e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-              }}
-            >
-              <Statistic
-                title="7 ngày gần nhất"
-                value={quickDateStats.last7}
-                valueStyle={{ fontSize: 24, color: '#faad14', fontWeight: 800, lineHeight: 1.1 }}
-              />
-            </Card>
-          </Col>
-          <Col xs={12} sm={12} md={6}>
-            <Card
-              size="small"
-              className="fade-in card-hover"
-              style={{
-                textAlign: 'center',
-                borderTop: '4px solid #722ed1',
-                borderRadius: 16,
-                background: 'linear-gradient(135deg, #722ed115 0%, #fff 100%)',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                transition: 'all 0.3s ease',
-                cursor: 'pointer',
-              }}
-              styles={{ body: { padding: '12px 16px' } }}
-              onClick={() => applyQuickDateRange(30)}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-4px)'
-                e.currentTarget.style.boxShadow = '0 8px 24px rgba(114, 46, 209, 0.4)'
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)'
-                e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-              }}
-            >
-              <Statistic
-                title="30 ngày gần nhất"
-                value={quickDateStats.last30}
-                valueStyle={{ fontSize: 24, color: '#722ed1', fontWeight: 800, lineHeight: 1.1 }}
-              />
-            </Card>
-          </Col>
-        </Row>
+        {/* Quick stats — compact inline */}
+        {activeTab === 'employee' && (
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 8,
+              marginBottom: filterVisible ? 12 : 0,
+              alignItems: 'center',
+            }}
+          >
+            {[
+              { label: 'Hôm nay', value: quickDateStats.today, days: 1, color: '#1890ff' },
+              { label: '3 ngày', value: quickDateStats.last3, days: 3, color: '#52c41a' },
+              { label: '7 ngày', value: quickDateStats.last7, days: 7, color: '#faad14' },
+              { label: '30 ngày', value: quickDateStats.last30, days: 30, color: '#722ed1' },
+            ].map(({ label, value, days, color }) => (
+              <Button
+                key={label}
+                size="small"
+                type="text"
+                onClick={() => applyQuickDateRange(days)}
+                style={{
+                  border: `1px solid ${color}33`,
+                  borderRadius: 8,
+                  padding: '4px 12px',
+                  height: 'auto',
+                  background: `${color}08`,
+                }}
+              >
+                <span style={{ color: '#666', marginRight: 6 }}>{label}:</span>
+                <strong style={{ color, fontSize: 15 }}>{value}</strong>
+              </Button>
+            ))}
+          </div>
+        )}
 
         {filterVisible && (
       <Card 
@@ -2442,8 +2517,8 @@ const Reports = () => {
         }}
         bodyStyle={{ padding: '16px' }}
       >
-        <Row gutter={[12, 12]} align="bottom" wrap={false}>
-          <Col flex="1" style={{ minWidth: 200, maxWidth: 300 }}>
+        <Row gutter={[12, 12]} align="bottom" wrap>
+          <Col xs={24} sm={12} md={8} lg={6}>
             <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
               <CalendarOutlined style={{ marginRight: 4 }} />
               Khoảng thời gian
@@ -2472,7 +2547,7 @@ const Reports = () => {
               style={{ width: '100%' }}
             />
           </Col>
-          <Col flex="1" style={{ minWidth: 160 }}>
+          <Col xs={24} sm={12} md={8} lg={4}>
             <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
               <AppstoreOutlined style={{ marginRight: 4 }} />
               Danh mục
@@ -2497,7 +2572,7 @@ const Reports = () => {
               ))}
             </Select>
           </Col>
-          <Col flex="1" style={{ minWidth: 160 }}>
+          <Col xs={24} sm={12} md={8} lg={4}>
             <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
               <EnvironmentOutlined style={{ marginRight: 4 }} />
               Khu vực
@@ -2522,7 +2597,7 @@ const Reports = () => {
               ))}
             </Select>
           </Col>
-          <Col flex="1" style={{ minWidth: 160 }}>
+          <Col xs={24} sm={12} md={8} lg={4}>
             <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
               <HomeOutlined style={{ marginRight: 4 }} />
               Công trình
@@ -2549,7 +2624,7 @@ const Reports = () => {
               }).filter(Boolean)}
             </Select>
           </Col>
-          <Col flex="1" style={{ minWidth: 160 }}>
+          <Col xs={24} sm={12} md={8} lg={4}>
             <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
               <UserOutlined style={{ marginRight: 4 }} />
               Nhân viên
@@ -2573,7 +2648,7 @@ const Reports = () => {
               ))}
             </Select>
           </Col>
-          <Col flex="1" style={{ minWidth: 160 }}>
+          <Col xs={24} sm={12} md={8} lg={4}>
             <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
               <ToolOutlined style={{ marginRight: 4 }} />
               Hệ thống
@@ -2597,7 +2672,7 @@ const Reports = () => {
               ))}
             </Select>
           </Col>
-          <Col flex="1" style={{ minWidth: 160 }}>
+          <Col xs={24} sm={12} md={8} lg={4}>
             <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
               <ToolOutlined style={{ marginRight: 4 }} />
               Loại thực hiện
@@ -2620,7 +2695,19 @@ const Reports = () => {
               <Select.Option value="repair">Sửa chữa</Select.Option>
             </Select>
           </Col>
-          <Col flex="none" style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: '6px' }}>
+          <Col xs={24} sm={12} md={8} lg={4}>
+            <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
+              <FieldTimeOutlined style={{ marginRight: 4 }} />
+              Ngoài giờ
+            </div>
+            <Select
+              style={{ width: '100%' }}
+              value={selectedOvertimeFilter}
+              onChange={setSelectedOvertimeFilter}
+              options={OVERTIME_FILTER_OPTIONS}
+            />
+          </Col>
+          <Col xs={24} sm={24} md={24} lg={24} style={{ display: 'flex', alignItems: 'flex-end', paddingTop: 4 }}>
             <Space>
               <Button
                 type="primary"
@@ -2636,6 +2723,15 @@ const Reports = () => {
               >
                 Đặt lại
               </Button>
+              {canEditOvertime && activeTab === 'employee' && (
+                <Button
+                  icon={<SettingOutlined />}
+                  onClick={openOvertimeSettingsModal}
+                  className="page-pill-btn btn-ripple"
+                >
+                  Cài đặt ngoài giờ
+                </Button>
+              )}
             </Space>
           </Col>
         </Row>
@@ -2654,12 +2750,17 @@ const Reports = () => {
         <div>
           {reportData.length > 0 ? (
             <>
-              {activeTab === 'employee' && selectedRowKeys.length > 0 && (
+              {activeTab === 'employee' && selectedRowKeys.length > 0 && (() => {
+                const selectedRows = (Array.isArray(reportData) ? reportData : []).filter((r) => r && selectedRowKeys.includes(r.id))
+                const canPauseSelection = selectionCanPause(selectedRows)
+                const canUnpauseSelection = selectionCanUnpause(selectedRows)
+                return (
                 <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <span style={{ color: '#666', fontSize: 13 }}>Đã chọn {selectedRowKeys.length} dòng</span>
+                  {canPauseSelection && (
                   <Popconfirm
                     title="Xác nhận tạm ngưng"
-                    description="Bạn có chắc muốn tạm ngưng các dòng đã chọn? Các ngày này sẽ không hiển thị trên Lịch công tác, In, Xuất PDF/Excel và Card Dashboard."
+                    description="Bạn có chắc muốn tạm ngưng các dòng đã chọn? Các ngày này sẽ không hiển thị trên In, Xuất PDF/Excel và Card Dashboard."
                     onConfirm={handlePauseSelected}
                     okText="Xác nhận"
                     cancelText="Hủy"
@@ -2677,10 +2778,79 @@ const Reports = () => {
                       Tạm ngưng
                     </Button>
                   </Popconfirm>
-                  <span style={{ fontSize: 12, color: '#999' }}>Các ngày đã chọn sẽ không hiển thị trên Lịch công tác</span>
+                  )}
+                  {canUnpauseSelection && (
+                  <Popconfirm
+                    title="Xác nhận xóa tạm ngừng"
+                    description="Các dòng đã chọn sẽ hiển thị lại bình thường trên Lịch công tác."
+                    onConfirm={handleUnpauseSelected}
+                    okText="Xác nhận"
+                    cancelText="Hủy"
+                    okButtonProps={{ loading: pauseLoading }}
+                    overlayStyle={{ maxWidth: '350px', textAlign: 'center' }}
+                    placement="top"
+                    overlayClassName="pause-confirm-popup"
+                  >
+                    <Button
+                      type="primary"
+                      icon={<PauseCircleOutlined />}
+                      loading={pauseLoading}
+                      className="page-pill-btn page-pill-btn-warning btn-ripple"
+                    >
+                      Xóa tạm ngừng
+                    </Button>
+                  </Popconfirm>
+                  )}
+                  {canEditOvertime && (
+                    <>
+                      <Button
+                        icon={<FieldTimeOutlined />}
+                        loading={overtimeLoading}
+                        className="page-pill-btn btn-ripple"
+                        onClick={openOvertimeNoteModal}
+                      >
+                        Ghi chú ngoài giờ
+                      </Button>
+                      <Popconfirm
+                        title="Xóa ghi chú ngoài giờ"
+                        description="Gỡ ghi chú ngoài giờ đã lưu cho các dòng đã chọn."
+                        onConfirm={handleCancelOvertimeSelected}
+                        okText="Xác nhận"
+                        cancelText="Hủy"
+                        okButtonProps={{ loading: overtimeLoading }}
+                      >
+                        <Button loading={overtimeLoading} className="page-pill-btn btn-ripple">
+                          Xóa ghi chú
+                        </Button>
+                      </Popconfirm>
+                    </>
+                  )}
+                  <span style={{ fontSize: 12, color: '#999' }}>
+                    Tạm ngừng / Xóa tạm ngừng: Bảo trì · Sự cố · Thi công · Sửa chữa · Ghi chú TG: mọi ngày · CN: ngày nghỉ · T2–T7: tự nhận &lt;{scheduleConfig.businessHourStart}h hoặc &gt;{scheduleConfig.businessHourEnd}h
+                  </span>
+                </div>
+                )
+              })()}
+              {activeTab === 'employee' && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 16,
+                    marginBottom: 12,
+                    fontSize: 13,
+                    color: 'rgba(0,0,0,0.65)',
+                  }}
+                >
+                  <span>Tổng lịch: <strong>{stats.totalSchedules ?? 0}</strong></span>
+                  <span>Ngoài giờ: <strong style={{ color: '#722ed1' }}>{stats.totalOvertime ?? 0}</strong></span>
+                  <span>Nhân viên: <strong>{stats.totalEmployees ?? 0}</strong></span>
+                  <span>Công trình: <strong>{stats.totalBuildings ?? 0}</strong></span>
+                  <span>Hệ thống: <strong>{stats.totalSystems ?? 0}</strong></span>
                 </div>
               )}
               <Table
+                className="work-schedule-table"
                 columns={getReportColumns()}
                 dataSource={
                   activeTab === 'employee'
@@ -2699,10 +2869,8 @@ const Reports = () => {
                 loading={loading}
                 sticky={{ offsetHeader: 64 }}
                 pagination={false}
-                scroll={{
-                  x: 1200,
-                }}
-                size="middle"
+                tableLayout="fixed"
+                size="small"
                 rowSelection={
                   activeTab === 'employee'
                     ? {
@@ -2842,6 +3010,67 @@ const Reports = () => {
               )}
             </div>
           )}
+        </Form>
+      </Modal>
+
+      <Modal
+        title="Cài đặt khung giờ ngoài giờ"
+        open={overtimeSettingsOpen}
+        onCancel={() => setOvertimeSettingsOpen(false)}
+        onOk={handleSaveOvertimeSettings}
+        okText="Lưu"
+        cancelText="Hủy"
+        confirmLoading={savingOvertimeSettings}
+        width={480}
+      >
+        <Form form={overtimeSettingsForm} layout="vertical">
+          <Form.Item
+            label="Giờ bắt đầu hành chính"
+            name="businessHourStart"
+            rules={[{ required: true, message: 'Vui lòng chọn giờ bắt đầu' }]}
+            extra="Công việc bắt đầu trước giờ này (ngày hành chính) được gắn ngoài giờ."
+          >
+            <TimePicker format="HH:mm" minuteStep={60} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item
+            label="Giờ kết thúc hành chính"
+            name="businessHourEnd"
+            rules={[{ required: true, message: 'Vui lòng chọn giờ kết thúc' }]}
+            extra="Công việc kết thúc sau giờ này (ngày hành chính) được gắn ngoài giờ."
+          >
+            <TimePicker format="HH:mm" minuteStep={60} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="saturdayOff" valuePropName="checked">
+            <Checkbox>Thứ Bảy là ngày nghỉ (mặc định: Thứ Bảy là ngày hành chính như Thứ 2–6)</Checkbox>
+          </Form.Item>
+          <Form.Item name="sundayOff" valuePropName="checked">
+            <Checkbox>Chủ nhật là ngày nghỉ (tự gắn ngoài giờ)</Checkbox>
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="Ghi chú khoản thời gian ngoài giờ"
+        open={overtimeNoteModalOpen}
+        onCancel={() => setOvertimeNoteModalOpen(false)}
+        onOk={handleSubmitOvertimeNote}
+        okText="Lưu"
+        cancelText="Hủy"
+        confirmLoading={overtimeLoading}
+        width={520}
+      >
+        <Form form={overtimeNoteForm} layout="vertical">
+          <Form.Item
+            label="Khoản thời gian ngoài giờ"
+            name="overtimeTimeRange"
+            rules={[{ required: true, message: 'Vui lòng chọn khoảng thời gian ngoài giờ' }]}
+            extra="Áp dụng cho mọi ngày đã chọn (Thứ 2 – Chủ nhật)."
+          >
+            <TimePicker.RangePicker format="HH:mm" minuteStep={15} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item label="Ghi chú" name="note">
+            <Input.TextArea rows={3} placeholder="Mô tả công việc ngoài giờ (tùy chọn)" />
+          </Form.Item>
         </Form>
       </Modal>
     </div>

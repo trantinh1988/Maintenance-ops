@@ -30,12 +30,17 @@ import {
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { filterTechnicianUsers } from '../utils/rolePermissions'
+import { useAuthStore } from '../store/authStore'
+import { canManageOvertime, normalizeDateList } from '../utils/sundayOvertimeUtils'
+import SundayOvertimeFields from '../components/SundayOvertimeFields'
 import dayjs from 'dayjs'
 
 const { TextArea } = Input
 const { TabPane } = Tabs
 
 const Personnel = () => {
+  const user = useAuthStore((state) => state.user)
+  const canEditOvertime = canManageOvertime(user)
   const [loading, setLoading] = useState(false)
   const [assignments, setAssignments] = useState([])
   const [tasks, setTasks] = useState([])
@@ -462,6 +467,7 @@ const Personnel = () => {
         system_type_id: systemTypeId,
         execution_date: task.execution_date ? dayjs(task.execution_date) : null,
         end_date: task.end_date ? dayjs(task.end_date) : null,
+        overtime_dates: normalizeDateList(task.overtime_dates),
         leader: task.leader,
         description: task.description,
         status: task.status,
@@ -554,6 +560,9 @@ const Personnel = () => {
         description: values.description || null,
         status: values.status || 'active',
         user_ids: values.user_ids || [],
+      }
+      if (canEditOvertime && Array.isArray(values.overtime_dates)) {
+        taskData.overtime_dates = normalizeDateList(values.overtime_dates)
       }
       
       // Remove incident_id from taskData as it's not in the model
@@ -1399,6 +1408,8 @@ const Personnel = () => {
           >
             <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
           </Form.Item>
+
+          <SundayOvertimeFields canEdit={canEditOvertime} />
 
           {/* 6. Leader */}
           <Form.Item

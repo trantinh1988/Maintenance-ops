@@ -28,6 +28,8 @@ import {
 } from '../utils/incidentRepairQuery'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
+import { expandTasksByCalendarDay } from '../utils/scheduleExpandUtils'
+import { useWorkScheduleSettings } from '../hooks/useWorkScheduleSettings'
 import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 
 // Cùng key với trang Lịch công tác (Reports) để cột Nhân viên đồng bộ
@@ -35,6 +37,7 @@ const WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY = 'work_schedule_employee_overrides_v
 
 const Dashboard = () => {
   const navigate = useNavigate()
+  const { loading: scheduleSettingsLoading } = useWorkScheduleSettings()
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const _hasHydrated = useAuthStore((state) => state._hasHydrated)
   const [loading, setLoading] = useState(true)
@@ -154,7 +157,7 @@ const Dashboard = () => {
 
   useEffect(() => {
     // Không fetch khi auth chưa sẵn sàng — tránh spam request trước khi Zustand rehydrate xong
-    if (!_hasHydrated || !isAuthenticated) return
+    if (!_hasHydrated || !isAuthenticated || scheduleSettingsLoading) return
 
     let cancelled = false
     const load = async () => {
@@ -174,7 +177,7 @@ const Dashboard = () => {
       scheduleInterval()
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, _hasHydrated])
+  }, [isAuthenticated, _hasHydrated, scheduleSettingsLoading])
 
   // Phân trang in-memory cho card "Lịch công tác hôm nay"
   useEffect(() => {
@@ -465,6 +468,10 @@ const Dashboard = () => {
             leader_id: cw.leader_id || cw.leader,
             leader_name: cw.leader_name || null,
             construction_description: cw.description || null,
+            overtime_dates: cw.overtime_dates || [],
+            overtime_date_notes: cw.overtime_date_notes || {},
+            excluded_dates: cw.excluded_dates || [],
+            excluded_date_notes: cw.excluded_date_notes || {},
           }
         })
         
@@ -500,9 +507,10 @@ const Dashboard = () => {
             null
           return {
             id: `repair_${r.id}`,
-            execution_date: r.actual_return_date || r.receive_date,
+            execution_date: r.receive_date,
+            end_date: r.actual_return_date || r.receive_date,
             incident_execution_datetime: r.receive_date,
-            incident_end_datetime: r.actual_return_date,
+            incident_end_datetime: r.actual_return_date || r.receive_date,
             building_name: buildingName,
             system_type_name:
               r.system_type_name ||
@@ -520,6 +528,10 @@ const Dashboard = () => {
             source: 'repair',
             leader_name: null,
             leader_id: null,
+            overtime_dates: r.overtime_dates || [],
+            overtime_date_notes: r.overtime_date_notes || {},
+            excluded_dates: r.excluded_dates || [],
+            excluded_date_notes: r.excluded_date_notes || {},
           }
         })
 
@@ -552,98 +564,8 @@ const Dashboard = () => {
         return task
       })
 
-      // 2.2. Expand multi-day thành từng ngày (calendar day)
-      // Quy ước: Chủ nhật là ngày nghỉ -> KHÔNG hiển thị task BẢO TRÌ (maintenance) vào Chủ nhật
-      // Ngày tạm ngưng (excluded_dates): không đưa vào Lịch công tác (Card cũng ẩn)
-      const expandedData = []
-      let expandCount = 0
-      let singleDayCount = 0
-      let invalidDateCount = 0
-      
-      data.forEach((task) => {
-        const rawExcluded = Array.isArray(task.excluded_dates) ? task.excluded_dates : []
-        const excludedSet = new Set(rawExcluded.map((d) => (dayjs(d).isValid() ? dayjs(d).format('YYYY-MM-DD') : String(d).slice(0, 10))))
-        const startDt = task.execution_date ? dayjs(task.execution_date) : null
-        const endDt = task.end_date ? dayjs(task.end_date) : null
-
-        if (!startDt || !startDt.isValid()) {
-          invalidDateCount++
-          expandedData.push(task)
-          return
-        }
-
-        const startDay = startDt.startOf('day')
-        const endDay = endDt && endDt.isValid() ? endDt.startOf('day') : startDay
-        const calendarDays = endDay.diff(startDay, 'day') + 1
-
-        if (calendarDays <= 1) {
-          singleDayCount++
-          // Single-day: nếu là maintenance và rơi vào Chủ nhật thì bỏ qua
-          if (task.work_type === 'maintenance' && startDay.day() === 0) return
-          if (excludedSet.has(startDay.format('YYYY-MM-DD'))) return
-          expandedData.push({
-            ...task,
-            original_task_id: task.original_task_id || task.id,
-            execution_date: startDay.format('YYYY-MM-DD'),
-          })
-          return
-        }
-        
-        // Multi-day: expand thành từng ngày
-        expandCount++
-        for (let i = 0; i < calendarDays; i += 1) {
-          const dayDate = startDay.add(i, 'day')
-          const dayStr = dayDate.format('YYYY-MM-DD')
-          if (excludedSet.has(dayStr)) continue
-          // Multi-day: nếu là maintenance và ngày hiện tại rơi vào Chủ nhật thì bỏ qua
-          if (task.work_type === 'maintenance' && dayDate.day() === 0) continue
-          const isFirst = i === 0
-          const isLast = i === calendarDays - 1
-
-          let rowStart = task.incident_execution_datetime || task.execution_date
-          let rowEnd = task.incident_end_datetime || task.end_date
-
-          if (isFirst && isLast) {
-            rowStart = task.incident_execution_datetime || task.execution_date
-            rowEnd = task.incident_end_datetime || task.end_date
-          } else if (isFirst) {
-            rowStart = task.incident_execution_datetime || task.execution_date
-            rowEnd = dayDate
-              .hour(17)
-              .minute(0)
-              .second(0)
-              .format('YYYY-MM-DDTHH:mm:ss')
-          } else if (isLast) {
-            rowStart = dayDate
-              .hour(8)
-              .minute(0)
-              .second(0)
-              .format('YYYY-MM-DDTHH:mm:ss')
-            rowEnd = task.incident_end_datetime || task.end_date
-          } else {
-            rowStart = dayDate
-              .hour(8)
-              .minute(0)
-              .second(0)
-              .format('YYYY-MM-DDTHH:mm:ss')
-            rowEnd = dayDate
-              .hour(17)
-              .minute(0)
-              .second(0)
-              .format('YYYY-MM-DDTHH:mm:ss')
-          }
-
-          expandedData.push({
-            ...task,
-            id: `${task.id}_day_${dayDate.format('YYYY-MM-DD')}`,
-            original_task_id: task.original_task_id || task.id,
-            execution_date: dayDate.format('YYYY-MM-DD'),
-            incident_execution_datetime: rowStart,
-            incident_end_datetime: rowEnd,
-          })
-        }
-      })
-      
+      // 2.2. Expand multi-day; T7/CN ẩn trừ overtime_dates; ngoài giờ HC tự phát hiện; paused ẩn trên Dashboard
+      const expandedData = expandTasksByCalendarDay(data).filter((t) => t.status !== 'paused')
 
       // =========================
       // 3. Lọc theo NGÀY HIỆN TẠI (calendar day)

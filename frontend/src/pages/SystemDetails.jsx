@@ -80,24 +80,6 @@ const SystemDetails = () => {
     }
   }, [buildingId, systemTypeId])
 
-  const mapHistoryApiRow = (row) => ({
-    id: row.id || row.personnel_task_id,
-    so_thu_tu_dot: row.so_thu_tu_dot,
-    start_date: row.ngay_thuc_hien || row.start_date,
-    completion_date: row.ngay_ket_thuc || row.completion_date || row.ngay_thuc_hien,
-    status: row.status === 'completed' || row.status === 'done' ? 'done'
-      : row.status === 'in_progress' || row.status === 'active' ? 'in_progress'
-      : row.ngay_ket_thuc ? 'done' : 'pending',
-    trang_thai: row.trang_thai,
-    personnel_list: row.personnel_list?.length
-      ? row.personnel_list
-      : row.leader_name
-        ? [{ user_id: row.leader_id, user_name: row.leader_name, role: '' }]
-        : [],
-    work_description: row.work_description || '',
-    created_at: row.created_at,
-  })
-
   const fetchSystemDetails = useCallback(async (silent = false, scheduleIdOverride = null) => {
     try {
       if (!silent) {
@@ -115,28 +97,7 @@ const SystemDetails = () => {
         }
       } catch (_) {}
       const response = await api.get(`/buildings/${buildingId}/systems/${systemTypeId}/details`, { params })
-      let detail = response.data
-
-      if (!detail?.maintenance_history?.length) {
-        try {
-          const histParams = {
-            building_id: buildingId,
-            system_type_id: systemTypeId,
-            page_size: 200,
-          }
-          const histResp = await api.get('/maintenance/history/', { params: histParams })
-          const rows = histResp.data?.results || getResponseData(histResp) || []
-          if (Array.isArray(rows) && rows.length > 0) {
-            detail = {
-              ...detail,
-              maintenance_history: rows.map(mapHistoryApiRow),
-            }
-          }
-        } catch (histErr) {
-          console.warn('Fallback maintenance history fetch failed:', histErr)
-        }
-      }
-
+      const detail = response.data
       setSystemDetail(detail)
     } catch (error) {
       if (!silent) {

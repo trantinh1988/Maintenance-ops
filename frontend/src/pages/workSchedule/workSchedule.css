@@ -1,0 +1,36 @@
+.work-schedule-table .ws-resizable-col-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  margin: -8px -8px;
+  padding: 8px 10px 8px 8px;
+}
+
+.work-schedule-table .ws-resizable-col-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-schedule-table .ws-col-resize-handle {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  user-select: none;
+  z-index: 2;
+  touch-action: none;
+}
+
+.work-schedule-table .ws-col-resize-handle:hover {
+  background: rgba(24, 144, 255, 0.25);
+}
+
+.work-schedule-table .ws-col-resize-handle:active {
+  background: rgba(24, 144, 255, 0.45);
+}

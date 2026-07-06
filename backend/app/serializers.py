@@ -16,11 +16,56 @@ from .models import (
     ProjectTaskDocument, ProjectFile, ProjectScheduleDependency, ProjectScheduleLog,
     ProjectBaseline, ProjectBaselineItem,
     MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
-    Backup, BackupSchedule, LoginHistory, SystemLog, AdminActivityEvent
+    Backup, BackupSchedule, LoginHistory, SystemLog, AdminActivityEvent,
+    WorkScheduleSettings,
 )
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
+
+
+def _coerce_json_list(value):
+    """JSONField list: không cho phép null (MySQL NOT NULL)."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        import json
+        try:
+            parsed = json.loads(value) if value.strip() else []
+            if isinstance(parsed, list):
+                return parsed
+            return [parsed] if parsed else []
+        except (json.JSONDecodeError, AttributeError):
+            return [value] if value else []
+    if isinstance(value, list):
+        return value
+    return [value] if value else []
+
+
+def _coerce_json_dict(value):
+    if value is None:
+        return {}
+    if isinstance(value, str):
+        import json
+        try:
+            parsed = json.loads(value) if value.strip() else {}
+            return parsed if isinstance(parsed, dict) else {}
+        except (json.JSONDecodeError, AttributeError):
+            return {}
+    if isinstance(value, dict):
+        return value
+    return {}
+
+
+def _normalize_schedule_json_fields(attrs):
+    """Chuẩn hóa excluded/overtime JSON trên create/update."""
+    for field in ('excluded_dates', 'overtime_dates'):
+        if field in attrs:
+            attrs[field] = _coerce_json_list(attrs[field])
+    for field in ('excluded_date_notes', 'overtime_date_notes'):
+        if field in attrs:
+            attrs[field] = _coerce_json_dict(attrs[field])
+    return attrs
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -903,6 +948,8 @@ class PersonnelTaskSerializer(serializers.ModelSerializer):
     # Đảm bảo excluded_dates / excluded_date_notes luôn có trong response (cho Lịch công tác - trạng thái Đang tạm ngừng)
     excluded_dates = serializers.JSONField(required=False, allow_null=True, default=list)
     excluded_date_notes = serializers.JSONField(required=False, allow_null=True, default=dict)
+    overtime_dates = serializers.JSONField(required=False, allow_null=True, default=list)
+    overtime_date_notes = serializers.JSONField(required=False, allow_null=True, default=dict)
 
     def get_zone_name(self, obj):
         """Tìm zone name từ building parent"""
@@ -967,8 +1014,41 @@ class PersonnelTaskSerializer(serializers.ModelSerializer):
                     data['excluded_date_notes'] = {}
             elif not isinstance(excluded_date_notes, dict):
                 data['excluded_date_notes'] = {}
+
+        for list_field, default_empty in (('overtime_dates', []),):
+            if list_field in data:
+                val = data[list_field]
+                if val is None:
+                    data[list_field] = default_empty
+                elif isinstance(val, str):
+                    import json
+                    try:
+                        parsed = json.loads(val) if val.strip() else default_empty
+                        data[list_field] = parsed if isinstance(parsed, list) else [val]
+                    except (json.JSONDecodeError, AttributeError):
+                        data[list_field] = [val] if val else default_empty
+                elif not isinstance(val, list):
+                    data[list_field] = [val] if val else default_empty
+
+        for dict_field in ('overtime_date_notes',):
+            if dict_field in data:
+                val = data[dict_field]
+                if val is None:
+                    data[dict_field] = {}
+                elif isinstance(val, str):
+                    import json
+                    try:
+                        parsed = json.loads(val) if val.strip() else {}
+                        data[dict_field] = parsed if isinstance(parsed, dict) else {}
+                    except (json.JSONDecodeError, AttributeError):
+                        data[dict_field] = {}
+                elif not isinstance(val, dict):
+                    data[dict_field] = {}
         
         return data
+
+    def validate(self, attrs):
+        return _normalize_schedule_json_fields(attrs)
 
     class Meta:
         model = PersonnelTask
@@ -1386,6 +1466,8 @@ class RepairListSerializer(serializers.ModelSerializer):
             'model', 'serial_number', 'warranty_status', 'warranty_start_date',
             'warranty_period_months', 'is_chargeable', 'estimated_cost', 'actual_cost',
             'receive_date', 'expected_return_date', 'actual_return_date',
+            'excluded_dates', 'excluded_date_notes',
+            'overtime_dates', 'overtime_date_notes',
             'linked_incident', 'linked_maintenance', 'description', 'status',
             'assigned_to_ids', 'assigned_to_names', 'created_at', 'updated_at', 'created_by',
             'created_by_name',
@@ -1442,6 +1524,9 @@ class RepairSerializer(serializers.ModelSerializer):
             if data.get(field) and not _repair_image_file_exists(instance, field):
                 data[field] = None
         return data
+
+    def validate(self, attrs):
+        return _normalize_schedule_json_fields(attrs)
 
     def to_internal_value(self, data):
         # Xử lý assigned_to_ids từ FormData (có thể là JSON string, list, hoặc single value)
@@ -1534,6 +1619,8 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'building_name', 'system', 'leader', 'employee',
             'employee_ids', 'start_date', 'end_date', 'status',
+            'excluded_dates', 'excluded_date_notes',
+            'overtime_dates', 'overtime_date_notes',
             'created_at', 'updated_at',
             'leader_name', 'employee_name', 'leader_id', 'employee_id', 'assignments',
         ]
@@ -1708,6 +1795,9 @@ class ConstructionWorkSerializer(serializers.ModelSerializer):
             logger.error(f"Error in get_assignments: {e}", exc_info=True)
         
         return assignments
+
+    def validate(self, attrs):
+        return _normalize_schedule_json_fields(attrs)
 
     class Meta:
         model = ConstructionWork
@@ -1891,3 +1981,22 @@ class SystemLogSerializer(serializers.ModelSerializer):
         model = SystemLog
         fields = '__all__'
         read_only_fields = ['id', 'created_at']
+
+
+class WorkScheduleSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkScheduleSettings
+        fields = ['business_hour_start', 'business_hour_end', 'saturday_off', 'sunday_off', 'updated_at']
+        read_only_fields = ['updated_at']
+
+    def validate(self, attrs):
+        start = attrs.get('business_hour_start')
+        end = attrs.get('business_hour_end')
+        if self.instance:
+            start = start if start is not None else self.instance.business_hour_start
+            end = end if end is not None else self.instance.business_hour_end
+        if start and end and start >= end:
+            raise serializers.ValidationError(
+                {'business_hour_end': 'Giờ kết thúc phải sau giờ bắt đầu hành chính.'}
+            )
+        return attrs

@@ -1409,6 +1409,17 @@ class PersonnelTask(models.Model):
         blank=True,
         help_text='Ghi chú lý do theo ngày (key YYYY-MM-DD, value text)'
     )
+    # Ngày làm việc ngoài giờ (Chủ nhật), format YYYY-MM-DD
+    overtime_dates = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Danh sách ngày Chủ nhật làm việc ngoài giờ, ví dụ: ["2026-07-05"]'
+    )
+    overtime_date_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Ghi chú ngoài giờ theo ngày (key YYYY-MM-DD, value text)'
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1649,6 +1660,26 @@ class Repair(models.Model):
     receive_date = models.DateTimeField(db_index=True, help_text='Ngày giờ bắt đầu')
     expected_return_date = models.DateTimeField(db_index=True, null=True, blank=True, help_text='Ngày giờ dự kiến kết thúc')
     actual_return_date = models.DateTimeField(db_index=True, null=True, blank=True, help_text='Ngày giờ hoàn thành')
+    overtime_dates = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Danh sách ngày Chủ nhật làm việc ngoài giờ (sửa tại công trình), ví dụ: ["2026-07-05"]'
+    )
+    overtime_date_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Ghi chú ngoài giờ theo ngày (key YYYY-MM-DD, value text)'
+    )
+    excluded_dates = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Danh sách ngày tạm ngưng (không hiển thị Lịch công tác), ví dụ: ["2026-07-06"]'
+    )
+    excluded_date_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Ghi chú tạm ngưng theo ngày (key YYYY-MM-DD, value text)'
+    )
     
     # Liên kết với sự cố hoặc bảo trì
     linked_incident = models.ForeignKey(
@@ -1771,7 +1802,27 @@ class ConstructionWork(models.Model):
     
     start_date = models.DateTimeField(null=True, blank=True, help_text='Ngày giờ bắt đầu (mặc định 8:00)')
     end_date = models.DateTimeField(null=True, blank=True, help_text='Ngày giờ kết thúc (mặc định 17:00)')
-    
+    overtime_dates = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Danh sách ngày Chủ nhật làm việc ngoài giờ, ví dụ: ["2026-07-05"]'
+    )
+    overtime_date_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Ghi chú ngoài giờ theo ngày (key YYYY-MM-DD, value text)'
+    )
+    excluded_dates = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Danh sách ngày tạm ngưng (không hiển thị Lịch công tác), ví dụ: ["2026-07-06"]'
+    )
+    excluded_date_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Ghi chú tạm ngưng theo ngày (key YYYY-MM-DD, value text)'
+    )
+
     status = models.CharField(max_length=50, default='pending', db_index=True, choices=STATUS_CHOICES)
     description = models.TextField(blank=True, null=True)
     
@@ -1993,8 +2044,8 @@ class AdminActivityEvent(models.Model):
         db_table = 'admin_activity_events'
         ordering = ['id']
         indexes = [
-            models.Index(fields=['created_at']),
-            models.Index(fields=['event_type', 'created_at']),
+            models.Index(fields=['created_at'], name='admin_activ_created_f45a24_idx'),
+            models.Index(fields=['event_type', 'created_at'], name='admin_activ_event_t_8e5363_idx'),
         ]
 
     def __str__(self):
@@ -2051,3 +2102,35 @@ class SystemLog(models.Model):
     
     def __str__(self):
         return f"{self.get_action_display()} {self.get_task_type_display()} #{self.task_id} by {self.user_name or 'Unknown'}"
+
+
+# =====================================================
+# WORK SCHEDULE SETTINGS – Giờ hành chính / ngoài giờ
+# =====================================================
+class WorkScheduleSettings(models.Model):
+    """Singleton: khung giờ hành chính để xác định ngoài giờ trên Lịch công tác."""
+    business_hour_start = models.TimeField(default='08:00:00', help_text='Giờ bắt đầu hành chính')
+    business_hour_end = models.TimeField(default='17:00:00', help_text='Giờ kết thúc hành chính')
+    saturday_off = models.BooleanField(default=False, help_text='Thứ Bảy là ngày nghỉ (ngoài giờ). Mặc định: Thứ Bảy là ngày hành chính.')
+    sunday_off = models.BooleanField(default=True, help_text='Chủ nhật là ngày nghỉ (ngoài giờ)')
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='work_schedule_settings_updates',
+    )
+
+    class Meta:
+        db_table = 'work_schedule_settings'
+        verbose_name = 'Cài đặt lịch công tác'
+        verbose_name_plural = 'Cài đặt lịch công tác'
+
+    @classmethod
+    def get_singleton(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def __str__(self):
+        return f'Giờ HC {self.business_hour_start:%H:%M}–{self.business_hour_end:%H:%M}'

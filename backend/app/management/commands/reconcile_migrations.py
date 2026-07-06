@@ -35,6 +35,11 @@ class Command(BaseCommand):
                         f'  Schema already has change for app.{name}, marking as faked.'
                     ))
                     call_command('migrate', 'app', name, fake=True, verbosity=0)
+                elif 'Unknown key' in message or '1091' in message or 'check that it exists' in message.lower():
+                    self.stdout.write(self.style.WARNING(
+                        f'  Index/key missing for app.{name}, marking as faked (already normalized).'
+                    ))
+                    call_command('migrate', 'app', name, fake=True, verbosity=0)
                 else:
                     raise
 

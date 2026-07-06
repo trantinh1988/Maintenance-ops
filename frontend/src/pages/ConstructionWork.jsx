@@ -39,6 +39,9 @@ import {
 } from '@ant-design/icons'
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import { filterTechnicianUsers } from '../utils/rolePermissions'
+import { useAuthStore } from '../store/authStore'
+import { canManageOvertime, normalizeDateList } from '../utils/sundayOvertimeUtils'
+import SundayOvertimeFields from '../components/SundayOvertimeFields'
 import dayjs from 'dayjs'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
@@ -46,6 +49,8 @@ import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportL
 const { TextArea } = Input
 
 const ConstructionWork = () => {
+  const user = useAuthStore((state) => state.user)
+  const canEditOvertime = canManageOvertime(user)
   const [loading, setLoading] = useState(false)
   const [constructionWorks, setConstructionWorks] = useState([])
   const [buildings, setBuildings] = useState([])
@@ -238,6 +243,7 @@ const ConstructionWork = () => {
             return d
           })()
         : null,
+      overtime_dates: normalizeDateList(record.overtime_dates),
     })
     setModalVisible(true)
   }
@@ -281,6 +287,9 @@ const ConstructionWork = () => {
         building_name: values.building_name || '',
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DDTHH:mm:ss') : null,
         end_date: values.end_date ? values.end_date.format('YYYY-MM-DDTHH:mm:ss') : null,
+      }
+      if (canEditOvertime && Array.isArray(values.overtime_dates)) {
+        baseData.overtime_dates = normalizeDateList(values.overtime_dates)
       }
 
       console.log('[ConstructionWork] ===== SUBMIT START =====')
@@ -1141,6 +1150,12 @@ const ConstructionWork = () => {
               </Form.Item>
             </Col>
           </Row>
+
+          <SundayOvertimeFields
+            canEdit={canEditOvertime}
+            startField="start_date"
+            endField="end_date"
+          />
 
           <Form.Item
             name="status"

@@ -1186,6 +1186,7 @@ from .mixins.project_access import (
     project_edit_required,
 )
 from .permissions import IsAdminUser, IsAdminOrReadOnly, IsAdminOrManager, IsAdminOrManagerOrReadOnly
+from .overtime_utils import request_updates_overtime_fields, assert_can_manage_overtime
 from .constants import UserRole, Status, IncidentStatus, RepairStatus, WarrantyStatus
 from .services import UserService
 
@@ -2791,6 +2792,8 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     
     def perform_create(self, serializer):
         """Auto-set created_by and calculate warranty status"""
+        if request_updates_overtime_fields(self.request.data):
+            assert_can_manage_overtime(self.request.user)
         repair = serializer.save(created_by=self.request.user)
         # Recalculate warranty status if conditions met
         if repair.warranty_status == 'unknown' and repair.warranty_start_date and repair.warranty_period_months:
@@ -2799,6 +2802,8 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     
     def perform_update(self, serializer):
         """Handle image deletion when delete flag is sent"""
+        if request_updates_overtime_fields(self.request.data):
+            assert_can_manage_overtime(self.request.user)
         instance = serializer.instance
         validated = serializer.validated_data
         request_data = self.request.data
@@ -4602,6 +4607,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """Create task with multiple user assignments"""
+        if request_updates_overtime_fields(request.data):
+            assert_can_manage_overtime(request.user)
         data = dict(request.data)
         user_ids = data.pop('user_ids', [])
         role = data.pop('role', None)
@@ -5076,6 +5083,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         """Update task and assignments"""
+        if request_updates_overtime_fields(request.data):
+            assert_can_manage_overtime(request.user)
         import logging
         from rest_framework.exceptions import ValidationError
         from django.db import transaction
@@ -5184,14 +5193,19 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             'execution_plan_status',
             # Ngày tạm ngưng (cho Lịch công tác - trạng thái Đang tạm ngừng)
             'excluded_dates', 'excluded_date_notes',
+            # Ngày ngoài giờ Chủ nhật (Lịch công tác)
+            'overtime_dates', 'overtime_date_notes',
         }
+        JSON_ARRAY_UPDATE_FIELDS = frozenset({'excluded_dates', 'overtime_dates'})
         filtered_data = {}
         for k, v in data.items():
             if k not in ALLOWED_UPDATE_FIELDS:
                 continue
-            # FormData/QueryDict có thể trả về list - lấy phần tử đầu
-            if isinstance(v, list) and k not in IMAGE_FIELDS:
+            # FormData/QueryDict: scalar fields có thể là list 1 phần tử — KHÔNG áp dụng cho JSON array
+            if isinstance(v, list) and k not in IMAGE_FIELDS and k not in JSON_ARRAY_UPDATE_FIELDS:
                 v = v[0] if v else None
+            if k in JSON_ARRAY_UPDATE_FIELDS and v is None:
+                v = []
             if k in IMAGE_FIELDS:
                 # Chỉ truyền khi có file thật hoặc None (đã xóa)
                 if v is None or (hasattr(v, 'read') and hasattr(v, 'name')):
@@ -8847,6 +8861,8 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """Create construction work with multiple employee assignments"""
+        if request_updates_overtime_fields(request.data):
+            assert_can_manage_overtime(request.user)
         data = dict(request.data)
         employee_ids = data.pop('employee_ids', [])
         
@@ -8891,6 +8907,8 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         """Update construction work with multiple employee assignments"""
+        if request_updates_overtime_fields(request.data):
+            assert_can_manage_overtime(request.user)
         instance = self.get_object()
         data = dict(request.data)
         employee_ids = data.pop('employee_ids', None)
