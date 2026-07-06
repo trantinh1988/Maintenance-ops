@@ -10,4 +10,6 @@ Kéo về VPS
 git pull origin main
 
 
-test
+sudo git pull
+docker-compose exec backend python manage.py sync_migrations
+docker-compose up -d --build

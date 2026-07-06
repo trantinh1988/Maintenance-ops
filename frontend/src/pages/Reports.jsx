@@ -83,7 +83,7 @@ import {
   WORK_TYPE_LABELS,
   WORK_TYPE_COLORS,
   OVERTIME_FILTER_OPTIONS,
-  EMPLOYEE_EXPORT_EXTRA_COLUMNS,
+  EMPLOYEE_EXPORT_COLUMNS,
   EMPLOYEE_COLUMN_WIDTH_KEY,
   EMPLOYEE_COLUMN_DEFAULT_WIDTH,
   EMPLOYEE_COLUMN_MIN_WIDTH,
@@ -91,9 +91,15 @@ import {
 } from './workSchedule/constants'
 import { matchesOvertimeFilter } from './workSchedule/filters'
 import { createColumnResizeHandler, ResizableColumnTitle } from './workSchedule/resizableColumn'
+import { getExportColumnTitle, formatEmployeeNamesForExport, getExportCellClass } from './workSchedule/exportUtils'
 import './workSchedule/workSchedule.css'
 
 const { RangePicker } = DatePicker
+
+const getTodayDateRange = () => {
+  const today = dayjs().startOf('day')
+  return [today, today]
+}
 
 const CELL_NOWRAP = {
   display: 'block',
@@ -139,8 +145,8 @@ const Reports = () => {
   }
   
   const [activeTab, setActiveTab] = useState(getActiveTabFromRoute())
-  // Mặc định dateRange để trống (null), nhưng dữ liệu vẫn được lọc theo ngày hiện tại
-  const [dateRange, setDateRange] = useState(null)
+  // Mặc định lọc "Hôm nay" khi mở trang
+  const [dateRange, setDateRange] = useState(getTodayDateRange)
   const [selectedCategory, setSelectedCategory] = useState(null)
   const [selectedZone, setSelectedZone] = useState(null)
   const [selectedBuilding, setSelectedBuilding] = useState(null)
@@ -1216,14 +1222,8 @@ const Reports = () => {
 
   // ========== EXPORT FUNCTIONS ==========
   const getExportColumns = () => {
-    const cols = getReportColumns()
-    if (activeTab !== 'employee') return cols
-    const otIdx = cols.findIndex((c) => c.key === 'is_overtime')
-    if (otIdx === -1) return [...cols, ...EMPLOYEE_EXPORT_EXTRA_COLUMNS]
-    return [
-      ...cols.filter((c) => c.key !== 'actions'),
-      ...EMPLOYEE_EXPORT_EXTRA_COLUMNS,
-    ]
+    if (activeTab === 'employee') return EMPLOYEE_EXPORT_COLUMNS
+    return getReportColumns()
   }
 
   const formatExportCell = (col, item, rowIndex) => {
@@ -1257,19 +1257,7 @@ const Reports = () => {
       return value ? dayjs(value).format('DD/MM/YYYY') : '-'
     }
     if (col.dataIndex === 'user_names' || col.key === 'user_names') {
-      const userNamesArray = item.user_names || []
-      if (Array.isArray(userNamesArray) && userNamesArray.length > 0) {
-        const names = userNamesArray
-          .map((u) => {
-            if (typeof u === 'object' && u !== null && u.user_name) return u.user_name
-            if (typeof u === 'string') return u
-            return null
-          })
-          .filter(Boolean)
-        return names.length > 0 ? names.join(', ') : '-'
-      }
-      if (item.user_name && typeof item.user_name === 'string') return item.user_name
-      return '-'
+      return formatEmployeeNamesForExport(item)
     }
     if (col.dataIndex === 'system_type_names' || col.key === 'system_type_names') {
       const systems = Array.isArray(item.system_type_names) && item.system_type_names.length
@@ -1285,6 +1273,9 @@ const Reports = () => {
       if (dots.length === 1) return `Đợt ${dots[0]}`
       return `Đợt ${dots.join(', ')}`
     }
+    if (value !== null && typeof value === 'object') {
+      return '-'
+    }
     return value ?? '-'
   }
 
@@ -1299,7 +1290,7 @@ const Reports = () => {
     const hotline = '028 6264 8569'
 
     const exportColumns = columns || getExportColumns()
-    const headers = exportColumns.map(col => col.title)
+    const headers = exportColumns.map((col) => getExportColumnTitle(col))
     const rows = data.map((item, rowIndex) => exportColumns.map((col) => formatExportCell(col, item, rowIndex)))
 
     const csvContent = [
@@ -1378,11 +1369,21 @@ const Reports = () => {
             .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
             .filters { margin-bottom: 20px; padding: 15px; background: #f5f5f5; border-radius: 8px; }
             .filters h3 { margin-top: 0; color: #333; }
-            table { width: 100%; border-collapse: collapse; margin-top: 0; table-layout: auto; }
-            th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-            th { background-color: #667eea; color: white; white-space: nowrap; }
-            td { white-space: nowrap; }
-            td.td-employee { white-space: normal !important; word-wrap: break-word; overflow-wrap: break-word; max-width: 220px; min-width: 120px; }
+            table { width: 100%; border-collapse: collapse; margin-top: 0; table-layout: fixed; }
+            th, td { border: 1px solid #ddd; padding: 6px 8px; text-align: left; font-size: 11px; vertical-align: top; }
+            th { background-color: #667eea; color: white; font-weight: 600; }
+            td { word-wrap: break-word; overflow-wrap: break-word; }
+            .td-stt { width: 4%; text-align: center; white-space: nowrap; }
+            .td-date { width: 11%; }
+            .td-employee { width: 20%; min-width: 160px; }
+            .td-building { width: 14%; }
+            .td-system { width: 13%; }
+            .td-dot { width: 5%; text-align: center; white-space: nowrap; }
+            .td-status { width: 9%; }
+            .td-worktype { width: 8%; white-space: nowrap; }
+            .td-overtime { width: 7%; text-align: center; white-space: nowrap; }
+            .td-ot-period { width: 10%; }
+            .td-ot-note { width: 14%; }
             tr:nth-child(even) { background-color: #f9f9f9; }
             .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 12px; padding: 10px 20px; }
           </style>
@@ -1393,7 +1394,10 @@ const Reports = () => {
           <table>
             <thead>
               <tr>
-                ${exportColumns.map(col => `<th>${col.title}</th>`).join('')}
+                ${exportColumns.map(col => {
+                  const cls = getExportCellClass(col)
+                  return `<th${cls ? ` class="${cls}"` : ''}>${getExportColumnTitle(col)}</th>`
+                }).join('')}
               </tr>
             </thead>
             <tbody>
@@ -1401,7 +1405,7 @@ const Reports = () => {
                 <tr>
                   ${exportColumns.map(col => {
                     const value = formatExportCell(col, item, rowIndex)
-                    const cellClass = (col.dataIndex === 'user_names' || col.key === 'user_names') ? 'td-employee' : ''
+                    const cellClass = getExportCellClass(col)
                     return `<td${cellClass ? ` class="${cellClass}"` : ''}>${String(value).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</td>`
                   }).join('')}
                 </tr>
@@ -1864,7 +1868,7 @@ const Reports = () => {
   }
 
   const handleReset = () => {
-    setDateRange(null)
+    setDateRange(getTodayDateRange())
     setSelectedCategory(null)
     setSelectedZone(null)
     setSelectedBuilding(null)

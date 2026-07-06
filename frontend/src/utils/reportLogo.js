@@ -68,9 +68,28 @@ const imageToBase64 = (imageUrl) => {
 
 // Logo configuration - sử dụng đường dẫn từ public folder
 const LOGO_CONFIG = {
-  path: '/img/logo.png', // Đường dẫn từ public folder
+  path: '/img/logo.png', // Đường dẫn từ public folder — dùng chung cho report, login, favicon
   maxWidth: 75,  // 1/2 kích thước ban đầu (150/2 = 75)
   maxHeight: 40, // 1/2 kích thước ban đầu (80/2 = 40)
+}
+
+/** Gắn logo công ty làm favicon tab trình duyệt. */
+export function setAppFavicon() {
+  const href = LOGO_CONFIG.path
+  document
+    .querySelectorAll('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]')
+    .forEach((el) => el.remove())
+
+  const icon = document.createElement('link')
+  icon.rel = 'icon'
+  icon.type = 'image/png'
+  icon.href = href
+  document.head.appendChild(icon)
+
+  const apple = document.createElement('link')
+  apple.rel = 'apple-touch-icon'
+  apple.href = href
+  document.head.appendChild(apple)
 }
 
 // Cache để lưu logo base64 đã load

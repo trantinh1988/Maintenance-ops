@@ -45,9 +45,22 @@ export const OVERTIME_FILTER_OPTIONS = [
 
 /** Cột chỉ dùng khi xuất báo cáo (ẩn trên bảng) */
 export const EMPLOYEE_EXPORT_EXTRA_COLUMNS = [
-  { title: 'Lý do ngoài giờ', key: 'overtime_reason_label' },
-  { title: 'Khoản thời gian ngoài giờ', key: 'overtime_time_period' },
-  { title: 'Ghi chú ngoài giờ', key: 'overtime_note_text' },
+  { title: 'Khoản thời gian ngoài giờ', key: 'overtime_time_period', exportClass: 'td-ot-period' },
+  { title: 'Ghi chú ngoài giờ', key: 'overtime_note_text', exportClass: 'td-ot-note' },
+]
+
+/** Cột xuất PDF/CSV — title luôn là chuỗi, exportClass cho căn độ rộng */
+export const EMPLOYEE_EXPORT_COLUMNS = [
+  { title: 'STT', key: 'stt', exportClass: 'td-stt' },
+  { title: 'Ngày', key: 'execution_date', dataIndex: 'execution_date', exportClass: 'td-date' },
+  { title: 'Nhân viên', key: 'user_names', dataIndex: 'user_names', exportClass: 'td-employee' },
+  { title: 'Công trình', key: 'building_name', dataIndex: 'building_name', exportClass: 'td-building' },
+  { title: 'Hệ thống', key: 'system_type_names', dataIndex: 'system_type_names', exportClass: 'td-system' },
+  { title: 'Đợt', key: 'so_thu_tu_dot', dataIndex: 'so_thu_tu_dot', exportClass: 'td-dot' },
+  { title: 'Trạng thái', key: 'status', dataIndex: 'status', exportClass: 'td-status' },
+  { title: 'Loại thực hiện', key: 'work_type', dataIndex: 'work_type', exportClass: 'td-worktype' },
+  { title: 'Ngoài giờ', key: 'is_overtime', dataIndex: 'is_overtime', exportClass: 'td-overtime' },
+  ...EMPLOYEE_EXPORT_EXTRA_COLUMNS,
 ]
 
 export const EMPLOYEE_COLUMN_WIDTH_KEY = 'work_schedule_employee_col_width_v1'
