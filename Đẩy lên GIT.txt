@@ -11,5 +11,14 @@ git pull origin main
 
 
 sudo git pull
-docker-compose exec backend python manage.py sync_migrations
-docker-compose up -d --build
+
+# Docker Compose v2 (khuyến nghị — Ubuntu/Docker mới):
+docker compose exec backend python manage.py sync_migrations
+docker compose up -d --build
+
+# Nếu lệnh trên báo "compose" không có, thử trực tiếp container:
+# docker exec maintenance_ops_backend python manage.py sync_migrations
+# docker compose restart backend
+
+# Chỉ dùng khi máy còn cài docker-compose v1 (cũ):
+# docker-compose exec backend python manage.py sync_migrations

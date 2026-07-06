@@ -63,7 +63,7 @@ class Command(BaseCommand):
         msg = (
             'Model có thay đổi chưa được migration ghi nhận.\n'
             '  • Máy dev: python manage.py makemigrations && git add backend/app/migrations && git commit\n'
-            '  • VPS: git pull && docker-compose exec backend python manage.py sync_migrations\n'
+            '  • VPS: git pull && docker compose exec backend python manage.py sync_migrations\n'
             '  • Hoặc bật AUTO_MAKEMIGRATIONS=1 trong docker-compose (đã bật mặc định).'
         )
         if strict:
