@@ -1106,6 +1106,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
             'project_manager', 'project_manager_name',
             'created_by', 'created_by_name',
             'converted_to_maintenance', 'maintenance_schedule_id',
+            'converted_to_warranty', 'warranty_project_id',
             'file_count',
             'created_at', 'updated_at',
         ]

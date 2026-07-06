@@ -739,6 +739,10 @@ class Project(models.Model):
     # Chuyển đổi sang hợp đồng bảo trì
     converted_to_maintenance = models.BooleanField(default=False, db_index=True, help_text='Đã chuyển sang hợp đồng bảo trì')
     maintenance_schedule_id = models.IntegerField(null=True, blank=True, db_index=True, help_text='ID của MaintenanceSchedule sau khi chuyển đổi')
+
+    # Chuyển đổi sang công trình bảo hành
+    converted_to_warranty = models.BooleanField(default=False, db_index=True, help_text='Đã chuyển sang công trình bảo hành')
+    warranty_project_id = models.IntegerField(null=True, blank=True, db_index=True, help_text='ID của WarrantyProject sau khi chuyển đổi')
     
     # Người tạo & quản lý
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_projects')
@@ -754,6 +758,7 @@ class Project(models.Model):
             models.Index(fields=['code']),
             models.Index(fields=['start_date', 'planned_end_date']),
             models.Index(fields=['converted_to_maintenance']),
+            models.Index(fields=['converted_to_warranty']),
             models.Index(fields=['organization_id']),
         ]
         ordering = ['-created_at']
@@ -1848,8 +1853,8 @@ class ConstructionWork(models.Model):
 # =====================================================
 class WarrantyProject(models.Model):
     """
-    Công trình bảo hành – module độc lập, không liên kết với các bảng khác.
-    Lưu thông tin cơ bản và khoảng thời gian bảo hành.
+    Công trình bảo hành – lưu thông tin cơ bản và khoảng thời gian bảo hành.
+    Có thể được tạo thủ công hoặc chuyển từ dự án (source_project_id).
     """
     WARRANTY_MONTH_CHOICES = [
         (6, '6 Tháng'),
@@ -1873,6 +1878,12 @@ class WarrantyProject(models.Model):
     )
     start_date = models.DateField(db_index=True, help_text='Ngày bắt đầu bảo hành')
     end_date = models.DateField(db_index=True, help_text='Ngày kết thúc bảo hành')
+    source_project_id = models.IntegerField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text='ID dự án nguồn (nếu chuyển từ Quản lý dự án)',
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

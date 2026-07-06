@@ -27,7 +27,7 @@ import {
   ReloadOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
-  SwapOutlined,
+  SafetyCertificateOutlined,
   FilePdfOutlined,
 } from '@ant-design/icons'
 import { ProjectReportExportModal } from './projects/ProjectReportExport'
@@ -46,6 +46,7 @@ import {
   getOptionColor,
 } from './projects/constants'
 import { resolveProjectAccess, canEditTask } from './projects/permissions'
+import { WARRANTY_OPTIONS } from './warranty/constants'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
 import { mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
@@ -115,11 +116,9 @@ const ProjectDetail = () => {
   const [itemForm] = Form.useForm()
   const [taskForm] = Form.useForm()
   const [memberForm] = Form.useForm()
-  const [convertForm] = Form.useForm()
+  const [warrantyForm] = Form.useForm()
 
-  const [convertModalOpen, setConvertModalOpen] = useState(false)
-  const [systemTypes, setSystemTypes] = useState([])
-  const [buildingsList, setBuildingsList] = useState([])
+  const [warrantyModalOpen, setWarrantyModalOpen] = useState(false)
   const [taskModalParent, setTaskModalParent] = useState(null)
   const [allDocuments, setAllDocuments] = useState([])
   const [wbsTree, setWbsTree] = useState([])
@@ -281,20 +280,7 @@ const ProjectDetail = () => {
         console.error(error)
       }
     }
-    const loadMeta = async () => {
-      try {
-        const [stRes, bRes] = await Promise.all([
-          api.get('/system-types/'),
-          api.get('/buildings?building_type=building'),
-        ])
-        setSystemTypes(getResponseData(stRes) || [])
-        setBuildingsList(getResponseData(bRes) || [])
-      } catch (e) {
-        console.error(e)
-      }
-    }
     loadUsers()
-    loadMeta()
     loadAll()
     return () => {
       if (workspaceRefreshTimer.current) {
@@ -842,33 +828,37 @@ const ProjectDetail = () => {
     }
   }
 
-  const handleConvertToMaintenance = async (values) => {
+  const handleConvertToWarranty = async (values) => {
     try {
-      const res = await api.post(`/projects/${id}/convert_to_maintenance/`, {
-        building_id: values.building_id,
-        system_type_id: values.system_type_id,
-        cycle_months: values.cycle_months || 3,
+      const res = await api.post(`/projects/${id}/convert_to_warranty/`, {
+        warranty_months: values.warranty_months,
+        start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : undefined,
+        address: values.address || '',
+        content: values.content || '',
       })
-      message.success('Đã chuyển sang hợp đồng bảo trì')
-      setConvertModalOpen(false)
-      convertForm.resetFields()
+      message.success('Đã chuyển sang công trình bảo hành')
+      setWarrantyModalOpen(false)
+      warrantyForm.resetFields()
       loadDashboard()
-      const scheduleId = getResponseObject(res)?.maintenance_schedule_id
-      if (scheduleId) {
-        message.info(`Mã lịch bảo trì: ${scheduleId}`)
+      refreshWorkspaceData()
+      const warrantyProjectId = getResponseObject(res)?.warranty_project_id
+      if (warrantyProjectId) {
+        message.info(`Mã công trình bảo hành: ${warrantyProjectId}`)
       }
     } catch (error) {
-      message.error(error.response?.data?.detail || 'Không thể chuyển đổi')
+      message.error(error.response?.data?.detail || 'Không thể chuyển sang bảo hành')
     }
   }
 
-  const openConvertModal = () => {
-    convertForm.resetFields()
-    convertForm.setFieldsValue({
-      building_id: project?.building || undefined,
-      cycle_months: 3,
+  const openWarrantyModal = () => {
+    warrantyForm.resetFields()
+    warrantyForm.setFieldsValue({
+      address: project?.building_address || '',
+      content: project?.work_scope || project?.description || '',
+      warranty_months: 12,
+      start_date: project?.acceptance_date ? dayjs(project.acceptance_date) : dayjs(),
     })
-    setConvertModalOpen(true)
+    setWarrantyModalOpen(true)
   }
 
   const phaseItemsOptions = useMemo(() => {
@@ -1062,9 +1052,9 @@ const ProjectDetail = () => {
           >
             Xuất báo cáo
           </Button>
-          {project.status === 'accepted' && !project.converted_to_maintenance && access.canEditProject && (
-            <Button icon={<SwapOutlined />} onClick={openConvertModal}>
-              Chuyển bảo trì
+          {project.status === 'accepted' && !project.converted_to_warranty && access.canEditProject && (
+            <Button type="primary" icon={<SafetyCertificateOutlined />} onClick={openWarrantyModal}>
+              Chuyển bảo hành
             </Button>
           )}
           {['in_progress', 'pending_acceptance'].includes(project.status) && access.canEditProject && (
@@ -1363,31 +1353,41 @@ const ProjectDetail = () => {
         )}
       </Modal>
 
-      {/* Convert to maintenance */}
+      {/* Convert to warranty */}
       <Modal
-        title="Chuyển sang hợp đồng bảo trì"
-        open={convertModalOpen}
-        onCancel={() => setConvertModalOpen(false)}
-        onOk={() => convertForm.submit()}
+        title="Chuyển sang công trình bảo hành"
+        open={warrantyModalOpen}
+        onCancel={() => setWarrantyModalOpen(false)}
+        onOk={() => warrantyForm.submit()}
+        okText="Chuyển bảo hành"
         destroyOnClose
       >
-        <Form form={convertForm} layout="vertical" onFinish={handleConvertToMaintenance}>
-          <Form.Item name="building_id" label="Công trình" rules={[{ required: true }]}>
-            <Select
-              showSearch
-              optionFilterProp="label"
-              options={buildingsList.map((b) => ({ value: b.id, label: b.name }))}
-            />
+        <Form form={warrantyForm} layout="vertical" onFinish={handleConvertToWarranty}>
+          <Form.Item label="Mã dự án">
+            <Input value={project?.code} disabled />
           </Form.Item>
-          <Form.Item name="system_type_id" label="Hệ thống" rules={[{ required: true }]}>
-            <Select
-              showSearch
-              optionFilterProp="label"
-              options={systemTypes.map((s) => ({ value: s.id, label: s.name }))}
-            />
+          <Form.Item label="Tên dự án">
+            <Input value={project?.name} disabled />
           </Form.Item>
-          <Form.Item name="cycle_months" label="Chu kỳ bảo trì (tháng)" rules={[{ required: true }]}>
-            <InputNumber min={1} max={24} style={{ width: '100%' }} />
+          <Form.Item name="address" label="Địa chỉ">
+            <Input placeholder="Địa chỉ công trình bảo hành" />
+          </Form.Item>
+          <Form.Item name="content" label="Nội dung bảo hành">
+            <Input.TextArea rows={3} placeholder="Phạm vi / nội dung bảo hành" />
+          </Form.Item>
+          <Form.Item
+            name="warranty_months"
+            label="Thời gian bảo hành"
+            rules={[{ required: true, message: 'Vui lòng chọn thời gian bảo hành' }]}
+          >
+            <Select placeholder="Chọn thời gian bảo hành" options={WARRANTY_OPTIONS} />
+          </Form.Item>
+          <Form.Item
+            name="start_date"
+            label="Ngày bắt đầu bảo hành"
+            rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu' }]}
+          >
+            <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
           </Form.Item>
         </Form>
       </Modal>

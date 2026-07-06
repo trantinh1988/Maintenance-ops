@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Card,
-  Tabs,
-  Table,
   Button,
   Space,
   Tag,
@@ -12,61 +10,57 @@ import {
   Select,
   DatePicker,
   message,
-  Popconfirm,
-  Tooltip,
   Row,
   Col,
-  Badge,
 } from 'antd'
 import {
   PlusOutlined,
-  EditOutlined,
-  DeleteOutlined,
-  EyeOutlined,
   FileExcelOutlined,
   FilePdfOutlined,
   PrinterOutlined,
-  FilterOutlined,
   ReloadOutlined,
-  HomeOutlined,
+  LinkOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseData } from '../utils/api'
-import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
+import { KPI_FILTER_KEYS, WARRANTY_OPTIONS } from './warranty/constants'
+import {
+  computeKpiCounts,
+  filterByKpi,
+  getDisplayStatus,
+  sortProjectsForDisplay,
+} from './warranty/utils'
+import WarrantyStatCards from './warranty/WarrantyStatCards'
+import WarrantyFilters from './warranty/WarrantyFilters'
+import WarrantyProjectsTable from './warranty/WarrantyProjectsTable'
+import {
+  exportWarrantyProjectsCsv,
+  exportWarrantyProjectsPdf,
+  printWarrantyProjects,
+} from './warranty/exportReports'
 
 const { TextArea } = Input
 
-const WARRANTY_OPTIONS = [
-  { value: 6, label: '6 Tháng' },
-  { value: 12, label: '12 Tháng' },
-  { value: 18, label: '18 Tháng' },
-  { value: 24, label: '24 Tháng' },
-  { value: 30, label: '30 Tháng' },
-  { value: 36, label: '36 Tháng' },
-]
+const EMPTY_FILTERS = {
+  code: '',
+  name: '',
+  warranty_months: null,
+  status: null,
+  date_range: null,
+}
 
 const WarrantyProjects = () => {
   const [loading, setLoading] = useState(false)
   const [projects, setProjects] = useState([])
-  const [pagination, setPagination] = useState({
-    current: 1,
-    pageSize: 20,
-  })
+  const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
+  const [kpiFilter, setKpiFilter] = useState(KPI_FILTER_KEYS.ALL)
   const [modalVisible, setModalVisible] = useState(false)
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [editingProject, setEditingProject] = useState(null)
   const [viewingProject, setViewingProject] = useState(null)
-  const [filterVisible, setFilterVisible] = useState(false)
   const [exportLoading, setExportLoading] = useState(false)
   const [form] = Form.useForm()
-
-  const [filters, setFilters] = useState({
-    code: '',
-    name: '',
-    warranty_months: null,
-    status: null,
-    date_range: null,
-  })
+  const [filters, setFilters] = useState(EMPTY_FILTERS)
 
   useEffect(() => {
     fetchProjects()
@@ -90,7 +84,6 @@ const WarrantyProjects = () => {
       const response = await api.get('/warranty-projects/', { params })
       const data = getResponseData(response) || []
 
-      // Sắp xếp mặc định: ngày bắt đầu mới nhất trước
       data.sort((a, b) => {
         const aStart = a.start_date ? dayjs(a.start_date).valueOf() : 0
         const bStart = b.start_date ? dayjs(b.start_date).valueOf() : 0
@@ -107,6 +100,13 @@ const WarrantyProjects = () => {
       setLoading(false)
     }
   }
+
+  const kpiCounts = useMemo(() => computeKpiCounts(projects), [projects])
+
+  const displayProjects = useMemo(() => {
+    const filtered = filterByKpi(projects, kpiFilter)
+    return sortProjectsForDisplay(filtered)
+  }, [projects, kpiFilter])
 
   const handleAdd = () => {
     setEditingProject(null)
@@ -140,24 +140,6 @@ const WarrantyProjects = () => {
     }
   }
 
-  const computeStatus = (startDate, endDate) => {
-    if (!startDate || !endDate) return { label: '-', color: 'default' }
-    const today = dayjs().startOf('day')
-    const start = dayjs(startDate).startOf('day')
-    const end = dayjs(endDate).startOf('day')
-
-    if (end.isBefore(today)) {
-      return { label: 'Hết bảo hành', color: 'error', key: 'expired' }
-    }
-    if (today.isAfter(start) || today.isSame(start)) {
-      if (today.isBefore(end) || today.isSame(end)) {
-        return { label: 'Còn bảo hành', color: 'success', key: 'in_warranty' }
-      }
-    }
-    // Chưa tới ngày bắt đầu
-    return { label: 'Chưa hiệu lực', color: 'default', key: 'not_started' }
-  }
-
   const handleSubmit = async (values) => {
     try {
       const payload = {
@@ -170,7 +152,6 @@ const WarrantyProjects = () => {
         end_date: values.end_date ? values.end_date.format('YYYY-MM-DD') : null,
       }
 
-      // Validation cơ bản: ngày kết thúc >= ngày bắt đầu
       if (payload.start_date && payload.end_date) {
         const s = dayjs(payload.start_date)
         const e = dayjs(payload.end_date)
@@ -207,186 +188,70 @@ const WarrantyProjects = () => {
   }
 
   const handleFilterChange = (key, value) => {
+    setKpiFilter(KPI_FILTER_KEYS.ALL)
     setFilters((prev) => ({ ...prev, [key]: value }))
   }
 
   const handleResetFilters = () => {
-    setFilters({
-      code: '',
-      name: '',
-      warranty_months: null,
-      status: null,
-      date_range: null,
-    })
+    setKpiFilter(KPI_FILTER_KEYS.ALL)
+    setFilters(EMPTY_FILTERS)
+  }
+
+  const handleKpiClick = (type) => {
+    setPagination((prev) => ({ ...prev, current: 1 }))
+
+    if (type === KPI_FILTER_KEYS.ALL) {
+      setKpiFilter(KPI_FILTER_KEYS.ALL)
+      setFilters(EMPTY_FILTERS)
+      return
+    }
+
+    if (type === KPI_FILTER_KEYS.EXPIRED) {
+      setKpiFilter(KPI_FILTER_KEYS.EXPIRED)
+      setFilters((prev) => ({ ...prev, status: 'expired' }))
+      return
+    }
+
+    if (type === KPI_FILTER_KEYS.IN_WARRANTY) {
+      setKpiFilter(KPI_FILTER_KEYS.IN_WARRANTY)
+      setFilters((prev) => ({ ...prev, status: 'in_warranty' }))
+      return
+    }
+
+    if (type === KPI_FILTER_KEYS.EXPIRING_SOON) {
+      setKpiFilter(KPI_FILTER_KEYS.EXPIRING_SOON)
+      setFilters((prev) => ({ ...prev, status: 'in_warranty' }))
+      return
+    }
+
+    setKpiFilter(type)
+    setFilters((prev) => ({ ...prev, status: null }))
   }
 
   const handlePrint = async () => {
-    if (!projects || projects.length === 0) {
+    if (!displayProjects.length) {
       message.warning('Không có dữ liệu để in')
       return
     }
-
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
-
-    const sorted = [...projects].sort((a, b) => {
-      const nameA = (a.name || '').toLowerCase()
-      const nameB = (b.name || '').toLowerCase()
-      return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-    })
-
-    const printWindow = window.open('', '_blank')
-    if (!printWindow) {
-      message.error('Trình duyệt chặn cửa sổ in. Vui lòng cho phép popup.')
-      return
+    try {
+      await printWarrantyProjects(displayProjects)
+    } catch (error) {
+      if (error.message === 'POPUP_BLOCKED') {
+        message.error('Trình duyệt chặn cửa sổ in. Vui lòng cho phép popup.')
+      } else {
+        message.error('Lỗi khi in danh sách')
+      }
     }
-
-    const logoHtml = await loadLogoHTML()
-    const headerHtml = await generateHeaderHTML({
-      companyName,
-      hotline,
-      title: 'DANH SÁCH CÔNG TRÌNH BẢO HÀNH',
-      exportDate: dayjs().format('DD/MM/YYYY HH:mm'),
-    })
-
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Danh sách Công trình bảo hành</title>
-        <meta charset="UTF-8" />
-        <style>
-          @page { margin: 20mm; }
-          body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
-          ${getHeaderCSS(!!logoHtml)}
-          table { width: 100%; border-collapse: collapse; margin-top: 0; font-size: 12px; table-layout: auto; }
-          th, td { border: 1px solid #ddd; padding: 8px; text-align: left; white-space: nowrap; }
-          th { background-color: #667eea; color: white; }
-          td { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
-          tr:nth-child(even) { background-color: #f9f9f9; }
-        </style>
-      </head>
-      <body>
-        ${headerHtml}
-        <table>
-          <thead>
-            <tr>
-              <th>STT</th>
-              <th>Mã Công Trình</th>
-              <th>Tên Công Trình</th>
-              <th>Địa Chỉ</th>
-              <th>Nội Dung</th>
-              <th>Thời Gian BH</th>
-              <th>Ngày Bắt Đầu</th>
-              <th>Ngày Kết Thúc</th>
-              <th>Trạng Thái</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${sorted
-              .map((item, index) => {
-                const status = computeStatus(item.start_date, item.end_date)
-                const warrantyLabel =
-                  WARRANTY_OPTIONS.find((o) => o.value === item.warranty_months)?.label ||
-                  (item.warranty_months ? `${item.warranty_months} Tháng` : '-')
-                return `
-                  <tr>
-                    <td>${index + 1}</td>
-                    <td>${item.code || ''}</td>
-                    <td>${item.name || ''}</td>
-                    <td>${item.address || ''}</td>
-                    <td>${item.content ? String(item.content).replace(/\n/g, '<br/>') : ''}</td>
-                    <td>${warrantyLabel}</td>
-                    <td>${item.start_date ? dayjs(item.start_date).format('DD/MM/YYYY') : ''}</td>
-                    <td>${item.end_date ? dayjs(item.end_date).format('DD/MM/YYYY') : ''}</td>
-                    <td>${status.label}</td>
-                  </tr>
-                `
-              })
-              .join('')}
-          </tbody>
-        </table>
-      </body>
-      </html>
-    `)
-    printWindow.document.close()
-    printWindow.focus()
-    printWindow.print()
   }
 
   const handleExportExcel = () => {
-    if (!projects || projects.length === 0) {
+    if (!displayProjects.length) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
-
     try {
       setExportLoading(true)
-      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-      const hotline = '028 6264 8569'
-
-      const sorted = [...projects].sort((a, b) => {
-        const nameA = (a.name || '').toLowerCase()
-        const nameB = (b.name || '').toLowerCase()
-        return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-      })
-
-      const headers = [
-        'STT',
-        'Mã Công Trình',
-        'Tên Công Trình',
-        'Địa Chỉ',
-        'Nội Dung',
-        'Thời Gian Bảo Hành',
-        'Ngày Bắt Đầu',
-        'Ngày Kết Thúc',
-        'Trạng Thái',
-      ]
-
-      const rows = sorted.map((item, index) => {
-        const status = computeStatus(item.start_date, item.end_date)
-        const warrantyLabel =
-          WARRANTY_OPTIONS.find((o) => o.value === item.warranty_months)?.label ||
-          (item.warranty_months ? `${item.warranty_months} Tháng` : '-')
-        return [
-          index + 1,
-          item.code || '',
-          item.name || '',
-          item.address || '',
-          item.content || '',
-          warrantyLabel,
-          item.start_date ? dayjs(item.start_date).format('DD/MM/YYYY') : '',
-          item.end_date ? dayjs(item.end_date).format('DD/MM/YYYY') : '',
-          status.label,
-        ]
-      })
-
-      const csvContent = [
-        `"${companyName}"`,
-        `"Hotline: ${hotline}"`,
-        '"BÁO CÁO DANH SÁCH CÔNG TRÌNH BẢO HÀNH"',
-        `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
-        '',
-        headers.join(','),
-        ...rows.map((row) =>
-          row
-            .map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`)
-            .join(',')
-        ),
-      ].join('\n')
-
-      const blob = new Blob(['\ufeff' + csvContent], {
-        type: 'text/csv;charset=utf-8;',
-      })
-      const link = document.createElement('a')
-      const url = URL.createObjectURL(blob)
-      const filename = `warranty_projects_${dayjs().format('YYYYMMDD_HHmmss')}.csv`
-      link.setAttribute('href', url)
-      link.setAttribute('download', filename)
-      link.style.visibility = 'hidden'
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
+      exportWarrantyProjectsCsv(displayProjects)
       message.success('Xuất file Excel thành công!')
     } catch (error) {
       console.error('[WarrantyProjects] Error exporting Excel:', error)
@@ -397,406 +262,99 @@ const WarrantyProjects = () => {
   }
 
   const handleExportPDF = async () => {
-    if (!projects || projects.length === 0) {
+    if (!displayProjects.length) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
-
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
-
-    const sorted = [...projects].sort((a, b) => {
-      const nameA = (a.name || '').toLowerCase()
-      const nameB = (b.name || '').toLowerCase()
-      return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-    })
-
-    const printWindow = window.open('', '_blank')
-    if (!printWindow) {
-      message.error('Trình duyệt chặn cửa sổ in. Vui lòng cho phép popup.')
-      return
+    try {
+      setExportLoading(true)
+      await exportWarrantyProjectsPdf(displayProjects)
+    } catch (error) {
+      if (error.message === 'POPUP_BLOCKED') {
+        message.error('Trình duyệt chặn cửa sổ in. Vui lòng cho phép popup.')
+      } else {
+        message.error('Lỗi khi xuất PDF')
+      }
+    } finally {
+      setExportLoading(false)
     }
-
-    const logoHtml = await loadLogoHTML()
-    const headerHtml = await generateHeaderHTML({
-      companyName,
-      hotline,
-      title: 'BÁO CÁO DANH SÁCH CÔNG TRÌNH BẢO HÀNH',
-      exportDate: dayjs().format('DD/MM/YYYY HH:mm'),
-    })
-
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Báo cáo Công trình Bảo hành</title>
-        <meta charset="UTF-8" />
-        <style>
-          @page { margin: 20mm; }
-          body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
-          ${getHeaderCSS(!!logoHtml)}
-          table { width: 100%; border-collapse: collapse; margin-top: 0; font-size: 11px; table-layout: auto; }
-          th, td { border: 1px solid #ddd; padding: 6px; text-align: left; white-space: nowrap; }
-          th { background-color: #667eea; color: white; }
-          td { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
-          tr:nth-child(even) { background-color: #f9f9f9; }
-          .text-multiline { white-space: pre-wrap; word-wrap: break-word; }
-        </style>
-      </head>
-      <body>
-        ${headerHtml}
-        <table>
-          <thead>
-            <tr>
-              <th>STT</th>
-              <th>Mã Công Trình</th>
-              <th>Tên Công Trình</th>
-              <th>Địa Chỉ</th>
-              <th>Nội Dung</th>
-              <th>Thời Gian BH</th>
-              <th>Ngày Bắt Đầu</th>
-              <th>Ngày Kết Thúc</th>
-              <th>Trạng Thái</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${sorted
-              .map((item, index) => {
-                const status = computeStatus(item.start_date, item.end_date)
-                const warrantyLabel =
-                  WARRANTY_OPTIONS.find((o) => o.value === item.warranty_months)
-                    ?.label ||
-                  (item.warranty_months
-                    ? `${item.warranty_months} Tháng`
-                    : '-')
-                return `
-                  <tr>
-                    <td>${index + 1}</td>
-                    <td>${item.code || ''}</td>
-                    <td>${item.name || ''}</td>
-                    <td>${item.address || ''}</td>
-                    <td class="text-multiline">${item.content ? String(item.content).replace(/\n/g, '<br/>') : ''}</td>
-                    <td>${warrantyLabel}</td>
-                    <td>${item.start_date ? dayjs(item.start_date).format('DD/MM/YYYY') : ''}</td>
-                    <td>${item.end_date ? dayjs(item.end_date).format('DD/MM/YYYY') : ''}</td>
-                    <td>${status.label}</td>
-                  </tr>
-                `
-              })
-              .join('')}
-          </tbody>
-        </table>
-      </body>
-      </html>
-    `)
-    printWindow.document.close()
-    printWindow.focus()
-    // Người dùng có thể chọn "Save as PDF" trong hộp thoại in để xuất PDF
-    printWindow.print()
-  }
-
-  const columns = useMemo(
-    () => [
-      {
-        title: 'STT',
-        key: 'index',
-        width: 60,
-        fixed: 'left',
-        render: (_, __, index) => {
-          const start = (pagination.current - 1) * pagination.pageSize
-          return start + index + 1
-        },
-      },
-      {
-        title: 'Mã Công Trình',
-        dataIndex: 'code',
-        key: 'code',
-        width: 140,
-      },
-      {
-        title: 'Tên Công Trình',
-        dataIndex: 'name',
-        key: 'name',
-        width: 220,
-      },
-      {
-        title: 'Địa Chỉ',
-        dataIndex: 'address',
-        key: 'address',
-        width: 260,
-        render: (text) => text || '-',
-      },
-      {
-        title: 'Nội Dung',
-        dataIndex: 'content',
-        key: 'content',
-        width: 260,
-        ellipsis: true,
-        render: (text) => text || '-',
-      },
-      {
-        title: 'Thời Gian Bảo Hành',
-        dataIndex: 'warranty_months',
-        key: 'warranty_months',
-        width: 160,
-        render: (m) => {
-          const option = WARRANTY_OPTIONS.find((o) => o.value === m)
-          return option ? option.label : m
-        },
-      },
-      {
-        title: 'Ngày Bắt Đầu',
-        dataIndex: 'start_date',
-        key: 'start_date',
-        width: 140,
-        render: (date) => (date ? dayjs(date).format('DD/MM/YYYY') : '-'),
-      },
-      {
-        title: 'Ngày Kết Thúc',
-        dataIndex: 'end_date',
-        key: 'end_date',
-        width: 140,
-        render: (date) => (date ? dayjs(date).format('DD/MM/YYYY') : '-'),
-      },
-      {
-        title: 'Trạng Thái',
-        key: 'status',
-        width: 130,
-        render: (_, record) => {
-          const { label, color } = computeStatus(record.start_date, record.end_date)
-          return <Tag color={color}>{label}</Tag>
-        },
-      },
-      {
-        title: 'Thao tác',
-        key: 'actions',
-        fixed: 'right',
-        width: 150,
-      render: (_, record) => (
-        <div className="table-actions-cell">
-          <Space size="small">
-            <Tooltip title="Xem chi tiết">
-              <Button
-                type="link"
-                icon={<EyeOutlined />}
-                onClick={() => handleView(record)}
-              />
-            </Tooltip>
-            <Tooltip title="Chỉnh sửa">
-              <Button
-                type="link"
-                icon={<EditOutlined />}
-                onClick={() => handleEdit(record)}
-              />
-            </Tooltip>
-            <Popconfirm
-              title="Xóa công trình bảo hành"
-              description="Bạn có chắc chắn muốn xóa công trình bảo hành này?"
-              onConfirm={() => handleDelete(record.id)}
-              okText="Xóa"
-              cancelText="Hủy"
-            >
-              <Tooltip title="Xóa">
-                <Button type="link" danger icon={<DeleteOutlined />} />
-              </Tooltip>
-            </Popconfirm>
-          </Space>
-        </div>
-      ),
-      },
-    ],
-    [pagination.current, pagination.pageSize]
-  )
-
-  const tabBarExtraContent = {
-    left: (
-      <Button
-        type="primary"
-        icon={<PlusOutlined />}
-        onClick={handleAdd}
-        className="warranty-tab-add-btn equipment-tab-btn equipment-tab-btn-add btn-ripple"
-      >
-        Thêm Công Trình
-      </Button>
-    ),
-    right: (
-      <Space size="small">
-        <Button
-          icon={<PrinterOutlined />}
-          onClick={handlePrint}
-          className="page-pill-btn page-pill-btn-export btn-ripple"
-        >
-          In
-        </Button>
-        <Button
-          icon={<FileExcelOutlined />}
-          onClick={handleExportExcel}
-          loading={exportLoading}
-          className="page-pill-btn page-pill-btn-export btn-ripple"
-        >
-          Xuất Excel
-        </Button>
-        <Button
-          icon={<FilePdfOutlined />}
-          onClick={handleExportPDF}
-          loading={exportLoading}
-          className="page-pill-btn page-pill-btn-export btn-ripple"
-        >
-          Xuất PDF
-        </Button>
-      </Space>
-    ),
   }
 
   return (
-    <div style={{ background: 'transparent', minHeight: '100%' }}>
+    <div className="warranty-page">
       <Card
-        className="fade-in glass"
-        style={{
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
+        className="fade-in glass warranty-page-card"
+        styles={{ body: { padding: '16px 20px', display: 'flex', flexDirection: 'column', minHeight: 0 } }}
       >
-        <Tabs
-          className="warranty-projects-tabs warranty-page-tabs"
-          defaultActiveKey="projects"
-          tabBarExtraContent={tabBarExtraContent}
-          items={[
-            {
-              key: 'projects',
-              label: (
-                <div className="warranty-tab-bar-left">
-                  <div className="equipment-tab-btn warranty-tab-btn-main btn-ripple">
-                    <HomeOutlined />
-                    <span>Công Trình</span>
-                    <Badge count={projects.length} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
-                  </div>
-                  <Button
-                    icon={<FilterOutlined />}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      setFilterVisible(!filterVisible)
-                    }}
-                    className={`equipment-tab-btn equipment-tab-btn-filter btn-ripple page-pill-btn${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-                  >
-                    Bộ Lọc
-                  </Button>
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      fetchProjects()
-                    }}
-                    className="equipment-tab-btn page-pill-btn page-pill-btn-reload btn-ripple"
-                  >
-                    Làm Mới
-                  </Button>
-                </div>
-              ),
-              children: (
-                <>
-                    {filterVisible && (
-                      <Card
-                        size="small"
-                        className="fade-in glass"
-                        style={{
-                          marginBottom: 16,
-                          borderRadius: 12,
-                          boxShadow: 'none',
-                          backgroundColor: '#f5f5f5',
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            gap: 12,
-                          }}
-                        >
-                          <DatePicker.RangePicker
-                            style={{ flex: 1, minWidth: 220 }}
-                            placeholder={['Ngày bắt đầu', 'Ngày kết thúc']}
-                            value={filters.date_range}
-                            format="DD/MM/YYYY"
-                            onChange={(dates) => {
-                              if (dates && dates.length === 2) {
-                                const [start, end] = dates
-                                if (start && end && start.isAfter(end, 'day')) {
-                                  message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
-                                  return
-                                }
-                              }
-                              handleFilterChange('date_range', dates)
-                            }}
-                          />
-                          <Input
-                            placeholder="Mã công trình"
-                            value={filters.code}
-                            onChange={(e) => handleFilterChange('code', e.target.value)}
-                            allowClear
-                            style={{ flex: 1, minWidth: 180 }}
-                          />
-                          <Input
-                            placeholder="Tên công trình"
-                            value={filters.name}
-                            onChange={(e) => handleFilterChange('name', e.target.value)}
-                            allowClear
-                            style={{ flex: 1, minWidth: 220 }}
-                          />
-                          <Select
-                            style={{ flex: 1, minWidth: 180 }}
-                            placeholder="Thời gian bảo hành"
-                            allowClear
-                            value={filters.warranty_months || undefined}
-                            options={WARRANTY_OPTIONS}
-                            onChange={(value) => handleFilterChange('warranty_months', value)}
-                          />
-                          <Select
-                            style={{ flex: 1, minWidth: 180 }}
-                            placeholder="Trạng thái bảo hành"
-                            allowClear
-                            value={filters.status || undefined}
-                            options={[
-                              { value: 'in_warranty', label: 'Còn bảo hành' },
-                              { value: 'expired', label: 'Hết bảo hành' },
-                            ]}
-                            onChange={(value) => handleFilterChange('status', value)}
-                          />
-                          <Button onClick={handleResetFilters} style={{ flex: '0 0 auto' }}>
-                            Xóa bộ lọc
-                          </Button>
-                        </div>
-                      </Card>
-                    )}
+        <div className="warranty-toolbar">
+          <Space wrap size="small">
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={handleAdd}
+              className="equipment-tab-btn equipment-tab-btn-add btn-ripple"
+            >
+              Thêm Công Trình
+            </Button>
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={fetchProjects}
+              className="equipment-tab-btn page-pill-btn page-pill-btn-reload btn-ripple"
+            >
+              Làm Mới
+            </Button>
+          </Space>
+          <Space wrap size="small">
+            <Button
+              icon={<PrinterOutlined />}
+              onClick={handlePrint}
+              className="page-pill-btn page-pill-btn-export btn-ripple"
+            >
+              In
+            </Button>
+            <Button
+              icon={<FileExcelOutlined />}
+              onClick={handleExportExcel}
+              loading={exportLoading}
+              className="page-pill-btn page-pill-btn-export btn-ripple"
+            >
+              Xuất Excel
+            </Button>
+            <Button
+              icon={<FilePdfOutlined />}
+              onClick={handleExportPDF}
+              loading={exportLoading}
+              className="page-pill-btn page-pill-btn-export btn-ripple"
+            >
+              Xuất PDF
+            </Button>
+          </Space>
+        </div>
 
-                  {/* Table */}
-                  <Table
-                    rowKey="id"
-                    loading={loading}
-                    sticky={{ offsetHeader: 64 }}
-                    dataSource={projects}
-                    columns={columns}
-                    pagination={{
-                      ...pagination,
-                      total: projects.length,
-                      showSizeChanger: true,
-                      showTotal: (total, range) =>
-                        `${range[0]}-${range[1]} / ${total} công trình`,
-                      pageSizeOptions: ['10', '20', '50', '100'],
-                    }}
-                    scroll={{ x: 1200 }}
-                    onChange={(pag) => setPagination(pag)}
-                  />
-                </>
-              ),
-            },
-          ]}
+        <WarrantyStatCards
+          counts={kpiCounts}
+          loading={loading}
+          kpiFilter={kpiFilter}
+          onKpiClick={handleKpiClick}
+        />
+
+        <WarrantyFilters
+          filters={filters}
+          onFilterChange={handleFilterChange}
+          onReset={handleResetFilters}
+        />
+
+        <WarrantyProjectsTable
+          dataSource={displayProjects}
+          loading={loading}
+          pagination={pagination}
+          onPaginationChange={setPagination}
+          onView={handleView}
+          onEdit={handleEdit}
+          onDelete={handleDelete}
         />
       </Card>
 
-      {/* Modal thêm/sửa */}
       <Modal
         title={editingProject ? 'Chỉnh sửa Công Trình Bảo Hành' : 'Thêm Công Trình Bảo Hành'}
         open={modalVisible}
@@ -810,11 +368,7 @@ const WarrantyProjects = () => {
         cancelText="Hủy"
         destroyOnClose
       >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={handleSubmit}
-        >
+        <Form form={form} layout="vertical" onFinish={handleSubmit}>
           <Form.Item
             label="Mã Công Trình"
             name="code"
@@ -823,7 +377,7 @@ const WarrantyProjects = () => {
               { max: 100, message: 'Mã công trình tối đa 100 ký tự' },
             ]}
           >
-            <Input placeholder="Nhập mã công trình" />
+            <Input placeholder="Nhập mã công trình" disabled={!!editingProject?.source_project_id} />
           </Form.Item>
           <Form.Item
             label="Tên Công Trình"
@@ -832,16 +386,10 @@ const WarrantyProjects = () => {
           >
             <Input placeholder="Nhập tên công trình" />
           </Form.Item>
-          <Form.Item
-            label="Địa Chỉ"
-            name="address"
-          >
+          <Form.Item label="Địa Chỉ" name="address">
             <Input placeholder="Nhập địa chỉ công trình" />
           </Form.Item>
-          <Form.Item
-            label="Nội Dung"
-            name="content"
-          >
+          <Form.Item label="Nội Dung" name="content">
             <TextArea placeholder="Mô tả nội dung bảo hành" rows={3} />
           </Form.Item>
           <Form.Item
@@ -849,10 +397,7 @@ const WarrantyProjects = () => {
             name="warranty_months"
             rules={[{ required: true, message: 'Vui lòng chọn thời gian bảo hành' }]}
           >
-            <Select
-              placeholder="Chọn thời gian bảo hành"
-              options={WARRANTY_OPTIONS}
-            />
+            <Select placeholder="Chọn thời gian bảo hành" options={WARRANTY_OPTIONS} />
           </Form.Item>
           <Row gutter={12}>
             <Col span={12}>
@@ -861,10 +406,7 @@ const WarrantyProjects = () => {
                 name="start_date"
                 rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu' }]}
               >
-                <DatePicker
-                  style={{ width: '100%' }}
-                  format="DD/MM/YYYY"
-                />
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
               </Form.Item>
             </Col>
             <Col span={12}>
@@ -873,17 +415,13 @@ const WarrantyProjects = () => {
                 name="end_date"
                 rules={[{ required: true, message: 'Vui lòng chọn ngày kết thúc' }]}
               >
-                <DatePicker
-                  style={{ width: '100%' }}
-                  format="DD/MM/YYYY"
-                />
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
               </Form.Item>
             </Col>
           </Row>
         </Form>
       </Modal>
 
-      {/* Modal xem chi tiết */}
       <Modal
         title="Chi tiết Công Trình Bảo Hành"
         open={viewModalVisible}
@@ -896,6 +434,11 @@ const WarrantyProjects = () => {
       >
         {viewingProject && (
           <Space direction="vertical" size="small" style={{ width: '100%' }}>
+            {viewingProject.source_project_id ? (
+              <Tag color="blue" icon={<LinkOutlined />}>
+                Nhận từ Quản lý dự án
+              </Tag>
+            ) : null}
             <div>
               <strong>Mã Công Trình:</strong> {viewingProject.code}
             </div>
@@ -907,38 +450,25 @@ const WarrantyProjects = () => {
             </div>
             <div>
               <strong>Nội Dung:</strong>
-              <div style={{ whiteSpace: 'pre-wrap' }}>
-                {viewingProject.content || '-'}
-              </div>
+              <div style={{ whiteSpace: 'pre-wrap' }}>{viewingProject.content || '-'}</div>
             </div>
             <div>
               <strong>Thời Gian Bảo Hành:</strong>{' '}
-              {
-                WARRANTY_OPTIONS.find(
-                  (o) => o.value === viewingProject.warranty_months
-                )?.label
-              }
+              {WARRANTY_OPTIONS.find((o) => o.value === viewingProject.warranty_months)?.label}
             </div>
             <div>
               <strong>Ngày Bắt Đầu:</strong>{' '}
-              {viewingProject.start_date
-                ? dayjs(viewingProject.start_date).format('DD/MM/YYYY')
-                : '-'}
+              {viewingProject.start_date ? dayjs(viewingProject.start_date).format('DD/MM/YYYY') : '-'}
             </div>
             <div>
               <strong>Ngày Kết Thúc:</strong>{' '}
-              {viewingProject.end_date
-                ? dayjs(viewingProject.end_date).format('DD/MM/YYYY')
-                : '-'}
+              {viewingProject.end_date ? dayjs(viewingProject.end_date).format('DD/MM/YYYY') : '-'}
             </div>
             <div>
               <strong>Trạng Thái:</strong>{' '}
               {(() => {
-                const { label, color } = computeStatus(
-                  viewingProject.start_date,
-                  viewingProject.end_date
-                )
-                return <Tag color={color}>{label}</Tag>
+                const status = getDisplayStatus(viewingProject.start_date, viewingProject.end_date)
+                return <Tag color={status.color}>{status.label}</Tag>
               })()}
             </div>
           </Space>
@@ -949,4 +479,3 @@ const WarrantyProjects = () => {
 }
 
 export default WarrantyProjects
-

@@ -477,6 +477,136 @@ body {
   transform: translateX(2px) !important;
 }
 
+/* Warranty Projects page layout */
+.warranty-page {
+  display: flex;
+  flex-direction: column;
+  min-height: var(--layout-content-min-height);
+}
+
+.warranty-page-card {
+  border-radius: 16px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.warranty-page-card .ant-card-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.warranty-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: nowrap;
+}
+
+.warranty-filters-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.warranty-filter-item {
+  flex: 1 1 0;
+  min-width: 140px;
+}
+
+.warranty-filter-dates {
+  min-width: 240px;
+}
+
+.warranty-filter-reset {
+  flex: 0 0 auto;
+}
+
+.warranty-table-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
+.warranty-table-wrap .ant-table-wrapper,
+.warranty-table-wrap .ant-spin-nested-loading,
+.warranty-table-wrap .ant-spin-container {
+  height: 100%;
+}
+
+.warranty-row-expired > td {
+  background: linear-gradient(90deg, #fff1f0 0%, #fff 100%) !important;
+  border-left: 4px solid #ff4d4f !important;
+}
+
+.warranty-row-expired:hover > td {
+  background: #ffece8 !important;
+}
+
+.warranty-row-expiring > td {
+  background: linear-gradient(90deg, #fff7e6 0%, #fffbe6 50%, #fff 100%) !important;
+  border-left: 4px solid #fa8c16 !important;
+  box-shadow: inset 0 0 0 1px rgba(250, 140, 22, 0.15);
+}
+
+.warranty-row-expiring:hover > td {
+  background: #ffe7ba !important;
+}
+
+.warranty-name-highlight {
+  color: inherit;
+}
+
+.warranty-row-expired .warranty-name-highlight {
+  color: #cf1322;
+}
+
+.warranty-row-expiring .warranty-name-highlight {
+  color: #d46b08;
+}
+
+.warranty-status-tag--expiring_soon {
+  font-weight: 600;
+  border: 1px solid #ffd591;
+}
+
+.warranty-status-tag--expired {
+  font-weight: 600;
+  border: 1px solid #ffa39e;
+}
+
+@keyframes warranty-progress-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.65; }
+}
+
+.warranty-progress-pulse .ant-progress-bg {
+  animation: warranty-progress-pulse 1.6s ease-in-out infinite;
+}
+
+@media (max-width: 768px) {
+  .warranty-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .warranty-filters-row {
+    flex-wrap: wrap;
+  }
+
+  .warranty-filter-item,
+  .warranty-filter-dates {
+    min-width: 100%;
+    flex: 1 1 100%;
+  }
+}
+
 /* Warranty Projects: layout tab bar (legacy — pill style dùng .warranty-page-tabs) */
 .warranty-projects-tabs .ant-tabs-extra-content {
   display: flex;

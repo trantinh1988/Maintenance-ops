@@ -2953,7 +2953,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
     )
     serializer_class = ProjectSerializer
     permission_classes = [IsAuthenticated]
-    filterset_fields = ['organization', 'building', 'status', 'converted_to_maintenance']
+    filterset_fields = ['organization', 'building', 'status', 'converted_to_maintenance', 'converted_to_warranty']
     search_fields = ['name', 'code', 'description']
 
     def get_serializer_class(self):
@@ -3315,6 +3315,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         manager_name = project.project_manager.full_name if project.project_manager else ''
         created_by_name = project.created_by.full_name if project.created_by else ''
         building_name = project.building.name if project.building else ''
+        building_address = project.building.address if project.building else ''
         org_name = project.organization.name if project.organization else ''
 
         return Response({
@@ -3333,10 +3334,14 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 'acceptance_notes': project.acceptance_notes or '',
                 'manager_name': manager_name,
                 'created_by_name': created_by_name,
+                'building': project.building_id,
                 'building_name': building_name,
+                'building_address': building_address or '',
                 'org_name': org_name,
                 'days_remaining': days_remaining,
                 'converted_to_maintenance': project.converted_to_maintenance,
+                'converted_to_warranty': project.converted_to_warranty,
+                'warranty_project_id': project.warranty_project_id,
             },
             'kpi': {
                 'tasks_total': tasks_total,
@@ -3768,6 +3773,97 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             'message': 'Project converted to maintenance contract',
             'maintenance_schedule_id': schedule.id,
             'project': ProjectSerializer(project).data
+        })
+
+    @action(detail=True, methods=['post'])
+    @project_edit_required
+    def convert_to_warranty(self, request, pk=None):
+        """Convert accepted project to warranty project (công trình bảo hành)."""
+        project = self.get_object()
+
+        if project.status != 'accepted':
+            return Response(
+                {'detail': 'Project must be accepted before converting to warranty'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        if project.converted_to_warranty:
+            return Response(
+                {'detail': 'Project already converted to warranty'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        warranty_months = request.data.get('warranty_months')
+        if warranty_months is None:
+            return Response(
+                {'detail': 'warranty_months is required'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            warranty_months = int(warranty_months)
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': 'Invalid warranty_months'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        valid_months = [choice[0] for choice in WarrantyProject.WARRANTY_MONTH_CHOICES]
+        if warranty_months not in valid_months:
+            return Response(
+                {'detail': f'warranty_months must be one of {valid_months}'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        start_date_raw = request.data.get('start_date')
+        if start_date_raw:
+            try:
+                start_date = datetime.strptime(str(start_date_raw), '%Y-%m-%d').date()
+            except ValueError:
+                return Response(
+                    {'detail': 'start_date must be YYYY-MM-DD'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            start_date = project.acceptance_date or date.today()
+
+        end_date = start_date + relativedelta(months=warranty_months)
+
+        if WarrantyProject.objects.filter(code=project.code).exists():
+            return Response(
+                {'detail': f'Warranty project with code {project.code} already exists'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        address = (request.data.get('address') or '').strip()
+        if not address and project.building_id:
+            building = project.building
+            address = (building.address or '').strip() if building else ''
+
+        content = (request.data.get('content') or '').strip()
+        if not content:
+            content = (project.work_scope or project.description or '').strip()
+
+        warranty_project = WarrantyProject.objects.create(
+            code=project.code,
+            name=project.name,
+            address=address or None,
+            content=content or None,
+            warranty_months=warranty_months,
+            start_date=start_date,
+            end_date=end_date,
+            source_project_id=project.id,
+        )
+
+        project.converted_to_warranty = True
+        project.warranty_project_id = warranty_project.id
+        project.save(update_fields=['converted_to_warranty', 'warranty_project_id', 'updated_at'])
+
+        return Response({
+            'message': 'Project converted to warranty project',
+            'warranty_project_id': warranty_project.id,
+            'project': ProjectSerializer(project).data,
+            'warranty_project': WarrantyProjectSerializer(warranty_project).data,
         })
 
     @action(detail=False, methods=['get'], url_path='kpi-summary')
@@ -8948,13 +9044,25 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
 class WarrantyProjectViewSet(viewsets.ModelViewSet):
     """
-    API cho Công trình bảo hành – module độc lập, không liên kết tới các bảng khác.
+    API cho Công trình bảo hành.
     """
     queryset = WarrantyProject.objects.all().order_by('-start_date', '-created_at')
     serializer_class = WarrantyProjectSerializer
     permission_classes = [IsAuthenticated]
     search_fields = ['code', 'name', 'address', 'content']
     filterset_fields = ['warranty_months']
+
+    def perform_destroy(self, instance):
+        warranty_id = instance.id
+        source_project_id = instance.source_project_id
+        instance.delete()
+        reset_filter = Q(warranty_project_id=warranty_id)
+        if source_project_id:
+            reset_filter |= Q(id=source_project_id)
+        Project.objects.filter(reset_filter).update(
+            converted_to_warranty=False,
+            warranty_project_id=None,
+        )
 
     def get_queryset(self):
         queryset = super().get_queryset()
