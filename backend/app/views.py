@@ -757,12 +757,36 @@ def _personnel_task_personnel_list(task):
     return list(personnel_dict.values())
 
 
-def _build_system_maintenance_history(building, system_type):
+def _task_belongs_to_contract_period(task, building, system_type, contract_start, contract_end, schedule=None):
+    """Task thuộc kỳ HĐ đang xem (gồm TH sớm trước ngày bắt đầu HĐ, loại task thuộc kỳ khác)."""
+    exec_d = _to_date(task.execution_date)
+    if not exec_d:
+        return False
+    contract_start = _to_date(contract_start)
+    contract_end = _to_date(contract_end)
+    if not contract_start and not contract_end:
+        return True
+    if contract_end and exec_d > contract_end:
+        return False
+    if contract_start and exec_d >= contract_start:
+        return True
+    if contract_start and exec_d < contract_start:
+        if schedule:
+            return not _task_in_other_schedule_period(building, system_type, task, schedule)
+        return False
+    return True
+
+
+def _build_system_maintenance_history(building, system_type, contract_start=None, contract_end=None, schedule=None):
     """
     Lịch sử bảo trì cho Chi tiết hệ thống — đồng bộ logic tab Lịch sử bảo trì.
     Nguồn: PersonnelTask (+ MaintenanceHistory snapshot nếu thiếu task).
+    Chỉ lấy task thuộc kỳ HĐ đang chọn (contract_start/contract_end + schedule).
     """
     from django.db.models import Q
+
+    contract_start = _to_date(contract_start)
+    contract_end = _to_date(contract_end)
 
     records = []
     seen_task_ids = set()
@@ -780,7 +804,10 @@ def _build_system_maintenance_history(building, system_type):
         .order_by('-execution_date')
     )
 
-    tasks = list(task_qs)
+    tasks = [
+        t for t in task_qs
+        if _task_belongs_to_contract_period(t, building, system_type, contract_start, contract_end, schedule)
+    ]
     task_keys = [
         (building.id, system_type.id, t.so_thu_tu_dot, _to_date(t.execution_date))
         for t in tasks
@@ -821,11 +848,19 @@ def _build_system_maintenance_history(building, system_type):
             continue
 
     try:
-        history_rows = MaintenanceHistory.objects.filter(
+        history_qs = MaintenanceHistory.objects.filter(
             building_id=building.id,
             system_type_id=system_type.id,
-        ).order_by('-ngay_thuc_hien', '-created_at')
-        for row in history_rows:
+        )
+        if schedule:
+            history_qs = history_qs.filter(plan_item__plan__schedule_id=schedule.id)
+        else:
+            if contract_start:
+                history_qs = history_qs.filter(ngay_thuc_hien__gte=contract_start)
+            if contract_end:
+                history_qs = history_qs.filter(ngay_thuc_hien__lte=contract_end)
+
+        for row in history_qs.order_by('-ngay_thuc_hien', '-created_at'):
             if row.personnel_task_id and row.personnel_task_id in seen_task_ids:
                 continue
             records.append({
@@ -1917,9 +1952,15 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         'is_completed': (row.get('has_completed') == 1),
                     })
 
-            # Lịch sử bảo trì — đồng bộ tab Lịch sử bảo trì (PersonnelTask + MaintenanceHistory)
+            # Lịch sử bảo trì — chỉ kỳ HĐ đang chọn (PersonnelTask + MaintenanceHistory)
             try:
-                maintenance_history_data = _build_system_maintenance_history(building, system_type)
+                maintenance_history_data = _build_system_maintenance_history(
+                    building,
+                    system_type,
+                    contract_start=contract_start,
+                    contract_end=contract_end,
+                    schedule=maintenance,
+                )
             except Exception as e:
                 logger.error(f'Error fetching maintenance history: {str(e)}', exc_info=True)
                 maintenance_history_data = []
