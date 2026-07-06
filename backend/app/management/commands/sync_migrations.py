@@ -34,7 +34,7 @@ class Command(BaseCommand):
         auto = os.environ.get('AUTO_MAKEMIGRATIONS', '1').lower() in ('1', 'true', 'yes')
 
         self.stdout.write('Step 1/3: migrate --noinput')
-        call_command('migrate', '--noinput', verbosity=1)
+        self._migrate_with_merge_fallback()
 
         self.stdout.write('Step 2/3: reconcile_migrations')
         call_command('reconcile_migrations', verbosity=1)
@@ -69,6 +69,21 @@ class Command(BaseCommand):
         if strict:
             raise CommandError(msg)
         self.stdout.write(self.style.WARNING(msg))
+
+    def _migrate_with_merge_fallback(self):
+        """migrate; nếu xung đột nhánh migration thì tự makemigrations --merge rồi migrate lại."""
+        try:
+            call_command('migrate', '--noinput', verbosity=1)
+        except CommandError as exc:
+            message = str(exc)
+            if 'Conflicting migrations detected' not in message:
+                raise
+            self.stdout.write(self.style.WARNING(
+                'Phát hiện xung đột nhánh migration — đang chạy makemigrations --merge ...'
+            ))
+            call_command('makemigrations', '--merge', '--noinput', verbosity=1)
+            call_command('migrate', '--noinput', verbosity=1)
+            self.stdout.write(self.style.SUCCESS('Đã merge và apply migration xung đột.'))
 
     def _has_migration_drift(self):
         try:
