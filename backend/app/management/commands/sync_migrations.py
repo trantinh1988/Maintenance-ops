@@ -17,6 +17,7 @@ import sys
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.core.management.base import CommandError
+from django.db.utils import OperationalError
 
 
 class Command(BaseCommand):
@@ -74,16 +75,44 @@ class Command(BaseCommand):
         """migrate; nếu xung đột nhánh migration thì tự makemigrations --merge rồi migrate lại."""
         try:
             call_command('migrate', '--noinput', verbosity=1)
-        except CommandError as exc:
-            message = str(exc)
-            if 'Conflicting migrations detected' not in message:
-                raise
-            self.stdout.write(self.style.WARNING(
-                'Phát hiện xung đột nhánh migration — đang chạy makemigrations --merge ...'
-            ))
-            call_command('makemigrations', '--merge', '--noinput', verbosity=1)
-            call_command('migrate', '--noinput', verbosity=1)
-            self.stdout.write(self.style.SUCCESS('Đã merge và apply migration xung đột.'))
+        except (CommandError, OperationalError) as exc:
+            message = self._format_migration_error(exc)
+            if 'Conflicting migrations detected' in message:
+                self.stdout.write(self.style.WARNING(
+                    'Phát hiện xung đột nhánh migration — đang chạy makemigrations --merge ...'
+                ))
+                call_command('makemigrations', '--merge', '--noinput', verbosity=1)
+                call_command('migrate', '--noinput', verbosity=1)
+                self.stdout.write(self.style.SUCCESS('Đã merge và apply migration xung đột.'))
+                return
+            if self._is_missing_index_error(message):
+                self.stdout.write(self.style.WARNING(
+                    'Index/key thiếu hoặc đã đổi tên — chạy reconcile_migrations rồi migrate lại ...'
+                ))
+                call_command('reconcile_migrations', verbosity=1)
+                call_command('migrate', '--noinput', verbosity=1)
+                return
+            raise
+
+    @staticmethod
+    def _format_migration_error(exc: BaseException) -> str:
+        parts = [str(exc)]
+        cause = getattr(exc, '__cause__', None)
+        while cause is not None:
+            parts.append(str(cause))
+            cause = getattr(cause, '__cause__', None)
+        return ' '.join(parts)
+
+    @staticmethod
+    def _is_missing_index_error(message: str) -> bool:
+        markers = (
+            '1176',
+            '1091',
+            'Unknown key',
+            "doesn't exist",
+            'check that it exists',
+        )
+        return any(marker in message for marker in markers)
 
     def _has_migration_drift(self):
         try:

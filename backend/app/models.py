@@ -741,7 +741,7 @@ class Project(models.Model):
     maintenance_schedule_id = models.IntegerField(null=True, blank=True, db_index=True, help_text='ID của MaintenanceSchedule sau khi chuyển đổi')
 
     # Chuyển đổi sang công trình bảo hành
-    converted_to_warranty = models.BooleanField(default=False, db_index=True, help_text='Đã chuyển sang công trình bảo hành')
+    converted_to_warranty = models.BooleanField(default=False, help_text='Đã chuyển sang công trình bảo hành')
     warranty_project_id = models.IntegerField(null=True, blank=True, db_index=True, help_text='ID của WarrantyProject sau khi chuyển đổi')
     
     # Người tạo & quản lý
@@ -758,7 +758,7 @@ class Project(models.Model):
             models.Index(fields=['code']),
             models.Index(fields=['start_date', 'planned_end_date']),
             models.Index(fields=['converted_to_maintenance']),
-            models.Index(fields=['converted_to_warranty']),
+            models.Index(fields=['converted_to_warranty'], name='projects_conv_warranty_idx'),
             models.Index(fields=['organization_id']),
         ]
         ordering = ['-created_at']
@@ -995,6 +995,27 @@ class ProjectTask(models.Model):
     status = models.CharField(max_length=50, default='pending', db_index=True, choices=STATUS_CHOICES)
     
     notes = models.TextField(blank=True, null=True, help_text='Ghi chú')
+
+    excluded_dates = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Ngày tạm ngưng trên Lịch công tác (không đồng bộ Tab Phân công)',
+    )
+    excluded_date_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Ghi chú tạm ngưng theo ngày (key YYYY-MM-DD)',
+    )
+    overtime_dates = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Ngày ghi nhận ngoài giờ trên Lịch công tác',
+    )
+    overtime_date_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Ghi chú ngoài giờ theo ngày (key YYYY-MM-DD)',
+    )
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -2122,6 +2143,10 @@ class WorkScheduleSettings(models.Model):
     """Singleton: khung giờ hành chính để xác định ngoài giờ trên Lịch công tác."""
     business_hour_start = models.TimeField(default='08:00:00', help_text='Giờ bắt đầu hành chính')
     business_hour_end = models.TimeField(default='17:00:00', help_text='Giờ kết thúc hành chính')
+    after_hours_grace_minutes = models.PositiveSmallIntegerField(
+        default=60,
+        help_text='Ngưỡng phút sau giờ kết thúc HC để tự tính ngoài giờ (ví dụ: 30/45/60).',
+    )
     saturday_off = models.BooleanField(default=False, help_text='Thứ Bảy là ngày nghỉ (ngoài giờ). Mặc định: Thứ Bảy là ngày hành chính.')
     sunday_off = models.BooleanField(default=True, help_text='Chủ nhật là ngày nghỉ (ngoài giờ)')
     updated_at = models.DateTimeField(auto_now=True)

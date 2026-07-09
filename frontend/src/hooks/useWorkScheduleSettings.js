@@ -34,10 +34,17 @@ export function useWorkScheduleSettings() {
     fetchSettings()
   }, [fetchSettings])
 
-  const saveSettings = useCallback(async ({ businessHourStart, businessHourEnd, saturdayOff, sundayOff }) => {
+  const saveSettings = useCallback(async ({
+    businessHourStart,
+    businessHourEnd,
+    afterHoursGraceMinutes,
+    saturdayOff,
+    sundayOff,
+  }) => {
     const payload = {
       business_hour_start: formatHourForApi(businessHourStart),
       business_hour_end: formatHourForApi(businessHourEnd),
+      after_hours_grace_minutes: afterHoursGraceMinutes,
       saturday_off: saturdayOff === true,
       sunday_off: sundayOff !== false,
     }

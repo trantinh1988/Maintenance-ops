@@ -29,6 +29,7 @@ import {
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
 import { expandTasksByCalendarDay } from '../utils/scheduleExpandUtils'
+import { loadProjectScheduleTasks } from '../utils/workSchedule/projectScheduleAdapter'
 import { useWorkScheduleSettings } from '../hooks/useWorkScheduleSettings'
 import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 
@@ -154,6 +155,8 @@ const Dashboard = () => {
   const scheduleTasksFetchingRef = useRef(false)
   const dashboardBackoffUntilRef = useRef(0)
   const scheduleTasksBackoffUntilRef = useRef(0)
+  const dashboardHomeCacheRef = useRef({ key: null, fetchedAt: 0, data: null })
+  const dashboardHomeInflightRef = useRef(null)
 
   useEffect(() => {
     // Không fetch khi auth chưa sẵn sàng — tránh spam request trước khi Zustand rehydrate xong
@@ -227,54 +230,38 @@ const Dashboard = () => {
       const homeParams = { cache_ttl: 60 }
       if (operatingYearParam != null) homeParams.operating_year = operatingYearParam
 
-      const homeRes = await api.get('/dashboard/home/', {
+      const cacheKey = JSON.stringify({ operating_year: operatingYearParam ?? 'all' })
+      const now = Date.now()
+      const cachedHome = dashboardHomeCacheRef.current
+      if (cachedHome?.key === cacheKey && now - cachedHome.fetchedAt < 60 * 1000) {
+        const home = cachedHome.data || {}
+        _applyDashboardHomePayload(home)
+        if (showLoading) setLoading(false)
+        setMaintenanceBatchesLoading(false)
+        return
+      }
+      if (dashboardHomeInflightRef.current?.key === cacheKey) {
+        const home = await dashboardHomeInflightRef.current.promise
+        _applyDashboardHomePayload(home)
+        return
+      }
+
+      const homePromise = api.get('/dashboard/home/', {
         params: homeParams,
         timeout: 45000,
+      }).then((res) => {
+        const home = res?.data || {}
+        dashboardHomeCacheRef.current = { key: cacheKey, fetchedAt: Date.now(), data: home }
+        return home
       }).catch((err) => {
         const backoff = computeBackoffUntilMs(err)
         if (backoff) dashboardBackoffUntilRef.current = backoff
         return null
       })
-
-      const home = homeRes?.data || {}
-      const totalBuildings = home.total_buildings ?? 0
-      const activeBuildings = home.active_buildings ?? 0
-      const inactiveBuildings = home.inactive_buildings ?? Math.max(0, totalBuildings - activeBuildings)
-      const openIncidentsCount = home.open_incidents_count ?? 0
-
-      let incidents = Array.isArray(home.recent_incidents) ? home.recent_incidents : []
-      incidents = incidents.sort(sortByFieldsDesc(['created_at', 'reported_at']))
-      const completedStatuses = ['resolved', 'closed']
-      incidents = incidents.filter(
-        (i) => i && !completedStatuses.includes(i.status) && i.urgent_work_status !== 'completed'
-      )
-
-      let repairsList = Array.isArray(home.recent_repairs) ? home.recent_repairs : []
-      repairsList = repairsList.sort((a, b) => {
-        const aReceived = (a?.status === 'received') ? 1 : 0
-        const bReceived = (b?.status === 'received') ? 1 : 0
-        if (bReceived !== aReceived) return bReceived - aReceived
-        return sortByFieldsDesc(['created_at', 'receive_date', 'updated_at'])(a, b)
-      })
-      setRecentRepairs(repairsList.slice(0, 5))
-
-      const historyStatsPayload = home.history_stats || {}
-      setHistoryStats({
-        total: historyStatsPayload?.total ?? 0,
-        on_time: historyStatsPayload?.on_time ?? 0,
-        late: historyStatsPayload?.late ?? 0,
-        early: historyStatsPayload?.early ?? 0,
-      })
-
-      // ── Cập nhật ngay các thống kê "nhanh" (không cần from_schedules) ──────
-      // Dashboard hiển thị ngay lập tức, không chờ endpoint nặng from_schedules
-      setStats(prev => ({
-        ...prev,
-        total_buildings: totalBuildings,
-        open_incidents: openIncidentsCount,
-        active_buildings: activeBuildings,
-        inactive_buildings: inactiveBuildings,
-      }))
+      dashboardHomeInflightRef.current = { key: cacheKey, promise: homePromise }
+      const homeRes = await homePromise
+      const home = homeRes || {}
+      _applyDashboardHomePayload(home)
       // Ẩn loading spinner ngay sau khi có số liệu cơ bản — không chờ dashboard-summary
       if (showLoading) setLoading(false)
 
@@ -314,7 +301,47 @@ const Dashboard = () => {
       if (showLoading) setLoading(false)
       setMaintenanceBatchesLoading(false)
       dashboardFetchingRef.current = false
+      dashboardHomeInflightRef.current = null
     }
+  }
+
+  const _applyDashboardHomePayload = (home) => {
+    const totalBuildings = home?.total_buildings ?? 0
+    const activeBuildings = home?.active_buildings ?? 0
+    const inactiveBuildings = home?.inactive_buildings ?? Math.max(0, totalBuildings - activeBuildings)
+    const openIncidentsCount = home?.open_incidents_count ?? 0
+
+    let incidents = Array.isArray(home?.recent_incidents) ? home.recent_incidents : []
+    incidents = incidents.sort(sortByFieldsDesc(['created_at', 'reported_at']))
+    const completedStatuses = ['resolved', 'closed']
+    incidents = incidents.filter(
+      (i) => i && !completedStatuses.includes(i.status) && i.urgent_work_status !== 'completed'
+    )
+
+    let repairsList = Array.isArray(home?.recent_repairs) ? home.recent_repairs : []
+    repairsList = repairsList.sort((a, b) => {
+      const aReceived = (a?.status === 'received') ? 1 : 0
+      const bReceived = (b?.status === 'received') ? 1 : 0
+      if (bReceived !== aReceived) return bReceived - aReceived
+      return sortByFieldsDesc(['created_at', 'receive_date', 'updated_at'])(a, b)
+    })
+    setRecentRepairs(repairsList.slice(0, 5))
+
+    const historyStatsPayload = home?.history_stats || {}
+    setHistoryStats({
+      total: historyStatsPayload?.total ?? 0,
+      on_time: historyStatsPayload?.on_time ?? 0,
+      late: historyStatsPayload?.late ?? 0,
+      early: historyStatsPayload?.early ?? 0,
+    })
+
+    setStats(prev => ({
+      ...prev,
+      total_buildings: totalBuildings,
+      open_incidents: openIncidentsCount,
+      active_buildings: activeBuildings,
+      inactive_buildings: inactiveBuildings,
+    }))
   }
 
   // Helper: áp dụng kết quả dashboard-summary vào state (dùng chung cho SWR stale + fresh)
@@ -539,6 +566,19 @@ const Dashboard = () => {
       } catch (error) {
         console.error('Error fetching repairs:', error)
       }
+
+      // 1.4. Project daily staffing (Tab Phân công)
+      try {
+        const projectRows = await loadProjectScheduleTasks({
+          params: {
+            from: todayStr,
+            to: todayStr,
+          },
+        })
+        rawData.push(...projectRows)
+      } catch (error) {
+        console.error('Error fetching project schedule entries:', error)
+      }
       
       if (!Array.isArray(rawData)) {
         rawData = []
@@ -550,7 +590,9 @@ const Dashboard = () => {
       // =========================
 
       // 2.1. Bổ sung incident_execution_datetime / incident_end_datetime cho maintenance + incident
-      let data = rawData.map((task) => {
+      const projectData = rawData.filter((task) => task.work_type === 'project' || task.source === 'project_task')
+      const otherRaw = rawData.filter((task) => task.work_type !== 'project' && task.source !== 'project_task')
+      let data = otherRaw.map((task) => {
         if (
           (task.work_type === 'incident' || task.work_type === 'maintenance') &&
           (task.execution_date || task.end_date)
@@ -565,7 +607,7 @@ const Dashboard = () => {
       })
 
       // 2.2. Expand multi-day; T7/CN ẩn trừ overtime_dates; ngoài giờ HC tự phát hiện; paused ẩn trên Dashboard
-      const expandedData = expandTasksByCalendarDay(data).filter((t) => t.status !== 'paused')
+      const expandedData = [...expandTasksByCalendarDay(data), ...projectData].filter((t) => t.status !== 'paused')
 
       // =========================
       // 3. Lọc theo NGÀY HIỆN TẠI (calendar day)
@@ -588,9 +630,21 @@ const Dashboard = () => {
 
 
       // =========================
-      // 4. Group theo Ngày + Nhân viên + Công trình + Đợt + Loại thực hiện
+      // 4. Group theo Ngày + Công trình + Loại thực hiện (đồng bộ trang Lịch công tác)
       // =========================
       const groupedMap = new Map()
+
+      const normalizeKeyText = (v) => {
+        try {
+          return String(v || '')
+            .normalize('NFKC')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase()
+        } catch (_) {
+          return String(v || '').replace(/\s+/g, ' ').trim().toLowerCase()
+        }
+      }
 
       todayData.forEach((task) => {
         const workType =
@@ -599,6 +653,8 @@ const Dashboard = () => {
             ? 'construction'
             : task.source === 'repair'
             ? 'repair'
+            : task.source === 'project_task'
+            ? 'project'
             : null)
         if (!workType) return
 
@@ -617,21 +673,12 @@ const Dashboard = () => {
           : todayStr
         
         const buildingName = (task.building_name || '').trim()
-        const dotKey =
-          task.so_thu_tu_dot != null ? String(task.so_thu_tu_dot).trim() : ''
-        
-        const employeeIds = assignments
-          .map((a) => {
-            const userId = a.user_id || a.user
-            return userId != null ? String(userId) : null
-          })
-          .filter((id) => id !== null && id !== '')
-          .sort()
-        const employeeKey = employeeIds.join('|')
-        
-        const groupKey = `${datePart}|${employeeKey}|${buildingName}|${dotKey}|${
-          workType || ''
-        }`
+        const buildingKey = task.building != null && task.building !== ''
+          ? `id:${String(task.building)}`
+          : task.building_id != null && task.building_id !== ''
+            ? `id:${String(task.building_id)}`
+            : `name:${normalizeKeyText(buildingName)}`
+        const groupKey = `${datePart}|${buildingKey}|${workType || ''}`
         
         const leaderName = task?.leader_name || null
         const leaderId = task?.leader_id || task?.leader || null
@@ -645,7 +692,9 @@ const Dashboard = () => {
             ? 'construction_work'
             : task.source === 'repair'
               ? 'repair'
-              : 'personnel_task'
+              : task.source === 'project_task'
+                ? 'project_task'
+                : 'personnel_task'
         const parsePrefixedId = (val, prefix) => {
           if (typeof val !== 'string') return null
           if (!val.startsWith(prefix)) return null
@@ -678,6 +727,7 @@ const Dashboard = () => {
           work_type: workType,
           status: task.status,
           system_type_name: task.system_type_name || null,
+          task_name: workType === 'project' ? (task.task_name || null) : null,
           assignments,
           incident_execution_datetime: taskStart,
           incident_end_datetime: taskEnd,
@@ -700,6 +750,8 @@ const Dashboard = () => {
             incident_end_datetime: taskEnd,
             building_name: buildingName,
             system_type_names: task.system_type_name ? [task.system_type_name] : [],
+            task_name: workType === 'project' ? (task.task_name || null) : null,
+            task_names: workType === 'project' && task.task_name ? [task.task_name] : [],
             so_thu_tu_dot: task.so_thu_tu_dot,
             incident_error_description:
               workType === 'incident' ? (task.incident_error_description || null) : null,
@@ -767,6 +819,14 @@ const Dashboard = () => {
             task.construction_description
           ) {
             existing.construction_description = task.construction_description
+          }
+
+          if (workType === 'project' && task.task_name) {
+            if (!Array.isArray(existing.task_names)) existing.task_names = []
+            if (!existing.task_names.includes(task.task_name)) {
+              existing.task_names.push(task.task_name)
+            }
+            if (!existing.task_name) existing.task_name = task.task_name
           }
           
           if (
@@ -880,6 +940,22 @@ const Dashboard = () => {
   const getScheduleTaskStatusDisplay = (workType, status) => {
     if (workType === 'repair' && status === 'received') {
       return { label: 'Đang thực hiện', tagColor: 'processing', borderColor: '#1890ff' }
+    }
+    if (workType === 'project') {
+      const projectLabels = {
+        planning: 'Lập kế hoạch',
+        in_progress: 'Đang thực hiện',
+        pending_acceptance: 'Chờ nghiệm thu',
+        accepted: 'Đã nghiệm thu',
+        closed: 'Đã đóng',
+        cancelled: 'Đã hủy',
+      }
+      const label = projectLabels[status] || status || '-'
+      const tagColor = ['accepted', 'completed', 'done'].includes(status) ? 'success'
+        : status === 'in_progress' ? 'processing'
+        : status === 'pending_acceptance' ? 'gold'
+        : 'default'
+      return { label, tagColor, borderColor: '#52c41a' }
     }
     const label =
       status === 'completed' || status === 'done' ? 'Hoàn thành' :
@@ -1473,12 +1549,14 @@ const Dashboard = () => {
                       incident: 'red',
                       construction: 'orange',
                       repair: 'purple',
+                      project: 'green',
                     }
                     const workTypeLabels = {
                       maintenance: 'Bảo trì',
                       incident: 'Sự cố',
                       construction: 'Thi công',
                       repair: 'Sửa chữa',
+                      project: 'Dự án',
                     }
                     
                     // Format ngày với giờ nếu có
@@ -1486,7 +1564,7 @@ const Dashboard = () => {
                     const endDt = item.incident_end_datetime || item.end_date
                     const hasTime = startDt && String(startDt).includes('T')
                     const dateDisplay = hasTime && startDt
-                      ? `${dayjs(startDt).format('DD/MM/YYYY')} | ${dayjs(startDt).format('HH:mm')}${endDt ? ` - ${dayjs(endDt).format('HH:mm')}` : ''}`
+                      ? `${dayjs(startDt).format('DD/MM/YYYY')} | ${dayjs(startDt).format('HH:mm')}${endDt ? `-${dayjs(endDt).format('HH:mm')}` : ''}`
                       : (item.execution_date ? dayjs(item.execution_date).format('DD/MM/YYYY') : '-')
 
                     const systemDisplay = Array.isArray(item.system_type_names) && item.system_type_names.length > 0
@@ -1946,12 +2024,24 @@ const Dashboard = () => {
                 incident: 'Sự cố',
                 construction: 'Thi công',
                 repair: 'Sửa chữa',
+                project: 'Dự án',
+              }
+              const workTypeColors = {
+                maintenance: 'blue',
+                incident: 'red',
+                construction: 'orange',
+                repair: 'purple',
+                project: 'green',
               }
               const { label: scheduleStatusLabel, tagColor: scheduleStatusTagColor } =
                 getScheduleTaskStatusDisplay(r.work_type, r.status)
 
               const systems = Array.isArray(r.system_type_names) ? r.system_type_names : []
+              const taskNames = Array.isArray(r.task_names) && r.task_names.length
+                ? r.task_names
+                : (r.task_name ? [r.task_name] : [])
               const employees = Array.isArray(r.user_names) ? r.user_names : []
+              const isProject = r.work_type === 'project'
 
               return (
                 <>
@@ -1961,7 +2051,9 @@ const Dashboard = () => {
                       <Space><HomeOutlined />{r.building_name || '-'}</Space>
                     </Descriptions.Item>
                     <Descriptions.Item label="Loại thực hiện">
-                      <Tag color="blue">{workTypeLabels[r.work_type] || r.work_type || '-'}</Tag>
+                      <Tag color={workTypeColors[r.work_type] || 'blue'}>
+                        {workTypeLabels[r.work_type] || r.work_type || '-'}
+                      </Tag>
                     </Descriptions.Item>
                     <Descriptions.Item label="Trạng thái">
                       <Tag color={scheduleStatusTagColor}>{scheduleStatusLabel}</Tag>
@@ -1990,22 +2082,28 @@ const Dashboard = () => {
                           </div>
                         ) : '-'}
                       </Descriptions.Item>
-                    ) : (
+                    ) : !isProject ? (
                       <Descriptions.Item label="Đợt">
                         {r.so_thu_tu_dot ? <Tag color="geekblue">Đợt {r.so_thu_tu_dot}</Tag> : '-'}
                       </Descriptions.Item>
+                    ) : null}
+                    {isProject ? (
+                      <Descriptions.Item label="Công việc">
+                        {taskNames.length > 0 ? taskNames.join(', ') : '-'}
+                      </Descriptions.Item>
+                    ) : (
+                      <Descriptions.Item label="Hệ thống">
+                        {systems.length > 0 ? (
+                          <Space size={[4, 4]} wrap>
+                            {systems.map((name) => (
+                              <Tag key={`${r.id}-${name}`} color="geekblue" icon={<ToolOutlined />}>
+                                {name}
+                              </Tag>
+                            ))}
+                          </Space>
+                        ) : '-'}
+                      </Descriptions.Item>
                     )}
-                    <Descriptions.Item label="Hệ thống">
-                      {systems.length > 0 ? (
-                        <Space size={[4, 4]} wrap>
-                          {systems.map((name) => (
-                            <Tag key={`${r.id}-${name}`} color="geekblue" icon={<ToolOutlined />}>
-                              {name}
-                            </Tag>
-                          ))}
-                        </Space>
-                      ) : '-'}
-                    </Descriptions.Item>
                     <Descriptions.Item label="Nhân viên">
                       {employees.length > 0 ? (
                         <Space size={[4, 4]} wrap>

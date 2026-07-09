@@ -252,6 +252,9 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
 
     # --- Step 1: leaf planned progress, duration, and leaf status sync ---
     for t in tasks:
+        # Keep status/progress consistent when an external flow updates status only.
+        if t.status == 'completed' and int(t.progress_percent or 0) < 100:
+            t.progress_percent = 100
         t.planned_progress = _leaf_planned(t, as_of)
         duration = calc_duration_days(t.start_date, t.due_date)
         if duration:

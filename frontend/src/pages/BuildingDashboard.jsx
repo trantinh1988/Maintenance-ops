@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   Card,
@@ -41,12 +41,21 @@ const BuildingDashboard = () => {
   const [buildings, setBuildings] = useState([])
   const [selectedZone, setSelectedZone] = useState(null)
   const [zones, setZones] = useState([])
+  const zonesCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const buildingsCacheRef = useRef({})
+  const dashboardCacheRef = useRef({})
+  const zonesInflightRef = useRef(null)
+  const buildingsInflightRef = useRef({})
+  const dashboardInflightRef = useRef({})
 
   useEffect(() => {
     if (buildingId) {
       fetchDashboard()
     }
-    fetchZones()
+    const deferTimer = setTimeout(() => {
+      fetchZones()
+    }, 150)
+    return () => clearTimeout(deferTimer)
   }, [buildingId])
 
   // Lọc theo logic: Khu vực -> Công trình. Khi đổi khu vực thì gọi lại API công trình theo parent (zone).
@@ -55,53 +64,108 @@ const BuildingDashboard = () => {
   }, [selectedZone])
 
   const fetchBuildings = async (zoneId) => {
+    const cacheKey = zoneId && zoneId !== 'all' ? String(zoneId) : 'all'
+    const now = Date.now()
+    const ttlMs = 10 * 60 * 1000
+    const cached = buildingsCacheRef.current[cacheKey]
+    if (cached?.data?.length && now - (cached.fetchedAt || 0) < ttlMs) {
+      setBuildings(cached.data)
+      return cached.data
+    }
+    if (buildingsInflightRef.current[cacheKey]) return buildingsInflightRef.current[cacheKey]
+
     try {
       const params = { building_type: 'building' }
       if (zoneId && zoneId !== 'all') {
         params.parent = zoneId
       }
-      const response = await api.get('/buildings', { params })
-      const list = getResponseData(response) || []
-      // Sắp xếp theo ID tăng dần phía frontend để UI nhất quán
-      // (backend có ordering = ['-id'], param ordering= không được hỗ trợ)
-      const sorted = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
-      setBuildings(sorted)
+      const promise = api.get('/buildings', { params: { ...params, cache_ttl: 300 } }).then((response) => {
+        const list = getResponseData(response) || []
+        const sorted = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
+        buildingsCacheRef.current[cacheKey] = { fetchedAt: Date.now(), data: sorted }
+        setBuildings(sorted)
+        return sorted
+      })
+      buildingsInflightRef.current[cacheKey] = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching buildings:', error)
       setBuildings([])
+      return []
+    } finally {
+      delete buildingsInflightRef.current[cacheKey]
     }
   }
 
   const fetchZones = async () => {
+    const now = Date.now()
+    const ttlMs = 10 * 60 * 1000
+    const cached = zonesCacheRef.current
+    if (cached?.data?.length && now - (cached.fetchedAt || 0) < ttlMs) {
+      setZones(cached.data)
+      return cached.data
+    }
+    if (zonesInflightRef.current) return zonesInflightRef.current
+
     try {
-      const response = await api.get('/buildings', {
-        params: { building_type: 'zone' }
+      const promise = api.get('/buildings', {
+        params: { building_type: 'zone', cache_ttl: 300 }
+      }).then((response) => {
+        const list = getResponseData(response) || []
+        const normalized = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
+        zonesCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setZones(normalized)
+        return normalized
       })
-      const list = getResponseData(response) || []
-      setZones((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
+      zonesInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching zones:', error)
       setZones([])
+      return []
+    } finally {
+      zonesInflightRef.current = null
     }
   }
 
   const fetchDashboard = async () => {
+    const cacheKey = `${buildingId ?? 'none'}:${(function getCurrentYear() { try { const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10); return Number.isFinite(v) ? v : 'all' } catch (_) { return 'all' } })()}`
+
     try {
       setLoading(true)
-      const params = {}
+      const params = { cache_ttl: 300 }
       try {
         const operatingYear = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
         if (Number.isFinite(operatingYear)) {
           params.operating_year = operatingYear
         }
       } catch (_) {}
-      const response = await api.get(`/buildings/${buildingId}/dashboard`, { params })
-      setDashboard(response.data)
+
+      const now = Date.now()
+      const cached = dashboardCacheRef.current[cacheKey]
+      if (cached?.data && now - (cached.fetchedAt || 0) < 10 * 60 * 1000) {
+        setDashboard(cached.data)
+        return cached.data
+      }
+      if (dashboardInflightRef.current[cacheKey]) {
+        return dashboardInflightRef.current[cacheKey]
+      }
+
+      const promise = api.get(`/buildings/${buildingId}/dashboard`, { params }).then((response) => {
+        const data = response.data
+        dashboardCacheRef.current[cacheKey] = { fetchedAt: Date.now(), data }
+        setDashboard(data)
+        return data
+      })
+
+      dashboardInflightRef.current[cacheKey] = promise
+      return await promise
     } catch (error) {
       message.error('Lỗi khi tải dashboard')
       console.error(error)
     } finally {
       setLoading(false)
+      delete dashboardInflightRef.current[cacheKey]
     }
   }
 

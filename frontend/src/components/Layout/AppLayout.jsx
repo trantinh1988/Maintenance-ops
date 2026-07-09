@@ -60,6 +60,7 @@ const { Header, Sider, Content } = Layout
 
 const AppLayout = () => {
   const [collapsed, setCollapsed] = useState(false)
+  const [openMenuKeys, setOpenMenuKeys] = useState([])
   const [mobileMenuVisible, setMobileMenuVisible] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
   const navigate = useNavigate()
@@ -186,37 +187,36 @@ const AppLayout = () => {
       label: 'Quản lý dự án',
     },
     {
-      key: '/buildings/list',
-      icon: <HomeOutlined />,
-      label: 'Công Trình Bảo Trì',
-    },
-    {
-      key: '/equipment',
-      icon: <ToolOutlined />,
-      label: 'Thiết bị',
-    },
-    {
       key: '/maintenance',
       icon: <SettingOutlined />,
-      label: 'Bảo Trì',
+      label: 'Quản lý bảo trì',
       children: [
         {
-          key: '/maintenance/projects',
-          label: 'Quản Lý Bảo Trì',
+          key: '/buildings/list',
+          label: 'Công Trình Bảo Trì',
         },
         {
-          key: '/maintenance/history',
-          label: 'Lịch Sử Bảo Trì',
+          key: '/equipment',
+          label: 'Danh sách thiết bị',
+        },
+        {
+          key: '/maintenance/projects',
+          label: 'Kế hoạch bảo trì',
         },
         {
           key: '/maintenance/reports',
           label: 'Quản lý Biên Bản',
         },
         {
-          key: '/maintenance/warranty-projects',
-          label: 'Công Trình Bảo Hành',
+          key: '/maintenance/history',
+          label: 'Lịch Sử Bảo Trì',
         },
       ],
+    },
+    {
+      key: '/maintenance/warranty-projects',
+      icon: <SafetyOutlined />,
+      label: 'Công Trình Bảo Hành',
     },
     {
       key: '/incidents-repairs',
@@ -244,11 +244,11 @@ const AppLayout = () => {
       children: [
         {
           key: '/assignments/add',
-          label: 'Công việc định kỳ (bảo trì)',
+          label: 'Công việc bảo trì',
         },
         {
           key: '/assignments/list',
-          label: 'Công việc đột xuất (sự cố)',
+          label: 'Công việc sự cố',
         },
         {
           key: '/assignments/construction',
@@ -257,15 +257,9 @@ const AppLayout = () => {
       ],
     },
     {
-      key: '/reports',
+      key: '/reports/employee',
       icon: <BarChartOutlined />,
-      label: 'Báo Cáo',
-      children: [
-        {
-          key: '/reports/employee',
-          label: 'Lịch công tác',
-        },
-      ],
+      label: 'Lịch công tác',
     },
   ]
 
@@ -701,10 +695,8 @@ const AppLayout = () => {
             ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') ? ['/users-menu'] : []),
             ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
           ]}
-          defaultOpenKeys={menuItems
-            .filter(item => item.children)
-            .map(item => item.key)
-          }
+          openKeys={openMenuKeys}
+          onOpenChange={setOpenMenuKeys}
           items={menuItems}
           onClick={handleMenuClick}
           style={{
@@ -739,10 +731,8 @@ const AppLayout = () => {
               ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') ? ['/users-menu'] : []),
               ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
             ]}
-            defaultOpenKeys={menuItems
-              .filter(item => item.children)
-              .map(item => item.key)
-            }
+            openKeys={openMenuKeys}
+            onOpenChange={setOpenMenuKeys}
             items={menuItems}
             onClick={({ key }) => {
               handleMenuClick({ key })

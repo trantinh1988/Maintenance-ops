@@ -13,45 +13,47 @@ import {
   InputNumber,
   message,
   Spin,
+  DatePicker,
   Row,
   Col,
-  Popconfirm,
-  DatePicker,
-  Badge,
-  Tooltip,
-  Collapse,
-  Descriptions,
-  Divider,
-  Image,
 } from 'antd'
 import {
   PlusOutlined,
-  EditOutlined,
-  DeleteOutlined,
-  TeamOutlined,
-  HomeOutlined,
-  EnvironmentOutlined,
-  UserOutlined,
   FileExcelOutlined,
   FilePdfOutlined,
   PrinterOutlined,
-  SearchOutlined,
-  EyeOutlined,
-  FilterOutlined,
-  ReloadOutlined,
+  TeamOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import { filterTechnicianUsers } from '../utils/rolePermissions'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
+import DispatchStatusBar from '../components/workDispatch/DispatchStatusBar'
+import AssignmentsActionBar from './assignments/components/AssignmentsActionBar'
+import PeriodicFiltersCard from './assignments/components/PeriodicFiltersCard'
+import IncidentFiltersCard from './assignments/components/IncidentFiltersCard'
+import { buildAssignmentsColumns } from './assignments/components/assignmentsTableColumns'
+import AssignmentDetailModal from './assignments/components/AssignmentDetailModal'
+import DispatchTableCard from '../components/workDispatch/DispatchTableCard'
 
 const { TextArea } = Input
-const { RangePicker } = DatePicker
-const { Panel } = Collapse
-
 /** 7 ngày liền kề: 2 ngày trước + hôm nay + 4 ngày sau */
 const getDefaultMaintenanceDateRange = () => [dayjs().subtract(2, 'day'), dayjs().add(4, 'day')]
+
+const buildDefaultFiltersByRoute = ({ isMaintenancePage, isIncidentPage }) => ({
+  work_type: isMaintenancePage ? 'maintenance' : isIncidentPage ? 'incident' : null,
+  category: null,
+  zone: null,
+  building: null,
+  system_type: null,
+  dot: null,
+  leader: null,
+  user: null,
+  status: null,
+  search: '',
+  date_range: isMaintenancePage ? getDefaultMaintenanceDateRange() : null,
+})
 
 const Assignments = () => {
   const location = useLocation()
@@ -76,19 +78,7 @@ const Assignments = () => {
   const [selectedZoneInModal, setSelectedZoneInModal] = useState(null)
   const [selectedBuildingInModal, setSelectedBuildingInModal] = useState(null)
   const [form] = Form.useForm()
-  const [filters, setFilters] = useState(() => ({
-    work_type: isMaintenancePage ? 'maintenance' : isIncidentPage ? 'incident' : null,
-    category: null,
-    zone: null,
-    building: null,
-    system_type: null,
-    dot: null,
-    leader: null,
-    user: null,
-    status: null,
-    search: '',
-    date_range: isMaintenancePage ? getDefaultMaintenanceDateRange() : null,
-  }))
+  const [filters, setFilters] = useState(() => buildDefaultFiltersByRoute({ isMaintenancePage, isIncidentPage }))
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [viewingAssignment, setViewingAssignment] = useState(null)
   const [viewForm] = Form.useForm()
@@ -123,6 +113,18 @@ const Assignments = () => {
   const inspectionImageFilesRef = useRef([])
   const inspectionImageInputRef = useRef(null)
   const assignmentsFetchIdRef = useRef(0)
+  const buildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const buildingsTreeCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const usersCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const incidentsCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const allBuildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const systemTypesCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const buildingsInflightRef = useRef(null)
+  const buildingsTreeInflightRef = useRef(null)
+  const usersInflightRef = useRef(null)
+  const incidentsInflightRef = useRef(null)
+  const allBuildingsInflightRef = useRef(null)
+  const systemTypesInflightRef = useRef(null)
 
   // Ưu tiên tải danh sách phân công; dữ liệu phụ (dropdown/filter) defer để tránh nghẽn queue API
   useEffect(() => {
@@ -138,16 +140,12 @@ const Assignments = () => {
   }, [])
 
   useEffect(() => {
-    // Cập nhật work_type khi route thay đổi.
-    // Guard: trả về cùng object prev nếu work_type không đổi → không trigger fetchAssignments dư thừa.
+    // Đồng bộ filter theo route để tránh "lọc sót" do giữ lại filter của trang trước.
+    // Đây là nguyên nhân chính gây thiếu task khi chuyển /assignments/add -> /assignments/list mà không F5.
     const newWorkType = isMaintenancePage ? 'maintenance' : isIncidentPage ? 'incident' : null
     setFilters(prev => {
       if (prev.work_type === newWorkType) return prev
-      return {
-        ...prev,
-        work_type: newWorkType,
-        date_range: isMaintenancePage ? getDefaultMaintenanceDateRange() : prev.date_range,
-      }
+      return buildDefaultFiltersByRoute({ isMaintenancePage, isIncidentPage })
     })
   }, [location.pathname, isMaintenancePage, isIncidentPage])
 
@@ -283,13 +281,31 @@ const Assignments = () => {
   }
 
   const fetchBuildings = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 10 * 60 * 1000
+    const cached = buildingsCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setBuildings(cached.data)
+      return cached.data
+    }
+    if (buildingsInflightRef.current) return buildingsInflightRef.current
+
     try {
-      const response = await api.get('/buildings?building_type=building')
-      const list = getResponseData(response) || []
-      setBuildings((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
+      const promise = api.get('/buildings?building_type=building', { params: { cache_ttl: 300 } }).then((response) => {
+        const list = getResponseData(response) || []
+        const normalized = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
+        buildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setBuildings(normalized)
+        return normalized
+      })
+      buildingsInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching buildings:', error)
       setBuildings([])
+      return []
+    } finally {
+      buildingsInflightRef.current = null
     }
   }
 
@@ -302,58 +318,148 @@ const Assignments = () => {
   }
 
   const fetchBuildingsTree = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 10 * 60 * 1000
+    const cached = buildingsTreeCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setBuildingsTree(cached.data)
+      return cached.data
+    }
+    if (buildingsTreeInflightRef.current) return buildingsTreeInflightRef.current
+
     try {
-      const response = await api.get('/buildings?tree=true')
-      setBuildingsTree(sortTreeByIdAsc(getResponseData(response) || []))
+      const promise = api.get('/buildings?tree=true', { params: { cache_ttl: 300 } }).then((response) => {
+        const normalized = sortTreeByIdAsc(getResponseData(response) || [])
+        buildingsTreeCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setBuildingsTree(normalized)
+        return normalized
+      })
+      buildingsTreeInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching buildings tree:', error)
       setBuildingsTree([])
+      return []
+    } finally {
+      buildingsTreeInflightRef.current = null
     }
   }
 
   const fetchUsers = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 5 * 60 * 1000
+    const cached = usersCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setUsers(cached.data)
+      return cached.data
+    }
+    if (usersInflightRef.current) return usersInflightRef.current
+
     try {
-      const response = await api.get('/users', { params: { role: 'technician', status: 'active' } })
-      setUsers(filterTechnicianUsers(getResponseData(response) || []))
+      const promise = api.get('/users', {
+        params: { role: 'technician', status: 'active', cache_ttl: 300 },
+      }).then((response) => {
+        const normalized = filterTechnicianUsers(getResponseData(response) || [])
+        usersCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setUsers(normalized)
+        return normalized
+      })
+      usersInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])
+      return []
+    } finally {
+      usersInflightRef.current = null
     }
   }
 
   const fetchIncidents = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 5 * 60 * 1000
+    const cached = incidentsCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setIncidents(cached.data)
+      return cached.data
+    }
+    if (incidentsInflightRef.current) return incidentsInflightRef.current
+
     try {
-      // Fetch all incidents (not just open) để có thể chọn tiêu đề từ tất cả sự cố
-      const response = await api.get('/incidents', {
+      const promise = api.get('/incidents', {
         params: { page: 1, page_size: 20, cache_ttl: 60 },
+      }).then((response) => {
+        const normalized = getResponseData(response) || []
+        incidentsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setIncidents(normalized)
+        return normalized
       })
-      setIncidents(getResponseData(response))
+      incidentsInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching incidents:', error)
       setIncidents([])
+      return []
+    } finally {
+      incidentsInflightRef.current = null
     }
   }
 
   const fetchAllBuildings = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 10 * 60 * 1000
+    const cached = allBuildingsCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setAllBuildings(cached.data)
+      return cached.data
+    }
+    if (allBuildingsInflightRef.current) return allBuildingsInflightRef.current
+
     try {
-      const response = await api.get('/buildings')
-      const data = getResponseData(response)
-      setAllBuildings(Array.isArray(data) ? data : [])
+      const promise = api.get('/buildings', { params: { cache_ttl: 300 } }).then((response) => {
+        const data = getResponseData(response)
+        const normalized = Array.isArray(data) ? data : []
+        allBuildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setAllBuildings(normalized)
+        return normalized
+      })
+      allBuildingsInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching all buildings:', error)
       setAllBuildings([])
+      return []
+    } finally {
+      allBuildingsInflightRef.current = null
     }
   }
 
   const fetchSystemTypes = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 15 * 60 * 1000
+    const cached = systemTypesCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setSystemTypes(cached.data)
+      return cached.data
+    }
+    if (systemTypesInflightRef.current) return systemTypesInflightRef.current
+
     try {
-      const response = await api.get('/system-types/')
-      const data = getResponseData(response)
-      const list = Array.isArray(data) ? data : []
-      setSystemTypes(list)
+      const promise = api.get('/system-types/', { params: { cache_ttl: 300 } }).then((response) => {
+        const data = getResponseData(response)
+        const list = Array.isArray(data) ? data : []
+        systemTypesCacheRef.current = { fetchedAt: Date.now(), data: list }
+        setSystemTypes(list)
+        return list
+      })
+      systemTypesInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching system types:', error)
       setSystemTypes([])
+      return []
+    } finally {
+      systemTypesInflightRef.current = null
     }
   }
 
@@ -1699,251 +1805,109 @@ const Assignments = () => {
   const tablePageSize = Number(pagination.pageSize) || 10
   const tableCurrent = Number(pagination.current) || 1
 
-  // Định nghĩa các cột dùng lại cho nhiều chế độ
-  const sttColumn = {
-    title: 'STT',
-    key: 'stt',
-    width: '5%',
-    align: 'center',
-    render: (_, __, index) => (tableCurrent - 1) * tablePageSize + index + 1,
+  const columns = buildAssignmentsColumns({
+    isMaintenancePage,
+    isIncidentPage,
+    tableCurrent,
+    tablePageSize,
+    sortState,
+    buildings,
+    buildingsTree,
+    getWorkTypeLabel,
+    getStatusOptions,
+    getStatusLabel,
+    handleStatusChange,
+    handleView,
+    handleEdit,
+    handleDelete,
+  })
+
+  const patchFilters = (patch, replace = false) => {
+    if (replace) {
+      setFilters(patch)
+      return
+    }
+    setFilters((prev) => ({ ...prev, ...patch }))
   }
 
-  const createdAtColumn = {
-    title: 'Ngày phân công',
-    dataIndex: 'created_at',
-    key: 'created_at',
-    render: (date) => (date ? dayjs(date).format('DD/MM/YYYY') : '-'),
-    width: '8%',
-    sorter: (a, b) => {
-      if (!a.created_at && !b.created_at) return 0
-      if (!a.created_at) return 1
-      if (!b.created_at) return -1
-      return dayjs(b.created_at).valueOf() - dayjs(a.created_at).valueOf()
-    },
-    sortOrder: sortState.field === 'created_at' ? sortState.order : null,
-  }
-
-  const zoneColumn = {
-    title: 'Khu vực',
-    key: 'zone',
-    render: (_, record) => {
-      if (record.zone_name) {
-        return record.zone_name
-      }
-      const building = buildings.find((b) => b.id === record.building)
-      if (!building) return '-'
-      const findZoneName = (nodes) => {
-        if (!nodes || !Array.isArray(nodes)) return null
-        for (const node of nodes) {
-          if (node.building_type === 'zone' && node.children) {
-            if (node.children.some((child) => child.id === building.id)) {
-              return node.name
-            }
-          }
-          if (node.children) {
-            const found = findZoneName(node.children)
-            if (found) return found
-          }
-        }
-        return null
-      }
-      const zoneName = findZoneName(buildingsTree)
-      return zoneName || '-'
-    },
-    width: '10%',
-  }
-
-  const buildingColumn = {
-    title: 'Công trình',
-    dataIndex: 'building_name',
-    key: 'building_name',
-    width: '12%',
-  }
-
-  const workTypeColumn = {
-    title: 'Loại thực hiện',
-    dataIndex: 'work_type',
-    key: 'work_type',
-    render: (type) => <Tag color="blue">{getWorkTypeLabel(type)}</Tag>,
-    width: '8%',
-  }
-
-  const systemColumn = {
-    title: 'Hệ thống',
-    dataIndex: 'system_type_name',
-    key: 'system_type_name',
-    render: (name) => name || '-',
-    width: '10%',
-  }
-
-  const dotColumn = {
-    title: 'Đợt',
-    dataIndex: 'so_thu_tu_dot',
-    key: 'so_thu_tu_dot',
-    render: (dot) => (dot ? `Đợt ${dot}` : '-'),
-    width: '6%',
-  }
-
-  const executionDateColumn = {
-    title: 'Ngày thực hiện',
-    dataIndex: 'execution_date',
-    key: 'execution_date',
-    render: (date) => (date ? dayjs(date).format('DD/MM/YYYY HH:mm') : '-'),
-    width: '10%',
-    sorter: (a, b) => {
-      if (!a.execution_date && !b.execution_date) return 0
-      if (!a.execution_date) return 1
-      if (!b.execution_date) return -1
-      return dayjs(b.execution_date).valueOf() - dayjs(a.execution_date).valueOf()
-    },
-    sortOrder: sortState.field === 'execution_date' ? sortState.order : null,
-  }
-
-  const endDateColumn = {
-    title: 'Ngày kết thúc',
-    dataIndex: 'end_date',
-    key: 'end_date',
-    render: (date) => (date ? dayjs(date).format('DD/MM/YYYY HH:mm') : '-'),
-    width: '10%',
-    sorter: (a, b) => {
-      if (!a.end_date && !b.end_date) return 0
-      if (!a.end_date) return 1
-      if (!b.end_date) return -1
-      return dayjs(b.end_date).valueOf() - dayjs(a.end_date).valueOf()
-    },
-  }
-
-  const leaderColumn = {
-    title: 'Người phụ trách',
-    dataIndex: 'leader_name',
-    key: 'leader_name',
-    width: '10%',
-  }
-
-  const assignmentsColumn = {
-    title: 'Nhân viên',
-    key: 'assignments',
-    render: (_, record) => {
-      const assignmentCount = record.assignments?.length || 0
-      if (assignmentCount === 0) return '-'
-      const userNames = record.assignments
-        ?.map((a) => a.user_name)
-        .filter(Boolean)
-        .join(', ') || '-'
-      if (userNames.length > 30) {
-        return (
-          <Tooltip title={userNames}>
-            <span>{userNames.substring(0, 30)}...</span>
-          </Tooltip>
-        )
-      }
-      return userNames
-    },
-    width: '12%',
-  }
-
-  const statusColumn = {
-    title: 'Trạng thái',
-    dataIndex: 'status',
-    key: 'status',
-    render: (status, record) => {
-      return (
-        <Select
-          value={status}
-          onChange={(value) => handleStatusChange(record.id, value)}
-          style={{
-            width: '100%',
-          }}
-          size="small"
-          className={`status-select status-${status}`}
-        >
-          {getStatusOptions(record.work_type).map((option) => (
-            <Select.Option key={option.value} value={option.value}>
-              {option.label}
-            </Select.Option>
-          ))}
-        </Select>
-      )
-    },
-    width: '10%',
-  }
-
-  const actionColumn = {
-    title: 'Thao tác',
-    key: 'action',
-    width: '10%',
-    render: (_, record) => (
-      <Space>
-        <Tooltip title="Xem chi tiết">
-          <Button type="link" icon={<EyeOutlined />} onClick={() => handleView(record)} />
-        </Tooltip>
-        <Tooltip title="Sửa">
-          <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
-        </Tooltip>
-        <Popconfirm
-          title="Xác nhận xóa"
-          description="Bạn có chắc chắn muốn xóa phân công này?"
-          onConfirm={() => handleDelete(record.id)}
-          okText="Xóa"
-          okType="danger"
-        >
-          <Tooltip title="Xóa">
-            <Button type="link" danger icon={<DeleteOutlined />} />
-          </Tooltip>
-        </Popconfirm>
-      </Space>
-    ),
-  }
-
-  // Cột cho trang Công việc định kỳ (Bảo trì)
-  const maintenanceColumns = [
-    sttColumn,
-    executionDateColumn,
-    endDateColumn,
-    leaderColumn,
-    assignmentsColumn,
-    zoneColumn,
-    buildingColumn,
-    systemColumn,
-    dotColumn,
-    statusColumn,
-    actionColumn,
-  ]
-
-  // Cột cho trang Công việc đột xuất (Sự cố)
-  const incidentColumns = [
-    sttColumn,
-    executionDateColumn,
-    endDateColumn,
-    zoneColumn,
-    buildingColumn,
-    systemColumn,
-    leaderColumn,
-    assignmentsColumn,
-    statusColumn,
-    actionColumn,
-  ]
-
-  // Cột mặc định cho các trang khác (giữ cấu trúc cũ)
-  const defaultColumns = [
-    createdAtColumn,
-    zoneColumn,
-    buildingColumn,
-    workTypeColumn,
-    systemColumn,
-    executionDateColumn,
-    endDateColumn,
-    leaderColumn,
-    assignmentsColumn,
-    statusColumn,
-    actionColumn,
-  ]
-
-  const columns = isMaintenancePage
-    ? maintenanceColumns
+  const pageTitle = isMaintenancePage
+    ? 'Công việc định kỳ (Bảo trì)'
     : isIncidentPage
-      ? incidentColumns
-      : defaultColumns
+      ? 'Công việc đột xuất (Sự cố)'
+      : 'Điều phối công việc'
+
+  const pageSubtitle = isMaintenancePage
+    ? 'Quản lý kế hoạch và thực thi công việc bảo trì định kỳ'
+    : isIncidentPage
+      ? 'Điều phối xử lý sự cố đột xuất theo khu vực và công trình'
+      : 'Phân công và theo dõi công việc cho đội vận hành'
+
+  const statusSummaryItems = useMemo(() => {
+    const list = Array.isArray(sortedAssignments) ? sortedAssignments : []
+    const inProgressCount = list.filter((item) => item?.status === 'in_progress' || item?.status === 'active').length
+    const completedCount = list.filter((item) => item?.status === 'completed').length
+    const overdueCount = list.filter((item) => {
+      if (!item?.end_date) return false
+      if (item?.status === 'completed') return false
+      const end = dayjs(item.end_date)
+      return end.isValid() && end.isBefore(dayjs())
+    }).length
+
+    return [
+      {
+        key: 'total',
+        label: 'Tổng công việc',
+        value: list.length,
+        color: '#1f1f1f',
+        bg: '#fafafa',
+        borderColor: '#d9d9d9',
+      },
+      {
+        key: 'in_progress',
+        label: isMaintenancePage ? 'Đang bảo trì' : 'Đang xử lý',
+        value: inProgressCount,
+        color: '#1677ff',
+        bg: '#e6f4ff',
+        borderColor: '#91caff',
+      },
+      {
+        key: 'completed',
+        label: 'Hoàn thành',
+        value: completedCount,
+        color: '#389e0d',
+        bg: '#f6ffed',
+        borderColor: '#b7eb8f',
+      },
+      {
+        key: 'overdue',
+        label: 'Quá hạn',
+        value: overdueCount,
+        color: '#cf1322',
+        bg: '#fff1f0',
+        borderColor: '#ffa39e',
+      },
+    ]
+  }, [sortedAssignments, isMaintenancePage])
+
+  const mediaBaseUrl = api.defaults.baseURL?.replace('/api', '') || 'http://localhost:8000'
+
+  const tableTitle = isMaintenancePage
+    ? 'Danh sách công việc định kỳ'
+    : isIncidentPage
+      ? 'Danh sách công việc đột xuất'
+      : 'Danh sách điều phối công việc'
+
+  const tableSubtitle = isMaintenancePage
+    ? 'Theo dõi lịch thực hiện bảo trì theo công trình, hệ thống và đợt'
+    : isIncidentPage
+      ? 'Theo dõi và điều phối xử lý sự cố theo khu vực và nhân sự'
+      : 'Toàn bộ dữ liệu phân công công việc trong hệ thống'
+
+  const emptyStateTitle = isMaintenancePage
+    ? 'Chưa có công việc định kỳ phù hợp bộ lọc'
+    : isIncidentPage
+      ? 'Chưa có công việc đột xuất phù hợp bộ lọc'
+      : 'Chưa có dữ liệu điều phối công việc'
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
@@ -1965,94 +1929,7 @@ const Assignments = () => {
           }
         `}
       </style>
-      {/* Header - ẩn trên trang Bảo trì / Sự cố */}
-      {!isMaintenancePage && !isIncidentPage && (
-      <div
-        className="fade-in"
-        style={{
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          padding: '24px 32px',
-          borderRadius: 16,
-          marginBottom: 24,
-          boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            top: -50,
-            right: -50,
-            width: 200,
-            height: 200,
-            background: 'rgba(255, 255, 255, 0.1)',
-            borderRadius: '50%',
-            filter: 'blur(40px)',
-            animation: 'float 6s ease-in-out infinite',
-          }}
-        />
-        <Row justify="space-between" align="middle" style={{ position: 'relative', zIndex: 1 }}>
-          <Col>
-            <h1 style={{ 
-              color: '#fff', 
-              margin: 0, 
-              fontSize: 24, 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}>
-              <TeamOutlined className="pulse" />
-              Quản lý Phân công
-            </h1>
-            <p style={{ color: 'rgba(255,255,255,0.9)', margin: '8px 0 0 0', fontSize: 14 }}>
-              Phân công công việc cho nhân viên
-            </p>
-          </Col>
-          <Col>
-            <Space>
-              <Button
-                className="export-button-hover"
-                icon={<PrinterOutlined />}
-                onClick={handlePrint}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                }}
-              >
-                In
-              </Button>
-              <Button
-                className="export-button-hover"
-                icon={<FileExcelOutlined />}
-                onClick={handleExportExcel}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                }}
-              >
-                Xuất Excel
-              </Button>
-              <Button
-                className="export-button-hover"
-                icon={<FilePdfOutlined />}
-                onClick={handleExportPDF}
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  border: 'none',
-                  color: '#fff',
-                }}
-              >
-                Xuất PDF
-              </Button>
-            </Space>
-          </Col>
-        </Row>
-      </div>
-      )}
+      <DispatchStatusBar items={statusSummaryItems} />
 
       {/* Bộ lọc + Actions - Card chung */}
       <Card
@@ -2063,502 +1940,81 @@ const Assignments = () => {
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
       >
-        <div className={`page-action-bar${(isMaintenancePage || isIncidentPage) ? ' page-action-bar-with-year' : ''}`}>
-          <div className="page-pill-toolbar page-pill-toolbar-left">
-            {(isMaintenancePage || isIncidentPage) && (
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={handleCreate}
-                className="page-pill-btn page-pill-btn-add btn-ripple"
-              >
-                Thêm phân công
-              </Button>
-            )}
-            {(isMaintenancePage || isIncidentPage) ? null : (
-              <Select
-                value={activeOperatingYear}
-                onChange={(year) => setActiveOperatingYear(year)}
-                style={{ minWidth: 130 }}
-                options={(() => {
-                  const currentYear = dayjs().year()
-                  const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
-                  const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
-                  const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
-                    (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
-                  ).sort((a, b) => b - a)
-                  return merged.map((y) => ({ label: String(y), value: y }))
-                })()}
-              />
-            )}
-            <Button
-              icon={<FilterOutlined />}
-              onClick={() => setFilterVisible(!filterVisible)}
-              className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-            >
-              Bộ lọc
-            </Button>
-            <Button
-              icon={<ReloadOutlined />}
-              onClick={fetchAssignments}
-              className="page-pill-btn page-pill-btn-reload btn-ripple"
-            >
-              Làm mới
-            </Button>
-            {!isMaintenancePage && !isIncidentPage && (
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={handleCreate}
-                className="page-pill-btn page-pill-btn-add btn-ripple"
-              >
-                Thêm phân công
-              </Button>
-            )}
-          </div>
-          {(isMaintenancePage || isIncidentPage) && (
-            <div className="page-pill-toolbar page-pill-toolbar-center">
-              <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-              <Select
-                value={activeOperatingYear}
-                onChange={(year) => setActiveOperatingYear(year)}
-                style={{ minWidth: 130 }}
-                options={(() => {
-                  const currentYear = dayjs().year()
-                  const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
-                  const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
-                  const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
-                    (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
-                  ).sort((a, b) => b - a)
-                  return merged.map((y) => ({ label: String(y), value: y }))
-                })()}
-              />
-            </div>
-          )}
-          {(isMaintenancePage || isIncidentPage) && (
-            <div className="page-pill-toolbar page-pill-toolbar-right">
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<PrinterOutlined />}
-                onClick={handlePrint}
-              >
-                In
-              </Button>
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<FileExcelOutlined />}
-                onClick={handleExportExcel}
-              >
-                Xuất Excel
-              </Button>
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<FilePdfOutlined />}
-                onClick={handleExportPDF}
-              >
-                Xuất PDF
-              </Button>
-            </div>
-          )}
-        </div>
+        <AssignmentsActionBar
+          isMaintenancePage={isMaintenancePage}
+          isIncidentPage={isIncidentPage}
+          filterVisible={filterVisible}
+          onToggleFilter={() => setFilterVisible(!filterVisible)}
+          onCreate={handleCreate}
+          onRefresh={fetchAssignments}
+          activeOperatingYear={activeOperatingYear}
+          onOperatingYearChange={setActiveOperatingYear}
+          operatingYearsList={operatingYearsList}
+          onPrint={handlePrint}
+          onExportExcel={handleExportExcel}
+          onExportPDF={handleExportPDF}
+        />
 
       {/* Advanced Filters - Chỉ hiển thị cho Công việc định kỳ */}
       {isMaintenancePage && filterVisible && (
-      <Card
-        size="small"
-        className="fade-in glass filter-row-horizontal"
-        style={{
-          marginBottom: 0,
-          borderRadius: 12,
-          boxShadow: 'none',
-          backgroundColor: '#f5f5f5',
-        }}
-      >
-          <Row gutter={[12, 12]} align="middle" wrap={false}>
-            {/* Từ ngày - Đến ngày */}
-            <Col flex="1 1 0" style={{ minWidth: 140 }}>
-              <RangePicker
-                placeholder={['Từ ngày', 'Đến ngày']}
-                value={filters.date_range && filters.date_range.length === 2 ? [filters.date_range[0], filters.date_range[1]] : null}
-                onChange={(dates) => setFilters({ ...filters, date_range: dates && dates.length === 2 ? dates : null })}
-                style={{ width: '100%' }}
-                size="small"
-                format="DD/MM/YYYY"
-              />
-            </Col>
-            {/* Danh mục */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-              <Select
-                placeholder="Danh mục"
-              allowClear
-                value={filters.category}
-                onChange={(value) => setFilters({ ...filters, category: value === 'all' ? null : value })}
-                style={{ width: '100%' }}
-              size="small"
-                showSearch
-                filterOption={(input, option) =>
-                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                }
-              >
-                <Select.Option value="all">Tất cả</Select.Option>
-                {getCategories().map(category => (
-                  <Select.Option key={category.id} value={category.id}>
-                    {category.name}
-                  </Select.Option>
-                ))}
-              </Select>
-          </Col>
-            {/* Khu Vực */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-              <Select
-                placeholder="Khu vực"
-                allowClear
-                value={filters.zone}
-                onChange={(value) => setFilters({ ...filters, zone: value === 'all' ? null : value })}
-                style={{ width: '100%' }}
-                size="small"
-                showSearch
-                filterOption={(input, option) =>
-                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                }
-              >
-                <Select.Option value="all">Tất cả</Select.Option>
-                {(filters.category ? getZonesByCategory(filters.category) : getZones()).map(zone => (
-                  <Select.Option key={zone.id} value={zone.id}>
-                    {zone.name}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Col>
-            {/* Công Trình - có thể nhập để tìm kiếm */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-              <Select
-                placeholder="Công trình"
-                allowClear
-                value={filters.building}
-                onChange={(value) => setFilters({ ...filters, building: value === 'all' ? null : value })}
-                style={{ width: '100%' }}
-                size="small"
-                showSearch
-                optionFilterProp="label"
-                filterOption={(input, option) =>
-                  (option?.label ?? option?.children ?? '').toString().toLowerCase().includes(input.toLowerCase())
-                }
-              >
-                <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
-                {(filters.zone
-                  ? getBuildingsByZone(filters.zone)
-                  : filters.category
-                  ? getBuildingsByCategory(filters.category)
-                  : allBuildings
-                ).map(building => (
-                  <Select.Option key={building.id} value={building.id} label={building.name}>
-                    {building.name}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Col>
-            {/* Hệ Thống */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-            <Select
-              placeholder="Hệ thống"
-              allowClear
-              value={filters.system_type}
-                onChange={(value) => setFilters({ ...filters, system_type: value === 'all' ? null : value })}
-              style={{ width: '100%' }}
-              size="small"
-              showSearch
-              filterOption={(input, option) =>
-                option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }
-            >
-                <Select.Option value="all">Tất cả</Select.Option>
-              {effectiveSystemTypes.map(system => (
-                <Select.Option key={system.id} value={system.id}>
-                  {system.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Col>
-            {/* Đợt */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-              <Select
-                placeholder="Đợt"
-                allowClear
-                value={filters.dot}
-                onChange={(value) => setFilters({ ...filters, dot: value === 'all' ? null : value })}
-                style={{ width: '100%' }}
-                size="small"
-                showSearch
-                filterOption={(input, option) =>
-                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                }
-              >
-                <Select.Option value="all">Tất cả</Select.Option>
-                {availableDots.map(dot => (
-                  <Select.Option key={dot} value={dot}>
-                    Đợt {dot}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Col>
-            {/* Trạng Thái */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-            <Select
-              placeholder="Trạng thái"
-              allowClear
-              value={filters.status}
-                onChange={(value) => setFilters({ ...filters, status: value === 'all' ? null : value })}
-              style={{ width: '100%' }}
-              size="small"
-                showSearch
-                filterOption={(input, option) =>
-                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                }
-            >
-                <Select.Option value="all">Tất cả</Select.Option>
-              <Select.Option value="in_progress">Đang thực hiện</Select.Option>
-              <Select.Option value="completed">Hoàn thành</Select.Option>
-            </Select>
-          </Col>
-            {/* Đặt lại */}
-            <Col flex="0 0 auto" className="reset-button-col">
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={() => {
-                  setFilters({
-                    work_type: 'maintenance',
-                    category: null,
-                    zone: null,
-                    building: null,
-                    system_type: null,
-                    dot: null,
-                    status: null,
-                    search: '',
-                    date_range: getDefaultMaintenanceDateRange(),
-                  })
-                }}
-                size="small"
-              >
-                Đặt lại
-              </Button>
-            </Col>
-          </Row>
-        </Card>
+      <PeriodicFiltersCard
+        filters={filters}
+        onFiltersChange={patchFilters}
+        getDefaultMaintenanceDateRange={getDefaultMaintenanceDateRange}
+        getCategories={getCategories}
+        getZones={getZones}
+        getZonesByCategory={getZonesByCategory}
+        getBuildingsByZone={getBuildingsByZone}
+        getBuildingsByCategory={getBuildingsByCategory}
+        allBuildings={allBuildings}
+        effectiveSystemTypes={effectiveSystemTypes}
+        availableDots={availableDots}
+      />
       )}
 
       {/* Advanced Filters - Chỉ hiển thị cho Công việc đột xuất */}
       {isIncidentPage && filterVisible && (
-        <Card
-          size="small"
-          className="fade-in glass filter-row-horizontal"
-          style={{
-            marginBottom: 0,
-            borderRadius: 12,
-            boxShadow: 'none',
-            backgroundColor: '#f5f5f5',
-          }}
-        >
-          <Row gutter={[12, 12]} align="middle" wrap={false}>
-            {/* Danh mục */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-              <Select
-                placeholder="Danh mục"
-                allowClear
-                value={filters.category}
-                onChange={(value) => setFilters({ ...filters, category: value === 'all' ? null : value })}
-                style={{ width: '100%' }}
-                size="small"
-                showSearch
-                filterOption={(input, option) =>
-                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                }
-              >
-                <Select.Option value="all">Tất cả</Select.Option>
-                {getCategories().map(category => (
-                  <Select.Option key={category.id} value={category.id}>
-                    {category.name}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Col>
-            {/* Khu Vực */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-              <Select
-                placeholder="Khu vực"
-                allowClear
-                value={filters.zone}
-                onChange={(value) => setFilters({ ...filters, zone: value === 'all' ? null : value })}
-                style={{ width: '100%' }}
-                size="small"
-                showSearch
-                filterOption={(input, option) =>
-                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                }
-              >
-                <Select.Option value="all">Tất cả</Select.Option>
-                {(filters.category ? getZonesByCategory(filters.category) : getZones()).map(zone => (
-                  <Select.Option key={zone.id} value={zone.id}>
-                    {zone.name}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Col>
-            {/* Công Trình */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-              <Select
-                placeholder="Công trình"
-                allowClear
-                value={filters.building}
-                onChange={(value) => setFilters({ ...filters, building: value === 'all' ? null : value })}
-                style={{ width: '100%' }}
-                size="small"
-                showSearch
-                filterOption={(input, option) =>
-                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                }
-              >
-                <Select.Option value="all">Tất cả</Select.Option>
-                {(filters.zone
-                  ? getBuildingsByZone(filters.zone)
-                  : filters.category
-                  ? getBuildingsByCategory(filters.category)
-                  : allBuildings
-                ).map(building => (
-                  <Select.Option key={building.id} value={building.id}>
-                    {building.name}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Col>
-            {/* Hệ Thống */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-              <Select
-                placeholder="Hệ thống"
-                allowClear
-                value={filters.system_type}
-                onChange={(value) => setFilters({ ...filters, system_type: value === 'all' ? null : value })}
-                style={{ width: '100%' }}
-                size="small"
-                showSearch
-                filterOption={(input, option) =>
-                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                }
-              >
-                <Select.Option value="all">Tất cả</Select.Option>
-                {effectiveSystemTypes.map(system => (
-                  <Select.Option key={system.id} value={system.id}>
-                    {system.name}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Col>
-            {/* Người Phụ Trách */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-              <Select
-                placeholder="Người phụ trách"
-                allowClear
-                value={filters.leader}
-                onChange={(value) => setFilters({ ...filters, leader: value === 'all' ? null : value })}
-                style={{ width: '100%' }}
-                size="small"
-                showSearch
-                filterOption={(input, option) =>
-                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                }
-              >
-                <Select.Option value="all">Tất cả</Select.Option>
-                {users.map(user => (
-                  <Select.Option key={user.id} value={user.id}>
-                    {user.full_name}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Col>
-            {/* Nhân Viên */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-              <Select
-                placeholder="Nhân viên"
-                allowClear
-                value={filters.user}
-                onChange={(value) => setFilters({ ...filters, user: value === 'all' ? null : value })}
-                style={{ width: '100%' }}
-                size="small"
-                showSearch
-                filterOption={(input, option) =>
-                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                }
-              >
-                <Select.Option value="all">Tất cả</Select.Option>
-                {users.map(user => (
-                  <Select.Option key={user.id} value={user.id}>
-                    {user.full_name}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Col>
-            {/* Trạng Thái */}
-            <Col flex="1 1 0" style={{ minWidth: 0 }}>
-              <Select
-                placeholder="Trạng thái"
-                allowClear
-                value={filters.status}
-                onChange={(value) => setFilters({ ...filters, status: value === 'all' ? null : value })}
-                style={{ width: '100%' }}
-                size="small"
-                showSearch
-                filterOption={(input, option) =>
-                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                }
-              >
-                <Select.Option value="all">Tất cả</Select.Option>
-                <Select.Option value="in_progress">Đang thực hiện</Select.Option>
-                <Select.Option value="completed">Hoàn thành</Select.Option>
-              </Select>
-            </Col>
-            {/* Đặt lại */}
-            <Col flex="0 0 auto" className="reset-button-col">
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={() => {
-                  setFilters({
-                    work_type: 'incident',
-                    category: null,
-                    zone: null,
-                    building: null,
-                    system_type: null,
-                    dot: null,
-                    leader: null,
-                    user: null,
-                    status: null,
-                    search: '',
-                    date_range: null,
-                  })
-                }}
-                size="small"
-              >
-                Đặt lại
-              </Button>
-          </Col>
-        </Row>
-      </Card>
+        <IncidentFiltersCard
+          filters={filters}
+          users={users}
+          onFiltersChange={patchFilters}
+          getCategories={getCategories}
+          getZones={getZones}
+          getZonesByCategory={getZonesByCategory}
+          getBuildingsByZone={getBuildingsByZone}
+          getBuildingsByCategory={getBuildingsByCategory}
+          allBuildings={allBuildings}
+          effectiveSystemTypes={effectiveSystemTypes}
+        />
       )}
       </Card>
 
       {/* Table */}
-      <Card
-        className="fade-in glass"
-        style={{
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
+      <DispatchTableCard
+        title={tableTitle}
+        subtitle={tableSubtitle}
+        summaryItems={statusSummaryItems}
+        toolbarRight={<span className="dispatch-table-total-pill">Tổng: {sortedAssignments.length}</span>}
       >
         <Table
+          className="dispatch-modern-table assignments-table"
           columns={columns}
           dataSource={sortedAssignments}
           rowKey="id"
           loading={loading}
-          sticky={{ offsetHeader: 64 }}
+          rowClassName={(record) => {
+            const status = record?.status === 'active' ? 'in_progress' : (record?.status || 'pending')
+            return `ant-table-row-status-${status}`
+          }}
+          locale={{
+            emptyText: (
+              <div className="dispatch-table-empty-state">
+                <div className="dispatch-table-empty-title">{emptyStateTitle}</div>
+                <div className="dispatch-table-empty-subtitle">Thử đổi bộ lọc hoặc làm mới dữ liệu để tiếp tục.</div>
+              </div>
+            ),
+          }}
+          sticky={{ offsetHeader: 0 }}
           onChange={(tablePagination, _filters, sorter) => {
             if (tablePagination) {
               setPagination({
@@ -2595,7 +2051,7 @@ const Assignments = () => {
             x: 1000,
           }}
         />
-      </Card>
+      </DispatchTableCard>
 
       {/* Modal */}
       <Modal
@@ -3290,204 +2746,35 @@ const Assignments = () => {
         </Form>
       </Modal>
 
-      {/* View Detail Modal */}
-      <Modal
-        title={
-          <Space>
-            <EyeOutlined style={{ color: '#667eea' }} />
-            <span>Chi tiết phân công</span>
-          </Space>
-        }
+      <AssignmentDetailModal
         open={viewModalVisible}
-        onCancel={() => {
+        viewingAssignment={viewingAssignment}
+        viewForm={viewForm}
+        buildings={buildings}
+        buildingsTree={buildingsTree}
+        getWorkTypeLabel={getWorkTypeLabel}
+        getStatusColor={getStatusColor}
+        getStatusLabel={getStatusLabel}
+        onClose={() => {
           setViewModalVisible(false)
           setViewingAssignment(null)
           setInspectionImageFiles([])
           inspectionImageFilesRef.current = []
           setInspectionImageRemovedSlots([])
         }}
-        footer={[
-          <Button key="save" type="primary" onClick={handleSavePhuongAn}>
-            Lưu
-          </Button>,
-          <Button key="print" className="export-button-hover" icon={<PrinterOutlined />} onClick={() => handleExportPDFSingle(viewingAssignment)}>
-            In
-          </Button>,
-          <Button key="excel" className="export-button-hover" icon={<FileExcelOutlined />} onClick={() => handleExportExcelSingle(viewingAssignment)}>
-            Xuất Excel
-          </Button>,
-          <Button key="pdf" className="export-button-hover" icon={<FilePdfOutlined />} onClick={() => handleExportPDFSingle(viewingAssignment)}>
-            Xuất PDF
-          </Button>,
-        ]}
-        width={800}
-      >
-        {viewingAssignment && (
-          <Form form={viewForm} layout="vertical">
-          <Descriptions bordered column={2}>
-            <Descriptions.Item label="Ngày phân công" span={2}>
-              {viewingAssignment.created_at ? dayjs(viewingAssignment.created_at).format('DD/MM/YYYY HH:mm') : '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Khu vực" span={1}>
-              {(() => {
-                if (viewingAssignment.zone_name) return viewingAssignment.zone_name
-                const building = buildings.find(b => b.id === viewingAssignment.building)
-                if (!building) return '-'
-                const findZone = (nodes) => {
-                  if (!nodes || !Array.isArray(nodes)) return null
-                  for (const node of nodes) {
-                    if (node.building_type === 'zone' && node.children) {
-                      if (node.children.some(child => child.id === building.id)) return node.name
-                    }
-                    if (node.children) {
-                      const found = findZone(node.children)
-                      if (found) return found
-                    }
-                  }
-                  return null
-                }
-                return findZone(buildingsTree) || '-'
-              })()}
-            </Descriptions.Item>
-            <Descriptions.Item label="Công trình" span={1}>
-              {viewingAssignment.building_name || '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Loại thực hiện" span={1}>
-              <Tag color="blue">{getWorkTypeLabel(viewingAssignment.work_type)}</Tag>
-            </Descriptions.Item>
-            <Descriptions.Item label="Hệ thống" span={1}>
-              {viewingAssignment.system_type_name || '-'}
-            </Descriptions.Item>
-            {viewingAssignment.work_type === 'incident' && viewingAssignment.incident_title && (
-              <Descriptions.Item label="Tiêu đề" span={2}>
-                {viewingAssignment.incident_title}
-              </Descriptions.Item>
-            )}
-            {viewingAssignment.work_type === 'maintenance' && viewingAssignment.so_thu_tu_dot && (
-              <Descriptions.Item label="Đợt" span={1}>
-                Đợt {viewingAssignment.so_thu_tu_dot}
-              </Descriptions.Item>
-            )}
-            <Descriptions.Item label="Ngày thực hiện" span={1}>
-              {viewingAssignment.execution_date ? dayjs(viewingAssignment.execution_date).format('DD/MM/YYYY HH:mm') : '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Ngày kết thúc" span={1}>
-              {viewingAssignment.end_date ? dayjs(viewingAssignment.end_date).format('DD/MM/YYYY HH:mm') : '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Người phụ trách" span={1}>
-              {viewingAssignment.leader_name || '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Trạng thái" span={1}>
-              <Tag color={getStatusColor(viewingAssignment.status)}>
-                {getStatusLabel(viewingAssignment.status, viewingAssignment.work_type)}
-              </Tag>
-            </Descriptions.Item>
-            <Descriptions.Item label="Nhân viên" span={2}>
-              {viewingAssignment.assignments && viewingAssignment.assignments.length > 0 ? (
-                <Space wrap>
-                  {viewingAssignment.assignments.map(a => (
-                    <Tag key={a.user_id}>{a.user_name}</Tag>
-                  ))}
-                </Space>
-              ) : '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Mô tả" span={2}>
-              {viewingAssignment.description || '-'}
-            </Descriptions.Item>
-          </Descriptions>
-          <Divider />
-          <Form.Item
-            name="phuong_an_khac_phuc"
-            label={viewingAssignment.work_type === 'maintenance' ? "Đề xuất" : "Phương án khắc phục"}
-          >
-            <TextArea 
-              rows={4} 
-              placeholder={viewingAssignment.work_type === 'maintenance' ? "Nhập đề xuất..." : "Nhập phương án khắc phục..."}
-            />
-          </Form.Item>
-          {viewingAssignment.work_type === 'incident' && (
-            <Form.Item label="Ảnh biên bản kiểm tra sự cố (tối đa 3)">
-              <div>
-                <input
-                  id="detail-inspection-image-input"
-                  ref={inspectionImageInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  style={{ display: 'none' }}
-                  onChange={handleInspectionImageInputChange}
-                />
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-                  {(() => {
-                    const base = api.defaults.baseURL?.replace('/api', '') || 'http://localhost:8000'
-                    const getUrl = (img) => img ? (img.startsWith('http') ? img : base + img) : null
-                    const removed = inspectionImageRemovedSlots || []
-                    const serverList = [
-                      [viewingAssignment.inspection_image, 0],
-                      [viewingAssignment.inspection_image_2, 1],
-                      [viewingAssignment.inspection_image_3, 2],
-                    ].filter(([img]) => img).filter(([, slotIdx]) => !removed[slotIdx])
-                    return (
-                      <>
-                        {serverList.map(([img, slotIdx]) => (
-                          <div key={`s-${slotIdx}`} style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
-                            <Image
-                              src={getUrl(img)}
-                              alt={`Ảnh biên bản ${slotIdx + 1}`}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
-                              preview={{ mask: 'Xem ảnh' }}
-                            />
-                            <Button type="text" danger size="small" style={{ position: 'absolute', top: 0, right: 0, minWidth: 24, height: 24, padding: 0, zIndex: 1 }} onClick={(e) => { e.stopPropagation(); setInspectionImageRemovedSlots((prev) => { const arr = [...(prev || [])]; arr[slotIdx] = true; return arr }) }}>×</Button>
-                          </div>
-                        ))}
-                        {inspectionImageFiles.map((f, i) => (
-                          <div key={`n-${i}`} style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
-                            <Image
-                              src={f.preview}
-                              alt={`Ảnh mới ${i + 1}`}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
-                              preview={{ mask: 'Xem ảnh' }}
-                            />
-                            <Button type="text" danger size="small" style={{ position: 'absolute', top: 0, right: 0, minWidth: 24, height: 24, padding: 0, zIndex: 1 }} onClick={(e) => { e.stopPropagation(); if (f.preview?.startsWith?.('blob:')) URL.revokeObjectURL(f.preview); inspectionImageFilesRef.current = inspectionImageFilesRef.current.filter((_, idx) => idx !== i); setInspectionImageFiles([...inspectionImageFilesRef.current]) }}>×</Button>
-                          </div>
-                        ))}
-                      </>
-                    )
-                  })()}
-                </div>
-                {(() => {
-                  const removed = inspectionImageRemovedSlots || []
-                  const serverCount = [viewingAssignment.inspection_image, viewingAssignment.inspection_image_2, viewingAssignment.inspection_image_3].filter((img, i) => img && !removed[i]).length
-                  const total = serverCount + inspectionImageFiles.length
-                  return total < 3 ? (
-                    <label
-                      htmlFor="detail-inspection-image-input"
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        width: 104,
-                        height: 104,
-                        border: '1px dashed #d9d9d9',
-                        borderRadius: 8,
-                        cursor: 'pointer',
-                        background: '#fafafa',
-                        marginTop: 8,
-                      }}
-                    >
-                      <PlusOutlined style={{ fontSize: 24, color: '#999', marginBottom: 4 }} />
-                      <span style={{ fontSize: 12, color: '#999' }}>Upload</span>
-                      <span style={{ fontSize: 11, color: '#bbb' }}>(tối đa {3 - total})</span>
-                    </label>
-                  ) : null
-                })()}
-              </div>
-            </Form.Item>
-          )}
-          </Form>
-        )}
-      </Modal>
+        onSave={handleSavePhuongAn}
+        onPrint={() => handleExportPDFSingle(viewingAssignment)}
+        onExportExcel={() => handleExportExcelSingle(viewingAssignment)}
+        onExportPDF={() => handleExportPDFSingle(viewingAssignment)}
+        inspectionImageInputRef={inspectionImageInputRef}
+        handleInspectionImageInputChange={handleInspectionImageInputChange}
+        inspectionImageRemovedSlots={inspectionImageRemovedSlots}
+        setInspectionImageRemovedSlots={setInspectionImageRemovedSlots}
+        inspectionImageFiles={inspectionImageFiles}
+        inspectionImageFilesRef={inspectionImageFilesRef}
+        setInspectionImageFiles={setInspectionImageFiles}
+        mediaBaseUrl={mediaBaseUrl}
+      />
     </div>
   )
 }

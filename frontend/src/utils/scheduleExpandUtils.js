@@ -77,7 +77,13 @@ export function expandTasksByCalendarDay(tasks) {
     const calendarDays = endDay.diff(startDay, 'day') + 1
 
     const pushExpandedRow = (dayDate, dayStr, rowStart, rowEnd, extra = {}) => {
-      const ot = computeRowOvertime({ dayDate, dayStr, rowStart, rowEnd })
+      const ot = computeRowOvertime({
+        dayDate,
+        dayStr,
+        rowStart,
+        rowEnd,
+        overtimeDates: task.overtime_dates,
+      })
 
       expandedData.push({
         ...task,
@@ -98,7 +104,13 @@ export function expandTasksByCalendarDay(tasks) {
       const dayStr = startDay.format('YYYY-MM-DD')
       const rowStart = task.incident_execution_datetime || task.execution_date
       const rowEnd = task.incident_end_datetime || task.end_date
-      const ot = computeRowOvertime({ dayDate: startDay, dayStr, rowStart, rowEnd })
+      const ot = computeRowOvertime({
+        dayDate: startDay,
+        dayStr,
+        rowStart,
+        rowEnd,
+        overtimeDates: task.overtime_dates,
+      })
 
       if (excludedSet.has(dayStr)) {
         expandedData.push({

@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   Card,
@@ -52,7 +52,7 @@ import { filterTechnicianUsers } from '../utils/rolePermissions'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useAuthStore } from '../store/authStore'
-import { useBuildingsTree } from './Maintenance/hooks'
+import { useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
 import * as MaintenanceUtils from './Maintenance/utils'
 
 const { RangePicker } = DatePicker
@@ -78,12 +78,26 @@ const MaintenanceHistory = () => {
   const [users, setUsers] = useState([])
   const [detailModalVisible, setDetailModalVisible] = useState(false)
   const [exportLoading, setExportLoading] = useState(false)
+  const statisticsCacheRef = useRef({ key: null, fetchedAt: 0, data: null })
+  const statisticsInflightRef = useRef(null)
+  const detailCacheRef = useRef({})
+  const detailInflightRef = useRef({})
+  const [initialDataLoaded, setInitialDataLoaded] = useState(false)
   const [pagination, setPagination] = useState({
     current: 1,
     pageSize: 20,
   })
   const [totalCount, setTotalCount] = useState(0)
   const [filterVisible, setFilterVisible] = useState(false)
+  const initialLoadTriggeredRef = useRef(false)
+  const zonesCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const buildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const systemTypesCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const usersCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const zonesInflightRef = useRef(null)
+  const buildingsInflightRef = useRef(null)
+  const systemTypesInflightRef = useRef(null)
+  const usersInflightRef = useRef(null)
   const [filters, setFilters] = useState({
     category_id: null,
     zone_id: null,
@@ -99,19 +113,38 @@ const MaintenanceHistory = () => {
   
   // Fetch buildings tree for category/zone/building filtering
   const { buildingsTree } = useBuildingsTree()
+  const { systemTypes: hookSystemTypes } = useSystemTypes()
 
   useEffect(() => {
-    fetchZones()
-    fetchBuildings()
-    fetchSystemTypes()
-    fetchUsers()
-    fetchStatistics()
+    if (initialLoadTriggeredRef.current) return
+    initialLoadTriggeredRef.current = true
+
+    const timer = window.setTimeout(() => {
+      fetchHistory(1)
+      fetchStatistics()
+      setInitialDataLoaded(true)
+      window.setTimeout(() => {
+        fetchZones()
+        fetchBuildings()
+        fetchSystemTypes()
+        fetchUsers()
+      }, 50)
+    }, 0)
+
+    return () => window.clearTimeout(timer)
   }, [])
 
   useEffect(() => {
+    if (!initialDataLoaded) return
     setPagination(prev => ({ ...prev, current: 1 }))
     fetchHistory(1)
   }, [filters])
+
+  useEffect(() => {
+    if (Array.isArray(hookSystemTypes) && hookSystemTypes.length && !systemTypes.length) {
+      setSystemTypes(hookSystemTypes)
+    }
+  }, [hookSystemTypes, systemTypes.length])
 
   useEffect(() => {
     if (id) {
@@ -199,72 +232,203 @@ const MaintenanceHistory = () => {
   }
 
   const fetchStatistics = async () => {
+    const cacheKey = 'maintenance-history-statistics'
+    const nowMs = Date.now()
+    const ttlMs = 30 * 1000
+    const cached = statisticsCacheRef.current
+    if (cached?.key === cacheKey && nowMs - (cached.fetchedAt || 0) < ttlMs && cached.data) {
+      setStatistics(cached.data)
+      return cached.data
+    }
+
+    if (statisticsInflightRef.current?.key === cacheKey) {
+      return statisticsInflightRef.current.promise
+    }
+
     try {
-      const response = await api.get('/maintenance/history/statistics/', {
+      const promise = api.get('/maintenance/history/statistics/', {
         params: { cache_ttl: 30 } // Cache 30s ở backend
+      }).then((response) => {
+        const data = getResponseData(response) || {}
+        const normalized = { ...data, fetchedAt: Date.now(), data }
+        statisticsCacheRef.current = { key: cacheKey, fetchedAt: Date.now(), data: normalized }
+        setStatistics(normalized)
+        return normalized
       })
-      setStatistics(getResponseData(response) || statistics)
+
+      statisticsInflightRef.current = { key: cacheKey, promise }
+      return await promise
     } catch (error) {
       console.error('Error fetching statistics:', error)
+      return statistics
+    } finally {
+      if (statisticsInflightRef.current?.key === cacheKey) {
+        statisticsInflightRef.current = null
+      }
     }
   }
 
   const fetchHistoryDetail = async (historyId) => {
+    const cacheKey = String(historyId)
+    const cached = detailCacheRef.current[cacheKey]
+    if (cached) {
+      setHistoryDetail(cached)
+      return cached
+    }
+
+    if (detailInflightRef.current[cacheKey]) {
+      return detailInflightRef.current[cacheKey]
+    }
+
     try {
       setLoading(true)
-      const response = await api.get(`/maintenance/history/${historyId}/`)
-      // API trả về object trực tiếp, không phải array hoặc {results: []}
-      const data = response.data
-      console.log('History detail response:', data)
-      setHistoryDetail(data)
+      const promise = api.get(`/maintenance/history/${historyId}/`).then((response) => {
+        const data = response.data
+        detailCacheRef.current[cacheKey] = data
+        setHistoryDetail(data)
+        return data
+      })
+      detailInflightRef.current[cacheKey] = promise
+      return await promise
     } catch (error) {
       message.error('Lỗi khi tải chi tiết lịch sử')
       console.error('Error fetching history detail:', error)
       setHistoryDetail(null)
     } finally {
       setLoading(false)
+      delete detailInflightRef.current[cacheKey]
     }
   }
 
   const fetchZones = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 10 * 60 * 1000
+    const cached = zonesCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setZones(cached.data)
+      return cached.data
+    }
+    if (zonesInflightRef.current) return zonesInflightRef.current
+
+    if (Array.isArray(buildingsTree) && buildingsTree.length) {
+      const normalized = (MaintenanceUtils.getZones(buildingsTree) || []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
+      zonesCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+      setZones(normalized)
+      return normalized
+    }
+
     try {
-      const response = await api.get('/buildings?building_type=zone')
-      const list = getResponseData(response) || []
-      setZones((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
+      const promise = api.get('/buildings?building_type=zone', { params: { cache_ttl: 300 } }).then((response) => {
+        const list = getResponseData(response) || []
+        const normalized = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
+        zonesCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setZones(normalized)
+        return normalized
+      })
+      zonesInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching zones:', error)
       setZones([])
+      return []
+    } finally {
+      zonesInflightRef.current = null
     }
   }
 
   const fetchBuildings = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 10 * 60 * 1000
+    const cached = buildingsCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setBuildings(cached.data)
+      return cached.data
+    }
+    if (buildingsInflightRef.current) return buildingsInflightRef.current
+
+    if (Array.isArray(buildingsTree) && buildingsTree.length) {
+      const categories = MaintenanceUtils.getCategories(buildingsTree) || []
+      const normalized = categories
+        .flatMap((category) => MaintenanceUtils.getBuildingsByCategory(buildingsTree, category.id))
+        .slice()
+        .sort((a, b) => (a.id || 0) - (b.id || 0))
+      buildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+      setBuildings(normalized)
+      return normalized
+    }
+
     try {
-      const response = await api.get('/buildings?building_type=building')
-      const list = getResponseData(response) || []
-      setBuildings((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
+      const promise = api.get('/buildings?building_type=building', { params: { cache_ttl: 300 } }).then((response) => {
+        const list = getResponseData(response) || []
+        const normalized = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
+        buildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setBuildings(normalized)
+        return normalized
+      })
+      buildingsInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching buildings:', error)
       setBuildings([])
+      return []
+    } finally {
+      buildingsInflightRef.current = null
     }
   }
 
   const fetchSystemTypes = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 15 * 60 * 1000
+    const cached = systemTypesCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setSystemTypes(cached.data)
+      return cached.data
+    }
+    if (systemTypesInflightRef.current) return systemTypesInflightRef.current
+
     try {
-      const response = await api.get('/system-types')
-      setSystemTypes(getResponseData(response) || [])
+      const promise = api.get('/system-types', { params: { cache_ttl: 300 } }).then((response) => {
+        const normalized = getResponseData(response) || []
+        systemTypesCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setSystemTypes(normalized)
+        return normalized
+      })
+      systemTypesInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching system types:', error)
       setSystemTypes([])
+      return []
+    } finally {
+      systemTypesInflightRef.current = null
     }
   }
 
   const fetchUsers = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 5 * 60 * 1000
+    const cached = usersCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setUsers(cached.data)
+      return cached.data
+    }
+    if (usersInflightRef.current) return usersInflightRef.current
+
     try {
-      const response = await api.get('/users', { params: { role: 'technician', status: 'active' } })
-      setUsers(filterTechnicianUsers(getResponseData(response) || []))
+      const promise = api.get('/users', { params: { role: 'technician', status: 'active', cache_ttl: 300 } }).then((response) => {
+        const normalized = filterTechnicianUsers(getResponseData(response) || [])
+        usersCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setUsers(normalized)
+        return normalized
+      })
+      usersInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])
+      return []
+    } finally {
+      usersInflightRef.current = null
     }
   }
 

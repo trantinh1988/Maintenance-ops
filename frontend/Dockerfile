@@ -1,5 +1,10 @@
 # Dùng node:18-slim (Debian) thay vì alpine — tránh SIGTRAP/OOM khi vite build trong Docker Desktop
-FROM node:18-slim AS builder
+# VPS timeout Docker Hub: dùng scripts/deploy-vps.sh (build trên host) thay vì docker build.
+# ARG trước FROM đầu tiên — dùng được trong mọi lệnh FROM (build-arg từ docker-compose nếu cần mirror).
+ARG NODE_IMAGE=node:18-slim
+ARG NGINX_IMAGE=nginx:alpine
+
+FROM ${NODE_IMAGE} AS builder
 
 WORKDIR /app
 
@@ -21,7 +26,7 @@ COPY . .
 RUN npm run build
 
 # Production stage - serve with nginx
-FROM nginx:alpine
+FROM ${NGINX_IMAGE}
 
 # Copy built files from builder
 COPY --from=builder /app/dist /usr/share/nginx/html

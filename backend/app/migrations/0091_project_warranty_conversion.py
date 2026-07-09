@@ -11,7 +11,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='project',
             name='converted_to_warranty',
-            field=models.BooleanField(db_index=True, default=False, help_text='Đã chuyển sang công trình bảo hành'),
+            field=models.BooleanField(default=False, help_text='Đã chuyển sang công trình bảo hành'),
         ),
         migrations.AddField(
             model_name='project',
@@ -25,6 +25,6 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name='project',
-            index=models.Index(fields=['converted_to_warranty'], name='projects_converted_warranty_idx'),
+            index=models.Index(fields=['converted_to_warranty'], name='projects_conv_warranty_idx'),
         ),
     ]

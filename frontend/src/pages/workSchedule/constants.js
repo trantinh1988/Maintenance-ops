@@ -10,6 +10,10 @@ export const STATUS_LABELS = {
   received: 'Đã tiếp nhận',
   returned: 'Đã trả',
   paused: 'Đang tạm ngừng',
+  planning: 'Lập kế hoạch',
+  pending_acceptance: 'Chờ nghiệm thu',
+  accepted: 'Đã nghiệm thu',
+  closed: 'Đã đóng',
 }
 
 export const STATUS_COLORS = {
@@ -21,6 +25,10 @@ export const STATUS_COLORS = {
   received: 'cyan',
   returned: 'green',
   paused: 'orange',
+  planning: 'default',
+  pending_acceptance: 'gold',
+  accepted: 'success',
+  closed: 'default',
 }
 
 export const WORK_TYPE_LABELS = {
@@ -28,6 +36,7 @@ export const WORK_TYPE_LABELS = {
   incident: 'Sự cố',
   construction: 'Thi công',
   repair: 'Sửa chữa',
+  project: 'Dự án',
 }
 
 export const WORK_TYPE_COLORS = {
@@ -35,6 +44,7 @@ export const WORK_TYPE_COLORS = {
   incident: 'red',
   construction: 'orange',
   repair: 'purple',
+  project: 'green',
 }
 
 export const OVERTIME_FILTER_OPTIONS = [
@@ -52,7 +62,7 @@ export const EMPLOYEE_EXPORT_EXTRA_COLUMNS = [
 /** Cột xuất PDF/CSV — title luôn là chuỗi, exportClass cho căn độ rộng */
 export const EMPLOYEE_EXPORT_COLUMNS = [
   { title: 'STT', key: 'stt', exportClass: 'td-stt' },
-  { title: 'Ngày', key: 'execution_date', dataIndex: 'execution_date', exportClass: 'td-date' },
+  { title: 'Thời gian', key: 'execution_date', dataIndex: 'execution_date', exportClass: 'td-date' },
   { title: 'Nhân viên', key: 'user_names', dataIndex: 'user_names', exportClass: 'td-employee' },
   { title: 'Công trình', key: 'building_name', dataIndex: 'building_name', exportClass: 'td-building' },
   { title: 'Hệ thống', key: 'system_type_names', dataIndex: 'system_type_names', exportClass: 'td-system' },

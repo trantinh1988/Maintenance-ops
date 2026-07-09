@@ -20,6 +20,7 @@ import {
   Row,
   Col,
   Tooltip,
+  Empty,
 } from 'antd'
 import {
   PlusOutlined,
@@ -48,6 +49,15 @@ import { filterTechnicianUsers } from '../utils/rolePermissions'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../utils/incidentRepairQuery'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
+import ModuleActionBar from '../components/incidentsRepairs/ModuleActionBar'
+import AdvancedFilterPanel from '../components/incidentsRepairs/AdvancedFilterPanel'
+import ListPaginationBar from '../components/incidentsRepairs/ListPaginationBar'
+import {
+  colorIncidentPriority,
+  colorIncidentStatus,
+  labelIncidentPriority,
+  labelIncidentStatus,
+} from '../constants/incidentRepairLabels'
 import { 
   getCategories, 
   getZonesByCategory, 
@@ -101,6 +111,14 @@ export default function Incidents() {
   const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
   const [totalCount, setTotalCount] = useState(0)
   const incidentsFetchingRef = useRef(false)
+  const buildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const usersCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const buildingSystemTypesCacheRef = useRef({})
+  const equipmentCacheRef = useRef({})
+  const buildingsInflightRef = useRef(null)
+  const usersInflightRef = useRef(null)
+  const buildingSystemTypesInflightRef = useRef({})
+  const equipmentInflightRef = useRef({})
   const [filterVisible, setFilterVisible] = useState(false)
 
   // Năm vận hành (cùng key với Bảo trì để đồng bộ)
@@ -120,8 +138,11 @@ export default function Incidents() {
   }, [activeOperatingYear])
 
   useEffect(() => {
-    fetchBuildings()
-    fetchUsers()
+    const deferTimer = setTimeout(() => {
+      fetchBuildings()
+      fetchUsers()
+    }, 150)
+    return () => clearTimeout(deferTimer)
   }, [])
 
   useEffect(() => {
@@ -261,60 +282,127 @@ export default function Incidents() {
   }, [buildingsTree, selectedZone])
 
   const fetchBuildings = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 10 * 60 * 1000
+    const cached = buildingsCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setBuildings(cached.data)
+      return cached.data
+    }
+    if (buildingsInflightRef.current) return buildingsInflightRef.current
+
     try {
-      const response = await api.get('/buildings?building_type=building')
-      const list = getResponseData(response) || []
-      setBuildings((Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
+      const promise = api.get('/buildings?building_type=building', { params: { cache_ttl: 300 } }).then((response) => {
+        const list = getResponseData(response) || []
+        const normalized = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
+        buildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setBuildings(normalized)
+        return normalized
+      })
+      buildingsInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching buildings:', error)
       setBuildings([])
+      return []
+    } finally {
+      buildingsInflightRef.current = null
     }
   }
 
   const fetchUsers = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 5 * 60 * 1000
+    const cached = usersCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setUsers(cached.data)
+      return cached.data
+    }
+    if (usersInflightRef.current) return usersInflightRef.current
+
     try {
-      const response = await api.get('/users', { params: { role: 'technician', status: 'active' } })
-      setUsers(filterTechnicianUsers(getResponseData(response) || []))
+      const promise = api.get('/users', { params: { role: 'technician', status: 'active', cache_ttl: 300 } }).then((response) => {
+        const normalized = filterTechnicianUsers(getResponseData(response) || [])
+        usersCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setUsers(normalized)
+        return normalized
+      })
+      usersInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])
+      return []
+    } finally {
+      usersInflightRef.current = null
     }
   }
 
   const fetchEquipment = async (buildingId, systemTypeId) => {
     if (!buildingId || !systemTypeId) {
       setEquipment([])
-      return
+      return []
     }
+    const cacheKey = `${buildingId}-${systemTypeId}`
+    const cached = equipmentCacheRef.current[cacheKey]
+    if (cached) {
+      setEquipment(cached)
+      return cached
+    }
+    if (equipmentInflightRef.current[cacheKey]) return equipmentInflightRef.current[cacheKey]
+
     try {
-      const response = await api.get('/equipment/', {
-        params: { building: buildingId, system_type: systemTypeId },
+      const promise = api.get('/equipment/', {
+        params: { building: buildingId, system_type: systemTypeId, cache_ttl: 300 },
+      }).then((response) => {
+        const normalized = getResponseData(response) || []
+        equipmentCacheRef.current[cacheKey] = normalized
+        setEquipment(normalized)
+        return normalized
       })
-      setEquipment(getResponseData(response) || [])
+      equipmentInflightRef.current[cacheKey] = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching equipment:', error)
       setEquipment([])
+      return []
+    } finally {
+      delete equipmentInflightRef.current[cacheKey]
     }
   }
 
   const fetchBuildingSystemTypes = async (buildingId) => {
     if (!buildingId) {
       setBuildingSystemTypes([])
-      return
+      return []
     }
+    const cached = buildingSystemTypesCacheRef.current[buildingId]
+    if (cached) {
+      setBuildingSystemTypes(cached)
+      return cached
+    }
+    if (buildingSystemTypesInflightRef.current[buildingId]) return buildingSystemTypesInflightRef.current[buildingId]
+
     try {
-      const response = await api.get(`/buildings/${buildingId}/`)
-      const types = response.data?.system_types || []
-      setBuildingSystemTypes(
-        types.map((st) => ({
+      const promise = api.get(`/buildings/${buildingId}/`, { params: { cache_ttl: 300 } }).then((response) => {
+        const types = response.data?.system_types || []
+        const normalized = types.map((st) => ({
           id: st.id,
           name: st.name || st.code || 'Unknown',
           code: st.code || '',
         }))
-      )
+        buildingSystemTypesCacheRef.current[buildingId] = normalized
+        setBuildingSystemTypes(normalized)
+        return normalized
+      })
+      buildingSystemTypesInflightRef.current[buildingId] = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching building system types:', error)
       setBuildingSystemTypes([])
+      return []
+    } finally {
+      delete buildingSystemTypesInflightRef.current[buildingId]
     }
   }
 
@@ -672,19 +760,6 @@ export default function Incidents() {
     }
 
     try {
-      const priorityLabels = {
-        low: 'Thấp',
-        medium: 'Trung bình',
-        high: 'Cao',
-        urgent: 'Khẩn cấp',
-      }
-      const statusLabels = {
-        open: 'Mở',
-        in_progress: 'Đang xử lý',
-        resolved: 'Đã xử lý',
-        closed: 'Đã đóng',
-        transferred: 'Đã chuyển',
-      }
       const headers = [
         'STT',
         'Thời gian báo',
@@ -702,8 +777,8 @@ export default function Incidents() {
         item.title || '',
         item.building_name || '',
         item.system_type_name || '',
-        statusLabels[item.status] || item.status || '',
-        priorityLabels[item.priority] || item.priority || '',
+        labelIncidentStatus(item.status),
+        labelIncidentPriority(item.priority),
         item.error_description || '',
       ])
 
@@ -756,19 +831,6 @@ export default function Incidents() {
         exportDate: dayjs().format('DD/MM/YYYY HH:mm')
       })
       
-      const priorityLabels = {
-        low: 'Thấp',
-        medium: 'Trung bình',
-        high: 'Cao',
-        urgent: 'Khẩn cấp',
-      }
-      const statusLabels = {
-        open: 'Mở',
-        in_progress: 'Đang xử lý',
-        resolved: 'Đã xử lý',
-        closed: 'Đã đóng',
-        transferred: 'Đã chuyển',
-      }
       printWindow.document.write(`
         <!DOCTYPE html>
         <html>
@@ -811,8 +873,8 @@ export default function Incidents() {
                   <td>${item.title || ''}</td>
                   <td>${item.building_name || ''}</td>
                   <td>${item.system_type_name || ''}</td>
-                  <td>${statusLabels[item.status] || item.status || ''}</td>
-                  <td>${priorityLabels[item.priority] || item.priority || ''}</td>
+                  <td>${labelIncidentStatus(item.status)}</td>
+                  <td>${labelIncidentPriority(item.priority)}</td>
                   <td>${(item.error_description || '').substring(0, 80)}${(item.error_description || '').length > 80 ? '...' : ''}</td>
                 </tr>
               `).join('')}
@@ -920,21 +982,7 @@ export default function Incidents() {
       key: 'status',
       width: 120,
       render: (status) => {
-        const colors = {
-          open: 'red',
-          in_progress: 'blue',
-          resolved: 'green',
-          closed: 'default',
-          transferred: 'orange',
-        }
-        const labels = {
-          open: 'Mở',
-          in_progress: 'Đang xử lý',
-          resolved: 'Đã xử lý',
-          closed: 'Đã đóng',
-          transferred: 'Đã chuyển',
-        }
-        return <Tag color={colors[status]}>{labels[status] || status}</Tag>
+        return <Tag color={colorIncidentStatus(status)}>{labelIncidentStatus(status)}</Tag>
       },
     },
     {
@@ -943,19 +991,7 @@ export default function Incidents() {
       key: 'priority',
       width: 100,
       render: (priority) => {
-        const colors = {
-          low: 'blue',
-          medium: 'orange',
-          high: 'red',
-          urgent: 'red',
-        }
-        const labels = {
-          low: 'Thấp',
-          medium: 'Trung bình',
-          high: 'Cao',
-          urgent: 'Khẩn cấp',
-        }
-        return <Tag color={colors[priority]}>{labels[priority] || priority}</Tag>
+        return <Tag color={colorIncidentPriority(priority)}>{labelIncidentPriority(priority)}</Tag>
       },
     },
     {
@@ -1015,75 +1051,80 @@ export default function Incidents() {
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
       >
-        <div className="page-action-bar page-action-bar-with-year">
-          <div className="page-pill-toolbar page-pill-toolbar-left">
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleCreate}
-              className="page-pill-btn page-pill-btn-add btn-ripple"
-            >
-              Ghi nhận sự cố
-            </Button>
-            <Button
-              icon={<FilterOutlined />}
-              onClick={() => setFilterVisible(!filterVisible)}
-              className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-            >
-              Bộ lọc
-            </Button>
-            <Button
-              icon={<ReloadOutlined />}
-              onClick={fetchIncidents}
-              className="page-pill-btn page-pill-btn-reload btn-ripple"
-            >
-              Làm mới
-            </Button>
-          </div>
-          <div className="page-pill-toolbar page-pill-toolbar-center">
-            <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-            <Select
-              value={activeOperatingYear}
-              onChange={(year) => setActiveOperatingYear(year)}
-              style={{ minWidth: 130 }}
-              options={(() => {
-                const currentYear = dayjs().year()
-                const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
-                const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
-                const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
-                  (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
-                ).sort((a, b) => b - a)
-                return merged.map((y) => ({ label: String(y), value: y }))
-              })()}
-            />
-          </div>
-          <div className="page-pill-toolbar page-pill-toolbar-right">
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<PrinterOutlined />}
-              onClick={handlePrint}
-            >
-              In
-            </Button>
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<FileExcelOutlined />}
-              onClick={handleExportExcel}
-            >
-              Xuất Excel
-            </Button>
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<FilePdfOutlined />}
-              onClick={handleExportPDF}
-            >
-              Xuất PDF
-            </Button>
-          </div>
-        </div>
+        <ModuleActionBar
+          left={(
+            <>
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={handleCreate}
+                className="page-pill-btn page-pill-btn-add btn-ripple"
+              >
+                Ghi nhận sự cố
+              </Button>
+              <Button
+                icon={<FilterOutlined />}
+                onClick={() => setFilterVisible(!filterVisible)}
+                className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+              >
+                Bộ lọc
+              </Button>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={fetchIncidents}
+                className="page-pill-btn page-pill-btn-reload btn-ripple"
+              >
+                Làm mới
+              </Button>
+            </>
+          )}
+          center={(
+            <>
+              <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+              <Select
+                value={activeOperatingYear}
+                onChange={(year) => setActiveOperatingYear(year)}
+                style={{ minWidth: 130 }}
+                options={(() => {
+                  const currentYear = dayjs().year()
+                  const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
+                  const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
+                  const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
+                    (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
+                  ).sort((a, b) => b - a)
+                  return merged.map((y) => ({ label: String(y), value: y }))
+                })()}
+              />
+            </>
+          )}
+          right={(
+            <>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<PrinterOutlined />}
+                onClick={handlePrint}
+              >
+                In
+              </Button>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<FileExcelOutlined />}
+                onClick={handleExportExcel}
+              >
+                Xuất Excel
+              </Button>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<FilePdfOutlined />}
+                onClick={handleExportPDF}
+              >
+                Xuất PDF
+              </Button>
+            </>
+          )}
+        />
 
-        {filterVisible && (
-        <Card size="small" style={{ marginBottom: 16, backgroundColor: '#f5f5f5' }} bodyStyle={{ padding: '16px' }}>
+        <AdvancedFilterPanel visible={filterVisible}>
         <Row gutter={[12, 12]} align="bottom" wrap={false}>
           <Col flex="1" style={{ minWidth: 200 }}>
             <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
@@ -1217,20 +1258,11 @@ export default function Incidents() {
               onChange={(value) => handleFilterChange('status', value)}
             >
               <Select.Option value="all">Tất cả</Select.Option>
-              {availableStatuses.map((status) => {
-                const statusLabels = {
-                  open: 'Mở',
-                  in_progress: 'Đang xử lý',
-                  resolved: 'Đã xử lý',
-                  closed: 'Đã đóng',
-                  transferred: 'Đã chuyển',
-                }
-                return (
-                  <Select.Option key={status} value={status}>
-                    {statusLabels[status] || status}
-                  </Select.Option>
-                )
-              })}
+              {availableStatuses.map((status) => (
+                <Select.Option key={status} value={status}>
+                  {labelIncidentStatus(status)}
+                </Select.Option>
+              ))}
             </Select>
           </Col>
           <Col flex="none" style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: '6px' }}>
@@ -1242,8 +1274,7 @@ export default function Incidents() {
             </Button>
           </Col>
         </Row>
-        </Card>
-        )}
+        </AdvancedFilterPanel>
 
         <Table
           columns={columns}
@@ -1253,60 +1284,20 @@ export default function Incidents() {
           sticky={{ offsetHeader: 64 }}
           pagination={false}
           scroll={{ x: 'max-content' }}
+          locale={{ emptyText: <Empty description="Không có dữ liệu sự cố" /> }}
         />
         {/* Thanh phân trang tùy chỉnh (Select + Prev/Next) */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            gap: 16,
-            marginTop: 16,
-            flexWrap: 'wrap',
-          }}
-        >
-          <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-            {totalCount === 0
-              ? 'Không có sự cố nào'
-              : `${(pagination.current - 1) * pagination.pageSize + 1}-${Math.min(
-                  pagination.current * pagination.pageSize,
-                  totalCount
-                )} của ${totalCount} sự cố`}
-          </span>
-          <Space>
-            <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
-            <Select
-              value={pagination.pageSize}
-              onChange={(size) => handlePageChange(1, Number(size))}
-              getPopupContainer={(node) => node?.parentElement || document.body}
-              options={[
-                { value: 10, label: '10 / trang' },
-                { value: 20, label: '20 / trang' },
-                { value: 50, label: '50 / trang' },
-              ]}
-              style={{ width: 120 }}
-            />
-          </Space>
-          <Space>
-            <Button
-              size="small"
-              disabled={pagination.current <= 1 || totalCount === 0}
-              onClick={() => handlePageChange(pagination.current - 1)}
-            >
-              Trước
-            </Button>
-            <span style={{ fontSize: 14 }}>
-              Trang {pagination.current} / {totalPages}
-            </span>
-            <Button
-              size="small"
-              disabled={pagination.current >= totalPages || totalCount === 0}
-              onClick={() => handlePageChange(pagination.current + 1)}
-            >
-              Sau
-            </Button>
-          </Space>
-        </div>
+        <ListPaginationBar
+          totalCount={totalCount}
+          current={pagination.current}
+          pageSize={pagination.pageSize}
+          totalPages={totalPages}
+          noun="sự cố"
+          emptyLabel="Không có sự cố nào"
+          onPageSizeChange={(size) => handlePageChange(1, size)}
+          onPrev={() => handlePageChange(pagination.current - 1)}
+          onNext={() => handlePageChange(pagination.current + 1)}
+        />
       </Card>
 
       {/* Modal tạo/sửa sự cố */}
@@ -1497,48 +1488,14 @@ export default function Incidents() {
                 })()}
               </Descriptions.Item>
               <Descriptions.Item label="Mức độ">
-                {(() => {
-                  const priorityColors = {
-                    low: 'blue',
-                    medium: 'orange',
-                    high: 'red',
-                    urgent: 'red',
-                  }
-                  const priorityLabels = {
-                    low: 'Thấp',
-                    medium: 'Trung bình',
-                    high: 'Cao',
-                    urgent: 'Khẩn cấp',
-                  }
-                  return (
-                    <Tag color={priorityColors[selectedIncident.priority]}>
-                      {priorityLabels[selectedIncident.priority] || selectedIncident.priority}
-                    </Tag>
-                  )
-                })()}
+                <Tag color={colorIncidentPriority(selectedIncident.priority)}>
+                  {labelIncidentPriority(selectedIncident.priority)}
+                </Tag>
               </Descriptions.Item>
               <Descriptions.Item label="Trạng thái">
-                {(() => {
-                  const statusColors = {
-                    open: 'red',
-                    in_progress: 'blue',
-                    resolved: 'green',
-                    closed: 'default',
-                    transferred: 'orange',
-                  }
-                  const statusLabels = {
-                    open: 'Mở',
-                    in_progress: 'Đang xử lý',
-                    resolved: 'Đã xử lý',
-                    closed: 'Đã đóng',
-                    transferred: 'Đã chuyển',
-                  }
-                  return (
-                    <Tag color={statusColors[selectedIncident.status]}>
-                      {statusLabels[selectedIncident.status] || selectedIncident.status}
-                    </Tag>
-                  )
-                })()}
+                <Tag color={colorIncidentStatus(selectedIncident.status)}>
+                  {labelIncidentStatus(selectedIncident.status)}
+                </Tag>
               </Descriptions.Item>
               <Descriptions.Item label="Thời gian báo" span={2}>
                 {dayjs(selectedIncident.reported_at).format('DD/MM/YYYY HH:mm')}

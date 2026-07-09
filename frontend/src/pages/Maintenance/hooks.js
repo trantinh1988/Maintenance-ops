@@ -23,6 +23,7 @@ export const useSchedules = (filters) => {
   const [schedules, setSchedules] = useState([])
   const [loading, setLoading] = useState(false)
   const cacheRef = useRef({ key: null, fetchedAt: 0, data: [] })
+  const inflightRef = useRef(null)
 
   const fetchSchedules = useCallback(async (opts = {}) => {
     if (!isMaintenanceApiAllowed()) return
@@ -56,16 +57,34 @@ export const useSchedules = (filters) => {
         if (silent) return
       }
 
+      const inflight = inflightRef.current
+      if (!force && inflight && inflight.key === key) {
+        return inflight.promise
+      }
+
       if (!silent) setLoading(true)
 
-      // LargeResultsPagination max_page_size=50 — lấy đủ mọi trang (trước đây page_size=100 → thiếu PCCC và hệ khác)
-      const allSchedules = await getAllPaginatedData(API_ENDPOINTS.SCHEDULES, params, {
-        pageSize: 50,
-        maxPages: 200,
-      })
+      const promise = (async () => {
+        // LargeResultsPagination max_page_size=50 — lấy đủ mọi trang (trước đây page_size=100 → thiếu PCCC và hệ khác)
+        const allSchedules = await getAllPaginatedData(API_ENDPOINTS.SCHEDULES, params, {
+          pageSize: 50,
+          maxPages: 200,
+        })
 
-      setSchedules(allSchedules)
-      cacheRef.current = { key, fetchedAt: nowMs, data: allSchedules }
+        setSchedules(allSchedules)
+        cacheRef.current = { key, fetchedAt: nowMs, data: allSchedules }
+        return allSchedules
+      })()
+
+      inflightRef.current = { key, promise }
+      try {
+        return await promise
+      } finally {
+        if (inflightRef.current?.key === key) {
+          inflightRef.current = null
+        }
+        if (!silent) setLoading(false)
+      }
     } catch (error) {
       console.error('[useSchedules] Error:', error)
       message.error('Lỗi khi tải danh sách bảo trì')
@@ -91,6 +110,7 @@ export const usePlanItems = () => {
   const [planItems, setPlanItems] = useState([])
   const [loading, setLoading] = useState(false)
   const cacheRef = useRef({ fetchedAt: 0, data: [], operatingYear: null })
+  const inflightRef = useRef(null)
 
   const fetchPlanItems = useCallback(async (opts = {}) => {
     if (!isMaintenanceApiAllowed()) return
@@ -116,16 +136,34 @@ export const usePlanItems = () => {
         if (silent) return
       }
 
+      const inflight = inflightRef.current
+      if (!force && inflight && inflight.operatingYear === operating_year) {
+        return inflight.promise
+      }
+
       if (!silent) setLoading(true)
 
-      const response = await api.get(API_ENDPOINTS.PLANS_FROM_ASSIGNMENTS, {
-        timeout: 30000,
-        params: operating_year ? { operating_year, cache_ttl: 30 } : { cache_ttl: 30 },
-      })
-      const plans = getResponseData(response)
-      const items = flattenPlanItems(plans)
-      setPlanItems(items)
-      cacheRef.current = { fetchedAt: nowMs, data: items, operatingYear: operating_year }
+      const promise = (async () => {
+        const response = await api.get(API_ENDPOINTS.PLANS_FROM_ASSIGNMENTS, {
+          timeout: 30000,
+          params: operating_year ? { operating_year, cache_ttl: 30 } : { cache_ttl: 30 },
+        })
+        const plans = getResponseData(response)
+        const items = flattenPlanItems(plans)
+        setPlanItems(items)
+        cacheRef.current = { fetchedAt: nowMs, data: items, operatingYear: operating_year }
+        return items
+      })()
+
+      inflightRef.current = { operatingYear: operating_year, promise }
+      try {
+        return await promise
+      } finally {
+        if (inflightRef.current?.operatingYear === operating_year) {
+          inflightRef.current = null
+        }
+        if (!silent) setLoading(false)
+      }
     } catch (error) {
       console.error('Error fetching plan items:', error)
       setPlanItems([])
@@ -149,6 +187,7 @@ export const useCycles = () => {
   const [cycles, setCycles] = useState([])
   const [loading, setLoading] = useState(false)
   const cacheRef = useRef({ fetchedAt: 0, data: [] })
+  const inflightRef = useRef(null)
 
   const fetchCycles = useCallback(async (opts = {}) => {
     if (!isMaintenanceApiAllowed()) return
@@ -170,11 +209,27 @@ export const useCycles = () => {
         if (silent) return
       }
 
+      const inflight = inflightRef.current
+      if (!force && inflight) {
+        return inflight.promise
+      }
+
       if (!silent) setLoading(true)
-      const response = await api.get(API_ENDPOINTS.CYCLES, { timeout: 20000 })
-      const data = getResponseData(response) || DEFAULT_CYCLES
-      setCycles(data)
-      cacheRef.current = { fetchedAt: nowMs, data }
+      const promise = (async () => {
+        const response = await api.get(API_ENDPOINTS.CYCLES, { timeout: 20000 })
+        const data = getResponseData(response) || DEFAULT_CYCLES
+        setCycles(data)
+        cacheRef.current = { fetchedAt: nowMs, data }
+        return data
+      })()
+
+      inflightRef.current = { promise }
+      try {
+        return await promise
+      } finally {
+        inflightRef.current = null
+        if (!silent) setLoading(false)
+      }
     } catch (error) {
       console.error('Error fetching cycles:', error)
       setCycles(DEFAULT_CYCLES)
@@ -211,6 +266,7 @@ export const useBuildingsTree = () => {
   const [buildingsTree, setBuildingsTree] = useState([])
   const [loading, setLoading] = useState(false)
   const cacheRef = useRef({ fetchedAt: 0, data: [] })
+  const inflightRef = useRef(null)
 
   const fetchBuildingsTree = useCallback(async (opts = {}) => {
     if (!isMaintenanceApiAllowed()) return
@@ -232,15 +288,31 @@ export const useBuildingsTree = () => {
         if (silent) return
       }
 
+      const inflight = inflightRef.current
+      if (!force && inflight) {
+        return inflight.promise
+      }
+
       if (!silent) setLoading(true)
-      const response = await api.get(API_ENDPOINTS.BUILDINGS_TREE, {
-        params: { cache_ttl: 120 },
-        timeout: 30000,
-      })
-      const rawData = getResponseData(response) || []
-      const data = sortTreeByIdAsc(rawData)
-      setBuildingsTree(data)
-      cacheRef.current = { fetchedAt: nowMs, data }
+      const promise = (async () => {
+        const response = await api.get(API_ENDPOINTS.BUILDINGS_TREE, {
+          params: { cache_ttl: 120 },
+          timeout: 30000,
+        })
+        const rawData = getResponseData(response) || []
+        const data = sortTreeByIdAsc(rawData)
+        setBuildingsTree(data)
+        cacheRef.current = { fetchedAt: nowMs, data }
+        return data
+      })()
+
+      inflightRef.current = { promise }
+      try {
+        return await promise
+      } finally {
+        inflightRef.current = null
+        if (!silent) setLoading(false)
+      }
     } catch (error) {
       console.error('Error fetching buildings tree:', error)
       setBuildingsTree([])

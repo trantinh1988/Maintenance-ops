@@ -1,6 +1,11 @@
 import { Checkbox, Form, Space, Typography } from 'antd'
 import dayjs from 'dayjs'
-import { getCalendarDaysInRange, getWeekdayLabel, getWorkScheduleConfig } from '../utils/sundayOvertimeUtils'
+import {
+  getAfterHoursThresholdLabel,
+  getCalendarDaysInRange,
+  getWeekdayLabel,
+  getWorkScheduleConfig,
+} from '../utils/sundayOvertimeUtils'
 
 const { Text } = Typography
 
@@ -20,7 +25,9 @@ export default function SundayOvertimeFields({
         const start = getFieldValue(startField)
         const end = getFieldValue(endField)
         const days = getCalendarDaysInRange(start, end)
-        const { businessHourStart, businessHourEnd } = getWorkScheduleConfig()
+        const config = getWorkScheduleConfig()
+        const { businessHourStart } = config
+        const afterHoursThreshold = getAfterHoursThresholdLabel(config)
 
         if (!days.length) return null
 
@@ -40,7 +47,7 @@ export default function SundayOvertimeFields({
               </Space>
             </Checkbox.Group>
             <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
-              Chủ nhật tự gắn ngoài giờ. Thứ 2–Thứ 7: tự gắn khi giờ &lt; {businessHourStart}:00 hoặc &gt; {businessHourEnd}:00. Ghi chú khoản TG trên Lịch công tác áp dụng mọi ngày.
+              Chủ nhật tự gắn ngoài giờ. Thứ 2–Thứ 7: tự gắn khi giờ &lt; {businessHourStart}:00 hoặc &gt;= {afterHoursThreshold}. Ghi chú khoản TG trên Lịch công tác áp dụng mọi ngày.
             </Text>
           </Form.Item>
         )

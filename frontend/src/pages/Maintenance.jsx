@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useRef } from 'react'
+import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { 
   Tabs, 
   Tag, 
@@ -134,9 +134,6 @@ const Maintenance = () => {
   }, [operatingYearsList, activeOperatingYear])
 
   // Local state
-  const [schedules, setSchedules] = useState([])
-  const [dueItems, setDueItems] = useState([])
-  const [overdueItems, setOverdueItems] = useState([])
   const [batches, setBatches] = useState([])
   const [loading, setLoading] = useState(false)
   const batchesFetchingRef = useRef(false) // Tránh gọi fetchBatches trùng khi request trước chưa xong (504)
@@ -215,6 +212,95 @@ const Maintenance = () => {
     pageSize: 20,
   })
 
+  // Bộ lọc nhanh theo card thống kê tab DUE
+  // all | in7 | in14 | in20
+  const [dueStatsFilter, setDueStatsFilter] = useState('all')
+
+  const [selectedRowKeys, setSelectedRowKeys] = useState([])
+  const [dueFilters, setDueFilters] = useState({
+    category: null,
+    zone: null,
+    building: null,
+    system_type: null,
+    search: '',
+  })
+  const [overdueFilters, setOverdueFilters] = useState({
+    category: null,
+    zone: null,
+    building: null,
+    system_type: null,
+    search: '',
+  })
+  // Bộ lọc nhanh theo card thống kê tab OVERDUE
+  // all | under7 | between7and30 | over30
+  const [overdueStatsFilter, setOverdueStatsFilter] = useState('all')
+  const [batchFilters, setBatchFilters] = useState({
+    category: null,
+    zone: null,
+    building: null,
+    // Cho phép chọn nhiều hệ thống trong bộ lọc nâng cao tab Kế hoạch
+    system_type: [],
+    dot: null,
+    trang_thai: null,
+    search: '',
+  })
+
+  // Áp dụng bộ lọc trạng thái đợt bảo trì từ URL (vd: Dashboard -> ?tab=plan&trang_thai=in_progress&all_dots=1)
+  useEffect(() => {
+    const statusFromUrl = searchParams.get('trang_thai') || searchParams.get('status')
+    if (!statusFromUrl) return
+    const normalized = String(statusFromUrl).toLowerCase()
+    if (!['planned', 'in_progress', 'done'].includes(normalized)) return
+    setBatchFilters((prev) => {
+      if (prev.trang_thai === normalized) return prev
+      return { ...prev, trang_thai: normalized }
+    })
+  }, [searchParams])
+
+  const clearAllDotsSearchParam = () => {
+    const allDots = searchParams.get('all_dots')
+    if (!allDots) return
+    const next = new URLSearchParams(searchParams)
+    next.delete('all_dots')
+    setSearchParams(next, { replace: true })
+  }
+
+  const [form] = Form.useForm()
+
+  // Cycle management state
+  const [cycleModalVisible, setCycleModalVisible] = useState(false)
+  const [editingCycle, setEditingCycle] = useState(null)
+  const [cycleForm] = Form.useForm()
+
+  // Bổ sung Danh mục / Khu vực từ buildingsTree khi API chưa trả đủ
+  const getCategoryNameByBuildingId = (buildingId) => {
+    if (!buildingId || !buildingsTree || !Array.isArray(buildingsTree)) return null
+    const category = findCategoryForBuilding(buildingsTree, buildingId)
+    return category?.name || null
+  }
+
+  const getZoneNameByBuildingId = (buildingId) => {
+    if (!buildingId || !buildingsTree || !Array.isArray(buildingsTree)) return null
+    const zoneId = findZoneForBuilding(buildingsTree, buildingId)
+    if (!zoneId) return null
+    return getZones(buildingsTree).find((z) => z.id === zoneId)?.name || null
+  }
+
+  const enrichedRawSchedules = useMemo(() => {
+    const base = Array.isArray(rawSchedules) ? rawSchedules : []
+    if (!buildingsTree?.length) return base
+    return base.map((item) => ({
+      ...item,
+      category_name: item.category_name || getCategoryNameByBuildingId(item.building),
+      zone_name: item.zone_name || getZoneNameByBuildingId(item.building),
+    }))
+  }, [rawSchedules, buildingsTree])
+
+  const schedules = useMemo(() => {
+    if (!buildingsTree || !Array.isArray(buildingsTree)) return enrichedRawSchedules
+    return filterSchedules(enrichedRawSchedules, filters, buildingsTree, getBuildingsByZone)
+  }, [enrichedRawSchedules, filters, buildingsTree])
+
   // Tổng số công trình UNIQUE cho tab "Danh sách công trình bảo trì"
   // Nếu nhiều dòng có cùng "Tên công trình" thì được tính là 1
   const uniqueBuildingsCount = useMemo(() => {
@@ -226,9 +312,366 @@ const Maintenance = () => {
     return set.size
   }, [schedules])
 
-  // Bộ lọc nhanh theo card thống kê tab DUE
-  // all | in7 | in14 | in20
-  const [dueStatsFilter, setDueStatsFilter] = useState('all')
+  const filteredSchedules = schedules
+
+  // Sort 1 lần theo schedules (không sort lại khi user chỉ đổi page)
+  const sortedSchedules = useMemo(() => {
+    return [...filteredSchedules].sort((a, b) => {
+      const nameA = (a.building_name || '').toLowerCase()
+      const nameB = (b.building_name || '').toLowerCase()
+      return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
+    })
+  }, [filteredSchedules])
+
+  // Phân trang thủ công cho tab "Danh sách công trình bảo trì" — mặc định sắp xếp theo tên công trình (A–Z)
+  const paginatedSchedules = useMemo(() => {
+    const start = (buildingsPagination.current - 1) * buildingsPagination.pageSize
+    const end = start + buildingsPagination.pageSize
+    return sortedSchedules.slice(start, end)
+  }, [sortedSchedules, buildingsPagination.current, buildingsPagination.pageSize])
+
+  // Cập nhật thời gian hiện tại mỗi phút; refresh batches tối đa 5 phút/lần (chỉ khi tab hiển thị).
+  // Trước đây 60s + force bypass cache → gọi from_schedules liên tục, làm VPS quá tải sau 1–2h.
+  useEffect(() => {
+    const clearClock = setInterval(() => setCurrentTime(dayjs()), 60000)
+    const clearBatchPoll = setVisibleInterval(() => {
+      if (activeTab === TAB_KEYS.PLAN || activeTab === TAB_KEYS.DUE || activeTab === TAB_KEYS.OVERDUE) {
+        if (!batchesFetchingRef.current) fetchBatches({ silent: true })
+      }
+    }, 5 * 60 * 1000)
+
+    return () => {
+      clearInterval(clearClock)
+      clearBatchPoll()
+    }
+  }, [activeTab])
+
+  // Helper để lấy danh sách công trình theo khu vực (cần khai báo trước các useMemo dùng nó)
+  const getBuildingsByZoneId = (zoneId) => {
+    if (!buildingsTree || !Array.isArray(buildingsTree) || !zoneId) return []
+    return getBuildingsByZone(buildingsTree, zoneId)
+  }
+
+  // Công trình "Ngừng" (tab Danh sách công trình bảo trì) — ẩn khỏi Đợt / Tới hạn / Quá hạn
+  const batchesExcludingStopped = useMemo(() => {
+    if (!batches?.length) return []
+    return filterBatchesExcludingStopped(batches, enrichedRawSchedules)
+  }, [batches, enrichedRawSchedules])
+
+  const filteredDueBatches = useMemo(() => {
+    if (!buildingsTree || !Array.isArray(buildingsTree)) return batchesExcludingStopped
+    let filtered = [...batchesExcludingStopped]
+
+    if (dueFilters.category) {
+      const categoryBuildings = getBuildingsByCategory(buildingsTree, dueFilters.category).map((b) => b.id)
+      filtered = filtered.filter((batch) => categoryBuildings.includes(batch.building_id))
+    }
+
+    if (dueFilters.zone) {
+      const zoneBuildings = getBuildingsByZoneId(dueFilters.zone).map((b) => b.id)
+      filtered = filtered.filter((batch) => zoneBuildings.includes(batch.building_id))
+    }
+
+    if (dueFilters.building) {
+      filtered = filtered.filter((batch) => batch.building_id === dueFilters.building)
+    }
+
+    if (dueFilters.system_type) {
+      filtered = filtered.filter((batch) => batch.system_type_id === dueFilters.system_type)
+    }
+
+    return filtered
+  }, [batchesExcludingStopped, buildingsTree, dueFilters.category, dueFilters.zone, dueFilters.building, dueFilters.system_type])
+
+  const filteredOverdueBatches = useMemo(() => {
+    if (!buildingsTree || !Array.isArray(buildingsTree)) return batchesExcludingStopped
+    let filtered = [...batchesExcludingStopped]
+
+    if (overdueFilters.category) {
+      const categoryBuildings = getBuildingsByCategory(buildingsTree, overdueFilters.category).map((b) => b.id)
+      filtered = filtered.filter((batch) => categoryBuildings.includes(batch.building_id))
+    }
+
+    if (overdueFilters.zone) {
+      const zoneBuildings = getBuildingsByZoneId(overdueFilters.zone).map((b) => b.id)
+      filtered = filtered.filter((batch) => zoneBuildings.includes(batch.building_id))
+    }
+
+    if (overdueFilters.building) {
+      filtered = filtered.filter((batch) => batch.building_id === overdueFilters.building)
+    }
+
+    if (overdueFilters.system_type) {
+      filtered = filtered.filter((batch) => batch.system_type_id === overdueFilters.system_type)
+    }
+
+    return filtered
+  }, [batchesExcludingStopped, buildingsTree, overdueFilters.category, overdueFilters.zone, overdueFilters.building, overdueFilters.system_type])
+
+  const dueItems = useMemo(() => {
+    if (activeTab !== TAB_KEYS.DUE || !buildingsTree || !Array.isArray(buildingsTree)) return []
+
+    const today = currentTime.startOf('day')
+    let filteredBatches = [...filteredDueBatches]
+
+    filteredBatches = filteredBatches.map((batch) => ({
+      ...batch,
+      category_name: batch?.category_name || getCategoryNameByBuildingId(batch?.building_id),
+    }))
+
+    if (dueFilters.search) {
+      const searchLower = dueFilters.search.toLowerCase()
+      filteredBatches = filteredBatches.filter((batch) =>
+        (batch.category_name && batch.category_name.toLowerCase().includes(searchLower)) ||
+        (batch.zone_name && batch.zone_name.toLowerCase().includes(searchLower)) ||
+        (batch.building_name && batch.building_name.toLowerCase().includes(searchLower)) ||
+        (batch.system_type_name && batch.system_type_name.toLowerCase().includes(searchLower))
+      )
+    }
+
+    const parseToStartOfDay = (v) => {
+      if (!v) return null
+      const d = dayjs(v).startOf('day')
+      return d.isValid() ? d : null
+    }
+
+    const bySchedule = new Map()
+    filteredBatches.forEach((b) => {
+      const scheduleKey = `${b.schedule_id || 'no-schedule'}-${b.building_id}-${b.system_type_id}`
+      if (!bySchedule.has(scheduleKey)) bySchedule.set(scheduleKey, [])
+      bySchedule.get(scheduleKey).push(b)
+    })
+
+    const due = []
+
+    bySchedule.forEach((items) => {
+      if (!items || items.length === 0) return
+
+      const cycleMonthsRaw =
+        items.find((x) => Number(x?.chu_ky_thang) > 0)?.chu_ky_thang ??
+        items.find((x) => Number(x?.cycle_months) > 0)?.cycle_months ??
+        3
+      const cycleMonths = Number(cycleMonthsRaw) > 0 ? Number(cycleMonthsRaw) : 3
+
+      const doneItems = items
+        .filter((x) => String(x?.trang_thai || '').toLowerCase() === 'done')
+        .map((x) => {
+          const baseStr = x.ngay_thuc_hien || x.ngay_du_kien || x.ngay_bat_dau
+          const baseDay = parseToStartOfDay(baseStr)
+          return { x, baseStr, baseDay }
+        })
+        .filter((r) => !!r.baseDay)
+        .sort((a, b) => b.baseDay.valueOf() - a.baseDay.valueOf())
+
+      const lastDone = doneItems[0] || null
+      if (!lastDone?.baseDay) return
+
+      const baseStartDateStr = lastDone.baseStr
+      const dueDate = lastDone.baseDay.add(cycleMonths, 'month').startOf('day')
+      const nextDot = Number(lastDone?.x?.so_thu_tu_dot || 0) + 1
+      const nextDotItem = items.find((x) => Number(x?.so_thu_tu_dot) === nextDot) || null
+      const representative = nextDotItem || lastDone.x
+
+      if (!dueDate || !dueDate.isValid()) return
+
+      const positiveDots = items
+        .map((x) => Number(x?.so_thu_tu_dot))
+        .filter((n) => Number.isFinite(n) && n > 0)
+      const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
+      const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
+      if (maxContractDot > 0 && nextDot > maxContractDot) return
+      if (endHd && dueDate.isAfter(endHd)) return
+
+      const daysUntil = dueDate.diff(today, 'days')
+      if (daysUntil >= 0 && daysUntil <= DUE_DAYS_THRESHOLD) {
+        due.push({
+          ...representative,
+          category_name: representative?.category_name || getCategoryNameByBuildingId(representative?.building_id),
+          so_thu_tu_dot: nextDot,
+          daysUntil,
+          ngay_toi_han: dueDate.format('YYYY-MM-DD'),
+          ngay_bat_dau_dot_cu: baseStartDateStr,
+        })
+      }
+    })
+
+    const uniqueDueMap = new Map()
+    due.forEach((item) => {
+      const buildingId = String(item.building_id || '').trim()
+      const systemTypeId = String(item.system_type_id || '').trim()
+      const uniqueKey = `${buildingId}-${systemTypeId}`
+
+      if (!uniqueDueMap.has(uniqueKey)) {
+        uniqueDueMap.set(uniqueKey, item)
+      } else {
+        const existingItem = uniqueDueMap.get(uniqueKey)
+
+        if (item.daysUntil < existingItem.daysUntil) {
+          uniqueDueMap.set(uniqueKey, item)
+        } else if (item.daysUntil === existingItem.daysUntil && item.so_thu_tu_dot < existingItem.so_thu_tu_dot) {
+          uniqueDueMap.set(uniqueKey, item)
+        }
+      }
+    })
+
+    const uniqueDue = Array.from(uniqueDueMap.values())
+    uniqueDue.sort((a, b) => {
+      if (a.daysUntil !== b.daysUntil) {
+        return (a.daysUntil || 0) - (b.daysUntil || 0)
+      }
+      return (a.so_thu_tu_dot || 0) - (b.so_thu_tu_dot || 0)
+    })
+
+    return uniqueDue
+  }, [activeTab, buildingsTree, currentTime, filteredDueBatches, dueFilters.search])
+
+  const overdueItems = useMemo(() => {
+    if (activeTab !== TAB_KEYS.OVERDUE || !buildingsTree || !Array.isArray(buildingsTree)) return []
+
+    const today = currentTime.startOf('day')
+    let filteredBatches = [...filteredOverdueBatches]
+
+    filteredBatches = filteredBatches.map((batch) => ({
+      ...batch,
+      category_name: batch?.category_name || getCategoryNameByBuildingId(batch?.building_id),
+    }))
+
+    if (overdueFilters.search) {
+      const searchLower = overdueFilters.search.toLowerCase()
+      filteredBatches = filteredBatches.filter((batch) =>
+        (batch.category_name && batch.category_name.toLowerCase().includes(searchLower)) ||
+        (batch.zone_name && batch.zone_name.toLowerCase().includes(searchLower)) ||
+        (batch.building_name && batch.building_name.toLowerCase().includes(searchLower)) ||
+        (batch.system_type_name && batch.system_type_name.toLowerCase().includes(searchLower))
+      )
+    }
+
+    const parseToStartOfDay = (v) => {
+      if (!v) return null
+      const d = dayjs(v).startOf('day')
+      return d.isValid() ? d : null
+    }
+
+    const cutoffDate = dayjs('2025-12-31').startOf('day')
+    const bySchedule = new Map()
+    filteredBatches.forEach((b) => {
+      const scheduleKey = `${b.schedule_id || 'no-schedule'}-${b.building_id}-${b.system_type_id}`
+      if (!bySchedule.has(scheduleKey)) bySchedule.set(scheduleKey, [])
+      bySchedule.get(scheduleKey).push(b)
+    })
+
+    const overdue = []
+
+    bySchedule.forEach((items) => {
+      if (!items || items.length === 0) return
+
+      const cycleMonthsRaw =
+        items.find((x) => Number(x?.chu_ky_thang) > 0)?.chu_ky_thang ??
+        items.find((x) => Number(x?.cycle_months) > 0)?.cycle_months ??
+        3
+      const cycleMonths = Number(cycleMonthsRaw) > 0 ? Number(cycleMonthsRaw) : 3
+
+      const doneItems = items
+        .filter((x) => String(x?.trang_thai || '').toLowerCase() === 'done')
+        .map((x) => {
+          const baseStr = x.ngay_thuc_hien || x.ngay_du_kien || x.ngay_bat_dau
+          const baseDay = parseToStartOfDay(baseStr)
+          return { x, baseStr, baseDay }
+        })
+        .filter((r) => !!r.baseDay)
+        .sort((a, b) => b.baseDay.valueOf() - a.baseDay.valueOf())
+
+      const lastDone = doneItems[0] || null
+
+      let dueDate = null
+      let representative = items[0]
+      let baseStartDateStr = null
+      let dotNum = Number(representative?.so_thu_tu_dot || 1)
+
+      if (lastDone?.baseDay) {
+        baseStartDateStr = lastDone.baseStr
+        dueDate = lastDone.baseDay.add(cycleMonths, 'month').startOf('day')
+        dotNum = Number(lastDone?.x?.so_thu_tu_dot || 0) + 1
+
+        const nextDotItem = items.find((x) => Number(x?.so_thu_tu_dot) === dotNum) || null
+        representative = nextDotItem || lastDone.x
+
+        const positiveDots = items
+          .map((x) => Number(x?.so_thu_tu_dot))
+          .filter((n) => Number.isFinite(n) && n > 0)
+        const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
+        const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
+        if (maxContractDot > 0 && dotNum > maxContractDot) return
+        if (endHd && dueDate.isAfter(endHd)) return
+      } else {
+        const candidatesPast = items
+          .filter((x) => String(x?.trang_thai || '').toLowerCase() !== 'done')
+          .map((x) => {
+            const dStr = x.ngay_du_kien || x.ngay_bat_dau
+            const d = parseToStartOfDay(dStr)
+            return { x, dStr, d }
+          })
+          .filter((r) => !!r.d)
+          .filter((r) => r.d.diff(today, 'days') < 0)
+          .sort((a, b) => a.d.valueOf() - b.d.valueOf())
+
+        const overdueCandidate = candidatesPast[0] || null
+        if (!overdueCandidate?.d) return
+        dueDate = overdueCandidate.d
+        representative = overdueCandidate.x
+        baseStartDateStr = null
+        dotNum = Number(overdueCandidate?.x?.so_thu_tu_dot || 1)
+      }
+
+      if (!dueDate || !dueDate.isValid()) return
+
+      const daysUntil = dueDate.diff(today, 'days')
+      if (daysUntil < 0) {
+        if (
+          dueDate.isBefore(cutoffDate.add(1, 'day')) &&
+          String(representative?.trang_thai || '').toLowerCase() === 'done'
+        ) {
+          return
+        }
+
+        const daysOverdue = Math.abs(daysUntil)
+
+        overdue.push({
+          ...representative,
+          so_thu_tu_dot: dotNum,
+          category_name: representative?.category_name || getCategoryNameByBuildingId(representative?.building_id),
+          cycle_months: representative?.cycle_months || representative?.chu_ky_thang || cycleMonths,
+          daysOverdue,
+          daysUntil,
+          ngay_toi_han: dueDate.format('YYYY-MM-DD'),
+          ngay_bat_dau_dot_cu: baseStartDateStr,
+          ngay_du_kien: representative?.ngay_du_kien || representative?.ngay_bat_dau || dueDate.format('YYYY-MM-DD'),
+        })
+      }
+    })
+
+    const uniqueOverdueMap = new Map()
+    overdue.forEach((item) => {
+      const buildingId = String(item.building_id || '').trim()
+      const systemTypeId = String(item.system_type_id || '').trim()
+      const uniqueKey = `${buildingId}-${systemTypeId}`
+
+      if (!uniqueOverdueMap.has(uniqueKey)) {
+        uniqueOverdueMap.set(uniqueKey, item)
+      } else {
+        const existingItem = uniqueOverdueMap.get(uniqueKey)
+
+        if (item.daysOverdue > existingItem.daysOverdue) {
+          uniqueOverdueMap.set(uniqueKey, item)
+        } else if (item.daysOverdue === existingItem.daysOverdue && item.so_thu_tu_dot < existingItem.so_thu_tu_dot) {
+          uniqueOverdueMap.set(uniqueKey, item)
+        }
+      }
+    })
+
+    const uniqueOverdue = Array.from(uniqueOverdueMap.values())
+    return sortOverdueItemsByExpectedDate(uniqueOverdue)
+  }, [activeTab, buildingsTree, currentTime, filteredOverdueBatches, overdueFilters.search])
 
   // Base list cho tab DUE: khớp dueItems (dedupe building_id + system_type_id — giống Dashboard)
   const dueItemsStatsBase = useMemo(() => {
@@ -312,598 +755,12 @@ const Maintenance = () => {
   useEffect(() => {
     setDuePagination((p) => ({ ...p, current: 1 }))
   }, [dueStatsFilter])
-  
+
   // Phân trang thủ công cho tab "Bảo trì tới hạn"
   const paginatedDueItems = useMemo(() => {
     const start = (duePagination.current - 1) * duePagination.pageSize
     return dueItemsFiltered.slice(start, start + duePagination.pageSize)
   }, [dueItemsFiltered, duePagination.current, duePagination.pageSize])
-
-  // Phân trang thủ công cho tab "Bảo trì quá hạn"
-  const paginatedOverdueItems = useMemo(() => {
-    const start = (overduePagination.current - 1) * overduePagination.pageSize
-    return overdueItems.slice(start, start + overduePagination.pageSize)
-  }, [overdueItems, overduePagination.current, overduePagination.pageSize])
-
-  const [selectedRowKeys, setSelectedRowKeys] = useState([])
-  const [dueFilters, setDueFilters] = useState({
-    category: null,
-    zone: null,
-    building: null,
-    system_type: null,
-    search: '',
-  })
-  const [overdueFilters, setOverdueFilters] = useState({
-    category: null,
-    zone: null,
-    building: null,
-    system_type: null,
-    search: '',
-  })
-  // Bộ lọc nhanh theo card thống kê tab OVERDUE
-  // all | under7 | between7and30 | over30
-  const [overdueStatsFilter, setOverdueStatsFilter] = useState('all')
-  const [batchFilters, setBatchFilters] = useState({
-    category: null,
-    zone: null,
-    building: null,
-    // Cho phép chọn nhiều hệ thống trong bộ lọc nâng cao tab Kế hoạch
-    system_type: [],
-    dot: null,
-    trang_thai: null,
-    search: '',
-  })
-
-  // Áp dụng bộ lọc trạng thái đợt bảo trì từ URL (vd: Dashboard -> ?tab=plan&trang_thai=in_progress&all_dots=1)
-  useEffect(() => {
-    const statusFromUrl = searchParams.get('trang_thai') || searchParams.get('status')
-    if (!statusFromUrl) return
-    const normalized = String(statusFromUrl).toLowerCase()
-    if (!['planned', 'in_progress', 'done'].includes(normalized)) return
-    setBatchFilters((prev) => {
-      if (prev.trang_thai === normalized) return prev
-      return { ...prev, trang_thai: normalized }
-    })
-  }, [searchParams])
-
-  const clearAllDotsSearchParam = () => {
-    const allDots = searchParams.get('all_dots')
-    if (!allDots) return
-    const next = new URLSearchParams(searchParams)
-    next.delete('all_dots')
-    setSearchParams(next, { replace: true })
-  }
-
-  const [form] = Form.useForm()
-
-  // Cycle management state
-  const [cycleModalVisible, setCycleModalVisible] = useState(false)
-  const [editingCycle, setEditingCycle] = useState(null)
-  const [cycleForm] = Form.useForm()
-
-  // Bổ sung Danh mục / Khu vực từ buildingsTree khi API chưa trả đủ
-  const getCategoryNameByBuildingId = (buildingId) => {
-    if (!buildingId || !buildingsTree || !Array.isArray(buildingsTree)) return null
-    const category = findCategoryForBuilding(buildingsTree, buildingId)
-    return category?.name || null
-  }
-
-  const getZoneNameByBuildingId = (buildingId) => {
-    if (!buildingId || !buildingsTree || !Array.isArray(buildingsTree)) return null
-    const zoneId = findZoneForBuilding(buildingsTree, buildingId)
-    if (!zoneId) return null
-    return getZones(buildingsTree).find((z) => z.id === zoneId)?.name || null
-  }
-
-  const enrichedRawSchedules = useMemo(() => {
-    const base = Array.isArray(rawSchedules) ? rawSchedules : []
-    if (!buildingsTree?.length) return base
-    return base.map((item) => ({
-      ...item,
-      category_name: item.category_name || getCategoryNameByBuildingId(item.building),
-      zone_name: item.zone_name || getZoneNameByBuildingId(item.building),
-    }))
-  }, [rawSchedules, buildingsTree])
-
-  // Filter schedules when filters change
-  useEffect(() => {
-    if (!buildingsTree || !Array.isArray(buildingsTree)) {
-      setSchedules(enrichedRawSchedules)
-      return
-    }
-    const filtered = filterSchedules(enrichedRawSchedules, filters, buildingsTree, getBuildingsByZone)
-    setSchedules(filtered)
-  }, [enrichedRawSchedules, filters, buildingsTree])
-
-  // Sort 1 lần theo schedules (không sort lại khi user chỉ đổi page)
-  const sortedSchedules = useMemo(() => {
-    return [...schedules].sort((a, b) => {
-      const nameA = (a.building_name || '').toLowerCase()
-      const nameB = (b.building_name || '').toLowerCase()
-      return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-    })
-  }, [schedules])
-
-  // Phân trang thủ công cho tab "Danh sách công trình bảo trì" — mặc định sắp xếp theo tên công trình (A–Z)
-  const paginatedSchedules = useMemo(() => {
-    const start = (buildingsPagination.current - 1) * buildingsPagination.pageSize
-    const end = start + buildingsPagination.pageSize
-    return sortedSchedules.slice(start, end)
-  }, [sortedSchedules, buildingsPagination.current, buildingsPagination.pageSize])
-
-  // Cập nhật thời gian hiện tại mỗi phút; refresh batches tối đa 5 phút/lần (chỉ khi tab hiển thị).
-  // Trước đây 60s + force bypass cache → gọi from_schedules liên tục, làm VPS quá tải sau 1–2h.
-  useEffect(() => {
-    const clearClock = setInterval(() => setCurrentTime(dayjs()), 60000)
-    const clearBatchPoll = setVisibleInterval(() => {
-      if (activeTab === TAB_KEYS.PLAN || activeTab === TAB_KEYS.DUE || activeTab === TAB_KEYS.OVERDUE) {
-        if (!batchesFetchingRef.current) fetchBatches({ silent: true })
-      }
-    }, 5 * 60 * 1000)
-
-    return () => {
-      clearInterval(clearClock)
-      clearBatchPoll()
-    }
-  }, [activeTab])
-
-  // Công trình "Ngừng" (tab Danh sách công trình bảo trì) — ẩn khỏi Đợt / Tới hạn / Quá hạn
-  const batchesExcludingStopped = useMemo(() => {
-    if (!batches?.length) return []
-    return filterBatchesExcludingStopped(batches, enrichedRawSchedules)
-  }, [batches, enrichedRawSchedules])
-
-  // Process batches for due tab - cập nhật từ kế hoạch bảo trì theo thời gian thực
-  // Logic chuẩn hóa: Tính toán "Bảo trì tới hạn" dựa trên từng đợt (so_thu_tu_dot) theo thời gian thực
-  useEffect(() => {
-    if (activeTab === TAB_KEYS.DUE) {
-      if (!buildingsTree || !Array.isArray(buildingsTree)) {
-        setDueItems([])
-        return
-      }
-      
-      // Lấy thời gian hiện tại (theo thời gian thực)
-      const today = currentTime.startOf('day')
-      let filteredBatches = [...batchesExcludingStopped]
-      
-      // Áp dụng filters
-      if (dueFilters.category) {
-        const categoryBuildings = getBuildingsByCategory(buildingsTree, dueFilters.category).map(b => b.id)
-        filteredBatches = filteredBatches.filter(batch => categoryBuildings.includes(batch.building_id))
-      }
-      
-      if (dueFilters.zone) {
-        const zoneBuildings = getBuildingsByZoneId(dueFilters.zone).map(b => b.id)
-        filteredBatches = filteredBatches.filter(batch => zoneBuildings.includes(batch.building_id))
-      }
-      
-      if (dueFilters.building) {
-        filteredBatches = filteredBatches.filter(batch => batch.building_id === dueFilters.building)
-      }
-      
-      if (dueFilters.system_type) {
-        filteredBatches = filteredBatches.filter(batch => batch.system_type_id === dueFilters.system_type)
-      }
-      
-      // Enrich trước khi search để search theo Danh mục hoạt động và bảng hiển thị đúng
-      filteredBatches = filteredBatches.map((batch) => ({
-        ...batch,
-        category_name: batch?.category_name || getCategoryNameByBuildingId(batch?.building_id),
-      }))
-      
-      if (dueFilters.search) {
-        const searchLower = dueFilters.search.toLowerCase()
-        filteredBatches = filteredBatches.filter(batch =>
-          (batch.category_name && batch.category_name.toLowerCase().includes(searchLower)) ||
-          (batch.zone_name && batch.zone_name.toLowerCase().includes(searchLower)) ||
-          (batch.building_name && batch.building_name.toLowerCase().includes(searchLower)) ||
-          (batch.system_type_name && batch.system_type_name.toLowerCase().includes(searchLower))
-        )
-      }
-      
-      // Tính toán "Bảo trì tới hạn" theo thời gian hiện tại:
-      // - Nếu đã có đợt DONE: ngày đến hạn = ngày thực hiện gần nhất + chu kỳ
-      // - Nếu chưa có DONE: ngày đến hạn = ngày dự kiến gần nhất sắp tới (planned/in_progress)
-      // => tránh bị rỗng dữ liệu khi "gần tới hạn" nhưng chưa update trạng thái/ ngày thực hiện
-      const parseToStartOfDay = (v) => {
-        if (!v) return null
-        const d = dayjs(v).startOf('day')
-        return d.isValid() ? d : null
-      }
-
-      // Group theo schedule để tính một "ngày đến hạn" duy nhất cho mỗi schedule
-      const bySchedule = new Map()
-      filteredBatches.forEach((b) => {
-        const scheduleKey = `${b.schedule_id || 'no-schedule'}-${b.building_id}-${b.system_type_id}`
-        if (!bySchedule.has(scheduleKey)) bySchedule.set(scheduleKey, [])
-        bySchedule.get(scheduleKey).push(b)
-      })
-
-      const due = []
-
-      bySchedule.forEach((items) => {
-        if (!items || items.length === 0) return
-
-        // cycleMonths: lấy từ item đầu tiên có giá trị hợp lệ
-        const cycleMonthsRaw =
-          items.find((x) => Number(x?.chu_ky_thang) > 0)?.chu_ky_thang ??
-          items.find((x) => Number(x?.cycle_months) > 0)?.cycle_months ??
-          3
-        const cycleMonths = Number(cycleMonthsRaw) > 0 ? Number(cycleMonthsRaw) : 3
-
-        // lastDone: ưu tiên DONE + có ngày thực hiện; fallback DONE + ngày dự kiến
-        const doneItems = items
-          .filter((x) => String(x?.trang_thai || '').toLowerCase() === 'done')
-          .map((x) => {
-            const baseStr = x.ngay_thuc_hien || x.ngay_du_kien || x.ngay_bat_dau
-            const baseDay = parseToStartOfDay(baseStr)
-            return { x, baseStr, baseDay }
-          })
-          .filter((r) => !!r.baseDay)
-          .sort((a, b) => b.baseDay.valueOf() - a.baseDay.valueOf())
-
-        const lastDone = doneItems[0] || null
-        // QUAN TRỌNG (nghiệp vụ "tới hạn"): chỉ tính khi đã có đợt trước DONE
-        // Tránh việc đợt 1 planned/in_progress (ngày dự kiến hôm nay) bị đưa vào danh sách "tới hạn"
-        if (!lastDone?.baseDay) return
-
-        const baseStartDateStr = lastDone.baseStr
-        const dueDate = lastDone.baseDay.add(cycleMonths, 'month').startOf('day')
-        const nextDot = Number(lastDone?.x?.so_thu_tu_dot || 0) + 1
-        const nextDotItem = items.find((x) => Number(x?.so_thu_tu_dot) === nextDot) || null
-        const representative = nextDotItem || lastDone.x
-
-        if (!dueDate || !dueDate.isValid()) return
-
-        // Không cảnh báo đợt "ảo" sau đợt cuối trong HĐ (backend chỉ sinh đợt tới khi ngay_du_kien <= end_date_hd)
-        const positiveDots = items
-          .map((x) => Number(x?.so_thu_tu_dot))
-          .filter((n) => Number.isFinite(n) && n > 0)
-        const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
-        const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
-        if (maxContractDot > 0 && nextDot > maxContractDot) return
-        if (endHd && dueDate.isAfter(endHd)) return
-
-        const daysUntil = dueDate.diff(today, 'days')
-        if (daysUntil >= 0 && daysUntil <= DUE_DAYS_THRESHOLD) {
-          due.push({
-            ...representative,
-            category_name: representative?.category_name || getCategoryNameByBuildingId(representative?.building_id),
-            so_thu_tu_dot: nextDot,
-            daysUntil,
-            ngay_toi_han: dueDate.format('YYYY-MM-DD'),
-            ngay_bat_dau_dot_cu: baseStartDateStr,
-          })
-        }
-      })
-      
-      // Bước 5: Loại bỏ duplicate dựa trên building_id + system_type_id (KHÔNG bao gồm so_thu_tu_dot)
-      // Vì trong tab "Bảo trì tới hạn", chỉ cần hiển thị một dòng cho mỗi công trình + hệ thống
-      // Giữ lại item có ngày tới hạn gần nhất (daysUntil nhỏ nhất)
-      const uniqueDueMap = new Map()
-      const duplicateKeys = new Set()
-      
-      // Log tất cả items trước khi loại bỏ duplicate
-      console.log('[DUE] All items before deduplication:', due.map(item => ({
-        building_id: item.building_id,
-        building_name: item.building_name,
-        system_type_id: item.system_type_id,
-        system_type_name: item.system_type_name,
-        schedule_id: item.schedule_id,
-        so_thu_tu_dot: item.so_thu_tu_dot,
-        daysUntil: item.daysUntil,
-        ngay_toi_han: item.ngay_toi_han
-      })))
-      
-      due.forEach(item => {
-        // Đảm bảo tất cả giá trị đều được convert về string và normalize
-        const buildingId = String(item.building_id || '').trim()
-        const systemTypeId = String(item.system_type_id || '').trim()
-        
-        // Tạo key duy nhất CHỈ từ building_id + system_type_id (KHÔNG bao gồm so_thu_tu_dot)
-        // Vì trong tab "Bảo trì tới hạn", chỉ cần hiển thị một dòng cho mỗi công trình + hệ thống
-        const uniqueKey = `${buildingId}-${systemTypeId}`
-        
-        // Nếu chưa có trong Map, thêm vào
-        if (!uniqueDueMap.has(uniqueKey)) {
-          uniqueDueMap.set(uniqueKey, item)
-          console.log('[DUE] Added new item:', {
-            key: uniqueKey,
-            building_name: item.building_name,
-            system_type_name: item.system_type_name,
-            so_thu_tu_dot: item.so_thu_tu_dot,
-            daysUntil: item.daysUntil
-          })
-        } else {
-          // Đã có duplicate, đánh dấu
-          duplicateKeys.add(uniqueKey)
-          const existingItem = uniqueDueMap.get(uniqueKey)
-          
-          // Log thông tin duplicate để debug
-          console.log('[DUE] Found duplicate:', {
-            key: uniqueKey,
-            building_name: item.building_name,
-            system_type_name: item.system_type_name,
-            existing_so_thu_tu_dot: existingItem.so_thu_tu_dot,
-            new_so_thu_tu_dot: item.so_thu_tu_dot,
-            existing_schedule_id: existingItem.schedule_id,
-            new_schedule_id: item.schedule_id,
-            existing_daysUntil: existingItem.daysUntil,
-            new_daysUntil: item.daysUntil,
-            existing_ngay_toi_han: existingItem.ngay_toi_han,
-            new_ngay_toi_han: item.ngay_toi_han
-          })
-          
-          // Giữ lại item có ngày tới hạn gần nhất (daysUntil nhỏ nhất)
-          // Nếu bằng nhau, giữ lại item có so_thu_tu_dot nhỏ hơn (đợt sớm hơn)
-          if (item.daysUntil < existingItem.daysUntil) {
-            uniqueDueMap.set(uniqueKey, item)
-            console.log('[DUE] Replaced with item having smaller daysUntil')
-          } else if (item.daysUntil === existingItem.daysUntil && item.so_thu_tu_dot < existingItem.so_thu_tu_dot) {
-            uniqueDueMap.set(uniqueKey, item)
-            console.log('[DUE] Replaced with item having same daysUntil but smaller so_thu_tu_dot')
-          } else {
-            console.log('[DUE] Kept existing item')
-          }
-        }
-      })
-      
-      if (duplicateKeys.size > 0) {
-        console.log('[DUE] Found', duplicateKeys.size, 'duplicate keys:', Array.from(duplicateKeys))
-      } else {
-        console.log('[DUE] No duplicates found - all items have unique keys')
-      }
-      
-      // Chuyển Map về mảng
-      const uniqueDue = Array.from(uniqueDueMap.values())
-      
-      console.log('[DUE] After removing duplicates:', uniqueDue.length, '(removed', due.length - uniqueDue.length, 'duplicates)')
-      
-      // Bước 6: Sắp xếp theo số ngày còn lại (tăng dần - ít ngày nhất trước)
-      // Sau đó sắp xếp theo đợt (so_thu_tu_dot) để nhóm các đợt cùng nhau
-      uniqueDue.sort((a, b) => {
-        // Ưu tiên sắp xếp theo số ngày còn lại
-        if (a.daysUntil !== b.daysUntil) {
-          return (a.daysUntil || 0) - (b.daysUntil || 0)
-        }
-        // Nếu số ngày còn lại bằng nhau, sắp xếp theo đợt
-        return (a.so_thu_tu_dot || 0) - (b.so_thu_tu_dot || 0)
-      })
-      
-      setDueItems(uniqueDue)
-    }
-  }, [batchesExcludingStopped, activeTab, dueFilters, buildingsTree, currentTime])
-
-  // Process batches for overdue tab - cập nhật từ kế hoạch bảo trì theo thời gian thực
-  useEffect(() => {
-    if (activeTab === TAB_KEYS.OVERDUE) {
-      if (!buildingsTree || !Array.isArray(buildingsTree)) {
-        setOverdueItems([])
-        return
-      }
-      
-      const today = currentTime.startOf('day')
-      let filteredBatches = [...batchesExcludingStopped]
-      
-      // Áp dụng filters
-      if (overdueFilters.category) {
-        const categoryBuildings = getBuildingsByCategory(buildingsTree, overdueFilters.category).map(b => b.id)
-        filteredBatches = filteredBatches.filter(batch => categoryBuildings.includes(batch.building_id))
-      }
-      
-      if (overdueFilters.zone) {
-        const zoneBuildings = getBuildingsByZoneId(overdueFilters.zone).map(b => b.id)
-        filteredBatches = filteredBatches.filter(batch => zoneBuildings.includes(batch.building_id))
-      }
-      
-      if (overdueFilters.building) {
-        filteredBatches = filteredBatches.filter(batch => batch.building_id === overdueFilters.building)
-      }
-      
-      if (overdueFilters.system_type) {
-        filteredBatches = filteredBatches.filter(batch => batch.system_type_id === overdueFilters.system_type)
-      }
-      
-      // Enrich trước khi search để search theo Danh mục hoạt động và bảng hiển thị đúng
-      filteredBatches = filteredBatches.map((batch) => ({
-        ...batch,
-        category_name: batch?.category_name || getCategoryNameByBuildingId(batch?.building_id),
-      }))
-      
-      if (overdueFilters.search) {
-        const searchLower = overdueFilters.search.toLowerCase()
-        filteredBatches = filteredBatches.filter(batch =>
-          (batch.category_name && batch.category_name.toLowerCase().includes(searchLower)) ||
-          (batch.zone_name && batch.zone_name.toLowerCase().includes(searchLower)) ||
-          (batch.building_name && batch.building_name.toLowerCase().includes(searchLower)) ||
-          (batch.system_type_name && batch.system_type_name.toLowerCase().includes(searchLower))
-        )
-      }
-      
-      // Tính toán "Bảo trì quá hạn" theo thời gian hiện tại:
-      // - Nếu đã có đợt DONE: ngày đến hạn = ngày thực hiện gần nhất + chu kỳ → quá hạn nếu ngày đến hạn < hôm nay
-      // - Nếu chưa có DONE: quá hạn nếu có đợt planned/in_progress có ngày dự kiến < hôm nay
-      // => tránh bị rỗng dữ liệu khi quá hạn nhưng thiếu ngay_thuc_hien/ chưa cập nhật trạng thái
-      const parseToStartOfDay = (v) => {
-        if (!v) return null
-        const d = dayjs(v).startOf('day')
-        return d.isValid() ? d : null
-      }
-
-      const cutoffDate = dayjs('2025-12-31').startOf('day')
-      
-      // Group theo schedule để tính một "overdue item" duy nhất cho mỗi schedule
-      const bySchedule = new Map()
-      filteredBatches.forEach((b) => {
-        const scheduleKey = `${b.schedule_id || 'no-schedule'}-${b.building_id}-${b.system_type_id}`
-        if (!bySchedule.has(scheduleKey)) bySchedule.set(scheduleKey, [])
-        bySchedule.get(scheduleKey).push(b)
-      })
-
-      const overdue = []
-
-      bySchedule.forEach((items) => {
-        if (!items || items.length === 0) return
-
-        const cycleMonthsRaw =
-          items.find((x) => Number(x?.chu_ky_thang) > 0)?.chu_ky_thang ??
-          items.find((x) => Number(x?.cycle_months) > 0)?.cycle_months ??
-          3
-        const cycleMonths = Number(cycleMonthsRaw) > 0 ? Number(cycleMonthsRaw) : 3
-
-        // lastDone: DONE + (ngay_thuc_hien || ngay_du_kien || ngay_bat_dau)
-        const doneItems = items
-          .filter((x) => String(x?.trang_thai || '').toLowerCase() === 'done')
-          .map((x) => {
-            const baseStr = x.ngay_thuc_hien || x.ngay_du_kien || x.ngay_bat_dau
-            const baseDay = parseToStartOfDay(baseStr)
-            return { x, baseStr, baseDay }
-          })
-          .filter((r) => !!r.baseDay)
-          .sort((a, b) => b.baseDay.valueOf() - a.baseDay.valueOf())
-
-        const lastDone = doneItems[0] || null
-
-        let dueDate = null
-        let representative = items[0]
-        let baseStartDateStr = null
-        let dotNum = Number(representative?.so_thu_tu_dot || 1)
-
-        if (lastDone?.baseDay) {
-          baseStartDateStr = lastDone.baseStr
-          dueDate = lastDone.baseDay.add(cycleMonths, 'month').startOf('day')
-          dotNum = Number(lastDone?.x?.so_thu_tu_dot || 0) + 1
-
-          const nextDotItem = items.find((x) => Number(x?.so_thu_tu_dot) === dotNum) || null
-          representative = nextDotItem || lastDone.x
-
-          const positiveDots = items
-            .map((x) => Number(x?.so_thu_tu_dot))
-            .filter((n) => Number.isFinite(n) && n > 0)
-          const maxContractDot = positiveDots.length ? Math.max(...positiveDots) : 0
-          const endHd = parseToStartOfDay(items.find((x) => x?.end_date_hd)?.end_date_hd)
-          if (maxContractDot > 0 && dotNum > maxContractDot) return
-          if (endHd && dueDate.isAfter(endHd)) return
-        } else {
-          // chưa có DONE: lấy các đợt non-done có ngày dự kiến < hôm nay
-          const candidatesPast = items
-            .filter((x) => String(x?.trang_thai || '').toLowerCase() !== 'done')
-            .map((x) => {
-              const dStr = x.ngay_du_kien || x.ngay_bat_dau
-              const d = parseToStartOfDay(dStr)
-              return { x, dStr, d }
-            })
-            .filter((r) => !!r.d)
-            .filter((r) => r.d.diff(today, 'days') < 0)
-            .sort((a, b) => a.d.valueOf() - b.d.valueOf()) // quá hạn lâu nhất trước
-
-          const overdueCandidate = candidatesPast[0] || null
-          if (!overdueCandidate?.d) return
-          dueDate = overdueCandidate.d
-          representative = overdueCandidate.x
-          baseStartDateStr = null
-          dotNum = Number(overdueCandidate?.x?.so_thu_tu_dot || 1)
-        }
-
-        if (!dueDate || !dueDate.isValid()) return
-
-        const daysUntil = dueDate.diff(today, 'days') // âm nếu quá hạn
-        if (daysUntil < 0) {
-          // Chỉ bỏ qua cảnh báo cho các bản ghi legacy trước cutoff và đã DONE
-          // (không bỏ qua các overdue sau cutoff chỉ vì base date trước cutoff)
-          if (
-            dueDate.isBefore(cutoffDate.add(1, 'day')) &&
-            String(representative?.trang_thai || '').toLowerCase() === 'done'
-          ) {
-            return
-          }
-          
-          const daysOverdue = Math.abs(daysUntil)
-          
-          overdue.push({
-            ...representative,
-            so_thu_tu_dot: dotNum,
-            category_name: representative?.category_name || getCategoryNameByBuildingId(representative?.building_id),
-            cycle_months: representative?.cycle_months || representative?.chu_ky_thang || cycleMonths,
-            daysOverdue,
-            daysUntil,
-            ngay_toi_han: dueDate.format('YYYY-MM-DD'),
-            ngay_bat_dau_dot_cu: baseStartDateStr,
-            // đảm bảo cột "Ngày dự kiến" có giá trị
-            ngay_du_kien: representative?.ngay_du_kien || representative?.ngay_bat_dau || dueDate.format('YYYY-MM-DD'),
-          })
-        }
-      })
-      
-      // Bước 6: Loại bỏ duplicate dựa trên building_id + system_type_id (KHÔNG bao gồm so_thu_tu_dot)
-      // Vì trong tab "Bảo trì quá hạn", chỉ cần hiển thị một dòng cho mỗi công trình + hệ thống
-      // Giữ lại item có số ngày quá hạn nhiều nhất (daysOverdue lớn nhất)
-      const uniqueOverdueMap = new Map()
-      const duplicateKeys = new Set()
-      
-      overdue.forEach(item => {
-        // Đảm bảo tất cả giá trị đều được convert về string và normalize
-        const buildingId = String(item.building_id || '').trim()
-        const systemTypeId = String(item.system_type_id || '').trim()
-        
-        // Tạo key duy nhất CHỈ từ building_id + system_type_id (KHÔNG bao gồm so_thu_tu_dot)
-        const uniqueKey = `${buildingId}-${systemTypeId}`
-        
-        // Nếu chưa có trong Map, thêm vào
-        if (!uniqueOverdueMap.has(uniqueKey)) {
-          uniqueOverdueMap.set(uniqueKey, item)
-          console.log('[OVERDUE] Added new item:', {
-            key: uniqueKey,
-            building_name: item.building_name,
-            system_type_name: item.system_type_name,
-            so_thu_tu_dot: item.so_thu_tu_dot,
-            daysOverdue: item.daysOverdue
-          })
-        } else {
-          // Đã có duplicate, đánh dấu
-          duplicateKeys.add(uniqueKey)
-          const existingItem = uniqueOverdueMap.get(uniqueKey)
-          
-          // Log thông tin duplicate để debug
-          console.log('[OVERDUE] Found duplicate:', {
-            key: uniqueKey,
-            building_name: item.building_name,
-            system_type_name: item.system_type_name,
-            existing_so_thu_tu_dot: existingItem.so_thu_tu_dot,
-            new_so_thu_tu_dot: item.so_thu_tu_dot,
-            existing_daysOverdue: existingItem.daysOverdue,
-            new_daysOverdue: item.daysOverdue
-          })
-          
-          // Giữ lại item có số ngày quá hạn nhiều nhất (daysOverdue lớn nhất)
-          // Nếu bằng nhau, giữ lại item có so_thu_tu_dot nhỏ hơn (đợt sớm hơn)
-          if (item.daysOverdue > existingItem.daysOverdue) {
-            uniqueOverdueMap.set(uniqueKey, item)
-            console.log('[OVERDUE] Replaced with item having larger daysOverdue')
-          } else if (item.daysOverdue === existingItem.daysOverdue && item.so_thu_tu_dot < existingItem.so_thu_tu_dot) {
-            uniqueOverdueMap.set(uniqueKey, item)
-            console.log('[OVERDUE] Replaced with item having same daysOverdue but smaller so_thu_tu_dot')
-          } else {
-            console.log('[OVERDUE] Kept existing item')
-          }
-        }
-      })
-      
-      if (duplicateKeys.size > 0) {
-        console.log('[OVERDUE] Found', duplicateKeys.size, 'duplicate keys:', Array.from(duplicateKeys))
-      } else {
-        console.log('[OVERDUE] No duplicates found - all items have unique keys')
-      }
-      
-      // Chuyển Map về mảng
-      const uniqueOverdue = Array.from(uniqueOverdueMap.values())
-      
-      console.log('[OVERDUE] After removing duplicates:', uniqueOverdue.length, '(removed', overdue.length - uniqueOverdue.length, 'duplicates)')
-      
-      // Bước 7: Sắp xếp theo Ngày dự kiến tăng dần
-      setOverdueItems(sortOverdueItemsByExpectedDate(uniqueOverdue))
-    }
-  }, [batchesExcludingStopped, activeTab, overdueFilters, buildingsTree, currentTime])
 
   // Fetch batches when plan tab, due tab, or overdue tab is active
   useEffect(() => {
@@ -1322,12 +1179,6 @@ const Maintenance = () => {
     }
   }, [cycles])
 
-  // Helper function để lấy buildings theo zone ID
-  const getBuildingsByZoneId = (zoneId) => {
-    if (!buildingsTree || !Array.isArray(buildingsTree) || !zoneId) return []
-    return getBuildingsByZone(buildingsTree, zoneId)
-  }
-
   // Chế độ gộp tất cả đợt: chỉ khi vào từ Dashboard (?all_dots=1), không tự bật khi lọc trên tab Đợt (n)
   const isAllDotsBatchView = useMemo(() => {
     const allDotsParam = searchParams.get('all_dots')
@@ -1339,7 +1190,7 @@ const Maintenance = () => {
   const planBatchScopeLabel = isAllDotsBatchView ? 'tất cả đợt' : `đợt ${activeBatchTab}`
 
   // Lấy batches của đợt hiện tại (hoặc tất cả đợt khi lọc trạng thái) và áp dụng filter
-  const currentBatches = useMemo(() => {
+  const filteredPlanBatches = useMemo(() => {
     let filtered = isAllDotsBatchView
       ? (Array.isArray(batchesFilteredByYear) ? [...batchesFilteredByYear] : [])
       : (batchesByDot[activeBatchTab] || [])
@@ -1375,9 +1226,24 @@ const Maintenance = () => {
         (b.system_type_name && b.system_type_name.toLowerCase().includes(searchLower))
       )
     }
-    
+
     return filtered
-  }, [batchesByDot, activeBatchTab, batchFilters, batchesFilteredByYear, isAllDotsBatchView, buildingsTree])
+  }, [
+    isAllDotsBatchView,
+    batchesFilteredByYear,
+    activeBatchTab,
+    batchesByDot,
+    buildingsTree,
+    batchFilters.category,
+    batchFilters.zone,
+    batchFilters.building,
+    batchFilters.system_type,
+    batchFilters.dot,
+    batchFilters.trang_thai,
+    batchFilters.search,
+  ])
+
+  const currentBatches = useMemo(() => filteredPlanBatches, [filteredPlanBatches])
 
   // Reset page khi đổi đợt hoặc đổi bộ lọc (để tránh rơi vào trang trống sau khi lọc)
   useEffect(() => {
@@ -1492,7 +1358,7 @@ const Maintenance = () => {
     batchesFetchingRef.current = true
     try {
       const nowMs = Date.now()
-      const cacheTTLms = 0 // local ref chỉ dùng fallback lỗi; cache chính qua apiCache
+      const cacheTTLms = 30 * 1000
       const cached = batchesCacheRef.current
       const canUseCache =
         !force &&
@@ -1502,8 +1368,9 @@ const Maintenance = () => {
         cached.data.length > 0 &&
         nowMs - (cached.fetchedAt || 0) < cacheTTLms
 
-      if (canUseCache && silent) {
+      if (canUseCache) {
         setBatches(cached.data)
+        return
       }
 
       if (!silent) setLoading(true)
@@ -3188,8 +3055,19 @@ const Maintenance = () => {
     }
   }
 
+  const cyclesByMonths = useMemo(() => {
+    const map = new Map()
+    ;(Array.isArray(cycles) ? cycles : []).forEach((cycle) => {
+      const months = Number(cycle?.so_thang_moi_dot)
+      if (Number.isFinite(months)) {
+        map.set(months, cycle)
+      }
+    })
+    return map
+  }, [cycles])
+
   // Table columns for buildings list
-  const buildingColumns = [
+  const buildingColumns = useMemo(() => [
     {
       title: 'STT',
       key: 'stt',
@@ -3259,7 +3137,7 @@ const Maintenance = () => {
       key: 'cycle_months',
       width: 120,
       render: (months) => {
-        const cycle = cycles.find(c => c.so_thang_moi_dot === months)
+        const cycle = cyclesByMonths.get(Number(months))
         return (
           <Space direction="vertical" size="small">
             <Tag color="blue">{months} tháng</Tag>
@@ -3353,20 +3231,20 @@ const Maintenance = () => {
         )
       },
     },
-  ]
+  ], [buildingsPagination.current, buildingsPagination.pageSize, cyclesByMonths, handleRenewContract, handleEdit])
 
-  const tabExportActions = {
+  const tabExportActions = useMemo(() => ({
     [TAB_KEYS.BUILDINGS]: { print: handlePrint, excel: handleExportExcel, pdf: handleExportPDF },
     [TAB_KEYS.PLAN]: { print: handlePrintPlan, excel: handleExportPlanExcel, pdf: handleExportPlanPDF },
     [TAB_KEYS.DUE]: { print: handlePrintDue, excel: handleExportDueExcel, pdf: handleExportDuePDF },
     [TAB_KEYS.OVERDUE]: { print: handleExportOverduePDF, excel: handleExportOverdueExcel, pdf: handleExportOverduePDF },
-  }[activeTab]
+  }[activeTab]), [activeTab, handlePrint, handleExportExcel, handleExportPDF, handlePrintPlan, handleExportPlanExcel, handleExportPlanPDF, handlePrintDue, handleExportDueExcel, handleExportDuePDF, handleExportOverduePDF, handleExportOverdueExcel])
 
-  const planBatchStatusFilterLabel = {
+  const planBatchStatusFilterLabel = useMemo(() => ({
     planned: 'Chưa làm',
     in_progress: 'Đang làm',
     done: 'Đã xong',
-  }[batchFilters.trang_thai] || batchFilters.trang_thai
+  }[batchFilters.trang_thai] || batchFilters.trang_thai), [batchFilters.trang_thai])
 
   const planBatchTableColumns = useMemo(() => {
     const statusMap = {
@@ -3512,7 +3390,7 @@ const Maintenance = () => {
     return cols
   }, [isAllDotsBatchView, buildingsTree, planPagination.current, planPagination.pageSize])
 
-  const renderPlanBatchesTable = (emptyDescription) => {
+  const renderPlanBatchesTable = useCallback((emptyDescription) => {
     if (currentBatches.length === 0) {
       return <Empty description={emptyDescription} image={Empty.PRESENTED_IMAGE_SIMPLE} />
     }
@@ -3579,9 +3457,9 @@ const Maintenance = () => {
         </div>
       </>
     )
-  }
+  }, [currentBatches, loading, paginatedCurrentBatches, planBatchTableColumns, planPagination.current, planPagination.pageSize, isAllDotsBatchView, setPlanPagination])
 
-  const tabBarExtraContent =
+  const tabBarExtraContent = useMemo(() =>
     activeTab === TAB_KEYS.BUILDINGS || tabExportActions
       ? {
           left:
@@ -3624,7 +3502,9 @@ const Maintenance = () => {
             </Space>
           ) : undefined,
         }
-      : undefined
+      : undefined,
+    [activeTab, tabExportActions, handleCreate]
+  )
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>

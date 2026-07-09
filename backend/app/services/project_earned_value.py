@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import List, Optional
 
 from app.models import Project, ProjectTask
+from app.services.project_schema import apply_project_task_schema_hints
 
 
 def _dec(value) -> Decimal:
@@ -18,11 +19,8 @@ def _dec(value) -> Decimal:
 def _leaf_tasks(project_id: int) -> List[ProjectTask]:
     """Leaf tasks only — subtasks with parent excluded from double-count."""
     return list(
-        ProjectTask.objects.filter(project_id=project_id, parent_task_id__isnull=True)
-        .only(
-            'id', 'planned_effort', 'actual_effort',
-            'progress_percent', 'planned_progress',
-            'duration_days', 'start_date', 'due_date',
+        apply_project_task_schema_hints(
+            ProjectTask.objects.filter(project_id=project_id, parent_task_id__isnull=True)
         )
     )
 

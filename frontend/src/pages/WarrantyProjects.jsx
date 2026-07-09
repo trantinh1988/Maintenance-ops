@@ -12,6 +12,7 @@ import {
   message,
   Row,
   Col,
+  Descriptions,
 } from 'antd'
 import {
   PlusOutlined,
@@ -429,49 +430,57 @@ const WarrantyProjects = () => {
           setViewModalVisible(false)
           setViewingProject(null)
         }}
-        footer={null}
+        footer={[
+          <Button
+            key="close"
+            onClick={() => {
+              setViewModalVisible(false)
+              setViewingProject(null)
+            }}
+          >
+            Đóng
+          </Button>,
+        ]}
+        width={720}
         destroyOnClose
       >
         {viewingProject && (
-          <Space direction="vertical" size="small" style={{ width: '100%' }}>
+          <>
             {viewingProject.source_project_id ? (
-              <Tag color="blue" icon={<LinkOutlined />}>
+              <Tag color="blue" icon={<LinkOutlined />} style={{ marginBottom: 16 }}>
                 Nhận từ Quản lý dự án
               </Tag>
             ) : null}
-            <div>
-              <strong>Mã Công Trình:</strong> {viewingProject.code}
-            </div>
-            <div>
-              <strong>Tên Công Trình:</strong> {viewingProject.name}
-            </div>
-            <div>
-              <strong>Địa Chỉ:</strong> {viewingProject.address || '-'}
-            </div>
-            <div>
-              <strong>Nội Dung:</strong>
-              <div style={{ whiteSpace: 'pre-wrap' }}>{viewingProject.content || '-'}</div>
-            </div>
-            <div>
-              <strong>Thời Gian Bảo Hành:</strong>{' '}
-              {WARRANTY_OPTIONS.find((o) => o.value === viewingProject.warranty_months)?.label}
-            </div>
-            <div>
-              <strong>Ngày Bắt Đầu:</strong>{' '}
-              {viewingProject.start_date ? dayjs(viewingProject.start_date).format('DD/MM/YYYY') : '-'}
-            </div>
-            <div>
-              <strong>Ngày Kết Thúc:</strong>{' '}
-              {viewingProject.end_date ? dayjs(viewingProject.end_date).format('DD/MM/YYYY') : '-'}
-            </div>
-            <div>
-              <strong>Trạng Thái:</strong>{' '}
-              {(() => {
-                const status = getDisplayStatus(viewingProject.start_date, viewingProject.end_date)
-                return <Tag color={status.color}>{status.label}</Tag>
-              })()}
-            </div>
-          </Space>
+            <Descriptions bordered column={2} size="middle">
+              <Descriptions.Item label="Mã Công Trình">
+                {viewingProject.code}
+              </Descriptions.Item>
+              <Descriptions.Item label="Trạng Thái">
+                {(() => {
+                  const status = getDisplayStatus(viewingProject.start_date, viewingProject.end_date)
+                  return <Tag color={status.color}>{status.label}</Tag>
+                })()}
+              </Descriptions.Item>
+              <Descriptions.Item label="Tên Công Trình" span={2}>
+                {viewingProject.name}
+              </Descriptions.Item>
+              <Descriptions.Item label="Địa Chỉ" span={2}>
+                {viewingProject.address || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Nội Dung" span={2}>
+                <div style={{ whiteSpace: 'pre-wrap' }}>{viewingProject.content || '-'}</div>
+              </Descriptions.Item>
+              <Descriptions.Item label="Thời Gian Bảo Hành" span={2}>
+                {WARRANTY_OPTIONS.find((o) => o.value === viewingProject.warranty_months)?.label || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Ngày Bắt Đầu">
+                {viewingProject.start_date ? dayjs(viewingProject.start_date).format('DD/MM/YYYY') : '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Ngày Kết Thúc">
+                {viewingProject.end_date ? dayjs(viewingProject.end_date).format('DD/MM/YYYY') : '-'}
+              </Descriptions.Item>
+            </Descriptions>
+          </>
         )}
       </Modal>
     </div>

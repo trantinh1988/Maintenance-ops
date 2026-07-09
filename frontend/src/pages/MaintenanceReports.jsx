@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Card,
   Row,
@@ -66,6 +66,13 @@ const MaintenanceReports = () => {
   const [uploadForm] = Form.useForm()
   const [uploading, setUploading] = useState(false)
   const [selectedFiles, setSelectedFiles] = useState([])
+  const initialLoadTriggeredRef = useRef(false)
+  const reportsCacheRef = useRef(new Map())
+  const buildingSystemTypesCacheRef = useRef(new Map())
+  const buildingSystemTypesInflightRef = useRef(new Map())
+  const reportsInflightRef = useRef(null)
+  const batchesCacheRef = useRef({ key: null, fetchedAt: 0, data: [] })
+  const batchesInflightRef = useRef(null)
   // Import modal: chọn theo thứ tự Danh mục -> Khu vực -> Công trình -> Hệ thống (dropdown) -> Đợt
   const [importStep, setImportStep] = useState({
     category_id: null,
@@ -130,6 +137,65 @@ const MaintenanceReports = () => {
     })
   }, [batches, buildingsTree, categories])
 
+  const fetchBuildingSystemTypesByBuilding = useCallback(async (buildingId, { setState, setLoading, preserveSystemIds = [], preserveSystemNames = [] } = {}) => {
+    if (!buildingId) {
+      setState?.([])
+      return []
+    }
+
+    const cacheKey = String(buildingId)
+    const cached = buildingSystemTypesCacheRef.current.get(cacheKey)
+    if (cached) {
+      setState?.(cached)
+      return cached
+    }
+
+    const inflight = buildingSystemTypesInflightRef.current.get(cacheKey)
+    if (inflight) {
+      const data = await inflight
+      setState?.(data)
+      return data
+    }
+
+    setLoading?.(true)
+    const promise = api.get(`/buildings/${buildingId}/`, { params: { cache_ttl: 300 } })
+      .then((response) => {
+        const building = response.data || {}
+        const systemTypesFromBuilding = Array.isArray(building?.system_types) ? building.system_types : []
+        const formatted = systemTypesFromBuilding.map((st) => ({
+          id: st.id,
+          name: st.name || st.code || 'Unknown',
+          code: st.code || '',
+        }))
+
+        if (Array.isArray(preserveSystemIds) && preserveSystemIds.length) {
+          preserveSystemIds.forEach((id, index) => {
+            const exists = formatted.some((st) => st.id === id)
+            if (!exists) {
+              const fallbackName = preserveSystemNames?.[index] || `ID ${id}`
+              formatted.push({ id, name: fallbackName, code: '' })
+            }
+          })
+        }
+
+        buildingSystemTypesCacheRef.current.set(cacheKey, formatted)
+        return formatted
+      })
+      .catch((error) => {
+        console.error('Error fetching building system types:', error)
+        return []
+      })
+      .finally(() => {
+        setLoading?.(false)
+        buildingSystemTypesInflightRef.current.delete(cacheKey)
+      })
+
+    buildingSystemTypesInflightRef.current.set(cacheKey, promise)
+    const data = await promise
+    setState?.(data)
+    return data
+  }, [])
+
   // Cho form Sửa: zones/buildings/systems theo bước
   const editZones = useMemo(
     () => (editStep.category_id ? getZonesByCategory(buildingsTree || [], editStep.category_id) : []),
@@ -146,49 +212,23 @@ const MaintenanceReports = () => {
         setEditBuildingSystemTypes([])
         return
       }
-      setEditBuildingSystemsLoading(true)
-      try {
-        // Lấy danh sách hệ thống kỹ thuật đang bảo trì từ Building (giống Maintenance.jsx)
-        const response = await api.get(`/buildings/${editStep.building_id}/`)
-        const building = response.data
-        
-        // Lấy system_types từ building (đã được filter is_active=True)
-        const systemTypes = building?.system_types || []
-        
-        // Format để phù hợp với Select component
-        const formattedSystemTypes = systemTypes.map(st => ({
-          id: st.id,
-          name: st.name || st.code || 'Unknown',
-          code: st.code || '',
-        }))
-        
-        // Nếu đang edit và đã có system_type trong form, đảm bảo nó vẫn được giữ lại
-        if (editingReport && editModalVisible) {
-          const reportIds = editingReport?.system_type_ids && Array.isArray(editingReport.system_type_ids) 
-            ? editingReport.system_type_ids 
-            : (editingReport?.system_type_id != null ? [editingReport.system_type_id] : [])
-          // Đảm bảo các system types từ report vẫn có trong danh sách
-          reportIds.forEach(id => {
-            const exists = formattedSystemTypes.some(st => st.id === id)
-            if (!exists) {
-              const reportNames = editingReport?.system_type_names && Array.isArray(editingReport.system_type_names) 
-                ? editingReport.system_type_names 
-                : (editingReport?.system_type_name ? [editingReport.system_type_name] : [])
-              const name = reportNames.find((_, i) => reportIds[i] === id) || `ID ${id}`
-              formattedSystemTypes.push({ id, name, code: '' })
-            }
-          })
-        }
-        setEditBuildingSystemTypes(formattedSystemTypes)
-      } catch (error) {
-        console.error('Error fetching building system types for edit:', error)
-        setEditBuildingSystemTypes([])
-      } finally {
-        setEditBuildingSystemsLoading(false)
-      }
+
+      const reportIds = editingReport?.system_type_ids && Array.isArray(editingReport.system_type_ids)
+        ? editingReport.system_type_ids
+        : (editingReport?.system_type_id != null ? [editingReport.system_type_id] : [])
+      const reportNames = editingReport?.system_type_names && Array.isArray(editingReport.system_type_names)
+        ? editingReport.system_type_names
+        : (editingReport?.system_type_name ? [editingReport.system_type_name] : [])
+
+      await fetchBuildingSystemTypesByBuilding(editStep.building_id, {
+        setState: setEditBuildingSystemTypes,
+        setLoading: setEditBuildingSystemsLoading,
+        preserveSystemIds: editModalVisible ? reportIds : [],
+        preserveSystemNames: editModalVisible ? reportNames : [],
+      })
     }
     fetchBuildingSystemTypes()
-  }, [editStep.building_id, editingReport, editModalVisible])
+  }, [editStep.building_id, editingReport, editModalVisible, fetchBuildingSystemTypesByBuilding])
 
   const editSystemOptions = useMemo(() => {
     return editBuildingSystemTypes.map(st => ({ id: st.id, name: st.name }))
@@ -201,31 +241,13 @@ const MaintenanceReports = () => {
         setFilterBuildingSystemTypes([])
         return
       }
-      setFilterBuildingSystemsLoading(true)
-      try {
-        // Lấy danh sách hệ thống kỹ thuật đang bảo trì từ Building (giống Maintenance.jsx)
-        const response = await api.get(`/buildings/${filters.building_id}/`)
-        const building = response.data
-        
-        // Lấy system_types từ building (đã được filter is_active=True)
-        const systemTypes = building?.system_types || []
-        
-        // Format để phù hợp với Select component
-        const formattedSystemTypes = systemTypes.map(st => ({
-          id: st.id,
-          name: st.name || st.code || 'Unknown',
-          code: st.code || '',
-        }))
-        setFilterBuildingSystemTypes(formattedSystemTypes)
-      } catch (error) {
-        console.error('Error fetching building system types for filter:', error)
-        setFilterBuildingSystemTypes([])
-      } finally {
-        setFilterBuildingSystemsLoading(false)
-      }
+      await fetchBuildingSystemTypesByBuilding(filters.building_id, {
+        setState: setFilterBuildingSystemTypes,
+        setLoading: setFilterBuildingSystemsLoading,
+      })
     }
     fetchBuildingSystemTypes()
-  }, [filters.building_id])
+  }, [filters.building_id, fetchBuildingSystemTypesByBuilding])
 
   // Hệ thống kỹ thuật đang bảo trì cho công trình đã chọn (filter)
   const filterSystemOptions = useMemo(() => {
@@ -248,30 +270,15 @@ const MaintenanceReports = () => {
         setImportBuildingSystemTypes([])
         return
       }
-      try {
-        // Lấy danh sách hệ thống kỹ thuật đang bảo trì từ Building (giống Maintenance.jsx)
-        const response = await api.get(`/buildings/${importStep.building_id}/`)
-        const building = response.data
-        
-        // Lấy system_types từ building (đã được filter is_active=True)
-        const systemTypes = building?.system_types || []
-        
-        // Format để phù hợp với Input component (lưu danh sách để validate)
-        const formattedSystemTypes = systemTypes.map(st => ({
-          id: st.id,
-          name: st.name || st.code || 'Unknown',
-          code: st.code || '',
-        }))
-        
-        setImportBuildingSystemTypes(formattedSystemTypes)
-      } catch (error) {
-        console.error('Error fetching building system types:', error)
-        setImportBuildingSystemTypes([])
-      }
+
+      await fetchBuildingSystemTypesByBuilding(importStep.building_id, {
+        setState: setImportBuildingSystemTypes,
+        setLoading: setImportBuildingSystemsLoading,
+      })
     }
-    
+
     fetchBuildingSystemTypes()
-  }, [importStep.building_id])
+  }, [importStep.building_id, fetchBuildingSystemTypesByBuilding])
 
   // Hệ thống cho modal Import - danh sách để validate tên hệ thống nhập vào
   const importSystemOptions = useMemo(() => {
@@ -279,20 +286,46 @@ const MaintenanceReports = () => {
   }, [importBuildingSystemTypes])
 
   const fetchBatches = async () => {
+    const operatingYear = getStoredOperatingYear()
+    const cacheKey = `batches:${operatingYear ?? 'all'}`
+    const now = Date.now()
+    const cached = batchesCacheRef.current
+
+    if (cached?.key === cacheKey && now - cached.fetchedAt < 30 * 1000) {
+      setBatches(cached.data)
+      return cached.data
+    }
+
+    const inflight = batchesInflightRef.current
+    if (inflight?.key === cacheKey) {
+      return inflight.promise
+    }
+
     try {
       setBatchesLoading(true)
-      const res = await fetchFromSchedules(api, {
-        operating_year: getStoredOperatingYear(),
-        timeout: 90000,
-      })
-      const data = getResponseData(res) || []
-      const batchesArray = Array.isArray(data) ? data : []
-      setBatches(batchesArray)
+      const promise = (async () => {
+        const res = await fetchFromSchedules(api, {
+          operating_year: operatingYear,
+          timeout: 90000,
+        })
+        const data = getResponseData(res) || []
+        const batchesArray = Array.isArray(data) ? data : []
+        setBatches(batchesArray)
+        batchesCacheRef.current = { key: cacheKey, fetchedAt: now, data: batchesArray }
+        return batchesArray
+      })()
+
+      batchesInflightRef.current = { key: cacheKey, promise }
+      return await promise
     } catch (e) {
       console.error(e)
       message.error('Không tải được danh sách đợt bảo trì')
       setBatches([])
+      return []
     } finally {
+      if (batchesInflightRef.current?.key === cacheKey) {
+        batchesInflightRef.current = null
+      }
       setBatchesLoading(false)
     }
   }
@@ -308,30 +341,55 @@ const MaintenanceReports = () => {
   }
 
   const fetchReports = async (overridePage = null, overridePageSize = null) => {
+    const params = buildReportParams()
+    const page = overridePage ?? pagination.current
+    const pageSize = overridePageSize ?? pagination.pageSize
+    const cacheKey = JSON.stringify({ params, page, pageSize })
+    const cached = reportsCacheRef.current.get(cacheKey)
+
+    if (cached) {
+      setReports(cached.list)
+      setReportsTotalCount(cached.count)
+      return cached
+    }
+
+    const inflight = reportsInflightRef.current
+    if (inflight?.key === cacheKey) {
+      return inflight.promise
+    }
+
     try {
       setReportsLoading(true)
-      const params = buildReportParams()
-      const page = overridePage ?? pagination.current
-      const pageSize = overridePageSize ?? pagination.pageSize
-      const res = await api.get('/maintenance/reports/', { params: { ...params, page, page_size: pageSize } })
-      const data = res.data
-      let list = []
-      let count = 0
-      if (Array.isArray(data)) {
-        list = data
-        count = data.length
-      } else if (data?.results) {
-        list = data.results
-        count = data.count ?? list.length
-      }
-      setReports(list)
-      setReportsTotalCount(count)
+      const promise = (async () => {
+        const res = await api.get('/maintenance/reports/', { params: { ...params, page, page_size: pageSize } })
+        const data = res.data
+        let list = []
+        let count = 0
+        if (Array.isArray(data)) {
+          list = data
+          count = data.length
+        } else if (data?.results) {
+          list = data.results
+          count = data.count ?? list.length
+        }
+        setReports(list)
+        setReportsTotalCount(count)
+        reportsCacheRef.current.set(cacheKey, { list, count })
+        return { list, count }
+      })()
+
+      reportsInflightRef.current = { key: cacheKey, promise }
+      return await promise
     } catch (e) {
       console.error('[MaintenanceReports] Error fetching reports:', e)
       message.error('Không tải được danh sách biên bảng')
       setReports([])
       setReportsTotalCount(0)
+      return { list: [], count: 0 }
     } finally {
+      if (reportsInflightRef.current?.key === cacheKey) {
+        reportsInflightRef.current = null
+      }
       setReportsLoading(false)
     }
   }
@@ -356,8 +414,19 @@ const MaintenanceReports = () => {
   }
 
   useEffect(() => {
-    fetchBatches()
-  }, [])
+    if (initialLoadTriggeredRef.current) return
+    initialLoadTriggeredRef.current = true
+
+    const timer = window.setTimeout(() => {
+      fetchBatches()
+      if (!isRefreshingAfterUpload) {
+        setPagination(p => ({ ...p, current: 1 }))
+        fetchReports(1)
+      }
+    }, 0)
+
+    return () => window.clearTimeout(timer)
+  }, [isRefreshingAfterUpload])
 
   useEffect(() => {
     if (!isRefreshingAfterUpload) {

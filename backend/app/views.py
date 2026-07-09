@@ -2725,8 +2725,11 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             queryset = super().get_queryset()
         
         # Filter by receive_date range if provided
-        start_date = self.request.query_params.get('start_date')
-        end_date = self.request.query_params.get('end_date')
+        # Hỗ trợ alias param ngày cho FE cũ/mới
+        # - start_date/end_date (chuẩn)
+        # - receive_date_from/receive_date_to (legacy)
+        start_date = self.request.query_params.get('start_date') or self.request.query_params.get('receive_date_from')
+        end_date = self.request.query_params.get('end_date') or self.request.query_params.get('receive_date_to')
         if start_date:
             queryset = queryset.filter(receive_date__gte=start_date)
         if end_date:
@@ -2769,7 +2772,63 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             except (ValueError, TypeError):
                 pass
 
+        # Doanh thu sửa chữa: chỉ lấy bản ghi có chi phí thực tế và ngày trả thực tế
+        revenue_only = str(self.request.query_params.get('revenue_only', '')).lower() in ('1', 'true', 'yes')
+        if revenue_only:
+            queryset = queryset.filter(actual_cost__gt=0, actual_return_date__isnull=False)
+
+        return_start_date = self.request.query_params.get('return_start_date') or self.request.query_params.get('actual_return_start_date')
+        if return_start_date:
+            queryset = queryset.filter(actual_return_date__date__gte=return_start_date)
+
+        return_end_date = self.request.query_params.get('return_end_date') or self.request.query_params.get('actual_return_end_date')
+        if return_end_date:
+            queryset = queryset.filter(actual_return_date__date__lte=return_end_date)
+
+        if revenue_only:
+            queryset = queryset.order_by('-actual_return_date', '-id')
+
         return queryset
+
+    @action(detail=False, methods=['get'], url_path='revenue-summary')
+    def revenue_summary(self, request):
+        queryset = self.get_queryset().filter(actual_cost__gt=0, actual_return_date__isnull=False)
+        summary = queryset.aggregate(total_cost=Sum('actual_cost'))
+        return Response({
+            'count': queryset.count(),
+            'total_cost': summary.get('total_cost') or 0,
+        })
+
+    @action(detail=False, methods=['get'], url_path='revenue-filter-options')
+    def revenue_filter_options(self, request):
+        queryset = self.get_queryset().filter(actual_cost__gt=0, actual_return_date__isnull=False)
+        building_names = list(
+            queryset.exclude(building_name__isnull=True)
+            .exclude(building_name__exact='')
+            .values_list('building_name', flat=True)
+            .distinct()
+            .order_by('building_name')
+        )
+        system_type_names = list(
+            queryset.exclude(system_type_name__isnull=True)
+            .exclude(system_type_name__exact='')
+            .values_list('system_type_name', flat=True)
+            .distinct()
+            .order_by('system_type_name')
+        )
+        equipment_names = list(
+            queryset.exclude(equipment_name__isnull=True)
+            .exclude(equipment_name__exact='')
+            .values_list('equipment_name', flat=True)
+            .distinct()
+            .order_by('equipment_name')
+        )
+
+        return Response({
+            'building_names': building_names,
+            'system_type_names': system_type_names,
+            'equipment_names': equipment_names,
+        })
     
     def retrieve(self, request, *args, **kwargs):
         """Dọn path ảnh trong DB nếu file không còn trên disk (thường gặp sau deploy)."""
@@ -2962,14 +3021,25 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         return ProjectSerializer
 
     def get_queryset(self):
-        from django.db.models import Case, Count, F, IntegerField, Max, Min, Value, When
+        from django.db.models import Case, Count, F, IntegerField, Max, Min, Value, When, Q as DjQ
         from app.services.project_access import filter_projects_queryset_for_user
         from app.services.project_planned_progress import SCHEDULE_STATUS_THRESHOLD
+        from app.services.project_schema import apply_model_schema_hints
 
-        queryset = filter_projects_queryset_for_user(super().get_queryset(), self.request.user)
+        queryset = apply_model_schema_hints(
+            filter_projects_queryset_for_user(super().get_queryset(), self.request.user),
+        )
         if self.action == 'list':
+            today = date.today()
             queryset = queryset.annotate(
                 file_count=Count('files', distinct=True),
+                _tasks_total=Count('tasks', distinct=True),
+                _tasks_completed=Count('tasks', filter=DjQ(tasks__status='completed'), distinct=True),
+                _tasks_overdue_open=Count(
+                    'tasks',
+                    filter=DjQ(tasks__due_date__lt=today) & ~DjQ(tasks__status='completed'),
+                    distinct=True,
+                ),
                 _phase_start_date=Min('phases__start_date'),
                 _item_start_date=Min('phases__items__start_date'),
                 _task_start_date=Min('tasks__start_date'),
@@ -2981,6 +3051,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             if behind in ('true', '1'):
                 queryset = queryset.filter(
                     overall_progress__lt=F('planned_progress') - SCHEDULE_STATUS_THRESHOLD,
+                    _tasks_overdue_open__gt=0,
                 ).exclude(status='planning')
 
             status_order = Case(
@@ -3024,87 +3095,101 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def dashboard(self, request, pk=None):
         """Project dashboard with statistics"""
-        project = self.get_object()
-        
-        phases = project.phases.all()
-        items = ProjectItem.objects.filter(phase__project=project)
-        tasks = project.tasks.all()
-        assignments = project.assignments.filter(status='active')
-        
-        # Statistics
-        from app.services.project_planned_progress import schedule_metrics
-        schedule = schedule_metrics(project.overall_progress, project.planned_progress)
+        from app.services.project_schema import apply_project_task_schema_hints, schema_error_detail
 
-        stats = {
-            'overall_progress': project.overall_progress,
-            'planned_progress': project.planned_progress,
-            'variance_percent': schedule['variance_percent'],
-            'spi': schedule['spi'],
-            'schedule_status': schedule['schedule_status'],
-            'phases_total': phases.count(),
-            'phases_completed': phases.filter(status='completed').count(),
-            'items_total': items.count(),
-            'items_completed': items.filter(status='completed').count(),
-            'tasks_total': tasks.count(),
-            'tasks_completed': tasks.filter(status='completed').count(),
-            'tasks_in_progress': tasks.filter(status='in_progress').count(),
-            'tasks_overdue': tasks.filter(status='overdue').count(),
-            'assignments_count': assignments.count(),
-            'days_remaining': None,
-        }
-        
-        # Calculate days remaining
-        if project.planned_end_date:
-            today = date.today()
-            delta = (project.planned_end_date - today).days
-            stats['days_remaining'] = delta if delta > 0 else 0
+        try:
+            project = self.get_object()
+        except Exception as exc:
+            logger.exception('[ProjectViewSet.dashboard] get_object project=%s', pk)
+            return Response(schema_error_detail(exc), status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        from app.services.project_task_daily_staffing import build_project_staffing_plan
-        resource = build_project_staffing_plan(project.id)
-        resource_summary = resource.get('summary') or {}
-        stats.update({
-            'total_person_days': resource_summary.get('total_person_days') or 0,
-            'tasks_with_daily_staffing': resource_summary.get('tasks_with_daily_staffing') or 0,
-            'peak_headcount': resource_summary.get('peak_headcount'),
-            'peak_date': resource_summary.get('peak_date'),
-        })
-
-        from app.services.project_earned_value import compute_earned_value
-        evm = compute_earned_value(project.id)
-        stats.update({
-            'bac': evm.bac,
-            'pv': evm.pv,
-            'ev': evm.ev,
-            'ac': evm.ac,
-            'evm_spi': evm.evm_spi,
-            'cpi': evm.cpi,
-            'sv': evm.sv,
-            'cv': evm.cv,
-            'evm_unit': evm.unit,
-        })
+        try:
+            phases = project.phases.all()
+            items = ProjectItem.objects.filter(phase__project=project)
+            tasks = apply_project_task_schema_hints(project.tasks.all())
+            assignments = project.assignments.filter(status='active')
         
-        # Phase breakdown
-        phases_data = []
-        for phase in phases:
-            phase_items = items.filter(phase=phase)
-            phases_data.append({
-                'id': phase.id,
-                'name': phase.name,
-                'progress': phase.progress_percent,
-                'planned_progress': phase.planned_progress,
-                'variance_percent': schedule_metrics(phase.progress_percent, phase.planned_progress)['variance_percent'],
-                'spi': schedule_metrics(phase.progress_percent, phase.planned_progress)['spi'],
-                'status': phase.status,
-                'items_total': phase_items.count(),
-                'items_completed': phase_items.filter(status='completed').count(),
+            # Statistics
+            from app.services.project_planned_progress import schedule_metrics
+            schedule = schedule_metrics(project.overall_progress, project.planned_progress)
+
+            stats = {
+                'overall_progress': project.overall_progress,
+                'planned_progress': project.planned_progress,
+                'variance_percent': schedule['variance_percent'],
+                'spi': schedule['spi'],
+                'schedule_status': schedule['schedule_status'],
+                'phases_total': phases.count(),
+                'phases_completed': phases.filter(status='completed').count(),
+                'items_total': items.count(),
+                'items_completed': items.filter(status='completed').count(),
+                'tasks_total': tasks.count(),
+                'tasks_completed': tasks.filter(status='completed').count(),
+                'tasks_in_progress': tasks.filter(status='in_progress').count(),
+                'tasks_overdue': tasks.filter(status='overdue').count(),
+                'assignments_count': assignments.count(),
+                'days_remaining': None,
+            }
+        
+            # Calculate days remaining
+            if project.planned_end_date:
+                today = date.today()
+                delta = (project.planned_end_date - today).days
+                stats['days_remaining'] = delta if delta > 0 else 0
+
+            from app.services.project_task_daily_staffing import build_project_staffing_plan
+            resource = build_project_staffing_plan(project.id, read_only=True)
+            resource_summary = resource.get('summary') or {}
+            stats.update({
+                'total_person_days': resource_summary.get('total_person_days') or 0,
+                'tasks_with_daily_staffing': resource_summary.get('tasks_with_daily_staffing') or 0,
+                'peak_headcount': resource_summary.get('peak_headcount'),
+                'peak_date': resource_summary.get('peak_date'),
             })
+
+            from app.services.project_earned_value import compute_earned_value
+            evm = None
+            try:
+                evm = compute_earned_value(project.id)
+                stats.update({
+                    'bac': evm.bac,
+                    'pv': evm.pv,
+                    'ev': evm.ev,
+                    'ac': evm.ac,
+                    'evm_spi': evm.evm_spi,
+                    'cpi': evm.cpi,
+                    'sv': evm.sv,
+                    'cv': evm.cv,
+                    'evm_unit': evm.unit,
+                })
+            except Exception as evm_exc:
+                logger.warning('[ProjectViewSet.dashboard] evm failed project=%s: %s', pk, evm_exc)
+
+            # Phase breakdown
+            phases_data = []
+            for phase in phases:
+                phase_items = items.filter(phase=phase)
+                phases_data.append({
+                    'id': phase.id,
+                    'name': phase.name,
+                    'progress': phase.progress_percent,
+                    'planned_progress': phase.planned_progress,
+                    'variance_percent': schedule_metrics(phase.progress_percent, phase.planned_progress)['variance_percent'],
+                    'spi': schedule_metrics(phase.progress_percent, phase.planned_progress)['spi'],
+                    'status': phase.status,
+                    'items_total': phase_items.count(),
+                    'items_completed': phase_items.filter(status='completed').count(),
+                })
         
-        return Response({
-            'project': ProjectSerializer(project).data,
-            'stats': stats,
-            'phases': phases_data,
-            'earned_value': evm.to_dict(),
-        })
+            return Response({
+                'project': ProjectListSerializer(project).data,
+                'stats': stats,
+                'phases': phases_data,
+                'earned_value': evm.to_dict() if evm else {},
+            })
+        except Exception as exc:
+            logger.exception('[ProjectViewSet.dashboard] project=%s', pk)
+            return Response(schema_error_detail(exc), status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['get'], url_path='earned-value')
     def earned_value(self, request, pk=None):
@@ -3362,6 +3447,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['get'], url_path='wbs-tree')
     def wbs_tree(self, request, pk=None):
         """WBS tree with backend rollup — single source of truth for Workspace."""
+        from app.services.project_schema import schema_error_detail
         from app.services.project_wbs_tree import build_wbs_tree
         project = self.get_object()
         as_of = request.query_params.get('as_of')
@@ -3386,16 +3472,21 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                     {'detail': 'as_of must be ISO date YYYY-MM-DD'},
                     status=http_status.HTTP_400_BAD_REQUEST,
                 )
-        return Response(build_wbs_tree(
-            project.id,
-            as_of=parsed_as_of,
-            include_baseline=include_baseline,
-            include_critical=include_critical,
-        ))
+        try:
+            return Response(build_wbs_tree(
+                project.id,
+                as_of=parsed_as_of,
+                include_baseline=include_baseline,
+                include_critical=include_critical,
+            ))
+        except Exception as exc:
+            logger.exception('[ProjectViewSet.wbs_tree] project=%s', pk)
+            return Response(schema_error_detail(exc), status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['get'], url_path='staffing-plan')
     def staffing_plan(self, request, pk=None):
         """Kế hoạch phân công nhân sự theo ngày — nguồn cho Tab Phân công."""
+        from app.services.project_schema import schema_error_detail
         from app.services.project_task_daily_staffing import build_project_staffing_plan
 
         project = self.get_object()
@@ -3432,14 +3523,19 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
-        return Response(build_project_staffing_plan(
-            project.id,
-            date_from=parsed_from,
-            date_to=parsed_to,
-            phase_id=phase_id,
-            item_id=item_id,
-            task_id=task_id,
-        ))
+        try:
+            return Response(build_project_staffing_plan(
+                project.id,
+                date_from=parsed_from,
+                date_to=parsed_to,
+                phase_id=phase_id,
+                item_id=item_id,
+                task_id=task_id,
+                read_only=True,
+            ))
+        except Exception as exc:
+            logger.exception('[ProjectViewSet.staffing_plan] project=%s', pk)
+            return Response(schema_error_detail(exc), status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['get', 'post'], url_path='baselines')
     def baselines(self, request, pk=None):
@@ -3902,11 +3998,19 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         completion_rate = round((completed_tasks / total_tasks * 100), 1) if total_tasks else 0.0
         avg_progress = projects_qs.aggregate(avg=Avg('overall_progress'))['avg'] or 0
 
-        from app.services.project_planned_progress import calc_schedule_status, calc_variance
-        behind_schedule_count = 0
-        for p in projects_qs.only('overall_progress', 'planned_progress'):
-            if calc_schedule_status(calc_variance(p.overall_progress, p.planned_progress)) == 'behind':
-                behind_schedule_count += 1
+        from app.services.project_planned_progress import SCHEDULE_STATUS_THRESHOLD
+        behind_schedule_count = projects_qs.annotate(
+            _tasks_overdue_open=Count(
+                'tasks',
+                filter=Q(tasks__due_date__lt=today) & ~Q(tasks__status='completed'),
+                distinct=True,
+            ),
+        ).filter(
+            ~Q(status='planning'),
+            Q(overall_progress__lt=100),
+            overall_progress__lt=F('planned_progress') - SCHEDULE_STATUS_THRESHOLD,
+            _tasks_overdue_open__gt=0,
+        ).count()
 
         by_status = {}
         for row in projects_qs.values('status').annotate(count=Count('id')):
@@ -4184,6 +4288,33 @@ class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     filterset_fields = ['project', 'phase', 'item', 'status', 'priority', 'parent_task']
     search_fields = ['name', 'description']
+
+    SCHEDULE_OVERLAY_FIELDS = frozenset({
+        'excluded_dates', 'excluded_date_notes', 'overtime_dates', 'overtime_date_notes',
+    })
+
+    def _is_schedule_overlay_only(self, data) -> bool:
+        if not data:
+            return False
+        try:
+            keys = set(data.keys())
+        except AttributeError:
+            return False
+        return keys and keys.issubset(self.SCHEDULE_OVERLAY_FIELDS)
+
+    def update(self, request, *args, **kwargs):
+        if request_updates_overtime_fields(request.data):
+            assert_can_manage_overtime(request.user)
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        if self._is_schedule_overlay_only(request.data):
+            from app.services.project_access import ensure_can_view_project
+            ensure_can_view_project(request.user, instance.project)
+            serializer = self.get_serializer(instance, data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            return Response(serializer.data)
+        return super().update(request, *args, partial=partial, **kwargs)
 
     def get_queryset(self):
         related = ['project', 'phase', 'item', 'created_by']
@@ -4520,11 +4651,34 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         only_from_execution_plan = self.request.query_params.get('from_execution_plan')
         if only_from_execution_plan in ('1', 'true', 'yes'):
             queryset = queryset.filter(from_execution_plan=True)
-        execution_date_after = self.request.query_params.get('execution_date_after')
-        execution_date_before = self.request.query_params.get('execution_date_before')
-        if execution_date_after:
-            queryset = queryset.filter(execution_date__date__gte=execution_date_after)
-        if execution_date_before:
+        # Hỗ trợ alias param để tương thích FE cũ/mới:
+        # - execution_date_after/execution_date_before (chuẩn)
+        # - date_from/date_to (legacy)
+        execution_date_after = self.request.query_params.get('execution_date_after') or self.request.query_params.get('date_from')
+        execution_date_before = self.request.query_params.get('execution_date_before') or self.request.query_params.get('date_to')
+        # Lọc theo giao nhau khoảng ngày để không bỏ sót task kéo dài nhiều ngày:
+        # - Nếu chỉ có execution_date_after: lấy task còn hiệu lực từ ngày đó trở đi.
+        # - Nếu chỉ có execution_date_before: lấy task bắt đầu không muộn hơn ngày đó.
+        # - Nếu có cả 2: lấy task giao nhau với khoảng [after, before].
+        if execution_date_after and execution_date_before:
+            queryset = queryset.filter(
+                # Maintenance không có end_date được xem là đang mở (ongoing),
+                # nên vẫn hiển thị trong khoảng lọc nếu đã bắt đầu trước/đến ngày kết thúc khoảng.
+                Q(work_type='maintenance', end_date__isnull=True, execution_date__date__lte=execution_date_before)
+                # Các loại khác không có end_date: chỉ hiển thị theo ngày bắt đầu trong khoảng.
+                | Q(end_date__isnull=True, execution_date__date__gte=execution_date_after, execution_date__date__lte=execution_date_before)
+                | Q(
+                    end_date__isnull=False,
+                    execution_date__date__lte=execution_date_before,
+                    end_date__date__gte=execution_date_after,
+                )
+            )
+        elif execution_date_after:
+            queryset = queryset.filter(
+                Q(end_date__isnull=True, execution_date__date__gte=execution_date_after)
+                | Q(end_date__isnull=False, end_date__date__gte=execution_date_after)
+            )
+        elif execution_date_before:
             queryset = queryset.filter(execution_date__date__lte=execution_date_before)
 
         # Filter tasks "active on" a specific calendar day (giữ đúng logic Dashboard: multi-day chỉ hiện trong khoảng [execution_date, end_date])
@@ -4573,7 +4727,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
         # Filter by assigned user: task có nhân viên được phân công
         # Dùng .distinct() để tránh duplicate khi một task có nhiều bản ghi UserBuildingAssignment
-        user = self.request.query_params.get('user')
+        # Hỗ trợ alias user_id (legacy FE)
+        user = self.request.query_params.get('user') or self.request.query_params.get('user_id')
         if user:
             try:
                 queryset = queryset.filter(assignments__user_id=int(user)).distinct()
@@ -8925,6 +9080,14 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         if system:
             queryset = queryset.filter(system__icontains=str(system))
         date_range = self.request.query_params.getlist('date_range[]')
+        # Hỗ trợ 2 kiểu filter ngày:
+        # - date_range[] = [start, end] (chuẩn)
+        # - start_date_from/start_date_to (legacy)
+        if len(date_range) != 2:
+            start_date_from = self.request.query_params.get('start_date_from')
+            start_date_to = self.request.query_params.get('start_date_to')
+            if start_date_from or start_date_to:
+                date_range = [start_date_from or '', start_date_to or '']
         if len(date_range) == 2:
             start_date, end_date = date_range
             # Dùng __date lookup thay vì so sánh trực tiếp để tránh lệch giờ

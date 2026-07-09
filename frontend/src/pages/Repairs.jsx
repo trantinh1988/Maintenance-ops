@@ -20,6 +20,7 @@ import {
   Switch,
   Tooltip,
   Image,
+  Empty,
 } from 'antd'
 import {
   PlusOutlined,
@@ -47,6 +48,15 @@ import SundayOvertimeFields from '../components/SundayOvertimeFields'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
+import ModuleActionBar from '../components/incidentsRepairs/ModuleActionBar'
+import AdvancedFilterPanel from '../components/incidentsRepairs/AdvancedFilterPanel'
+import ListPaginationBar from '../components/incidentsRepairs/ListPaginationBar'
+import {
+  colorRepairStatus,
+  colorRepairWarranty,
+  labelRepairStatus,
+  labelRepairWarranty,
+} from '../constants/incidentRepairLabels'
 
 const { TextArea } = Input
 const { Panel } = Collapse
@@ -312,13 +322,26 @@ const Repairs = () => {
     setModalVisible(true)
   }
 
+  const splitRepairDescription = (fullDescription = '') => {
+    const normalized = String(fullDescription || '').trim()
+    if (!normalized) return { title: '', details: '' }
+
+    const blocks = normalized.split(/\n\n+/)
+    const title = (blocks[0] || '').trim()
+    const details = blocks.slice(1).join('\n\n').trim()
+
+    if (details) return { title, details }
+
+    const lines = normalized.split('\n')
+    return {
+      title: (lines[0] || '').trim(),
+      details: lines.slice(1).join('\n').trim(),
+    }
+  }
+
   const handleEdit = (repair) => {
     setSelectedRepair(repair)
-    // Tách description thành title và description
-    const fullDescription = repair.description || ''
-    const lines = fullDescription.split('\n')
-    const title = lines[0] || ''
-    const description = lines.slice(1).join('\n').trim() || ''
+    const { title, details } = splitRepairDescription(repair.description || '')
     
     // Xử lý repair_cost - ưu tiên actual_cost, sau đó estimated_cost, nếu không có thì null
     const repairCost = repair.actual_cost != null ? parseFloat(repair.actual_cost) 
@@ -342,7 +365,7 @@ const Repairs = () => {
       expected_return_date: repair.expected_return_date ? dayjs(repair.expected_return_date) : null,
       overtime_dates: normalizeDateList(repair.overtime_dates),
       title: title,
-      description: description,
+      description: details,
     })
     setModalVisible(true)
   }
@@ -991,8 +1014,8 @@ const Repairs = () => {
                   <td>${repair.equipment_name || repair.equipment?.name || '-'}</td>
                   <td>${repair.model || '-'}</td>
                   <td>${repair.serial_number || '-'}</td>
-                  <td>${repair.warranty_status === 'in_warranty' ? 'Còn bảo hành' : repair.warranty_status === 'out_of_warranty' ? 'Hết bảo hành' : 'Không xác định'}</td>
-                  <td>${repair.status === 'received' ? 'Đã tiếp nhận' : repair.status === 'in_progress' ? 'Đang sửa chữa' : repair.status === 'completed' ? 'Hoàn thành' : repair.status === 'returned' ? 'Đã trả' : repair.status === 'cancelled' ? 'Đã hủy' : repair.status}</td>
+                  <td>${labelRepairWarranty(repair.warranty_status)}</td>
+                  <td>${labelRepairStatus(repair.status)}</td>
                 </tr>
               `
               }).join('')}
@@ -1014,64 +1037,49 @@ const Repairs = () => {
     handleExportPDF()
   }
 
-  const getStatusColor = (status) => {
-    const colors = {
-      received: 'blue',
-      in_progress: 'processing',
-      completed: 'success',
-      returned: 'default',
-      cancelled: 'error',
-    }
-    return colors[status] || 'default'
-  }
+  const getStatusColor = (status) => colorRepairStatus(status)
 
-  const getStatusLabel = (status) => {
-    const labels = {
-      received: 'Đã tiếp nhận',
-      in_progress: 'Đang sửa chữa',
-      completed: 'Hoàn thành',
-      returned: 'Đã trả',
-      cancelled: 'Đã hủy',
-    }
-    return labels[status] || status
-  }
+  const getStatusLabel = (status) => labelRepairStatus(status)
 
-  const getWarrantyStatusLabel = (status) => {
-    const labels = {
-      in_warranty: 'Còn bảo hành',
-      out_of_warranty: 'Hết bảo hành',
-      unknown: 'Không xác định',
-    }
-    return labels[status] || status
+  const getWarrantyStatusLabel = (status) => labelRepairWarranty(status)
+
+  const oneLineCell = {
+    onCell: () => ({
+      style: {
+        whiteSpace: 'nowrap',
+      },
+    }),
   }
 
   const columns = [
     {
       title: 'STT',
       key: 'index',
-      width: 60,
+      align: 'center',
       render: (_, __, index) => index + 1,
+      ...oneLineCell,
     },
     {
       title: 'Ngày bắt đầu',
       dataIndex: 'receive_date',
       key: 'receive_date',
-      width: 120,
+      ellipsis: true,
       render: (date) => date ? dayjs(date).format('DD/MM/YYYY HH:mm') : '-',
       sorter: (a, b) => dayjs(a.receive_date).unix() - dayjs(b.receive_date).unix(),
+      ...oneLineCell,
     },
     {
       title: 'Ngày kết thúc',
       dataIndex: 'expected_return_date',
       key: 'expected_return_date',
-      width: 120,
+      ellipsis: true,
       render: (date) => date ? dayjs(date).format('DD/MM/YYYY HH:mm') : '-',
       sorter: (a, b) => (dayjs(a.expected_return_date).unix() || 0) - (dayjs(b.expected_return_date).unix() || 0),
+      ...oneLineCell,
     },
     {
       title: 'Tiêu đề',
       key: 'title',
-      width: 200,
       ellipsis: true,
       render: (_, record) => {
         const fullDesc = record.description || ''
@@ -1085,57 +1093,57 @@ const Repairs = () => {
         }
         return title.length > 50 ? title.substring(0, 50) + '...' : title
       },
+      ...oneLineCell,
     },
     {
       title: 'Công trình',
       key: 'building_name',
-      width: 150,
       ellipsis: true,
       render: (_, record) => record.building_name || record.equipment?.building_name || '-',
+      ...oneLineCell,
     },
     {
       title: 'Hệ thống',
       key: 'system_type_name',
-      width: 150,
       ellipsis: true,
       render: (_, record) => record.system_type_name || record.equipment?.system_type_name || '-',
+      ...oneLineCell,
     },
     {
       title: 'Nơi sửa chữa',
       dataIndex: 'repair_location',
       key: 'repair_location',
-      width: 140,
       ellipsis: true,
       render: (loc) => loc === 'at_company' ? 'Sửa tại công ty' : loc === 'at_site' ? 'Sửa tại công trình' : '-',
+      ...oneLineCell,
     },
     {
       title: 'Thiết bị',
       key: 'equipment_name',
-      width: 150,
       ellipsis: true,
       render: (_, record) => record.equipment_name || record.equipment?.name || '-',
+      ...oneLineCell,
     },
     {
       title: 'Model',
       dataIndex: 'model',
       key: 'model',
-      width: 120,
       ellipsis: true,
+      ...oneLineCell,
     },
     {
       title: 'Serial',
       dataIndex: 'serial_number',
       key: 'serial_number',
-      width: 120,
       ellipsis: true,
+      ...oneLineCell,
     },
     {
       title: 'Trạng thái BH',
       dataIndex: 'warranty_status',
       key: 'warranty_status',
-      width: 130,
       render: (status) => {
-        const color = status === 'in_warranty' ? 'green' : status === 'out_of_warranty' ? 'red' : 'default'
+        const color = colorRepairWarranty(status)
         return <Tag color={color}>{getWarrantyStatusLabel(status)}</Tag>
       },
       filters: [
@@ -1144,12 +1152,12 @@ const Repairs = () => {
         { text: 'Không xác định', value: 'unknown' },
       ],
       onFilter: (value, record) => record.warranty_status === value,
+      ...oneLineCell,
     },
     {
       title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
-      width: 130,
       render: (status) => (
         <Tag color={getStatusColor(status)}>
           {getStatusLabel(status)}
@@ -1163,12 +1171,12 @@ const Repairs = () => {
         { text: 'Đã hủy', value: 'cancelled' },
       ],
       onFilter: (value, record) => record.status === value,
+      ...oneLineCell,
     },
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 120,
-      fixed: 'right',
+      align: 'center',
       render: (_, record) => (
         <Space size="small">
           <Tooltip title="Chi tiết">
@@ -1205,6 +1213,7 @@ const Repairs = () => {
           </Popconfirm>
         </Space>
       ),
+      ...oneLineCell,
     },
   ]
 
@@ -1219,75 +1228,80 @@ const Repairs = () => {
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
       >
-        <div className="page-action-bar page-action-bar-with-year">
-          <div className="page-pill-toolbar page-pill-toolbar-left">
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleAdd}
-              className="page-pill-btn page-pill-btn-add btn-ripple"
-            >
-              Thêm sửa chữa
-            </Button>
-            <Button
-              icon={<FilterOutlined />}
-              onClick={() => setFilterVisible(!filterVisible)}
-              className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-            >
-              Bộ lọc
-            </Button>
-            <Button
-              icon={<ReloadOutlined />}
-              onClick={() => fetchRepairs(true, pagination.current, pagination.pageSize)}
-              className="page-pill-btn page-pill-btn-reload btn-ripple"
-            >
-              Làm mới
-            </Button>
-          </div>
-          <div className="page-pill-toolbar page-pill-toolbar-center">
-            <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-            <Select
-              value={activeOperatingYear}
-              onChange={(year) => setActiveOperatingYear(year)}
-              style={{ minWidth: 130 }}
-              options={(() => {
-                const currentYear = dayjs().year()
-                const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
-                const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
-                const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
-                  (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
-                ).sort((a, b) => b - a)
-                return merged.map((y) => ({ label: String(y), value: y }))
-              })()}
-            />
-          </div>
-          <div className="page-pill-toolbar page-pill-toolbar-right">
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<PrinterOutlined />}
-              onClick={handlePrint}
-            >
-              In
-            </Button>
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<FileExcelOutlined />}
-              onClick={handleExportExcel}
-            >
-              Xuất Excel
-            </Button>
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<FilePdfOutlined />}
-              onClick={handleExportPDF}
-            >
-              Xuất PDF
-            </Button>
-          </div>
-        </div>
+        <ModuleActionBar
+          left={(
+            <>
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={handleAdd}
+                className="page-pill-btn page-pill-btn-add btn-ripple"
+              >
+                Thêm sửa chữa
+              </Button>
+              <Button
+                icon={<FilterOutlined />}
+                onClick={() => setFilterVisible(!filterVisible)}
+                className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+              >
+                Bộ lọc
+              </Button>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => fetchRepairs(true, pagination.current, pagination.pageSize)}
+                className="page-pill-btn page-pill-btn-reload btn-ripple"
+              >
+                Làm mới
+              </Button>
+            </>
+          )}
+          center={(
+            <>
+              <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+              <Select
+                value={activeOperatingYear}
+                onChange={(year) => setActiveOperatingYear(year)}
+                style={{ minWidth: 130 }}
+                options={(() => {
+                  const currentYear = dayjs().year()
+                  const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
+                  const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
+                  const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
+                    (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
+                  ).sort((a, b) => b - a)
+                  return merged.map((y) => ({ label: String(y), value: y }))
+                })()}
+              />
+            </>
+          )}
+          right={(
+            <>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<PrinterOutlined />}
+                onClick={handlePrint}
+              >
+                In
+              </Button>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<FileExcelOutlined />}
+                onClick={handleExportExcel}
+              >
+                Xuất Excel
+              </Button>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<FilePdfOutlined />}
+                onClick={handleExportPDF}
+              >
+                Xuất PDF
+              </Button>
+            </>
+          )}
+        />
 
-        {filterVisible && (
-          <Card size="small" style={{ marginBottom: 16, backgroundColor: '#f5f5f5' }}>
+        <AdvancedFilterPanel visible={filterVisible}>
             <Row gutter={[12, 12]} align="middle">
               <Col span={5}>
                 <DatePicker.RangePicker
@@ -1378,8 +1392,7 @@ const Repairs = () => {
                 <Button onClick={handleResetFilters}>Xóa bộ lọc</Button>
               </Col>
             </Row>
-          </Card>
-        )}
+        </AdvancedFilterPanel>
 
         <Table
           columns={columns}
@@ -1387,69 +1400,27 @@ const Repairs = () => {
           loading={loading}
           sticky={{ offsetHeader: 64 }}
           rowKey="id"
-          scroll={{ 
-            x: 1500,
-          }}
+          tableLayout="fixed"
           pagination={false}
+          locale={{ emptyText: <Empty description="Không có dữ liệu sửa chữa" /> }}
         />
         {/* Thanh phân trang tùy chỉnh (Select + Prev/Next) */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            gap: 16,
-            marginTop: 16,
-            flexWrap: 'wrap',
-          }}
-        >
-          <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-            {totalCount === 0
-              ? 'Không có sửa chữa nào'
-              : `${(pagination.current - 1) * pagination.pageSize + 1}-${Math.min(
-                  pagination.current * pagination.pageSize,
-                  totalCount
-                )} của ${totalCount} bản ghi`}
-          </span>
-          <Space>
-            <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
-            <Select
-              value={pagination.pageSize}
-              onChange={(size) => handlePageChange(1, Number(size))}
-              getPopupContainer={(node) => node?.parentElement || document.body}
-              options={[
-                { value: 10, label: '10 / trang' },
-                { value: 20, label: '20 / trang' },
-                { value: 50, label: '50 / trang' },
-              ]}
-              style={{ width: 120 }}
-            />
-          </Space>
-          <Space>
-            <Button
-              size="small"
-              disabled={pagination.current <= 1 || totalCount === 0}
-              onClick={() => handlePageChange(pagination.current - 1)}
-            >
-              Trước
-            </Button>
-            <span style={{ fontSize: 14 }}>
-              Trang {pagination.current} / {totalPages}
-            </span>
-            <Button
-              size="small"
-              disabled={pagination.current >= totalPages || totalCount === 0}
-              onClick={() => handlePageChange(pagination.current + 1)}
-            >
-              Sau
-            </Button>
-          </Space>
-        </div>
+        <ListPaginationBar
+          totalCount={totalCount}
+          current={pagination.current}
+          pageSize={pagination.pageSize}
+          totalPages={totalPages}
+          noun="bản ghi"
+          emptyLabel="Không có sửa chữa nào"
+          onPageSizeChange={(size) => handlePageChange(1, size)}
+          onPrev={() => handlePageChange(pagination.current - 1)}
+          onNext={() => handlePageChange(pagination.current + 1)}
+        />
       </Card>
 
       {/* Modal Thêm/Sửa */}
       <Modal
-        title={selectedRepair ? 'Sửa sửa chữa' : 'Thêm sửa chữa'}
+        title={selectedRepair ? 'Cập nhật sửa chữa' : 'Thêm sửa chữa'}
         open={modalVisible}
         onCancel={() => {
           setModalVisible(false)
@@ -1457,7 +1428,8 @@ const Repairs = () => {
           setSelectedRepair(null)
         }}
         onOk={() => form.submit()}
-        width={800}
+        width="clamp(360px, 78vw, 760px)"
+        styles={{ body: { maxHeight: '72vh', overflowY: 'auto' } }}
         okText="Lưu"
         cancelText="Hủy"
       >
@@ -1641,7 +1613,7 @@ const Repairs = () => {
           </Form.Item>
 
           <Form.Item
-            label="Mô tả"
+            label="Mô tả chi tiết"
             name="description"
           >
             <TextArea rows={4} placeholder="Nhập mô tả vấn đề/hư hỏng" />
@@ -1681,7 +1653,8 @@ const Repairs = () => {
             Lưu thông tin
           </Button>,
         ]}
-        width={900}
+        width="clamp(380px, 84vw, 860px)"
+        styles={{ body: { maxHeight: '72vh', overflowY: 'auto' } }}
       >
         {selectedRepair && (
           <Form
@@ -1690,8 +1663,11 @@ const Repairs = () => {
             onFinish={handleSaveDetail}
           >
             <Descriptions bordered column={2} style={{ marginBottom: 24 }}>
-              <Descriptions.Item label="Tiêu đề/Mô tả" span={2}>
-                {selectedRepair.description || '-'}
+              <Descriptions.Item label="Tiêu đề" span={2}>
+                {splitRepairDescription(selectedRepair.description || '').title || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Mô tả chi tiết" span={2}>
+                {splitRepairDescription(selectedRepair.description || '').details || '-'}
               </Descriptions.Item>
               <Descriptions.Item label="Công trình">
                 {selectedRepair.building_name || selectedRepair.equipment?.building_name || '-'}
@@ -1724,7 +1700,7 @@ const Repairs = () => {
                 {selectedRepair.expected_return_date ? dayjs(selectedRepair.expected_return_date).format('DD/MM/YYYY HH:mm') : '-'}
               </Descriptions.Item>
               <Descriptions.Item label="Trạng thái bảo hành">
-                <Tag color={selectedRepair.warranty_status === 'in_warranty' ? 'green' : selectedRepair.warranty_status === 'out_of_warranty' ? 'red' : 'default'}>
+                <Tag color={colorRepairWarranty(selectedRepair.warranty_status)}>
                   {getWarrantyStatusLabel(selectedRepair.warranty_status)}
                 </Tag>
               </Descriptions.Item>

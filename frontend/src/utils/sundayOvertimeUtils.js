@@ -2,11 +2,13 @@ import dayjs from 'dayjs'
 
 export const DEFAULT_BUSINESS_HOUR_START = 8
 export const DEFAULT_BUSINESS_HOUR_END = 17
+export const DEFAULT_AFTER_HOURS_GRACE_MINUTES = 60
 export const DEFAULT_OFF_WEEKDAYS = [0]
 
 let workScheduleConfig = {
   businessHourStart: DEFAULT_BUSINESS_HOUR_START,
   businessHourEnd: DEFAULT_BUSINESS_HOUR_END,
+  afterHoursGraceMinutes: DEFAULT_AFTER_HOURS_GRACE_MINUTES,
   saturdayOff: false,
   sundayOff: true,
   offWeekdays: [...DEFAULT_OFF_WEEKDAYS],
@@ -16,10 +18,17 @@ export function getDefaultWorkScheduleConfig() {
   return {
     businessHourStart: DEFAULT_BUSINESS_HOUR_START,
     businessHourEnd: DEFAULT_BUSINESS_HOUR_END,
+    afterHoursGraceMinutes: DEFAULT_AFTER_HOURS_GRACE_MINUTES,
     saturdayOff: false,
     sundayOff: true,
     offWeekdays: [...DEFAULT_OFF_WEEKDAYS],
   }
+}
+
+function normalizeGraceMinutes(value, fallback = DEFAULT_AFTER_HOURS_GRACE_MINUTES) {
+  const n = parseInt(value, 10)
+  if (!Number.isFinite(n) || n <= 0) return fallback
+  return n
 }
 
 export function getWorkScheduleConfig() {
@@ -30,6 +39,10 @@ export function setWorkScheduleConfig(config) {
   if (!config) return
   const saturdayOff = config.saturdayOff ?? workScheduleConfig.saturdayOff ?? false
   const sundayOff = config.sundayOff ?? workScheduleConfig.sundayOff ?? true
+  const afterHoursGraceMinutes = normalizeGraceMinutes(
+    config.afterHoursGraceMinutes,
+    workScheduleConfig.afterHoursGraceMinutes ?? DEFAULT_AFTER_HOURS_GRACE_MINUTES,
+  )
   const offWeekdays = Array.isArray(config.offWeekdays)
     ? config.offWeekdays
     : buildOffWeekdays(saturdayOff, sundayOff)
@@ -37,6 +50,7 @@ export function setWorkScheduleConfig(config) {
   workScheduleConfig = {
     businessHourStart: config.businessHourStart ?? workScheduleConfig.businessHourStart,
     businessHourEnd: config.businessHourEnd ?? workScheduleConfig.businessHourEnd,
+    afterHoursGraceMinutes,
     saturdayOff,
     sundayOff,
     offWeekdays,
@@ -69,11 +83,13 @@ export function parseWorkScheduleSettingsFromApi(data) {
   if (!data) return getDefaultWorkScheduleConfig()
   const start = parseHourFromTimeValue(data.business_hour_start)
   const end = parseHourFromTimeValue(data.business_hour_end)
+  const afterHoursGraceMinutes = normalizeGraceMinutes(data.after_hours_grace_minutes)
   const saturdayOff = data.saturday_off === true
   const sundayOff = data.sunday_off !== false
   return {
     businessHourStart: start ?? DEFAULT_BUSINESS_HOUR_START,
     businessHourEnd: end ?? DEFAULT_BUSINESS_HOUR_END,
+    afterHoursGraceMinutes,
     saturdayOff,
     sundayOff,
     offWeekdays: buildOffWeekdays(saturdayOff, sundayOff),
@@ -162,10 +178,31 @@ function hasMeaningfulTime(dateInput) {
   return d.hour() !== 0 || d.minute() !== 0
 }
 
-/** Trước giờ bắt đầu HC hoặc sau giờ kết thúc HC (chỉ ngày hành chính, có giờ thực tế). */
+function formatMinutesAsTime(totalMinutes) {
+  const hours = Math.floor(totalMinutes / 60)
+  const mins = totalMinutes % 60
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
+}
+
+function getAfterHoursThresholdMinutes(config = workScheduleConfig) {
+  const endHour = config.businessHourEnd ?? DEFAULT_BUSINESS_HOUR_END
+  const grace = normalizeGraceMinutes(config.afterHoursGraceMinutes, DEFAULT_AFTER_HOURS_GRACE_MINUTES)
+  return (endHour * 60) + grace
+}
+
+export function getAfterHoursThresholdLabel(config = workScheduleConfig) {
+  return formatMinutesAsTime(getAfterHoursThresholdMinutes(config))
+}
+
+/**
+ * Ngoài giờ ngày hành chính:
+ * - Trước giờ bắt đầu HC: tính ngay
+ * - Sau giờ kết thúc HC: chỉ tính khi vượt mốc +60 phút (mặc định từ 18:00 nếu giờ HC kết thúc là 17:00)
+ */
 export function isOutsideBusinessHours(rowStart, rowEnd, config = workScheduleConfig) {
   const startHour = config.businessHourStart ?? DEFAULT_BUSINESS_HOUR_START
-  const endHour = config.businessHourEnd ?? DEFAULT_BUSINESS_HOUR_END
+  const startBoundary = startHour * 60
+  const afterHoursThreshold = getAfterHoursThresholdMinutes(config)
   const startHasTime = hasMeaningfulTime(rowStart)
   const endHasTime = hasMeaningfulTime(rowEnd)
 
@@ -174,13 +211,20 @@ export function isOutsideBusinessHours(rowStart, rowEnd, config = workScheduleCo
   if (startHasTime) {
     const start = dayjs(rowStart)
     const startMinutes = start.hour() * 60 + start.minute()
-    if (startMinutes < startHour * 60) return true
+    if (startMinutes < startBoundary || startMinutes >= afterHoursThreshold) return true
   }
 
   if (endHasTime) {
     const end = dayjs(rowEnd)
     const endMinutes = end.hour() * 60 + end.minute()
-    if (endMinutes > endHour * 60) return true
+    if (endMinutes < startBoundary || endMinutes >= afterHoursThreshold) return true
+  }
+
+  // Dải giờ bị đảo (thường xuất hiện khi row được tách theo ngày) => ngoài giờ.
+  if (startHasTime && endHasTime) {
+    const start = dayjs(rowStart)
+    const end = dayjs(rowEnd)
+    if (start.isValid() && end.isValid() && end.isBefore(start)) return true
   }
 
   return false
@@ -191,18 +235,21 @@ export function isOutsideBusinessHours(rowStart, rowEnd, config = workScheduleCo
  * - Chủ nhật (và T7 nếu bật cài đặt): luôn ngoài giờ
  * - Thứ 2–Thứ 7: ngoài giờ nếu giờ thực hiện ngoài khung HC
  */
-export function computeRowOvertime({ dayDate, dayStr, rowStart, rowEnd }) {
+export function computeRowOvertime({ dayDate, dayStr, rowStart, rowEnd, overtimeDates }) {
   const offDay = isOffDayDate(dayDate)
   const weekendOvertime = offDay
   const afterHours = isBusinessDayDate(dayDate) && isOutsideBusinessHours(rowStart, rowEnd)
+  const manualOvertime = Boolean(dayStr && normalizeDateSet(overtimeDates).has(dayStr))
 
-  const is_overtime = weekendOvertime || afterHours
+  const is_overtime = weekendOvertime || afterHours || manualOvertime
 
   let overtime_reason = null
   if (weekendOvertime) {
     overtime_reason = isSundayDate(dayDate) ? 'sunday' : 'saturday'
   } else if (afterHours) {
     overtime_reason = 'after_hours'
+  } else if (manualOvertime) {
+    overtime_reason = 'manual'
   }
 
   return { is_overtime, overtime_reason, shouldHide: false }
@@ -278,7 +325,7 @@ export function getOvertimeNoteFormDefaults(record, config = workScheduleConfig)
   }
 }
 
-export const PAUSABLE_WORK_TYPES = new Set(['maintenance', 'incident', 'construction', 'repair'])
+export const PAUSABLE_WORK_TYPES = new Set(['maintenance', 'incident', 'construction', 'repair', 'project'])
 
 export function selectionCanPause(selectedRows) {
   if (!Array.isArray(selectedRows) || selectedRows.length === 0) return false
@@ -359,8 +406,8 @@ export function getOvertimeReasonLabel(reason, config = workScheduleConfig) {
   if (reason === 'saturday') return 'Thứ Bảy'
   if (reason === 'after_hours') {
     const start = config.businessHourStart ?? DEFAULT_BUSINESS_HOUR_START
-    const end = config.businessHourEnd ?? DEFAULT_BUSINESS_HOUR_END
-    return `Ngoài giờ HC (<${start}h hoặc >${end}h)`
+    const threshold = getAfterHoursThresholdLabel(config)
+    return `Ngoài giờ HC (<${start}h hoặc >=${threshold})`
   }
   return 'Ngoài giờ'
 }
@@ -370,6 +417,7 @@ function taskRefIsPausable(tr) {
   if (tr.source === 'personnel_task') return tr.task_id != null
   if (tr.source === 'construction_work') return tr.source_id != null
   if (tr.source === 'repair') return tr.source_id != null
+  if (tr.source === 'project_task') return tr.task_id != null
   return false
 }
 
@@ -380,6 +428,7 @@ export function rowIsPausable(row) {
     if (row.source === 'personnel_task') return row.task_id != null
     if (row.source === 'construction_work') return row.source_id != null
     if (row.source === 'repair') return row.source_id != null
+    if (row.source === 'project_task') return row.task_id != null
     return false
   }
   return refs.every(taskRefIsPausable)
@@ -428,7 +477,43 @@ export function getOvertimeExportFields(record, config = workScheduleConfig) {
       const s = start ? dayjs(start) : null
       const e = end ? dayjs(end) : null
       if (s?.isValid() && e?.isValid()) {
-        overtime_time_period = `${s.format('HH:mm')}–${e.format('HH:mm')}`
+        if (record.overtime_reason === 'after_hours') {
+          const dayAnchor = s.startOf('day')
+          const businessStart = dayAnchor
+            .hour(config.businessHourStart ?? DEFAULT_BUSINESS_HOUR_START)
+            .minute(0)
+            .second(0)
+          const businessEnd = dayAnchor
+            .hour(config.businessHourEnd ?? DEFAULT_BUSINESS_HOUR_END)
+            .minute(0)
+            .second(0)
+
+          const overtimeSegments = []
+
+          // Phần ngoài giờ trước giờ bắt đầu HC.
+          if (s.isBefore(businessStart)) {
+            const earlyEnd = e.isBefore(businessStart) ? e : businessStart
+            if (earlyEnd.isAfter(s)) {
+              overtimeSegments.push(`${s.format('HH:mm')}–${earlyEnd.format('HH:mm')}`)
+            }
+          }
+
+          // Phần ngoài giờ sau giờ kết thúc HC.
+          if (e.isAfter(businessEnd)) {
+            const lateStart = s.isAfter(businessEnd) ? s : businessEnd
+            if (e.isAfter(lateStart)) {
+              overtimeSegments.push(`${lateStart.format('HH:mm')}–${e.format('HH:mm')}`)
+            }
+          }
+
+          if (overtimeSegments.length > 0) {
+            overtime_time_period = overtimeSegments.join(', ')
+          } else {
+            overtime_time_period = `${s.format('HH:mm')}–${e.format('HH:mm')}`
+          }
+        } else {
+          overtime_time_period = `${s.format('HH:mm')}–${e.format('HH:mm')}`
+        }
       } else if (s?.isValid() && hasMeaningfulTime(start)) {
         overtime_time_period = s.format('HH:mm')
       }

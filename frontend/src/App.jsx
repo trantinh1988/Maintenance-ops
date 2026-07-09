@@ -8,10 +8,6 @@ import Buildings from './pages/Buildings'
 import BuildingDashboard from './pages/BuildingDashboard'
 import SystemDetails from './pages/SystemDetails'
 import Equipment from './pages/Equipment'
-import Maintenance from './pages/Maintenance'
-import MaintenanceHistory from './pages/MaintenanceHistory'
-import MaintenanceReports from './pages/MaintenanceReports'
-import WarrantyProjects from './pages/WarrantyProjects'
 import Reports from './pages/Reports'
 import Personnel from './pages/Personnel'
 import Assignments from './pages/Assignments'
@@ -31,6 +27,10 @@ import { getDefaultRoute } from './utils/permissions'
 
 const Projects = lazy(() => import('./pages/Projects'))
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'))
+const Maintenance = lazy(() => import('./pages/Maintenance'))
+const MaintenanceHistory = lazy(() => import('./pages/MaintenanceHistory'))
+const MaintenanceReports = lazy(() => import('./pages/MaintenanceReports'))
+const WarrantyProjects = lazy(() => import('./pages/WarrantyProjects'))
 
 const PageLoader = () => (
   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 240 }}>
@@ -95,13 +95,13 @@ function App() {
           <Route path="equipment/files" element={<Navigate to="/equipment" replace />} />
           
           {/* Maintenance Routes */}
-          <Route path="maintenance" element={<Maintenance />} />
-          <Route path="maintenance/projects" element={<Maintenance />} />
-          <Route path="maintenance/warranty-projects" element={<WarrantyProjects />} />
+          <Route path="maintenance" element={<Suspense fallback={<PageLoader />}><Maintenance /></Suspense>} />
+          <Route path="maintenance/projects" element={<Suspense fallback={<PageLoader />}><Maintenance /></Suspense>} />
+          <Route path="maintenance/warranty-projects" element={<Suspense fallback={<PageLoader />}><WarrantyProjects /></Suspense>} />
           <Route path="maintenance/execution" element={<Navigate to="/maintenance" replace />} />
-          <Route path="maintenance/history" element={<MaintenanceHistory />} />
-          <Route path="maintenance/history/:id" element={<MaintenanceHistory />} />
-          <Route path="maintenance/reports" element={<MaintenanceReports />} />
+          <Route path="maintenance/history" element={<Suspense fallback={<PageLoader />}><MaintenanceHistory /></Suspense>} />
+          <Route path="maintenance/history/:id" element={<Suspense fallback={<PageLoader />}><MaintenanceHistory /></Suspense>} />
+          <Route path="maintenance/reports" element={<Suspense fallback={<PageLoader />}><MaintenanceReports /></Suspense>} />
           <Route path="maintenance/plans" element={<Navigate to="/maintenance" replace />} />
           
           {/* Incidents Routes */}

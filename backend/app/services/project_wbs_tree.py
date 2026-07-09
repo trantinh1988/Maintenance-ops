@@ -9,6 +9,10 @@ from django.utils import timezone
 
 from app.models import Project, ProjectTask, ProjectTaskAssignment
 from app.models import ProjectScheduleDependency
+from app.services.project_schema import (
+    apply_project_task_schema_hints,
+    project_daily_staffing_table_ready,
+)
 from app.services.project_planned_progress import (
     calc_duration_days,
     calc_elapsed_days,
@@ -350,12 +354,16 @@ def build_wbs_tree(
         critical_keys = cpm.critical_keys
 
     tasks = list(
-        ProjectTask.objects.filter(project_id=project_id).prefetch_related(
+        apply_project_task_schema_hints(
+            ProjectTask.objects.filter(project_id=project_id)
+        ).prefetch_related(
             'assignments__user',
         )
     )
-    from app.services.project_task_daily_staffing import load_staffing_rows_by_task
-    staffing_by_task = load_staffing_rows_by_task(project_id)
+    staffing_by_task = None
+    if project_daily_staffing_table_ready():
+        from app.services.project_task_daily_staffing import load_staffing_rows_by_task
+        staffing_by_task = load_staffing_rows_by_task(project_id, read_only=True)
 
     subtasks_by_parent: Dict[int, List[ProjectTask]] = defaultdict(list)
     for t in tasks:

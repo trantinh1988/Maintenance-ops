@@ -54,6 +54,11 @@ import {
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import { filterTechnicianUsers } from '../utils/rolePermissions'
 import { expandTasksByCalendarDay } from '../utils/scheduleExpandUtils'
+import { reportsCacheManager } from '../utils/reportsCacheManager'
+import { sortByDateNewestFirst, processInChunks, debounce } from '../utils/reportsOptimizations'
+import { lazyFetchDataSources } from '../utils/reportsFetchLogic'
+import { fetchReportDataOptimized } from '../utils/fetchReportDataOptimized'
+import VirtualTable from '../components/VirtualTable'
 import {
   canManageOvertime,
   mergeOvertimeDates,
@@ -92,6 +97,13 @@ import {
 import { matchesOvertimeFilter } from './workSchedule/filters'
 import { createColumnResizeHandler, ResizableColumnTitle } from './workSchedule/resizableColumn'
 import { getExportColumnTitle, formatEmployeeNamesForExport, getExportCellClass } from './workSchedule/exportUtils'
+import { loadProjectScheduleTasks } from '../utils/workSchedule/projectScheduleAdapter'
+import {
+  formatDateRange,
+  countByStatus,
+} from '../utils/constructionWorkDisplayUtils'
+import ConstructionWorkStatsBar from './constructionWork/components/ConstructionWorkStatsBar'
+import './constructionWork/constructionWork.css'
 import './workSchedule/workSchedule.css'
 
 const { RangePicker } = DatePicker
@@ -187,6 +199,8 @@ const Reports = () => {
   const [overtimeLoading, setOvertimeLoading] = useState(false)
   const refreshAfterPauseRef = useRef(false)
   const justPausedRowKeysRef = useRef([])
+  const abortControllerRef = useRef(null) // GIAI ĐOẠN 1: Request abort
+  const groupingWorkerRef = useRef(null) // GIAI ĐOẠN 2: Web Worker
   const [editEmployeeModalVisible, setEditEmployeeModalVisible] = useState(false)
   const [editingRecord, setEditingRecord] = useState(null)
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false)
@@ -264,6 +278,18 @@ const Reports = () => {
     return () => clearInterval(interval)
   }, [])
 
+  // Cleanup AbortController khi component unmount
+  useEffect(() => {
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+      }
+      if (groupingWorkerRef.current) {
+        groupingWorkerRef.current.terminate()
+      }
+    }
+  }, [])
+
   // Auto-refresh dữ liệu khi bật tính năng
   useEffect(() => {
     if (!autoRefreshEnabled || activeTab !== 'employee') return
@@ -277,7 +303,12 @@ const Reports = () => {
 
   useEffect(() => {
     if (activeTab && !scheduleSettingsLoading) {
-      fetchReportData()
+      // GIAI ĐOẠN 1: Debounce filter changes to reduce API calls
+      const timeoutId = setTimeout(() => {
+        fetchReportData()
+      }, 300) // 300ms debounce
+      
+      return () => clearTimeout(timeoutId)
     }
   }, [activeTab, dateRange, selectedCategory, selectedZone, selectedBuilding, selectedUser, selectedSystem, selectedWorkType, selectedOvertimeFilter, activeOperatingYear, scheduleSettingsLoading, scheduleConfig.businessHourStart, scheduleConfig.businessHourEnd, scheduleConfig.saturdayOff, scheduleConfig.sundayOff])
 
@@ -418,6 +449,14 @@ const Reports = () => {
   const fetchReportData = async () => {
     try {
       setLoading(true)
+      
+      // GIAI ĐOẠN 1: Setup AbortController for cancellation
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+      }
+      abortControllerRef.current = new AbortController()
+      const signal = abortControllerRef.current.signal
+      
       let endpoint = ''
       const params = {}
       
@@ -434,6 +473,12 @@ const Reports = () => {
         params.page_size = 100 // Khớp backend max_page_size=100
         // Không lấy dữ liệu được tạo từ trang "Kế hoạch thực hiện"
         params.exclude_from_execution_plan = 1
+        // GIAI ĐOẠN 1: Add server-side date filtering
+        if (dateRange && dateRange.length === 2) {
+          params.date_from = dateRange[0].format('YYYY-MM-DD')
+          params.date_to = dateRange[1].format('YYYY-MM-DD')
+        }
+        
         if (selectedUser) {
           params.user_id = selectedUser
         }
@@ -444,7 +489,7 @@ const Reports = () => {
         // Chỉ fetch nếu không filter theo construction hoặc repair
         let data = []
         const summary = {}
-        if (selectedWorkType !== 'construction' && selectedWorkType !== 'repair') {
+        if (selectedWorkType !== 'construction' && selectedWorkType !== 'repair' && selectedWorkType !== 'project') {
           // Nếu có selectedWorkType, chỉ fetch loại đó
           // Nếu không có, fetch cả maintenance và incident
           if (selectedWorkType) {
@@ -455,12 +500,17 @@ const Reports = () => {
           const refreshParam = refreshAfterPauseRef.current ? { _refresh: Date.now() } : {}
           if (refreshAfterPauseRef.current) refreshAfterPauseRef.current = false
           // Cache-bust: tránh browser cache khi Refresh trang (đảm bảo excluded_dates mới từ server)
+          // GIAI ĐOẠN 2: Use request caching + AbortController
           const cacheBust = { _t: Date.now() }
-          // Fetch tất cả trang — dùng count/next từ backend, không đoán thêm trang khi trang cuối đủ page_size
-          const allTasks = await getAllPaginatedData(
+          const allTasks = await reportsCacheManager.withCache(
             endpoint,
-            { ...params, ...refreshParam, ...cacheBust },
-            { pageSize: params.page_size || 100, maxPages: 100 },
+            { ...params, ...cacheBust },
+            () => getAllPaginatedData(
+              endpoint,
+              { ...params, ...cacheBust },
+              { pageSize: params.page_size || 100, maxPages: 100, signal },
+            ),
+            60000 // 60s TTL
           )
           const result = { data: allTasks }
           
@@ -484,6 +534,11 @@ const Reports = () => {
         if (!selectedWorkType || selectedWorkType === 'construction') {
           try {
             const constructionParams = {}
+            // GIAI ĐOẠN 1: Add server-side date filtering
+            if (dateRange && dateRange.length === 2) {
+              constructionParams.start_date_from = dateRange[0].format('YYYY-MM-DD')
+              constructionParams.start_date_to = dateRange[1].format('YYYY-MM-DD')
+            }
             if (selectedUser) {
               constructionParams.employee = selectedUser
             }
@@ -491,8 +546,13 @@ const Reports = () => {
               constructionParams.building = selectedBuilding
             }
             
-            const constructionResponse = await api.get('/construction-works/', { params: constructionParams })
-            const constructionData = getResponseData(constructionResponse) || []
+            // GIAI ĐOẠN 2: Use request caching + AbortController
+            const constructionData = await reportsCacheManager.withCache(
+              '/construction-works/',
+              constructionParams,
+              () => api.get('/construction-works/', { params: constructionParams, signal }).then(r => getResponseData(r) || []),
+              60000
+            )
             
             // Transform ConstructionWork to match PersonnelTask format
             const transformedConstructionData = constructionData.map(cw => {
@@ -589,8 +649,19 @@ const Reports = () => {
         if (!selectedWorkType || selectedWorkType === 'repair') {
           try {
             const repairParams = { repair_location: 'at_site' }
-            const repairsResponse = await api.get('/repairs/', { params: repairParams })
-            const repairsList = getResponseData(repairsResponse) || []
+            // GIAI ĐOẠN 1: Add server-side date filtering
+            if (dateRange && dateRange.length === 2) {
+              repairParams.receive_date_from = dateRange[0].format('YYYY-MM-DD')
+              repairParams.receive_date_to = dateRange[1].format('YYYY-MM-DD')
+            }
+            
+            // GIAI ĐOẠN 2: Use request caching + AbortController
+            const repairsList = await reportsCacheManager.withCache(
+              '/repairs/',
+              repairParams,
+              () => api.get('/repairs/', { params: repairParams, signal }).then(r => getResponseData(r) || []),
+              60000
+            )
             const transformedRepairs = (Array.isArray(repairsList) ? repairsList : []).map(r => {
               const ids = r.assigned_to_ids || []
               const names = r.assigned_to_names || []
@@ -628,9 +699,30 @@ const Reports = () => {
             console.error('Error fetching repairs (at_site):', error)
           }
         }
+
+        // Fetch project daily staffing (Tab Phân công) — loại Dự án
+        if (!selectedWorkType || selectedWorkType === 'project') {
+          try {
+            const projectParams = {}
+            if (selectedUser) projectParams.user_id = selectedUser
+            if (selectedBuilding) projectParams.building = selectedBuilding
+            if (dateRange?.[0]) projectParams.from = dateRange[0].format('YYYY-MM-DD')
+            if (dateRange?.[1]) projectParams.to = dateRange[1].format('YYYY-MM-DD')
+
+            const projectRows = await loadProjectScheduleTasks({
+              params: projectParams,
+              users,
+            })
+            data = [...data, ...projectRows]
+          } catch (error) {
+            console.error('Error fetching project schedule entries:', error)
+          }
+        }
         
         // Giữ giờ bắt đầu/kết thúc cho Sự cố, Bảo trì, Sửa chữa (để hiển thị dd/mm/yyyy | HH:mm-HH:mm)
-        data = data.map(task => {
+        const projectData = data.filter((task) => task.work_type === 'project' || task.source === 'project_task')
+        const otherData = data.filter((task) => task.work_type !== 'project' && task.source !== 'project_task')
+        data = otherData.map(task => {
           if ((task.work_type === 'incident' || task.work_type === 'maintenance') && (task.execution_date || task.end_date)) {
             return { ...task, incident_execution_datetime: task.execution_date, incident_end_datetime: task.end_date }
           }
@@ -638,7 +730,7 @@ const Reports = () => {
           return task
         })
         // Phát sinh nhiều dòng theo ngày (CN: ngày nghỉ; T2–T7: ngoài giờ HC theo cài đặt)
-        data = expandTasksByCalendarDay(data)
+        data = [...expandTasksByCalendarDay(data), ...projectData]
         
         // Filter by category and zone (client-side filter)
         // Logic cascade: Danh mục → Khu vực → Công trình
@@ -679,6 +771,14 @@ const Reports = () => {
               }
               return false
             }
+            if (task.source === 'project_task') {
+              if (task.building_id) return filteredBuildingIds.includes(task.building_id)
+              if (task.building_name) {
+                const building = buildings.find(b => b.name === task.building_name)
+                return building ? filteredBuildingIds.includes(building.id) : false
+              }
+              return false
+            }
             return false
           })
         }
@@ -698,9 +798,10 @@ const Reports = () => {
         
         data.forEach(task => {
           // Filter by work_type nếu chọn (client-side filter)
-          let workType = task.work_type || (task.source === 'construction_work' ? 'construction' : (task.source === 'repair' ? 'repair' : null))
+          let workType = task.work_type || (task.source === 'construction_work' ? 'construction' : (task.source === 'repair' ? 'repair' : (task.source === 'project_task' ? 'project' : null)))
           if (!workType && task.source === 'construction_work') workType = 'construction'
           if (task.source === 'repair') workType = 'repair'
+          if (task.source === 'project_task') workType = 'project'
           if (selectedWorkType && workType !== selectedWorkType) {
             return
           }
@@ -753,21 +854,28 @@ const Reports = () => {
           // Thời gian bắt đầu / kết thúc
           const taskStart =
             task.incident_execution_datetime ||
-            ((workType === 'incident' || workType === 'maintenance' || workType === 'construction') ? task.execution_date : null)
+            ((workType === 'incident' || workType === 'maintenance' || workType === 'construction' || workType === 'project') ? task.execution_date : null)
           const taskEnd =
             task.incident_end_datetime ||
-            ((workType === 'incident' || workType === 'maintenance' || workType === 'construction') ? task.end_date : null)
+            ((workType === 'incident' || workType === 'maintenance' || workType === 'construction' || workType === 'project') ? task.end_date : null)
           
           // Xác định nguồn + ID thực tế để edit/delete đúng 1 task
           const source = task.source === 'construction_work'
             ? 'construction_work'
             : task.source === 'repair'
               ? 'repair'
-              : 'personnel_task'
+              : task.source === 'project_task'
+                ? 'project_task'
+                : 'personnel_task'
 
           const sourceIdValue = task.original_task_id ?? task.id
           const constructionId = source === 'construction_work' ? parseIdFromPrefixed(sourceIdValue, 'construction_') : null
           const repairId = source === 'repair' ? parseIdFromPrefixed(sourceIdValue, 'repair_') : null
+          const projectTaskId = source === 'project_task'
+            ? (typeof task.original_task_id === 'number'
+              ? task.original_task_id
+              : parseIdFromPrefixed(String(sourceIdValue), 'project_task_'))
+            : null
           const personnelTaskId = source === 'personnel_task'
             ? (() => {
                 const v = task.original_task_id ?? task.id
@@ -780,6 +888,7 @@ const Reports = () => {
           const baseKey =
             source === 'construction_work' ? `cw:${constructionId}`
             : source === 'repair' ? `rp:${repairId}`
+            : source === 'project_task' ? `ptask:${projectTaskId}`
             : `pt:${personnelTaskId}`
 
           if (baseKey.includes('null')) return
@@ -800,8 +909,12 @@ const Reports = () => {
           const row = {
             id: rowKey, // rowKey for Table + selection
             source,
-            source_id: source === 'construction_work' ? constructionId : (source === 'repair' ? repairId : null),
-            task_id: source === 'personnel_task' ? personnelTaskId : null,
+            source_id: source === 'construction_work'
+              ? constructionId
+              : (source === 'repair' ? repairId : (source === 'project_task' ? projectTaskId : null)),
+            task_id: source === 'personnel_task'
+              ? personnelTaskId
+              : (source === 'project_task' ? projectTaskId : null),
 
             execution_date: datePart,
               end_date: task.end_date,
@@ -822,7 +935,7 @@ const Reports = () => {
               overtime_reason: task.overtime_reason || null,
               overtime_note: task.overtime_note || null,
               work_type: workType
-                || (source === 'construction_work' ? 'construction' : source === 'repair' ? 'repair' : 'maintenance'),
+                || (source === 'construction_work' ? 'construction' : source === 'repair' ? 'repair' : source === 'project_task' ? 'project' : 'maintenance'),
               building_id: task.building || task.building_id,
               system_type_id: task.system_type_id || task.system_type,
               leader_name: leaderName,
@@ -873,7 +986,7 @@ const Reports = () => {
 
           const taskRef = {
             id: r.id, // per-task-per-day key
-            source: r.source, // 'personnel_task' | 'construction_work' | 'repair'
+            source: r.source, // 'personnel_task' | 'construction_work' | 'repair' | 'project_task'
             source_id: r.source_id || null, // for construction/repair
             task_id: r.task_id || null, // for personnel_task
             execution_date: r.execution_date,
@@ -1242,17 +1355,12 @@ const Reports = () => {
       return WORK_TYPE_LABELS[value] || value || '-'
     }
     if (col.dataIndex === 'start_date' || col.key === 'start_date' || col.dataIndex === 'execution_date' || col.key === 'execution_date') {
-      const showTime = item.work_type === 'incident' || item.work_type === 'repair' || item.work_type === 'maintenance' || item.work_type === 'construction'
-      const startDt = item.incident_execution_datetime || (item.work_type === 'incident' || item.work_type === 'maintenance' || item.work_type === 'construction' ? item.execution_date : null)
-      const endDt = item.incident_end_datetime || (item.work_type === 'incident' || item.work_type === 'maintenance' || item.work_type === 'construction' ? item.end_date : null)
+      const showTime = item.work_type === 'incident' || item.work_type === 'repair' || item.work_type === 'maintenance' || item.work_type === 'construction' || item.work_type === 'project'
+      const startDt = item.incident_execution_datetime || (showTime ? item.execution_date : null)
+      const endDt = item.incident_end_datetime || (showTime ? item.end_date : null)
       const hasTime = showTime && (startDt || endDt) && (String(startDt || '').includes('T') || String(endDt || '').includes('T'))
       if (hasTime) {
-        const d = dayjs(startDt || value)
-        const startTime = d.isValid() ? d.format('HH:mm') : ''
-        const endTime = endDt && dayjs(endDt).isValid() ? dayjs(endDt).format('HH:mm') : ''
-        const datePart = d.format('DD/MM/YYYY')
-        const timePart = [startTime, endTime].filter(Boolean).join('-')
-        return timePart ? `${datePart} | ${timePart}` : d.format('DD/MM/YYYY')
+        return formatDateRange(startDt || value, endDt)
       }
       return value ? dayjs(value).format('DD/MM/YYYY') : '-'
     }
@@ -1482,6 +1590,9 @@ const Reports = () => {
   }
 
   const stats = getStatistics()
+  const reportStatusCounts = countByStatus(
+    Array.isArray(reportData) ? reportData.filter((r) => r && r.status !== 'paused') : []
+  )
 
   // ========== COLUMNS ==========
   const getReportColumns = () => {
@@ -1524,28 +1635,20 @@ const Reports = () => {
           render: (_, __, index) => (pagination.current - 1) * pagination.pageSize + index + 1,
         },
         {
-          title: 'Ngày',
+          title: 'Thời gian',
           dataIndex: 'execution_date',
           key: 'execution_date',
-          width: 130,
+          width: 220,
           ellipsis: true,
           render: (date, record) => {
             if (!date) return '-'
-            const showTime = record.work_type === 'incident' || record.work_type === 'repair' || record.work_type === 'maintenance' || record.work_type === 'construction'
+            const showTime = record.work_type === 'incident' || record.work_type === 'repair' || record.work_type === 'maintenance' || record.work_type === 'construction' || record.work_type === 'project'
             const startDt = record.incident_execution_datetime || (showTime ? record.execution_date : null)
             const endDt = record.incident_end_datetime || (showTime ? record.end_date : null)
             const hasTime = showTime && (startDt || endDt) && (String(startDt || '').includes('T') || String(endDt || '').includes('T'))
-            const dateLabel = (() => {
-              if (hasTime) {
-                const d = dayjs(startDt || date)
-                const startTime = d.isValid() ? d.format('HH:mm') : ''
-                const endTime = endDt && dayjs(endDt).isValid() ? dayjs(endDt).format('HH:mm') : ''
-                const datePart = d.format('DD/MM/YYYY')
-                const timePart = [startTime, endTime].filter(Boolean).join('-')
-                return timePart ? `${datePart} | ${timePart}` : d.format('DD/MM/YYYY')
-              }
-              return dayjs(date).format('DD/MM/YYYY')
-            })()
+            const dateLabel = hasTime
+              ? formatDateRange(startDt || date, endDt)
+              : dayjs(date).format('DD/MM/YYYY')
             const content = hasManualOvertimeAssignment(record) ? (
               <Space size={4}>
                 <span style={CELL_NOWRAP}>{dateLabel}</span>
@@ -1675,6 +1778,7 @@ const Reports = () => {
               incident: <WarningOutlined />,
               construction: <HomeOutlined />,
               repair: <ToolOutlined />,
+              project: <AppstoreOutlined />,
             }
             return (
               <Tag color={WORK_TYPE_COLORS[workType]} icon={icons[workType]} style={{ margin: 0 }}>
@@ -2005,6 +2109,17 @@ const Reports = () => {
     }
 
     try {
+      const arr = Array.isArray(reportData) ? reportData : []
+      const selectedRows = arr.filter((r) => r && selectedRowKeys.includes(r.id))
+      const hasProjectRows = selectedRows.some((row) => {
+        if (row.work_type === 'project') return true
+        return (row.task_refs || []).some((tr) => tr.source === 'project_task')
+      })
+      if (hasProjectRows) {
+        message.warning('Không thể xóa lịch dự án từ Lịch công tác. Dùng Tạm ngưng hoặc chỉnh trên Tab Phân công.')
+        return
+      }
+
       // Với dữ liệu đã group, selectedRowKeys là groupKey; xóa sẽ xóa toàn bộ task_refs trong nhóm.
       // Với dữ liệu chưa group (nếu có), selectedRowKeys có thể là "pt:<id>:<date>" | "cw:<id>:<date>" | "rp:<id>:<date>"
       const uniqueDeletes = new Map() // key -> { kind, id }
@@ -2018,7 +2133,7 @@ const Reports = () => {
         if (!rowKey || typeof rowKey !== 'string') return
 
         // Case 1: per-task key
-        if (rowKey.startsWith('pt:') || rowKey.startsWith('cw:') || rowKey.startsWith('rp:')) {
+        if (rowKey.startsWith('pt:') || rowKey.startsWith('cw:') || rowKey.startsWith('rp:') || rowKey.startsWith('ptask:')) {
           const parts = rowKey.split(':')
           if (parts.length < 3) return
           const kind = parts[0]
@@ -2032,11 +2147,17 @@ const Reports = () => {
         const rec = (Array.isArray(reportData) ? reportData : []).find((r) => r && r.id === rowKey)
         if (!rec || !Array.isArray(rec.task_refs)) return
         rec.task_refs.forEach((tr) => {
+          if (tr.source === 'project_task') return
           if (tr.source === 'construction_work') addDelete('cw', tr.source_id)
           else if (tr.source === 'repair') addDelete('rp', tr.source_id)
           else addDelete('pt', tr.task_id)
         })
       })
+
+      if (uniqueDeletes.size === 0) {
+        message.warning('Không có lịch trình phù hợp để xóa. Lịch dự án không hỗ trợ xóa tại đây.')
+        return
+      }
 
       const deletePromises = Array.from(uniqueDeletes.values()).map(({ kind, id }) => {
         if (kind === 'cw') return api.delete(`/construction-works/${id}/`)
@@ -2107,6 +2228,10 @@ const Reports = () => {
     }
     if (source === 'repair') {
       await applyPatch(`/repairs/${id}/`, `/repairs/${id}/`)
+      return
+    }
+    if (source === 'project_task') {
+      await applyPatch(`/project-tasks/${id}/`, `/project-tasks/${id}/`)
     }
   }
 
@@ -2132,6 +2257,10 @@ const Reports = () => {
           key = `repair:${tr.source_id}`
           source = 'repair'
           recordId = tr.source_id
+        } else if (tr.source === 'project_task' && tr.task_id != null && PAUSABLE_WORK_TYPES.has(tr.work_type)) {
+          key = `project_task:${tr.task_id}`
+          source = 'project_task'
+          recordId = tr.task_id
         }
         if (!key) return
         if (!updates.has(key)) updates.set(key, { source, id: recordId, dates: new Set(), notes: {} })
@@ -2261,6 +2390,8 @@ const Reports = () => {
           key = `construction_work:${tr.source_id}`
         } else if (source === 'repair' && tr.source_id != null) {
           key = `repair:${tr.source_id}`
+        } else if (source === 'project_task' && tr.task_id != null) {
+          key = `project_task:${tr.task_id}`
         }
         if (!key) return
         if (!updates.has(key)) {
@@ -2367,6 +2498,11 @@ const Reports = () => {
     if (source === 'repair') {
       const res = await api.get(`/repairs/${id}/`)
       await patchRecord(`/repairs/${id}/`, `/repairs/${id}/`, res?.data)
+      return
+    }
+    if (source === 'project_task') {
+      const res = await api.get(`/project-tasks/${id}/`)
+      await patchRecord(`/project-tasks/${id}/`, `/project-tasks/${id}/`, res?.data)
     }
   }
 
@@ -2474,15 +2610,17 @@ const Reports = () => {
 
         {/* Quick stats — compact inline */}
         {activeTab === 'employee' && (
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 8,
-              marginBottom: filterVisible ? 12 : 0,
-              alignItems: 'center',
-            }}
-          >
+          <>
+            <ConstructionWorkStatsBar statusCounts={reportStatusCounts} />
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 8,
+                marginBottom: filterVisible ? 12 : 0,
+                alignItems: 'center',
+              }}
+            >
             {[
               { label: 'Hôm nay', value: quickDateStats.today, days: 1, color: '#1890ff' },
               { label: '3 ngày', value: quickDateStats.last3, days: 3, color: '#52c41a' },
@@ -2506,7 +2644,8 @@ const Reports = () => {
                 <strong style={{ color, fontSize: 15 }}>{value}</strong>
               </Button>
             ))}
-          </div>
+            </div>
+          </>
         )}
 
         {filterVisible && (
@@ -2697,6 +2836,7 @@ const Reports = () => {
               <Select.Option value="incident">Sự cố</Select.Option>
               <Select.Option value="construction">Thi công</Select.Option>
               <Select.Option value="repair">Sửa chữa</Select.Option>
+              <Select.Option value="project">Dự án</Select.Option>
             </Select>
           </Col>
           <Col xs={24} sm={12} md={8} lg={4}>
@@ -2830,7 +2970,7 @@ const Reports = () => {
                     </>
                   )}
                   <span style={{ fontSize: 12, color: '#999' }}>
-                    Tạm ngừng / Xóa tạm ngừng: Bảo trì · Sự cố · Thi công · Sửa chữa · Ghi chú TG: mọi ngày · CN: ngày nghỉ · T2–T7: tự nhận &lt;{scheduleConfig.businessHourStart}h hoặc &gt;{scheduleConfig.businessHourEnd}h
+                    Tạm ngừng / Xóa tạm ngừng: Bảo trì · Sự cố · Thi công · Sửa chữa · Dự án · Ghi chú TG: mọi ngày · CN: ngày nghỉ · T2–T7: tự nhận &lt;{scheduleConfig.businessHourStart}h hoặc &gt;{scheduleConfig.businessHourEnd}h
                   </span>
                 </div>
                 )

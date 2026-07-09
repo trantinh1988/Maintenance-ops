@@ -5,7 +5,6 @@ import axios from 'axios'
 const getApiBaseURL = () => {
   // Ưu tiên biến môi trường (cho trường hợp đặc biệt)
   if (import.meta.env.VITE_API_URL) {
-    console.log('[API] Using VITE_API_URL from env:', import.meta.env.VITE_API_URL)
     return import.meta.env.VITE_API_URL
   }
   
@@ -16,23 +15,17 @@ const getApiBaseURL = () => {
   
   // Nếu là maintenance-ops.local hoặc domain khác, dùng relative path
   if (hostname === 'maintenance-ops.local' || hostname.includes('.')) {
-    const url = '/api'
-    console.log('[API] Using relative path for domain:', hostname, '→', url)
-    return url
+    return '/api'
   }
   
   // Fallback cho localhost (development không qua nginx)
   // Nếu không có nginx, vẫn có thể dùng localhost:8000
   if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    const url = 'http://localhost:8000/api'
-    console.log('[API] Fallback to localhost:8000 for development:', url)
-    return url
+    return 'http://localhost:8000/api'
   }
   
   // Default: relative path
-  const url = '/api'
-  console.log('[API] Using relative path:', url)
-  return url
+  return '/api'
 }
 
 const api = axios.create({

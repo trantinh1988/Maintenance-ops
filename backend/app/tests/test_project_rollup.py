@@ -170,6 +170,28 @@ class ProjectRollupIntegrationTests(TestCase):
         self.assertEqual(calc_variance(task.progress_percent, task.planned_progress), 0)
         self.assertEqual(result.planned_progress, 100)
 
+    def test_recalculate_completed_status_forces_100_progress(self):
+        task_day = date(2026, 7, 8)
+        task = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='Completed status only',
+            status='completed',
+            progress_percent=0,
+            start_date=task_day,
+            due_date=task_day,
+        )
+
+        result = recalculate_project(self.project.id, as_of=task_day)
+        task.refresh_from_db()
+        self.project.refresh_from_db()
+
+        self.assertEqual(task.progress_percent, 100)
+        self.assertEqual(task.planned_progress, 100)
+        self.assertEqual(self.project.overall_progress, 100)
+        self.assertEqual(result.variance_percent, 0)
+
     def test_recalculate_after_deleting_all_tasks(self):
         task = ProjectTask.objects.create(
             project=self.project, phase=self.phase, item=self.item,
@@ -349,6 +371,54 @@ class ProjectTaskRollupApiTests(TestCase):
         self.assertEqual(self.project.start_date, date(2026, 1, 1))
         self.assertEqual(self.project.planned_end_date, date(2026, 1, 31))
 
+    def test_task_create_completed_status_forces_progress_100(self):
+        response = self.client.post(
+            '/api/project-tasks/',
+            {
+                'project': self.project.id,
+                'phase': self.phase.id,
+                'item': self.item.id,
+                'name': 'Completed at create',
+                'priority': 'medium',
+                'status': 'completed',
+                'progress_percent': 0,
+                'start_date': '2026-07-08',
+                'due_date': '2026-07-08',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        task = ProjectTask.objects.get(id=response.data['id'])
+        self.assertEqual(task.status, 'completed')
+        self.assertEqual(task.progress_percent, 100)
+
+    def test_task_patch_completed_status_forces_progress_100(self):
+        task = ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='Completed by patch',
+            status='in_progress',
+            progress_percent=15,
+            start_date=date(2026, 7, 8),
+            due_date=date(2026, 7, 8),
+        )
+
+        response = self.client.patch(
+            f'/api/project-tasks/{task.id}/',
+            {
+                'status': 'completed',
+                'progress_percent': 15,
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        task.refresh_from_db()
+        self.assertEqual(task.status, 'completed')
+        self.assertEqual(task.progress_percent, 100)
+
     def test_task_delete_recalculates_parent_dates_from_remaining_tasks(self):
         task_to_keep = ProjectTask.objects.create(
             project=self.project,
@@ -401,3 +471,170 @@ class ProjectTaskRollupApiTests(TestCase):
         project_row = next(row for row in rows if row['code'] == 'TASKAPI02')
         self.assertEqual(project_row['start_date'], '2026-05-01')
         self.assertEqual(project_row['planned_end_date'], '2026-05-20')
+
+    def test_project_list_schedule_status_on_track_when_all_tasks_completed(self):
+        project = Project.objects.create(
+            code='TASKAPI03',
+            name='Schedule Status Fallback',
+            status='in_progress',
+            overall_progress=0,
+            planned_progress=100,
+        )
+        phase = ProjectPhase.objects.create(project=project, name='Phase 1', order=1)
+        item = ProjectItem.objects.create(phase=phase, name='Item 1', order=1)
+        ProjectTask.objects.create(
+            project=project,
+            phase=phase,
+            item=item,
+            name='Done task',
+            status='completed',
+            progress_percent=0,
+            start_date=date(2026, 7, 8),
+            due_date=date(2026, 7, 8),
+        )
+
+        response = self.client.get('/api/projects/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = response.data.get('results', response.data)
+        project_row = next(row for row in rows if row['code'] == 'TASKAPI03')
+        self.assertEqual(project_row['schedule_status'], 'on_track')
+
+    def test_project_list_schedule_status_not_behind_when_no_overdue_open_tasks(self):
+        project = Project.objects.create(
+            code='TASKAPI04',
+            name='No Overdue Open Tasks',
+            status='in_progress',
+            overall_progress=14,
+            planned_progress=100,
+            start_date=date(2026, 7, 8),
+            planned_end_date=date(2026, 7, 14),
+        )
+        phase = ProjectPhase.objects.create(project=project, name='Phase 1', order=1)
+        item = ProjectItem.objects.create(phase=phase, name='Item 1', order=1)
+        ProjectTask.objects.create(
+            project=project,
+            phase=phase,
+            item=item,
+            name='Done day 1',
+            status='completed',
+            progress_percent=100,
+            start_date=date(2026, 7, 8),
+            due_date=date(2026, 7, 8),
+        )
+        ProjectTask.objects.create(
+            project=project,
+            phase=phase,
+            item=item,
+            name='Upcoming task',
+            status='pending',
+            progress_percent=0,
+            start_date=date(2026, 7, 9),
+            due_date=date(2026, 7, 14),
+        )
+
+        response = self.client.get('/api/projects/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = response.data.get('results', response.data)
+        project_row = next(row for row in rows if row['code'] == 'TASKAPI04')
+        self.assertEqual(project_row['schedule_status'], 'on_track')
+
+    def test_kpi_summary_behind_schedule_count_matches_schedule_logic(self):
+        project = Project.objects.create(
+            code='TASKAPI05',
+            name='KPI No Overdue Open',
+            status='in_progress',
+            overall_progress=14,
+            planned_progress=100,
+            start_date=date(2026, 7, 8),
+            planned_end_date=date(2026, 7, 14),
+        )
+        phase = ProjectPhase.objects.create(project=project, name='Phase KPI', order=1)
+        item = ProjectItem.objects.create(phase=phase, name='Item KPI', order=1)
+        ProjectTask.objects.create(
+            project=project,
+            phase=phase,
+            item=item,
+            name='Done day 1',
+            status='completed',
+            progress_percent=100,
+            start_date=date(2026, 7, 8),
+            due_date=date(2026, 7, 8),
+        )
+        ProjectTask.objects.create(
+            project=project,
+            phase=phase,
+            item=item,
+            name='Not due yet',
+            status='pending',
+            progress_percent=0,
+            start_date=date(2026, 7, 9),
+            due_date=date(2026, 7, 14),
+        )
+
+        response = self.client.get('/api/projects/kpi-summary/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data.get('behind_schedule_count'), 0)
+
+    def test_project_list_behind_schedule_filter_requires_overdue_open_tasks(self):
+        # Not actually behind by new rule: no overdue open tasks.
+        on_track_project = Project.objects.create(
+            code='TASKAPI06',
+            name='Filter On Track',
+            status='in_progress',
+            overall_progress=14,
+            planned_progress=100,
+            start_date=date(2026, 7, 8),
+            planned_end_date=date(2026, 7, 14),
+        )
+        on_track_phase = ProjectPhase.objects.create(project=on_track_project, name='Phase A', order=1)
+        on_track_item = ProjectItem.objects.create(phase=on_track_phase, name='Item A', order=1)
+        ProjectTask.objects.create(
+            project=on_track_project,
+            phase=on_track_phase,
+            item=on_track_item,
+            name='Completed day 1',
+            status='completed',
+            progress_percent=100,
+            start_date=date(2026, 7, 8),
+            due_date=date(2026, 7, 8),
+        )
+        ProjectTask.objects.create(
+            project=on_track_project,
+            phase=on_track_phase,
+            item=on_track_item,
+            name='Pending not due',
+            status='pending',
+            progress_percent=0,
+            start_date=date(2026, 7, 9),
+            due_date=date(2026, 7, 14),
+        )
+
+        # True behind: has overdue open task and negative variance.
+        behind_project = Project.objects.create(
+            code='TASKAPI07',
+            name='Filter Behind',
+            status='in_progress',
+            overall_progress=10,
+            planned_progress=60,
+            start_date=date(2026, 7, 1),
+            planned_end_date=date(2026, 7, 10),
+        )
+        behind_phase = ProjectPhase.objects.create(project=behind_project, name='Phase B', order=1)
+        behind_item = ProjectItem.objects.create(phase=behind_phase, name='Item B', order=1)
+        ProjectTask.objects.create(
+            project=behind_project,
+            phase=behind_phase,
+            item=behind_item,
+            name='Overdue open',
+            status='in_progress',
+            progress_percent=20,
+            start_date=date(2026, 7, 1),
+            due_date=date(2026, 7, 7),
+        )
+
+        response = self.client.get('/api/projects/?behind_schedule=true')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = response.data.get('results', response.data)
+        codes = {row['code'] for row in rows}
+        self.assertIn('TASKAPI07', codes)
+        self.assertNotIn('TASKAPI06', codes)

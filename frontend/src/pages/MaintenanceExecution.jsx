@@ -82,6 +82,8 @@ const MaintenanceExecution = () => {
   const [batches, setBatches] = useState([])
   const batchesCacheRef = useRef({ operatingYear: null, fetchedAt: 0, data: [] })
   const executionPlansCacheRef = useRef({ operatingYear: null, fetchedAt: 0, data: [] })
+  const executionUsersCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const executionUsersInflightRef = useRef(null)
 
   const [executionFilters, setExecutionFilters] = useState({
     category: null,
@@ -231,11 +233,29 @@ const MaintenanceExecution = () => {
 
   useEffect(() => {
     const fetchExecutionUsers = async () => {
+      const nowMs = Date.now()
+      const ttlMs = 5 * 60 * 1000
+      const cached = executionUsersCacheRef.current
+      if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+        setExecutionUsers(cached.data)
+        return cached.data
+      }
+      if (executionUsersInflightRef.current) return executionUsersInflightRef.current
+
       try {
-        const response = await api.get('/users/', { params: { role: 'technician', status: 'active' } })
-        setExecutionUsers(filterTechnicianUsers(getResponseData(response) || []))
+        const promise = api.get('/users/', { params: { role: 'technician', status: 'active', cache_ttl: 300 } }).then((response) => {
+          const normalized = filterTechnicianUsers(getResponseData(response) || [])
+          executionUsersCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+          setExecutionUsers(normalized)
+          return normalized
+        })
+        executionUsersInflightRef.current = promise
+        return await promise
       } catch (error) {
         console.error('Error fetching users for execution plan:', error)
+        return []
+      } finally {
+        executionUsersInflightRef.current = null
       }
     }
     fetchExecutionUsers()

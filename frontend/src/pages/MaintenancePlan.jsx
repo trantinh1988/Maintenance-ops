@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import {
   Table,
   Card,
@@ -47,63 +47,145 @@ const MaintenancePlan = () => {
   const [editingTask, setEditingTask] = useState(null)
   const [selectedWorkType, setSelectedWorkType] = useState(null)
   const [taskForm] = Form.useForm()
+  const plansCacheRef = useRef({ operatingYear: null, fetchedAt: 0, data: [] })
+  const schedulesCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const buildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const usersCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const plansInflightRef = useRef(null)
+  const schedulesInflightRef = useRef(null)
+  const buildingsInflightRef = useRef(null)
+  const usersInflightRef = useRef(null)
 
   useEffect(() => {
     fetchPlans()
-    fetchSchedules()
-    fetchBuildings()
-    fetchUsers()
+    const deferTimer = setTimeout(() => {
+      fetchSchedules()
+      fetchBuildings()
+      fetchUsers()
+    }, 150)
+    return () => clearTimeout(deferTimer)
   }, [])
 
   const fetchPlans = async () => {
+    let operating_year = null
+    try {
+      const v = parseInt(localStorage.getItem('mo_operating_year'), 10)
+      if (Number.isFinite(v)) operating_year = v
+    } catch (_) {}
+
+    const nowMs = Date.now()
+    const ttlMs = 20 * 1000
+    const cached = plansCacheRef.current
+    if (cached?.operatingYear === operating_year && Array.isArray(cached.data) && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setPlans(cached.data)
+      return cached.data
+    }
+    if (plansInflightRef.current) return plansInflightRef.current
+
     setLoading(true)
     try {
-      let operating_year = null
-      try {
-        const v = parseInt(localStorage.getItem('mo_operating_year'), 10)
-        if (Number.isFinite(v)) operating_year = v
-      } catch (_) {}
-
-      const response = await api.get('/maintenance/plans/from_assignments/', {
+      const promise = api.get('/maintenance/plans/from_assignments/', {
         params: operating_year ? { operating_year } : undefined,
         timeout: 60000,
+      }).then((response) => {
+        const data = getResponseData(response)
+        const normalized = Array.isArray(data) ? data : []
+        plansCacheRef.current = { operatingYear: operating_year, fetchedAt: Date.now(), data: normalized }
+        setPlans(normalized)
+        return normalized
       })
-      const data = getResponseData(response)
-      setPlans(data || [])
+      plansInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching plans:', error)
       message.error('Không thể tải danh sách kế hoạch')
+      return []
     } finally {
+      plansInflightRef.current = null
       setLoading(false)
     }
   }
 
   const fetchSchedules = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 10 * 60 * 1000
+    const cached = schedulesCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setSchedules(cached.data)
+      return cached.data
+    }
+    if (schedulesInflightRef.current) return schedulesInflightRef.current
+
     try {
-      const response = await api.get('/maintenance/schedules/')
-      const data = getResponseData(response)
-      setSchedules(data || [])
+      const promise = api.get('/maintenance/schedules/', { params: { cache_ttl: 300 } }).then((response) => {
+        const data = getResponseData(response)
+        const normalized = Array.isArray(data) ? data : []
+        schedulesCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setSchedules(normalized)
+        return normalized
+      })
+      schedulesInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching schedules:', error)
+      return []
+    } finally {
+      schedulesInflightRef.current = null
     }
   }
 
   const fetchBuildings = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 10 * 60 * 1000
+    const cached = buildingsCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setBuildings(cached.data)
+      return cached.data
+    }
+    if (buildingsInflightRef.current) return buildingsInflightRef.current
+
     try {
-      const response = await api.get('/buildings/?building_type=building')
-      const data = getResponseData(response) || []
-      setBuildings((Array.isArray(data) ? data : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0)))
+      const promise = api.get('/buildings/?building_type=building', { params: { cache_ttl: 300 } }).then((response) => {
+        const data = getResponseData(response) || []
+        const normalized = (Array.isArray(data) ? data : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
+        buildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setBuildings(normalized)
+        return normalized
+      })
+      buildingsInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching buildings:', error)
+      return []
+    } finally {
+      buildingsInflightRef.current = null
     }
   }
 
   const fetchUsers = async () => {
+    const nowMs = Date.now()
+    const ttlMs = 5 * 60 * 1000
+    const cached = usersCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
+      setUsers(cached.data)
+      return cached.data
+    }
+    if (usersInflightRef.current) return usersInflightRef.current
+
     try {
-      const response = await api.get('/users/', { params: { role: 'technician', status: 'active' } })
-      setUsers(filterTechnicianUsers(getResponseData(response) || []))
+      const promise = api.get('/users/', { params: { role: 'technician', status: 'active', cache_ttl: 300 } }).then((response) => {
+        const normalized = filterTechnicianUsers(getResponseData(response) || [])
+        usersCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setUsers(normalized)
+        return normalized
+      })
+      usersInflightRef.current = promise
+      return await promise
     } catch (error) {
       console.error('Error fetching users:', error)
+      return []
+    } finally {
+      usersInflightRef.current = null
     }
   }
 

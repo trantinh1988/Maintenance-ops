@@ -24,6 +24,7 @@ from .views import (
 from .backup_views import BackupViewSet
 from .backup_schedule_views import BackupScheduleViewSet
 from .work_schedule_settings_views import WorkScheduleSettingsView
+from .work_schedule_project_views import WorkScheduleProjectEntriesView
 
 # Health check endpoint for Docker / watchdog
 @api_view(['GET'])
@@ -101,6 +102,34 @@ def health_deep(request):
         status=200,
     )
 
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def health_pm_schema(request):
+    """Kiểm tra schema module Quản lý dự án — dùng khi dashboard/wbs-tree 500."""
+    from app.services.project_schema import (
+        clear_project_schema_cache,
+        missing_project_pm_schema_parts,
+        project_pm_schema_ready,
+    )
+
+    clear_project_schema_cache()
+    missing = missing_project_pm_schema_parts()
+    ready = project_pm_schema_ready()
+    status_code = 200 if ready else 503
+    return Response(
+        {
+            'status': 'ok' if ready else 'degraded',
+            'pm_schema_ready': ready,
+            'missing': missing,
+            'fix': (
+                'docker compose exec backend python manage.py migrate --noinput '
+                '&& docker compose restart backend'
+            ) if missing else None,
+        },
+        status=status_code,
+    )
+
 router = DefaultRouter()
 router.register(r'roles', RoleViewSet, basename='role')
 router.register(r'users', UserViewSet, basename='user')
@@ -140,6 +169,7 @@ router.register(r'login-history', LoginHistoryViewSet, basename='login-history')
 router.register(r'system-logs', SystemLogViewSet, basename='system-log')
 
 urlpatterns = [
+    path('health/pm-schema/', health_pm_schema, name='health_pm_schema'),
     path('health/deep/', health_deep, name='health_deep'),
     path('health/', health_check, name='health_check'),
     path('auth/login/', CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
@@ -149,5 +179,6 @@ urlpatterns = [
     path('dashboard/', DashboardView.as_view({'get': 'list'}), name='dashboard'),
     path('users/me/', UserViewSet.as_view({'get': 'me'}), name='user-me'),
     path('work-schedule/settings/', WorkScheduleSettingsView.as_view(), name='work-schedule-settings'),
+    path('work-schedule/project-entries/', WorkScheduleProjectEntriesView.as_view(), name='work-schedule-project-entries'),
     path('', include(router.urls)),
 ]

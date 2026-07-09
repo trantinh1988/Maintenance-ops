@@ -5,20 +5,38 @@ git commit -m "ghi chu bat ky vao day"
 git push
 
 -----------
-Kéo về VPS
+Kéo về VPS (khuyến nghị — không cần pull node:18-slim từ Docker Hub)
 
+cd /var/www/baotri.giabaosecurity.vn
 git pull origin main
 
+# Thiết lập lần đầu (một lần):
+# cp .env.vps.example .env
+# sudo bash scripts/install-node-vps.sh
+# sudo bash scripts/install-docker-mirror.sh   # tùy chọn — cải thiện pull Docker Hub
 
-sudo git pull
+# Deploy mỗi lần (build UI trên VPS + restart, không docker build frontend):
+bash scripts/deploy-vps.sh
 
-# Docker Compose v2 (khuyến nghị — Ubuntu/Docker mới):
+-----------
+Chỉ sync DB (backend đã chạy):
+
+bash scripts/migrate-deploy.sh
+
+-----------
+Lệnh compose thủ công (Compose v2):
+
 docker compose exec backend python manage.py sync_migrations
-docker compose up -d --build
+docker compose up -d --no-build
+docker compose restart backend
 
-# Nếu lệnh trên báo "compose" không có, thử trực tiếp container:
-# docker exec maintenance_ops_backend python manage.py sync_migrations
-# docker compose restart backend
+# KHÔNG dùng --build frontend khi VPS timeout Docker Hub.
+# Dùng bash scripts/deploy-vps.sh thay thế.
 
-# Chỉ dùng khi máy còn cài docker-compose v1 (cũ):
-# docker-compose exec backend python manage.py sync_migrations
+-----------
+Lỗi TLS handshake timeout (Docker Hub):
+
+1. sudo bash scripts/install-docker-mirror.sh
+2. bash scripts/deploy-vps.sh
+
+Không cần: docker pull node:18-slim / docker compose up -d --build frontend

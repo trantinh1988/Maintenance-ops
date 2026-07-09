@@ -1164,7 +1164,39 @@ class ProjectListSerializer(serializers.ModelSerializer):
     def get_schedule_status(self, obj):
         if obj.status == 'planning':
             return 'upcoming'
-        return self._schedule_metrics(obj)['schedule_status']
+
+        if int(getattr(obj, 'overall_progress', 0) or 0) >= 100:
+            return 'on_track'
+
+        tasks_total = getattr(obj, '_tasks_total', None)
+        tasks_completed = getattr(obj, '_tasks_completed', None)
+        if tasks_total is None or tasks_completed is None:
+            try:
+                tasks_qs = obj.tasks.all()
+                tasks_total = tasks_qs.count()
+                tasks_completed = tasks_qs.filter(status='completed').count()
+            except Exception:
+                tasks_total = 0
+                tasks_completed = 0
+
+        if int(tasks_total or 0) > 0 and int(tasks_completed or 0) >= int(tasks_total or 0):
+            return 'on_track'
+
+        overdue_open = getattr(obj, '_tasks_overdue_open', None)
+        if overdue_open is None:
+            try:
+                from datetime import date
+
+                today = date.today()
+                overdue_open = obj.tasks.filter(due_date__lt=today).exclude(status='completed').count()
+            except Exception:
+                overdue_open = 0
+
+        metrics = self._schedule_metrics(obj)
+        if metrics.get('schedule_status') == 'behind' and int(overdue_open or 0) <= 0:
+            return 'on_track'
+
+        return metrics['schedule_status']
 
 
 class ProjectSerializer(serializers.ModelSerializer):
@@ -1323,7 +1355,29 @@ class ProjectTaskSerializer(serializers.ModelSerializer):
         except Exception:
             return 0
 
+    def _normalize_status_progress(self, instance, validated_data):
+        status = validated_data.get('status', getattr(instance, 'status', None))
+        progress = validated_data.get('progress_percent', getattr(instance, 'progress_percent', 0))
+        try:
+            progress_value = int(progress or 0)
+        except (TypeError, ValueError):
+            progress_value = 0
+
+        # `completed` must always be 100% for stable rollup/schedule status.
+        if status == 'completed' and progress_value < 100:
+            validated_data['progress_percent'] = 100
+            return
+
+        # Keep status aligned when caller updates progress directly.
+        if 'progress_percent' in validated_data and 'status' not in validated_data and progress_value >= 100:
+            validated_data['status'] = 'completed'
+
+    def create(self, validated_data):
+        self._normalize_status_progress(None, validated_data)
+        return super().create(validated_data)
+
     def update(self, instance, validated_data):
+        self._normalize_status_progress(instance, validated_data)
         if 'weight' in validated_data:
             validated_data['weight_override'] = True
         if 'planned_effort' in validated_data and 'weight_override' not in validated_data:
@@ -1987,17 +2041,30 @@ class SystemLogSerializer(serializers.ModelSerializer):
 class WorkScheduleSettingsSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkScheduleSettings
-        fields = ['business_hour_start', 'business_hour_end', 'saturday_off', 'sunday_off', 'updated_at']
+        fields = [
+            'business_hour_start',
+            'business_hour_end',
+            'after_hours_grace_minutes',
+            'saturday_off',
+            'sunday_off',
+            'updated_at',
+        ]
         read_only_fields = ['updated_at']
 
     def validate(self, attrs):
         start = attrs.get('business_hour_start')
         end = attrs.get('business_hour_end')
+        grace = attrs.get('after_hours_grace_minutes')
         if self.instance:
             start = start if start is not None else self.instance.business_hour_start
             end = end if end is not None else self.instance.business_hour_end
+            grace = grace if grace is not None else self.instance.after_hours_grace_minutes
         if start and end and start >= end:
             raise serializers.ValidationError(
                 {'business_hour_end': 'Giờ kết thúc phải sau giờ bắt đầu hành chính.'}
+            )
+        if grace not in (30, 45, 60):
+            raise serializers.ValidationError(
+                {'after_hours_grace_minutes': 'Ngưỡng ngoài giờ chỉ hỗ trợ 30, 45 hoặc 60 phút.'}
             )
         return attrs

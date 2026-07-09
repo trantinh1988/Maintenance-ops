@@ -9,6 +9,11 @@ from django.db import transaction
 from rest_framework.exceptions import ValidationError
 
 from app.models import ProjectTask, ProjectTaskAssignment, ProjectTaskDailyStaffing, User
+from app.services.project_schema import (
+    apply_project_task_schema_hints,
+    project_daily_staffing_table_ready,
+    project_task_related_defer_fields,
+)
 
 
 def _to_date(value) -> Optional[date]:
@@ -55,12 +60,14 @@ def _filter_rows_to_assigned_pool(
     task_id: int,
     rows: Sequence[ProjectTaskDailyStaffing],
     assigned_ids: Optional[set] = None,
+    *,
+    prune_orphans: bool = True,
 ) -> List[ProjectTaskDailyStaffing]:
     """Chỉ giữ lịch ngày của nhân sự còn trong pool phân công; xóa bản ghi mồ côi."""
     assigned = assigned_ids if assigned_ids is not None else _assigned_user_ids(task_id)
     if not assigned:
         orphan_ids = {r.user_id for r in rows}
-        if orphan_ids:
+        if prune_orphans and orphan_ids:
             ProjectTaskDailyStaffing.objects.filter(
                 task_id=task_id,
                 user_id__in=orphan_ids,
@@ -69,7 +76,7 @@ def _filter_rows_to_assigned_pool(
 
     valid = [r for r in rows if r.user_id in assigned]
     orphan_ids = {r.user_id for r in rows if r.user_id not in assigned}
-    if orphan_ids:
+    if prune_orphans and orphan_ids:
         ProjectTaskDailyStaffing.objects.filter(
             task_id=task_id,
             user_id__in=orphan_ids,
@@ -82,6 +89,8 @@ def compute_task_staffing_summary(
     rows: Optional[Sequence[ProjectTaskDailyStaffing]] = None,
 ) -> dict:
     """Tóm tắt nguồn lực cho một task — dùng trên wbs-tree và API."""
+    if not project_daily_staffing_table_ready():
+        return _empty_staffing_summary()
     if rows is None:
         rows = list(
             ProjectTaskDailyStaffing.objects.filter(task_id=task_id).only('work_date', 'user_id')
@@ -104,8 +113,14 @@ def compute_task_staffing_summary(
     }
 
 
-def load_staffing_rows_by_task(project_id: int) -> Dict[int, List[ProjectTaskDailyStaffing]]:
+def load_staffing_rows_by_task(
+    project_id: int,
+    *,
+    read_only: bool = False,
+) -> Dict[int, List[ProjectTaskDailyStaffing]]:
     """Prefetch daily staffing của dự án — chỉ nhân sự còn trong pool phân công."""
+    if not project_daily_staffing_table_ready():
+        return {}
     by_task: Dict[int, List[ProjectTaskDailyStaffing]] = defaultdict(list)
     rows = ProjectTaskDailyStaffing.objects.filter(
         task__project_id=project_id,
@@ -120,6 +135,7 @@ def load_staffing_rows_by_task(project_id: int) -> Dict[int, List[ProjectTaskDai
             task_id,
             task_rows,
             assigned_ids=assigned_by_task.get(task_id, set()),
+            prune_orphans=not read_only,
         )
     return filtered
 
@@ -305,9 +321,28 @@ def build_project_staffing_plan(
     phase_id: Optional[int] = None,
     item_id: Optional[int] = None,
     task_id: Optional[int] = None,
+    read_only: bool = False,
 ) -> dict:
     """Kế hoạch nguồn lực cấp dự án — phục vụ Tab Phân công (Giai đoạn 2)."""
-    tasks_qs = ProjectTask.objects.filter(project_id=project_id).select_related('phase', 'item')
+    empty_plan = {
+        'project_id': project_id,
+        'from': date_from.isoformat() if date_from else None,
+        'to': date_to.isoformat() if date_to else None,
+        'summary': {
+            'tasks_with_daily_staffing': 0,
+            'total_person_days': 0,
+            'peak_headcount': None,
+            'peak_date': None,
+        },
+        'daily_totals': {},
+        'tasks': [],
+    }
+    if not project_daily_staffing_table_ready():
+        return empty_plan
+
+    tasks_qs = apply_project_task_schema_hints(
+        ProjectTask.objects.filter(project_id=project_id)
+    ).select_related('phase', 'item')
     if phase_id:
         tasks_qs = tasks_qs.filter(phase_id=phase_id)
     if item_id:
@@ -318,6 +353,9 @@ def build_project_staffing_plan(
     staffing_qs = ProjectTaskDailyStaffing.objects.filter(
         task__project_id=project_id,
     ).select_related('user', 'task')
+    task_defer = project_task_related_defer_fields('task')
+    if task_defer:
+        staffing_qs = staffing_qs.defer(*task_defer)
     if phase_id:
         staffing_qs = staffing_qs.filter(task__phase_id=phase_id)
     if item_id:
@@ -345,6 +383,7 @@ def build_project_staffing_plan(
             task.id,
             rows_by_task.get(task.id, []),
             assigned_ids=assigned,
+            prune_orphans=not read_only,
         )
         summary = compute_task_staffing_summary(task.id, task_rows)
         day_entries = _serialize_day_rows(task_rows)

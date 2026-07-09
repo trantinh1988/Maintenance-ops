@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Table,
   Space,
@@ -9,6 +9,7 @@ import {
   Select,
   DatePicker,
   message,
+  Empty,
 } from 'antd'
 import {
   PrinterOutlined,
@@ -17,10 +18,14 @@ import {
   FilterOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
-import api, { getResponseData, getAllPaginatedData } from '../utils/api'
+import api, { getAllPaginatedData } from '../utils/api'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
+import ModuleActionBar from '../components/incidentsRepairs/ModuleActionBar'
+import AdvancedFilterPanel from '../components/incidentsRepairs/AdvancedFilterPanel'
+import ListPaginationBar from '../components/incidentsRepairs/ListPaginationBar'
+import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../utils/incidentRepairQuery'
 
 const RepairRevenue = () => {
   const [repairs, setRepairs] = useState([])
@@ -32,7 +37,9 @@ const RepairRevenue = () => {
     equipmentNames: [],
   })
   const [filters, setFilters] = useState({})
-  const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
+  const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
+  const [totalCount, setTotalCount] = useState(0)
+  const [totalCost, setTotalCost] = useState(0)
 
   const getInitialOperatingYear = () => {
     try {
@@ -50,96 +57,79 @@ const RepairRevenue = () => {
   }, [activeOperatingYear])
 
   useEffect(() => {
-    fetchAllRepairsForFilter()
-    fetchRepairs()
-  }, [])
-
-  useEffect(() => {
-    fetchAllRepairsForFilter()
+    fetchFilterOptions()
   }, [activeOperatingYear])
 
   useEffect(() => {
-    fetchRepairs()
+    setPagination((p) => ({ ...p, current: 1 }))
   }, [filters, activeOperatingYear])
 
   useEffect(() => {
-    setPagination((p) => ({ ...p, current: 1 }))
-  }, [filters])
+    fetchRepairs()
+    fetchRevenueSummary()
+  }, [filters, activeOperatingYear, pagination.current, pagination.pageSize])
 
-  const fetchAllRepairsForFilter = async () => {
-    try {
-      const params = { cache_ttl: 60 }
-      if (activeOperatingYear) params.operating_year = activeOperatingYear
-      // Lấy toàn bộ repairs để populate filter options (không bị giới hạn page đầu)
-      const repairsData = await getAllPaginatedData('/repairs', params)
-      extractFilterOptions(repairsData.filter(r => r.actual_cost != null && r.actual_cost > 0))
-    } catch (error) {
-      console.error('Error fetching repairs for filter:', error)
+  const buildRevenueParams = ({ includePagination = true } = {}) => {
+    const params = {
+      cache_ttl: 60,
+      revenue_only: 1,
     }
+    if (includePagination) {
+      params.page = pagination.current
+      params.page_size = pagination.pageSize
+    }
+    if (activeOperatingYear) params.operating_year = activeOperatingYear
+    if (filters.building_name) params.building_name = filters.building_name
+    if (filters.system_type_name) params.system_type_name = filters.system_type_name
+    if (filters.equipment_name) params.equipment_name = filters.equipment_name
+    if (filters.return_start_date) params.return_start_date = filters.return_start_date
+    if (filters.return_end_date) params.return_end_date = filters.return_end_date
+    return params
   }
 
-  const extractFilterOptions = (repairsData) => {
-    const buildingNames = new Set()
-    const systemTypeNames = new Set()
-    const equipmentNames = new Set()
-
-    repairsData.forEach((repair) => {
-      const buildingName = repair.building_name || repair.equipment?.building?.name
-      if (buildingName) buildingNames.add(buildingName)
-
-      const systemTypeName = repair.system_type_name || repair.equipment?.system_type?.name
-      if (systemTypeName) systemTypeNames.add(systemTypeName)
-
-      const equipmentName = repair.equipment_name || repair.equipment?.name
-      if (equipmentName) equipmentNames.add(equipmentName)
-    })
-
-    setFilterOptions({
-      buildingNames: Array.from(buildingNames).sort(),
-      systemTypeNames: Array.from(systemTypeNames).sort(),
-      equipmentNames: Array.from(equipmentNames).sort(),
-    })
+  const fetchFilterOptions = async () => {
+    try {
+      const params = { cache_ttl: 300, revenue_only: 1 }
+      if (activeOperatingYear) params.operating_year = activeOperatingYear
+      const response = await api.get('/repairs/revenue-filter-options/', { params })
+      const data = response?.data || {}
+      setFilterOptions({
+        buildingNames: Array.isArray(data.building_names) ? data.building_names : [],
+        systemTypeNames: Array.isArray(data.system_type_names) ? data.system_type_names : [],
+        equipmentNames: Array.isArray(data.equipment_names) ? data.equipment_names : [],
+      })
+    } catch (error) {
+      console.error('Error fetching revenue filter options:', error)
+      setFilterOptions({ buildingNames: [], systemTypeNames: [], equipmentNames: [] })
+    }
   }
 
   const fetchRepairs = async () => {
     try {
       setLoading(true)
-      const params = { cache_ttl: 60 }
-      if (activeOperatingYear) params.operating_year = activeOperatingYear
-      if (filters.building_name) params.building_name = filters.building_name
-      if (filters.system_type_name) params.system_type_name = filters.system_type_name
-      if (filters.equipment_name) params.equipment_name = filters.equipment_name
-      // Lấy toàn bộ repairs (không bị giới hạn page đầu) để lọc actual_cost > 0 đúng đầy đủ
-      const repairsData = await getAllPaginatedData('/repairs', params)
-
-      // Chỉ lấy sửa chữa có chi phí thực tế
-      let filtered = repairsData.filter((r) => r.actual_cost != null && Number(r.actual_cost) > 0)
-
-      // Lọc theo ngày trả nếu có
-      if (filters.return_start_date || filters.return_end_date) {
-        filtered = filtered.filter((r) => {
-          const returnDate = r.actual_return_date
-          if (!returnDate) return false
-          const d = dayjs(returnDate)
-          if (filters.return_start_date && d.isBefore(dayjs(filters.return_start_date), 'day')) return false
-          if (filters.return_end_date && d.isAfter(dayjs(filters.return_end_date), 'day')) return false
-          return true
-        })
-      }
-
-      // Mặc định sắp Ngày trả giảm dần (mới nhất trước)
-      filtered.sort((a, b) => {
-        const da = a.actual_return_date ? dayjs(a.actual_return_date).valueOf() : 0
-        const db = b.actual_return_date ? dayjs(b.actual_return_date).valueOf() : 0
-        return db - da
-      })
-      setRepairs(filtered)
+      const response = await api.get('/repairs/', { params: buildRevenueParams({ includePagination: true }) })
+      const { results, count } = parsePaginatedList(response)
+      setRepairs(results)
+      setTotalCount(count)
     } catch (error) {
       message.error('Lỗi khi tải danh sách doanh thu sửa chữa')
       console.error(error)
       setRepairs([])
+      setTotalCount(0)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const fetchRevenueSummary = async () => {
+    try {
+      const response = await api.get('/repairs/revenue-summary/', {
+        params: buildRevenueParams({ includePagination: false }),
+      })
+      setTotalCost(Number(response?.data?.total_cost || 0))
+    } catch (error) {
+      console.error('Error fetching revenue summary:', error)
+      setTotalCost(0)
     }
   }
 
@@ -151,16 +141,12 @@ const RepairRevenue = () => {
     setFilters({})
   }
 
-  const totalCost = useMemo(() => {
-    return repairs.reduce((sum, r) => sum + Number(r.actual_cost || 0), 0)
-  }, [repairs])
+  const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
 
-  const paginatedData = useMemo(() => {
-    const start = (pagination.current - 1) * pagination.pageSize
-    return repairs.slice(start, start + pagination.pageSize)
-  }, [repairs, pagination.current, pagination.pageSize])
-
-  const totalPages = Math.max(1, Math.ceil(repairs.length / pagination.pageSize))
+  const getExportDataset = async () => {
+    const params = buildRevenueParams({ includePagination: false })
+    return getAllPaginatedData('/repairs', params)
+  }
 
   const formatCost = (val) => {
     if (val == null) return '-'
@@ -175,7 +161,8 @@ const RepairRevenue = () => {
   }
 
   const handleExportPDF = async () => {
-    if (repairs.length === 0) {
+    const exportRows = await getExportDataset()
+    if (exportRows.length === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
@@ -233,7 +220,7 @@ const RepairRevenue = () => {
               </tr>
             </thead>
             <tbody>
-              ${repairs
+              ${exportRows
                 .map(
                   (repair, index) => `
                 <tr>
@@ -255,7 +242,7 @@ const RepairRevenue = () => {
             </tbody>
           </table>
           <div class="footer">
-            <p>Trang 1 | Tổng số bản ghi: ${repairs.length} | Tổng chi phí: ${formatCost(totalCost)}</p>
+            <p>Trang 1 | Tổng số bản ghi: ${exportRows.length} | Tổng chi phí: ${formatCost(totalCost)}</p>
           </div>
         </body>
       </html>
@@ -270,14 +257,15 @@ const RepairRevenue = () => {
     handleExportPDF()
   }
 
-  const handleExportExcel = () => {
-    if (repairs.length === 0) {
+  const handleExportExcel = async () => {
+    const exportRows = await getExportDataset()
+    if (exportRows.length === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
     const headers = ['STT', 'Ngày Trả', 'Tiêu đề', 'Công trình', 'Hệ thống', 'Thiết bị', 'Chi phí']
-    const rows = repairs.map((repair, index) => [
+    const rows = exportRows.map((repair, index) => [
       index + 1,
       repair.actual_return_date ? dayjs(repair.actual_return_date).format('DD/MM/YYYY') : '',
       getTitle(repair),
@@ -369,7 +357,7 @@ const RepairRevenue = () => {
   ]
 
   return (
-    <div style={{ padding: 24 }}>
+    <div style={{ background: 'transparent', minHeight: '100%' }}>
       <Card
         className="fade-in glass"
         style={{
@@ -377,70 +365,75 @@ const RepairRevenue = () => {
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
       >
-        <div className="page-action-bar page-action-bar-with-year">
-          <div className="page-pill-toolbar page-pill-toolbar-left">
-            <Button
-              icon={<FilterOutlined />}
-              onClick={() => setFilterVisible(!filterVisible)}
-              className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-            >
-              Bộ lọc
-            </Button>
-            <Button
-              icon={<ReloadOutlined />}
-              onClick={fetchRepairs}
-              className="page-pill-btn page-pill-btn-reload btn-ripple"
-            >
-              Làm mới
-            </Button>
-            <span style={{ color: 'rgba(0,0,0,0.65)', fontWeight: 600 }}>
-              Tổng chi phí: {formatCost(totalCost)}
-            </span>
-          </div>
-          <div className="page-pill-toolbar page-pill-toolbar-center">
-            <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-            <Select
-              value={activeOperatingYear}
-              onChange={(year) => setActiveOperatingYear(year)}
-              style={{ minWidth: 130 }}
-              options={(() => {
-                const currentYear = dayjs().year()
-                const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
-                const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
-                const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
-                  (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
-                ).sort((a, b) => b - a)
-                return merged.map((y) => ({ label: String(y), value: y }))
-              })()}
-            />
-          </div>
-          <div className="page-pill-toolbar page-pill-toolbar-right">
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<PrinterOutlined />}
-              onClick={handlePrint}
-            >
-              In
-            </Button>
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<FileExcelOutlined />}
-              onClick={handleExportExcel}
-            >
-              Xuất Excel
-            </Button>
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<FilePdfOutlined />}
-              onClick={handleExportPDF}
-            >
-              Xuất PDF
-            </Button>
-          </div>
-        </div>
+        <ModuleActionBar
+          left={(
+            <>
+              <Button
+                icon={<FilterOutlined />}
+                onClick={() => setFilterVisible(!filterVisible)}
+                className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+              >
+                Bộ lọc
+              </Button>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={fetchRepairs}
+                className="page-pill-btn page-pill-btn-reload btn-ripple"
+              >
+                Làm mới
+              </Button>
+              <span style={{ color: 'rgba(0,0,0,0.65)', fontWeight: 600 }}>
+                Tổng chi phí: {formatCost(totalCost)}
+              </span>
+            </>
+          )}
+          center={(
+            <>
+              <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+              <Select
+                value={activeOperatingYear}
+                onChange={(year) => setActiveOperatingYear(year)}
+                style={{ minWidth: 130 }}
+                options={(() => {
+                  const currentYear = dayjs().year()
+                  const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
+                  const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
+                  const merged = [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])].filter(
+                    (y) => Number.isInteger(y) && y >= 2000 && y <= 2100
+                  ).sort((a, b) => b - a)
+                  return merged.map((y) => ({ label: String(y), value: y }))
+                })()}
+              />
+            </>
+          )}
+          right={(
+            <>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<PrinterOutlined />}
+                onClick={handlePrint}
+              >
+                In
+              </Button>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<FileExcelOutlined />}
+                onClick={handleExportExcel}
+              >
+                Xuất Excel
+              </Button>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<FilePdfOutlined />}
+                onClick={handleExportPDF}
+              >
+                Xuất PDF
+              </Button>
+            </>
+          )}
+        />
 
-        {filterVisible && (
-          <Card size="small" style={{ marginBottom: 16, backgroundColor: '#f5f5f5' }}>
+        <AdvancedFilterPanel visible={filterVisible}>
             <div style={{ marginBottom: 8, fontWeight: 600 }}>Bộ lọc nâng cao</div>
                 <Row gutter={16}>
                   <Col span={6}>
@@ -515,12 +508,11 @@ const RepairRevenue = () => {
                     <Button onClick={handleResetFilters}>Xóa bộ lọc</Button>
                   </Col>
                 </Row>
-          </Card>
-        )}
+              </AdvancedFilterPanel>
 
         <Table
           columns={columns}
-          dataSource={paginatedData}
+          dataSource={repairs}
           loading={loading}
           sticky={{ offsetHeader: 64 }}
           rowKey="id"
@@ -528,6 +520,7 @@ const RepairRevenue = () => {
             x: 876,
           }}
           pagination={false}
+          locale={{ emptyText: <Empty description="Không có dữ liệu doanh thu sửa chữa" /> }}
           summary={() => (
             <Table.Summary>
               <Table.Summary.Row>
@@ -541,59 +534,18 @@ const RepairRevenue = () => {
             </Table.Summary>
           )}
         />
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginTop: 16,
-            flexWrap: 'wrap',
-            gap: 12,
-          }}
-        >
-          <Space wrap>
-            <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-              {repairs.length === 0
-                ? 'Không có dữ liệu'
-                : `${(pagination.current - 1) * pagination.pageSize + 1}-${Math.min(
-                    pagination.current * pagination.pageSize,
-                    repairs.length
-                  )} của ${repairs.length} bản ghi`}
-            </span>
-            <Space>
-              <span style={{ fontSize: 14, color: 'rgba(0,0,0,0.65)' }}>Hiển thị:</span>
-              <Select
-                size="small"
-                value={pagination.pageSize}
-                onChange={(v) => setPagination((p) => ({ ...p, pageSize: v, current: 1 }))}
-                options={[
-                  { label: '10', value: 10 },
-                  { label: '20', value: 20 },
-                  { label: '50', value: 50 },
-                  { label: '100', value: 100 },
-                ]}
-                style={{ width: 70 }}
-              />
-            </Space>
-          </Space>
-          <Space>
-            <Button
-              size="small"
-              disabled={pagination.current <= 1 || repairs.length === 0}
-              onClick={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
-            >
-              Trước
-            </Button>
-            <span style={{ fontSize: 14 }}>Trang {pagination.current} / {totalPages}</span>
-            <Button
-              size="small"
-              disabled={pagination.current >= totalPages || repairs.length === 0}
-              onClick={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
-            >
-              Sau
-            </Button>
-          </Space>
-        </div>
+        <ListPaginationBar
+          totalCount={totalCount}
+          current={pagination.current}
+          pageSize={pagination.pageSize}
+          totalPages={totalPages}
+          noun="bản ghi"
+          emptyLabel="Không có dữ liệu"
+          pageSizeOptions={[10, 20, 50]}
+          onPageSizeChange={(size) => setPagination((p) => ({ ...p, pageSize: size, current: 1 }))}
+          onPrev={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
+          onNext={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
+        />
       </Card>
     </div>
   )

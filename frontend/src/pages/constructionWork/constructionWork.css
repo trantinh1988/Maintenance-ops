@@ -1,0 +1,30 @@
+.construction-work-table .ant-table-tbody > tr > td {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.construction-work-table .ant-table-row-status-pending > td:first-child {
+  box-shadow: inset 3px 0 0 #d9d9d9;
+}
+
+.construction-work-table .ant-table-row-status-in_progress > td:first-child {
+  box-shadow: inset 3px 0 0 #1677ff;
+}
+
+.construction-work-table .ant-table-row-status-completed > td:first-child {
+  box-shadow: inset 3px 0 0 #52c41a;
+}
+
+.construction-work-table .ant-table-row-status-cancelled > td:first-child {
+  box-shadow: inset 3px 0 0 #ff4d4f;
+}
+
+.construction-work-cell-ellipsis {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
