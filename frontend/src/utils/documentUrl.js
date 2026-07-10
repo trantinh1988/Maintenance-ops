@@ -48,6 +48,8 @@ export const openProjectDocument = async (doc, api, message) => {
 
   const isPdf = String(doc.name || '').toLowerCase().endsWith('.pdf')
   const downloadUrl = getDocumentDownloadPath(doc)
+  // Mobile browsers thường chặn window.open nếu gọi sau await.
+  const preOpenedWindow = window.open('', '_blank', 'noopener,noreferrer')
 
   try {
     const response = await api.get(downloadUrl, {
@@ -63,9 +65,22 @@ export const openProjectDocument = async (doc, api, message) => {
 
     const blob = new Blob([response.data], { type: contentType })
     const objectUrl = window.URL.createObjectURL(blob)
-    window.open(objectUrl, '_blank', 'noopener,noreferrer')
+
+    if (preOpenedWindow) {
+      preOpenedWindow.location.href = objectUrl
+    } else {
+      const anchor = document.createElement('a')
+      anchor.href = objectUrl
+      anchor.target = '_blank'
+      anchor.rel = 'noopener noreferrer'
+      anchor.click()
+    }
+
     setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000)
   } catch (error) {
+    if (preOpenedWindow && !preOpenedWindow.closed) {
+      preOpenedWindow.close()
+    }
     console.error('openProjectDocument failed:', downloadUrl, error)
     const status = error?.response?.status
     if (status === 404) {
@@ -73,7 +88,6 @@ export const openProjectDocument = async (doc, api, message) => {
     } else {
       message?.error?.('Không mở được tài liệu')
     }
-    throw error
   }
 }
 
