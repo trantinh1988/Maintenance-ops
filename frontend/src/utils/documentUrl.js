@@ -4,6 +4,7 @@
  */
 
 const isHttpUrl = (value) => /^https?:\/\//i.test(String(value || '').trim())
+const isIOS = () => /iPad|iPhone|iPod/i.test(window.navigator.userAgent || '')
 
 /** True only for external web links (Google Drive, SharePoint, …), not uploaded /media/ files. */
 export const isExternalDocumentLink = (doc) => {
@@ -102,6 +103,39 @@ const writePreviewPage = (win, objectUrl, fileName) => {
   return true
 }
 
+const writePdfDataPreviewPage = (win, dataUrl, fileName) => {
+  if (!win || win.closed) return false
+
+  const safeFileName = escapeHtml(fileName || 'Tài liệu PDF')
+  const safeUrl = escapeHtml(dataUrl)
+
+  win.document.open()
+  win.document.write(`<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${safeFileName}</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #111; color: #fff; font-family: Arial, sans-serif; }
+    .bar { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; background: #1f1f1f; box-sizing: border-box; }
+    .name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 66vw; }
+    .actions a { color: #fff; text-decoration: none; font-size: 13px; border: 1px solid #666; padding: 4px 8px; border-radius: 6px; }
+    .viewer { width: 100%; height: calc(100% - 44px); border: 0; background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div class="name">${safeFileName}</div>
+    <div class="actions"><a href="${safeUrl}" download="${safeFileName}">Tải xuống</a></div>
+  </div>
+  <embed class="viewer" src="${safeUrl}" type="application/pdf" />
+</body>
+</html>`)
+  win.document.close()
+  return true
+}
+
 /**
  * Open a project document in a new tab.
  */
@@ -119,8 +153,8 @@ export const openProjectDocument = async (doc, api, message) => {
   const fileName = String(doc.name || '').trim() || 'tai-lieu'
   const isPdf = fileName.toLowerCase().endsWith('.pdf')
   const downloadUrl = getDocumentDownloadPath(doc)
-  // Mobile browsers thường chặn window.open nếu gọi sau await.
-  const preOpenedWindow = window.open('', '_blank', 'noopener,noreferrer')
+  // Mở tab có thể điều khiển được (đặc biệt iOS) trước khi await.
+  const preOpenedWindow = window.open('', '_blank')
 
   try {
     const response = await api.get(downloadUrl, {
@@ -147,7 +181,11 @@ export const openProjectDocument = async (doc, api, message) => {
       try {
         const dataUrl = await blobToDataUrl(blob)
         if (dataUrl) {
-          preOpenedWindow.location.replace(dataUrl)
+          if (isIOS()) {
+            writePdfDataPreviewPage(preOpenedWindow, dataUrl, fileName)
+          } else {
+            preOpenedWindow.location.replace(dataUrl)
+          }
           setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000)
           return
         }
