@@ -40,3 +40,34 @@ Lỗi TLS handshake timeout (Docker Hub):
 2. bash scripts/deploy-vps.sh
 
 Không cần: docker pull node:18-slim / docker compose up -d --build frontend
+-------------
+Cách xử lý theo thứ tự an toàn:
+
+Kiểm tra dung lượng trước
+df -h
+df -ih
+docker system df
+
+Dọn cache build
+docker builder prune -af
+docker image prune -af
+docker container prune -f
+
+Restart Docker daemon
+systemctl restart docker
+
+Build lại không dùng cache
+docker compose build --no-cache --pull backend backup-cron frontend
+docker compose up -d
+
+Nếu vẫn lỗi, làm mức mạnh hơn:
+
+Dọn buildx cache sâu
+docker buildx prune -af
+
+Nếu vẫn còn, reset BuildKit state
+systemctl stop docker
+rm -rf /var/lib/docker/buildkit
+systemctl start docker
+docker compose build --no-cache --pull
+docker compose up -d
