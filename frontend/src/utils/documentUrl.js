@@ -32,6 +32,69 @@ const getDocumentDownloadPath = (doc) => {
   return `/project-task-documents/${doc.id}/download/`
 }
 
+const escapeHtml = (value) => String(value || '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;')
+
+const isPreviewableContentType = (contentType = '', fileName = '') => {
+  const lowerType = String(contentType).toLowerCase()
+  const lowerName = String(fileName).toLowerCase()
+
+  if (lowerType.includes('application/pdf')) return true
+  if (lowerType.startsWith('image/')) return true
+  if (lowerType.startsWith('text/')) return true
+  if (lowerName.endsWith('.pdf')) return true
+  if (lowerName.endsWith('.png') || lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') || lowerName.endsWith('.webp') || lowerName.endsWith('.gif')) return true
+
+  return false
+}
+
+const triggerDownload = (objectUrl, fileName) => {
+  const anchor = document.createElement('a')
+  anchor.href = objectUrl
+  anchor.download = fileName || 'tai-lieu'
+  anchor.rel = 'noopener noreferrer'
+  document.body.appendChild(anchor)
+  anchor.click()
+  document.body.removeChild(anchor)
+}
+
+const writePreviewPage = (win, objectUrl, fileName) => {
+  if (!win || win.closed) return false
+
+  const safeFileName = escapeHtml(fileName || 'Tài liệu')
+  const safeUrl = escapeHtml(objectUrl)
+
+  win.document.open()
+  win.document.write(`<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${safeFileName}</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #111; color: #fff; font-family: Arial, sans-serif; }
+    .bar { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; background: #1f1f1f; box-sizing: border-box; }
+    .name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70vw; }
+    .actions a { color: #fff; text-decoration: none; font-size: 13px; border: 1px solid #666; padding: 4px 8px; border-radius: 6px; }
+    iframe { width: 100%; height: calc(100% - 44px); border: 0; background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div class="name">${safeFileName}</div>
+    <div class="actions"><a href="${safeUrl}" download="${safeFileName}">Tải xuống</a></div>
+  </div>
+  <iframe src="${safeUrl}" title="${safeFileName}"></iframe>
+</body>
+</html>`)
+  win.document.close()
+  return true
+}
+
 /**
  * Open a project document in a new tab.
  */
@@ -46,7 +109,8 @@ export const openProjectDocument = async (doc, api, message) => {
     return
   }
 
-  const isPdf = String(doc.name || '').toLowerCase().endsWith('.pdf')
+  const fileName = String(doc.name || '').trim() || 'tai-lieu'
+  const isPdf = fileName.toLowerCase().endsWith('.pdf')
   const downloadUrl = getDocumentDownloadPath(doc)
   // Mobile browsers thường chặn window.open nếu gọi sau await.
   const preOpenedWindow = window.open('', '_blank', 'noopener,noreferrer')
@@ -66,14 +130,15 @@ export const openProjectDocument = async (doc, api, message) => {
     const blob = new Blob([response.data], { type: contentType })
     const objectUrl = window.URL.createObjectURL(blob)
 
-    if (preOpenedWindow) {
-      preOpenedWindow.location.href = objectUrl
+    const canPreview = isPreviewableContentType(contentType, fileName)
+
+    if (canPreview && preOpenedWindow && !preOpenedWindow.closed) {
+      writePreviewPage(preOpenedWindow, objectUrl, fileName)
     } else {
-      const anchor = document.createElement('a')
-      anchor.href = objectUrl
-      anchor.target = '_blank'
-      anchor.rel = 'noopener noreferrer'
-      anchor.click()
+      triggerDownload(objectUrl, fileName)
+      if (preOpenedWindow && !preOpenedWindow.closed) {
+        preOpenedWindow.close()
+      }
     }
 
     setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000)
