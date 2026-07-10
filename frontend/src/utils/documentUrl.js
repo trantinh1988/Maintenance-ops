@@ -62,6 +62,13 @@ const triggerDownload = (objectUrl, fileName) => {
   document.body.removeChild(anchor)
 }
 
+const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onloadend = () => resolve(String(reader.result || ''))
+  reader.onerror = () => reject(new Error('Không chuyển được file sang data URL'))
+  reader.readAsDataURL(blob)
+})
+
 const writePreviewPage = (win, objectUrl, fileName) => {
   if (!win || win.closed) return false
 
@@ -131,6 +138,23 @@ export const openProjectDocument = async (doc, api, message) => {
     const objectUrl = window.URL.createObjectURL(blob)
 
     const canPreview = isPreviewableContentType(contentType, fileName)
+
+    const isPdfContent =
+      String(contentType).toLowerCase().includes('application/pdf') ||
+      fileName.toLowerCase().endsWith('.pdf')
+
+    if (isPdfContent && preOpenedWindow && !preOpenedWindow.closed) {
+      try {
+        const dataUrl = await blobToDataUrl(blob)
+        if (dataUrl) {
+          preOpenedWindow.location.replace(dataUrl)
+          setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000)
+          return
+        }
+      } catch {
+        // Fallback sang preview/download nếu data URL không khả dụng.
+      }
+    }
 
     if (canPreview && preOpenedWindow && !preOpenedWindow.closed) {
       writePreviewPage(preOpenedWindow, objectUrl, fileName)
