@@ -6,6 +6,7 @@ from datetime import date, datetime
 from typing import Dict, Iterable, List, Optional, Sequence
 
 from django.db import transaction
+from django.db.models import Q
 from rest_framework.exceptions import ValidationError
 
 from app.models import ProjectTask, ProjectTaskAssignment, ProjectTaskDailyStaffing, User
@@ -151,6 +152,48 @@ def _validate_work_date_for_task(task: ProjectTask, work_date: date) -> None:
         )
 
 
+def _is_work_date_within_task_window(task: ProjectTask, work_date: date) -> bool:
+    if task.start_date and work_date < task.start_date:
+        return False
+    if task.due_date and work_date > task.due_date:
+        return False
+    return True
+
+
+def _filter_rows_to_task_window(
+    task: ProjectTask,
+    rows: Sequence[ProjectTaskDailyStaffing],
+    *,
+    prune_out_of_window: bool = False,
+) -> List[ProjectTaskDailyStaffing]:
+    valid_rows = [r for r in rows if _is_work_date_within_task_window(task, r.work_date)]
+    if not prune_out_of_window:
+        return valid_rows
+
+    stale_dates = sorted({r.work_date for r in rows if not _is_work_date_within_task_window(task, r.work_date)})
+    if stale_dates:
+        ProjectTaskDailyStaffing.objects.filter(
+            task_id=task.id,
+            work_date__in=stale_dates,
+        ).delete()
+    return valid_rows
+
+
+def prune_task_daily_staffing_out_of_window(task: ProjectTask) -> int:
+    """Dọn lịch ngày cũ khi khoảng ngày task thay đổi."""
+    qs = ProjectTaskDailyStaffing.objects.filter(task_id=task.id)
+    if task.start_date and task.due_date:
+        stale_qs = qs.filter(Q(work_date__lt=task.start_date) | Q(work_date__gt=task.due_date))
+    elif task.start_date:
+        stale_qs = qs.filter(work_date__lt=task.start_date)
+    elif task.due_date:
+        stale_qs = qs.filter(work_date__gt=task.due_date)
+    else:
+        return 0
+    deleted, _ = stale_qs.delete()
+    return int(deleted or 0)
+
+
 def _serialize_day_rows(rows: Iterable[ProjectTaskDailyStaffing]) -> List[dict]:
     by_date: Dict[str, List[ProjectTaskDailyStaffing]] = defaultdict(list)
     for row in rows:
@@ -188,6 +231,7 @@ def get_task_daily_staffing(
     if date_to:
         qs = qs.filter(work_date__lte=date_to)
     rows = list(qs.order_by('work_date', 'user_id'))
+    rows = _filter_rows_to_task_window(task, rows, prune_out_of_window=True)
     rows = _filter_rows_to_assigned_pool(task.id, rows)
     return {
         'task_id': task.id,
@@ -202,8 +246,31 @@ def get_task_daily_staffing(
     }
 
 
-def sync_task_personnel_pool(task_id: int, user_ids: Iterable[int]) -> None:
-    """Đồng bộ pool nhân sự công việc: assignments và xóa lịch ngày của user bị loại."""
+def _iter_task_dates(task: ProjectTask) -> List[date]:
+    if not task.start_date or not task.due_date:
+        return []
+    if task.due_date < task.start_date:
+        return []
+    cursor = task.start_date
+    dates: List[date] = []
+    while cursor <= task.due_date:
+        dates.append(cursor)
+        cursor = cursor.fromordinal(cursor.toordinal() + 1)
+    return dates
+
+
+def sync_task_personnel_pool(
+    task_id: int,
+    user_ids: Iterable[int],
+    *,
+    auto_seed_daily: bool = False,
+) -> None:
+    """
+    Đồng bộ pool nhân sự công việc: assignments và xóa lịch ngày của user bị loại.
+
+    auto_seed_daily=True: nếu task có start/due và chưa có lịch ngày,
+    tự tạo lịch mặc định cho toàn bộ khoảng ngày bằng pool nhân sự hiện tại.
+    """
     pool = {int(uid) for uid in user_ids if uid is not None}
 
     existing = set(
@@ -226,6 +293,30 @@ def sync_task_personnel_pool(task_id: int, user_ids: Iterable[int]) -> None:
         ).delete()
     else:
         ProjectTaskDailyStaffing.objects.filter(task_id=task_id).delete()
+
+    if not auto_seed_daily or not pool:
+        return
+
+    has_daily_rows = ProjectTaskDailyStaffing.objects.filter(task_id=task_id).exists()
+    if has_daily_rows:
+        return
+
+    task = ProjectTask.objects.only('id', 'start_date', 'due_date').filter(id=task_id).first()
+    if not task:
+        return
+
+    task_dates = _iter_task_dates(task)
+    if not task_dates:
+        return
+
+    ProjectTaskDailyStaffing.objects.bulk_create(
+        [
+            ProjectTaskDailyStaffing(task_id=task_id, user_id=uid, work_date=work_date)
+            for work_date in task_dates
+            for uid in sorted(pool)
+        ],
+        ignore_conflicts=True,
+    )
 
 
 def sync_assignments_from_daily_staffing(task_id: int) -> None:
@@ -378,10 +469,15 @@ def build_project_staffing_plan(
     task_payloads = []
 
     for task in task_list:
+        task_rows = _filter_rows_to_task_window(
+            task,
+            rows_by_task.get(task.id, []),
+            prune_out_of_window=not read_only,
+        )
         assigned = assigned_by_task.get(task.id, set())
         task_rows = _filter_rows_to_assigned_pool(
             task.id,
-            rows_by_task.get(task.id, []),
+            task_rows,
             assigned_ids=assigned,
             prune_orphans=not read_only,
         )

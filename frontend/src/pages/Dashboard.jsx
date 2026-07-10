@@ -667,6 +667,7 @@ const Dashboard = () => {
             },
           ]
         }
+        if (!assignments.length) return
 
         const datePart = task.execution_date
           ? dayjs(task.execution_date).format('YYYY-MM-DD')

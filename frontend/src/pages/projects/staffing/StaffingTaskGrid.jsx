@@ -9,6 +9,7 @@ import {
 import {
   formatStaffingHeadcountLabel,
   enumerateTaskDates,
+  gridToDaysPayload,
 } from './staffingUtils'
 
 /** Tab "Nhân viên" — Quản lý người dùng (Users.jsx): role technician */
@@ -132,13 +133,10 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
     if (!taskId || !dateColumns.length) return
     setSaving(true)
     try {
-      const days = dateColumns.map((workDate) => ({
-        work_date: workDate,
-        user_ids: rowUserIds.filter((uid) => checked.get(uid)?.has(workDate)),
-      }))
+      const days = gridToDaysPayload(dateColumns, rowUserIds, checked)
+        .filter((day) => (day.user_ids || []).length > 0)
       await bulkUpdateTaskDailyStaffing(taskId, {
-        from_date: dateColumns[0],
-        to_date: dateColumns[dateColumns.length - 1],
+        // Replace toàn bộ lịch của task để không giữ sót ngày cũ đã bỏ tick.
         replace_range: true,
         days,
         personnel_ids: rowUserIds,

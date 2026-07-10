@@ -19,6 +19,7 @@ import { NODE_TYPES } from './buildWbsTree'
 import { buildSyncedTaskPatch } from './taskStatusProgress'
 import { canEditTask } from '../permissions'
 import ScheduleModeToggle from './ScheduleModeToggle'
+import MobileProjectWorkspace from './MobileProjectWorkspace'
 import '../projectWorkspace.css'
 
 const DATE_FIELDS = new Set(['start_date', 'planned_end_date', 'due_date'])
@@ -51,6 +52,20 @@ const ProjectWorkspace = ({
     if (treeDataProp?.length) return treeDataProp
     return []
   }, [treeDataProp])
+
+  const [isMobile, setIsMobile] = useState(() => {
+    if (typeof window === 'undefined') return false
+    return window.matchMedia('(max-width: 768px)').matches
+  })
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const media = window.matchMedia('(max-width: 768px)')
+    const onChange = (event) => setIsMobile(event.matches)
+    setIsMobile(media.matches)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [])
 
   const allExpandableKeys = useMemo(() => collectExpandableKeys(treeData), [treeData])
   const [expandedRowKeys, setExpandedRowKeys] = useState([])
@@ -223,79 +238,100 @@ const ProjectWorkspace = ({
 
   return (
     <div className="project-workspace">
-      <div className="project-workspace-toolbar">
-        <Space wrap size={4}>
-          {access?.canEditProject && (
-            <>
-              <Button size="small" icon={<PlusOutlined />} onClick={() => onOpenPhaseModal?.()}>
-                Giai đoạn
+      {isMobile ? (
+        <MobileProjectWorkspace
+          project={project}
+          phases={phases}
+          treeData={treeData}
+          access={access}
+          userId={userId}
+          canEditNode={canEditNode}
+          onOpenPhaseModal={onOpenPhaseModal}
+          onOpenItemModal={onOpenItemModal}
+          onOpenTaskModal={onOpenTaskModal}
+          onDeleteNode={handleDeleteNode}
+          onEditNode={handleSelectNode}
+          onAddChild={handleAddChild}
+          onSaveTask={onSaveTask}
+          onScheduleModeChange={onScheduleModeChange}
+        />
+      ) : (
+        <>
+          <div className="project-workspace-toolbar">
+            <Space wrap size={4}>
+              {access?.canEditProject && (
+                <>
+                  <Button size="small" icon={<PlusOutlined />} onClick={() => onOpenPhaseModal?.()}>
+                    Giai đoạn
+                  </Button>
+                  <Button
+                    size="small"
+                    icon={<PlusOutlined />}
+                    onClick={() => {
+                      const firstPhase = phases[0]
+                      if (firstPhase) onOpenItemModal?.(firstPhase.id)
+                      else message.warning('Thêm giai đoạn trước')
+                    }}
+                  >
+                    Hạng mục
+                  </Button>
+                </>
+              )}
+              {(access?.canEditProject || access?.role === 'member') && (
+                <Button size="small" icon={<PlusOutlined />} onClick={() => onOpenTaskModal?.()}>
+                  Công việc
+                </Button>
+              )}
+              <Button size="small" icon={<ExpandAltOutlined />} onClick={expandAll}>
+                Mở rộng
               </Button>
-              <Button
-                size="small"
-                icon={<PlusOutlined />}
-                onClick={() => {
-                  const firstPhase = phases[0]
-                  if (firstPhase) onOpenItemModal?.(firstPhase.id)
-                  else message.warning('Thêm giai đoạn trước')
-                }}
-              >
-                Hạng mục
+              <Button size="small" icon={<ShrinkOutlined />} onClick={collapseAll}>
+                Thu gọn
               </Button>
-            </>
-          )}
-          {(access?.canEditProject || access?.role === 'member') && (
-            <Button size="small" icon={<PlusOutlined />} onClick={() => onOpenTaskModal?.()}>
-              Công việc
-            </Button>
-          )}
-          <Button size="small" icon={<ExpandAltOutlined />} onClick={expandAll}>
-            Mở rộng
-          </Button>
-          <Button size="small" icon={<ShrinkOutlined />} onClick={collapseAll}>
-            Thu gọn
-          </Button>
-          {access?.canEditProject && (
-            <>
-              <ScheduleModeToggle
-                value={project?.schedule_mode}
-                disabled={!access?.canEditProject}
-                onChange={onScheduleModeChange}
+              {access?.canEditProject && (
+                <>
+                  <ScheduleModeToggle
+                    value={project?.schedule_mode}
+                    disabled={!access?.canEditProject}
+                    onChange={onScheduleModeChange}
+                  />
+                </>
+              )}
+            </Space>
+          </div>
+          <SplitPane
+            defaultRatio={0.48}
+            left={
+              <WbsTreeTable
+                treeData={treeData}
+                expandedRowKeys={expandedRowKeys}
+                onExpandedRowsChange={setExpandedRowKeys}
+                scrollRef={leftScrollRef}
+                canEditNode={canEditNode}
+                onSaveNode={handleSaveNode}
+                onDeleteNode={handleDeleteNode}
+                onEditNode={handleSelectNode}
+                onAddChild={handleAddChild}
+                onOpenStaffing={onOpenStaffing}
               />
-            </>
-          )}
-        </Space>
-      </div>
-      <SplitPane
-        defaultRatio={0.48}
-        left={
-          <WbsTreeTable
-            treeData={treeData}
-            expandedRowKeys={expandedRowKeys}
-            onExpandedRowsChange={setExpandedRowKeys}
-            scrollRef={leftScrollRef}
-            canEditNode={canEditNode}
-            onSaveNode={handleSaveNode}
-            onDeleteNode={handleDeleteNode}
-            onEditNode={handleSelectNode}
-            onAddChild={handleAddChild}
-            onOpenStaffing={onOpenStaffing}
+            }
+            right={
+              <GanttPanel
+                treeData={treeData}
+                project={project}
+                expandedRowKeys={expandedRowKeys}
+                scrollRef={rightScrollRef}
+                onSelectNode={handleSelectNode}
+                canEditNode={canEditNode}
+                onGanttDateChange={handleGanttDateChange}
+                onOpenStaffing={onOpenStaffing}
+                viewMode={ganttViewMode}
+                onViewModeChange={handleGanttViewModeChange}
+              />
+            }
           />
-        }
-        right={
-          <GanttPanel
-            treeData={treeData}
-            project={project}
-            expandedRowKeys={expandedRowKeys}
-            scrollRef={rightScrollRef}
-            onSelectNode={handleSelectNode}
-            canEditNode={canEditNode}
-            onGanttDateChange={handleGanttDateChange}
-            onOpenStaffing={onOpenStaffing}
-            viewMode={ganttViewMode}
-            onViewModeChange={handleGanttViewModeChange}
-          />
-        }
-      />
+        </>
+      )}
     </div>
   )
 }

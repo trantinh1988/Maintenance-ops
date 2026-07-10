@@ -66,6 +66,7 @@ import {
   removeOvertimeDates,
   getOvertimeReasonLabel,
   buildOvertimeNotePayload,
+  sanitizeSaturdayOvertimeDates,
   rowIsPausableMaintenance,
   getOvertimeExportFields,
   mapRowToOvertimeExportCells,
@@ -559,6 +560,10 @@ const Reports = () => {
               // Map ConstructionWork fields to PersonnelTask format
               // Lấy đầy đủ nhân viên từ ConstructionWork - ưu tiên từ assignments (employee_ids)
               const assignments = []
+              const constructionNotes = cw.overtime_date_notes && typeof cw.overtime_date_notes === 'object'
+                ? cw.overtime_date_notes
+                : {}
+              const constructionOvertimeDates = sanitizeSaturdayOvertimeDates(cw.overtime_dates || [], constructionNotes)
               
               // Ưu tiên 1: Lấy từ assignments (từ employee_ids JSONField) - cách mới
               if (cw.assignments && Array.isArray(cw.assignments) && cw.assignments.length > 0) {
@@ -614,8 +619,8 @@ const Reports = () => {
                 leader_id: cw.leader_id || cw.leader,
                 leader_name: cw.leader_name || null,
                 description: cw.description || null,
-                overtime_dates: cw.overtime_dates || [],
-                overtime_date_notes: cw.overtime_date_notes || {},
+                overtime_dates: constructionOvertimeDates,
+                overtime_date_notes: constructionNotes,
                 excluded_dates: cw.excluded_dates || [],
                 excluded_date_notes: cw.excluded_date_notes || {},
                 employee: cw.employee_id || cw.employee, // Giữ lại để filter
@@ -670,6 +675,10 @@ const Reports = () => {
                 user_name: names[i] || (users.find(u => u.id === userId)?.full_name) || null
               }))
               const buildingName = r.building_name || (r.equipment?.building_name) || (r.equipment?.building?.name) || null
+              const repairNotes = r.overtime_date_notes && typeof r.overtime_date_notes === 'object'
+                ? r.overtime_date_notes
+                : {}
+              const repairOvertimeDates = sanitizeSaturdayOvertimeDates(r.overtime_dates || [], repairNotes)
               return {
                 id: `repair_${r.id}`,
                 execution_date: r.receive_date,
@@ -688,8 +697,8 @@ const Reports = () => {
                 source: 'repair',
                 leader_name: null,
                 leader_id: null,
-                overtime_dates: r.overtime_dates || [],
-                overtime_date_notes: r.overtime_date_notes || {},
+                overtime_dates: repairOvertimeDates,
+                overtime_date_notes: repairNotes,
                 excluded_dates: r.excluded_dates || [],
                 excluded_date_notes: r.excluded_date_notes || {},
               }
@@ -837,6 +846,10 @@ const Reports = () => {
                 return
               }
             }
+          }
+
+          if (assignments.length === 0) {
+            return
           }
           
           // Ngày dạng YYYY-MM-DD (ưu tiên execution_date vì đã set khi expand)
@@ -2427,8 +2440,14 @@ const Reports = () => {
       return
     }
     const primaryRow = selectedRows.find(hasManualOvertimeAssignment) || selectedRows[0]
+    overtimeNoteForm.resetFields()
     overtimeNoteForm.setFieldsValue(getOvertimeNoteFormDefaults(primaryRow, scheduleConfig))
     setOvertimeNoteModalOpen(true)
+  }
+
+  const closeOvertimeNoteModal = () => {
+    overtimeNoteForm.resetFields()
+    setOvertimeNoteModalOpen(false)
   }
 
   const handleSubmitOvertimeNote = async () => {
@@ -2452,7 +2471,7 @@ const Reports = () => {
         await patchOvertimeForRecord(source, id, dates, notes, 'add')
       }
       setSelectedRowKeys([])
-      setOvertimeNoteModalOpen(false)
+      closeOvertimeNoteModal()
       await fetchReportData()
       message.success(`Đã lưu ghi chú ngoài giờ cho ${selectedRows.length} dòng`)
     } catch (error) {
@@ -3196,7 +3215,7 @@ const Reports = () => {
       <Modal
         title="Ghi chú khoản thời gian ngoài giờ"
         open={overtimeNoteModalOpen}
-        onCancel={() => setOvertimeNoteModalOpen(false)}
+        onCancel={closeOvertimeNoteModal}
         onOk={handleSubmitOvertimeNote}
         okText="Lưu"
         cancelText="Hủy"

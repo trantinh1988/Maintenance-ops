@@ -4435,7 +4435,7 @@ class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
                 {'detail': 'user_ids must be a list'},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
-        sync_task_personnel_pool(task.id, user_ids)
+        sync_task_personnel_pool(task.id, user_ids, auto_seed_daily=True)
         return Response({'task_id': task.id, 'user_ids': user_ids})
 
 

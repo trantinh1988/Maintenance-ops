@@ -187,6 +187,22 @@ class DailyStaffingApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertFalse(ProjectTaskAssignment.objects.filter(task=self.task).exists())
 
+    def test_personnel_pool_endpoint_auto_seeds_daily_staffing(self):
+        res = self.client.put(
+            f'/api/project-tasks/{self.task.id}/personnel-pool/',
+            {'user_ids': [self.worker.id]},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 200)
+        days = list(
+            ProjectTaskDailyStaffing.objects.filter(task=self.task, user=self.worker)
+            .values_list('work_date', flat=True)
+            .order_by('work_date')
+        )
+        self.assertEqual(len(days), 3)
+        self.assertEqual(days[0], date(2026, 6, 28))
+        self.assertEqual(days[-1], date(2026, 6, 30))
+
     def test_staffing_plan_endpoint(self):
         ProjectTaskAssignment.objects.create(task=self.task, user=self.worker)
         ProjectTaskDailyStaffing.objects.create(

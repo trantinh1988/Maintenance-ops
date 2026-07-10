@@ -15,6 +15,7 @@ from app.services.project_schema import (
 )
 from app.services.project_task_daily_staffing import (
     _filter_rows_to_assigned_pool,
+    _is_work_date_within_task_window,
     _load_assigned_user_ids_by_task,
 )
 
@@ -129,6 +130,7 @@ def build_work_schedule_project_entries(
             assigned_ids=assigned,
             prune_orphans=False,
         )
+        valid_rows = [r for r in valid_rows if _is_work_date_within_task_window(task, r.work_date)]
         if not valid_rows:
             continue
 

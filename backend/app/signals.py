@@ -44,6 +44,12 @@ def project_task_post_save(sender, instance, created, **kwargs):
         return
     if kwargs.get('raw'):
         return
+    try:
+        from app.services.project_task_daily_staffing import prune_task_daily_staffing_out_of_window
+
+        prune_task_daily_staffing_out_of_window(instance)
+    except Exception:
+        logger.exception('[project signals] prune daily staffing failed task=%s', instance.id)
     if instance.project_id:
         _schedule_recalculate(instance.project_id)
 

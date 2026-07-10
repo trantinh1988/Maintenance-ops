@@ -20,6 +20,7 @@ import {
   Spin,
   Typography,
   Upload,
+  FloatButton,
 } from 'antd'
 import {
   PlusOutlined,
@@ -88,7 +89,14 @@ const Projects = () => {
   const [users, setUsers] = useState([])
   const [selectedCategoryId, setSelectedCategoryId] = useState(null)
   const [selectedZoneId, setSelectedZoneId] = useState(null)
-  const [viewMode, setViewMode] = useState('table') // 'table' | 'card'
+  const [isMobile, setIsMobile] = useState(() => {
+    if (typeof window === 'undefined') return false
+    return window.matchMedia('(max-width: 768px)').matches
+  })
+  const [viewMode, setViewMode] = useState(() => {
+    if (typeof window === 'undefined') return 'table'
+    return window.matchMedia('(max-width: 768px)').matches ? 'card' : 'table'
+  }) // 'table' | 'card'
   const [reportProject, setReportProject] = useState(null)
   const [pendingFiles, setPendingFiles] = useState([])
   const [existingFiles, setExistingFiles] = useState([])
@@ -116,6 +124,20 @@ const Projects = () => {
   useEffect(() => {
     fetchSummary()
   }, [fetchSummary])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const media = window.matchMedia('(max-width: 768px)')
+    const onChange = (event) => {
+      setIsMobile(event.matches)
+      if (event.matches) {
+        setViewMode('card')
+      }
+    }
+    setIsMobile(media.matches)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [])
 
   const fetchProjects = useCallback(async () => {
     try {
@@ -775,17 +797,19 @@ const Projects = () => {
         }
         extra={
           <Space wrap>
-            <Button
-              type={viewMode === 'table' ? 'primary' : 'default'}
-              icon={viewMode === 'table' ? <AppstoreOutlined /> : <UnorderedListOutlined />}
-              onClick={() => setViewMode(viewMode === 'table' ? 'card' : 'table')}
-            >
-              {viewMode === 'table' ? 'Dạng thẻ' : 'Dạng bảng'}
-            </Button>
+            {!isMobile && (
+              <Button
+                type={viewMode === 'table' ? 'primary' : 'default'}
+                icon={viewMode === 'table' ? <AppstoreOutlined /> : <UnorderedListOutlined />}
+                onClick={() => setViewMode(viewMode === 'table' ? 'card' : 'table')}
+              >
+                {viewMode === 'table' ? 'Dạng thẻ' : 'Dạng bảng'}
+              </Button>
+            )}
             <Button icon={<ReloadOutlined />} onClick={() => { fetchProjects(); fetchSummary() }}>
               Tải lại
             </Button>
-            {canCreateProject && (
+            {canCreateProject && !isMobile && (
               <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
                 Thêm dự án
               </Button>
@@ -966,6 +990,15 @@ const Projects = () => {
           />
         )}
       </Card>
+
+      {isMobile && canCreateProject && (
+        <FloatButton
+          type="primary"
+          icon={<PlusOutlined />}
+          tooltip="Thêm dự án"
+          onClick={handleAdd}
+        />
+      )}
 
       {/* Form Modal */}
       <Modal

@@ -1075,3 +1075,239 @@
   color: #8c8c8c;
   font-size: 12px;
 }
+
+/* ── Mobile workspace cards ── */
+.project-mobile-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px;
+  min-height: 100%;
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
+}
+
+.project-mobile-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #dce8ff;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.project-mobile-schedule-toggle {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.project-mobile-filter-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.project-mobile-quick-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-mobile-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-mobile-node-list {
+  display: block;
+  padding-bottom: 84px;
+}
+
+.project-mobile-node-list-virtual {
+  border-radius: 12px;
+}
+
+.mobile-node-skeleton-wrap {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.mobile-node-skeleton {
+  border: 1px solid #dce6f7;
+  border-radius: 12px;
+  padding: 12px;
+  background: linear-gradient(180deg, #f7fbff 0%, #ffffff 100%);
+  box-shadow: 0 1px 4px rgba(15, 28, 56, 0.08);
+}
+
+.mobile-node-swipe-wrap {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.mobile-node-swipe-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: stretch;
+  width: 132px;
+}
+
+.mobile-node-swipe-actions .ant-btn {
+  border: none;
+  border-radius: 0;
+  width: 66px;
+  height: 100%;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.mobile-node-swipe-edit {
+  background: #1677ff;
+}
+
+.mobile-node-swipe-edit:hover,
+.mobile-node-swipe-edit:focus {
+  background: #1765d1 !important;
+  color: #ffffff !important;
+}
+
+.mobile-node-swipe-delete {
+  background: #ff4d4f;
+}
+
+.mobile-node-swipe-delete:hover,
+.mobile-node-swipe-delete:focus {
+  background: #d9363e !important;
+  color: #ffffff !important;
+}
+
+.mobile-node-card {
+  border: 1px solid #d9d9d9;
+  border-radius: 12px;
+  padding: 10px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 28, 56, 0.08);
+  position: relative;
+  z-index: 1;
+  transition: transform 160ms ease;
+  touch-action: pan-y;
+}
+
+.mobile-node-card-hit {
+  cursor: pointer;
+}
+
+.mobile-node-card.mobile-node-phase {
+  border-color: #b79dff;
+  background: linear-gradient(180deg, #f9f6ff 0%, #ffffff 100%);
+}
+
+.mobile-node-card.mobile-node-item {
+  border-color: #8bcf9e;
+  background: linear-gradient(180deg, #f4fff8 0%, #ffffff 100%);
+}
+
+.mobile-node-card.mobile-node-task {
+  border-color: #88c9ff;
+  background: linear-gradient(180deg, #f3faff 0%, #ffffff 100%);
+}
+
+.mobile-node-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.mobile-node-expand-btn {
+  width: 22px !important;
+  min-width: 22px !important;
+  padding: 0 !important;
+}
+
+.mobile-node-expand-placeholder {
+  display: inline-block;
+  width: 22px;
+}
+
+.mobile-node-type-tag {
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.mobile-node-card-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f1c38;
+  margin-bottom: 6px;
+  line-height: 1.35;
+}
+
+.mobile-node-card-meta {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  color: #4f5c76;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.mobile-node-progress-row {
+  margin-bottom: 8px;
+}
+
+.mobile-node-progress-title {
+  font-size: 12px;
+  color: #274c77;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.mobile-node-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  overflow-x: auto;
+}
+
+.mobile-workspace-fab-group {
+  right: 16px;
+  bottom: 20px;
+}
+
+.mobile-action-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mobile-action-sheet-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mobile-action-sheet-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #22324e;
+  margin-bottom: 2px;
+}
+
+.mobile-action-sheet-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (min-width: 769px) {
+  .project-mobile-workspace {
+    display: none;
+  }
+}

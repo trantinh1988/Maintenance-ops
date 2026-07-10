@@ -31,20 +31,28 @@ function normalizeGraceMinutes(value, fallback = DEFAULT_AFTER_HOURS_GRACE_MINUT
   return n
 }
 
+function sanitizeOffWeekdays(days) {
+  if (!Array.isArray(days)) return [...DEFAULT_OFF_WEEKDAYS]
+  const normalized = [...new Set(days
+    .map((d) => parseInt(d, 10))
+    .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6 && d !== 6))]
+  return normalized
+}
+
 export function getWorkScheduleConfig() {
   return { ...workScheduleConfig, offWeekdays: [...(workScheduleConfig.offWeekdays || DEFAULT_OFF_WEEKDAYS)] }
 }
 
 export function setWorkScheduleConfig(config) {
   if (!config) return
-  const saturdayOff = config.saturdayOff ?? workScheduleConfig.saturdayOff ?? false
+  const saturdayOff = false
   const sundayOff = config.sundayOff ?? workScheduleConfig.sundayOff ?? true
   const afterHoursGraceMinutes = normalizeGraceMinutes(
     config.afterHoursGraceMinutes,
     workScheduleConfig.afterHoursGraceMinutes ?? DEFAULT_AFTER_HOURS_GRACE_MINUTES,
   )
   const offWeekdays = Array.isArray(config.offWeekdays)
-    ? config.offWeekdays
+    ? sanitizeOffWeekdays(config.offWeekdays)
     : buildOffWeekdays(saturdayOff, sundayOff)
 
   workScheduleConfig = {
@@ -59,7 +67,6 @@ export function setWorkScheduleConfig(config) {
 
 function buildOffWeekdays(saturdayOff, sundayOff) {
   const days = []
-  if (saturdayOff !== false) days.push(6)
   if (sundayOff !== false) days.push(0)
   return days
 }
@@ -84,7 +91,7 @@ export function parseWorkScheduleSettingsFromApi(data) {
   const start = parseHourFromTimeValue(data.business_hour_start)
   const end = parseHourFromTimeValue(data.business_hour_end)
   const afterHoursGraceMinutes = normalizeGraceMinutes(data.after_hours_grace_minutes)
-  const saturdayOff = data.saturday_off === true
+  const saturdayOff = false
   const sundayOff = data.sunday_off !== false
   return {
     businessHourStart: start ?? DEFAULT_BUSINESS_HOUR_START,
@@ -275,6 +282,18 @@ export function getOvertimeNoteForDay(notes, dayStr) {
   return formatOvertimeNoteEntry(notes[dayStr])
 }
 
+/**
+ * Loại bỏ OT thứ 7 tự động từ dữ liệu cũ, nhưng vẫn giữ thứ 7 nếu có ghi chú OT thủ công.
+ */
+export function sanitizeSaturdayOvertimeDates(rawDates, notes = {}) {
+  const notesMap = notes && typeof notes === 'object' ? notes : {}
+  return normalizeDateList(rawDates).filter((d) => {
+    const day = dayjs(d)
+    if (!day.isValid() || day.day() !== 6) return true
+    return Boolean(formatOvertimeNoteEntry(notesMap[d]))
+  })
+}
+
 export function buildOvertimeNotePayload({ timeFrom, timeTo, note }) {
   return {
     time_from: timeFrom,
@@ -310,17 +329,8 @@ export function parseTimePeriodString(period) {
 /** Giá trị khởi tạo form ghi chú ngoài giờ từ dòng lịch (đã lưu hoặc mặc định CN). */
 export function getOvertimeNoteFormDefaults(record, config = workScheduleConfig) {
   const ot = getOvertimeExportFields(record, config)
-  const parsed = parseTimePeriodString(ot.overtime_time_period)
-  const startH = parsed?.startH ?? config.businessHourStart ?? DEFAULT_BUSINESS_HOUR_START
-  const startM = parsed?.startM ?? 0
-  const endH = parsed?.endH ?? config.businessHourEnd ?? DEFAULT_BUSINESS_HOUR_END
-  const endM = parsed?.endM ?? 0
-  const base = dayjs().startOf('day')
   return {
-    overtimeTimeRange: [
-      base.hour(startH).minute(startM).second(0),
-      base.hour(endH).minute(endM).second(0),
-    ],
+    overtimeTimeRange: null,
     note: ot.overtime_note_text !== '-' ? ot.overtime_note_text : '',
   }
 }
