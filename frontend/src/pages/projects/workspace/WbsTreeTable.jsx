@@ -25,9 +25,31 @@ import {
 const NAME_COLUMN_DEFAULT_WIDTH = 240
 const NAME_COLUMN_MIN_WIDTH = 120
 const NAME_COLUMN_MAX_WIDTH = 560
+const WBS_GANTT_SYNC_SPACER_HEIGHT = 33
+const WBS_HEADER_HEIGHT = 88
+const WBS_BODY_MIN_HEIGHT = ROW_HEIGHT * 4
 
 /** Sum of columns that are not user-resizable (excludes name column). */
 const WBS_STATIC_COLUMNS_WIDTH = 564
+
+const isScrollableElement = (el) => {
+  if (!el) return false
+  return el.scrollHeight - el.clientHeight > 1
+}
+
+const resolveWbsScrollElement = (rootEl) => {
+  if (!rootEl) return null
+
+  const body = rootEl.querySelector('.ant-table-body')
+  const virtualHolder = rootEl.querySelector('.ant-table-tbody-virtual-holder')
+  const content = rootEl.querySelector('.ant-table-content')
+
+  if (isScrollableElement(body)) return body
+  if (isScrollableElement(virtualHolder)) return virtualHolder
+  if (isScrollableElement(content)) return content
+
+  return body || virtualHolder || content || null
+}
 
 const createColumnResizeHandler = (getWidth, setWidth, minWidth, maxWidth) => (e) => {
   e.preventDefault()
@@ -168,6 +190,7 @@ const WbsTreeTable = ({
   const [isEditing, setIsEditing] = useState(false)
   const [pinnedActionsKey, setPinnedActionsKey] = useState(null)
   const [nameColumnWidth, setNameColumnWidth] = useState(NAME_COLUMN_DEFAULT_WIDTH)
+  const [tableScrollY, setTableScrollY] = useState(480)
 
   const nameColumnWidthRef = useRef(nameColumnWidth)
   nameColumnWidthRef.current = nameColumnWidth
@@ -191,20 +214,47 @@ const WbsTreeTable = ({
 
   useEffect(() => {
     if (!scrollRef) return undefined
+
+    let lastEl = null
     const attach = () => {
-      const body = tableWrapRef.current?.querySelector('.ant-table-body')
-      if (body) scrollRef.current = body
+      const nextEl = resolveWbsScrollElement(tableWrapRef.current)
+      if (!nextEl || nextEl === lastEl) return
+      lastEl = nextEl
+      scrollRef.current = nextEl
     }
+
     attach()
-    const t = setTimeout(attach, 100)
-    const interval = setInterval(attach, 300)
-    const stop = setTimeout(() => clearInterval(interval), 2500)
+    const interval = setInterval(attach, 250)
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(attach)
+        : null
+    mo?.observe(tableWrapRef.current, { childList: true, subtree: true })
+
     return () => {
-      clearTimeout(t)
       clearInterval(interval)
-      clearTimeout(stop)
+      mo?.disconnect()
     }
   }, [scrollRef, treeData, expandedRowKeys])
+
+  useEffect(() => {
+    const wrapEl = tableWrapRef.current
+    if (!wrapEl) return undefined
+
+    const recalcScrollHeight = () => {
+      const next = Math.max(
+        WBS_BODY_MIN_HEIGHT,
+        wrapEl.clientHeight - WBS_GANTT_SYNC_SPACER_HEIGHT - WBS_HEADER_HEIGHT
+      )
+      setTableScrollY(next)
+    }
+
+    recalcScrollHeight()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(recalcScrollHeight) : null
+    ro?.observe(wrapEl)
+
+    return () => ro?.disconnect()
+  }, [])
 
   useEffect(() => {
     if (visibleRows.length && !focusedCell.rowKey) {
@@ -668,7 +718,7 @@ const WbsTreeTable = ({
         }}
         scroll={{
           x: nameColumnWidth + WBS_STATIC_COLUMNS_WIDTH,
-          y: 'calc(100vh - 333px)',
+          y: tableScrollY,
         }}
       />
     </div>
