@@ -85,18 +85,44 @@ const writePreviewPage = (win, objectUrl, fileName) => {
   <title>${safeFileName}</title>
   <style>
     html, body { margin: 0; height: 100%; background: #111; color: #fff; font-family: Arial, sans-serif; }
-    .bar { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; background: #1f1f1f; box-sizing: border-box; }
+    .bar { height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; background: #1f1f1f; box-sizing: border-box; }
     .name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70vw; }
-    .actions a { color: #fff; text-decoration: none; font-size: 13px; border: 1px solid #666; padding: 4px 8px; border-radius: 6px; }
+    .actions { display: inline-flex; gap: 6px; }
+    .actions button, .actions a { color: #fff; background: transparent; text-decoration: none; font-size: 13px; border: 1px solid #666; padding: 4px 8px; border-radius: 6px; }
+    .actions button:active, .actions a:active { opacity: 0.8; }
     iframe { width: 100%; height: calc(100% - 44px); border: 0; background: #fff; }
   </style>
 </head>
 <body>
   <div class="bar">
     <div class="name">${safeFileName}</div>
-    <div class="actions"><a href="${safeUrl}" download="${safeFileName}">Tải xuống</a></div>
+    <div class="actions">
+      <button type="button" id="btn-back">Quay lại</button>
+      <a href="${safeUrl}" download="${safeFileName}" id="btn-download">Tải xuống</a>
+    </div>
   </div>
   <iframe src="${safeUrl}" title="${safeFileName}"></iframe>
+  <script>
+    (function () {
+      var backBtn = document.getElementById('btn-back')
+      if (backBtn) {
+        backBtn.addEventListener('click', function () {
+          try {
+            if (window.opener && !window.opener.closed) {
+              window.opener.focus()
+              window.close()
+              return
+            }
+          } catch (e) {}
+          if (window.history.length > 1) {
+            window.history.back()
+            return
+          }
+          window.location.href = '/'
+        })
+      }
+    })()
+  </script>
 </body>
 </html>`)
   win.document.close()
@@ -118,18 +144,76 @@ const writePdfDataPreviewPage = (win, dataUrl, fileName) => {
   <title>${safeFileName}</title>
   <style>
     html, body { margin: 0; height: 100%; background: #111; color: #fff; font-family: Arial, sans-serif; }
-    .bar { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; background: #1f1f1f; box-sizing: border-box; }
+    .bar { height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; background: #1f1f1f; box-sizing: border-box; }
     .name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 66vw; }
-    .actions a { color: #fff; text-decoration: none; font-size: 13px; border: 1px solid #666; padding: 4px 8px; border-radius: 6px; }
+    .actions { display: inline-flex; gap: 6px; }
+    .actions button, .actions a { color: #fff; background: transparent; text-decoration: none; font-size: 13px; border: 1px solid #666; padding: 4px 8px; border-radius: 6px; }
+    .actions button:active, .actions a:active { opacity: 0.8; }
     .viewer { width: 100%; height: calc(100% - 44px); border: 0; background: #fff; }
   </style>
 </head>
 <body>
   <div class="bar">
     <div class="name">${safeFileName}</div>
-    <div class="actions"><a href="${safeUrl}" download="${safeFileName}">Tải xuống</a></div>
+    <div class="actions">
+      <button type="button" id="btn-back">Quay lại</button>
+      <button type="button" id="btn-save">Lưu tệp</button>
+    </div>
   </div>
   <embed class="viewer" src="${safeUrl}" type="application/pdf" />
+  <script>
+    (function () {
+      var dataUrl = ${JSON.stringify(dataUrl)}
+      var fileName = ${JSON.stringify(fileName || 'tai-lieu.pdf')}
+
+      function backToApp() {
+        try {
+          if (window.opener && !window.opener.closed) {
+            window.opener.focus()
+            window.close()
+            return
+          }
+        } catch (e) {}
+        if (window.history.length > 1) {
+          window.history.back()
+          return
+        }
+        window.location.href = '/'
+      }
+
+      async function saveFile() {
+        try {
+          var response = await fetch(dataUrl)
+          var blob = await response.blob()
+          var file = new File([blob], fileName, { type: 'application/pdf' })
+
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: fileName })
+            return
+          }
+
+          var link = document.createElement('a')
+          link.href = dataUrl
+          link.download = fileName
+          document.body.appendChild(link)
+          link.click()
+          document.body.removeChild(link)
+        } catch (e) {
+          var fallback = document.createElement('a')
+          fallback.href = dataUrl
+          fallback.target = '_blank'
+          fallback.rel = 'noopener noreferrer'
+          fallback.click()
+        }
+      }
+
+      var backBtn = document.getElementById('btn-back')
+      if (backBtn) backBtn.addEventListener('click', backToApp)
+
+      var saveBtn = document.getElementById('btn-save')
+      if (saveBtn) saveBtn.addEventListener('click', saveFile)
+    })()
+  </script>
 </body>
 </html>`)
   win.document.close()
