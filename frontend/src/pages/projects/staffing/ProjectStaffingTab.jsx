@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Space } from 'antd'
-import { FileExcelOutlined, FilePdfOutlined } from '@ant-design/icons'
+import { Alert, Button, Drawer, Space } from 'antd'
+import { ArrowLeftOutlined, FileExcelOutlined, FilePdfOutlined } from '@ant-design/icons'
 import StaffingWbsTree from './StaffingWbsTree'
 import StaffingTaskGrid from './StaffingTaskGrid'
+import MobileStaffingTaskPicker from './MobileStaffingTaskPicker'
 import StaffingReportExportModal from '../report/StaffingReportExportModal'
 import {
   findFirstStaffingTask,
@@ -31,11 +32,33 @@ const ProjectStaffingTab = ({
   const [selectedKey, setSelectedKey] = useState(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportFormat, setExportFormat] = useState('pdf')
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
+  )
+  const [mobileGridOpen, setMobileGridOpen] = useState(false)
+  const [drawerHeight, setDrawerHeight] = useState(
+    typeof window !== 'undefined' ? window.innerHeight : 800
+  )
 
   const openExport = (fmt) => {
     setExportFormat(fmt)
     setExportOpen(true)
   }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const media = window.matchMedia('(max-width: 768px)')
+    const updateMobile = (e) => setIsMobile(e.matches)
+    media.addEventListener('change', updateMobile)
+    return () => media.removeEventListener('change', updateMobile)
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const updateH = () => setDrawerHeight(window.innerHeight)
+    window.addEventListener('resize', updateH)
+    return () => window.removeEventListener('resize', updateH)
+  }, [])
 
   useEffect(() => {
     if (focusTaskId) {
@@ -75,6 +98,7 @@ const ProjectStaffingTab = ({
   const handleSelectTask = (entityId, key) => {
     setSelectedTaskId(entityId)
     setSelectedKey(key)
+    if (isMobile) setMobileGridOpen(true)
   }
 
   if (!treeNodes.length) {
@@ -92,33 +116,75 @@ const ProjectStaffingTab = ({
     <div className="project-staffing-tab">
       <div className="staffing-tab-toolbar">
         <Space wrap>
-          <Button icon={<FilePdfOutlined />} onClick={() => openExport('pdf')}>
-            PDF nhân công
+          <Button icon={<FilePdfOutlined />} onClick={() => openExport('pdf')} title="PDF nhân công">
+            {!isMobile && 'PDF nhân công'}
           </Button>
-          <Button icon={<FileExcelOutlined />} onClick={() => openExport('excel')}>
-            Excel nhân công
+          <Button icon={<FileExcelOutlined />} onClick={() => openExport('excel')} title="Excel nhân công">
+            {!isMobile && 'Excel nhân công'}
           </Button>
         </Space>
       </div>
-      <div className="staffing-tab-layout">
-        <aside className="staffing-tab-sidebar">
-          <div className="staffing-sidebar-title">Cây WBS</div>
-          <StaffingWbsTree
-            treeData={treeNodes}
-            selectedKey={selectedKey}
+
+      {isMobile ? (
+        <>
+          <MobileStaffingTaskPicker
+            treeNodes={treeNodes}
+            selectedTaskId={selectedTaskId}
             onSelectTask={handleSelectTask}
           />
-        </aside>
-        <main className="staffing-tab-main">
-          <StaffingTaskGrid
-            taskNode={taskNode}
-            taskRecord={taskRecord}
-            users={users}
-            canEdit={canEdit}
-            onSaved={onRefresh}
-          />
-        </main>
-      </div>
+          <Drawer
+            open={mobileGridOpen}
+            placement="bottom"
+            height={drawerHeight}
+            title={null}
+            closable={false}
+            styles={{
+              body: { padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' },
+              header: { display: 'none', padding: 0 },
+            }}
+          >
+            <div className="staffing-mobile-drawer-header">
+              <Button
+                type="text"
+                icon={<ArrowLeftOutlined />}
+                onClick={() => setMobileGridOpen(false)}
+              >
+                Chọn công việc khác
+              </Button>
+            </div>
+            <div style={{ flex: 1, overflow: 'auto', padding: '10px 12px 24px' }}>
+              <StaffingTaskGrid
+                taskNode={taskNode}
+                taskRecord={taskRecord}
+                users={users}
+                canEdit={canEdit}
+                onSaved={() => { onRefresh?.(); setMobileGridOpen(false) }}
+                isMobile
+              />
+            </div>
+          </Drawer>
+        </>
+      ) : (
+        <div className="staffing-tab-layout">
+          <aside className="staffing-tab-sidebar">
+            <div className="staffing-sidebar-title">Cây WBS</div>
+            <StaffingWbsTree
+              treeData={treeNodes}
+              selectedKey={selectedKey}
+              onSelectTask={handleSelectTask}
+            />
+          </aside>
+          <main className="staffing-tab-main">
+            <StaffingTaskGrid
+              taskNode={taskNode}
+              taskRecord={taskRecord}
+              users={users}
+              canEdit={canEdit}
+              onSaved={onRefresh}
+            />
+          </main>
+        </div>
+      )}
       <StaffingReportExportModal
         open={exportOpen}
         projectId={projectId}

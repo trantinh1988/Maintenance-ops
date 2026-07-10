@@ -3,6 +3,12 @@
  */
 import { isProjectManagerRole } from '../../utils/permissions'
 
+/** Dự án đã kết thúc — không cho phép chỉnh sửa với role project_manager */
+const LOCKED_STATUSES = ['accepted', 'closed']
+
+const isProjectLocked = (project) =>
+  project != null && LOCKED_STATUSES.includes(project.status)
+
 export function resolveProjectAccess(user, projectAssignments = [], project = null) {
   if (!user) {
     return { role: 'none', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
@@ -13,6 +19,10 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
   }
 
   if (isProjectManagerRole(user)) {
+    // Dự án đã nghiệm thu / đóng → chỉ xem, không chỉnh sửa
+    if (isProjectLocked(project)) {
+      return { role: 'manager', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
+    }
     return {
       role: 'manager',
       canEditProject: true,
@@ -23,6 +33,10 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
   }
 
   if (project?.project_manager === user.id) {
+    // Dự án đã nghiệm thu / đóng → chỉ xem
+    if (isProjectLocked(project)) {
+      return { role: 'manager', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
+    }
     return { role: 'manager', canEditProject: true, canManageTeam: true, canDeleteProject: false, isObserver: false }
   }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
   Drawer,
@@ -24,6 +24,8 @@ import {
   RightOutlined,
   PercentageOutlined,
   SearchOutlined,
+  ExpandAltOutlined,
+  ShrinkOutlined,
 } from '@ant-design/icons'
 import { VariableSizeList as List } from 'react-window'
 import dayjs from 'dayjs'
@@ -35,6 +37,7 @@ import {
   getOptionLabel,
 } from '../constants'
 import ScheduleModeToggle from './ScheduleModeToggle'
+import PhaseDetailDrawer from './PhaseDetailDrawer'
 
 const STATUS_FILTER_OPTIONS = [
   { value: 'all', label: 'Tất cả trạng thái' },
@@ -51,13 +54,19 @@ const NODE_TYPE_META = {
 const BRANCH_SKELETON_COUNT = 2
 const BRANCH_SKELETON_DELAY_MS = 420
 const SKELETON_ROW_HEIGHT = 152
-
-const getNodeRowHeight = (node) => {
-  if (!node) return 180
-  if (node.nodeType === NODE_TYPES.PHASE) return 174
-  if (node.nodeType === NODE_TYPES.ITEM) return 186
-  if (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) return 212
-  return 184
+const MOBILE_CHARS_PER_LINE = 24
+const MOBILE_EXTRA_LINE_PX = 22
+const NODE_BASE_HEIGHT = {
+  [NODE_TYPES.PHASE]: 128,
+  [NODE_TYPES.ITEM]: 140,
+  [NODE_TYPES.TASK]: 168,
+  [NODE_TYPES.SUBTASK]: 168,
+}
+const getEstimatedRowHeight = (node) => {
+  if (!node) return 172
+  const base = NODE_BASE_HEIGHT[node.nodeType] ?? 152
+  const extraLines = Math.max(0, Math.ceil((node.name || '').length / MOBILE_CHARS_PER_LINE) - 1)
+  return base + extraLines * MOBILE_EXTRA_LINE_PX + 8
 }
 
 const canAddChildNode = (node) => (
@@ -76,9 +85,9 @@ const getStatusOptionsByNodeType = (nodeType) => {
 const formatDate = (value) => (value ? dayjs(value).format('DD/MM/YYYY') : '—')
 
 const formatRemaining = (value) => {
-  if (value == null) return '—'
+  if (value == null) return ''
   if (value < 0) return `Quá hạn ${Math.abs(value)} ngày`
-  if (value === 0) return 'Đến hạn'
+  if (value === 0) return ''
   return `Còn ${value} ngày`
 }
 
@@ -190,6 +199,11 @@ const collectExpandableFromTree = (nodes = [], parentKey = null, acc = {}) => {
   return acc
 }
 
+const VirtualListInner = forwardRef(({ style, ...rest }, ref) => (
+  <div ref={ref} style={{ ...style, paddingBottom: 96 }} {...rest} />
+))
+VirtualListInner.displayName = 'VirtualListInner'
+
 const MobileNodeSkeleton = ({ depth = 0 }) => (
   <div className="mobile-node-skeleton-wrap" style={{ marginLeft: depth > 0 ? 8 : 0 }}>
     <div className="mobile-node-skeleton">
@@ -210,8 +224,13 @@ const MobileNodeCard = ({
   onOpenProgress,
   onSelectNode,
   onPrefetchNearby,
+  onHeightMeasured,
+  onOpenDrawer,
 }) => {
   const SWIPE_ACTION_WIDTH = 132
+  const cardWrapRef = useRef(null)
+  const cardSlideRef = useRef(null)
+  const touchCurrentOffsetRef = useRef(0)
   const hasChildren = (node.children || []).length > 0
   const expanded = expandedKeys.has(node.key)
   const typeMeta = NODE_TYPE_META[node.nodeType] || { label: 'Mục', className: 'mobile-node-default' }
@@ -222,10 +241,24 @@ const MobileNodeCard = ({
   const [touchStartY, setTouchStartY] = useState(0)
   const [touchStartOffset, setTouchStartOffset] = useState(0)
   const [isDragging, setIsDragging] = useState(false)
+
+  useEffect(() => {
+    const el = cardWrapRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(() => {
+      onHeightMeasured?.(node.key, Math.ceil(el.offsetHeight) + 8)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [node.key, onHeightMeasured])
   const showProgressControl = (
     (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK)
     && canEdit
   )
+  const assigneeCount = (node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK)
+    ? (node.raw?.assignments?.length
+      || (node.assignees ? node.assignees.split(',').filter((s) => s.trim()).length : 0))
+    : 0
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 
@@ -235,7 +268,7 @@ const MobileNodeCard = ({
     if (!touch) return
     setTouchStartX(touch.clientX)
     setTouchStartY(touch.clientY)
-    setTouchStartOffset(offsetX)
+    setTouchStartOffset(touchCurrentOffsetRef.current)
     setIsDragging(true)
   }
 
@@ -246,29 +279,49 @@ const MobileNodeCard = ({
     const deltaX = touch.clientX - touchStartX
     const deltaY = touch.clientY - touchStartY
     if (Math.abs(deltaY) > Math.abs(deltaX)) return
-
     const nextOffset = clamp(touchStartOffset + deltaX, -SWIPE_ACTION_WIDTH, 0)
-    setOffsetX(nextOffset)
+    touchCurrentOffsetRef.current = nextOffset
+    if (cardSlideRef.current) {
+      cardSlideRef.current.style.transition = 'none'
+      cardSlideRef.current.style.transform = `translateX(${nextOffset}px)`
+    }
   }
 
   const handleTouchEnd = () => {
     if (!isDragging || !canEdit) return
     setIsDragging(false)
-    setOffsetX((prev) => (prev <= -SWIPE_ACTION_WIDTH / 2 ? -SWIPE_ACTION_WIDTH : 0))
+    const cur = touchCurrentOffsetRef.current
+    const finalOffset = cur <= -SWIPE_ACTION_WIDTH / 2 ? -SWIPE_ACTION_WIDTH : 0
+    touchCurrentOffsetRef.current = finalOffset
+    if (cardSlideRef.current) {
+      cardSlideRef.current.style.transition = 'transform 200ms ease'
+      cardSlideRef.current.style.transform = `translateX(${finalOffset}px)`
+    }
+    setOffsetX(finalOffset)
   }
 
-  const closeSwipe = () => setOffsetX(0)
+  const closeSwipe = () => {
+    touchCurrentOffsetRef.current = 0
+    if (cardSlideRef.current) {
+      cardSlideRef.current.style.transition = 'transform 200ms ease'
+      cardSlideRef.current.style.transform = 'translateX(0px)'
+    }
+    setOffsetX(0)
+  }
 
   const handleNodeTap = () => {
     onSelectNode?.(node)
-    if (offsetX < 0) {
+    if (touchCurrentOffsetRef.current < 0) {
       closeSwipe()
       return
+    }
+    if (node.nodeType === NODE_TYPES.PHASE) {
+      onOpenDrawer?.(node.key)
     }
   }
 
   return (
-    <div className="mobile-node-swipe-wrap" style={{ marginLeft: depth > 0 ? 8 : 0 }}>
+    <div ref={cardWrapRef} className="mobile-node-swipe-wrap" style={{ marginLeft: depth > 0 ? 8 : 0 }}>
       {canEdit && (
         <div className="mobile-node-swipe-actions" aria-hidden={offsetX === 0}>
           <Button
@@ -305,8 +358,8 @@ const MobileNodeCard = ({
       )}
 
       <div
-        className={`mobile-node-card ${typeMeta.className}`}
-        style={{ transform: `translateX(${offsetX}px)` }}
+        ref={cardSlideRef}
+        className={`mobile-node-card ${typeMeta.className} mobile-node-status-${node.status || 'pending'}`}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
@@ -322,7 +375,11 @@ const MobileNodeCard = ({
                   className="mobile-node-expand-btn"
                   onClick={(event) => {
                     event.stopPropagation()
-                    onToggle(node)
+                    if (node.nodeType === NODE_TYPES.PHASE && onOpenDrawer) {
+                      onOpenDrawer(node.key)
+                    } else {
+                      onToggle(node)
+                    }
                   }}
                   onTouchStart={() => onPrefetchNearby?.(node)}
                   onMouseEnter={() => onPrefetchNearby?.(node)}
@@ -333,20 +390,37 @@ const MobileNodeCard = ({
               <Tag color={getOptionColor(statusOptions, node.status)}>
                 {getOptionLabel(statusOptions, node.status)}
               </Tag>
+              {(node.nodeType === NODE_TYPES.PHASE || node.nodeType === NODE_TYPES.ITEM) && (
+                <span style={{ fontSize: 12, fontWeight: 700, color: '#1677ff', marginLeft: 2, flexShrink: 0 }}>
+                  {node.progressPercent || 0}%
+                </span>
+              )}
             </Space>
           </div>
 
           <div className="mobile-node-card-name">{node.name}</div>
 
           <div className="mobile-node-card-meta">
-            <span>Bắt đầu: {formatDate(node.startDate)}</span>
-            <span>Kết thúc: {formatDate(node.finishDate)}</span>
-            <span>{formatRemaining(node.remainingDays)}</span>
+            <span>
+              {formatDate(node.startDate)}
+              {' → '}
+              {formatDate(node.finishDate)}
+            </span>
+            {formatRemaining(node.remainingDays) && (
+              <span>{formatRemaining(node.remainingDays)}</span>
+            )}
           </div>
 
           {(node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) && (
             <div className="mobile-node-progress-row">
-              <div className="mobile-node-progress-title">Tiến độ thực tế: {node.progressPercent || 0}%</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <span className="mobile-node-progress-title">Tiến độ: {node.progressPercent || 0}%</span>
+                {assigneeCount > 0 && (
+                  <Tag color="cyan" style={{ margin: 0, fontSize: 11, borderRadius: 999, padding: '0 6px' }}>
+                    NS: {assigneeCount}
+                  </Tag>
+                )}
+              </div>
               <Progress percent={node.progressPercent || 0} size="small" showInfo={false} />
             </div>
           )}
@@ -357,13 +431,12 @@ const MobileNodeCard = ({
                 type="text"
                 size="small"
                 icon={<EditOutlined />}
+                title="Sửa"
                 onClick={(event) => {
                   event.stopPropagation()
                   onEditNode(node)
                 }}
-              >
-                Sửa
-              </Button>
+              />
             )}
 
             {canEdit && canAddChildNode(node) && (
@@ -371,13 +444,12 @@ const MobileNodeCard = ({
                 type="text"
                 size="small"
                 icon={<PlusOutlined />}
+                title="Thêm con"
                 onClick={(event) => {
                   event.stopPropagation()
                   onAddChild(node)
                 }}
-              >
-                Thêm con
-              </Button>
+              />
             )}
 
             {showProgressControl && (
@@ -385,13 +457,12 @@ const MobileNodeCard = ({
                 type="text"
                 size="small"
                 icon={<PercentageOutlined />}
+                title="Cập nhật tiến độ"
                 onClick={(event) => {
                   event.stopPropagation()
                   onOpenProgress(node)
                 }}
-              >
-                % tiến độ
-              </Button>
+              />
             )}
 
             {canEdit && (
@@ -407,10 +478,9 @@ const MobileNodeCard = ({
                   danger
                   size="small"
                   icon={<DeleteOutlined />}
+                  title="Xóa"
                   onClick={(event) => event.stopPropagation()}
-                >
-                  Xóa
-                </Button>
+                />
               </Popconfirm>
             )}
           </div>
@@ -442,7 +512,10 @@ const MobileProjectWorkspace = ({
   const [quickFilters, setQuickFilters] = useState({ overdue: false, mine: false, thisWeek: false })
   const [expandedRowKeys, setExpandedRowKeys] = useState([])
   const [branchLoadingMap, setBranchLoadingMap] = useState({})
-  const [viewportHeight, setViewportHeight] = useState(() => (typeof window === 'undefined' ? 640 : window.innerHeight))
+  const [listContainerHeight, setListContainerHeight] = useState(400)
+  const nodeListRef = useRef(null)
+  const [phaseDrawerKey, setPhaseDrawerKey] = useState(null)
+  const [phaseDrawerOpen, setPhaseDrawerOpen] = useState(false)
   const [activeNode, setActiveNode] = useState(null)
   const [actionSheet, setActionSheet] = useState({ open: false, node: null })
   const [sheetProgress, setSheetProgress] = useState(0)
@@ -452,6 +525,10 @@ const MobileProjectWorkspace = ({
   const branchLoadingTimersRef = useRef(new Map())
   const prefetchedBranchKeysRef = useRef(new Set())
   const listRef = useRef(null)
+  const rowHeightCacheRef = useRef(new Map())
+  const prevRowKeysRef = useRef('')
+  const lastScrollOffsetRef = useRef(0)
+  const scrollDirectionRef = useRef('down')
 
   const rootChildren = useMemo(() => {
     if (!treeData?.length) return []
@@ -467,20 +544,38 @@ const MobileProjectWorkspace = ({
 
   const expandedSet = useMemo(() => new Set(expandedRowKeys), [expandedRowKeys])
   const expandableMetaByKey = useMemo(() => collectExpandableFromTree(filteredNodes), [filteredNodes])
+
+  const phaseDrawerNode = useMemo(() => {
+    if (!phaseDrawerKey) return null
+    const walk = (nodes) => {
+      for (const n of nodes) {
+        if (n.key === phaseDrawerKey) return n
+        if (n.children?.length) { const found = walk(n.children); if (found) return found }
+      }
+      return null
+    }
+    return walk(filteredNodes)
+  }, [phaseDrawerKey, filteredNodes])
   const virtualRows = useMemo(
     () => buildVirtualRows(filteredNodes, expandedSet, branchLoadingMap),
     [filteredNodes, expandedSet, branchLoadingMap]
   )
-  const virtualListHeight = useMemo(
-    () => Math.max(260, Math.min(700, viewportHeight - 350)),
-    [viewportHeight]
-  )
+  useEffect(() => {
+    if (phaseDrawerOpen && phaseDrawerKey && !phaseDrawerNode) {
+      setPhaseDrawerOpen(false)
+      setPhaseDrawerKey(null)
+    }
+  }, [phaseDrawerOpen, phaseDrawerKey, phaseDrawerNode])
 
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined
-    const handleResize = () => setViewportHeight(window.innerHeight)
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
+    const el = nodeListRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(() => {
+      const h = el.clientHeight
+      if (h > 50) setListContainerHeight(h)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [])
 
   useEffect(() => () => {
@@ -493,15 +588,50 @@ const MobileProjectWorkspace = ({
   }, [])
 
   useEffect(() => {
-    listRef.current?.resetAfterIndex(0, true)
+    const newKeys = virtualRows.map((r) => r.key).join(',')
+    if (prevRowKeysRef.current !== newKeys) {
+      rowHeightCacheRef.current.clear()
+      listRef.current?.resetAfterIndex(0, false)
+      prevRowKeysRef.current = newKeys
+    }
   }, [virtualRows])
 
   const getItemSize = useCallback((index) => {
     const row = virtualRows[index]
-    if (!row) return 180
+    if (!row) return 172
     if (row.kind === 'skeleton') return SKELETON_ROW_HEIGHT
-    return getNodeRowHeight(row.node)
+    const cached = rowHeightCacheRef.current.get(row.key)
+    if (cached !== undefined) return cached
+    return getEstimatedRowHeight(row.node)
   }, [virtualRows])
+
+  const handleHeightMeasured = useCallback((key, height) => {
+    if (rowHeightCacheRef.current.get(key) === height) return
+    rowHeightCacheRef.current.set(key, height)
+    const idx = virtualRows.findIndex((r) => r.key === key)
+    if (idx >= 0) listRef.current?.resetAfterIndex(idx, false)
+  }, [virtualRows])
+
+  const handleListScroll = useCallback(({ scrollOffset }) => {
+    const delta = scrollOffset - lastScrollOffsetRef.current
+    if (Math.abs(delta) > 8) {
+      scrollDirectionRef.current = delta > 0 ? 'down' : 'up'
+    }
+    lastScrollOffsetRef.current = scrollOffset
+    const avgH = 172
+    const firstVis = Math.max(0, Math.floor(scrollOffset / avgH))
+    const visCount = Math.ceil(listContainerHeight / avgH)
+    const lastVis = firstVis + visCount
+    const goingDown = scrollDirectionRef.current === 'down'
+    const rangeStart = goingDown ? lastVis : Math.max(0, firstVis - 6)
+    const rangeEnd = goingDown ? Math.min(virtualRows.length, lastVis + 6) : firstVis
+    for (let i = rangeStart; i < rangeEnd; i++) {
+      const row = virtualRows[i]
+      if (row?.kind === 'node' && expandableMetaByKey[row.node.key]) {
+        prefetchedBranchKeysRef.current.add(row.node.key)
+      }
+    }
+  }, [virtualRows, listContainerHeight, expandableMetaByKey])
 
   const totalStats = useMemo(() => {
     const counts = { phase: 0, item: 0, task: 0 }
@@ -704,6 +834,11 @@ const MobileProjectWorkspace = ({
     }
   }
 
+  const handleOpenPhaseDrawer = useCallback((phaseKey) => {
+    setPhaseDrawerKey(phaseKey)
+    setPhaseDrawerOpen(true)
+  }, [])
+
   const activeNodeTypeLabel = NODE_TYPE_META[activeNode?.nodeType]?.label || null
 
   const handleContextAdd = () => {
@@ -733,46 +868,46 @@ const MobileProjectWorkspace = ({
   return (
     <div className="project-mobile-workspace">
       <div className="project-mobile-toolbar">
-        <Space wrap size={6}>
-          {access?.canEditProject && (
-            <Button size="small" icon={<PlusOutlined />} onClick={() => onOpenPhaseModal?.()}>
-              Giai đoạn
-            </Button>
-          )}
-
+        <div className="project-mobile-toolbar-scroll">
           {access?.canEditProject && (
             <Button
               size="small"
-              icon={<PlusOutlined />}
+              icon={<PlusOutlined style={{ color: '#722ed1' }} />}
+              title="Thêm giai đoạn"
+              onClick={() => onOpenPhaseModal?.()}
+            />
+          )}
+          {access?.canEditProject && (
+            <Button
+              size="small"
+              icon={<PlusOutlined style={{ color: '#389e0d' }} />}
+              title="Thêm hạng mục"
               onClick={() => {
                 const firstPhase = phases?.[0]
                 if (firstPhase) onOpenItemModal?.(firstPhase.id)
                 else message.warning('Thêm giai đoạn trước')
               }}
-            >
-              Hạng mục
-            </Button>
+            />
           )}
-
           {(access?.canEditProject || access?.role === 'member') && (
-            <Button size="small" icon={<PlusOutlined />} onClick={() => onOpenTaskModal?.()}>
-              Công việc
-            </Button>
+            <Button
+              size="small"
+              icon={<PlusOutlined style={{ color: '#1677ff' }} />}
+              title="Thêm công việc"
+              onClick={() => onOpenTaskModal?.()}
+            />
           )}
-
-          <Button size="small" onClick={expandAll}>Mở rộng</Button>
-          <Button size="small" onClick={collapseAll}>Thu gọn</Button>
-        </Space>
-
-        {access?.canEditProject && (
-          <div className="project-mobile-schedule-toggle">
+          <Button size="small" icon={<ExpandAltOutlined />} title="Mở rộng" onClick={expandAll} />
+          <Button size="small" icon={<ShrinkOutlined />} title="Thu gọn" onClick={collapseAll} />
+          {access?.canEditProject && (
             <ScheduleModeToggle
               value={project?.schedule_mode}
               disabled={!access?.canEditProject}
               onChange={onScheduleModeChange}
+              iconOnly
             />
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       <div className="project-mobile-filter-row">
@@ -783,57 +918,51 @@ const MobileProjectWorkspace = ({
           placeholder="Tìm giai đoạn, hạng mục, công việc..."
           prefix={<SearchOutlined />}
         />
-        <Select
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={STATUS_FILTER_OPTIONS}
-        />
-        <div className="project-mobile-quick-filters">
-          <Button
-            size="small"
-            type={quickFilters.overdue ? 'primary' : 'default'}
-            onClick={() => setQuickFilters((prev) => ({ ...prev, overdue: !prev.overdue }))}
-          >
-            Quá hạn
-          </Button>
-          <Button
-            size="small"
-            type={quickFilters.mine ? 'primary' : 'default'}
-            onClick={() => setQuickFilters((prev) => ({ ...prev, mine: !prev.mine }))}
-          >
-            Việc của tôi
-          </Button>
-          <Button
-            size="small"
-            type={quickFilters.thisWeek ? 'primary' : 'default'}
-            onClick={() => setQuickFilters((prev) => ({ ...prev, thisWeek: !prev.thisWeek }))}
-          >
-            Tuần này
-          </Button>
+        <div className="project-mobile-filter-second-row">
+          <Select
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={STATUS_FILTER_OPTIONS}
+            style={{ flex: '0 0 130px' }}
+          />
+          <div className="project-mobile-quick-filters">
+            <Button
+              size="small"
+              type={quickFilters.overdue ? 'primary' : 'default'}
+              onClick={() => setQuickFilters((prev) => ({ ...prev, overdue: !prev.overdue }))}
+            >
+              Quá hạn
+            </Button>
+          </div>
         </div>
       </div>
 
       <div className="project-mobile-summary-row">
-        <Tag color="purple">Giai đoạn: {totalStats.phase}</Tag>
-        <Tag color="green">Hạng mục: {totalStats.item}</Tag>
-        <Tag color="blue">Công việc: {totalStats.task}</Tag>
-        {activeNodeTypeLabel && <Tag color="geekblue">Đang chọn: {activeNodeTypeLabel}</Tag>}
+        {project?.overall_progress != null && (
+          <Tag color="gold" style={{ fontWeight: 700 }}>DA: {project.overall_progress}%</Tag>
+        )}
+        <Tag color="purple">GĐ: {totalStats.phase}</Tag>
+        <Tag color="green">HM: {totalStats.item}</Tag>
+        <Tag color="blue">CV: {totalStats.task}</Tag>
+        {activeNodeTypeLabel && <Tag color="geekblue">{activeNodeTypeLabel}</Tag>}
       </div>
 
-      <div className="project-mobile-node-list">
+      <div ref={nodeListRef} className="project-mobile-node-list">
         {virtualRows.length === 0 ? (
           <Empty description="Không có dữ liệu phù hợp" />
         ) : (
           <List
             ref={listRef}
             className="project-mobile-node-list-virtual"
-            height={virtualListHeight}
+            height={listContainerHeight}
             width="100%"
             itemCount={virtualRows.length}
             itemSize={getItemSize}
-            estimatedItemSize={190}
+            estimatedItemSize={172}
             itemData={virtualRows}
             itemKey={(index, data) => data[index].key}
+            onScroll={handleListScroll}
+            innerElementType={VirtualListInner}
           >
             {({ index, style, data }) => {
               const row = data[index]
@@ -854,6 +983,8 @@ const MobileProjectWorkspace = ({
                       onOpenProgress={openProgressEditor}
                       onSelectNode={setActiveNode}
                       onPrefetchNearby={prefetchNearbyBranches}
+                      onHeightMeasured={handleHeightMeasured}
+                      onOpenDrawer={handleOpenPhaseDrawer}
                     />
                   )}
                 </div>
@@ -1027,6 +1158,18 @@ const MobileProjectWorkspace = ({
           </div>
         )}
       </Drawer>
+
+      <PhaseDetailDrawer
+        open={phaseDrawerOpen}
+        phase={phaseDrawerNode}
+        canEditNode={canEditNode}
+        onClose={() => setPhaseDrawerOpen(false)}
+        onEditNode={onEditNode}
+        onAddChild={onAddChild}
+        onDeleteNode={handleDeleteNode}
+        onSaveTask={onSaveTask}
+        onOpenItemModal={onOpenItemModal}
+      />
     </div>
   )
 }

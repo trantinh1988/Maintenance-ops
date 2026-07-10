@@ -17,7 +17,7 @@ const isTaskEmployee = (user) => user?.role === 'technician'
 
 const fmtDayHeader = (d) => dayjs(d).format('DD/MM')
 
-const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => {
+const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMobile }) => {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [staffingData, setStaffingData] = useState(null)
@@ -163,6 +163,10 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
 
   const summaryLabel = formatStaffingHeadcountLabel(staffingData?.staffing_summary)
 
+  const addableUsers = (users || []).filter(
+    (u) => isTaskEmployee(u) && !rowUserIds.includes(u.id),
+  )
+
   if (!taskNode) {
     return (
       <div className="staffing-grid-empty">
@@ -182,6 +186,120 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
     )
   }
 
+  // ─── Mobile layout ────────────────────────────────────────────
+  if (isMobile) {
+    return (
+      <div className="staffing-mobile-grid">
+        <div className="staffing-grid-header">
+          <div>
+            <div className="staffing-grid-title">{taskNode.name}</div>
+            <div className="staffing-grid-meta">
+              {dayjs(startDate).format('DD/MM/YYYY')} — {dayjs(finishDate).format('DD/MM/YYYY')}
+              {summaryLabel ? <span className="staffing-grid-summary"> · NS: {summaryLabel}</span> : null}
+            </div>
+          </div>
+          {canEdit && (
+            <Space>
+              <Button
+                size="small"
+                icon={<CopyOutlined />}
+                title="Sao chép ngày trước"
+                onClick={copyFromPreviousDay}
+              />
+              <Button
+                type="primary"
+                size="small"
+                icon={<SaveOutlined />}
+                loading={saving}
+                onClick={handleSave}
+              >
+                Lưu
+              </Button>
+            </Space>
+          )}
+        </div>
+
+        {loading ? (
+          <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
+        ) : (
+          <>
+            {rowUserIds.map((userId) => (
+              <div key={userId} className="staffing-mobile-user-row">
+                <div className="staffing-mobile-user-name">
+                  <span>{usersById[userId]?.full_name || usersById[userId]?.username || `#${userId}`}</span>
+                  {canEdit && (
+                    <Popconfirm
+                      title="Xóa nhân sự khỏi công việc?"
+                      description="Nhân sự sẽ bị gỡ sau khi bấm Lưu."
+                      onConfirm={() => removeUserFromGrid(userId)}
+                      okText="Xóa" cancelText="Hủy"
+                    >
+                      <Button type="text" danger size="small" icon={<DeleteOutlined />} />
+                    </Popconfirm>
+                  )}
+                </div>
+                <div className="staffing-mobile-dates-scroll">
+                  {dateColumns.map((d) => {
+                    const active = checked.get(userId)?.has(d) || false
+                    return (
+                      <button
+                        key={d}
+                        className={`staffing-date-chip${active ? ' active' : ''}`}
+                        onClick={() => toggleCell(userId, d)}
+                        disabled={!canEdit}
+                        aria-label={`${usersById[userId]?.full_name} ${d}`}
+                        type="button"
+                      >
+                        <span className="staffing-date-chip-day">{fmtDayHeader(d)}</span>
+                        <span className="staffing-date-chip-mark">{active ? '✓' : '—'}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+
+            <div className="staffing-mobile-user-row staffing-mobile-totals-row">
+              <div className="staffing-mobile-user-name"><strong>Tổng</strong></div>
+              <div className="staffing-mobile-dates-scroll">
+                {dateColumns.map((d) => (
+                  <span
+                    key={d}
+                    className={`staffing-date-chip total${(dailyTotals[d] || 0) > 0 ? ' has-staff' : ''}`}
+                  >
+                    <span className="staffing-date-chip-day">{fmtDayHeader(d)}</span>
+                    <span className="staffing-date-chip-mark">{dailyTotals[d] || 0}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {canEdit && (
+              <div className="staffing-mobile-add-user">
+                <Select
+                  showSearch
+                  allowClear
+                  placeholder="+ Thêm nhân sự"
+                  optionFilterProp="label"
+                  options={addableUsers.map((u) => ({
+                    value: u.id,
+                    label: u.full_name || u.username,
+                  }))}
+                  onChange={(id) => {
+                    if (id && !extraUserIds.includes(id) && !rowUserIds.includes(id)) {
+                      setExtraUserIds((prev) => [...prev, id])
+                    }
+                  }}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    )
+  }
+
+  // ─── Desktop layout ────────────────────────────────────────
   const columns = [
     {
       title: 'Nhân sự',
@@ -233,10 +351,6 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved }) => 
   ]
 
   const dataSource = rowUserIds.map((userId) => ({ key: userId, userId }))
-
-  const addableUsers = (users || []).filter(
-    (u) => isTaskEmployee(u) && !rowUserIds.includes(u.id),
-  )
 
   return (
     <div className="staffing-task-grid">

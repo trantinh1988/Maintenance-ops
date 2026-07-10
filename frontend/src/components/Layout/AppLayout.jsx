@@ -807,6 +807,7 @@ const AppLayout = () => {
             )}
           </div>
           <Space size={isMobile ? 'small' : 'large'}>
+            {user?.role !== 'project_manager' && (
             <Dropdown
               menu={{
                 items: notificationMenuItems,
@@ -853,6 +854,7 @@ const AppLayout = () => {
                 </div>
               </Badge>
             </Dropdown>
+            )}
             <Dropdown
               menu={{
                 items: userMenuItems,

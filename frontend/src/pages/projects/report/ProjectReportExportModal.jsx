@@ -65,6 +65,24 @@ const ProjectReportExportModal = ({
   const handleExport = async () => {
     if (!projectId || !validateExport()) return
 
+    // Mở cửa sổ ngay khi người dùng nhấn (đang trong ngữ cảnh gesture)
+    // Mobile browser sẽ block window.open() nếu gọi sau await
+    let printWindow = null
+    if (format === 'pdf') {
+      printWindow = window.open('', '_blank')
+      if (!printWindow) {
+        message.warning('Trình duyệt đã chặn popup. Cho phép popup cho trang này rồi thử lại.')
+        return
+      }
+      printWindow.document.write(
+        '<html><head><title>Đang tải báo cáo...</title></head>'
+        + '<body style="font-family:sans-serif;text-align:center;padding:60px 20px;color:#555">'
+        + '<p style="font-size:20px;margin-bottom:8px">⏳ Đang tải dữ liệu...</p>'
+        + '<p style="font-size:14px">Vui lòng chờ trong giây lát</p>'
+        + '</body></html>'
+      )
+    }
+
     setLoading(true)
     const hide = message.loading('Đang tải dữ liệu báo cáo (wbs-tree)...', 0)
     const exportOptions = buildExportOptions()
@@ -83,11 +101,17 @@ const ProjectReportExportModal = ({
 
       const logoHtml = await loadLogoHTML()
       const html = buildReportHtml(data, { ...exportOptions, logoHtml })
-      openReportPrintWindow(html)
+      if (printWindow) {
+        printWindow.document.open()
+        printWindow.document.write(html)
+        printWindow.document.close()
+        setTimeout(() => printWindow.print(), 400)
+      }
       message.success('Đang mở báo cáo PDF...')
       onClose?.()
     } catch (err) {
       hide()
+      if (printWindow) printWindow.close()
       message.error('Lỗi khi xuất báo cáo')
       console.error('[ProjectReportExport]', err)
     } finally {

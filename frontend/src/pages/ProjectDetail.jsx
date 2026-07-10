@@ -92,9 +92,13 @@ const ProjectDetail = () => {
   const { id } = useParams()
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
+  const isProjectManager = user?.role === 'project_manager'
   const [loading, setLoading] = useState(true)
   const [project, setProject] = useState(null)
   const [stats, setStats] = useState(null)
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
+  )
   const [phases, setPhases] = useState([])
   const [tasks, setTasks] = useState([])
   const [assignments, setAssignments] = useState([])
@@ -369,6 +373,13 @@ const ProjectDetail = () => {
   useEffect(() => {
     if (project) loadProjectDocuments()
   }, [project, loadProjectDocuments])
+
+  // Reset sang workspace nếu vai trò bị hạn chế đang ở tab không được phép (phải ở trước early return)
+  useEffect(() => {
+    if (isProjectManager && ['overview', 'team'].includes(activeTab)) {
+      setActiveTab('workspace')
+    }
+  }, [isProjectManager, activeTab])
 
   // --- Phase CRUD ---
   const openPhaseModal = (phase = null) => {
@@ -1011,7 +1022,10 @@ const ProjectDetail = () => {
         />
       ),
     },
-  ]
+  ].filter((tab) => {
+    if (!isProjectManager) return true
+    return !['overview', 'team'].includes(tab.key)
+  })
 
   return (
     <div className="project-detail-page" style={{ padding: '0 4px' }}>
@@ -1026,7 +1040,11 @@ const ProjectDetail = () => {
             color: '#ad6800',
           }}
         >
-          Chế độ xem — bạn không phải quản lý dự án này nên không thể chỉnh sửa.
+          {['accepted', 'closed'].includes(project.status) && isProjectManager
+            ? project.status === 'closed'
+              ? 'Dự án đã đóng, bạn không thể chỉnh sửa.'
+              : 'Dự án đã nghiệm thu, bạn không thể chỉnh sửa.'
+            : 'Chế độ xem — bạn không phải quản lý dự án này nên không thể chỉnh sửa.'}
         </div>
       )}
       <div className="project-detail-header">
@@ -1042,19 +1060,20 @@ const ProjectDetail = () => {
           </Tag>
         </Space>
         <Space wrap>
-          <Button icon={<ReloadOutlined />} onClick={loadAll}>
-            Tải lại
+          <Button icon={<ReloadOutlined />} onClick={loadAll} title="Tải lại">
+            {!isMobile && 'Tải lại'}
           </Button>
           <Button
             type="primary"
             icon={<FilePdfOutlined />}
             onClick={() => setReportModalOpen(true)}
+            title="Xuất báo cáo"
           >
-            Xuất báo cáo
+            {!isMobile && 'Xuất báo cáo'}
           </Button>
           {project.status === 'accepted' && !project.converted_to_warranty && access.canEditProject && (
-            <Button type="primary" icon={<SafetyCertificateOutlined />} onClick={openWarrantyModal}>
-              Chuyển bảo hành
+            <Button type="primary" icon={<SafetyCertificateOutlined />} onClick={openWarrantyModal} title="Chuyển bảo hành">
+              {!isMobile && 'Chuyển bảo hành'}
             </Button>
           )}
           {['in_progress', 'pending_acceptance'].includes(project.status) && access.canEditProject && (
@@ -1064,8 +1083,8 @@ const ProjectDetail = () => {
               cancelText="Hủy"
               onConfirm={handleAcceptProject}
             >
-              <Button icon={<CheckCircleOutlined />}>
-                Nghiệm thu
+              <Button icon={<CheckCircleOutlined />} title="Nghiệm thu">
+                {!isMobile && 'Nghiệm thu'}
               </Button>
             </Popconfirm>
           )}
@@ -1077,8 +1096,8 @@ const ProjectDetail = () => {
               okButtonProps={{ danger: true }}
               onConfirm={handleCloseProject}
             >
-              <Button icon={<CloseCircleOutlined />}>
-                Đóng dự án
+              <Button icon={<CloseCircleOutlined />} title="Đóng dự án">
+                {!isMobile && 'Đóng dự án'}
               </Button>
             </Popconfirm>
           )}
