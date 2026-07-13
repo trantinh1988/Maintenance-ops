@@ -3,6 +3,7 @@ import { Card, Tabs, Badge, message } from 'antd'
 import { SafetyOutlined, SettingOutlined } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { mergeSystemRoles, permissionsForRoleCode } from '../utils/rolePermissions'
+import { useAuthStore } from '../store/authStore'
 
 import AdminTab from './users/tabs/AdminTab'
 import RoleTab from './users/tabs/RoleTab'
@@ -172,8 +173,24 @@ const Users = () => {
   const handleRoleSave = async (submitData) => {
     try {
       if (editingRole) {
-        await api.patch(`/roles/${editingRole.id}/`, submitData)
-        message.success('Cập nhật vai trò thành công')
+        // Role từ mergeSystemRoles có thể có id giả = code (chưa có trong DB)
+        const roleKey = /^\d+$/.test(String(editingRole.id))
+          ? editingRole.id
+          : editingRole.code
+        try {
+          await api.patch(`/roles/${roleKey}/`, submitData)
+        } catch (err) {
+          if (err.response?.status === 404) {
+            // Chưa có trong DB → tạo mới (backend upsert theo code)
+            await api.post('/roles/', {
+              ...submitData,
+              code: editingRole.code || submitData.code,
+            })
+          } else {
+            throw err
+          }
+        }
+        message.success('Cập nhật vai trò thành công — quyền đã đồng bộ cho người dùng cùng vai trò')
       } else {
         await api.post('/roles/', submitData)
         message.success('Thêm vai trò thành công')
@@ -181,8 +198,19 @@ const Users = () => {
       setRoleModalOpen(false)
       setEditingRole(null)
       fetchRoles()
+      await useAuthStore.getState().refreshUser?.()
     } catch (err) {
-      message.error(editingRole ? 'Cập nhật vai trò thất bại' : 'Thêm vai trò thất bại')
+      const detail =
+        err.response?.data?.detail ||
+        err.response?.data?.code?.[0] ||
+        err.response?.data?.message
+      message.error(
+        detail
+          ? `${editingRole ? 'Cập nhật' : 'Thêm'} vai trò thất bại: ${detail}`
+          : editingRole
+            ? 'Cập nhật vai trò thất bại'
+            : 'Thêm vai trò thất bại'
+      )
       console.error('Error saving role:', err)
     }
   }

@@ -1201,6 +1201,57 @@ class RoleViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return Role.objects.all().order_by('code')
 
+    def get_object(self):
+        """Cho phép lookup theo PK số hoặc theo mã code (vd: /roles/sale/)."""
+        queryset = self.filter_queryset(self.get_queryset())
+        lookup_url_kwarg = self.lookup_url_kwarg or self.lookup_field
+        lookup_value = self.kwargs[lookup_url_kwarg]
+
+        obj = None
+        if str(lookup_value).isdigit():
+            obj = queryset.filter(pk=lookup_value).first()
+        if obj is None:
+            obj = queryset.filter(code=lookup_value).first()
+        if obj is None:
+            from rest_framework.exceptions import NotFound
+            raise NotFound('Không tìm thấy vai trò.')
+
+        self.check_object_permissions(self.request, obj)
+        return obj
+
+    def create(self, request, *args, **kwargs):
+        """Nếu code đã tồn tại → cập nhật thay vì báo trùng (upsert system roles)."""
+        code = (request.data.get('code') or '').strip()
+        if code:
+            existing = Role.objects.filter(code=code).first()
+            if existing:
+                serializer = self.get_serializer(existing, data=request.data, partial=True)
+                serializer.is_valid(raise_exception=True)
+                self.perform_update(serializer)
+                return Response(serializer.data)
+        return super().create(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        role = serializer.save()
+        try:
+            from app.services.role_permissions import sync_users_permissions_for_role
+            sync_users_permissions_for_role(role)
+        except Exception as exc:
+            logger.warning('[RoleViewSet] sync permissions after create failed: %s', exc)
+
+    def perform_update(self, serializer):
+        role = serializer.save()
+        try:
+            from app.services.role_permissions import sync_users_permissions_for_role
+            synced = sync_users_permissions_for_role(role)
+            logger.info(
+                '[RoleViewSet] synced permissions for role=%s to %s user(s)',
+                role.code,
+                synced,
+            )
+        except Exception as exc:
+            logger.warning('[RoleViewSet] sync permissions after update failed: %s', exc)
+
 
 class DepartmentViewSet(viewsets.ModelViewSet):
     """

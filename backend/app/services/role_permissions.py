@@ -97,3 +97,83 @@ def sale_permissions():
     perms['projects']['create'] = True
     perms['projects']['edit'] = True
     return perms
+
+
+ROLE_DEFAULT_PERMISSIONS = {
+    'admin': full_permissions,
+    'manager': full_permissions,
+    'project_manager': project_manager_permissions,
+    'technician': technician_permissions,
+    'office': office_permissions,
+    'sale': sale_permissions,
+}
+
+
+def normalize_permissions(value):
+    """Chuẩn hoá dict quyền module → action → bool."""
+    if not value or not isinstance(value, dict):
+        return {}
+    cleaned = {}
+    for module, actions in value.items():
+        if isinstance(actions, dict):
+            cleaned[str(module)] = {str(k): bool(v) for k, v in actions.items()}
+    return cleaned
+
+
+def uses_current_module_keys(perms):
+    """True nếu ma trận đã dùng key module hiện tại (navigationConfig)."""
+    if not perms:
+        return True
+    return any(key in MODULE_ACTIONS for key in perms)
+
+
+def get_role_permissions_by_code(role_code):
+    """
+    Lấy ma trận quyền từ bảng Role (nguồn sự thật khi phân quyền Vai trò).
+    Fallback về template mặc định nếu chưa có bản ghi Role hoặc còn seed key cũ.
+    """
+    if not role_code:
+        return {}
+    try:
+        from app.models import Role
+        role = Role.objects.filter(code=role_code).only('permissions').first()
+        if role is not None:
+            perms = normalize_permissions(role.permissions)
+            # Seed cũ (maintenance/assignments/...) → dùng template mới cho system role
+            if perms and not uses_current_module_keys(perms):
+                factory = ROLE_DEFAULT_PERMISSIONS.get(role_code)
+                return factory() if factory else perms
+            return perms
+    except Exception:
+        pass
+    factory = ROLE_DEFAULT_PERMISSIONS.get(role_code)
+    return factory() if factory else {}
+
+
+def resolve_effective_permissions(user):
+    """Quyền hiệu lực khi login /me: ưu tiên Role.permissions theo user.role."""
+    role_code = getattr(user, 'role', None)
+    if not role_code:
+        return normalize_permissions(getattr(user, 'permissions', None))
+
+    try:
+        from app.models import Role
+        if Role.objects.filter(code=role_code).exists():
+            return get_role_permissions_by_code(role_code)
+    except Exception:
+        pass
+
+    stored = normalize_permissions(getattr(user, 'permissions', None))
+    if stored:
+        return stored
+    factory = ROLE_DEFAULT_PERMISSIONS.get(role_code)
+    return factory() if factory else {}
+
+
+def sync_users_permissions_for_role(role):
+    """Đồng bộ User.permissions cho mọi user cùng mã vai trò."""
+    if not role or not getattr(role, 'code', None):
+        return 0
+    from app.models import User
+    perms = normalize_permissions(getattr(role, 'permissions', None))
+    return User.objects.filter(role=role.code).update(permissions=perms)

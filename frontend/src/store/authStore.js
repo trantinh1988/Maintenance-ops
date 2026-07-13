@@ -142,6 +142,23 @@ const useAuthStore = create(
           api.defaults.headers.common['Authorization'] = `Bearer ${token}`
         }
       },
+
+      setUser: (user) => set({ user }),
+
+      /** Làm mới user + permissions từ Role (sau khi admin đổi Vai trò). */
+      refreshUser: async () => {
+        try {
+          const response = await api.get('/users/me/')
+          const user = response?.data
+          if (user?.id) {
+            set({ user })
+            return user
+          }
+        } catch (error) {
+          console.warn('[AuthStore] refreshUser failed:', error)
+        }
+        return null
+      },
     }),
     {
       name: 'auth-storage',
@@ -150,6 +167,10 @@ const useAuthStore = create(
         // Called after Zustand finishes restoring state from sessionStorage.
         // Prevents ProtectedRoute from redirecting during the brief hydration window.
         state?.setHasHydrated(true)
+        // Đồng bộ quyền mới nhất từ Role sau F5
+        if (state?.token && state?.isAuthenticated) {
+          state.refreshUser?.()
+        }
       },
     }
   )

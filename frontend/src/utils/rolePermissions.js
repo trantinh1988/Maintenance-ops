@@ -108,7 +108,13 @@ export function mergeSystemRoles(apiRoles = []) {
   const byCode = new Map((apiRoles || []).map((role) => [role.code, role]))
   SYSTEM_ROLE_DEFAULTS.forEach((fallback) => {
     if (!byCode.has(fallback.code)) {
-      byCode.set(fallback.code, { ...fallback, id: fallback.code, status: 'active' })
+      // id giả = code: chưa persist DB — handleRoleSave sẽ POST khi lưu
+      byCode.set(fallback.code, {
+        ...fallback,
+        id: fallback.code,
+        status: 'active',
+        _synthetic: true,
+      })
     }
   })
   return Array.from(byCode.values()).map((role) => ({
@@ -144,23 +150,21 @@ export function filterTechDepartmentUsers(users = []) {
 }
 
 export function permissionsForRoleCode(roleCode, roleRecord) {
+  // Bản ghi Role từ tab Vai trò là nguồn sự thật (kể cả ma trận rỗng)
+  if (roleRecord && typeof roleRecord.permissions === 'object') {
+    return roleRecord.permissions
+  }
   if (roleCode === 'admin' || roleCode === 'manager') {
     return fullPermissions()
   }
   if (roleCode === 'project_manager') {
-    return roleRecord?.permissions && Object.keys(roleRecord.permissions).length > 0
-      ? roleRecord.permissions
-      : projectManagerPermissions()
+    return projectManagerPermissions()
   }
   if (roleCode === 'office') {
-    return roleRecord?.permissions && Object.keys(roleRecord.permissions).length > 0
-      ? roleRecord.permissions
-      : officePermissions()
+    return officePermissions()
   }
   if (roleCode === 'sale') {
-    return roleRecord?.permissions && Object.keys(roleRecord.permissions).length > 0
-      ? roleRecord.permissions
-      : salePermissions()
+    return salePermissions()
   }
-  return roleRecord?.permissions || {}
+  return {}
 }

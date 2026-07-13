@@ -94,19 +94,21 @@ class UserSerializer(serializers.ModelSerializer):
         """Override to safely handle permissions JSONField"""
         try:
             data = super().to_representation(instance)
-            # Đảm bảo permissions luôn là dict hoặc {}
-            if 'permissions' in data:
-                if data['permissions'] is None:
+            # Quyền hiệu lực lấy từ Role (tab Vai trò) — không dùng snapshot cũ trên User
+            try:
+                from app.services.role_permissions import resolve_effective_permissions
+                data['permissions'] = resolve_effective_permissions(instance)
+            except Exception:
+                if data.get('permissions') is None:
                     data['permissions'] = {}
-                elif not isinstance(data['permissions'], dict):
-                    # Nếu permissions không phải dict, convert về dict
+                elif not isinstance(data.get('permissions'), dict):
                     try:
                         import json
                         if isinstance(data['permissions'], str):
                             data['permissions'] = json.loads(data['permissions'])
                         else:
                             data['permissions'] = {}
-                    except:
+                    except Exception:
                         data['permissions'] = {}
             return data
         except Exception as e:
@@ -233,8 +235,12 @@ class UserSerializer(serializers.ModelSerializer):
         full_name = validated_data.get('full_name', None)
         role = validated_data.get('role')
 
-        if 'permissions' in validated_data:
+        # Luôn gắn permissions theo Role hiện tại (tab Vai trò)
+        from app.services.role_permissions import get_role_permissions_by_code
+        if 'permissions' in validated_data and validated_data.get('permissions'):
             validated_data['permissions'] = self._normalize_permissions(validated_data.get('permissions'))
+        else:
+            validated_data['permissions'] = get_role_permissions_by_code(role)
         
         # Xử lý username: loại bỏ khoảng trắng và kiểm tra rỗng
         if username:
@@ -312,6 +318,13 @@ class UserSerializer(serializers.ModelSerializer):
                 instance.email = email
             # Nếu email rỗng, giữ nguyên email cũ
         # Nếu email không được gửi lên, giữ nguyên email cũ
+
+        role_changed = 'role' in validated_data and validated_data.get('role') != instance.role
+        if 'permissions' in validated_data:
+            validated_data['permissions'] = self._normalize_permissions(validated_data.get('permissions'))
+        elif role_changed:
+            from app.services.role_permissions import get_role_permissions_by_code
+            validated_data['permissions'] = get_role_permissions_by_code(validated_data.get('role'))
         
         # Cập nhật các trường khác
         for attr, value in validated_data.items():
@@ -343,6 +356,10 @@ class RoleSerializer(serializers.ModelSerializer):
         model = Role
         fields = ['id', 'code', 'name', 'description', 'permissions', 'status', 'created_at', 'updated_at']
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def validate_permissions(self, value):
+        from app.services.role_permissions import normalize_permissions
+        return normalize_permissions(value)
 
 
 class DepartmentSerializer(serializers.ModelSerializer):

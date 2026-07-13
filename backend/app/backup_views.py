@@ -74,6 +74,51 @@ def _mysql_base_args(host, port, user):
     ]
 
 
+def _mysql_recreate_empty_database(db_host, db_port, db_user, db_password, db_name):
+    """
+    Drop + recreate DB so restore không để lại bảng mới hơn bản backup
+    (mysqldump --add-drop-table chỉ DROP bảng có trong dump).
+    """
+    from django.db import connections
+
+    connections.close_all()
+    recreate_cmd = _mysql_base_args(db_host, db_port, db_user) + [
+        '-e',
+        (
+            f'DROP DATABASE IF EXISTS `{db_name}`; '
+            f'CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'
+        ),
+    ]
+    result = subprocess.run(
+        recreate_cmd,
+        env=_mysql_subprocess_env(db_password),
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f'Failed to recreate database `{db_name}`: {result.stderr}')
+    logger.info(f'[RESTORE] Recreated empty database `{db_name}` before SQL import')
+
+
+def _post_mysql_restore_migrate(log_prefix='[RESTORE]'):
+    """
+    Sau khi import SQL cũ, chạy migrate để schema khớp code hiện tại,
+    rồi đóng connection pool để worker dùng schema mới.
+    """
+    from django.db import connections
+
+    connections.close_all()
+    try:
+        call_command('migrate', '--noinput', verbosity=1)
+        logger.info(f'{log_prefix} ✓ Applied pending migrations after restore')
+        return True, None
+    except Exception as e:
+        logger.exception(f'{log_prefix} migrate after restore failed: {e}')
+        return False, str(e)
+    finally:
+        connections.close_all()
+
+
 def _run_backup_sync(backup_id, storage_path):
     """
     Chạy backup thực tế (zip + DB) trong thread. Cập nhật bản ghi Backup khi xong.
@@ -427,6 +472,11 @@ class BackupViewSet(viewsets.ModelViewSet):
                                 else:
                                     logger.warning(f"[RESTORE] Could not dump current DB to {backup_db_name}: {r.stderr}")
                                 
+                                # Xóa sạch DB trước khi import để không còn bảng/schema mới hơn backup
+                                _mysql_recreate_empty_database(
+                                    db_host, db_port, db_user, db_password, db_name
+                                )
+
                                 # Restore từ SQL file (từ backup zip) vào db chính
                                 mysql_cmd = _mysql_base_args(db_host, db_port, db_user) + [db_name]
                                 
@@ -441,10 +491,20 @@ class BackupViewSet(viewsets.ModelViewSet):
                                 
                                 if result.returncode == 0:
                                     _restore_media_from_zip(zipf)
+                                    migrated, migrate_err = _post_mysql_restore_migrate('[RESTORE]')
                                     logger.info(f"[RESTORE] ✓ MySQL database restored successfully")
-                                    return Response({
-                                        'detail': f'Khôi phục database MySQL thành công. Database backup hiện tại: {backup_db_name}'
-                                    }, status=status.HTTP_200_OK)
+                                    detail = (
+                                        f'Khôi phục database MySQL thành công. '
+                                        f'Database backup hiện tại: {backup_db_name}.'
+                                    )
+                                    if migrated:
+                                        detail += ' Đã chạy migrate để cập nhật schema.'
+                                    else:
+                                        detail += (
+                                            f' Cảnh báo: migrate thất bại ({migrate_err}). '
+                                            'Chạy: docker-compose exec backend python manage.py migrate'
+                                        )
+                                    return Response({'detail': detail}, status=status.HTTP_200_OK)
                                 else:
                                     error_msg = f"MySQL restore failed: {result.stderr}"
                                     logger.error(f"[RESTORE] {error_msg}")
@@ -737,6 +797,11 @@ class BackupViewSet(viewsets.ModelViewSet):
                                 else:
                                     logger.warning(f"[RESTORE FROM FILE] Could not dump current DB to {backup_db_name}: {r.stderr}")
                                 
+                                # Xóa sạch DB trước khi import để không còn bảng/schema mới hơn backup
+                                _mysql_recreate_empty_database(
+                                    db_host, db_port, db_user, db_password, db_name
+                                )
+
                                 # Restore từ SQL file (từ backup zip) vào db chính
                                 mysql_cmd = _mysql_base_args(db_host, db_port, db_user) + [db_name]
                                 
@@ -751,10 +816,20 @@ class BackupViewSet(viewsets.ModelViewSet):
                                 
                                 if result.returncode == 0:
                                     _restore_media_from_zip(zipf)
+                                    migrated, migrate_err = _post_mysql_restore_migrate('[RESTORE FROM FILE]')
                                     logger.info(f"[RESTORE FROM FILE] ✓ MySQL database restored successfully")
-                                    return Response({
-                                        'detail': f'Khôi phục database MySQL thành công. Database backup hiện tại: {backup_db_name}'
-                                    }, status=status.HTTP_200_OK)
+                                    detail = (
+                                        f'Khôi phục database MySQL thành công. '
+                                        f'Database backup hiện tại: {backup_db_name}.'
+                                    )
+                                    if migrated:
+                                        detail += ' Đã chạy migrate để cập nhật schema.'
+                                    else:
+                                        detail += (
+                                            f' Cảnh báo: migrate thất bại ({migrate_err}). '
+                                            'Chạy: docker-compose exec backend python manage.py migrate'
+                                        )
+                                    return Response({'detail': detail}, status=status.HTTP_200_OK)
                                 else:
                                     error_msg = f"MySQL restore failed: {result.stderr}"
                                     logger.error(f"[RESTORE FROM FILE] {error_msg}")
