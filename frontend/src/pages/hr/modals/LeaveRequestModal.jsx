@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Modal, Form, Select, DatePicker, Input, Row, Col, Alert, Tag } from 'antd'
+import { Modal, Form, Select, DatePicker, Input, Alert, Tag } from 'antd'
 import dayjs from 'dayjs'
 
 const { RangePicker } = DatePicker
@@ -27,31 +27,54 @@ const countWorkingLeaveDays = (start, end) => {
 }
 
 /**
- * Modal tạo / xem đơn nghỉ phép.
+ * Modal tạo / sửa đơn nghỉ phép.
  * Props:
  *   open            - boolean
  *   employees       - array [{ id, full_name, department }]
  *   initialEmployee - số id (nếu tạo từ row nhân viên)
  *   initialDate     - dayjs (nếu click từ ô bảng chấm công)
+ *   initialRecord   - object leave (chế độ sửa)
  *   onConfirm(data) - fn async
  *   onCancel()
  */
-const LeaveRequestModal = ({ open, employees = [], initialEmployee, initialDate, onConfirm, onCancel }) => {
+const LeaveRequestModal = ({
+  open,
+  employees = [],
+  initialEmployee,
+  initialDate,
+  initialRecord,
+  onConfirm,
+  onCancel,
+}) => {
   const [form] = Form.useForm()
   const [loading, setLoading] = useState(false)
   const [leaveType, setLeaveType] = useState('FULL_DAY')
+  const isEdit = Boolean(initialRecord?.id)
 
   useEffect(() => {
-    if (open) {
-      form.resetFields()
-      setLeaveType('FULL_DAY')
-      if (initialEmployee) form.setFieldValue('employee', initialEmployee)
-      if (initialDate) {
-        form.setFieldValue('single_date', initialDate)
-        form.setFieldValue('date_range', [initialDate, initialDate])
-      }
+    if (!open) return
+    form.resetFields()
+    if (initialRecord) {
+      const type = initialRecord.leave_type || 'FULL_DAY'
+      setLeaveType(type)
+      const start = initialRecord.start_date ? dayjs(initialRecord.start_date) : null
+      const end = initialRecord.end_date ? dayjs(initialRecord.end_date) : start
+      form.setFieldsValue({
+        employee: initialRecord.employee,
+        leave_type: type,
+        reason: initialRecord.reason || '',
+        single_date: type === 'MULTI_DAY' ? undefined : start,
+        date_range: type === 'MULTI_DAY' && start && end ? [start, end] : undefined,
+      })
+      return
     }
-  }, [open, initialEmployee, initialDate])
+    setLeaveType('FULL_DAY')
+    if (initialEmployee) form.setFieldValue('employee', initialEmployee)
+    if (initialDate) {
+      form.setFieldValue('single_date', initialDate)
+      form.setFieldValue('date_range', [initialDate, initialDate])
+    }
+  }, [open, initialEmployee, initialDate, initialRecord, form])
 
   const handleTypeChange = (val) => {
     setLeaveType(val)
@@ -93,11 +116,11 @@ const LeaveRequestModal = ({ open, employees = [], initialEmployee, initialDate,
 
   return (
     <Modal
-      title="Tạo đơn nghỉ phép"
+      title={isEdit ? 'Sửa đơn nghỉ phép' : 'Tạo đơn nghỉ phép'}
       open={open}
       onOk={handleOk}
       onCancel={() => { form.resetFields(); onCancel() }}
-      okText="Tạo đơn"
+      okText={isEdit ? 'Lưu' : 'Tạo đơn'}
       cancelText="Hủy"
       okButtonProps={{ loading }}
       width={520}
@@ -113,6 +136,7 @@ const LeaveRequestModal = ({ open, employees = [], initialEmployee, initialDate,
             showSearch
             placeholder="Tìm kiếm nhân viên..."
             optionFilterProp="label"
+            disabled={isEdit}
             options={employees.map(e => ({
               value: e.id,
               label: `${e.full_name}${e.department ? ` (${e.department})` : ''}`,

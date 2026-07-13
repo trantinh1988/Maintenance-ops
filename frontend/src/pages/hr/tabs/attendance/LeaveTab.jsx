@@ -5,7 +5,7 @@ import {
 } from 'antd'
 import {
   PlusOutlined, CheckCircleOutlined, CloseCircleOutlined,
-  FileExcelOutlined, FilePdfOutlined,
+  EditOutlined, FileExcelOutlined, FilePdfOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../../utils/api'
@@ -15,10 +15,11 @@ import { LEAVE_STATUS_TAG, LEAVE_TYPE_CONFIG } from './constants'
 const { Text } = Typography
 const { Option } = Select
 
-const LeaveTab = ({ employees, year, month }) => {
+const LeaveTab = ({ employees, year, month, refreshKey = 0 }) => {
   const [leaves, setLeaves]             = useState([])
   const [loading, setLoading]           = useState(false)
   const [modalOpen, setModalOpen]       = useState(false)
+  const [editingLeave, setEditingLeave] = useState(null)
   const [filterStatus, setFilterStatus] = useState('')
   const [filterType, setFilterType]     = useState('')
 
@@ -36,7 +37,7 @@ const LeaveTab = ({ employees, year, month }) => {
     finally { setLoading(false) }
   }, [year, month, filterStatus])
 
-  useEffect(() => { fetchLeaves() }, [fetchLeaves])
+  useEffect(() => { fetchLeaves() }, [fetchLeaves, refreshKey])
 
   const handleApprove = async (id) => {
     try {
@@ -54,13 +55,40 @@ const LeaveTab = ({ employees, year, month }) => {
     } catch (err) { message.error(err?.response?.data?.detail || 'Lỗi') }
   }
 
+  const openCreateModal = () => {
+    setEditingLeave(null)
+    setModalOpen(true)
+  }
+
+  const openEditModal = (record) => {
+    setEditingLeave(record)
+    setModalOpen(true)
+  }
+
+  const closeModal = () => {
+    setModalOpen(false)
+    setEditingLeave(null)
+  }
+
   const handleCreate = async (data) => {
     try {
       await api.post('/hr/leave-requests/', data)
       message.success('Đã tạo đơn nghỉ phép')
-      setModalOpen(false)
+      closeModal()
       fetchLeaves()
     } catch (err) { message.error(err?.response?.data?.detail || 'Không thể tạo đơn') }
+  }
+
+  const handleUpdate = async (data) => {
+    if (!editingLeave?.id) return
+    try {
+      await api.patch(`/hr/leave-requests/${editingLeave.id}/`, data)
+      message.success('Đã cập nhật đơn nghỉ phép')
+      closeModal()
+      fetchLeaves()
+    } catch (err) {
+      message.error(err?.response?.data?.detail || Object.values(err?.response?.data || {})?.[0] || 'Không thể cập nhật đơn')
+    }
   }
 
   const filteredLeaves = filterType
@@ -268,9 +296,14 @@ const LeaveTab = ({ employees, year, month }) => {
       },
     },
     {
-      title: 'Thao tác', key: 'actions', width: 130, fixed: 'right',
+      title: 'Thao tác', key: 'actions', width: 150, fixed: 'right',
       render: (_, r) => (
         <Space size={4}>
+          {(r.status === 'PENDING' || r.status === 'APPROVED') && (
+            <Tooltip title="Sửa">
+              <Button type="link" icon={<EditOutlined />} onClick={() => openEditModal(r)} size="small" />
+            </Tooltip>
+          )}
           {r.status === 'PENDING' && (
             <>
               <Tooltip title="Duyệt"><Button type="link" icon={<CheckCircleOutlined />} style={{ color: '#52c41a' }} onClick={() => handleApprove(r.id)} size="small" /></Tooltip>
@@ -329,7 +362,7 @@ const LeaveTab = ({ employees, year, month }) => {
         <Button icon={<FilePdfOutlined />} onClick={handleExportLeavePDF} style={{ color: '#cf1322', borderColor: '#cf1322' }}>
           PDF
         </Button>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={openCreateModal}>
           Tạo đơn nghỉ phép
         </Button>
       </div>
@@ -359,8 +392,9 @@ const LeaveTab = ({ employees, year, month }) => {
       <LeaveRequestModal
         open={modalOpen}
         employees={employees}
-        onConfirm={handleCreate}
-        onCancel={() => setModalOpen(false)}
+        initialRecord={editingLeave}
+        onConfirm={editingLeave ? handleUpdate : handleCreate}
+        onCancel={closeModal}
       />
     </>
   )

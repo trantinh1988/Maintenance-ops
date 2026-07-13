@@ -14,7 +14,7 @@ import { buildMatrix, getDaysInMonth, isPostTerminationDay } from './helpers'
 const { Text } = Typography
 const { Option } = Select
 
-const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange }) => {
+const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, onTimesheetChanged }) => {
   const [timesheets, setTimesheets] = useState([])
   const [holidayDays, setHolidayDays] = useState(new Set()) // day numbers (1–31)
   const [holidayNames, setHolidayNames] = useState({})      // { day: name }
@@ -85,7 +85,9 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange })
       }
       return [...prev, updatedTs]
     })
-  }, [])
+    // Báo tab Nghỉ phép refetch (đồng bộ LeaveRequest ↔ Timesheet)
+    onTimesheetChanged?.()
+  }, [onTimesheetChanged])
 
   const filteredEmployees = useMemo(() => (
     (filterDept

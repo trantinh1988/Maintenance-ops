@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useCallback } from 'react'
 import { Tabs, Space, DatePicker } from 'antd'
 import {
   CalendarOutlined, FileTextOutlined, StopOutlined,
@@ -16,8 +16,20 @@ const AttendanceTab = ({ employees, departments }) => {
   const today = dayjs()
   const [year, setYear]   = useState(today.year())
   const [month, setMonth] = useState(today.month() + 1)
+  const [activeKey, setActiveKey] = useState('timesheet')
+  const [leaveRefreshKey, setLeaveRefreshKey] = useState(0)
 
   const handleMonthChange = (y, m) => { setYear(y); setMonth(m) }
+
+  const bumpLeaveRefresh = useCallback(() => {
+    setLeaveRefreshKey(k => k + 1)
+  }, [])
+
+  const handleTabChange = (key) => {
+    setActiveKey(key)
+    // Tab Nghỉ phép giữ pane cũ → refetch khi mở lại để đồng bộ với bảng công
+    if (key === 'leave') bumpLeaveRefresh()
+  }
 
   const tabItems = [
     {
@@ -30,6 +42,7 @@ const AttendanceTab = ({ employees, departments }) => {
           year={year}
           month={month}
           onMonthChange={handleMonthChange}
+          onTimesheetChanged={bumpLeaveRefresh}
         />
       ),
     },
@@ -52,6 +65,7 @@ const AttendanceTab = ({ employees, departments }) => {
           employees={employees.filter(e => !e.is_terminated)}
           year={year}
           month={month}
+          refreshKey={leaveRefreshKey}
         />
       ),
     },
@@ -84,7 +98,12 @@ const AttendanceTab = ({ employees, departments }) => {
           style={{ width: 120 }}
         />
       </div>
-      <Tabs items={tabItems} tabBarStyle={{ marginBottom: 12 }} />
+      <Tabs
+        activeKey={activeKey}
+        onChange={handleTabChange}
+        items={tabItems}
+        tabBarStyle={{ marginBottom: 12 }}
+      />
     </div>
   )
 }

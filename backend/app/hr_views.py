@@ -351,9 +351,27 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
             qs = qs.filter(employee_id=int(employee_id))
         if req_status:
             qs = qs.filter(status=req_status)
+        else:
+            # Mặc định ẩn đơn đã hủy (đồng bộ từ bảng công / hủy tay)
+            qs = qs.exclude(status=LeaveRequest.Status.CANCELLED)
         if department:
             qs = qs.filter(employee__department=department)
         return qs.order_by('-created_at')
+
+    def perform_update(self, serializer):
+        """
+        Sửa đơn nghỉ phép.
+        Đơn tạo từ bảng công (TIMESHEET_SYNC) → chuyển MANUAL để đồng bộ ngược Timesheet.
+        """
+        leave = self.get_object()
+        if leave.status in (LeaveRequest.Status.REJECTED, LeaveRequest.Status.CANCELLED):
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({'detail': 'Không thể sửa đơn đã từ chối hoặc đã hủy.'})
+
+        extra = {}
+        if leave.source == LeaveRequest.Source.TIMESHEET_SYNC:
+            extra['source'] = LeaveRequest.Source.MANUAL
+        serializer.save(**extra)
 
     @action(detail=True, methods=['post'], url_path='approve')
     def approve(self, request, pk=None):
