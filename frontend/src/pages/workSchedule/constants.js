@@ -59,7 +59,7 @@ export const EMPLOYEE_EXPORT_EXTRA_COLUMNS = [
   { title: 'Ghi chú ngoài giờ', key: 'overtime_note_text', exportClass: 'td-ot-note' },
 ]
 
-/** Cột xuất PDF/CSV — title luôn là chuỗi, exportClass cho căn độ rộng */
+/** Cột xuất PDF/Excel — title luôn là chuỗi, exportClass cho căn độ rộng */
 export const EMPLOYEE_EXPORT_COLUMNS = [
   { title: 'STT', key: 'stt', exportClass: 'td-stt' },
   { title: 'Thời gian', key: 'execution_date', dataIndex: 'execution_date', exportClass: 'td-date' },

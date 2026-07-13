@@ -1163,10 +1163,10 @@ from .models import (
     UserBuildingAssignment, IncidentTransfer, PersonnelTask, WorkLog,
     MaintenanceCycle, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory, MaintenanceReport, Repair, Role,
     ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
-    Backup, LoginHistory, SystemLog
+    Backup, LoginHistory, SystemLog, Department, ActivityLog
 )
 from .serializers import (
-    UserSerializer, RoleSerializer, OrganizationSerializer, BuildingSerializer, SystemTypeSerializer,
+    UserSerializer, RoleSerializer, DepartmentSerializer, OrganizationSerializer, BuildingSerializer, SystemTypeSerializer,
     EquipmentSerializer, MaintenanceScheduleSerializer, MaintenanceLogSerializer,
     IncidentSerializer, IncidentListSerializer, ProjectSerializer, ProjectPhaseSerializer, ProjectItemSerializer,
     ProjectAssignmentSerializer, ProjectTaskSerializer, ProjectTaskAssignmentSerializer, ProjectAcceptanceSerializer,
@@ -1194,7 +1194,7 @@ from .services import UserService
 class RoleViewSet(viewsets.ModelViewSet):
     queryset = Role.objects.all()
     serializer_class = RoleSerializer
-    permission_classes = [IsAdminUser]  # Chỉ admin mới có quyền quản lý vai trò
+    permission_classes = [IsAdminUser]
     filterset_fields = ['code', 'status']
     search_fields = ['code', 'name', 'description']
 
@@ -1202,12 +1202,33 @@ class RoleViewSet(viewsets.ModelViewSet):
         return Role.objects.all().order_by('code')
 
 
+class DepartmentViewSet(viewsets.ModelViewSet):
+    """
+    Quản lý phòng ban.
+    - Admin / Manager: toàn quyền CRUD.
+    - Các vai trò khác: chỉ đọc (GET) để populate dropdown khi tạo nhân viên.
+    """
+    queryset = Department.objects.all()
+    serializer_class = DepartmentSerializer
+    permission_classes = [IsAdminOrReadOnly]
+    filterset_fields = ['status']
+    search_fields = ['name', 'description']
+    pagination_class = None
+
+    def get_queryset(self):
+        qs = Department.objects.all().order_by('name')
+        status = self.request.query_params.get('status')
+        if status:
+            qs = qs.filter(status=status)
+        return qs
+
+
 class UserViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all()
     serializer_class = UserSerializer
     permission_classes = [IsAdminOrReadOnly]  # Admin có quyền đầy đủ, user khác chỉ xem
-    filterset_fields = ['role', 'status']
-    search_fields = ['username', 'full_name', 'email']
+    filterset_fields = ['role', 'status', 'department', 'is_terminated', 'contract_type']
+    search_fields = ['username', 'full_name', 'email', 'employee_code']
     pagination_class = None  # Disable pagination for user list (usually small dataset)
 
     def get_queryset(self):
@@ -1308,6 +1329,76 @@ class UserViewSet(viewsets.ModelViewSet):
                 {'detail': f'Lỗi khi xóa user: {error_msg}'},
                 status=http_status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+
+    @action(detail=True, methods=['post'], url_path='terminate')
+    def terminate(self, request, pk=None):
+        """
+        POST /api/users/{id}/terminate/
+        Body: { "termination_date": "YYYY-MM-DD", "reason": "..." }
+        Xác nhận nghỉ việc: đặt is_terminated=True và khóa tài khoản.
+        """
+        if request.user.role not in ('admin', 'manager'):
+            return Response({'detail': 'Không có quyền thực hiện.'}, status=http_status.HTTP_403_FORBIDDEN)
+        user = self.get_object()
+        if user.pk == request.user.pk:
+            return Response({'detail': 'Không thể tự xác nhận nghỉ việc.'}, status=http_status.HTTP_400_BAD_REQUEST)
+        if user.is_terminated:
+            return Response({'detail': 'Nhân viên này đã nghỉ việc trước đó.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        termination_date_str = request.data.get('termination_date')
+        reason = request.data.get('reason', '')
+        if not termination_date_str:
+            return Response({'detail': 'Vui lòng cung cấp ngày nghỉ việc.'}, status=http_status.HTTP_400_BAD_REQUEST)
+        try:
+            from datetime import date as _date
+            t_date = _date.fromisoformat(termination_date_str)
+        except ValueError:
+            return Response({'detail': 'Ngày không hợp lệ. Định dạng: YYYY-MM-DD.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        from django.db import transaction as _tx
+        from django.db.models import Q as _Q
+        from app.models import Timesheet as _Timesheet
+        with _tx.atomic():
+            user.is_terminated = True
+            user.termination_date = t_date
+            user.termination_reason = reason
+            user.status = 'inactive'
+            user.save(update_fields=['is_terminated', 'termination_date', 'termination_reason', 'status', 'updated_at'])
+
+            # Tháng nghỉ: xóa ô chấm công từ ngày nghỉ trở đi
+            _Timesheet.objects.filter(
+                employee=user,
+                year=t_date.year,
+                month=t_date.month,
+                day__gte=t_date.day,
+            ).delete()
+            # Tháng sau trở đi: xóa toàn bộ ô chấm công của nhân viên nghỉ việc
+            _Timesheet.objects.filter(employee=user).filter(
+                _Q(year__gt=t_date.year) | _Q(year=t_date.year, month__gt=t_date.month)
+            ).delete()
+
+        logger.info('[HR] User #%s terminated by #%s on %s', user.pk, request.user.pk, t_date)
+        return Response(self.get_serializer(user).data, status=http_status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='reinstate')
+    def reinstate(self, request, pk=None):
+        """POST /api/users/{id}/reinstate/ — Khôi phục nhân viên đã nghỉ việc."""
+        if request.user.role not in ('admin', 'manager'):
+            return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+        user = self.get_object()
+        if not user.is_terminated:
+            return Response({'detail': 'Nhân viên này chưa nghỉ việc.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        from django.db import transaction as _tx
+        with _tx.atomic():
+            user.is_terminated = False
+            user.termination_date = None
+            user.termination_reason = None
+            user.status = 'active'
+            user.save(update_fields=['is_terminated', 'termination_date', 'termination_reason', 'status', 'updated_at'])
+
+        return Response(self.get_serializer(user).data, status=http_status.HTTP_200_OK)
 
 
 class OrganizationViewSet(viewsets.ModelViewSet):
@@ -3054,6 +3145,19 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                     _tasks_overdue_open__gt=0,
                 ).exclude(status='planning')
 
+            year_param = self.request.query_params.get('year')
+            month_param = self.request.query_params.get('month')
+            if year_param:
+                try:
+                    queryset = queryset.filter(start_date__year=int(year_param))
+                except (ValueError, TypeError):
+                    pass
+            if month_param:
+                try:
+                    queryset = queryset.filter(start_date__month=int(month_param))
+                except (ValueError, TypeError):
+                    pass
+
             status_order = Case(
                 When(status='planning', then=Value(0)),
                 When(status='in_progress', then=Value(1)),
@@ -3973,6 +4077,20 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         projects_qs = filter_projects_queryset_for_user(
             Project.objects.all(), request.user
         )
+
+        year_param = request.query_params.get('year')
+        month_param = request.query_params.get('month')
+        if year_param:
+            try:
+                projects_qs = projects_qs.filter(start_date__year=int(year_param))
+            except (ValueError, TypeError):
+                pass
+        if month_param:
+            try:
+                projects_qs = projects_qs.filter(start_date__month=int(month_param))
+            except (ValueError, TypeError):
+                pass
+
         project_ids = list(projects_qs.values_list('id', flat=True))
 
         total_projects = projects_qs.count()
@@ -9392,4 +9510,133 @@ class SystemLogViewSet(viewsets.ReadOnlyModelViewSet):
         
         return queryset.order_by('-created_at')
 
+
+class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Nhật ký hoạt động hệ thống — chỉ admin/manager.
+    Hỗ trợ filter: start_date, end_date, month, year, module, action, user_id.
+    Tự dọn dẹp record cũ hơn 90 ngày khi truy vấn.
+    """
+    permission_classes = [IsAuthenticated]
+    pagination_class = None
+    serializer_class = None  # list() tự serialize thủ công
+
+    @property
+    def queryset(self):
+        return ActivityLog.objects.all()
+
+    def get_queryset(self):
+        from .models import ActivityLog
+        from django.utils import timezone
+        from datetime import timedelta, datetime, date
+
+        # Chỉ admin/manager mới xem được
+        user = self.request.user
+        if not (user.role in ['admin', 'manager']):
+            return ActivityLog.objects.none()
+
+        # Lazy cleanup — xóa record > 90 ngày khi query
+        try:
+            cutoff = timezone.now() - timedelta(days=ActivityLog.RETENTION_DAYS)
+            ActivityLog.objects.filter(timestamp__lt=cutoff).delete()
+        except Exception:
+            pass
+
+        qs = ActivityLog.objects.select_related('user').all()
+
+        params = self.request.query_params
+
+        # Lọc theo khoảng ngày
+        start_date = params.get('start_date')
+        end_date = params.get('end_date')
+        if start_date:
+            try:
+                qs = qs.filter(timestamp__date__gte=start_date)
+            except Exception:
+                pass
+        if end_date:
+            try:
+                qs = qs.filter(timestamp__date__lte=end_date)
+            except Exception:
+                pass
+
+        # Lọc theo tháng/năm
+        month = params.get('month')
+        year = params.get('year')
+        if month:
+            try:
+                qs = qs.filter(timestamp__month=int(month))
+            except Exception:
+                pass
+        if year:
+            try:
+                qs = qs.filter(timestamp__year=int(year))
+            except Exception:
+                pass
+
+        # Lọc theo module
+        module = params.get('module')
+        if module:
+            qs = qs.filter(module=module)
+
+        # Lọc theo action
+        action = params.get('action')
+        if action:
+            qs = qs.filter(action=action)
+
+        # Lọc theo user
+        user_id = params.get('user_id')
+        if user_id:
+            try:
+                qs = qs.filter(user_id=int(user_id))
+            except Exception:
+                pass
+
+        # Tìm kiếm theo từ khóa
+        search = params.get('search')
+        if search:
+            from django.db.models import Q
+            qs = qs.filter(
+                Q(user_display__icontains=search)
+                | Q(object_name__icontains=search)
+                | Q(description__icontains=search)
+            )
+
+        return qs.order_by('-timestamp')
+
+    def list(self, request, *args, **kwargs):
+        from .models import ActivityLog
+        qs = self.get_queryset()
+
+        # Pagination thủ công
+        page = int(request.query_params.get('page', 1))
+        page_size = int(request.query_params.get('page_size', 20))
+        total = qs.count()
+        start = (page - 1) * page_size
+        end = start + page_size
+        items = qs[start:end]
+
+        data = []
+        for item in items:
+            data.append({
+                'id': item.id,
+                'timestamp': item.timestamp.isoformat() if item.timestamp else None,
+                'user_id': item.user_id,
+                'user_display': item.user_display,
+                'action': item.action,
+                'action_display': item.get_action_display(),
+                'module': item.module,
+                'module_display': item.module_display,
+                'object_id': item.object_id,
+                'object_name': item.object_name,
+                'description': item.description,
+                'ip_address': item.ip_address,
+            })
+
+        return Response({
+            'count': total,
+            'page': page,
+            'page_size': page_size,
+            'results': data,
+        })
 

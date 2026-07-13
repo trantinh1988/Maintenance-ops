@@ -1,0 +1,581 @@
+"""
+HR Views – ViewSets cho module Quản lý Nhân sự.
+
+Endpoints:
+  POST   /api/hr/users/{id}/terminate/           → Xác nhận nghỉ việc
+  GET    /api/hr/timesheets/                      → Bảng chấm công (filter year/month)
+  POST   /api/hr/timesheets/init_month/           → Khởi tạo bảng công đầu tháng
+  PATCH  /api/hr/timesheets/{id}/                 → Sửa 1 ô chấm công
+  POST   /api/hr/timesheets/bulk_update/          → Cập nhật nhiều ô một lúc
+  GET    /api/hr/holidays/?year=&month=           → Danh sách ngày nghỉ lễ
+  POST   /api/hr/holidays/                        → Tạo ngày nghỉ lễ
+  DELETE /api/hr/holidays/{id}/                   → Xóa ngày nghỉ lễ
+  GET    /api/hr/leave-requests/                  → Danh sách đơn nghỉ phép
+  POST   /api/hr/leave-requests/                  → Tạo đơn nghỉ phép
+  POST   /api/hr/leave-requests/{id}/approve/     → Duyệt đơn
+  POST   /api/hr/leave-requests/{id}/reject/      → Từ chối đơn
+  GET    /api/hr/kpis/                            → Danh sách KPI
+  POST   /api/hr/kpis/recalculate/               → Tính lại KPI cả tháng
+  GET    /api/hr/leave-balances/                  → Số dư phép
+  GET    /api/hr/overtime/                        → Danh sách OT
+  POST   /api/hr/overtime/sync/                   → Đồng bộ OT từ Lịch công tác
+"""
+import logging
+from datetime import date
+
+from django.db import transaction
+from django.utils import timezone
+from rest_framework import viewsets, status as http_status
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from .models import (
+    User, Timesheet, LeaveRequest, EmployeeKPI, LeaveBalance, OvertimeRecord, PublicHoliday,
+)
+from .serializers import (
+    UserSerializer,
+    TimesheetSerializer, TimesheetMatrixSerializer, LeaveRequestSerializer,
+    EmployeeKPISerializer, LeaveBalanceSerializer, OvertimeRecordSerializer,
+    PublicHolidaySerializer,
+)
+
+logger = logging.getLogger(__name__)
+
+
+# ─── Permission helpers ───────────────────────────────────────────────────────
+
+def _is_admin_or_manager(user):
+    return user.role in ('admin', 'manager')
+
+
+class IsAdminOrManager(IsAuthenticated):
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        if request.method in ('GET', 'HEAD', 'OPTIONS'):
+            return True
+        return _is_admin_or_manager(request.user)
+
+
+# ─── 1. TERMINATE ACTION trên UserViewSet ────────────────────────────────────
+
+class HRUserMixin:
+    """
+    Mixin thêm action terminate vào UserViewSet.
+    Import và áp dụng vào UserViewSet hiện có trong views.py.
+    """
+
+    @action(detail=True, methods=['post'], url_path='terminate', permission_classes=[IsAuthenticated])
+    def terminate(self, request, pk=None):
+        """
+        POST /api/users/{id}/terminate/
+        Body: { "termination_date": "YYYY-MM-DD", "reason": "..." }
+
+        - Đặt is_terminated=True, termination_date, termination_reason
+        - Đặt status='inactive' → khóa đăng nhập
+        """
+        if not _is_admin_or_manager(request.user):
+            return Response({'detail': 'Không có quyền thực hiện.'}, status=http_status.HTTP_403_FORBIDDEN)
+
+        user = self.get_object()
+
+        if user.pk == request.user.pk:
+            return Response({'detail': 'Không thể tự xác nhận nghỉ việc.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        if user.is_terminated:
+            return Response({'detail': 'Nhân viên này đã nghỉ việc trước đó.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        termination_date_str = request.data.get('termination_date')
+        reason = request.data.get('reason', '')
+
+        if not termination_date_str:
+            return Response({'detail': 'Vui lòng cung cấp ngày nghỉ việc.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        try:
+            t_date = date.fromisoformat(termination_date_str)
+        except ValueError:
+            return Response({'detail': 'Ngày không hợp lệ. Định dạng: YYYY-MM-DD.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            user.is_terminated = True
+            user.termination_date = t_date
+            user.termination_reason = reason
+            user.status = 'inactive'
+            user.save(update_fields=['is_terminated', 'termination_date', 'termination_reason', 'status', 'updated_at'])
+
+            # Tháng nghỉ: xóa ô từ ngày nghỉ; tháng sau: xóa hết
+            from django.db.models import Q as _Q
+            Timesheet.objects.filter(
+                employee=user, year=t_date.year, month=t_date.month, day__gte=t_date.day,
+            ).delete()
+            Timesheet.objects.filter(employee=user).filter(
+                _Q(year__gt=t_date.year) | _Q(year=t_date.year, month__gt=t_date.month)
+            ).delete()
+
+        logger.info('[HR] User #%s terminated by admin #%s on %s', user.pk, request.user.pk, t_date)
+        return Response(UserSerializer(user).data, status=http_status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='reinstate', permission_classes=[IsAuthenticated])
+    def reinstate(self, request, pk=None):
+        """
+        POST /api/users/{id}/reinstate/
+        Khôi phục nhân viên đã nghỉ việc (trường hợp nhập sai).
+        """
+        if not _is_admin_or_manager(request.user):
+            return Response({'detail': 'Không có quyền thực hiện.'}, status=http_status.HTTP_403_FORBIDDEN)
+
+        user = self.get_object()
+        if not user.is_terminated:
+            return Response({'detail': 'Nhân viên này chưa nghỉ việc.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            user.is_terminated = False
+            user.termination_date = None
+            user.termination_reason = None
+            user.status = 'active'
+            user.save(update_fields=['is_terminated', 'termination_date', 'termination_reason', 'status', 'updated_at'])
+
+        return Response(UserSerializer(user).data, status=http_status.HTTP_200_OK)
+
+
+# ─── 2. TIMESHEET VIEWSET ────────────────────────────────────────────────────
+
+class TimesheetViewSet(viewsets.ModelViewSet):
+    """
+    Bảng chấm công.
+    GET ?year=2026&month=7             → toàn bộ tháng (tất cả nhân viên)
+    GET ?year=2026&month=7&employee=5  → 1 nhân viên
+    """
+    serializer_class = TimesheetSerializer
+    permission_classes = [IsAdminOrManager]
+    pagination_class = None   # Matrix cần toàn bộ records trong tháng
+    filter_backends = []      # Tự filter thủ công trong get_queryset()
+
+    MATRIX_ONLY_FIELDS = ('id', 'employee_id', 'day', 'status', 'source')
+
+    def get_serializer_class(self):
+        if self.action == 'list':
+            return TimesheetMatrixSerializer
+        return TimesheetSerializer
+
+    def get_queryset(self):
+        year = self.request.query_params.get('year')
+        month = self.request.query_params.get('month')
+        employee_id = self.request.query_params.get('employee')
+        department = self.request.query_params.get('department')
+
+        # List matrix: query hẹp, không join user (FE đã có /users/)
+        if self.action == 'list':
+            qs = Timesheet.objects.only(*self.MATRIX_ONLY_FIELDS)
+        else:
+            qs = Timesheet.objects.select_related('employee', 'created_by')
+
+        if year:
+            qs = qs.filter(year=int(year))
+        if month:
+            qs = qs.filter(month=int(month))
+        if employee_id:
+            qs = qs.filter(employee_id=int(employee_id))
+        if department:
+            qs = qs.filter(employee__department=department)
+
+        # Giới hạn payload list theo cùng phạm vi NV với UI / init_month
+        if self.action == 'list' and year and month and not employee_id:
+            from .services.hr_services import TimesheetInitService
+            eligible_ids, _ = TimesheetInitService.get_eligible_employee_state(int(year), int(month))
+            if eligible_ids:
+                qs = qs.filter(employee_id__in=eligible_ids)
+            else:
+                qs = qs.none()
+
+        if self.action == 'list':
+            return qs.order_by('employee_id', 'day')
+        return qs.order_by('employee__full_name', 'day')
+
+    def perform_create(self, serializer):
+        serializer.save(
+            source=Timesheet.Source.MANUAL,
+            created_by=self.request.user,
+        )
+
+    def perform_update(self, serializer):
+        serializer.save(
+            source=Timesheet.Source.MANUAL,
+            created_by=self.request.user,
+        )
+
+    @action(detail=False, methods=['post'], url_path='init_month')
+    def init_month(self, request):
+        """
+        POST /api/hr/timesheets/init_month/
+        Body: { "year": 2026, "month": 7 }
+        Khởi tạo bảng công cho tháng. Chỉ tạo các ô chưa tồn tại.
+        Trả thêm timesheets (matrix gọn) để FE không cần GET lại.
+        """
+        if not _is_admin_or_manager(request.user):
+            return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+
+        year = request.data.get('year')
+        month = request.data.get('month')
+        if not year or not month:
+            return Response({'detail': 'Cần cung cấp year và month.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        year_i, month_i = int(year), int(month)
+        from .services.hr_services import TimesheetInitService
+        result = TimesheetInitService.init_month(year_i, month_i)
+        eligible_ids = result.pop('employee_ids', [])
+
+        matrix_qs = (
+            Timesheet.objects
+            .filter(year=year_i, month=month_i, employee_id__in=eligible_ids or [])
+            .only(*self.MATRIX_ONLY_FIELDS)
+            .order_by('employee_id', 'day')
+        )
+        result['timesheets'] = TimesheetMatrixSerializer(matrix_qs, many=True).data
+        return Response(result, status=http_status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='bulk_update')
+    def bulk_update(self, request):
+        """
+        POST /api/hr/timesheets/bulk_update/
+        Body: { "updates": [{"id": 1, "status": "LEAVE", "note": "..."}, ...] }
+        Cập nhật nhiều ô một lần (cho UX click nhanh trên bảng).
+        """
+        if not _is_admin_or_manager(request.user):
+            return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+
+        updates = request.data.get('updates', [])
+        if not updates:
+            return Response({'detail': 'Không có dữ liệu cập nhật.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        updated_ids = []
+        errors = []
+
+        with transaction.atomic():
+            for item in updates:
+                ts_id = item.get('id')
+                new_status = item.get('status')
+                note = item.get('note', '')
+                try:
+                    ts = Timesheet.objects.get(pk=ts_id)
+                    ts.status = new_status
+                    ts.note = note
+                    ts.source = Timesheet.Source.MANUAL
+                    ts.created_by = request.user
+                    ts.save(update_fields=['status', 'note', 'source', 'created_by_id', 'updated_at'])
+                    updated_ids.append(ts_id)
+                except Timesheet.DoesNotExist:
+                    errors.append({'id': ts_id, 'error': 'Không tìm thấy'})
+                except Exception as e:
+                    errors.append({'id': ts_id, 'error': str(e)})
+
+        return Response({'updated': updated_ids, 'errors': errors}, status=http_status.HTTP_200_OK)
+
+
+# ─── 2b. PUBLIC HOLIDAY VIEWSET ───────────────────────────────────────────────
+
+class PublicHolidayViewSet(viewsets.ModelViewSet):
+    """
+    Ngày nghỉ lễ / nghỉ bù.
+    GET  ?year=2026&month=7  → danh sách ngày lễ trong tháng
+    POST { "date": "2026-09-02", "name": "Quốc khánh" }
+    DELETE /api/hr/holidays/{id}/
+    """
+    serializer_class = PublicHolidaySerializer
+    permission_classes = [IsAdminOrManager]
+    pagination_class = None
+    filter_backends = []
+    http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
+
+    def get_queryset(self):
+        qs = PublicHoliday.objects.select_related('created_by')
+        year = self.request.query_params.get('year')
+        month = self.request.query_params.get('month')
+        if year:
+            qs = qs.filter(date__year=int(year))
+        if month:
+            qs = qs.filter(date__month=int(month))
+        return qs.order_by('date')
+
+    def perform_create(self, serializer):
+        holiday = serializer.save(created_by=self.request.user)
+        # Xóa ô chấm công đã khởi tạo cho ngày này → hiển thị trống/mờ như CN
+        deleted, _ = Timesheet.objects.filter(
+            year=holiday.date.year,
+            month=holiday.date.month,
+            day=holiday.date.day,
+        ).delete()
+        if deleted:
+            logger.info(
+                '[Holiday] Cleared %d timesheet cells for %s',
+                deleted, holiday.date.isoformat(),
+            )
+
+    def perform_update(self, serializer):
+        old = self.get_object()
+        holiday = serializer.save()
+        if old.date != holiday.date:
+            Timesheet.objects.filter(
+                year=holiday.date.year,
+                month=holiday.date.month,
+                day=holiday.date.day,
+            ).delete()
+
+
+# ─── 3. LEAVE REQUEST VIEWSET ─────────────────────────────────────────────────
+
+class LeaveRequestViewSet(viewsets.ModelViewSet):
+    """
+    Đơn nghỉ phép.
+    GET ?year=2026&month=7&status=APPROVED
+    """
+    serializer_class = LeaveRequestSerializer
+    permission_classes = [IsAdminOrManager]
+    pagination_class = None
+    filter_backends = []
+
+    def get_queryset(self):
+        qs = LeaveRequest.objects.select_related('employee', 'approved_by')
+        year = self.request.query_params.get('year')
+        month = self.request.query_params.get('month')
+        employee_id = self.request.query_params.get('employee')
+        req_status = self.request.query_params.get('status')
+        department = self.request.query_params.get('department')
+
+        if year:
+            qs = qs.filter(start_date__year=int(year))
+        if month:
+            qs = qs.filter(start_date__month=int(month))
+        if employee_id:
+            qs = qs.filter(employee_id=int(employee_id))
+        if req_status:
+            qs = qs.filter(status=req_status)
+        if department:
+            qs = qs.filter(employee__department=department)
+        return qs.order_by('-created_at')
+
+    @action(detail=True, methods=['post'], url_path='approve')
+    def approve(self, request, pk=None):
+        """
+        POST /api/hr/leave-requests/{id}/approve/
+        Duyệt đơn nghỉ phép → signal tự động cập nhật Timesheet.
+        """
+        if not _is_admin_or_manager(request.user):
+            return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+
+        leave = self.get_object()
+        if leave.status != 'PENDING':
+            return Response({'detail': f'Đơn đang ở trạng thái "{leave.get_status_display()}", không thể duyệt.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            leave.status = LeaveRequest.Status.APPROVED
+            leave.approved_by = request.user
+            leave.approved_at = timezone.now()
+            leave.save(update_fields=['status', 'approved_by', 'approved_at', 'updated_at'])
+
+        return Response(LeaveRequestSerializer(leave).data, status=http_status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='reject')
+    def reject(self, request, pk=None):
+        """POST /api/hr/leave-requests/{id}/reject/ + Body: {"reason": "..."}"""
+        if not _is_admin_or_manager(request.user):
+            return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+
+        leave = self.get_object()
+        if leave.status not in ('PENDING', 'APPROVED'):
+            return Response({'detail': 'Không thể từ chối đơn này.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            leave.status = LeaveRequest.Status.REJECTED
+            leave.rejected_reason = request.data.get('reason', '')
+            leave.approved_by = request.user
+            leave.approved_at = timezone.now()
+            leave.save(update_fields=['status', 'rejected_reason', 'approved_by', 'approved_at', 'updated_at'])
+
+        return Response(LeaveRequestSerializer(leave).data, status=http_status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='cancel')
+    def cancel(self, request, pk=None):
+        """POST /api/hr/leave-requests/{id}/cancel/"""
+        leave = self.get_object()
+        if leave.status == 'CANCELLED':
+            return Response({'detail': 'Đơn đã bị hủy trước đó.'}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            leave.status = LeaveRequest.Status.CANCELLED
+            leave.save(update_fields=['status', 'updated_at'])
+
+        return Response(LeaveRequestSerializer(leave).data, status=http_status.HTTP_200_OK)
+
+
+# ─── 4. KPI VIEWSET ──────────────────────────────────────────────────────────
+
+class EmployeeKPIViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    KPI nhân viên — chỉ xem, không sửa trực tiếp.
+    Trigger tính lại qua action recalculate.
+    GET ?year=2026&month=7
+    GET ?year=2026&month=7&employee=5
+    """
+    serializer_class = EmployeeKPISerializer
+    permission_classes = [IsAdminOrManager]
+    pagination_class = None
+    filter_backends = []
+
+    def get_queryset(self):
+        qs = EmployeeKPI.objects.select_related('employee')
+        year = self.request.query_params.get('year')
+        month = self.request.query_params.get('month')
+        employee_id = self.request.query_params.get('employee')
+        department = self.request.query_params.get('department')
+
+        if year:
+            qs = qs.filter(year=int(year))
+        if month:
+            qs = qs.filter(month=int(month))
+        if employee_id:
+            qs = qs.filter(employee_id=int(employee_id))
+        if department:
+            qs = qs.filter(employee__department=department)
+        return qs.order_by('-performance_score')
+
+    @action(detail=False, methods=['post'], url_path='recalculate')
+    def recalculate(self, request):
+        """
+        POST /api/hr/kpis/recalculate/
+        Body: { "year": 2026, "month": 7 }   (hoặc để trống → tháng hiện tại)
+        Tính lại toàn bộ KPI cho tháng.
+        """
+        if not _is_admin_or_manager(request.user):
+            return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+
+        today = date.today()
+        year = int(request.data.get('year', today.year))
+        month = int(request.data.get('month', today.month))
+
+        from .services.hr_services import KPIScoringService, OTSyncService
+        # Sync OT trước để dữ liệu mới nhất
+        ot_result = OTSyncService.sync_all(year, month)
+        kpi_results = KPIScoringService.calculate_all(year, month)
+
+        return Response({
+            'year': year,
+            'month': month,
+            'ot_synced': ot_result,
+            'kpi_count': len(kpi_results),
+            'results': kpi_results[:10],  # Preview 10 dòng đầu
+        }, status=http_status.HTTP_200_OK)
+
+
+# ─── 5. LEAVE BALANCE VIEWSET ────────────────────────────────────────────────
+
+class LeaveBalanceViewSet(viewsets.ModelViewSet):
+    """
+    Số dư ngày phép theo năm.
+    GET ?year=2026
+    """
+    serializer_class = LeaveBalanceSerializer
+    permission_classes = [IsAdminOrManager]
+
+    def get_queryset(self):
+        qs = LeaveBalance.objects.select_related('employee')
+        year = self.request.query_params.get('year', date.today().year)
+        employee_id = self.request.query_params.get('employee')
+        department = self.request.query_params.get('department')
+
+        qs = qs.filter(year=int(year))
+        if employee_id:
+            qs = qs.filter(employee_id=int(employee_id))
+        if department:
+            qs = qs.filter(employee__department=department)
+        return qs.order_by('employee__full_name', 'leave_category')
+
+    @action(detail=False, methods=['post'], url_path='init_year')
+    def init_year(self, request):
+        """
+        POST /api/hr/leave-balances/init_year/
+        Body: { "year": 2026, "total_days": 12 }
+        Tạo số dư phép năm cho tất cả nhân viên active nếu chưa có.
+        """
+        if not _is_admin_or_manager(request.user):
+            return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+
+        today = date.today()
+        year = int(request.data.get('year', today.year))
+        total_days = float(request.data.get('total_days', 12))
+
+        employees = User.objects.filter(status='active', is_terminated=False).exclude(role='admin')
+        created = 0
+        for emp in employees:
+            _, was_created = LeaveBalance.objects.get_or_create(
+                employee=emp,
+                year=year,
+                leave_category=LeaveBalance.LeaveCategory.ANNUAL,
+                defaults={'total_days': total_days},
+            )
+            if was_created:
+                created += 1
+
+        return Response({'year': year, 'created': created}, status=http_status.HTTP_200_OK)
+
+
+# ─── 6. OVERTIME RECORD VIEWSET ──────────────────────────────────────────────
+
+class OvertimeRecordViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Danh sách OT — chỉ xem. Dữ liệu được populate bởi sync action.
+    GET ?year=2026&month=7
+    GET ?employee=5&year=2026
+    """
+    serializer_class = OvertimeRecordSerializer
+    permission_classes = [IsAdminOrManager]
+    pagination_class = None
+    filter_backends = []
+
+    def get_queryset(self):
+        from django.db.models.functions import Lower
+
+        qs = OvertimeRecord.objects.select_related('employee')
+        year = self.request.query_params.get('year')
+        month = self.request.query_params.get('month')
+        employee_id = self.request.query_params.get('employee')
+        source_type = self.request.query_params.get('source_type')
+        department = self.request.query_params.get('department')
+
+        if year:
+            qs = qs.filter(work_date__year=int(year))
+        if month:
+            qs = qs.filter(work_date__month=int(month))
+        if employee_id:
+            qs = qs.filter(employee_id=int(employee_id))
+        if source_type:
+            qs = qs.filter(source_type=source_type)
+
+        # Tab OT: chỉ nhân viên phòng ban Kỹ thuật (không phân biệt hoa thường)
+        qs = qs.annotate(_dept_cf=Lower('employee__department')).filter(_dept_cf='kỹ thuật')
+        if department and str(department).strip().casefold() != 'kỹ thuật':
+            # Bộ lọc phòng ban khác → không trả dữ liệu (OT chỉ dành cho Kỹ thuật)
+            qs = qs.none()
+        return qs.order_by('-work_date', 'employee__full_name')
+
+    @action(detail=False, methods=['post'], url_path='sync')
+    def sync(self, request):
+        """
+        POST /api/hr/overtime/sync/
+        Body: { "year": 2026, "month": 7 }   (optional)
+        Quét Lịch công tác → cập nhật bảng OT.
+        """
+        if not _is_admin_or_manager(request.user):
+            return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+
+        year = request.data.get('year')
+        month = request.data.get('month')
+        if year:
+            year = int(year)
+        if month:
+            month = int(month)
+
+        from .services.hr_services import OTSyncService
+        result = OTSyncService.sync_all(year, month)
+        return Response(result, status=http_status.HTTP_200_OK)

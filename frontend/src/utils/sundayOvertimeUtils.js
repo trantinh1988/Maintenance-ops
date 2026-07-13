@@ -329,8 +329,15 @@ export function parseTimePeriodString(period) {
 /** Giá trị khởi tạo form ghi chú ngoài giờ từ dòng lịch (đã lưu hoặc mặc định CN). */
 export function getOvertimeNoteFormDefaults(record, config = workScheduleConfig) {
   const ot = getOvertimeExportFields(record, config)
+  const parsed = parseTimePeriodString(ot.overtime_time_period)
+  const overtimeTimeRange = parsed
+    ? [
+        dayjs().hour(parsed.startH).minute(parsed.startM).second(0).millisecond(0),
+        dayjs().hour(parsed.endH).minute(parsed.endM).second(0).millisecond(0),
+      ]
+    : null
   return {
-    overtimeTimeRange: null,
+    overtimeTimeRange,
     note: ot.overtime_note_text !== '-' ? ot.overtime_note_text : '',
   }
 }

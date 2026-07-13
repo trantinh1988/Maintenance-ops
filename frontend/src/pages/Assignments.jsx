@@ -25,7 +25,7 @@ import {
   TeamOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
-import { filterTechnicianUsers } from '../utils/rolePermissions'
+import { filterTechnicianUsers, filterTechDepartmentUsers } from '../utils/rolePermissions'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
@@ -357,9 +357,9 @@ const Assignments = () => {
 
     try {
       const promise = api.get('/users', {
-        params: { role: 'technician', status: 'active', cache_ttl: 300 },
+        params: { status: 'active', cache_ttl: 300 },
       }).then((response) => {
-        const normalized = filterTechnicianUsers(getResponseData(response) || [])
+        const normalized = filterTechDepartmentUsers(getResponseData(response) || [])
         usersCacheRef.current = { fetchedAt: Date.now(), data: normalized }
         setUsers(normalized)
         return normalized

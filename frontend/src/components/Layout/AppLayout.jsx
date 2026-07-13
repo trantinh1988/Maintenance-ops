@@ -37,9 +37,15 @@ import {
   ExclamationCircleOutlined,
   MenuOutlined,
   ProjectOutlined,
+  SolutionOutlined,
+  ApartmentOutlined,
+  IdcardOutlined,
+  TrophyOutlined,
+  ScheduleOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { filterMenuItems } from '../../utils/permissions'
+import { buildSidebarMenuItems } from '../../utils/navigationConfig'
 import api, { getResponseData } from '../../utils/api'
 import { fetchDashboardSummary, getStoredOperatingYear, peekDashboardSummaryCache } from '../../utils/apiCache'
 import { setVisibleInterval } from '../../utils/visibilityPoll'
@@ -55,6 +61,33 @@ import useAutoLogout from '../../hooks/useAutoLogout'
 import useDocumentTitle from '../../hooks/useDocumentTitle'
 import useAdminActivityFeed from '../../hooks/useAdminActivityFeed'
 import { APP_TITLE, APP_BRAND_SHORT, resolvePageHeading } from '../../utils/pageTitle'
+
+const MENU_ICON_MAP = {
+  DashboardOutlined: <DashboardOutlined />,
+  ProjectOutlined: <ProjectOutlined />,
+  HomeOutlined: <HomeOutlined />,
+  ToolOutlined: <ToolOutlined />,
+  SettingOutlined: <SettingOutlined />,
+  AlertOutlined: <AlertOutlined />,
+  TeamOutlined: <TeamOutlined />,
+  SafetyOutlined: <SafetyOutlined />,
+  BarChartOutlined: <BarChartOutlined />,
+  SolutionOutlined: <SolutionOutlined />,
+  IdcardOutlined: <IdcardOutlined />,
+  CalendarOutlined: <CalendarOutlined />,
+  TrophyOutlined: <TrophyOutlined />,
+  ScheduleOutlined: <ScheduleOutlined />,
+  UserOutlined: <UserOutlined />,
+  DatabaseOutlined: <DatabaseOutlined />,
+  HistoryOutlined: <HistoryOutlined />,
+  UsergroupAddOutlined: <UsergroupAddOutlined />,
+  AppstoreOutlined: <AppstoreOutlined />,
+  FileOutlined: <FileOutlined />,
+  UnorderedListOutlined: <UnorderedListOutlined />,
+  ApartmentOutlined: <ApartmentOutlined />,
+}
+
+const resolveMenuIcon = (iconName) => MENU_ICON_MAP[iconName] || <AppstoreOutlined />
 
 const { Header, Sider, Content } = Layout
 
@@ -175,117 +208,32 @@ const AppLayout = () => {
     return () => window.removeEventListener('pointerdown', arm)
   }, [])
 
-  const baseMenuItems = [
-    {
-      key: '/',
-      icon: <DashboardOutlined />,
-      label: 'Dashboard',
-    },
-    {
-      key: '/projects',
-      icon: <ProjectOutlined />,
-      label: 'Quản lý dự án',
-    },
-    {
-      key: '/maintenance',
-      icon: <SettingOutlined />,
-      label: 'Quản lý bảo trì',
-      children: [
-        {
-          key: '/buildings/list',
-          label: 'Công Trình Bảo Trì',
-        },
-        {
-          key: '/equipment',
-          label: 'Danh sách thiết bị',
-        },
-        {
-          key: '/maintenance/projects',
-          label: 'Kế hoạch bảo trì',
-        },
-        {
-          key: '/maintenance/reports',
-          label: 'Quản lý Biên Bản',
-        },
-        {
-          key: '/maintenance/history',
-          label: 'Lịch Sử Bảo Trì',
-        },
-      ],
-    },
-    {
-      key: '/maintenance/warranty-projects',
-      icon: <SafetyOutlined />,
-      label: 'Công Trình Bảo Hành',
-    },
-    {
-      key: '/incidents-repairs',
-      icon: <AlertOutlined />,
-      label: 'Sự cố - Sửa chữa',
-      children: [
-        {
-          key: '/incidents',
-          label: 'Sự cố',
-        },
-        {
-          key: '/repairs',
-          label: 'Sửa chữa',
-        },
-        {
-          key: '/repairs/revenue',
-          label: 'Doanh thu sửa chữa',
-        },
-      ],
-    },
-    {
-      key: '/assignments',
-      icon: <TeamOutlined />,
-      label: 'Điều phối công việc',
-      children: [
-        {
-          key: '/assignments/add',
-          label: 'Công việc bảo trì',
-        },
-        {
-          key: '/assignments/list',
-          label: 'Công việc sự cố',
-        },
-        {
-          key: '/assignments/construction',
-          label: 'Công việc thi công',
-        },
-      ],
-    },
-    {
-      key: '/reports/employee',
-      icon: <BarChartOutlined />,
-      label: 'Lịch công tác',
-    },
-  ]
+  // Auto-expand menu group matching current path on mount
+  useEffect(() => {
+    const path = location.pathname
+    const groups = []
+    if (path.startsWith('/maintenance')) groups.push('/maintenance')
+    if (path.startsWith('/assignments')) groups.push('/assignments')
+    if (path.startsWith('/incidents') || path.startsWith('/repairs')) groups.push('/incidents-repairs')
+    if (path.startsWith('/users') || path.startsWith('/backup') || path.startsWith('/log')) groups.push('/users-menu')
+    if (path.startsWith('/hr')) groups.push('/hr-menu')
+    if (groups.length) setOpenMenuKeys(groups)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Menu Hệ thống - Hiển thị cho mọi user; "Quản lý người dùng" chỉ admin
-  const systemMenuChildren = [
-    ...(user?.role === 'admin' ? [{
-      key: '/users',
-      icon: <UserOutlined />,
-      label: 'Quản lý người dùng',
-    }] : []),
-    {
-      key: '/backup',
-      icon: <DatabaseOutlined />,
-      label: 'Backup',
-    },
-  ]
-  const adminMenuItems = systemMenuChildren.length > 0 ? [{
-    key: '/users-menu',
-    icon: <SettingOutlined />,
-    label: 'Hệ thống',
-    children: systemMenuChildren,
-  }] : []
+  // Quyền admin/manager — menu HR / Hệ thống (adminOnly trong navigationConfig)
+  const isAdminOrManager = user?.role === 'admin' || user?.role === 'manager'
 
+  // Menu sidebar derive từ NAVIGATION_TREE — thêm menu mới chỉ cần sửa navigationConfig.js
   const menuItems = useMemo(
-    () => filterMenuItems([...baseMenuItems, ...adminMenuItems], user),
-    [user]
+    () =>
+      filterMenuItems(
+        buildSidebarMenuItems(undefined, {
+          includeAdminOnly: isAdminOrManager,
+          resolveIcon: resolveMenuIcon,
+        }),
+        user
+      ),
+    [user, isAdminOrManager]
   )
 
   const userMenuItems = [
@@ -311,6 +259,9 @@ const AppLayout = () => {
       navigate('/login')
     } else if (key === 'profile') {
       // TODO: Navigate to profile
+    } else if (key.startsWith('/hr?')) {
+      const [path, query] = key.split('?')
+      navigate(`${path}?${query}`)
     } else {
       navigate(key)
     }
@@ -692,8 +643,9 @@ const AppLayout = () => {
             location.pathname,
             ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
             ...(location.pathname.startsWith('/projects') ? ['/projects'] : []),
-            ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') ? ['/users-menu'] : []),
+            ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') || location.pathname.startsWith('/log') ? ['/users-menu'] : []),
             ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
+            ...(location.pathname.startsWith('/hr') ? ['/hr-menu'] : []),
           ]}
           openKeys={openMenuKeys}
           onOpenChange={setOpenMenuKeys}
@@ -728,8 +680,9 @@ const AppLayout = () => {
               location.pathname,
               ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
               ...(location.pathname.startsWith('/projects') ? ['/projects'] : []),
-              ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') ? ['/users-menu'] : []),
+              ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') || location.pathname.startsWith('/log') ? ['/users-menu'] : []),
               ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
+              ...(location.pathname.startsWith('/hr') ? ['/hr-menu'] : []),
             ]}
             openKeys={openMenuKeys}
             onOpenChange={setOpenMenuKeys}

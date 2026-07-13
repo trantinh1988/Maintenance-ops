@@ -1,17 +1,9 @@
-/** Ma trận quyền mặc định — đồng bộ với backend role_permissions.py */
-
-const MODULE_ACTIONS = {
-  dashboard: ['view'],
-  projects: ['view', 'create', 'edit', 'delete'],
-  buildings: ['view', 'create', 'edit', 'delete'],
-  equipment: ['view', 'create', 'edit', 'delete'],
-  maintenance: ['view', 'create', 'edit', 'delete'],
-  incidents: ['view', 'create', 'edit', 'delete'],
-  assignments: ['view', 'create', 'edit', 'delete'],
-  reports: ['view'],
-  users_admin: ['view', 'create', 'edit', 'delete'],
-  users_employee: ['view', 'create', 'edit', 'delete'],
-}
+/**
+ * Ma trận quyền mặc định — tự derive từ moduleConfig / navigationConfig
+ * Thêm module mới: chỉ cần cập nhật NAVIGATION_TREE trong navigationConfig.js
+ * (+ MODULE_ACTIONS backend).
+ */
+import { MODULE_ACTIONS, ADMIN_ONLY_MODULES } from './moduleConfig'
 
 function buildModulePermissions(enabledSet) {
   const perms = {}
@@ -37,6 +29,28 @@ export function projectManagerPermissions() {
   return buildModulePermissions(enabled)
 }
 
+const RESTRICTED_ADMIN_MODULES = new Set(ADMIN_ONLY_MODULES)
+
+export function officePermissions() {
+  const enabled = new Set()
+  Object.entries(MODULE_ACTIONS).forEach(([module, actions]) => {
+    if (RESTRICTED_ADMIN_MODULES.has(module)) return
+    if (actions.includes('view')) enabled.add(`${module}:view`)
+  })
+  return buildModulePermissions(enabled)
+}
+
+export function salePermissions() {
+  const enabled = new Set()
+  Object.entries(MODULE_ACTIONS).forEach(([module, actions]) => {
+    if (RESTRICTED_ADMIN_MODULES.has(module)) return
+    if (actions.includes('view')) enabled.add(`${module}:view`)
+  })
+  enabled.add('projects:create')
+  enabled.add('projects:edit')
+  return buildModulePermissions(enabled)
+}
+
 export const SYSTEM_ROLE_DEFAULTS = [
   {
     code: 'admin',
@@ -55,21 +69,42 @@ export const SYSTEM_ROLE_DEFAULTS = [
   {
     code: 'technician',
     name: 'Kỹ thuật viên',
-    description: 'Quyền thực hiện công việc bảo trì',
+    description: 'Thực hiện công việc bảo trì — không truy cập UI web',
     color: 'blue',
     permissions: {},
   },
   {
     code: 'project_manager',
     name: 'Quản lý dự án',
-    description: 'Chỉ truy cập module Quản lý Dự Án',
+    description: 'Chỉ truy cập module Quản lý Dự Án được phân công',
     color: 'purple',
     permissions: projectManagerPermissions(),
+  },
+  {
+    code: 'office',
+    name: 'Văn phòng',
+    description: 'Xem toàn bộ hệ thống, không chỉnh sửa hay xóa',
+    color: 'cyan',
+    permissions: officePermissions(),
+  },
+  {
+    code: 'sale',
+    name: 'Kinh doanh',
+    description: 'Xem toàn bộ; tạo và chỉnh sửa dự án',
+    color: 'green',
+    permissions: salePermissions(),
   },
 ]
 
 export function mergeSystemRoles(apiRoles = []) {
-  const colorMap = { admin: 'red', manager: 'orange', technician: 'blue', project_manager: 'purple' }
+  const colorMap = {
+    admin: 'red',
+    manager: 'orange',
+    technician: 'blue',
+    project_manager: 'purple',
+    office: 'cyan',
+    sale: 'green',
+  }
   const byCode = new Map((apiRoles || []).map((role) => [role.code, role]))
   SYSTEM_ROLE_DEFAULTS.forEach((fallback) => {
     if (!byCode.has(fallback.code)) {
@@ -98,6 +133,16 @@ export function filterTechnicianUsers(users = []) {
   return (users || []).filter(isTechnicianUser)
 }
 
+/** Phòng ban được phép phân công công việc kỹ thuật/thi công (lowercase để so sánh không phân biệt hoa thường) */
+const TECH_DEPARTMENTS = ['kỹ thuật', 'đội ngoài']
+
+/** Nhân viên thuộc phòng ban Kỹ thuật hoặc Đội ngoài, đang hoạt động — so sánh không phân biệt hoa thường */
+export function filterTechDepartmentUsers(users = []) {
+  return (users || []).filter(
+    (u) => u && u.status === 'active' && TECH_DEPARTMENTS.includes(u.department?.toLowerCase?.().trim())
+  )
+}
+
 export function permissionsForRoleCode(roleCode, roleRecord) {
   if (roleCode === 'admin' || roleCode === 'manager') {
     return fullPermissions()
@@ -106,6 +151,16 @@ export function permissionsForRoleCode(roleCode, roleRecord) {
     return roleRecord?.permissions && Object.keys(roleRecord.permissions).length > 0
       ? roleRecord.permissions
       : projectManagerPermissions()
+  }
+  if (roleCode === 'office') {
+    return roleRecord?.permissions && Object.keys(roleRecord.permissions).length > 0
+      ? roleRecord.permissions
+      : officePermissions()
+  }
+  if (roleCode === 'sale') {
+    return roleRecord?.permissions && Object.keys(roleRecord.permissions).length > 0
+      ? roleRecord.permissions
+      : salePermissions()
   }
   return roleRecord?.permissions || {}
 }

@@ -7,8 +7,10 @@ from django.db import IntegrityError
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
+from datetime import date
+
 from .models import (
-    User, Role, Organization, Building, SystemType, BuildingSystemType,
+    User, Role, Department, Organization, Building, SystemType, BuildingSystemType,
     MaintenanceSchedule, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory, MaintenanceLog,
     MaintenanceReport,
     Equipment, Incident, IncidentEquipment, IncidentAssignment, UserBuildingAssignment, PersonnelTask, WorkLog,
@@ -18,6 +20,7 @@ from .models import (
     MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
     Backup, BackupSchedule, LoginHistory, SystemLog, AdminActivityEvent,
     WorkScheduleSettings,
+    Timesheet, LeaveRequest, EmployeeKPI, LeaveBalance, OvertimeRecord, PublicHoliday,
 )
 
 User = get_user_model()
@@ -73,11 +76,19 @@ class UserSerializer(serializers.ModelSerializer):
     username = serializers.CharField(required=False, allow_blank=True)
     email = serializers.EmailField(required=False, allow_blank=True)
     permissions = serializers.JSONField(required=False, allow_null=True)
-    
+    emergency_contact = serializers.JSONField(required=False, allow_null=True)
+
     class Meta:
         model = User
-        fields = ['id', 'username', 'email', 'full_name', 'phone', 'department', 'role', 'status', 'permissions', 'password', 'created_at', 'last_login']
-        read_only_fields = ['id', 'created_at', 'last_login']
+        fields = [
+            'id', 'username', 'email', 'full_name', 'phone', 'department',
+            'role', 'status', 'permissions', 'password', 'created_at', 'last_login',
+            # HR fields
+            'employee_code', 'contract_type', 'contract_start_date', 'contract_end_date',
+            'probation_end_date', 'date_of_birth', 'id_card_number', 'emergency_contact',
+            'is_terminated', 'termination_date', 'termination_reason',
+        ]
+        read_only_fields = ['id', 'created_at', 'last_login', 'is_terminated', 'termination_date', 'termination_reason']
     
     def to_representation(self, instance):
         """Override to safely handle permissions JSONField"""
@@ -332,6 +343,24 @@ class RoleSerializer(serializers.ModelSerializer):
         model = Role
         fields = ['id', 'code', 'name', 'description', 'permissions', 'status', 'created_at', 'updated_at']
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class DepartmentSerializer(serializers.ModelSerializer):
+    employee_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Department
+        fields = ['id', 'name', 'description', 'status', 'employee_count', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_employee_count(self, obj):
+        from .models import User as UserModel
+        from .constants import UserRole
+        # Chỉ đếm nhân viên (technician, office, sale, ...) — không đếm admin/manager/project_manager
+        return UserModel.objects.filter(
+            department=obj.name,
+            status='active',
+        ).exclude(role__in=[UserRole.ADMIN, UserRole.MANAGER, UserRole.PROJECT_MANAGER]).count()
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
@@ -2068,3 +2097,222 @@ class WorkScheduleSettingsSerializer(serializers.ModelSerializer):
                 {'after_hours_grace_minutes': 'Ngưỡng ngoài giờ chỉ hỗ trợ 30, 45 hoặc 60 phút.'}
             )
         return attrs
+
+
+# =====================================================
+# HR SERIALIZERS – Quản lý Nhân sự
+# =====================================================
+
+class TimesheetSerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source='employee.full_name', read_only=True)
+    employee_code = serializers.CharField(source='employee.employee_code', read_only=True)
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True, default=None)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+
+    class Meta:
+        model = Timesheet
+        fields = [
+            'id', 'employee', 'employee_name', 'employee_code',
+            'year', 'month', 'day',
+            'status', 'status_display', 'source', 'note',
+            'created_by', 'created_by_name',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'source', 'created_at', 'updated_at']
+
+    def validate(self, attrs):
+        import calendar
+
+        year = attrs.get('year', getattr(self.instance, 'year', None))
+        month = attrs.get('month', getattr(self.instance, 'month', None))
+        day = attrs.get('day', getattr(self.instance, 'day', None))
+        employee = attrs.get('employee', getattr(self.instance, 'employee', None))
+        if year and month and day:
+            max_day = calendar.monthrange(year, month)[1]
+            if not (1 <= day <= max_day):
+                raise serializers.ValidationError({'day': f'Ngày {day} không hợp lệ cho tháng {month}/{year}.'})
+            if PublicHoliday.objects.filter(date=date(year, month, day)).exists():
+                raise serializers.ValidationError({
+                    'day': f'Ngày {day:02d}/{month:02d}/{year} là ngày nghỉ lễ — không thể chấm công.',
+                })
+            # Không cho chấm công từ ngày nghỉ việc trở đi
+            if employee is not None:
+                emp = employee if hasattr(employee, 'is_terminated') else User.objects.filter(pk=employee).first()
+                if emp and emp.is_terminated and emp.termination_date:
+                    cell = date(year, month, day)
+                    if cell >= emp.termination_date:
+                        raise serializers.ValidationError({
+                            'day': (
+                                f'Nhân viên đã nghỉ việc từ {emp.termination_date.strftime("%d/%m/%Y")} '
+                                '— không thể chấm công từ ngày nghỉ trở đi.'
+                            ),
+                        })
+        return attrs
+
+
+class TimesheetMatrixSerializer(serializers.ModelSerializer):
+    """
+    Serializer gọn cho GET matrix tháng.
+    FE đã có tên/mã NV từ /users/ — chỉ cần id + employee + day + status (+ source).
+    """
+
+    class Meta:
+        model = Timesheet
+        fields = ['id', 'employee', 'day', 'status', 'source']
+        read_only_fields = fields
+
+
+class PublicHolidaySerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True, default=None)
+    year = serializers.SerializerMethodField()
+    month = serializers.SerializerMethodField()
+    day = serializers.SerializerMethodField()
+    weekday = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PublicHoliday
+        fields = [
+            'id', 'date', 'year', 'month', 'day', 'weekday',
+            'name', 'note',
+            'created_by', 'created_by_name',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'created_by', 'created_at', 'updated_at']
+
+    def get_year(self, obj):
+        return obj.date.year
+
+    def get_month(self, obj):
+        return obj.date.month
+
+    def get_day(self, obj):
+        return obj.date.day
+
+    def get_weekday(self, obj):
+        # ISO: Monday=0 … Sunday=6 → convert to JS dayjs style Sunday=0
+        return (obj.date.weekday() + 1) % 7
+
+    def validate_date(self, value):
+        if value.weekday() == 6:
+            raise serializers.ValidationError('Chủ Nhật đã là ngày nghỉ — không cần tạo thêm ngày lễ.')
+        qs = PublicHoliday.objects.filter(date=value)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError('Ngày này đã được khai báo là ngày nghỉ lễ.')
+        return value
+
+
+class LeaveRequestSerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source='employee.full_name', read_only=True)
+    approved_by_name = serializers.CharField(source='approved_by.full_name', read_only=True, default=None)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    leave_type_display = serializers.CharField(source='get_leave_type_display', read_only=True)
+    duration_days = serializers.SerializerMethodField()
+
+    class Meta:
+        model = LeaveRequest
+        fields = [
+            'id', 'employee', 'employee_name',
+            'start_date', 'end_date', 'duration_days',
+            'leave_type', 'leave_type_display',
+            'reason', 'status', 'status_display', 'source',
+            'approved_by', 'approved_by_name', 'approved_at',
+            'rejected_reason',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = [
+            'id', 'source', 'approved_by', 'approved_at', 'rejected_reason',
+            'created_at', 'updated_at',
+        ]
+
+    def get_duration_days(self, obj):
+        from app.services.leave_utils import count_working_leave_days
+        if obj.leave_type in ('MORNING', 'AFTERNOON'):
+            return 0.5
+        if obj.start_date and obj.end_date:
+            return count_working_leave_days(obj.start_date, obj.end_date)
+        return 1
+
+    def validate(self, attrs):
+        start = attrs.get('start_date', getattr(self.instance, 'start_date', None))
+        end = attrs.get('end_date', getattr(self.instance, 'end_date', None))
+        if start and end and end < start:
+            raise serializers.ValidationError({'end_date': 'Ngày kết thúc phải >= ngày bắt đầu.'})
+        leave_type = attrs.get('leave_type', getattr(self.instance, 'leave_type', None))
+        if leave_type in ('MORNING', 'AFTERNOON', 'FULL_DAY') and start and end and start != end:
+            raise serializers.ValidationError({'end_date': 'Loại phép này chỉ áp dụng cho 1 ngày.'})
+        return attrs
+
+
+class EmployeeKPISerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source='employee.full_name', read_only=True)
+    total_tasks = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EmployeeKPI
+        fields = [
+            'id', 'employee', 'employee_name',
+            'year', 'month',
+            'maintenance_count', 'construction_count', 'repair_count', 'project_task_count', 'total_tasks',
+            'total_ot_hours', 'sunday_work_count',
+            'workday_count', 'leave_days',
+            'performance_score', 'score_breakdown',
+            'last_calculated_at',
+        ]
+        read_only_fields = ['id', 'last_calculated_at']
+
+    def get_total_tasks(self, obj):
+        return obj.maintenance_count + obj.construction_count + obj.repair_count + obj.project_task_count
+
+
+class LeaveBalanceSerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source='employee.full_name', read_only=True)
+    remaining_days = serializers.SerializerMethodField()
+    leave_category_display = serializers.CharField(source='get_leave_category_display', read_only=True)
+
+    class Meta:
+        model = LeaveBalance
+        fields = [
+            'id', 'employee', 'employee_name',
+            'year', 'leave_category', 'leave_category_display',
+            'total_days', 'used_days', 'adjusted_days', 'remaining_days',
+            'note', 'updated_at',
+        ]
+        read_only_fields = ['id', 'used_days', 'updated_at']
+
+    def get_remaining_days(self, obj):
+        return float(obj.total_days + obj.adjusted_days - obj.used_days)
+
+
+class OvertimeRecordSerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source='employee.full_name', read_only=True)
+    source_type_display = serializers.CharField(source='get_source_type_display', read_only=True)
+    work_type_display = serializers.SerializerMethodField()
+
+    WORK_TYPE_LABELS = {
+        'maintenance': 'Bảo trì',
+        'incident': 'Sự cố',
+        'construction': 'Thi công',
+        'repair': 'Sửa chữa',
+        'project': 'Dự án',
+    }
+
+    class Meta:
+        model = OvertimeRecord
+        fields = [
+            'id', 'employee', 'employee_name',
+            'source_type', 'source_type_display', 'source_id', 'source_code',
+            'building_name', 'work_type', 'work_type_display',
+            'work_date', 'ot_start_time', 'ot_end_time', 'ot_hours',
+            'is_sunday', 'is_after_hours', 'note',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_work_type_display(self, obj):
+        code = (obj.work_type or '').strip().lower()
+        if code in self.WORK_TYPE_LABELS:
+            return self.WORK_TYPE_LABELS[code]
+        # Fallback theo source_type cũ
+        return obj.get_source_type_display() if obj.source_type else ''

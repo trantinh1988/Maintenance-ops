@@ -1400,39 +1400,100 @@ const Reports = () => {
     return value ?? '-'
   }
 
-  const exportToCSV = (data, filename, columns = null) => {
+  const exportToExcel = async (data, filename, columns = null) => {
     if (!data || data.length === 0) {
       message.warning('Không có dữ liệu để xuất')
-      return
+      return false
     }
 
+    const XLSX = (await import('xlsx-js-style')).default
     const reportTitle = columns ? 'Báo cáo khoản thời gian ngoài giờ' : getReportTitle()
     const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
     const hotline = '028 6264 8569'
-
     const exportColumns = columns || getExportColumns()
-    const headers = exportColumns.map((col) => getExportColumnTitle(col))
-    const rows = data.map((item, rowIndex) => exportColumns.map((col) => formatExportCell(col, item, rowIndex)))
+    const colCount = exportColumns.length
 
-    const csvContent = [
-      `"${companyName}"`,
-      `"Hotline: ${hotline}"`,
-      `"${reportTitle}"`,
-      `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
-      '',
-      headers.join(','),
-      ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-    ].join('\n')
+    const border = {
+      top: { style: 'thin', color: { rgb: 'FFD9D9D9' } },
+      bottom: { style: 'thin', color: { rgb: 'FFD9D9D9' } },
+      left: { style: 'thin', color: { rgb: 'FFD9D9D9' } },
+      right: { style: 'thin', color: { rgb: 'FFD9D9D9' } },
+    }
+    const metaCell = (value, opts = {}) => ({
+      v: value ?? '',
+      t: 's',
+      s: {
+        font: { sz: opts.sz || 11, bold: !!opts.bold, color: opts.color ? { rgb: opts.color } : undefined },
+        alignment: { horizontal: 'left', vertical: 'center' },
+      },
+    })
+    const headerCell = (value) => ({
+      v: value ?? '',
+      t: 's',
+      s: {
+        font: { sz: 10, bold: true, color: { rgb: 'FFFFFFFF' } },
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+        fill: { patternType: 'solid', fgColor: { rgb: 'FF667EEA' } },
+        border,
+      },
+    })
+    const dataCell = (value, rowIndex) => ({
+      v: value ?? '',
+      t: typeof value === 'number' ? 'n' : 's',
+      s: {
+        font: { sz: 10 },
+        alignment: { horizontal: 'left', vertical: 'center', wrapText: true },
+        fill: {
+          patternType: 'solid',
+          fgColor: { rgb: rowIndex % 2 === 0 ? 'FFFAFAFA' : 'FFFFFFFF' },
+        },
+        border,
+      },
+    })
 
-    const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' })
-    const link = document.createElement('a')
-    const url = URL.createObjectURL(blob)
-    link.setAttribute('href', url)
-    link.setAttribute('download', `${filename}_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
-    link.style.visibility = 'hidden'
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    const sheetData = [
+      [metaCell(companyName, { bold: true, sz: 13, color: 'FF1677FF' })],
+      [metaCell(`Hotline: ${hotline}`)],
+      [metaCell(reportTitle, { bold: true, sz: 12 })],
+      [metaCell(`Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}`)],
+      [],
+      exportColumns.map((col) => headerCell(getExportColumnTitle(col))),
+      ...data.map((item, rowIndex) =>
+        exportColumns.map((col) => dataCell(formatExportCell(col, item, rowIndex), rowIndex)),
+      ),
+    ]
+
+    const wb = XLSX.utils.book_new()
+    const ws = XLSX.utils.aoa_to_sheet(sheetData)
+    ws['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: colCount - 1 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: colCount - 1 } },
+      { s: { r: 2, c: 0 }, e: { r: 2, c: colCount - 1 } },
+      { s: { r: 3, c: 0 }, e: { r: 3, c: colCount - 1 } },
+    ]
+    ws['!cols'] = exportColumns.map((col) => {
+      const titleLen = String(getExportColumnTitle(col) || '').length
+      if (col.key === 'stt' || col.exportClass === 'td-stt') return { wch: 5 }
+      if (col.key === 'execution_date' || col.exportClass === 'td-date') return { wch: 22 }
+      if (col.key === 'user_names' || col.exportClass === 'td-employee') return { wch: 24 }
+      if (col.key === 'building_name' || col.exportClass === 'td-building') return { wch: 20 }
+      if (col.key === 'system_type_names' || col.exportClass === 'td-system') return { wch: 18 }
+      if (col.exportClass === 'td-ot-note') return { wch: 28 }
+      return { wch: Math.max(12, Math.min(28, titleLen + 4)) }
+    })
+    ws['!rows'] = [
+      { hpt: 24 },
+      { hpt: 18 },
+      { hpt: 20 },
+      { hpt: 18 },
+      { hpt: 8 },
+      { hpt: 22 },
+      ...data.map(() => ({ hpt: 20 })),
+    ]
+
+    XLSX.utils.book_append_sheet(wb, ws, 'BaoCao'.substring(0, 31))
+    XLSX.writeFile(wb, `${filename}_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`)
+    return true
   }
 
   const getEmployeeExportData = () => (
@@ -1444,8 +1505,8 @@ const Reports = () => {
       setExportLoading(true)
       const dataToExport = activeTab === 'employee' ? getEmployeeExportData() : reportData
       const otSuffix = activeTab === 'employee' && selectedOvertimeFilter !== 'all' ? `_${selectedOvertimeFilter}` : ''
-      exportToCSV(dataToExport, `BaoCao_${activeTab}${otSuffix}`)
-      message.success('Xuất file CSV thành công!')
+      const ok = await exportToExcel(dataToExport, `BaoCao_${activeTab}${otSuffix}`)
+      if (ok) message.success('Xuất file Excel thành công!')
     } catch (error) {
       message.error('Lỗi khi xuất file Excel')
       console.error(error)
@@ -2614,7 +2675,7 @@ const Reports = () => {
               onClick={handleExportExcel}
               loading={exportLoading}
             >
-              Xuất CSV
+              Xuất Excel
             </Button>
             <Button
               className="page-pill-btn page-pill-btn-export btn-ripple"

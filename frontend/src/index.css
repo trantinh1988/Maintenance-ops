@@ -1212,10 +1212,6 @@ body {
   --pill-tab-accent: #ff4d4f;
 }
 
-.users-page-tabs .users-tab-btn-employee {
-  --pill-tab-accent: #1890ff;
-}
-
 .users-page-tabs .users-tab-btn-login-history {
   --pill-tab-accent: #13c2c2;
 }
@@ -1225,7 +1221,6 @@ body {
 }
 
 .users-page-tabs .users-tab-btn-admin,
-.users-page-tabs .users-tab-btn-employee,
 .users-page-tabs .users-tab-btn-login-history,
 .users-page-tabs .users-tab-btn-roles,
 .reports-page-tabs .reports-tab-btn-main {
@@ -1236,7 +1231,6 @@ body {
 }
 
 .users-page-tabs .users-tab-btn-admin:hover,
-.users-page-tabs .users-tab-btn-employee:hover,
 .users-page-tabs .users-tab-btn-login-history:hover,
 .users-page-tabs .users-tab-btn-roles:hover,
 .reports-page-tabs .reports-tab-btn-main:hover {
@@ -1246,7 +1240,6 @@ body {
 }
 
 .users-page-tabs .ant-tabs-tab-active .users-tab-btn-admin,
-.users-page-tabs .ant-tabs-tab-active .users-tab-btn-employee,
 .users-page-tabs .ant-tabs-tab-active .users-tab-btn-login-history,
 .users-page-tabs .ant-tabs-tab-active .users-tab-btn-roles,
 .reports-page-tabs .ant-tabs-tab-active .reports-tab-btn-main {
@@ -2115,3 +2108,18 @@ body {
     aspect-ratio: 1;
   }
 }
+
+/* ==================== PROJECT TABLE STATUS ROW BORDERS & HOVER ==================== */
+.project-row-planning td:first-child        { border-left: 2px solid #722ed1 !important; }
+.project-row-in_progress td:first-child     { border-left: 2px solid #1677ff !important; }
+.project-row-pending_acceptance td:first-child { border-left: 2px solid #faad14 !important; }
+.project-row-accepted td:first-child        { border-left: 2px solid #52c41a !important; }
+.project-row-closed td:first-child          { border-left: 2px solid #8c8c8c !important; }
+.project-row-cancelled td:first-child       { border-left: 2px solid #ff4d4f !important; }
+
+.project-row-planning:hover > td            { background-color: #f9f0ff !important; }
+.project-row-in_progress:hover > td         { background-color: #e6f4ff !important; }
+.project-row-pending_acceptance:hover > td  { background-color: #fffbe6 !important; }
+.project-row-accepted:hover > td            { background-color: #f6ffed !important; }
+.project-row-closed:hover > td              { background-color: #f5f5f5 !important; }
+.project-row-cancelled:hover > td           { background-color: #fff1f0 !important; }

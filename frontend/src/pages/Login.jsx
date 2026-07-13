@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Form, Input, Button, Card, message } from 'antd'
 import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import { useAuthStore } from '../store/authStore'
-import { getDefaultRoute } from '../utils/permissions'
+import { getDefaultRoute, isNoUiRole } from '../utils/permissions'
 import { useNavigate } from 'react-router-dom'
 import { cancelAllPendingRequests } from '../utils/api'
 import useDocumentTitle from '../hooks/useDocumentTitle'
@@ -29,8 +29,13 @@ const Login = () => {
       console.log('[Login] Login result:', result)
       
       if (result.success) {
-        message.success('Đăng nhập thành công!')
         const loggedInUser = useAuthStore.getState().user
+        if (isNoUiRole(loggedInUser)) {
+          useAuthStore.getState().logout()
+          message.error('Tài khoản này chỉ dành cho ứng dụng di động. Vui lòng sử dụng Mobile App.', 5)
+          return
+        }
+        message.success('Đăng nhập thành công!')
         navigate(getDefaultRoute(loggedInUser))
       } else {
         const errorMsg = result.message || 'Đăng nhập thất bại'

@@ -1,0 +1,106 @@
+import { Table, Button, Space, Badge, Tag, Tooltip, Popconfirm } from 'antd'
+import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
+
+/**
+ * Tab "Vai trò" — quản lý vai trò và phân quyền.
+ * Ở lại trang /users (không chuyển sang HR module).
+ *
+ * Props:
+ *   roles         - array  ({ id, code, name, color, description, permissions })
+ *   users         - array  (toàn bộ users, để tính số người dùng mỗi vai trò)
+ *   onAdd()       - mở modal thêm vai trò
+ *   onEdit(role)  - mở modal sửa
+ *   onDelete(role)- xóa vai trò (parent kiểm tra in-use trước khi gọi API)
+ */
+const RoleTab = ({ roles, users, onAdd, onEdit, onDelete }) => {
+  const columns = [
+    {
+      title: 'Mã vai trò',
+      dataIndex: 'code',
+      key: 'code',
+    },
+    {
+      title: 'Tên vai trò',
+      dataIndex: 'name',
+      key: 'name',
+      render: (text, record) => (
+        <Space>
+          <Tag color={record.color}>{text}</Tag>
+        </Space>
+      ),
+    },
+    {
+      title: 'Mô tả',
+      dataIndex: 'description',
+      key: 'description',
+    },
+    {
+      title: 'Số người dùng',
+      key: 'userCount',
+      render: (_, record) => {
+        const count = (users || []).filter((u) => u.role === record.code).length
+        return <Badge count={count} showZero style={{ backgroundColor: '#52c41a' }} />
+      },
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      render: (_, record) => (
+        <Space size="small">
+          <Tooltip title="Sửa">
+            <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(record)} size="small" />
+          </Tooltip>
+          <Popconfirm
+            title="Bạn có chắc chắn muốn xóa vai trò này?"
+            description="Chỉ có thể xóa vai trò khi không có người dùng nào sử dụng"
+            onConfirm={() => onDelete(record)}
+            okText="Xóa"
+            cancelText="Hủy"
+          >
+            <Tooltip title="Xóa">
+              <Button type="link" danger icon={<DeleteOutlined />} size="small" />
+            </Tooltip>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ]
+
+  return (
+    <div>
+      <div
+        style={{
+          marginBottom: 16,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+        }}
+      >
+        <div style={{ fontSize: 13, color: '#666' }}>
+          Quản lý các vai trò và quyền trong hệ thống
+        </div>
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          onClick={onAdd}
+          className="page-pill-btn page-pill-btn-add btn-ripple"
+        >
+          Thêm vai trò
+        </Button>
+      </div>
+
+      <Table
+        columns={columns}
+        dataSource={roles}
+        rowKey="id"
+        pagination={{
+          pageSize: 10,
+          showSizeChanger: true,
+          showTotal: (total) => `Tổng ${total} vai trò`,
+        }}
+      />
+    </div>
+  )
+}
+
+export default RoleTab

@@ -69,9 +69,13 @@ const ROUTE_ENTRIES = [
   { path: '/reports/equipment', title: 'Lịch công tác' },
   { path: '/reports/employee', title: 'Lịch công tác' },
   { path: '/reports', title: 'Báo Cáo' },
-  { path: '/users/employee', title: 'Quản lý người dùng' },
-  { path: '/users/admin', title: 'Quản lý người dùng' },
-  { path: '/users', title: 'Quản lý người dùng' },
+  { path: '/hr/attendance', title: 'Chấm Công' },
+  // Tạm ẩn KPI — chờ phát triển sau
+  // { path: '/hr/kpi', title: 'KPI Nhân viên' },
+  { path: '/hr', title: 'Quản lý Nhân sự' },
+  { path: '/users/employee', title: 'Quản trị viên' },
+  { path: '/users/admin', title: 'Quản trị viên' },
+  { path: '/users', title: 'Quản trị viên' },
   { path: '/buildings/maintenance-planning', title: 'Công Trình Bảo Trì' },
   { path: '/buildings/monitoring', title: 'Công Trình Bảo Trì' },
   { path: '/buildings/dashboard', title: 'Công Trình Bảo Trì' },
@@ -81,4 +85,5 @@ const ROUTE_ENTRIES = [
   { path: '/projects', title: 'Quản lý dự án' },
   { path: '/equipment', title: 'Thiết bị' },
   { path: '/backup', title: 'Backup' },
+  { path: '/log', title: 'Log' },
 ].sort((a, b) => b.path.length - a.path.length)

@@ -248,6 +248,7 @@ export const openProjectDocument = async (doc, api, message) => {
 
     const contentType = response.headers['content-type'] || 'application/octet-stream'
     if (contentType.includes('application/json')) {
+      if (preOpenedWindow && !preOpenedWindow.closed) preOpenedWindow.close()
       message?.error?.('Không tìm thấy file. Vui lòng tải lên lại tài liệu.')
       return
     }
@@ -262,19 +263,25 @@ export const openProjectDocument = async (doc, api, message) => {
       fileName.toLowerCase().endsWith('.pdf')
 
     if (isPdfContent && preOpenedWindow && !preOpenedWindow.closed) {
-      try {
-        const dataUrl = await blobToDataUrl(blob)
-        if (dataUrl) {
-          if (isIOS()) {
+      if (isIOS()) {
+        // iOS không hỗ trợ blob URL trong iframe, dùng data URL qua embed tag.
+        try {
+          const dataUrl = await blobToDataUrl(blob)
+          if (dataUrl) {
             writePdfDataPreviewPage(preOpenedWindow, dataUrl, fileName)
-          } else {
-            preOpenedWindow.location.replace(dataUrl)
+            setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000)
+            return
           }
-          setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000)
-          return
+        } catch {
+          // Fallback sang preview/download nếu data URL không khả dụng.
         }
-      } catch {
-        // Fallback sang preview/download nếu data URL không khả dụng.
+      } else {
+        // Desktop: dùng blob URL (blob://) trong iframe thay vì data: URL.
+        // Các trình duyệt hiện đại (Chrome, Firefox, Edge) chặn điều hướng đến
+        // data: URL từ window.open vì lý do bảo mật, khiến PDF không mở được.
+        writePreviewPage(preOpenedWindow, objectUrl, fileName)
+        setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000)
+        return
       }
     }
 

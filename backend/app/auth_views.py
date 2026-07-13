@@ -96,6 +96,22 @@ class CustomTokenObtainPairView(TokenObtainPairView):
                             logger.warning(
                                 f"Error recording admin activity login (non-critical): {login_activity_error}"
                             )
+
+                        # Ghi vào ActivityLog
+                        try:
+                            from app.models import ActivityLog
+                            ip_addr = self.get_client_ip(request)
+                            ActivityLog.log(
+                                action='login',
+                                module='auth',
+                                object_name=user.full_name or user.username,
+                                object_id=user.pk,
+                                description=f'Đăng nhập hệ thống từ IP {ip_addr or "không rõ"}',
+                                user=user,
+                                ip_address=ip_addr,
+                            )
+                        except Exception as act_err:
+                            logger.warning(f'ActivityLog login error (non-critical): {act_err}')
                         
                     except Exception as e:
                         logger.error(f"Error getting user info: {e}")

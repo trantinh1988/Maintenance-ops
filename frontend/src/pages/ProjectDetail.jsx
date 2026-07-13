@@ -46,6 +46,7 @@ import {
   getOptionColor,
 } from './projects/constants'
 import { resolveProjectAccess, canEditTask } from './projects/permissions'
+import { filterTechDepartmentUsers } from '../utils/rolePermissions'
 import { WARRANTY_OPTIONS } from './warranty/constants'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
@@ -277,9 +278,10 @@ const ProjectDetail = () => {
   useEffect(() => {
     const loadUsers = async () => {
       try {
-        const response = await api.get('/users')
+        const response = await api.get('/users', { params: { status: 'active' } })
         const data = response.data
-        setUsers(Array.isArray(data) ? data : data?.results || [])
+        const all = Array.isArray(data) ? data : data?.results || []
+        setUsers(filterTechDepartmentUsers(all))
       } catch (error) {
         console.error(error)
       }
@@ -326,19 +328,19 @@ const ProjectDetail = () => {
       .sort((a, b) => b.count - a.count)
   }, [staffingPlan, tasks, users])
 
-  // Tab "Nhân viên" — Quản lý người dùng (Users.jsx): role technician
   const taskAssigneeUserOptions = useMemo(() => {
-    const employees = users.filter((u) => u.role === 'technician')
     if (!editingTask) {
-      return employees.map((u) => ({ value: u.id, label: u.full_name || u.username }))
+      return users.map((u) => ({ value: u.id, label: u.full_name || u.username }))
     }
-    const employeeIds = new Set(employees.map((u) => u.id))
+    const userIds = new Set(users.map((u) => u.id))
     const currentIds = new Set((editingTask.assignments || []).map((a) => a.user))
-    const extras = users.filter((u) => !employeeIds.has(u.id) && currentIds.has(u.id))
-    return [...employees, ...extras].map((u) => ({
-      value: u.id,
-      label: u.full_name || u.username,
-    }))
+    const extras = (editingTask.assignments || [])
+      .filter((a) => !userIds.has(a.user))
+      .map((a) => ({ value: a.user, label: a.user_name || `User ${a.user}` }))
+    return [
+      ...users.map((u) => ({ value: u.id, label: u.full_name || u.username })),
+      ...extras,
+    ]
   }, [users, editingTask])
 
   const rootTasks = useMemo(() => tasks.filter((t) => !t.parent_task), [tasks])

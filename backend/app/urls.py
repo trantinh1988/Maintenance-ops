@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from .auth_views import CustomTokenObtainPairView
 from .admin_activity_views import AdminActivityFeedView
 from .views import (
-    UserViewSet, RoleViewSet, OrganizationViewSet, BuildingViewSet, SystemTypeViewSet,
+    UserViewSet, RoleViewSet, DepartmentViewSet, OrganizationViewSet, BuildingViewSet, SystemTypeViewSet,
     EquipmentViewSet, MaintenanceScheduleViewSet, MaintenanceLogViewSet,
     IncidentViewSet, RepairViewSet, ProjectViewSet, ProjectPhaseViewSet, ProjectItemViewSet,
     ProjectTaskViewSet, ProjectTaskAssignmentViewSet, ProjectAssignmentViewSet, ProjectAcceptanceViewSet,
@@ -19,12 +19,18 @@ from .views import (
     DashboardView, UserBuildingAssignmentViewSet,
     PersonnelTaskViewSet, WorkLogViewSet, MaintenanceCycleViewSet,
     MaintenancePlanViewSet, MaintenancePlanItemViewSet, MaintenanceHistoryViewSet, MaintenanceReportViewSet,
-    ReportsViewSet, ConstructionWorkViewSet, WarrantyProjectViewSet, LoginHistoryViewSet, SystemLogViewSet
+    ReportsViewSet, ConstructionWorkViewSet, WarrantyProjectViewSet, LoginHistoryViewSet, SystemLogViewSet,
+    ActivityLogViewSet,
 )
 from .backup_views import BackupViewSet
 from .backup_schedule_views import BackupScheduleViewSet
 from .work_schedule_settings_views import WorkScheduleSettingsView
 from .work_schedule_project_views import WorkScheduleProjectEntriesView
+from .hr_views import (
+    TimesheetViewSet, LeaveRequestViewSet,
+    EmployeeKPIViewSet, LeaveBalanceViewSet, OvertimeRecordViewSet,
+    PublicHolidayViewSet,
+)
 
 # Health check endpoint for Docker / watchdog
 @api_view(['GET'])
@@ -132,6 +138,7 @@ def health_pm_schema(request):
 
 router = DefaultRouter()
 router.register(r'roles', RoleViewSet, basename='role')
+router.register(r'departments', DepartmentViewSet, basename='department')
 router.register(r'users', UserViewSet, basename='user')
 router.register(r'organizations', OrganizationViewSet, basename='organization')
 router.register(r'buildings', BuildingViewSet, basename='building')
@@ -167,6 +174,15 @@ router.register(r'backups', BackupViewSet, basename='backup')
 router.register(r'backup-schedules', BackupScheduleViewSet, basename='backup-schedule')
 router.register(r'login-history', LoginHistoryViewSet, basename='login-history')
 router.register(r'system-logs', SystemLogViewSet, basename='system-log')
+router.register(r'activity-logs', ActivityLogViewSet, basename='activity-log')
+
+# ── HR Module – Quản lý Nhân sự ──────────────────────────────────────────────
+router.register(r'hr/timesheets',     TimesheetViewSet,      basename='hr-timesheet')
+router.register(r'hr/leave-requests', LeaveRequestViewSet,   basename='hr-leave-request')
+router.register(r'hr/kpis',          EmployeeKPIViewSet,     basename='hr-kpi')
+router.register(r'hr/leave-balances', LeaveBalanceViewSet,   basename='hr-leave-balance')
+router.register(r'hr/overtime',       OvertimeRecordViewSet, basename='hr-overtime')
+router.register(r'hr/holidays',       PublicHolidayViewSet,  basename='hr-holiday')
 
 urlpatterns = [
     path('health/pm-schema/', health_pm_schema, name='health_pm_schema'),

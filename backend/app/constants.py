@@ -14,18 +14,28 @@ class UserRole:
     MANAGER = 'manager'
     TECHNICIAN = 'technician'
     PROJECT_MANAGER = 'project_manager'
-    
+    OFFICE = 'office'
+    SALE = 'sale'
+
     CHOICES = [
         (ADMIN, 'Administrator'),
         (MANAGER, 'Manager'),
         (TECHNICIAN, 'Technician'),
         (PROJECT_MANAGER, 'Project Manager'),
+        (OFFICE, 'Office Staff'),
+        (SALE, 'Sale'),
     ]
-    
+
+    # Roles that are NOT allowed to log in via the web UI
+    NO_UI_ROLES = [TECHNICIAN]
+
+    # Roles with full admin/manager privileges (bypass permission checks)
+    ADMIN_ROLES = [ADMIN, MANAGER]
+
     @classmethod
     def get_all(cls):
         """Get all role codes"""
-        return [cls.ADMIN, cls.MANAGER, cls.TECHNICIAN, cls.PROJECT_MANAGER]
+        return [cls.ADMIN, cls.MANAGER, cls.TECHNICIAN, cls.PROJECT_MANAGER, cls.OFFICE, cls.SALE]
     
     @classmethod
     def is_valid(cls, role):

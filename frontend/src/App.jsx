@@ -18,7 +18,12 @@ import RepairRevenue from './pages/RepairRevenue'
 import Users from './pages/Users'
 import AdminUsers from './pages/AdminUsers'
 import EmployeeUsers from './pages/EmployeeUsers'
+import HRManagement from './pages/hr/HRManagement'
+import AttendancePage from './pages/hr/AttendancePage'
+// Tạm ẩn KPI — chờ phát triển sau
+// import KPIPage from './pages/hr/KPIPage'
 import Backup from './pages/Backup'
+import Log from './pages/Log'
 import { useAuthStore } from './store/authStore'
 import ProtectedRoute from './components/ProtectedRoute'
 import AdminRoute from './components/AdminRoute'
@@ -119,6 +124,15 @@ function App() {
           <Route path="reports/maintenance-pending" element={<Reports />} />
           <Route path="reports/equipment" element={<Reports />} />
           
+          {/* HR Management Routes */}
+          <Route path="hr" element={<AdminRoute><HRManagement /></AdminRoute>} />
+          <Route path="hr/employees"   element={<AdminRoute><HRManagement /></AdminRoute>} />
+          <Route path="hr/departments" element={<AdminRoute><HRManagement /></AdminRoute>} />
+          <Route path="hr/attendance"  element={<AdminRoute><AttendancePage /></AdminRoute>} />
+          {/* Tạm ẩn KPI — chờ phát triển sau
+          <Route path="hr/kpi"         element={<AdminRoute><KPIPage /></AdminRoute>} />
+          */}
+
           {/* Users Routes - Chỉ admin mới có quyền */}
           <Route path="users" element={<AdminRoute><Users /></AdminRoute>} />
           <Route path="users/admin" element={<AdminRoute><AdminUsers /></AdminRoute>} />
@@ -126,6 +140,9 @@ function App() {
           
           {/* Backup Routes - Chỉ admin mới có quyền */}
           <Route path="backup" element={<AdminRoute><Backup /></AdminRoute>} />
+          
+          {/* Log Routes - Chỉ admin mới có quyền */}
+          <Route path="log" element={<AdminRoute><Log /></AdminRoute>} />
           
           {/* Assignments Routes */}
           <Route path="assignments" element={<Assignments />} />

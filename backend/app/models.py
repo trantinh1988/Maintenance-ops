@@ -130,6 +130,27 @@ class SystemType(models.Model):
 # =====================================================
 # ROLE – Vai trò với phân quyền
 # =====================================================
+# =====================================================
+# DEPARTMENT – Phòng ban
+# =====================================================
+class Department(models.Model):
+    name = models.CharField(max_length=100, unique=True, db_index=True, help_text='Tên phòng ban')
+    description = models.TextField(blank=True, null=True, help_text='Mô tả phòng ban')
+    status = models.CharField(max_length=50, default='active', db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'departments'
+        ordering = ['name']
+        indexes = [
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class Role(models.Model):
     code = models.CharField(max_length=50, unique=True, db_index=True, help_text='Mã vai trò: admin, manager, technician')
     name = models.CharField(max_length=255, help_text='Tên vai trò')
@@ -165,6 +186,29 @@ class User(AbstractBaseUser):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     last_login = models.DateTimeField(null=True, blank=True)
+
+    # --- HR: Nghỉ việc ---
+    is_terminated = models.BooleanField(default=False, db_index=True, help_text='Đã nghỉ việc')
+    termination_date = models.DateField(null=True, blank=True, help_text='Ngày nghỉ việc chính thức')
+    termination_reason = models.TextField(null=True, blank=True, help_text='Lý do nghỉ việc')
+
+    # --- HR: Hợp đồng lao động ---
+    CONTRACT_TYPE_CHOICES = [
+        ('FULL_TIME',   'Nhân viên chính thức'),
+        ('PART_TIME',   'Bán thời gian'),
+        ('PROBATION',   'Thử việc'),
+        ('CONTRACTOR',  'Hợp đồng thời vụ'),
+    ]
+    employee_code       = models.CharField(max_length=20, unique=True, null=True, blank=True, db_index=True, help_text='Mã nhân viên (VD: NV001)')
+    contract_type       = models.CharField(max_length=20, choices=CONTRACT_TYPE_CHOICES, null=True, blank=True, help_text='Loại hợp đồng lao động')
+    contract_start_date = models.DateField(null=True, blank=True, help_text='Ngày bắt đầu hợp đồng')
+    contract_end_date   = models.DateField(null=True, blank=True, help_text='Ngày hết hạn hợp đồng (cảnh báo trước 30 ngày)')
+    probation_end_date  = models.DateField(null=True, blank=True, help_text='Ngày kết thúc thử việc')
+
+    # --- HR: Thông tin cá nhân ---
+    date_of_birth    = models.DateField(null=True, blank=True, help_text='Ngày sinh')
+    id_card_number   = models.CharField(max_length=20, null=True, blank=True, help_text='Số CCCD/CMND')
+    emergency_contact = models.JSONField(default=dict, blank=True, help_text='Liên hệ khẩn cấp {"name":"...", "phone":"...", "relation":"..."}')
 
     objects = UserManager()
 
@@ -2134,6 +2178,345 @@ class SystemLog(models.Model):
     
     def __str__(self):
         return f"{self.get_action_display()} {self.get_task_type_display()} #{self.task_id} by {self.user_name or 'Unknown'}"
+
+
+# =====================================================
+# ACTIVITY LOG – Nhật ký hoạt động hệ thống (3 tháng)
+# =====================================================
+
+class ActivityLog(models.Model):
+    ACTION_CHOICES = [
+        ('login', 'Đăng nhập'),
+        ('logout', 'Đăng xuất'),
+        ('create', 'Tạo mới'),
+        ('update', 'Cập nhật'),
+        ('delete', 'Xóa'),
+    ]
+    MODULE_CHOICES = [
+        ('auth', 'Xác thực'),
+        ('projects', 'Dự án'),
+        ('maintenance', 'Bảo trì'),
+        ('warranty', 'Bảo hành'),
+        ('repair', 'Sửa chữa'),
+        ('incident', 'Sự cố'),
+        ('equipment', 'Thiết bị'),
+        ('users', 'Người dùng'),
+        ('buildings', 'Công trình'),
+        ('assignments', 'Phân công'),
+    ]
+
+    timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
+    user = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='activity_logs',
+    )
+    user_display = models.CharField(max_length=255, blank=True, default='')
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES, db_index=True)
+    module = models.CharField(max_length=50, choices=MODULE_CHOICES, db_index=True)
+    module_display = models.CharField(max_length=100, blank=True, default='')
+    object_id = models.CharField(max_length=50, blank=True, default='')
+    object_name = models.CharField(max_length=500, blank=True, default='')
+    description = models.TextField(blank=True, default='')
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+    RETENTION_DAYS = 90
+
+    class Meta:
+        db_table = 'activity_logs'
+        ordering = ['-timestamp']
+        indexes = [
+            models.Index(fields=['timestamp']),
+            models.Index(fields=['module', 'action']),
+            models.Index(fields=['user_id', 'timestamp']),
+        ]
+
+    def __str__(self):
+        return f'[{self.get_action_display()}] {self.module_display} — {self.user_display}'
+
+    @classmethod
+    def log(cls, action, module, object_name='', object_id='', description='',
+            user=None, ip_address=None):
+        """Tạo một bản ghi ActivityLog. Tự lấy user từ thread-local nếu không truyền."""
+        import random
+        if user is None:
+            try:
+                from app.middleware.current_user import get_current_user
+                user = get_current_user()
+            except Exception:
+                pass
+
+        module_display = dict(cls.MODULE_CHOICES).get(module, module)
+        action_display = dict(cls.ACTION_CHOICES).get(action, action)
+        user_display = ''
+        if user:
+            user_display = getattr(user, 'full_name', '') or getattr(user, 'username', '') or str(user)
+
+        if not description:
+            description = f'{action_display} {module_display}: {object_name}' if object_name else f'{action_display} {module_display}'
+
+        record = cls(
+            user=user,
+            user_display=user_display,
+            action=action,
+            module=module,
+            module_display=module_display,
+            object_id=str(object_id) if object_id else '',
+            object_name=object_name,
+            description=description,
+            ip_address=ip_address,
+        )
+        record.save()
+
+        # Xóa record cũ hơn 90 ngày (xác suất 2% mỗi lần ghi để tránh overhead)
+        if random.random() < 0.02:
+            cls.prune_old_records()
+
+        return record
+
+    @classmethod
+    def prune_old_records(cls):
+        from django.utils import timezone
+        from datetime import timedelta
+        cutoff = timezone.now() - timedelta(days=cls.RETENTION_DAYS)
+        try:
+            cls.objects.filter(timestamp__lt=cutoff).delete()
+        except Exception:
+            pass
+
+
+# =====================================================
+# HR MODULE – Quản lý Nhân sự
+# =====================================================
+
+class Timesheet(models.Model):
+    """Bảng chấm công hàng ngày — mỗi bản ghi = 1 nhân viên × 1 ngày."""
+
+    class AttendanceStatus(models.TextChoices):
+        FULL      = 'FULL',      'V – Cả ngày'
+        MORNING   = 'MORNING',   'S – Nửa buổi sáng'
+        AFTERNOON = 'AFTERNOON', 'C – Nửa buổi chiều'
+        LEAVE     = 'LEAVE',     'P – Nghỉ phép'
+        ABSENT    = 'ABSENT',    'X – Vắng không phép'
+        HOLIDAY   = 'HOLIDAY',   'H – Ngày lễ/Nghỉ bù'
+
+    class Source(models.TextChoices):
+        AUTO         = 'AUTO',         'Khởi tạo tự động'
+        MANUAL       = 'MANUAL',       'Admin sửa tay'
+        LEAVE_SYNC   = 'LEAVE_SYNC',   'Đồng bộ từ đơn nghỉ phép'
+
+    employee   = models.ForeignKey(User, on_delete=models.CASCADE, related_name='timesheets')
+    year       = models.PositiveSmallIntegerField(help_text='Năm (VD: 2026)')
+    month      = models.PositiveSmallIntegerField(help_text='Tháng (1-12)')
+    day        = models.PositiveSmallIntegerField(help_text='Ngày (1-31)')
+    status     = models.CharField(max_length=20, choices=AttendanceStatus.choices, default=AttendanceStatus.FULL)
+    source     = models.CharField(max_length=20, choices=Source.choices, default=Source.AUTO)
+    note       = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name='timesheets_created',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'timesheets'
+        unique_together = ('employee', 'year', 'month', 'day')
+        ordering = ['year', 'month', 'day', 'employee_id']
+        indexes = [
+            models.Index(fields=['year', 'month'],                name='timesheets_year_month_idx'),
+            models.Index(fields=['employee_id', 'year', 'month'], name='timesheets_emp_ym_idx'),
+            models.Index(fields=['status'],                       name='timesheets_status_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.employee.full_name} – {self.year}/{self.month:02d}/{self.day:02d} [{self.status}]'
+
+
+class PublicHoliday(models.Model):
+    """Ngày nghỉ lễ / nghỉ bù — áp dụng toàn công ty trên bảng chấm công."""
+
+    date       = models.DateField(unique=True, db_index=True, help_text='Ngày nghỉ lễ')
+    name       = models.CharField(max_length=200, blank=True, default='', help_text='Tên ngày lễ (VD: Quốc khánh)')
+    note       = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name='holidays_created',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'public_holidays'
+        ordering = ['date']
+        indexes = [
+            models.Index(fields=['date'], name='public_holidays_date_idx'),
+        ]
+
+    def __str__(self):
+        label = self.name or 'Nghỉ lễ'
+        return f'{self.date.isoformat()} – {label}'
+
+
+class LeaveRequest(models.Model):
+    """Đơn nghỉ phép. Đồng bộ 2 chiều với Timesheet."""
+
+    class LeaveType(models.TextChoices):
+        MORNING   = 'MORNING',   'Nửa buổi sáng'
+        AFTERNOON = 'AFTERNOON', 'Nửa buổi chiều'
+        FULL_DAY  = 'FULL_DAY',  'Cả ngày'
+        MULTI_DAY = 'MULTI_DAY', 'Nhiều ngày'
+
+    class Status(models.TextChoices):
+        PENDING   = 'PENDING',   'Chờ duyệt'
+        APPROVED  = 'APPROVED',  'Đã duyệt'
+        REJECTED  = 'REJECTED',  'Từ chối'
+        CANCELLED = 'CANCELLED', 'Đã hủy'
+
+    class Source(models.TextChoices):
+        MANUAL         = 'MANUAL',         'Nhân viên/Admin tạo'
+        TIMESHEET_SYNC = 'TIMESHEET_SYNC', 'Đồng bộ từ bảng công'
+
+    employee        = models.ForeignKey(User, on_delete=models.CASCADE, related_name='leave_requests')
+    start_date      = models.DateField()
+    end_date        = models.DateField()
+    leave_type      = models.CharField(max_length=20, choices=LeaveType.choices)
+    reason          = models.TextField(blank=True, default='')
+    status          = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True)
+    source          = models.CharField(max_length=20, choices=Source.choices, default=Source.MANUAL)
+    approved_by     = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name='approved_leave_requests',
+    )
+    approved_at     = models.DateTimeField(null=True, blank=True)
+    rejected_reason = models.TextField(blank=True, null=True)
+    created_at      = models.DateTimeField(auto_now_add=True)
+    updated_at      = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'leave_requests'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['employee_id', 'start_date'], name='leave_requests_emp_start_idx'),
+            models.Index(fields=['status'],                    name='leave_requests_status_idx'),
+            models.Index(fields=['start_date', 'end_date'],   name='leave_requests_date_range_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.employee.full_name} – {self.start_date} → {self.end_date} [{self.get_status_display()}]'
+
+
+class EmployeeKPI(models.Model):
+    """KPI tổng hợp theo tháng cho từng kỹ thuật viên."""
+
+    employee           = models.ForeignKey(User, on_delete=models.CASCADE, related_name='kpis')
+    year               = models.PositiveSmallIntegerField()
+    month              = models.PositiveSmallIntegerField()
+
+    # Số lượng công việc thực hiện (từ PersonnelTask / ConstructionWork / Repair / ProjectTask)
+    maintenance_count  = models.PositiveIntegerField(default=0, help_text='Số phiếu bảo trì')
+    construction_count = models.PositiveIntegerField(default=0, help_text='Số công tác thi công')
+    repair_count       = models.PositiveIntegerField(default=0, help_text='Số lần sửa chữa')
+    project_task_count = models.PositiveIntegerField(default=0, help_text='Số công việc dự án')
+
+    # Thời gian làm việc
+    total_ot_hours     = models.DecimalField(max_digits=6, decimal_places=2, default=0, help_text='Tổng giờ OT trong tháng')
+    sunday_work_count  = models.PositiveIntegerField(default=0, help_text='Số ngày Chủ Nhật đi làm')
+    workday_count      = models.PositiveIntegerField(default=0, help_text='Số ngày công thực tế (từ bảng chấm công)')
+    leave_days         = models.DecimalField(max_digits=4, decimal_places=1, default=0, help_text='Số ngày nghỉ phép trong tháng')
+
+    # Điểm KPI (tính bởi scoring algorithm)
+    performance_score  = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, help_text='Điểm KPI tổng hợp (0–100)')
+    score_breakdown    = models.JSONField(default=dict, blank=True, help_text='Chi tiết điểm thành phần: {"volume":30,"ot":20,...}')
+    last_calculated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'employee_kpis'
+        unique_together = ('employee', 'year', 'month')
+        ordering = ['-year', '-month', 'employee_id']
+        indexes = [
+            models.Index(fields=['year', 'month'],       name='employee_kpis_year_month_idx'),
+            models.Index(fields=['employee_id', 'year'], name='employee_kpis_emp_year_idx'),
+        ]
+
+    def __str__(self):
+        return f'KPI {self.employee.full_name} – {self.year}/{self.month:02d}'
+
+
+class LeaveBalance(models.Model):
+    """Số dư ngày phép của nhân viên theo năm và loại phép."""
+
+    class LeaveCategory(models.TextChoices):
+        ANNUAL   = 'ANNUAL',   'Phép năm'
+        SICK     = 'SICK',     'Nghỉ bệnh'
+        PERSONAL = 'PERSONAL', 'Phép cá nhân'
+        COMP_OFF = 'COMP_OFF', 'Nghỉ bù'
+
+    employee       = models.ForeignKey(User, on_delete=models.CASCADE, related_name='leave_balances')
+    year           = models.PositiveSmallIntegerField()
+    leave_category = models.CharField(max_length=20, choices=LeaveCategory.choices, default=LeaveCategory.ANNUAL)
+    total_days     = models.DecimalField(max_digits=4, decimal_places=1, default=12, help_text='Tổng ngày phép được cấp')
+    used_days      = models.DecimalField(max_digits=4, decimal_places=1, default=0, help_text='Số ngày đã sử dụng')
+    adjusted_days  = models.DecimalField(max_digits=4, decimal_places=1, default=0, help_text='Điều chỉnh thủ công (+/-)')
+    note           = models.TextField(blank=True, null=True)
+    updated_at     = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'leave_balances'
+        unique_together = ('employee', 'year', 'leave_category')
+        ordering = ['-year', 'employee_id']
+        indexes = [
+            models.Index(fields=['employee_id', 'year'], name='leave_balances_emp_year_idx'),
+            models.Index(fields=['year'],                name='leave_balances_year_idx'),
+        ]
+
+    @property
+    def remaining_days(self):
+        return self.total_days + self.adjusted_days - self.used_days
+
+    def __str__(self):
+        return f'{self.employee.full_name} – {self.get_leave_category_display()} {self.year}: còn {self.remaining_days} ngày'
+
+
+class OvertimeRecord(models.Model):
+    """Bản ghi OT pre-computed từ Lịch công tác — phục vụ Tab OT trong Chấm Công."""
+
+    class SourceType(models.TextChoices):
+        MAINTENANCE  = 'MAINTENANCE',  'Bảo trì'
+        CONSTRUCTION = 'CONSTRUCTION', 'Thi công'
+        REPAIR       = 'REPAIR',       'Sửa chữa'
+        PROJECT_TASK = 'PROJECT_TASK', 'Công việc dự án'
+
+    employee       = models.ForeignKey(User, on_delete=models.CASCADE, related_name='overtime_records')
+    source_type    = models.CharField(max_length=20, choices=SourceType.choices, db_index=True)
+    source_id      = models.PositiveIntegerField(help_text='ID bản ghi nguồn (PersonnelTask, ConstructionWork...)')
+    source_code    = models.CharField(max_length=100, blank=True, default='', help_text='Mã phiếu nguồn (nội bộ)')
+    building_name  = models.CharField(max_length=255, blank=True, default='', help_text='Tên công trình (từ Lịch công tác)')
+    work_type      = models.CharField(
+        max_length=20,
+        blank=True,
+        default='',
+        db_index=True,
+        help_text='Loại trên Lịch công tác: maintenance/incident/construction/repair/project',
+    )
+    work_date      = models.DateField(db_index=True, help_text='Ngày làm OT')
+    ot_start_time  = models.TimeField(null=True, blank=True, help_text='Giờ bắt đầu OT (Khoản ngoài giờ)')
+    ot_end_time    = models.TimeField(null=True, blank=True, help_text='Giờ kết thúc OT (Khoản ngoài giờ)')
+    ot_hours       = models.DecimalField(max_digits=4, decimal_places=2, default=0, help_text='Số giờ OT thực tế')
+    is_sunday      = models.BooleanField(default=False, db_index=True, help_text='Rơi vào Chủ Nhật')
+    is_after_hours = models.BooleanField(default=False, help_text='Sau giờ hành chính (>17:00)')
+    note           = models.TextField(blank=True, null=True)
+    created_at     = models.DateTimeField(auto_now_add=True)
+    updated_at     = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'overtime_records'
+        # 1 bản ghi OT / nhân viên / nguồn / ngày (khớp expand theo ngày trên Lịch công tác)
+        unique_together = ('employee', 'source_type', 'source_id', 'work_date')
+        ordering = ['-work_date', 'employee_id']
+        indexes = [
+            models.Index(fields=['employee_id', 'work_date'],  name='overtime_records_emp_date_idx'),
+            models.Index(fields=['work_date'],                  name='overtime_records_date_idx'),
+            models.Index(fields=['source_type', 'source_id'],  name='overtime_records_source_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.employee.full_name} – OT {self.work_date} ({self.ot_hours}h)'
 
 
 # =====================================================

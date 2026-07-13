@@ -1,0 +1,398 @@
+/**
+ * ============================================================
+ * NAVIGATION CONFIG — SINGLE SOURCE OF TRUTH
+ * ============================================================
+ *
+ * Cây menu sidebar = cây "Phân quyền chi tiết".
+ * Mỗi trang/menu leaf có `module` RIÊNG — không dùng chung.
+ *
+ * Thêm Menu / Trang mới:
+ *   1. Thêm 1 node vào NAVIGATION_TREE (đúng cấp cha).
+ *   2. Gán `module` duy nhất + `actions` + `routes`.
+ *   3. Thêm route trong App.jsx (nếu chưa có).
+ *   4. Đồng bộ MODULE_ACTIONS trong backend/app/services/role_permissions.py
+ *
+ * Tự cập nhật:
+ *   - Sidebar (AppLayout)
+ *   - Ma trận "Phân quyền chi tiết" (RoleFormModal)
+ *   - MODULE_DEFINITIONS / MODULE_ACTIONS / MODULE_MENU_MAP
+ * ============================================================
+ */
+
+/** Actions CRUD chuẩn */
+export const CRUD_ACTIONS = ['view', 'create', 'edit', 'delete']
+
+/**
+ * Cây điều hướng — khớp sidebar hiện tại.
+ * Mỗi leaf = 1 module quyền độc lập.
+ */
+export const NAVIGATION_TREE = [
+  {
+    key: 'dashboard',
+    label: 'Dashboard',
+    path: '/',
+    iconName: 'DashboardOutlined',
+    module: 'dashboard',
+    actions: ['view'],
+    routes: ['/'],
+  },
+  {
+    key: 'projects',
+    label: 'Quản lý dự án',
+    path: '/projects',
+    iconName: 'ProjectOutlined',
+    module: 'projects',
+    actions: CRUD_ACTIONS,
+    routes: ['/projects'],
+  },
+  {
+    key: 'maintenance-group',
+    label: 'Quản lý bảo trì',
+    iconName: 'SettingOutlined',
+    menuKey: '/maintenance',
+    children: [
+      {
+        key: 'buildings',
+        label: 'Công Trình Bảo Trì',
+        path: '/buildings/list',
+        iconName: 'HomeOutlined',
+        module: 'buildings',
+        actions: CRUD_ACTIONS,
+        routes: ['/buildings', '/buildings/list'],
+      },
+      {
+        key: 'equipment',
+        label: 'Danh sách thiết bị',
+        path: '/equipment',
+        iconName: 'ToolOutlined',
+        module: 'equipment',
+        actions: CRUD_ACTIONS,
+        routes: ['/equipment'],
+      },
+      {
+        key: 'maintenance_plans',
+        label: 'Kế hoạch bảo trì',
+        path: '/maintenance/projects',
+        iconName: 'SettingOutlined',
+        module: 'maintenance_plans',
+        actions: CRUD_ACTIONS,
+        routes: ['/maintenance', '/maintenance/projects'],
+      },
+      {
+        key: 'maintenance_reports',
+        label: 'Quản lý Biên Bản',
+        path: '/maintenance/reports',
+        iconName: 'FileOutlined',
+        module: 'maintenance_reports',
+        actions: CRUD_ACTIONS,
+        routes: ['/maintenance/reports'],
+      },
+      {
+        key: 'maintenance_history',
+        label: 'Lịch Sử Bảo Trì',
+        path: '/maintenance/history',
+        iconName: 'HistoryOutlined',
+        module: 'maintenance_history',
+        actions: CRUD_ACTIONS,
+        routes: ['/maintenance/history'],
+      },
+    ],
+  },
+  {
+    key: 'warranty',
+    label: 'Công Trình Bảo Hành',
+    path: '/maintenance/warranty-projects',
+    iconName: 'SafetyOutlined',
+    module: 'maintenance_warranty',
+    actions: CRUD_ACTIONS,
+    routes: ['/maintenance/warranty-projects'],
+  },
+  {
+    key: 'incidents-group',
+    label: 'Sự cố - Sửa chữa',
+    iconName: 'AlertOutlined',
+    menuKey: '/incidents-repairs',
+    children: [
+      {
+        key: 'incidents',
+        label: 'Sự cố',
+        path: '/incidents',
+        iconName: 'AlertOutlined',
+        module: 'incidents',
+        actions: CRUD_ACTIONS,
+        routes: ['/incidents', '/incidents/list'],
+      },
+      {
+        key: 'repairs',
+        label: 'Sửa chữa',
+        path: '/repairs',
+        iconName: 'ToolOutlined',
+        module: 'repairs',
+        actions: CRUD_ACTIONS,
+        routes: ['/repairs'],
+      },
+      {
+        key: 'repairs_revenue',
+        label: 'Doanh thu sửa chữa',
+        path: '/repairs/revenue',
+        iconName: 'BarChartOutlined',
+        module: 'repairs_revenue',
+        actions: CRUD_ACTIONS,
+        routes: ['/repairs/revenue'],
+      },
+    ],
+  },
+  {
+    key: 'assignments-group',
+    label: 'Điều phối công việc',
+    iconName: 'TeamOutlined',
+    menuKey: '/assignments',
+    children: [
+      {
+        key: 'assignments_maintenance',
+        label: 'Công việc bảo trì',
+        path: '/assignments/add',
+        iconName: 'CalendarOutlined',
+        module: 'assignments_maintenance',
+        actions: CRUD_ACTIONS,
+        routes: ['/assignments', '/assignments/add'],
+      },
+      {
+        key: 'assignments_incidents',
+        label: 'Công việc sự cố',
+        path: '/assignments/list',
+        iconName: 'UnorderedListOutlined',
+        module: 'assignments_incidents',
+        actions: CRUD_ACTIONS,
+        routes: ['/assignments/list'],
+      },
+      {
+        key: 'assignments_construction',
+        label: 'Công việc thi công',
+        path: '/assignments/construction',
+        iconName: 'ApartmentOutlined',
+        module: 'assignments_construction',
+        actions: CRUD_ACTIONS,
+        routes: ['/assignments/construction'],
+      },
+    ],
+  },
+  {
+    key: 'hr-group',
+    label: 'Quản lý Nhân sự',
+    iconName: 'SolutionOutlined',
+    menuKey: '/hr-menu',
+    adminOnly: true,
+    children: [
+      {
+        key: 'hr_employees',
+        label: 'Nhân viên',
+        path: '/hr?tab=employees',
+        iconName: 'IdcardOutlined',
+        module: 'hr_employees',
+        actions: CRUD_ACTIONS,
+        routes: ['/hr', '/hr/employees', '/hr/departments'],
+        adminOnly: true,
+      },
+      {
+        key: 'hr_attendance',
+        label: 'Chấm Công',
+        path: '/hr/attendance',
+        iconName: 'CalendarOutlined',
+        module: 'hr_attendance',
+        actions: CRUD_ACTIONS,
+        routes: ['/hr/attendance'],
+        adminOnly: true,
+      },
+      {
+        key: 'hr_schedule',
+        label: 'Lịch Công Tác',
+        path: '/reports/employee',
+        iconName: 'ScheduleOutlined',
+        module: 'hr_schedule',
+        actions: ['view'],
+        routes: [
+          '/reports',
+          '/reports/employee',
+          '/reports/maintenance-completed',
+          '/reports/maintenance-pending',
+          '/reports/equipment',
+        ],
+        adminOnly: true,
+      },
+      // Tạm ẩn — chờ phát triển sau (bỏ hidden để hiện lại)
+      {
+        key: 'hr_kpi',
+        label: 'KPI',
+        path: '/hr/kpi',
+        iconName: 'TrophyOutlined',
+        module: 'hr_kpi',
+        actions: CRUD_ACTIONS,
+        routes: ['/hr/kpi'],
+        adminOnly: true,
+        hidden: true,
+      },
+    ],
+  },
+  {
+    key: 'system-group',
+    label: 'Hệ thống',
+    iconName: 'SettingOutlined',
+    menuKey: '/users-menu',
+    adminOnly: true,
+    children: [
+      {
+        key: 'users_admin',
+        label: 'Quản trị viên',
+        path: '/users',
+        iconName: 'UserOutlined',
+        module: 'users_admin',
+        actions: CRUD_ACTIONS,
+        routes: ['/users'],
+        adminOnly: true,
+      },
+      {
+        key: 'system_backup',
+        label: 'Backup',
+        path: '/backup',
+        iconName: 'DatabaseOutlined',
+        module: 'system_backup',
+        actions: CRUD_ACTIONS,
+        routes: ['/backup'],
+        adminOnly: true,
+      },
+      {
+        key: 'system_log',
+        label: 'Log',
+        path: '/log',
+        iconName: 'HistoryOutlined',
+        module: 'system_log',
+        actions: ['view'],
+        routes: ['/log'],
+        adminOnly: true,
+      },
+    ],
+  },
+]
+
+// ---------------------------------------------------------------------------
+// Helpers — duyệt cây
+// ---------------------------------------------------------------------------
+
+/** Duyệt mọi node (group + leaf), depth-first. */
+export function walkNavigation(nodes = NAVIGATION_TREE, visit) {
+  nodes.forEach((node) => {
+    visit(node)
+    if (node.children?.length) walkNavigation(node.children, visit)
+  })
+}
+
+/** Chỉ các leaf (có path). */
+export function flattenNavigationLeaves(nodes = NAVIGATION_TREE) {
+  const leaves = []
+  walkNavigation(nodes, (node) => {
+    if (node.path) leaves.push(node)
+  })
+  return leaves
+}
+
+/**
+ * Module definitions — 1 leaf = 1 module (không gộp).
+ */
+export function deriveModuleDefinitions(nodes = NAVIGATION_TREE) {
+  const defs = []
+  flattenNavigationLeaves(nodes).forEach((leaf) => {
+    if (!leaf.module || leaf.hidden) return
+    const routes = (leaf.routes?.length
+      ? leaf.routes
+      : leaf.path
+        ? [leaf.path.split('?')[0]]
+        : []
+    ).map((r) => r.split('?')[0])
+    defs.push({
+      key: leaf.module,
+      label: leaf.label,
+      iconName: leaf.iconName || null,
+      actions: leaf.actions || ['view'],
+      routes,
+      adminOnly: Boolean(leaf.adminOnly),
+    })
+  })
+  return defs
+}
+
+/**
+ * Cây hiển thị trong "Phân quyền chi tiết" — mỗi menu leaf = 1 dòng quyền riêng.
+ */
+export function derivePermissionMatrixTree(nodes = NAVIGATION_TREE) {
+  const result = []
+  nodes.forEach((node) => {
+    if (node.hidden) return
+    if (node.children?.length) {
+      const children = derivePermissionMatrixTree(node.children)
+      if (children.length === 0) return
+      result.push({
+        type: 'group',
+        key: node.key,
+        label: node.label,
+        iconName: node.iconName || null,
+        adminOnly: Boolean(node.adminOnly),
+        children,
+      })
+      return
+    }
+    if (!node.module) return
+    result.push({
+      type: 'module',
+      key: node.module,
+      label: node.label,
+      iconName: node.iconName || null,
+      permissions: node.actions || ['view'],
+      adminOnly: Boolean(node.adminOnly),
+      path: node.path || null,
+    })
+  })
+  return result
+}
+
+/** Danh sách flat module từ cây phân quyền. */
+export function flattenPermissionModules(tree = derivePermissionMatrixTree()) {
+  const list = []
+  const walk = (nodes) => {
+    nodes.forEach((n) => {
+      if (n.type === 'group') walk(n.children || [])
+      else if (n.type === 'module') list.push(n)
+    })
+  }
+  walk(tree)
+  return list
+}
+
+/**
+ * Build Ant Design menu items từ NAVIGATION_TREE.
+ */
+export function buildSidebarMenuItems(nodes = NAVIGATION_TREE, opts = {}) {
+  const { includeAdminOnly = true, resolveIcon } = opts
+  return nodes
+    .filter((node) => !node.hidden)
+    .filter((node) => includeAdminOnly || !node.adminOnly)
+    .map((node) => {
+      if (node.children?.length) {
+        const children = buildSidebarMenuItems(node.children, { includeAdminOnly: true, resolveIcon })
+        if (children.length === 0) return null
+        return {
+          key: node.menuKey || node.key,
+          icon: node.iconName && resolveIcon ? resolveIcon(node.iconName) : undefined,
+          label: node.label,
+          children,
+        }
+      }
+      if (!node.path) return null
+      return {
+        key: node.path,
+        icon: node.iconName && resolveIcon ? resolveIcon(node.iconName) : undefined,
+        label: node.label,
+      }
+    })
+    .filter(Boolean)
+}

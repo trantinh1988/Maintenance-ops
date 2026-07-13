@@ -1,0 +1,354 @@
+import { useState, useEffect, useCallback, useRef } from 'react'
+import {
+  Table, Button, Space, Tag, message, Row, Col, Statistic, Card,
+} from 'antd'
+import {
+  SyncOutlined, FileExcelOutlined, FilePdfOutlined,
+  ClockCircleOutlined, UnorderedListOutlined, CalendarOutlined,
+} from '@ant-design/icons'
+import dayjs from 'dayjs'
+import api from '../../../../utils/api'
+import { OT_WORK_TYPE_COLOR } from './constants'
+import { formatOtPeriod } from './helpers'
+
+const OtStatCard = ({ value, label, color, icon, suffix }) => (
+  <Card
+    size="small"
+    style={{
+      textAlign: 'center',
+      borderTop: `4px solid ${color}`,
+      borderRadius: 12,
+      background: `linear-gradient(135deg, ${color}12 0%, #fff 100%)`,
+      boxShadow: '0 2px 8px rgba(0,0,0,0.07)',
+    }}
+    styles={{ body: { padding: '12px 16px' } }}
+  >
+    <Statistic
+      value={value}
+      suffix={suffix}
+      prefix={icon}
+      valueStyle={{ color, fontWeight: 800, fontSize: 22 }}
+    />
+    <div style={{ color: '#888', fontSize: 12, marginTop: 2 }}>{label}</div>
+  </Card>
+)
+
+const OvertimeTab = ({ year, month }) => {
+  const [records, setRecords] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const autoSyncedRef = useRef({})
+  const monthPad = String(month).padStart(2, '0')
+  const monthLabel = `${monthPad}/${year}`
+
+  const fetch = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await api.get('/hr/overtime/', { params: { year, month } })
+      setRecords(res.data?.results || res.data || [])
+    } catch { message.error('Không tải được danh sách OT') }
+    finally { setLoading(false) }
+  }, [year, month])
+
+  const handleSync = useCallback(async ({ silent = false } = {}) => {
+    setSyncing(true)
+    try {
+      const res = await api.post('/hr/overtime/sync/', { year, month })
+      const total = res.data?.total
+        ?? (
+          (res.data?.personnel_tasks || 0)
+          + (res.data?.construction_works || 0)
+          + (res.data?.repairs || 0)
+          + (res.data?.project_tasks || 0)
+        )
+      if (!silent) {
+        message.success(`Đồng bộ OT hoàn tất: ${total} bản ghi`)
+      }
+      await fetch()
+      return total
+    } catch {
+      if (!silent) message.error('Lỗi đồng bộ OT')
+      else message.error('Không đồng bộ được OT từ Lịch công tác')
+    } finally {
+      setSyncing(false)
+    }
+  }, [year, month, fetch])
+
+  // Tự đồng bộ khi mở tab / đổi tháng để khớp Lịch công tác
+  useEffect(() => {
+    const key = `${year}-${month}`
+    if (autoSyncedRef.current[key]) {
+      fetch()
+      return
+    }
+    autoSyncedRef.current[key] = true
+    handleSync({ silent: true })
+  }, [year, month, fetch, handleSync])
+
+  const totalOT = records.reduce((s, r) => s + parseFloat(r.ot_hours || 0), 0)
+  const sundayCount = records.filter(r => r.is_sunday).length
+
+  const handleExportExcel = async () => {
+    try {
+      const XLSX = (await import('xlsx-js-style')).default
+      const headers = [
+        'STT', 'Nhân viên', 'Ngày', 'Nguồn', 'Công trình',
+        'Khoản ngoài giờ', 'Số giờ OT', 'Ghi chú',
+      ]
+      const rows = records.map((r, i) => [
+        i + 1,
+        r.employee_name || '',
+        r.work_date ? dayjs(r.work_date).format('DD/MM/YYYY') : '',
+        r.work_type_display || r.source_type_display || '',
+        r.building_name || '',
+        formatOtPeriod(r),
+        parseFloat(r.ot_hours || 0).toFixed(1),
+        r.note || '',
+      ])
+      const aoa = [
+        [`DANH SÁCH NGOÀI GIỜ (OT) THÁNG ${monthLabel}`],
+        [`Tổng: ${records.length} bản ghi — ${totalOT.toFixed(1)} giờ OT — ${sundayCount} ngày CN`],
+        headers,
+        ...rows,
+      ]
+      const ws = XLSX.utils.aoa_to_sheet(aoa)
+      ws['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: headers.length - 1 } },
+      ]
+      ws['!cols'] = [
+        { wch: 5 }, { wch: 22 }, { wch: 12 }, { wch: 12 },
+        { wch: 28 }, { wch: 14 }, { wch: 10 }, { wch: 36 },
+      ]
+      if (ws['A1']) {
+        ws['A1'].s = { font: { bold: true, sz: 13 }, alignment: { horizontal: 'center' } }
+      }
+      if (ws['A2']) {
+        ws['A2'].s = { font: { sz: 9, color: { rgb: '666666' } }, alignment: { horizontal: 'center' } }
+      }
+      headers.forEach((_, ci) => {
+        const addr = XLSX.utils.encode_cell({ r: 2, c: ci })
+        if (!ws[addr]) ws[addr] = { v: headers[ci] }
+        ws[addr].s = {
+          font: { bold: true, sz: 9, color: { rgb: 'FFFFFF' } },
+          fill: { fgColor: { rgb: '1677FF' } },
+          alignment: { horizontal: 'center', vertical: 'center' },
+          border: {
+            top: { style: 'thin', color: { rgb: 'AAAAAA' } },
+            bottom: { style: 'thin', color: { rgb: 'AAAAAA' } },
+            left: { style: 'thin', color: { rgb: 'AAAAAA' } },
+            right: { style: 'thin', color: { rgb: 'AAAAAA' } },
+          },
+        }
+      })
+      rows.forEach((row, ri) => {
+        row.forEach((_, ci) => {
+          const addr = XLSX.utils.encode_cell({ r: ri + 3, c: ci })
+          if (!ws[addr]) return
+          ws[addr].s = {
+            font: { sz: 9, bold: ci === 6, color: { rgb: ci === 6 ? 'CF1322' : '000000' } },
+            fill: { fgColor: { rgb: ri % 2 === 1 ? 'F5F5F5' : 'FFFFFF' } },
+            alignment: {
+              horizontal: [0, 2, 5, 6].includes(ci) ? 'center' : 'left',
+              vertical: 'center',
+              wrapText: ci === 7,
+            },
+            border: {
+              top: { style: 'thin', color: { rgb: 'E0E0E0' } },
+              bottom: { style: 'thin', color: { rgb: 'E0E0E0' } },
+              left: { style: 'thin', color: { rgb: 'E0E0E0' } },
+              right: { style: 'thin', color: { rgb: 'E0E0E0' } },
+            },
+          }
+        })
+      })
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, 'Ngoài giờ OT')
+      XLSX.writeFile(wb, `NgoaiGio_OT_T${monthPad}_${year}.xlsx`)
+      message.success('Đã xuất Excel')
+    } catch (e) {
+      console.error(e)
+      message.error('Không xuất được Excel')
+    }
+  }
+
+  const handleExportPDF = () => {
+    const escapeHtml = (s) => String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+
+    const bodyRows = records.map((r, i) => {
+      const rowBg = i % 2 === 1 ? '#f5f5f5' : '#fff'
+      const isSun = dayjs(r.work_date).day() === 0
+      return `<tr>
+        <td style="text-align:center;background:${rowBg}">${i + 1}</td>
+        <td style="font-weight:600;background:${rowBg}">${escapeHtml(r.employee_name)}</td>
+        <td style="text-align:center;background:${rowBg}">${r.work_date ? dayjs(r.work_date).format('DD/MM/YYYY') : ''}${isSun ? ' <b style="color:#cf1322">CN</b>' : ''}</td>
+        <td style="text-align:center;background:${rowBg}">${escapeHtml(r.work_type_display || r.source_type_display || '')}</td>
+        <td style="background:${rowBg}">${escapeHtml(r.building_name || '-')}</td>
+        <td style="text-align:center;background:${rowBg}">${escapeHtml(formatOtPeriod(r))}</td>
+        <td style="text-align:center;font-weight:700;color:#cf1322;background:${rowBg}">${parseFloat(r.ot_hours || 0).toFixed(1)}h</td>
+        <td style="background:${rowBg};color:#444">${escapeHtml(r.note || '-')}</td>
+      </tr>`
+    }).join('')
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8"/>
+  <title>Ngoài giờ OT tháng ${monthLabel}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; font-size: 9px; margin: 0; padding: 8px; }
+    h2 { text-align: center; font-size: 13px; margin: 0 0 3px; text-transform: uppercase; letter-spacing: 1px; }
+    p.sub { text-align: center; color: #666; margin: 0 0 8px; font-size: 9px; }
+    table { border-collapse: collapse; width: 100%; }
+    th { color: #fff; background: #1677ff; padding: 5px 4px; text-align: center; border: 1px solid #aaa; font-size: 9px; }
+    td { border: 1px solid #ddd; padding: 3px 5px; font-size: 9px; vertical-align: top; }
+    @page { size: A4 landscape; margin: 10mm; }
+    @media print { .no-print { display: none; } }
+  </style>
+</head>
+<body>
+  <h2>Danh sách ngoài giờ (OT) tháng ${monthLabel}</h2>
+  <p class="sub">Tổng: ${records.length} bản ghi — ${totalOT.toFixed(1)} giờ OT — ${sundayCount} ngày Chủ nhật</p>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:36px">STT</th>
+        <th style="width:140px">Nhân viên</th>
+        <th style="width:90px">Ngày</th>
+        <th style="width:80px">Nguồn</th>
+        <th style="width:160px">Công trình</th>
+        <th style="width:100px">Khoản ngoài giờ</th>
+        <th style="width:70px">Số giờ OT</th>
+        <th>Ghi chú</th>
+      </tr>
+    </thead>
+    <tbody>${bodyRows || '<tr><td colspan="8" style="text-align:center;padding:16px;color:#888">Không có dữ liệu</td></tr>'}</tbody>
+  </table>
+  <script>window.onload = () => window.print()</script>
+</body>
+</html>`
+
+    const win = window.open('', '_blank')
+    if (!win) { message.warning('Trình duyệt đã chặn cửa sổ mới. Vui lòng cho phép popup.'); return }
+    win.document.write(html)
+    win.document.close()
+  }
+
+  const columns = [
+    { title: 'STT', key: 'stt', width: 48, align: 'center', fixed: 'left', render: (_, __, i) => i + 1 },
+    {
+      title: 'Nhân viên', dataIndex: 'employee_name', key: 'emp', width: 160, fixed: 'left',
+      ellipsis: true,
+      render: t => <b>{t}</b>,
+    },
+    {
+      title: 'Ngày', dataIndex: 'work_date', key: 'date', width: 110, align: 'center',
+      render: d => {
+        const wd = dayjs(d).day()
+        return (
+          <Space size={4}>
+            <span>{dayjs(d).format('DD/MM/YYYY')}</span>
+            {wd === 0 && <Tag color="error" style={{ fontSize: 10, padding: '0 4px', margin: 0 }}>CN</Tag>}
+          </Space>
+        )
+      },
+    },
+    {
+      title: 'Nguồn', dataIndex: 'work_type_display', key: 'src', width: 100, align: 'center',
+      render: (t, r) => (
+        <Tag color={OT_WORK_TYPE_COLOR[r.work_type] || 'default'}>
+          {t || r.source_type_display || '-'}
+        </Tag>
+      ),
+    },
+    {
+      title: 'Công trình',
+      dataIndex: 'building_name',
+      key: 'building',
+      width: 180,
+      ellipsis: true,
+      render: t => t || '-',
+    },
+    {
+      title: 'Khoản ngoài giờ',
+      key: 'period',
+      width: 120,
+      align: 'center',
+      render: (_, r) => formatOtPeriod(r),
+    },
+    {
+      title: 'Số giờ OT', dataIndex: 'ot_hours', key: 'hours', width: 90, align: 'right',
+      render: h => <b style={{ color: '#ff4d4f' }}>{parseFloat(h || 0).toFixed(1)}h</b>,
+    },
+    {
+      title: 'Ghi chú',
+      dataIndex: 'note',
+      key: 'note',
+      width: 220,
+      ellipsis: true,
+      render: t => t || '-',
+    },
+  ]
+
+  return (
+    <>
+      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+        <Col xs={24} sm={8}>
+          <OtStatCard
+            value={totalOT.toFixed(1)}
+            suffix="giờ"
+            label="Tổng giờ OT"
+            color="#ff4d4f"
+            icon={<ClockCircleOutlined />}
+          />
+        </Col>
+        <Col xs={24} sm={8}>
+          <OtStatCard
+            value={records.length}
+            label="Số lần OT"
+            color="#1677ff"
+            icon={<UnorderedListOutlined />}
+          />
+        </Col>
+        <Col xs={24} sm={8}>
+          <OtStatCard
+            value={sundayCount}
+            label="OT Chủ Nhật"
+            color="#faad14"
+            icon={<CalendarOutlined />}
+          />
+        </Col>
+      </Row>
+
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        <Button icon={<FileExcelOutlined />} onClick={handleExportExcel} style={{ color: '#389e0d', borderColor: '#389e0d' }}>
+          Excel
+        </Button>
+        <Button icon={<FilePdfOutlined />} onClick={handleExportPDF} style={{ color: '#cf1322', borderColor: '#cf1322' }}>
+          PDF
+        </Button>
+        <Button icon={<SyncOutlined />} loading={syncing} onClick={() => handleSync()} type="primary" ghost>
+          Đồng bộ từ Lịch công tác
+        </Button>
+        <Button icon={<SyncOutlined />} onClick={fetch} loading={loading}>Làm mới</Button>
+      </div>
+
+      <Table
+        rowKey="id"
+        dataSource={records}
+        columns={columns}
+        loading={loading}
+        size="small"
+        pagination={{ pageSize: 20, showTotal: t => `${t} bản ghi` }}
+        scroll={{ x: 1100 }}
+      />
+    </>
+  )
+}
+
+export default OvertimeTab

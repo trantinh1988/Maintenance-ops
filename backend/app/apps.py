@@ -10,3 +10,5 @@ class MaintenanceOpsAppConfig(DjangoAppConfig):
     def ready(self):
         import app.signals  # noqa: F401
         import app.signals_admin_activity  # noqa: F401
+        import app.signals_activity_log  # noqa: F401
+        import app.signals_hr  # noqa: F401

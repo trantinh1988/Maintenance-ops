@@ -116,21 +116,25 @@ const Projects = () => {
   const [projectDocuments, setProjectDocuments] = useState([])
   const [documentsLoading, setDocumentsLoading] = useState(false)
 
-  const [filters, setFilters] = useState({ search: '', status: null, behindSchedule: false })
+  const currentYear = new Date().getFullYear()
+  const [filters, setFilters] = useState({ search: '', status: null, behindSchedule: false, year: null, month: null })
   const [kpi, setKpi] = useState(null)
   const [summaryLoading, setSummaryLoading] = useState(false)
 
   const fetchSummary = useCallback(async () => {
     try {
       setSummaryLoading(true)
-      const res = await api.get('/projects/kpi-summary/')
+      const params = {}
+      if (filters.year) params.year = filters.year
+      if (filters.month) params.month = filters.month
+      const res = await api.get('/projects/kpi-summary/', { params })
       setKpi(getResponseObject(res))
     } catch (error) {
       console.error('[Projects] summary error:', error)
     } finally {
       setSummaryLoading(false)
     }
-  }, [])
+  }, [filters.year, filters.month])
 
   useEffect(() => {
     fetchSummary()
@@ -157,6 +161,8 @@ const Projects = () => {
       if (filters.search?.trim()) params.search = filters.search.trim()
       if (filters.status) params.status = filters.status
       if (filters.behindSchedule) params.behind_schedule = 'true'
+      if (filters.year) params.year = filters.year
+      if (filters.month) params.month = filters.month
       const response = await api.get('/projects/', { params })
       const data = response.data
       const list = Array.isArray(data) ? data : data?.results || []
@@ -562,7 +568,12 @@ const Projects = () => {
       <Card
         size="small"
         hoverable
-        style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+        style={{
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          border: `1.5px solid ${STATUS_BORDER_COLORS[project.status] || '#d9d9d9'}4D`,
+        }}
         bodyStyle={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}
         actions={[
           ...(project.file_count > 0 ? [
@@ -1162,6 +1173,38 @@ const Projects = () => {
               options={PROJECT_STATUS_OPTIONS}
             />
           </Col>
+          <Col xs={12} sm={8} md={4}>
+            <Select
+              style={{ width: '100%' }}
+              value={filters.year}
+              placeholder="Tất cả"
+              allowClear
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, year: v ?? null }))
+                setPagination((p) => ({ ...p, current: 1 }))
+              }}
+              options={Array.from({ length: 5 }, (_, i) => {
+                const y = currentYear - 1 + i
+                return { value: y, label: String(y) }
+              })}
+            />
+          </Col>
+          <Col xs={12} sm={8} md={4}>
+            <Select
+              style={{ width: '100%' }}
+              value={filters.month}
+              allowClear
+              placeholder="Tất cả các tháng"
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, month: v ?? null }))
+                setPagination((p) => ({ ...p, current: 1 }))
+              }}
+              options={Array.from({ length: 12 }, (_, i) => ({
+                value: i + 1,
+                label: `Tháng ${i + 1}`,
+              }))}
+            />
+          </Col>
           <Col>
             <Text type="secondary" style={{ fontSize: 12 }}>
               {total} dự án
@@ -1259,6 +1302,7 @@ const Projects = () => {
               showTotal: (t) => `Tổng ${t} dự án`,
               onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
             }}
+            rowClassName={(record) => `project-row-${record.status}`}
           />
         )}
       </Card>

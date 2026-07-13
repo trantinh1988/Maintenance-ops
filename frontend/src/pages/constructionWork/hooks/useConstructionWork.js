@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo, useCallback } from 'react'
 import { Form, message } from 'antd'
 import dayjs from 'dayjs'
 import api, { getResponseData, getAllPaginatedData } from '../../../utils/api'
-import { filterTechnicianUsers } from '../../../utils/rolePermissions'
+import { filterTechnicianUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../../Maintenance/hooks'
 import { countByStatus, sortConstructionWorks } from '../../../utils/constructionWorkDisplayUtils'
 import {
@@ -121,8 +121,8 @@ export function useConstructionWork() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      const response = await api.get('/users', { params: { role: 'technician', status: 'active' } })
-      setUsers(filterTechnicianUsers(getResponseData(response) || []))
+      const response = await api.get('/users', { params: { status: 'active' } })
+      setUsers(filterTechDepartmentUsers(getResponseData(response) || []))
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])

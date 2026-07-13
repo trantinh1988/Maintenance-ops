@@ -1,277 +1,176 @@
 import { useEffect, useState } from 'react'
-import { Table, Tag, Card, Row, Col, Statistic, Avatar, Space, Button, Empty, Input, Tabs, Badge, Modal, Form, Select, message, Popconfirm, Tooltip } from 'antd'
-import { UserOutlined, ReloadOutlined, SafetyOutlined, UsergroupAddOutlined, PlusOutlined, EditOutlined, DeleteOutlined, SettingOutlined, HistoryOutlined } from '@ant-design/icons'
+import { Card, Tabs, Badge, message } from 'antd'
+import { SafetyOutlined, SettingOutlined } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { mergeSystemRoles, permissionsForRoleCode } from '../utils/rolePermissions'
-import dayjs from 'dayjs'
+
+import AdminTab from './users/tabs/AdminTab'
+import RoleTab from './users/tabs/RoleTab'
+import UserFormModal from './users/modals/UserFormModal'
+import RoleFormModal from './users/modals/RoleFormModal'
 
 const Users = () => {
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(false)
-  const [activeTab, setActiveTab] = useState('admin')
-  const [userModalVisible, setUserModalVisible] = useState(false)
-  const [editingUser, setEditingUser] = useState(null)
-  const [roleModalVisible, setRoleModalVisible] = useState(false)
-  const [editingRole, setEditingRole] = useState(null)
-  const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
-  const [loginHistory, setLoginHistory] = useState([])
-  const [loginHistoryLoading, setLoginHistoryLoading] = useState(false)
   const [roles, setRoles] = useState([])
-  const [form] = Form.useForm()
-  const [roleForm] = Form.useForm()
+  const [departments, setDepartments] = useState([])
+  const [activeTab, setActiveTab] = useState('admin')
+  const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
+
+  const [userModalOpen, setUserModalOpen] = useState(false)
+  const [editingUser, setEditingUser] = useState(null)
+
+  const [roleModalOpen, setRoleModalOpen] = useState(false)
+  const [editingRole, setEditingRole] = useState(null)
 
   useEffect(() => {
     fetchUsers()
     fetchRoles()
+    fetchDepartments()
   }, [])
 
   useEffect(() => {
-    // Reset pagination khi chuyển tab
     setPagination({ current: 1, pageSize: 20 })
-    if (activeTab === 'login-history') {
-      fetchLoginHistory()
-    }
   }, [activeTab])
-
-  const fetchRoles = async () => {
-    try {
-      const response = await api.get('/roles')
-      const rolesData = getResponseData(response) || []
-      setRoles(mergeSystemRoles(rolesData))
-    } catch (error) {
-      console.error('Error fetching roles:', error)
-      setRoles(mergeSystemRoles([]))
-    }
-  }
 
   const fetchUsers = async () => {
     try {
       setLoading(true)
-      const response = await api.get('/users')
-      setUsers(getResponseData(response))
-    } catch (error) {
-      console.error('Error fetching users:', error)
+      const res = await api.get('/users')
+      setUsers(getResponseData(res) || [])
+    } catch (err) {
+      console.error('Error fetching users:', err)
       setUsers([])
     } finally {
       setLoading(false)
     }
   }
 
-  const fetchLoginHistory = async () => {
+  const fetchRoles = async () => {
     try {
-      setLoginHistoryLoading(true)
-      const response = await api.get('/login-history/')
-      setLoginHistory(getResponseData(response))
-    } catch (error) {
-      console.error('Error fetching login history:', error)
-      setLoginHistory([])
-      message.error('Không thể tải lịch sử đăng nhập')
-    } finally {
-      setLoginHistoryLoading(false)
+      const res = await api.get('/roles')
+      setRoles(mergeSystemRoles(getResponseData(res) || []))
+    } catch (err) {
+      console.error('Error fetching roles:', err)
+      setRoles(mergeSystemRoles([]))
     }
   }
 
-  const getStats = () => {
-    const total = users.length
-    const active = users.filter(u => u.status === 'active').length
-    const admins = users.filter(u => u.role === 'admin').length
-    const managers = users.filter(u => u.role === 'manager').length
-    const technicians = users.filter(u => u.role === 'technician').length
-    // Tổng quản trị = admin + manager
-    const adminTotal = admins + managers
-
-    return { total, active, admins, managers, technicians, adminTotal }
+  const fetchDepartments = async () => {
+    try {
+      const res = await api.get('/departments/')
+      setDepartments(getResponseData(res) || [])
+    } catch (err) {
+      console.error('Error fetching departments:', err)
+      setDepartments([])
+    }
   }
 
-  const stats = getStats()
-
-  const getRoleColor = (roleCode) => {
-    const role = roles.find(r => r.code === roleCode)
-    return role?.color || 'default'
-  }
-
-  const getRoleLabel = (roleCode) => {
-    const role = roles.find(r => r.code === roleCode)
-    return role?.name || roleCode
-  }
-
-  const EMPLOYEE_ROLES = ['technician']
-  const adminUsers = users.filter((user) => !EMPLOYEE_ROLES.includes(user.role))
-  const employeeUsers = users.filter((user) => EMPLOYEE_ROLES.includes(user.role))
-
-  const selectedRoleCode = Form.useWatch('role', form)
-  const isProjectManagerCreate =
-    selectedRoleCode === 'project_manager' && !editingUser && activeTab === 'admin'
-
-  const rolesForUserForm =
-    activeTab === 'employee'
-      ? roles.filter((r) => r.code === 'technician')
-      : roles.filter((r) => r.code !== 'technician')
-
-  const suggestPmUsername = (employeeUsername) => {
-    if (!employeeUsername) return ''
-    const base = `${employeeUsername}.pm`
-    if (!users.some((u) => u.username === base)) return base
-    let n = 1
-    while (users.some((u) => u.username === `${employeeUsername}.pm${n}`)) n += 1
-    return `${employeeUsername}.pm${n}`
-  }
-
-  const handleAddUser = (defaultRole = null) => {
+  const openAddUser = () => {
     setEditingUser(null)
-    form.resetFields()
-    // Set default role based on active tab
-    if (activeTab === 'employee') {
-      // Tab "Nhân viên": Mặc định vai trò là "Kỹ thuật viên"
-      form.setFieldsValue({ role: 'technician', status: 'active' })
-    } else if (defaultRole) {
-      // Tab "Quản trị": Sử dụng defaultRole được truyền vào
-      form.setFieldsValue({ role: defaultRole, status: 'active' })
-    } else {
-      form.setFieldsValue({ status: 'active' })
-    }
-    setUserModalVisible(true)
+    setUserModalOpen(true)
   }
 
-  const handleEditUser = (user) => {
+  const openEditUser = (user) => {
     setEditingUser(user)
-    form.setFieldsValue({
-      username: user.username,
-      email: user.email || '',
-      full_name: user.full_name,
-      phone: user.phone || '',
-      department: user.department || '',
-      role: user.role,
-      status: user.status,
-      password: '', // Không điền password khi edit
-    })
-    setUserModalVisible(true)
+    setUserModalOpen(true)
   }
 
   const handleDeleteUser = async (userId) => {
     try {
-      console.log(`[USER DELETE] Attempting to delete user ${userId}`)
-      const response = await api.delete(`/users/${userId}/`)
-      console.log(`[USER DELETE] Success:`, response)
+      await api.delete(`/users/${userId}/`)
       message.success('Xóa người dùng thành công')
       fetchUsers()
-    } catch (error) {
-      console.error('[USER DELETE] Error:', error)
-      console.error('[USER DELETE] Error response:', error.response)
-      console.error('[USER DELETE] Error data:', error.response?.data)
-      const errorMsg = error.response?.data?.detail || error.response?.data?.message || error.message || 'Xóa người dùng thất bại'
+    } catch (err) {
+      const errorMsg =
+        err.response?.data?.detail ||
+        err.response?.data?.message ||
+        err.message ||
+        'Xóa người dùng thất bại'
       message.error(errorMsg, 5)
+      console.error('[USER DELETE] Error:', err)
     }
   }
 
-  const handleUserSubmit = async (values) => {
+  const handleUserSave = async (values, { editingUser: eu, employeeSource }) => {
     try {
       const selectedRole = roles.find((r) => r.code === values.role)
       const permissions = permissionsForRoleCode(values.role, selectedRole)
-      const { employee_source_id: _employeeSource, ...restValues } = values
+      const { employee_source_id: _src, ...restValues } = values
 
-      if (editingUser) {
+      if (eu) {
         const updateData = { ...restValues, permissions }
-        
-        // Không gửi password nếu rỗng hoặc không có
-        if (!updateData.password || updateData.password.trim() === '') {
-          delete updateData.password
-        }
-        
-        // Không gửi username khi edit (giữ nguyên username cũ)
+        if (!updateData.password?.trim()) delete updateData.password
         delete updateData.username
-        
-        await api.patch(`/users/${editingUser.id}/`, updateData)
+        await api.patch(`/users/${eu.id}/`, updateData)
         message.success('Cập nhật người dùng thành công')
       } else {
-        // Create user
         const submitData = { ...restValues, permissions }
 
-        // project_manager: luôn gửi email nhân viên (backend tự xử lý nếu trùng với tài khoản technician)
-        if (submitData.role === 'project_manager' && _employeeSource) {
-          const emp = employeeUsers.find((u) => u.id === _employeeSource)
-          if (emp?.email) {
-            submitData.email = emp.email
-          }
+        if (submitData.role === 'project_manager' && employeeSource?.email) {
+          submitData.email = employeeSource.email
         }
-        
-        // Đối với tab "Nhân viên": không gửi username và password
-        if (activeTab === 'employee') {
-          delete submitData.username
-          delete submitData.password
-        } else {
-          // Đối với tab "Quản trị": password là bắt buộc
-          if (!values.password || values.password.trim() === '') {
-            message.error('Vui lòng nhập mật khẩu')
-            return
-          }
+
+        if (!values.password?.trim()) {
+          message.error('Vui lòng nhập mật khẩu')
+          return
         }
-        
+
         await api.post('/users/', submitData)
         message.success('Thêm người dùng thành công')
       }
-      setUserModalVisible(false)
-      form.resetFields()
+
+      setUserModalOpen(false)
       setEditingUser(null)
       fetchUsers()
-    } catch (error) {
-      const data = error.response?.data
-      const errorMessage = data?.detail ||
-                          data?.message ||
-                          (data && typeof data === 'object' && !data.detail
-                            ? Object.entries(data).map(([key, value]) =>
-                                `${key}: ${Array.isArray(value) ? value.join(', ') : value}`
-                              ).join('; ')
-                            : null) ||
-                          (error.response?.status === 500
-                            ? 'Lỗi server (500). Kiểm tra log backend hoặc chạy migration: python3 manage.py migrate'
-                            : 'Có lỗi xảy ra')
-      message.error(errorMessage || (editingUser ? 'Cập nhật người dùng thất bại' : 'Thêm người dùng thất bại'))
-      console.error('Error saving user:', error)
-      console.error('Error response:', error.response?.data)
+    } catch (err) {
+      const data = err.response?.data
+      const errMsg =
+        data?.detail ||
+        data?.message ||
+        (data && typeof data === 'object'
+          ? Object.entries(data)
+              .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
+              .join('; ')
+          : null) ||
+        (err.response?.status === 500
+          ? 'Lỗi server (500). Kiểm tra log backend hoặc chạy migration'
+          : 'Có lỗi xảy ra')
+      message.error(errMsg)
+      console.error('Error saving user:', err.response?.data)
     }
   }
 
-  const handleAddRole = () => {
+  const openAddRole = () => {
     setEditingRole(null)
-    roleForm.resetFields()
-    setRoleModalVisible(true)
+    setRoleModalOpen(true)
   }
 
-  const handleEditRole = (role) => {
+  const openEditRole = (role) => {
     setEditingRole(role)
-    roleForm.setFieldsValue({
-      code: role.code,
-      name: role.name,
-      description: role.description || '',
-      color: role.color || 'default',
-    })
-    setRoleModalVisible(true)
+    setRoleModalOpen(true)
   }
 
   const handleDeleteRole = async (role) => {
     const usersWithRole = users.filter((u) => u.role === role.code)
     if (usersWithRole.length > 0) {
-      message.warning(`Không thể xóa vai trò này vì có ${usersWithRole.length} người dùng đang sử dụng`)
+      message.warning(
+        `Không thể xóa vai trò này vì có ${usersWithRole.length} người dùng đang sử dụng`
+      )
       return
     }
     try {
       await api.delete(`/roles/${role.id}/`)
       message.success('Xóa vai trò thành công')
       fetchRoles()
-    } catch (error) {
+    } catch (err) {
       message.error('Xóa vai trò thất bại')
-      console.error('Error deleting role:', error)
+      console.error('Error deleting role:', err)
     }
   }
 
-  const handleRoleSubmit = async (values) => {
+  const handleRoleSave = async (submitData) => {
     try {
-      const submitData = {
-        ...values,
-        status: 'active',
-        permissions: editingRole?.permissions || {},
-      }
       if (editingRole) {
         await api.patch(`/roles/${editingRole.id}/`, submitData)
         message.success('Cập nhật vai trò thành công')
@@ -279,263 +178,34 @@ const Users = () => {
         await api.post('/roles/', submitData)
         message.success('Thêm vai trò thành công')
       }
-      setRoleModalVisible(false)
-      roleForm.resetFields()
+      setRoleModalOpen(false)
       setEditingRole(null)
       fetchRoles()
-    } catch (error) {
+    } catch (err) {
       message.error(editingRole ? 'Cập nhật vai trò thất bại' : 'Thêm vai trò thất bại')
-      console.error('Error saving role:', error)
+      console.error('Error saving role:', err)
     }
   }
 
-  const getColumns = (showActions = true, showPhone = false) => [
-    {
-      title: 'STT',
-      key: 'stt',
-      width: 60,
-      align: 'center',
-      render: (_, record, index) => {
-        // Tính STT dựa trên pagination: (currentPage - 1) * pageSize + index + 1
-        const stt = (pagination.current - 1) * pagination.pageSize + index + 1
-        return stt
-      },
-    },
-    {
-      title: 'Người dùng',
-      key: 'user',
-      render: (_, record) => (
-        <Space>
-          <Avatar icon={<UserOutlined />} style={{ backgroundColor: '#667eea' }} />
-          <div>
-            <div style={{ fontWeight: 500 }}>{record.full_name || record.username}</div>
-            {record.username && (
-              <div style={{ fontSize: 12, color: '#999' }}>{record.username}</div>
-            )}
-          </div>
-        </Space>
-      ),
-    },
-    {
-      title: 'Email',
-      dataIndex: 'email',
-      key: 'email',
-      render: (text) => text || '-',
-    },
-    ...(showPhone ? [{
-      title: 'Số điện thoại',
-      dataIndex: 'phone',
-      key: 'phone',
-      render: (text) => text || '-',
-    }] : []),
-    {
-      title: 'Vai trò',
-      dataIndex: 'role',
-      key: 'role',
-      render: (role) => (
-        <Tag color={getRoleColor(role)}>{getRoleLabel(role)}</Tag>
-      ),
-    },
-    {
-      title: 'Phòng ban',
-      dataIndex: 'department',
-      key: 'department',
-      render: (text) => text || '-',
-    },
-    {
-      title: 'Trạng thái',
-      dataIndex: 'status',
-      key: 'status',
-      render: (status) => (
-        <Tag color={status === 'active' ? 'success' : 'default'}>
-          {status === 'active' ? 'Hoạt động' : 'Ngừng'}
-        </Tag>
-      ),
-    },
-    ...(showActions ? [{
-      title: 'Thao tác',
-      key: 'actions',
-      render: (_, record) => (
-        <Space size="small">
-          <Tooltip title="Sửa">
-            <Button
-              type="link"
-              icon={<EditOutlined />}
-              onClick={() => handleEditUser(record)}
-              size="small"
-            />
-          </Tooltip>
-          <Popconfirm
-            title="Bạn có chắc chắn muốn xóa người dùng này?"
-            onConfirm={() => handleDeleteUser(record.id)}
-            okText="Xóa"
-            cancelText="Hủy"
-          >
-            <Tooltip title="Xóa">
-              <Button
-                type="link"
-                danger
-                icon={<DeleteOutlined />}
-                size="small"
-              />
-            </Tooltip>
-          </Popconfirm>
-        </Space>
-      ),
-    }] : []),
-  ]
+  const adminUsers = users.filter((u) => u.role !== 'technician')
 
-  const tabBarExtraContent =
-    activeTab === 'admin' || activeTab === 'employee'
-      ? {
-          left: (
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              className="users-tab-add-btn equipment-tab-btn equipment-tab-btn-add btn-ripple"
-              onClick={() => handleAddUser(activeTab === 'admin' ? 'admin' : null)}
-            >
-              Thêm người dùng
-            </Button>
-          ),
-        }
-      : undefined
+  // Nhân viên cho AutoComplete khi tạo quản trị viên (khớp lọc trang HR → Nhân viên)
+  const hrEmployeesForPicker = users.filter((u) =>
+    (u.role === 'technician' || !['admin', 'manager', 'project_manager'].includes(u.role)) &&
+    u.department?.toLowerCase?.().trim() !== 'đội ngoài' &&
+    !u.is_terminated
+  )
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Statistics */}
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-        <Col xs={12} sm={6}>
-          <Card
-            className="fade-in card-hover"
-            size="small"
-            style={{
-              textAlign: 'center',
-              borderTop: '4px solid #1890ff',
-              borderRadius: 16,
-              background: 'linear-gradient(135deg, #1890ff15 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-              transition: 'all 0.3s ease',
-              cursor: 'pointer',
-            }}
-            styles={{ body: { padding: '12px 16px' } }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.transform = 'translateY(-4px)'
-              e.currentTarget.style.boxShadow = '0 8px 24px rgba(24, 144, 255, 0.4)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-            }}
-          >
-            <div style={{ fontSize: 24, fontWeight: 'bold', color: '#1890ff', marginBottom: 4 }}>
-              {stats.total}
-            </div>
-            <div style={{ color: '#666', fontSize: 12 }}>Tổng người dùng</div>
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card
-            className="fade-in card-hover"
-            size="small"
-            style={{
-              textAlign: 'center',
-              borderTop: '4px solid #52c41a',
-              borderRadius: 16,
-              background: 'linear-gradient(135deg, #52c41a15 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-              transition: 'all 0.3s ease',
-              cursor: 'pointer',
-            }}
-            styles={{ body: { padding: '12px 16px' } }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.transform = 'translateY(-4px)'
-              e.currentTarget.style.boxShadow = '0 8px 24px rgba(82, 196, 26, 0.4)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-            }}
-          >
-            <div style={{ fontSize: 24, fontWeight: 'bold', color: '#52c41a', marginBottom: 4 }}>
-              {stats.active}
-            </div>
-            <div style={{ color: '#666', fontSize: 12 }}>Đang hoạt động</div>
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card
-            className="fade-in card-hover"
-            size="small"
-            style={{
-              textAlign: 'center',
-              borderTop: '4px solid #ff4d4f',
-              borderRadius: 16,
-              background: 'linear-gradient(135deg, #ff4d4f15 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-              transition: 'all 0.3s ease',
-              cursor: 'pointer',
-            }}
-            styles={{ body: { padding: '12px 16px' } }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.transform = 'translateY(-4px)'
-              e.currentTarget.style.boxShadow = '0 8px 24px rgba(255, 77, 79, 0.4)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-            }}
-          >
-            <div style={{ fontSize: 24, fontWeight: 'bold', color: '#ff4d4f', marginBottom: 4 }}>
-              {stats.adminTotal || (stats.admins + stats.managers)}
-            </div>
-            <div style={{ color: '#666', fontSize: 12 }}>Quản trị viên</div>
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card
-            className="fade-in card-hover"
-            size="small"
-            style={{
-              textAlign: 'center',
-              borderTop: '4px solid #faad14',
-              borderRadius: 16,
-              background: 'linear-gradient(135deg, #faad1415 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-              transition: 'all 0.3s ease',
-              cursor: 'pointer',
-            }}
-            styles={{ body: { padding: '12px 16px' } }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.transform = 'translateY(-4px)'
-              e.currentTarget.style.boxShadow = '0 8px 24px rgba(250, 173, 20, 0.4)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-            }}
-          >
-            <div style={{ fontSize: 24, fontWeight: 'bold', color: '#faad14', marginBottom: 4 }}>
-              {stats.technicians}
-            </div>
-            <div style={{ color: '#666', fontSize: 12 }}>Kỹ thuật viên</div>
-          </Card>
-        </Col>
-      </Row>
-
-      {/* Tabs */}
       <Card
         className="fade-in glass"
-        style={{
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
+        style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
       >
         <Tabs
           className="users-tabs users-page-tabs"
           activeKey={activeTab}
           onChange={setActiveTab}
-          tabBarExtraContent={tabBarExtraContent}
           items={[
             {
               key: 'admin',
@@ -547,174 +217,16 @@ const Users = () => {
                 </div>
               ),
               children: (
-                <div>
-                  <div style={{ marginBottom: 16, fontSize: 13, color: '#666' }}>
-                    Danh sách tài khoản quản trị viên dùng để đăng nhập App
-                  </div>
-                  {adminUsers.length > 0 ? (
-                    <Table
-                      columns={getColumns(true)}
-                      dataSource={adminUsers}
-                      rowKey="id"
-                      loading={loading}
-                      pagination={{
-                        current: pagination.current,
-                        pageSize: pagination.pageSize,
-                        showSizeChanger: true,
-                        showTotal: (total) => `Tổng ${total} quản trị viên`,
-                        onChange: (page, pageSize) => {
-                          setPagination({ current: page, pageSize: pageSize || 20 })
-                        },
-                        onShowSizeChange: (current, size) => {
-                          setPagination({ current: 1, pageSize: size })
-                        },
-                      }}
-                    />
-                  ) : (
-                    <Empty description="Không có quản trị viên nào" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-                  )}
-                </div>
-              ),
-            },
-            {
-              key: 'employee',
-              label: (
-                <div className="equipment-tab-btn users-tab-btn-employee btn-ripple">
-                  <UsergroupAddOutlined />
-                  <span>Nhân viên</span>
-                  <Badge count={employeeUsers.length} style={{ backgroundColor: '#1890ff' }} />
-                </div>
-              ),
-              children: (
-                <div>
-                  <div style={{ marginBottom: 16, fontSize: 13, color: '#666' }}>
-                    Danh sách nhân viên dùng để phân công công việc
-                  </div>
-                  {employeeUsers.length > 0 ? (
-                    <Table
-                      columns={getColumns(true, true)}
-                      dataSource={employeeUsers}
-                      rowKey="id"
-                      loading={loading}
-                      pagination={{
-                        current: pagination.current,
-                        pageSize: pagination.pageSize,
-                        showSizeChanger: true,
-                        showTotal: (total) => `Tổng ${total} nhân viên`,
-                        onChange: (page, pageSize) => {
-                          setPagination({ current: page, pageSize: pageSize || 20 })
-                        },
-                        onShowSizeChange: (current, size) => {
-                          setPagination({ current: 1, pageSize: size })
-                        },
-                      }}
-                    />
-                  ) : (
-                    <Empty description="Không có nhân viên nào" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-                  )}
-                </div>
-              ),
-            },
-            {
-              key: 'login-history',
-              label: (
-                <div className="equipment-tab-btn users-tab-btn-login-history btn-ripple">
-                  <HistoryOutlined />
-                  <span>Lịch sử đăng nhập</span>
-                  <Badge count={loginHistory.length} style={{ backgroundColor: '#13c2c2' }} />
-                </div>
-              ),
-              children: (
-                <div>
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end' }}>
-                    <Button
-                      icon={<ReloadOutlined />}
-                      onClick={fetchLoginHistory}
-                      className="page-pill-btn page-pill-btn-reload btn-ripple"
-                    >
-                      Làm mới
-                    </Button>
-                  </div>
-                  {loginHistory.length > 0 ? (
-                    <Table
-                      columns={[
-                        {
-                          title: 'STT',
-                          key: 'stt',
-                          width: 60,
-                          render: (_, __, index) => index + 1,
-                        },
-                        {
-                          title: 'Người dùng',
-                          key: 'user',
-                          render: (_, record) => (
-                            <Space>
-                              <Avatar icon={<UserOutlined />} size="small" />
-                              <div>
-                                <div style={{ fontWeight: 500 }}>{record.user_name || record.user_username}</div>
-                                <div style={{ fontSize: 12, color: '#999' }}>{record.user_username}</div>
-                              </div>
-                            </Space>
-                          ),
-                        },
-                        {
-                          title: 'Thời gian đăng nhập',
-                          dataIndex: 'login_time',
-                          key: 'login_time',
-                          render: (text) => text ? dayjs(text).format('DD/MM/YYYY HH:mm:ss') : '-',
-                          sorter: (a, b) => dayjs(a.login_time).unix() - dayjs(b.login_time).unix(),
-                        },
-                        {
-                          title: 'Thời gian đăng xuất',
-                          dataIndex: 'logout_time',
-                          key: 'logout_time',
-                          render: (text) => text ? dayjs(text).format('DD/MM/YYYY HH:mm:ss') : (
-                            <Tag color="orange">Chưa đăng xuất</Tag>
-                          ),
-                          sorter: (a, b) => {
-                            if (!a.logout_time) return 1
-                            if (!b.logout_time) return -1
-                            return dayjs(a.logout_time).unix() - dayjs(b.logout_time).unix()
-                          },
-                        },
-                        {
-                          title: 'Thời lượng phiên',
-                          dataIndex: 'session_duration_display',
-                          key: 'session_duration',
-                          render: (text, record) => {
-                            if (text) {
-                              return <Tag color="blue">{text}</Tag>
-                            }
-                            if (!record.logout_time) {
-                              const duration = dayjs().diff(dayjs(record.login_time), 'second')
-                              const hours = Math.floor(duration / 3600)
-                              const minutes = Math.floor((duration % 3600) / 60)
-                              const seconds = duration % 60
-                              let display = ''
-                              if (hours > 0) display += `${hours} giờ `
-                              if (minutes > 0) display += `${minutes} phút `
-                              display += `${seconds} giây`
-                              return <Tag color="green">Đang hoạt động: {display}</Tag>
-                            }
-                            return '-'
-                          },
-                        },
-                        {
-                          title: 'Địa chỉ IP',
-                          dataIndex: 'ip_address',
-                          key: 'ip_address',
-                          render: (text) => text || '-',
-                        },
-                      ]}
-                      dataSource={loginHistory}
-                      rowKey="id"
-                      loading={loginHistoryLoading}
-                      pagination={false}
-                    />
-                  ) : (
-                    <Empty description="Không có lịch sử đăng nhập" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-                  )}
-                </div>
+                <AdminTab
+                  users={adminUsers}
+                  loading={loading}
+                  pagination={pagination}
+                  onPaginationChange={setPagination}
+                  roles={roles}
+                  onAdd={openAddUser}
+                  onEdit={openEditUser}
+                  onDelete={handleDeleteUser}
+                />
               ),
             },
             {
@@ -727,314 +239,36 @@ const Users = () => {
                 </div>
               ),
               children: (
-                <div>
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ fontSize: 13, color: '#666' }}>
-                      Quản lý các vai trò và quyền trong hệ thống
-                    </div>
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      onClick={handleAddRole}
-                      className="page-pill-btn page-pill-btn-add btn-ripple"
-                    >
-                      Thêm vai trò
-                    </Button>
-                  </div>
-                  <Table
-                    columns={[
-                      {
-                        title: 'Mã vai trò',
-                        dataIndex: 'code',
-                        key: 'code',
-                      },
-                      {
-                        title: 'Tên vai trò',
-                        dataIndex: 'name',
-                        key: 'name',
-                        render: (text, record) => (
-                          <Space>
-                            <Tag color={record.color}>{text}</Tag>
-                          </Space>
-                        ),
-                      },
-                      {
-                        title: 'Mô tả',
-                        dataIndex: 'description',
-                        key: 'description',
-                      },
-                      {
-                        title: 'Số người dùng',
-                        key: 'userCount',
-                        render: (_, record) => {
-                          const count = users.filter(u => u.role === record.code).length
-                          return <Badge count={count} showZero style={{ backgroundColor: '#52c41a' }} />
-                        },
-                      },
-                      {
-                        title: 'Thao tác',
-                        key: 'actions',
-                        render: (_, record) => (
-                          <Space size="small">
-                            <Tooltip title="Sửa">
-                              <Button
-                                type="link"
-                                icon={<EditOutlined />}
-                                onClick={() => handleEditRole(record)}
-                                size="small"
-                              />
-                            </Tooltip>
-                            <Popconfirm
-                              title="Bạn có chắc chắn muốn xóa vai trò này?"
-                              description="Chỉ có thể xóa vai trò khi không có người dùng nào sử dụng"
-                              onConfirm={() => handleDeleteRole(record)}
-                              okText="Xóa"
-                              cancelText="Hủy"
-                            >
-                              <Tooltip title="Xóa">
-                                <Button
-                                  type="link"
-                                  danger
-                                  icon={<DeleteOutlined />}
-                                  size="small"
-                                />
-                              </Tooltip>
-                            </Popconfirm>
-                          </Space>
-                        ),
-                      },
-                    ]}
-                    dataSource={roles}
-                    rowKey="id"
-                    pagination={{
-                      pageSize: 10,
-                      showSizeChanger: true,
-                      showTotal: (total) => `Tổng ${total} vai trò`,
-                    }}
-                  />
-                </div>
+                <RoleTab
+                  roles={roles}
+                  users={users}
+                  onAdd={openAddRole}
+                  onEdit={openEditRole}
+                  onDelete={handleDeleteRole}
+                />
               ),
             },
           ]}
         />
       </Card>
 
-      {/* User Modal */}
-      <Modal
-        title={editingUser ? 'Sửa người dùng' : 'Thêm người dùng'}
-        open={userModalVisible}
-        onCancel={() => {
-          setUserModalVisible(false)
-          form.resetFields()
-          setEditingUser(null)
-        }}
-        onOk={() => form.submit()}
-        width={600}
-      >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={handleUserSubmit}
-        >
-          {!(activeTab === 'employee' && !editingUser) && (
-            <Form.Item
-              name="username"
-              label="Tên đăng nhập"
-              rules={[{ required: true, message: 'Vui lòng nhập tên đăng nhập' }]}
-              help={
-                isProjectManagerCreate
-                  ? 'Tự đề xuất dạng {username_nhân_vien}.pm — khác tài khoản Nhân viên.'
-                  : undefined
-              }
-            >
-              <Input placeholder="Nhập tên đăng nhập" disabled={!!editingUser} />
-            </Form.Item>
-          )}
+      <UserFormModal
+        open={userModalOpen}
+        mode="admin"
+        editingUser={editingUser}
+        roles={roles}
+        departments={departments}
+        employeeUsers={hrEmployeesForPicker}
+        onSave={handleUserSave}
+        onClose={() => { setUserModalOpen(false); setEditingUser(null) }}
+      />
 
-          {isProjectManagerCreate && (
-            <Form.Item
-              name="employee_source_id"
-              label="Chọn nhân viên"
-              rules={[{ required: true, message: 'Vui lòng chọn nhân viên từ danh sách Nhân viên' }]}
-            >
-              <Select
-                placeholder="Chọn từ danh sách Nhân viên"
-                showSearch
-                optionFilterProp="label"
-                options={employeeUsers.map((u) => ({
-                  value: u.id,
-                  label: `${u.full_name || u.username}${u.department ? ` — ${u.department}` : ''}`,
-                }))}
-                onChange={(userId) => {
-                  const emp = employeeUsers.find((u) => u.id === userId)
-                  if (emp) {
-                    form.setFieldsValue({
-                      username: suggestPmUsername(emp.username),
-                      full_name: emp.full_name,
-                      phone: emp.phone || '',
-                      department: emp.department || '',
-                      email: emp.email || '',
-                    })
-                  }
-                }}
-              />
-            </Form.Item>
-          )}
-          
-          {/* 1. Họ và tên - Bắt buộc */}
-          <Form.Item
-            name="full_name"
-            label="Họ và tên"
-            rules={[{ required: true, message: 'Vui lòng nhập họ và tên' }]}
-          >
-            <Input
-              placeholder={isProjectManagerCreate ? 'Chọn nhân viên ở trên' : 'Nhập họ và tên'}
-              disabled={isProjectManagerCreate}
-            />
-          </Form.Item>
-          
-          {/* 2. Số điện thoại - Bắt buộc */}
-          <Form.Item
-            name="phone"
-            label="Số điện thoại"
-            rules={[{ required: true, message: 'Vui lòng nhập số điện thoại' }]}
-          >
-            <Input placeholder="Nhập số điện thoại" />
-          </Form.Item>
-          
-          {/* 3. Phòng ban - Bắt buộc */}
-          <Form.Item
-            name="department"
-            label="Phòng ban"
-            rules={[{ required: true, message: 'Vui lòng nhập phòng ban' }]}
-          >
-            <Input placeholder="Nhập phòng ban" />
-          </Form.Item>
-          
-          {/* 4. Email */}
-          <Form.Item
-            name="email"
-            label="Email"
-            rules={[
-              { type: 'email', message: 'Email không hợp lệ' },
-            ]}
-            help={
-              isProjectManagerCreate
-                ? 'Email lấy từ nhân viên. Nếu email đã dùng cho tài khoản Nhân viên, hệ thống tự tạo email theo tên đăng nhập (cùng domain).'
-                : undefined
-            }
-          >
-            <Input
-              placeholder={isProjectManagerCreate ? 'Chọn nhân viên ở trên' : 'Nhập email (không bắt buộc)'}
-              disabled={isProjectManagerCreate}
-            />
-          </Form.Item>
-          
-          {/* 5. Vai trò - Bắt buộc */}
-          <Form.Item
-            name="role"
-            label="Vai trò"
-            rules={[{ required: true, message: 'Vui lòng chọn vai trò' }]}
-          >
-            <Select placeholder="Chọn vai trò">
-              {rolesForUserForm.map((role) => (
-                <Select.Option key={role.code} value={role.code}>
-                  {role.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-          
-          {/* 6. Trạng thái - Bắt buộc */}
-          <Form.Item
-            name="status"
-            label="Trạng thái"
-            rules={[{ required: true, message: 'Vui lòng chọn trạng thái' }]}
-          >
-            <Select placeholder="Chọn trạng thái">
-              <Select.Option value="active">Hoạt động</Select.Option>
-              <Select.Option value="inactive">Ngừng hoạt động</Select.Option>
-            </Select>
-          </Form.Item>
-          
-          {/* Mật khẩu khi tạo mới (tab Quản trị) */}
-          {!(activeTab === 'employee' && !editingUser) && !editingUser && (
-            <Form.Item
-              name="password"
-              label="Mật khẩu"
-              rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}
-            >
-              <Input.Password placeholder="Nhập mật khẩu" />
-            </Form.Item>
-          )}
-          
-          {/* Đổi mật khẩu khi chỉnh sửa (tab Quản trị) */}
-          {editingUser && activeTab === 'admin' && (
-            <Form.Item
-              name="password"
-              label="Đổi mật khẩu"
-              help="Để trống nếu không muốn thay đổi mật khẩu"
-            >
-              <Input.Password placeholder="Nhập mật khẩu mới (không bắt buộc)" />
-            </Form.Item>
-          )}
-        </Form>
-      </Modal>
-
-      {/* Role Modal */}
-      <Modal
-        title={editingRole ? 'Sửa vai trò' : 'Thêm vai trò'}
-        open={roleModalVisible}
-        onCancel={() => {
-          setRoleModalVisible(false)
-          roleForm.resetFields()
-          setEditingRole(null)
-        }}
-        onOk={() => roleForm.submit()}
-        width={600}
-      >
-        <Form
-          form={roleForm}
-          layout="vertical"
-          onFinish={handleRoleSubmit}
-        >
-          <Form.Item
-            name="code"
-            label="Mã vai trò"
-            rules={[{ required: true, message: 'Vui lòng nhập mã vai trò' }]}
-          >
-            <Input placeholder="Nhập mã vai trò (ví dụ: admin, manager)" disabled={!!editingRole} />
-          </Form.Item>
-          <Form.Item
-            name="name"
-            label="Tên vai trò"
-            rules={[{ required: true, message: 'Vui lòng nhập tên vai trò' }]}
-          >
-            <Input placeholder="Nhập tên vai trò" />
-          </Form.Item>
-          <Form.Item
-            name="description"
-            label="Mô tả"
-          >
-            <Input.TextArea rows={3} placeholder="Nhập mô tả vai trò" />
-          </Form.Item>
-          <Form.Item
-            name="color"
-            label="Màu sắc"
-            rules={[{ required: true, message: 'Vui lòng chọn màu sắc' }]}
-          >
-            <Select placeholder="Chọn màu sắc">
-              <Select.Option value="red">Đỏ</Select.Option>
-              <Select.Option value="orange">Cam</Select.Option>
-              <Select.Option value="blue">Xanh dương</Select.Option>
-              <Select.Option value="green">Xanh lá</Select.Option>
-              <Select.Option value="purple">Tím</Select.Option>
-              <Select.Option value="cyan">Xanh lơ</Select.Option>
-              <Select.Option value="default">Mặc định</Select.Option>
-            </Select>
-          </Form.Item>
-        </Form>
-      </Modal>
+      <RoleFormModal
+        open={roleModalOpen}
+        editingRole={editingRole}
+        onSave={handleRoleSave}
+        onClose={() => { setRoleModalOpen(false); setEditingRole(null) }}
+      />
     </div>
   )
 }

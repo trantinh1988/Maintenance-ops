@@ -1,0 +1,1329 @@
+"""
+HR Services – Logic nghiệp vụ cho module Quản lý Nhân sự.
+
+Gồm 3 service chính:
+  1. TimesheetInitService  – Khởi tạo bảng chấm công đầu tháng
+  2. OTSyncService         – Quét Lịch công tác → OvertimeRecord
+  3. KPIScoringService     – Tính điểm KPI tháng cho từng nhân viên
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, timedelta, time
+from decimal import Decimal
+
+from django.db.models import Count as models_Count, Q as models_Q, Sum as models_Sum
+
+logger = logging.getLogger(__name__)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1. TIMESHEET INIT SERVICE
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TimesheetInitService:
+    """
+    Khởi tạo bảng chấm công mặc định cho một tháng.
+
+    Quy tắc mặc định:
+      - Thứ 2 → Thứ 7: FULL (V)
+      - Chủ Nhật: để trống (không tạo bản ghi) → Admin tự điền nếu đi làm CN
+      - Ngày nghỉ lễ (PublicHoliday): để trống giống Chủ Nhật
+
+    Phạm vi nhân viên khớp UI Bảng chấm công:
+      - Loại role admin / manager / project_manager
+      - Loại phòng ban "Đội ngoài", "Giám đốc" (không phân biệt hoa thường)
+      - Bắt buộc có phòng ban
+
+    Nếu bản ghi đã tồn tại thì giữ nguyên (skip_existing=True mặc định).
+    """
+
+    # Khớp frontend AttendancePage.jsx
+    EXCLUDED_ROLES = ('admin', 'manager', 'project_manager')
+    EXCLUDED_DEPTS = frozenset({'đội ngoài', 'giám đốc'})
+
+    @staticmethod
+    def _is_timesheet_dept(department: str | None) -> bool:
+        if not department:
+            return False
+        return department.lower().strip() not in TimesheetInitService.EXCLUDED_DEPTS
+
+    @staticmethod
+    def _eligible_qs():
+        from app.models import User
+        return User.objects.exclude(role__in=TimesheetInitService.EXCLUDED_ROLES)
+
+    @staticmethod
+    def get_eligible_employee_state(year: int, month: int) -> tuple[list[int], dict[int, int]]:
+        """
+        Nhân viên thuộc phạm vi bảng chấm công trong tháng.
+
+        Trả về:
+          - all_employee_ids: list[int]
+          - termination_day_by_emp: {emp_id: day} — ngày nghỉ trong tháng (ô chỉ tạo tới day-1)
+        """
+        month_start = date(year, month, 1)
+        qs = TimesheetInitService._eligible_qs()
+
+        active_ids = {
+            row['id']
+            for row in qs.filter(status='active', is_terminated=False).values('id', 'department')
+            if TimesheetInitService._is_timesheet_dept(row['department'])
+        }
+        terminated_rows = [
+            row
+            for row in qs.filter(
+                is_terminated=True,
+                termination_date__isnull=False,
+                termination_date__gte=month_start,
+            ).values('id', 'department', 'termination_date')
+            if TimesheetInitService._is_timesheet_dept(row['department'])
+        ]
+
+        termination_day_by_emp = {}
+        terminated_full_month_ids = set()
+        for row in terminated_rows:
+            t = row['termination_date']
+            if t.year == year and t.month == month:
+                termination_day_by_emp[row['id']] = t.day
+            else:
+                terminated_full_month_ids.add(row['id'])
+
+        all_employee_ids = list(active_ids | terminated_full_month_ids | set(termination_day_by_emp.keys()))
+        return all_employee_ids, termination_day_by_emp
+
+    @staticmethod
+    def init_month(year: int, month: int, skip_existing: bool = True) -> dict:
+        """
+        Tạo timesheets cho nhân viên còn làm việc trong tháng.
+
+        - Nhân viên active (chưa nghỉ việc): tạo đủ ngày công.
+        - Nhân viên đã nghỉ việc nhưng termination_date thuộc tháng này
+          (hoặc sau ngày đầu tháng): vẫn khởi tạo, chỉ tới trước ngày nghỉ.
+        - Từ tháng sau ngày nghỉ: không còn trong danh sách.
+
+        Trả về {"created": int, "skipped": int, "employees": int}
+        """
+        import calendar
+        from app.models import Timesheet, PublicHoliday
+
+        all_employee_ids, termination_day_by_emp = TimesheetInitService.get_eligible_employee_state(year, month)
+
+        if not all_employee_ids:
+            return {'created': 0, 'skipped': 0, 'employees': 0, 'employee_ids': []}
+
+        num_days = calendar.monthrange(year, month)[1]
+        skipped_count = 0
+
+        # Lấy tập hợp (employee_id, day) đã tồn tại nếu cần skip
+        existing = set()
+        if skip_existing:
+            existing = set(
+                Timesheet.objects.filter(year=year, month=month, employee_id__in=all_employee_ids)
+                .values_list('employee_id', 'day')
+            )
+
+        holiday_days = set(
+            PublicHoliday.objects.filter(date__year=year, date__month=month)
+            .values_list('date__day', flat=True)
+        )
+
+        bulk_create_list = []
+        for emp_id in all_employee_ids:
+            last_work_day = termination_day_by_emp.get(emp_id)
+            # Ngày nghỉ trở đi để trống → chỉ tạo tới day < termination_date.day
+            max_day = (last_work_day - 1) if last_work_day is not None else num_days
+            if max_day < 1:
+                continue
+            for day in range(1, max_day + 1):
+                d = date(year, month, day)
+                # Chủ Nhật (weekday() == 6) hoặc ngày nghỉ lễ → bỏ qua
+                if d.weekday() == 6 or day in holiday_days:
+                    continue
+                if skip_existing and (emp_id, day) in existing:
+                    skipped_count += 1
+                    continue
+                bulk_create_list.append(
+                    Timesheet(
+                        employee_id=emp_id,
+                        year=year,
+                        month=month,
+                        day=day,
+                        status=Timesheet.AttendanceStatus.FULL,
+                        source=Timesheet.Source.AUTO,
+                    )
+                )
+
+        # Đếm thật sau bulk_create (ignore_conflicts có thể bỏ qua race/duplicate)
+        before_count = Timesheet.objects.filter(
+            year=year, month=month, employee_id__in=all_employee_ids,
+        ).count()
+        if bulk_create_list:
+            Timesheet.objects.bulk_create(bulk_create_list, ignore_conflicts=True)
+        after_count = Timesheet.objects.filter(
+            year=year, month=month, employee_id__in=all_employee_ids,
+        ).count()
+        created_count = max(0, after_count - before_count)
+
+        logger.info(
+            '[TimesheetInit] %d/%d: created=%d skipped=%d employees=%d',
+            year, month, created_count, skipped_count, len(all_employee_ids),
+        )
+        return {
+            'created': created_count,
+            'skipped': skipped_count,
+            'employees': len(all_employee_ids),
+            'employee_ids': all_employee_ids,
+        }
+
+    @staticmethod
+    def init_current_month() -> dict:
+        today = date.today()
+        return TimesheetInitService.init_month(today.year, today.month)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 2. OT SYNC SERVICE
+# ─────────────────────────────────────────────────────────────────────────────
+
+class OTSyncService:
+    """
+    Quét Lịch công tác → bảng overtime_records (Tab Ngoài giờ / OT).
+
+    Nguồn dữ liệu (khớp frontend Reports.jsx):
+      - PersonnelTask — tất cả assignees
+      - ConstructionWork — employee_ids / assignments
+      - Repair (repair_location=at_site) — assigned_to_ids
+      - ProjectTaskDailyStaffing — nhân sự theo ngày
+
+    CHỈ lấy ngày có «Khoản ngoài giờ» trên Lịch công tác:
+      overtime_date_notes[day] = { time_from, time_to, note? }
+
+    Số giờ OT = time_to − time_from (vd. 17:00–21:00 → 4.0h).
+    Không tự gắn OT vì Chủ nhật / ngoài khung giờ / chỉ có overtime_dates không có Khoản.
+
+    Unique key: (employee, source_type, source_id, work_date).
+    """
+
+    @staticmethod
+    def _get_settings():
+        from app.models import WorkScheduleSettings
+        return WorkScheduleSettings.get_singleton()
+
+    @staticmethod
+    def _to_dt(value) -> datetime | None:
+        if value is None:
+            return None
+        if isinstance(value, datetime):
+            # Đưa về giờ VN naive để khớp Lịch công tác (tránh 01:00 UTC bị hiểu thành 01:00 local)
+            if value.tzinfo is not None:
+                try:
+                    from zoneinfo import ZoneInfo
+                    local = value.astimezone(ZoneInfo('Asia/Ho_Chi_Minh'))
+                except Exception:
+                    local = value
+                return local.replace(tzinfo=None)
+            return value
+        if isinstance(value, date):
+            return datetime.combine(value, time(0, 0))
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return None
+            try:
+                parsed = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+                if parsed.tzinfo is not None:
+                    try:
+                        from zoneinfo import ZoneInfo
+                        parsed = parsed.astimezone(ZoneInfo('Asia/Ho_Chi_Minh'))
+                    except Exception:
+                        pass
+                    parsed = parsed.replace(tzinfo=None)
+                return parsed
+            except ValueError:
+                try:
+                    return datetime.combine(date.fromisoformat(raw[:10]), time(0, 0))
+                except ValueError:
+                    return None
+        return None
+
+    @staticmethod
+    def _naive(dt: datetime | None) -> datetime | None:
+        if dt is None:
+            return None
+        if isinstance(dt, datetime) and dt.tzinfo is not None:
+            try:
+                from zoneinfo import ZoneInfo
+                dt = dt.astimezone(ZoneInfo('Asia/Ho_Chi_Minh'))
+            except Exception:
+                pass
+            return dt.replace(tzinfo=None)
+        return dt
+
+    @staticmethod
+    def _to_date(value) -> date | None:
+        if value is None:
+            return None
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        if isinstance(value, str) and value.strip():
+            try:
+                return date.fromisoformat(value.strip()[:10])
+            except ValueError:
+                return None
+        return None
+
+    @staticmethod
+    def _normalize_date_set(raw) -> set[str]:
+        if not raw:
+            return set()
+        if isinstance(raw, str):
+            raw = [raw]
+        if not isinstance(raw, (list, tuple, set)):
+            return set()
+        out = set()
+        for item in raw:
+            if item is None:
+                continue
+            if isinstance(item, dict):
+                item = item.get('date')
+            s = str(item).strip()
+            if len(s) >= 10:
+                out.add(s[:10])
+        return out
+
+    @staticmethod
+    def _extract_user_ids(raw) -> list[int]:
+        """Chuẩn hóa employee_ids / assigned_to_ids / assignments → list[int] duy nhất."""
+        if not raw:
+            return []
+        if not isinstance(raw, (list, tuple)):
+            raw = [raw]
+        ids: list[int] = []
+        seen: set[int] = set()
+        for item in raw:
+            uid = None
+            if isinstance(item, dict):
+                uid = item.get('id') or item.get('user_id') or item.get('user')
+            elif isinstance(item, int):
+                uid = item
+            elif isinstance(item, str) and item.strip().isdigit():
+                uid = int(item.strip())
+            if uid is None:
+                continue
+            try:
+                uid = int(uid)
+            except (TypeError, ValueError):
+                continue
+            if uid and uid not in seen:
+                seen.add(uid)
+                ids.append(uid)
+        return ids
+
+    @staticmethod
+    def _month_bounds(year: int, month: int) -> tuple[date, date]:
+        import calendar
+        last = calendar.monthrange(year, month)[1]
+        return date(year, month, 1), date(year, month, last)
+
+    @classmethod
+    def _overlaps_month(cls, start_dt, end_dt, year: int | None, month: int | None) -> bool:
+        if not year or not month:
+            return True
+        start = cls._to_date(start_dt)
+        if not start:
+            return False
+        end = cls._to_date(end_dt) or start
+        if end < start:
+            end = start
+        month_start, month_end = cls._month_bounds(year, month)
+        return start <= month_end and end >= month_start
+
+    @staticmethod
+    def _is_off_day(d: date, settings) -> bool:
+        if d.weekday() == 6 and getattr(settings, 'sunday_off', True):
+            return True
+        if d.weekday() == 5 and getattr(settings, 'saturday_off', False):
+            return True
+        return False
+
+    @staticmethod
+    def _parse_hhmm(value) -> time | None:
+        """Parse 'HH:mm' / 'H:mm' / 'HH:mm:ss' → time."""
+        if value is None:
+            return None
+        if isinstance(value, time):
+            return value
+        s = str(value).strip()
+        if not s:
+            return None
+        for fmt in ('%H:%M:%S', '%H:%M'):
+            try:
+                return datetime.strptime(s, fmt).time()
+            except ValueError:
+                continue
+        return None
+
+    @classmethod
+    def _note_entry(cls, notes, day_str: str):
+        if not notes or not isinstance(notes, dict) or not day_str:
+            return None
+        return notes.get(day_str)
+
+    @classmethod
+    def _period_from_note(cls, note_entry) -> tuple[time | None, time | None, str | None]:
+        """
+        Lấy (time_from, time_to, note_text) từ overtime_date_notes[day].
+        Hỗ trợ object {time_from, time_to, note} hoặc chuỗi '17:00–21:00 (ghi chú)'.
+        """
+        if note_entry is None or note_entry == '':
+            return None, None, None
+        if isinstance(note_entry, dict):
+            t_from = cls._parse_hhmm(note_entry.get('time_from') or note_entry.get('from'))
+            t_to = cls._parse_hhmm(note_entry.get('time_to') or note_entry.get('to'))
+            note_text = note_entry.get('note') or note_entry.get('text') or None
+            if isinstance(note_text, str):
+                note_text = note_text.strip() or None
+            return t_from, t_to, note_text
+        raw = str(note_entry).strip()
+        if not raw:
+            return None, None, None
+        import re
+        paren = re.match(r'^(.+?)\s*\((.+)\)\s*$', raw)
+        period_str = paren.group(1).strip() if paren else raw
+        note_text = paren.group(2).strip() if paren else None
+        m = re.match(
+            r'(\d{1,2}):(\d{2})\s*[–\-]\s*(\d{1,2}):(\d{2})',
+            period_str,
+        )
+        if not m:
+            return None, None, note_text or raw
+        t_from = time(int(m.group(1)), int(m.group(2)))
+        t_to = time(int(m.group(3)), int(m.group(4)))
+        return t_from, t_to, note_text
+
+    @staticmethod
+    def _hours_between(t_from: time, t_to: time) -> Decimal:
+        start_m = t_from.hour * 60 + t_from.minute
+        end_m = t_to.hour * 60 + t_to.minute
+        # Qua đêm (vd. 22:00–02:00)
+        if end_m < start_m:
+            end_m += 24 * 60
+        hours = (end_m - start_m) / 60
+        return Decimal(str(round(max(hours, 0), 2)))
+
+    @classmethod
+    def _build_day_row_times(
+        cls,
+        day: date,
+        index: int,
+        total_days: int,
+        start_dt: datetime,
+        end_dt: datetime | None,
+        settings,
+    ) -> tuple[datetime, datetime]:
+        """Khớp scheduleExpandUtils.buildDayRowTimes — dùng khi thiếu Khoản ngoài giờ."""
+        start_dt = cls._naive(start_dt)
+        end_dt = cls._naive(end_dt) or start_dt
+        is_first = index == 0
+        is_last = index == total_days - 1
+        biz_start = settings.business_hour_start
+        biz_end = settings.business_hour_end
+
+        if cls._is_off_day(day, settings):
+            if is_first and is_last:
+                return start_dt, end_dt
+            if is_first:
+                return start_dt, datetime.combine(day, time(23, 59, 0))
+            if is_last:
+                return datetime.combine(day, time(0, 0, 0)), end_dt
+            return datetime.combine(day, time(0, 0, 0)), datetime.combine(day, time(23, 59, 0))
+
+        if is_first and is_last:
+            return start_dt, end_dt
+        if is_first:
+            return start_dt, datetime.combine(day, biz_end)
+        if is_last:
+            return datetime.combine(day, biz_start), end_dt
+        return datetime.combine(day, biz_start), datetime.combine(day, biz_end)
+
+    @classmethod
+    def _fallback_period_hours(
+        cls,
+        day: date,
+        row_start: datetime | None,
+        row_end: datetime | None,
+        settings,
+    ) -> tuple[time | None, time | None, Decimal, bool, bool]:
+        """
+        Khi đã đánh dấu OT nhưng chưa có Khoản ngoài giờ (time_from/time_to):
+        suy ra khoảng TG giống cột «Khoản TG ngoài giờ» trên Lịch công tác.
+        Trả về (t_from, t_to, hours, is_sunday, is_after_hours).
+        """
+        row_start = cls._naive(row_start)
+        row_end = cls._naive(row_end)
+        off_day = cls._is_off_day(day, settings)
+        is_sunday = day.weekday() == 6 and off_day
+        biz_start = settings.business_hour_start
+        biz_end = settings.business_hour_end
+
+        if off_day:
+            # CN/ngày nghỉ: mặc định khung HC (08:00–17:00)
+            hours = cls._hours_between(biz_start, biz_end)
+            return biz_start, biz_end, hours, is_sunday, False
+
+        # Ngày hành chính: phần ngoài khung HC (trước start / sau end)
+        if not row_start:
+            hours = cls._hours_between(biz_start, biz_end)
+            return biz_start, biz_end, hours, False, True
+
+        end = row_end or row_start
+        segments: list[tuple[time, time]] = []
+        day_biz_start = datetime.combine(day, biz_start)
+        day_biz_end = datetime.combine(day, biz_end)
+
+        if row_start < day_biz_start:
+            early_end = end if end < day_biz_start else day_biz_start
+            if early_end > row_start:
+                segments.append((row_start.time(), early_end.time()))
+        if end > day_biz_end:
+            late_start = row_start if row_start > day_biz_end else day_biz_end
+            if end > late_start:
+                segments.append((late_start.time(), end.time()))
+
+        if segments:
+            # Gộp giờ; lưu khoảng đầu–cuối bao quát
+            total = sum(
+                (cls._hours_between(a, b) for a, b in segments),
+                Decimal('0'),
+            )
+            return segments[0][0], segments[-1][1], total, False, True
+
+        # Manual mark trên ngày HC nhưng giờ nằm trong khung → dùng cả ca
+        if row_start and end and end > row_start:
+            hours = Decimal(str(round((end - row_start).total_seconds() / 3600, 2)))
+            return row_start.time(), end.time(), hours, False, True
+
+        hours = cls._hours_between(biz_start, biz_end)
+        return biz_start, biz_end, hours, False, True
+
+    @classmethod
+    def _iter_ot_days(
+        cls,
+        start_dt: datetime,
+        end_dt: datetime | None,
+        overtime_dates,
+        overtime_date_notes,
+        excluded_dates,
+        settings,
+        year: int | None = None,
+        month: int | None = None,
+    ):
+        """
+        Yield (work_date, ot_start, ot_end, is_sunday, is_after_hours, ot_hours, note_text)
+
+        Nguồn OT khớp Lịch công tác:
+          1) Có Khoản ngoài giờ (time_from + time_to) trong overtime_date_notes
+          2) Ngày nghỉ (CN / T7 nếu bật) nằm trong khoảng task — tự hiện OT trên lịch
+             → dùng Khoản nếu có, không thì khung HC (vd. 08:00–17:00)
+        """
+        from app.overtime_utils import iter_calendar_days
+
+        notes = overtime_date_notes if isinstance(overtime_date_notes, dict) else {}
+        excluded = cls._normalize_date_set(excluded_dates)
+        marked = cls._normalize_date_set(overtime_dates)
+
+        month_start = month_end = None
+        if year and month:
+            month_start, month_end = cls._month_bounds(year, month)
+
+        candidates: set[str] = set()
+
+        # 1) Ngày có Khoản ngoài giờ
+        for day_str, entry in notes.items():
+            day_key = str(day_str)[:10] if day_str else ''
+            if len(day_key) < 10:
+                continue
+            t_from, t_to, _ = cls._period_from_note(entry)
+            if t_from and t_to:
+                candidates.add(day_key)
+
+        # 2) Ngày nghỉ (CN…) trong khoảng thực hiện task — khớp badge OT trên lịch
+        start_dt = cls._naive(start_dt)
+        end_dt = cls._naive(end_dt) or start_dt
+        if start_dt:
+            for d in iter_calendar_days(start_dt, end_dt):
+                if cls._is_off_day(d, settings):
+                    candidates.add(d.isoformat())
+
+        # 3) overtime_dates là ngày nghỉ (đánh dấu thủ công) cũng đưa vào
+        for day_key in marked:
+            try:
+                d = date.fromisoformat(day_key)
+            except ValueError:
+                continue
+            if cls._is_off_day(d, settings):
+                candidates.add(day_key)
+
+        if not candidates:
+            return
+
+        biz_start = settings.business_hour_start
+        biz_end = settings.business_hour_end
+
+        for day_key in sorted(candidates):
+            if day_key in excluded:
+                continue
+            try:
+                day = date.fromisoformat(day_key)
+            except ValueError:
+                continue
+            if month_start and (day < month_start or day > month_end):
+                continue
+
+            t_from, t_to, note_text = cls._period_from_note(cls._note_entry(notes, day_key))
+            off_day = cls._is_off_day(day, settings)
+            is_sunday = day.weekday() == 6 and off_day
+
+            if t_from and t_to:
+                ot_hours = cls._hours_between(t_from, t_to)
+                if ot_hours <= 0:
+                    continue
+                ot_start = datetime.combine(day, t_from)
+                ot_end = datetime.combine(day, t_to)
+                if ot_end < ot_start:
+                    ot_end = ot_end + timedelta(days=1)
+                yield day, ot_start, ot_end, is_sunday, (not is_sunday), ot_hours, note_text
+                continue
+
+            # Không có Khoản: chỉ giữ ngày nghỉ (CN) — dùng khung HC như cột Khoản trên lịch
+            if not off_day:
+                continue
+
+            ot_hours = cls._hours_between(biz_start, biz_end)
+            if ot_hours <= 0:
+                continue
+            # Ghi chú text-only (không có time_from/to) vẫn lấy nếu có
+            if not note_text:
+                raw = cls._note_entry(notes, day_key)
+                if isinstance(raw, dict):
+                    note_text = (raw.get('note') or raw.get('text') or '') or None
+                    if isinstance(note_text, str):
+                        note_text = note_text.strip() or None
+                elif isinstance(raw, str) and raw.strip():
+                    note_text = raw.strip()
+
+            yield (
+                day,
+                datetime.combine(day, biz_start),
+                datetime.combine(day, biz_end),
+                is_sunday,
+                False,
+                ot_hours,
+                note_text,
+            )
+
+    @classmethod
+    def _span_has_off_day(
+        cls, start_dt, end_dt, settings, year: int | None = None, month: int | None = None,
+    ) -> bool:
+        from app.overtime_utils import iter_calendar_days
+
+        start_dt = cls._naive(cls._to_dt(start_dt) if not isinstance(start_dt, datetime) else start_dt)
+        if not start_dt:
+            return False
+        end_raw = end_dt
+        if end_raw is not None and not isinstance(end_raw, datetime):
+            end_raw = cls._to_dt(end_raw)
+        end_dt = cls._naive(end_raw) or start_dt
+        month_start = month_end = None
+        if year and month:
+            month_start, month_end = cls._month_bounds(year, month)
+        for d in iter_calendar_days(start_dt, end_dt):
+            if month_start and (d < month_start or d > month_end):
+                continue
+            if cls._is_off_day(d, settings):
+                return True
+        return False
+
+    @staticmethod
+    def _display_dedupe_key(
+        employee_id: int,
+        work_date: date,
+        building_name: str,
+        work_type: str,
+    ) -> tuple:
+        """Khớp Lịch công tác: gộp task trùng NV + ngày + công trình + loại."""
+        return (
+            employee_id,
+            work_date,
+            (building_name or '').strip().casefold(),
+            (work_type or '').strip().lower(),
+        )
+
+    @classmethod
+    def _upsert(
+        cls,
+        *,
+        employee_id: int,
+        source_type: str,
+        source_id: int,
+        source_code: str,
+        building_name: str = '',
+        work_type: str = '',
+        work_date: date,
+        row_start: datetime | None,
+        row_end: datetime | None,
+        ot_hours: Decimal,
+        is_sunday: bool,
+        is_after_hours: bool,
+        note: str | None = None,
+        seen: set | None = None,
+        display_seen: set | None = None,
+    ) -> bool:
+        """Upsert OT. Trả False nếu bỏ qua vì đã có bản ghi hiển thị trùng (đợt song song)."""
+        from app.models import OvertimeRecord
+
+        if display_seen is not None:
+            dkey = cls._display_dedupe_key(employee_id, work_date, building_name, work_type)
+            if dkey in display_seen:
+                return False
+            display_seen.add(dkey)
+
+        OvertimeRecord.objects.update_or_create(
+            employee_id=employee_id,
+            source_type=source_type,
+            source_id=source_id,
+            work_date=work_date,
+            defaults={
+                'source_code': source_code or '',
+                'building_name': (building_name or '')[:255],
+                'work_type': (work_type or '')[:20],
+                'ot_start_time': row_start.time() if row_start else None,
+                'ot_end_time': row_end.time() if row_end else None,
+                'ot_hours': ot_hours,
+                'is_sunday': is_sunday,
+                'is_after_hours': is_after_hours,
+                'note': note,
+            },
+        )
+        if seen is not None:
+            seen.add((employee_id, source_type, source_id, work_date))
+        return True
+
+    @classmethod
+    def _notes_have_khoan(cls, notes) -> bool:
+        """True nếu overtime_date_notes có ít nhất 1 ngày với time_from + time_to."""
+        if not isinstance(notes, dict) or not notes:
+            return False
+        for entry in notes.values():
+            t_from, t_to, _ = cls._period_from_note(entry)
+            if t_from and t_to:
+                return True
+        return False
+
+    @staticmethod
+    def _repair_building_name(repair) -> str:
+        name = (getattr(repair, 'building_name', None) or '').strip()
+        if name:
+            return name
+        equipment = getattr(repair, 'equipment', None)
+        if equipment is not None:
+            eq_name = (getattr(equipment, 'building_name', None) or '').strip()
+            if eq_name:
+                return eq_name
+            building = getattr(equipment, 'building', None)
+            if building is not None:
+                return (getattr(building, 'name', None) or '').strip()
+        return ''
+
+    @staticmethod
+    def _is_ky_thuat_department(department: str | None) -> bool:
+        """Phòng ban Kỹ thuật — không phân biệt hoa thường (Kỹ thuật / Kỹ Thuật / ...)."""
+        if not department:
+            return False
+        return department.strip().casefold() == 'kỹ thuật'
+
+    @classmethod
+    def _filter_ky_thuat_employee_ids(cls, emp_ids: list[int]) -> list[int]:
+        """Chỉ giữ nhân viên thuộc phòng ban Kỹ thuật."""
+        if not emp_ids:
+            return []
+        from app.models import User
+
+        allowed = set(
+            User.objects.filter(id__in=emp_ids)
+            .exclude(department__isnull=True)
+            .exclude(department='')
+            .values_list('id', 'department')
+        )
+        return [
+            uid for uid, dept in allowed
+            if cls._is_ky_thuat_department(dept)
+        ]
+
+    @classmethod
+    def sync_personnel_tasks(
+        cls,
+        year: int | None = None,
+        month: int | None = None,
+        seen: set | None = None,
+        display_seen: set | None = None,
+    ) -> int:
+        """Đồng bộ OT từ PersonnelTask — chỉ ngày có Khoản ngoài giờ; NV phòng Kỹ thuật."""
+        from app.models import OvertimeRecord, PersonnelTask, UserBuildingAssignment
+
+        settings = cls._get_settings()
+        # Khớp Lịch công tác: không chỉ status=active (vd. sự cố Hoàn thành = completed)
+        qs = (
+            PersonnelTask.objects
+            .filter(from_execution_plan=False)
+            .exclude(status__in=['cancelled', 'deleted', 'inactive'])
+            .select_related('building')
+            .order_by('pk')
+        )
+
+        source_type_map = {
+            'maintenance': OvertimeRecord.SourceType.MAINTENANCE,
+            'incident': OvertimeRecord.SourceType.MAINTENANCE,
+            'construction': OvertimeRecord.SourceType.CONSTRUCTION,
+        }
+
+        count = 0
+        for task in qs.iterator(chunk_size=200):
+            notes_map = task.overtime_date_notes if isinstance(task.overtime_date_notes, dict) else {}
+            start_dt = cls._to_dt(task.execution_date)
+            end_dt = cls._to_dt(task.end_date) or start_dt
+            has_khoan = cls._notes_have_khoan(notes_map)
+            has_sunday = bool(
+                start_dt and cls._span_has_off_day(start_dt, end_dt, settings, year, month)
+            )
+            if not has_khoan and not has_sunday:
+                # Còn trường hợp overtime_dates là CN ngoài span? hiếm — bỏ qua
+                marked_off = False
+                for ds in cls._normalize_date_set(task.overtime_dates):
+                    try:
+                        d = date.fromisoformat(ds)
+                    except ValueError:
+                        continue
+                    if year and month:
+                        ms, me = cls._month_bounds(year, month)
+                        if d < ms or d > me:
+                            continue
+                    if cls._is_off_day(d, settings):
+                        marked_off = True
+                        break
+                if not marked_off:
+                    continue
+
+            if not start_dt:
+                start_dt = cls._to_dt(next(iter(notes_map.keys()), None)) if notes_map else None
+            if not start_dt:
+                continue
+            end_dt = end_dt or start_dt
+
+            emp_ids = cls._extract_user_ids(
+                list(UserBuildingAssignment.objects.filter(
+                    personnel_task_id=task.pk, status='active',
+                ).values_list('user_id', flat=True))
+            )
+            if task.leader_id and task.leader_id not in emp_ids:
+                emp_ids.append(task.leader_id)
+            emp_ids = cls._filter_ky_thuat_employee_ids(emp_ids)
+            if not emp_ids:
+                continue
+
+            source_type = source_type_map.get(task.work_type, OvertimeRecord.SourceType.MAINTENANCE)
+            work_type = (task.work_type or 'maintenance').strip().lower()
+            building_name = ''
+            if getattr(task, 'building', None) is not None:
+                building_name = (task.building.name or '').strip()
+
+            for day, row_start, row_end, is_sunday, is_after_hours, ot_hours, note_text in cls._iter_ot_days(
+                start_dt, end_dt, task.overtime_dates, notes_map, task.excluded_dates,
+                settings, year, month,
+            ):
+                for emp_id in emp_ids:
+                    if cls._upsert(
+                        employee_id=emp_id,
+                        source_type=source_type,
+                        source_id=task.pk,
+                        source_code=f'PT-{task.pk}',
+                        building_name=building_name,
+                        work_type=work_type,
+                        work_date=day,
+                        row_start=row_start,
+                        row_end=row_end,
+                        ot_hours=ot_hours,
+                        is_sunday=is_sunday,
+                        is_after_hours=is_after_hours,
+                        note=note_text,
+                        seen=seen,
+                        display_seen=display_seen,
+                    ):
+                        count += 1
+
+        logger.info('[OTSync] PersonnelTask: %d records upserted', count)
+        return count
+
+    @classmethod
+    def sync_construction_works(
+        cls,
+        year: int | None = None,
+        month: int | None = None,
+        seen: set | None = None,
+        display_seen: set | None = None,
+    ) -> int:
+        """Đồng bộ OT từ ConstructionWork — chỉ ngày có Khoản ngoài giờ."""
+        from app.models import ConstructionWork, ConstructionWorkAssignment, OvertimeRecord
+
+        settings = cls._get_settings()
+        qs = ConstructionWork.objects.exclude(status='cancelled').order_by('pk')
+
+        count = 0
+        for cw in qs.iterator(chunk_size=200):
+            notes_map = cw.overtime_date_notes if isinstance(cw.overtime_date_notes, dict) else {}
+            start_dt = cls._to_dt(cw.start_date)
+            end_dt = cls._to_dt(cw.end_date) or start_dt
+            has_khoan = cls._notes_have_khoan(notes_map)
+            has_sunday = bool(start_dt and cls._span_has_off_day(start_dt, end_dt, settings, year, month))
+            if not has_khoan and not has_sunday:
+                continue
+
+            if not start_dt:
+                start_dt = cls._to_dt(next(iter(notes_map.keys()), None)) if notes_map else None
+            if not start_dt:
+                continue
+            end_dt = end_dt or start_dt
+
+            emp_ids = cls._extract_user_ids(cw.employee_ids)
+            assign_ids = list(
+                ConstructionWorkAssignment.objects.filter(
+                    construction_work_id=cw.pk, status='active',
+                ).values_list('user_id', flat=True)
+            )
+            for uid in assign_ids:
+                if uid and uid not in emp_ids:
+                    emp_ids.append(uid)
+            if cw.employee_id and cw.employee_id not in emp_ids:
+                emp_ids.append(cw.employee_id)
+            if cw.leader_id and cw.leader_id not in emp_ids:
+                emp_ids.append(cw.leader_id)
+            emp_ids = cls._filter_ky_thuat_employee_ids(emp_ids)
+            if not emp_ids:
+                continue
+
+            building_name = (cw.building_name or '').strip()
+
+            for day, row_start, row_end, is_sunday, is_after_hours, ot_hours, note_text in cls._iter_ot_days(
+                start_dt, end_dt, cw.overtime_dates, notes_map, cw.excluded_dates,
+                settings, year, month,
+            ):
+                for emp_id in emp_ids:
+                    if cls._upsert(
+                        employee_id=emp_id,
+                        source_type=OvertimeRecord.SourceType.CONSTRUCTION,
+                        source_id=cw.pk,
+                        source_code=f'CW-{cw.pk}',
+                        building_name=building_name,
+                        work_type='construction',
+                        work_date=day,
+                        row_start=row_start,
+                        row_end=row_end,
+                        ot_hours=ot_hours,
+                        is_sunday=is_sunday,
+                        is_after_hours=is_after_hours,
+                        note=note_text,
+                        seen=seen,
+                        display_seen=display_seen,
+                    ):
+                        count += 1
+
+        logger.info('[OTSync] ConstructionWork: %d records upserted', count)
+        return count
+
+    @classmethod
+    def sync_repairs(
+        cls,
+        year: int | None = None,
+        month: int | None = None,
+        seen: set | None = None,
+        display_seen: set | None = None,
+    ) -> int:
+        """Đồng bộ OT từ Repair — Khoản ngoài giờ + CN trong khoảng sửa."""
+        from app.models import OvertimeRecord, Repair
+
+        settings = cls._get_settings()
+        qs = Repair.objects.filter(repair_location='at_site').select_related(
+            'equipment', 'equipment__building',
+        ).order_by('pk')
+
+        count = 0
+        for repair in qs.iterator(chunk_size=200):
+            notes_map = repair.overtime_date_notes if isinstance(repair.overtime_date_notes, dict) else {}
+            start_dt = cls._to_dt(repair.receive_date)
+            end_dt = cls._to_dt(repair.actual_return_date) or start_dt
+            has_khoan = cls._notes_have_khoan(notes_map)
+            has_sunday = bool(start_dt and cls._span_has_off_day(start_dt, end_dt, settings, year, month))
+            if not has_khoan and not has_sunday:
+                continue
+
+            if not start_dt:
+                start_dt = cls._to_dt(next(iter(notes_map.keys()), None)) if notes_map else None
+            if not start_dt:
+                continue
+            end_dt = end_dt or start_dt
+
+            emp_ids = cls._extract_user_ids(repair.assigned_to_ids)
+            emp_ids = cls._filter_ky_thuat_employee_ids(emp_ids)
+            if not emp_ids:
+                continue
+
+            building_name = cls._repair_building_name(repair)
+
+            for day, row_start, row_end, is_sunday, is_after_hours, ot_hours, note_text in cls._iter_ot_days(
+                start_dt, end_dt, repair.overtime_dates, notes_map, repair.excluded_dates,
+                settings, year, month,
+            ):
+                for emp_id in emp_ids:
+                    if cls._upsert(
+                        employee_id=emp_id,
+                        source_type=OvertimeRecord.SourceType.REPAIR,
+                        source_id=repair.pk,
+                        source_code=f'SC-{repair.pk}',
+                        building_name=building_name,
+                        work_type='repair',
+                        work_date=day,
+                        row_start=row_start,
+                        row_end=row_end,
+                        ot_hours=ot_hours,
+                        is_sunday=is_sunday,
+                        is_after_hours=is_after_hours,
+                        note=note_text,
+                        seen=seen,
+                        display_seen=display_seen,
+                    ):
+                        count += 1
+
+        logger.info('[OTSync] Repairs: %d records upserted', count)
+        return count
+
+    @classmethod
+    def sync_project_tasks(
+        cls,
+        year: int | None = None,
+        month: int | None = None,
+        seen: set | None = None,
+        display_seen: set | None = None,
+    ) -> int:
+        """Đồng bộ OT từ ProjectTaskDailyStaffing — chỉ ngày có Khoản ngoài giờ."""
+        from app.models import OvertimeRecord, ProjectTaskDailyStaffing
+        from app.services.project_schema import (
+            project_daily_staffing_table_ready,
+            project_task_work_schedule_fields_ready,
+        )
+
+        if not project_daily_staffing_table_ready():
+            logger.info('[OTSync] ProjectTasks: daily staffing table not ready — skipped')
+            return 0
+        if not project_task_work_schedule_fields_ready():
+            return 0
+
+        settings = cls._get_settings()
+        qs = ProjectTaskDailyStaffing.objects.select_related(
+            'task', 'task__project', 'task__project__building', 'user',
+        )
+        if year and month:
+            qs = qs.filter(work_date__year=year, work_date__month=month)
+
+        count = 0
+        for row in qs.iterator(chunk_size=500):
+            task = row.task
+            work_date = row.work_date
+            if not work_date or not row.user_id:
+                continue
+
+            # Chỉ NV phòng Kỹ thuật
+            if not cls._filter_ky_thuat_employee_ids([row.user_id]):
+                continue
+
+            day_str = work_date.isoformat()
+            excluded = cls._normalize_date_set(task.excluded_dates)
+            if day_str in excluded:
+                continue
+
+            notes_map = task.overtime_date_notes if isinstance(task.overtime_date_notes, dict) else {}
+            t_from, t_to, note_text = cls._period_from_note(cls._note_entry(notes_map, day_str))
+            off_day = cls._is_off_day(work_date, settings)
+            is_sunday = work_date.weekday() == 6 and off_day
+
+            if t_from and t_to:
+                ot_hours = cls._hours_between(t_from, t_to)
+                if ot_hours <= 0:
+                    continue
+                row_start = datetime.combine(work_date, t_from)
+                row_end = datetime.combine(work_date, t_to)
+            elif off_day:
+                # CN trên lịch dự án: mặc định khung HC
+                biz_start = settings.business_hour_start
+                biz_end = settings.business_hour_end
+                ot_hours = cls._hours_between(biz_start, biz_end)
+                row_start = datetime.combine(work_date, biz_start)
+                row_end = datetime.combine(work_date, biz_end)
+                if not note_text:
+                    raw = cls._note_entry(notes_map, day_str)
+                    if isinstance(raw, dict):
+                        note_text = (raw.get('note') or raw.get('text') or '') or None
+                        if isinstance(note_text, str):
+                            note_text = note_text.strip() or None
+            else:
+                continue
+
+            building_name = ''
+            project = getattr(task, 'project', None)
+            if project is not None:
+                if project.building_id and getattr(project, 'building', None):
+                    building_name = (project.building.name or '').strip()
+                if not building_name:
+                    building_name = (project.name or '').strip()
+
+            code = getattr(task, 'code', None) or f'TASK-{task.pk}'
+            if cls._upsert(
+                employee_id=row.user_id,
+                source_type=OvertimeRecord.SourceType.PROJECT_TASK,
+                source_id=task.pk,
+                source_code=code,
+                building_name=building_name,
+                work_type='project',
+                work_date=work_date,
+                row_start=row_start,
+                row_end=row_end,
+                ot_hours=ot_hours,
+                is_sunday=is_sunday,
+                is_after_hours=not is_sunday,
+                note=note_text,
+                seen=seen,
+                display_seen=display_seen,
+            ):
+                count += 1
+
+        logger.info('[OTSync] ProjectTasks: %d records upserted', count)
+        return count
+
+    @classmethod
+    def _purge_stale(cls, year: int, month: int, keep_keys: set[tuple]) -> int:
+        """Xóa OvertimeRecord trong tháng không còn khớp nguồn sau sync."""
+        from app.models import OvertimeRecord
+
+        qs = OvertimeRecord.objects.filter(work_date__year=year, work_date__month=month)
+        stale_ids = []
+        for rec in qs.only('id', 'employee_id', 'source_type', 'source_id', 'work_date').iterator():
+            key = (rec.employee_id, rec.source_type, rec.source_id, rec.work_date)
+            if key not in keep_keys:
+                stale_ids.append(rec.id)
+        if not stale_ids:
+            return 0
+        deleted, _ = OvertimeRecord.objects.filter(id__in=stale_ids).delete()
+        logger.info('[OTSync] Purged %d stale records for %d/%d', deleted, year, month)
+        return deleted
+
+    @classmethod
+    def sync_all(cls, year: int | None = None, month: int | None = None) -> dict:
+        """Chạy toàn bộ sync từ tất cả nguồn Lịch công tác."""
+        seen: set[tuple] = set()
+        # Gộp task trùng (vd. 2 phiếu bảo trì cùng NV/ngày/công trình) — khớp Lịch công tác
+        display_seen: set[tuple] = set()
+        result = {
+            'personnel_tasks': cls.sync_personnel_tasks(
+                year, month, seen=seen, display_seen=display_seen,
+            ),
+            'construction_works': cls.sync_construction_works(
+                year, month, seen=seen, display_seen=display_seen,
+            ),
+            'repairs': cls.sync_repairs(
+                year, month, seen=seen, display_seen=display_seen,
+            ),
+            'project_tasks': cls.sync_project_tasks(
+                year, month, seen=seen, display_seen=display_seen,
+            ),
+        }
+        result['purged'] = 0
+        if year and month:
+            result['purged'] = cls._purge_stale(year, month, seen)
+        result['total'] = (
+            result['personnel_tasks']
+            + result['construction_works']
+            + result['repairs']
+            + result['project_tasks']
+        )
+        return result
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 3. KPI SCORING SERVICE
+# ─────────────────────────────────────────────────────────────────────────────
+
+class KPIScoringService:
+    """
+    Tính toán và lưu EmployeeKPI cho một tháng.
+
+    Công thức điểm (tổng 100):
+      - Khối lượng công việc (40đ): tổng số tasks / target_tasks * 40, capped 40
+      - Giờ OT chủ động (20đ): mỗi giờ OT = 0.5đ, capped 20
+      - Chuyên cần (30đ): workday_count / working_days_in_month * 30
+      - Đa dạng công việc (10đ): số loại công việc khác 0 * 2.5đ
+
+    TARGET mặc định: 20 tasks/tháng.
+    Admin có thể điều chỉnh sau.
+    """
+    TARGET_TASKS_PER_MONTH = 20
+
+    @classmethod
+    def calculate(cls, employee_id: int, year: int, month: int) -> dict:
+        """
+        Tính KPI cho 1 nhân viên 1 tháng.
+        Upsert kết quả vào EmployeeKPI.
+        Trả về dict kết quả.
+        """
+        import calendar
+        from app.models import (
+            PersonnelTask, Repair, ProjectTaskAssignment,
+            Timesheet, OvertimeRecord, EmployeeKPI,
+        )
+
+        working_days = cls._count_working_days(year, month)
+
+        # ── Đếm công việc ────────────────────────────────────────────────
+        maintenance_count = PersonnelTask.objects.filter(
+            leader_id=employee_id,
+            work_type__in=['maintenance', 'incident'],
+            execution_date__year=year, execution_date__month=month,
+            status='active',
+        ).count()
+
+        construction_count = PersonnelTask.objects.filter(
+            leader_id=employee_id,
+            work_type='construction',
+            execution_date__year=year, execution_date__month=month,
+            status='active',
+        ).count()
+
+        repair_count = Repair.objects.filter(
+            execution_date__year=year, execution_date__month=month,
+        ).extra(where=[f'technician_id = {employee_id} OR assigned_to_id = {employee_id}']).count()
+
+        project_task_count = ProjectTaskAssignment.objects.filter(
+            user_id=employee_id,
+            task__start_date__year=year,
+            task__start_date__month=month,
+        ).count()
+
+        # ── OT / Chuyên cần ──────────────────────────────────────────────
+        ot_agg = (
+            OvertimeRecord.objects
+            .filter(employee_id=employee_id, work_date__year=year, work_date__month=month)
+            .aggregate(
+                total_ot=models_Sum('ot_hours'),
+                sunday_count=models_Count('id', filter=models_Q(is_sunday=True)),
+            )
+        )
+        total_ot_hours = Decimal(str(ot_agg['total_ot'] or 0))
+        sunday_work_count = ot_agg['sunday_count'] or 0
+
+        ts_agg = (
+            Timesheet.objects
+            .filter(employee_id=employee_id, year=year, month=month)
+            .aggregate(
+                workdays=models_Count('id', filter=models_Q(status='FULL')),
+                half_days=models_Count('id', filter=models_Q(status__in=['MORNING', 'AFTERNOON'])),
+                leave_days=models_Count('id', filter=models_Q(status='LEAVE')),
+            )
+        )
+        # S/C mỗi cái = 0.5 ngày → đóng góp 0.5 ngày làm và 0.5 ngày phép
+        half_count = ts_agg['half_days'] or 0
+        workday_count = (ts_agg['workdays'] or 0) + half_count * 0.5
+        leave_days = Decimal(str(ts_agg['leave_days'] or 0)) + Decimal(half_count) * Decimal('0.5')
+
+        # ── Điểm thành phần ──────────────────────────────────────────────
+        total_tasks = maintenance_count + construction_count + repair_count + project_task_count
+
+        # Volume (40đ)
+        volume_score = min(40.0, round(total_tasks / cls.TARGET_TASKS_PER_MONTH * 40, 2))
+
+        # OT (20đ) — mỗi giờ OT = 0.5đ
+        ot_score = min(20.0, float(total_ot_hours) * 0.5)
+
+        # Chuyên cần (30đ)
+        attendance_score = round(workday_count / working_days * 30, 2) if working_days else 0
+
+        # Đa dạng (10đ) — mỗi loại khác 0 = 2.5đ
+        diversity_score = sum([
+            2.5 if maintenance_count > 0 else 0,
+            2.5 if construction_count > 0 else 0,
+            2.5 if repair_count > 0 else 0,
+            2.5 if project_task_count > 0 else 0,
+        ])
+
+        performance_score = round(volume_score + ot_score + attendance_score + diversity_score, 2)
+
+        score_breakdown = {
+            'volume': round(volume_score, 2),
+            'ot': round(ot_score, 2),
+            'attendance': round(attendance_score, 2),
+            'diversity': round(diversity_score, 2),
+        }
+
+        obj, _ = EmployeeKPI.objects.update_or_create(
+            employee_id=employee_id,
+            year=year,
+            month=month,
+            defaults={
+                'maintenance_count': maintenance_count,
+                'construction_count': construction_count,
+                'repair_count': repair_count,
+                'project_task_count': project_task_count,
+                'total_ot_hours': total_ot_hours,
+                'sunday_work_count': sunday_work_count,
+                'workday_count': workday_count,
+                'leave_days': leave_days,
+                'performance_score': Decimal(str(performance_score)),
+                'score_breakdown': score_breakdown,
+            },
+        )
+        return {
+            'employee_id': employee_id,
+            'year': year,
+            'month': month,
+            'performance_score': performance_score,
+            'score_breakdown': score_breakdown,
+            'total_tasks': total_tasks,
+        }
+
+    @classmethod
+    def calculate_all(cls, year: int, month: int) -> list[dict]:
+        """Tính KPI cho tất cả nhân viên trong tháng. Trả về list kết quả."""
+        from app.models import User
+        employees = User.objects.filter(
+            status='active', is_terminated=False,
+        ).exclude(role='admin').values_list('id', flat=True)
+
+        results = []
+        for emp_id in employees:
+            try:
+                result = cls.calculate(emp_id, year, month)
+                results.append(result)
+            except Exception:
+                logger.exception('[KPI] calculate failed for employee %s', emp_id)
+        return results
+
+    @staticmethod
+    def _count_working_days(year: int, month: int) -> int:
+        """Đếm số ngày làm việc trong tháng (Thứ 2 → Thứ 7)."""
+        import calendar
+        num_days = calendar.monthrange(year, month)[1]
+        return sum(
+            1 for day in range(1, num_days + 1)
+            if date(year, month, day).weekday() != 6
+        )

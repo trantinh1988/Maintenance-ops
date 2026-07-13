@@ -1,1 +1,1 @@
-export { default } from './constructionWork'
+export { default } from './constructionWork/index.jsx'
