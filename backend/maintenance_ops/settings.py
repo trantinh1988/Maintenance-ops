@@ -218,8 +218,9 @@ REST_FRAMEWORK = {
         'rest_framework.throttling.UserRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
-        # Giới hạn toàn cục: 2000 request/giờ/user (đủ cho tác vụ bình thường)
-        'user': '2000/hour',
+        # 5000/hour: đủ cho UI nặng (Reports/Assignments + nhiều tab), vẫn chặn spam.
+        # Không thay thế giới hạn concurrent phía frontend (MAX_CONCURRENT_REQUESTS=4).
+        'user': '5000/hour',
         # Giới hạn riêng cho backup endpoint: tối đa 20 request/phút/user
         # Tránh trường hợp spam list backup gây quá tải DB
         'backup': '20/minute',

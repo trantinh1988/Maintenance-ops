@@ -10,6 +10,8 @@ from app.serializers import AdminActivityEventSerializer
 
 class AdminActivityFeedView(APIView):
     permission_classes = [IsAuthenticated, IsAdminUser]
+    # Poll nhẹ mỗi 10s — không tính vào UserRateThrottle toàn cục (tránh chiếm ~360 req/giờ).
+    throttle_classes = []
 
     def get(self, request):
         if request.query_params.get('bootstrap') == '1':
