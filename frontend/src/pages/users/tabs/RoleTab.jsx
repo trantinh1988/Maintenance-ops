@@ -7,7 +7,7 @@ import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
  *
  * Props:
  *   roles         - array  ({ id, code, name, color, description, permissions })
- *   users         - array  (toàn bộ users, để tính số người dùng mỗi vai trò)
+ *   users         - array  (chỉ user tab Quản trị — không gồm hồ sơ Nhân viên)
  *   onAdd()       - mở modal thêm vai trò
  *   onEdit(role)  - mở modal sửa
  *   onDelete(role)- xóa vai trò (parent kiểm tra in-use trước khi gọi API)

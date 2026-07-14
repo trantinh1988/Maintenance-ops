@@ -279,7 +279,7 @@ const Users = () => {
               children: (
                 <RoleTab
                   roles={roles}
-                  users={users}
+                  users={adminUsers}
                   onAdd={openAddRole}
                   onEdit={openEditRole}
                   onDelete={handleDeleteRole}
