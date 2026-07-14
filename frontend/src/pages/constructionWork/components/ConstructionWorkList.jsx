@@ -17,6 +17,7 @@ import {
   getConstructionStatusColor,
   getConstructionStatusLabel,
 } from '../../../utils/constructionWorkDisplayUtils'
+import { useModulePermission } from '../../../hooks/useModulePermission'
 
 const CELL_STYLE = { display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: '100%' }
 
@@ -31,6 +32,7 @@ const ConstructionWorkList = ({
   onEdit,
   onDelete,
 }) => {
+  const { canEdit, canDelete } = useModulePermission('assignments_construction')
   const columns = useMemo(
     () => [
       {
@@ -162,25 +164,29 @@ const ConstructionWorkList = ({
             <Tooltip title="Xem chi tiết">
               <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => onView(record)} />
             </Tooltip>
+            {canEdit && (
             <Tooltip title="Chỉnh sửa">
               <Button type="link" size="small" icon={<EditOutlined />} onClick={() => onEdit(record)} />
             </Tooltip>
-            <Popconfirm
-              title="Xóa công việc thi công"
-              description="Bạn có chắc chắn muốn xóa công việc thi công này?"
-              onConfirm={() => onDelete(record.id)}
-              okText="Xóa"
-              cancelText="Hủy"
-            >
-              <Tooltip title="Xóa">
-                <Button type="link" size="small" danger icon={<DeleteOutlined />} />
-              </Tooltip>
-            </Popconfirm>
+            )}
+            {canDelete && (
+              <Popconfirm
+                title="Xóa công việc thi công"
+                description="Bạn có chắc chắn muốn xóa công việc thi công này?"
+                onConfirm={() => onDelete(record.id)}
+                okText="Xóa"
+                cancelText="Hủy"
+              >
+                <Tooltip title="Xóa">
+                  <Button type="link" size="small" danger icon={<DeleteOutlined />} />
+                </Tooltip>
+              </Popconfirm>
+            )}
           </Space>
         ),
       },
     ],
-    [users, pagination, onView, onEdit, onDelete]
+    [users, pagination, onView, onEdit, onDelete, canEdit, canDelete]
   )
 
   return (

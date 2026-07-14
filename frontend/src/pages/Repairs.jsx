@@ -57,6 +57,7 @@ import {
   labelRepairStatus,
   labelRepairWarranty,
 } from '../constants/incidentRepairLabels'
+import { useModulePermission } from '../hooks/useModulePermission'
 
 const { TextArea } = Input
 const { Panel } = Collapse
@@ -76,6 +77,7 @@ const AFTER_IMAGE_FIELDS = [
 const Repairs = () => {
   const user = useAuthStore((state) => state.user)
   const canEditOvertime = canManageOvertime(user)
+  const { canCreate, canEdit, canDelete } = useModulePermission('repairs')
   const [repairs, setRepairs] = useState([])
   const [loading, setLoading] = useState(false)
   const [modalVisible, setModalVisible] = useState(false)
@@ -1187,30 +1189,34 @@ const Repairs = () => {
               size="small"
             />
           </Tooltip>
-          <Tooltip title="Sửa">
-            <Button
-              type="link"
-              icon={<EditOutlined />}
-              onClick={() => handleEdit(record)}
-              size="small"
-            />
-          </Tooltip>
-          <Popconfirm
-            title="Xác nhận xóa"
-            description="Bạn có chắc chắn muốn xóa sửa chữa này?"
-            onConfirm={() => handleDelete(record.id)}
-            okText="Xóa"
-            cancelText="Hủy"
-          >
-            <Tooltip title="Xóa">
+          {canEdit && (
+            <Tooltip title="Sửa">
               <Button
                 type="link"
-                danger
-                icon={<DeleteOutlined />}
+                icon={<EditOutlined />}
+                onClick={() => handleEdit(record)}
                 size="small"
               />
             </Tooltip>
-          </Popconfirm>
+          )}
+          {canDelete && (
+            <Popconfirm
+              title="Xác nhận xóa"
+              description="Bạn có chắc chắn muốn xóa sửa chữa này?"
+              onConfirm={() => handleDelete(record.id)}
+              okText="Xóa"
+              cancelText="Hủy"
+            >
+              <Tooltip title="Xóa">
+                <Button
+                  type="link"
+                  danger
+                  icon={<DeleteOutlined />}
+                  size="small"
+                />
+              </Tooltip>
+            </Popconfirm>
+          )}
         </Space>
       ),
       ...oneLineCell,
@@ -1231,14 +1237,16 @@ const Repairs = () => {
         <ModuleActionBar
           left={(
             <>
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={handleAdd}
-                className="page-pill-btn page-pill-btn-add btn-ripple"
-              >
-                Thêm sửa chữa
-              </Button>
+              {canCreate && (
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={handleAdd}
+                  className="page-pill-btn page-pill-btn-add btn-ripple"
+                >
+                  Thêm sửa chữa
+                </Button>
+              )}
               <Button
                 icon={<FilterOutlined />}
                 onClick={() => setFilterVisible(!filterVisible)}

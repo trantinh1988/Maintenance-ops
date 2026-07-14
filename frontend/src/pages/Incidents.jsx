@@ -67,6 +67,7 @@ import {
   findZoneForBuilding
 } from './Maintenance/utils'
 import { useBuildingsTree, useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
+import { useModulePermission } from '../hooks/useModulePermission'
 
 const { TextArea } = Input
 const { RangePicker } = DatePicker
@@ -74,6 +75,7 @@ const { RangePicker } = DatePicker
 const VALID_INCIDENT_STATUSES = ['open', 'in_progress', 'resolved', 'closed', 'transferred']
 
 export default function Incidents() {
+  const { canCreate, canEdit, canDelete } = useModulePermission('incidents')
   const [searchParams] = useSearchParams()
   const [incidents, setIncidents] = useState([])
   const [loading, setLoading] = useState(false)
@@ -1009,31 +1011,35 @@ export default function Incidents() {
               onClick={() => handleViewDetail(record)}
             />
           </Tooltip>
-          <Tooltip title="Sửa">
-            <Button 
-              type="link" 
-              size="small" 
-              icon={<EditOutlined />}
-              onClick={() => handleEdit(record)}
-            />
-          </Tooltip>
-          <Popconfirm
-            title="Xóa sự cố"
-            description="Bạn có chắc chắn muốn xóa sự cố này?"
-            onConfirm={() => handleDelete(record.id)}
-            okText="Xóa"
-            cancelText="Hủy"
-            okButtonProps={{ danger: true }}
-          >
-            <Tooltip title="Xóa">
+          {canEdit && (
+            <Tooltip title="Sửa">
               <Button 
                 type="link" 
                 size="small" 
-                danger
-                icon={<DeleteOutlined />}
+                icon={<EditOutlined />}
+                onClick={() => handleEdit(record)}
               />
             </Tooltip>
-          </Popconfirm>
+          )}
+          {canDelete && (
+            <Popconfirm
+              title="Xóa sự cố"
+              description="Bạn có chắc chắn muốn xóa sự cố này?"
+              onConfirm={() => handleDelete(record.id)}
+              okText="Xóa"
+              cancelText="Hủy"
+              okButtonProps={{ danger: true }}
+            >
+              <Tooltip title="Xóa">
+                <Button 
+                  type="link" 
+                  size="small" 
+                  danger
+                  icon={<DeleteOutlined />}
+                />
+              </Tooltip>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -1054,14 +1060,16 @@ export default function Incidents() {
         <ModuleActionBar
           left={(
             <>
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={handleCreate}
-                className="page-pill-btn page-pill-btn-add btn-ripple"
-              >
-                Ghi nhận sự cố
-              </Button>
+              {canCreate && (
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={handleCreate}
+                  className="page-pill-btn page-pill-btn-add btn-ripple"
+                >
+                  Ghi nhận sự cố
+                </Button>
+              )}
               <Button
                 icon={<FilterOutlined />}
                 onClick={() => setFilterVisible(!filterVisible)}

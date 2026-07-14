@@ -18,6 +18,8 @@ export const buildAssignmentsColumns = ({
   handleView,
   handleEdit,
   handleDelete,
+  canEdit = true,
+  canDelete = true,
 }) => {
   const sttColumn = {
     title: 'STT',
@@ -198,20 +200,24 @@ export const buildAssignmentsColumns = ({
         <Tooltip title="Xem chi tiết">
           <Button type="link" icon={<EyeOutlined />} onClick={() => handleView(record)} />
         </Tooltip>
-        <Tooltip title="Sửa">
-          <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
-        </Tooltip>
-        <Popconfirm
-          title="Xác nhận xóa"
-          description="Bạn có chắc chắn muốn xóa phân công này?"
-          onConfirm={() => handleDelete(record.id)}
-          okText="Xóa"
-          okType="danger"
-        >
-          <Tooltip title="Xóa">
-            <Button type="link" danger icon={<DeleteOutlined />} />
+        {canEdit && (
+          <Tooltip title="Sửa">
+            <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
           </Tooltip>
-        </Popconfirm>
+        )}
+        {canDelete && (
+          <Popconfirm
+            title="Xác nhận xóa"
+            description="Bạn có chắc chắn muốn xóa phân công này?"
+            onConfirm={() => handleDelete(record.id)}
+            okText="Xóa"
+            okType="danger"
+          >
+            <Tooltip title="Xóa">
+              <Button type="link" danger icon={<DeleteOutlined />} />
+            </Tooltip>
+          </Popconfirm>
+        )}
       </Space>
     ),
   }

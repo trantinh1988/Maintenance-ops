@@ -12,7 +12,16 @@ import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
  *   onEdit(role)  - mở modal sửa
  *   onDelete(role)- xóa vai trò (parent kiểm tra in-use trước khi gọi API)
  */
-const RoleTab = ({ roles, users, onAdd, onEdit, onDelete }) => {
+const RoleTab = ({
+  roles,
+  users,
+  onAdd,
+  onEdit,
+  onDelete,
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
+}) => {
   const columns = [
     {
       title: 'Mã vai trò',
@@ -47,20 +56,24 @@ const RoleTab = ({ roles, users, onAdd, onEdit, onDelete }) => {
       key: 'actions',
       render: (_, record) => (
         <Space size="small">
-          <Tooltip title="Sửa">
-            <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(record)} size="small" />
-          </Tooltip>
-          <Popconfirm
-            title="Bạn có chắc chắn muốn xóa vai trò này?"
-            description="Chỉ có thể xóa vai trò khi không có người dùng nào sử dụng"
-            onConfirm={() => onDelete(record)}
-            okText="Xóa"
-            cancelText="Hủy"
-          >
-            <Tooltip title="Xóa">
-              <Button type="link" danger icon={<DeleteOutlined />} size="small" />
+          {canEdit && (
+            <Tooltip title="Sửa">
+              <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(record)} size="small" />
             </Tooltip>
-          </Popconfirm>
+          )}
+          {canDelete && (
+            <Popconfirm
+              title="Bạn có chắc chắn muốn xóa vai trò này?"
+              description="Chỉ có thể xóa vai trò khi không có người dùng nào sử dụng"
+              onConfirm={() => onDelete(record)}
+              okText="Xóa"
+              cancelText="Hủy"
+            >
+              <Tooltip title="Xóa">
+                <Button type="link" danger icon={<DeleteOutlined />} size="small" />
+              </Tooltip>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -79,14 +92,16 @@ const RoleTab = ({ roles, users, onAdd, onEdit, onDelete }) => {
         <div style={{ fontSize: 13, color: '#666' }}>
           Quản lý các vai trò và quyền trong hệ thống
         </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={onAdd}
-          className="page-pill-btn page-pill-btn-add btn-ripple"
-        >
-          Thêm vai trò
-        </Button>
+        {canCreate && (
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={onAdd}
+            className="page-pill-btn page-pill-btn-add btn-ripple"
+          >
+            Thêm vai trò
+          </Button>
+        )}
       </div>
 
       <Table

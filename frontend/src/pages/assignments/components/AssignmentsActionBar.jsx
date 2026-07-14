@@ -15,6 +15,7 @@ const AssignmentsActionBar = ({
   filterVisible,
   onToggleFilter,
   onCreate,
+  canCreate = true,
   onRefresh,
   activeOperatingYear,
   onOperatingYearChange,
@@ -34,7 +35,7 @@ const AssignmentsActionBar = ({
   return (
     <div className={`dispatch-modern-actionbar page-action-bar${(isMaintenancePage || isIncidentPage) ? ' page-action-bar-with-year' : ''}`}>
       <div className="dispatch-modern-actionbar-section dispatch-modern-actionbar-left page-pill-toolbar page-pill-toolbar-left">
-        {(isMaintenancePage || isIncidentPage) && (
+        {(isMaintenancePage || isIncidentPage) && canCreate && (
           <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -70,7 +71,7 @@ const AssignmentsActionBar = ({
           Làm mới
         </Button>
 
-        {!isMaintenancePage && !isIncidentPage && (
+        {!isMaintenancePage && !isIncidentPage && canCreate && (
           <Button
             type="primary"
             icon={<PlusOutlined />}

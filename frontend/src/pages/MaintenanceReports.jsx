@@ -41,6 +41,7 @@ import {
   findCategoryForBuilding,
 } from './Maintenance/utils'
 import { useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
+import { useModulePermission } from '../hooks/useModulePermission'
 
 const { Text } = Typography
 
@@ -48,6 +49,7 @@ const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp']
 const MAX_FILE_SIZE_MB = 20
 
 const MaintenanceReports = () => {
+  const { canCreate, canEdit, canDelete } = useModulePermission('maintenance_reports')
   const { buildingsTree, loading: treeLoading, refetch: refetchTree } = useBuildingsTree()
   const { systemTypes, loading: systemTypesLoading, refetch: refetchSystemTypes } = useSystemTypes()
   const [batches, setBatches] = useState([])
@@ -1067,18 +1069,20 @@ const MaintenanceReports = () => {
       fixed: 'right',
       render: (_, record) => (
         <Space size="small">
-          <Tooltip title="Sửa">
-            <Button
-              type="link"
-              size="small"
-              icon={<EditOutlined />}
-              onClick={() => {
-                setEditingReport(record)
-                setEditReplaceFiles([])
-                setEditModalVisible(true)
-              }}
-            />
-          </Tooltip>
+          {canEdit && (
+            <Tooltip title="Sửa">
+              <Button
+                type="link"
+                size="small"
+                icon={<EditOutlined />}
+                onClick={() => {
+                  setEditingReport(record)
+                  setEditReplaceFiles([])
+                  setEditModalVisible(true)
+                }}
+              />
+            </Tooltip>
+          )}
           {record.file_url && (
             <Tooltip title="Xem">
               <Button
@@ -1098,6 +1102,7 @@ const MaintenanceReports = () => {
     <div style={{ padding: '0 8px' }}>
       <Card>
         <div className="page-pill-toolbar">
+            {canCreate && (
             <Button
               type="primary"
               icon={<UploadOutlined />}
@@ -1106,6 +1111,7 @@ const MaintenanceReports = () => {
             >
               Thêm biên bản
             </Button>
+            )}
             <Button
               icon={<FilterOutlined />}
               onClick={() => setFilterVisible(!filterVisible)}
@@ -1121,7 +1127,7 @@ const MaintenanceReports = () => {
             >
               Tải lại
             </Button>
-            {selectedRowKeys.length > 0 && (
+            {canDelete && selectedRowKeys.length > 0 && (
               <Popconfirm
                 title={`Xóa ${selectedRowKeys.length} biên bảng đã chọn?`}
                 onConfirm={handleBatchDelete}

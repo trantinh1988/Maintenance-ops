@@ -42,6 +42,7 @@ import {
 import api, { getResponseData, getResponseObject } from '../utils/api'
 import dayjs from 'dayjs'
 import customParseFormat from 'dayjs/plugin/customParseFormat'
+import { useModulePermission } from '../hooks/useModulePermission'
 
 dayjs.extend(customParseFormat)
 
@@ -78,6 +79,7 @@ const getBackupDescriptionLabel = (record) => {
 }
 
 const Backup = () => {
+  const { canCreate, canDelete } = useModulePermission('system_backup')
   const [backups, setBackups] = useState([])
   const [loading, setLoading] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -528,21 +530,23 @@ const Backup = () => {
               </Popconfirm>
             </>
           )}
-          <Popconfirm
-            title="Bạn có chắc chắn muốn xóa backup này?"
-            onConfirm={() => handleDelete(record.id)}
-            okText="Xóa"
-            cancelText="Hủy"
-          >
-            <Tooltip title="Xóa">
-              <Button
-                type="link"
-                danger
-                icon={<DeleteOutlined />}
-                size="small"
-              />
-            </Tooltip>
-          </Popconfirm>
+          {canDelete && (
+            <Popconfirm
+              title="Bạn có chắc chắn muốn xóa backup này?"
+              onConfirm={() => handleDelete(record.id)}
+              okText="Xóa"
+              cancelText="Hủy"
+            >
+              <Tooltip title="Xóa">
+                <Button
+                  type="link"
+                  danger
+                  icon={<DeleteOutlined />}
+                  size="small"
+                />
+              </Tooltip>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -585,15 +589,17 @@ const Backup = () => {
               </Button>
             </Space>
             <Space align="center" size="middle" style={{ flexWrap: 'nowrap', flexShrink: 0 }}>
-              <Button
-                type="primary"
-                size="middle"
-                icon={<PlusOutlined />}
-                onClick={handleCreateBackup}
-                loading={creating}
-              >
-                Tạo Backup
-              </Button>
+              {canCreate && (
+                <Button
+                  type="primary"
+                  size="middle"
+                  icon={<PlusOutlined />}
+                  onClick={handleCreateBackup}
+                  loading={creating}
+                >
+                  Tạo Backup
+                </Button>
+              )}
               <Button
                 size="middle"
                 icon={<CloudUploadOutlined />}

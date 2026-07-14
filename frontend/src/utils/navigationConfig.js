@@ -378,7 +378,7 @@ export function buildSidebarMenuItems(nodes = NAVIGATION_TREE, opts = {}) {
     .filter((node) => includeAdminOnly || !node.adminOnly)
     .map((node) => {
       if (node.children?.length) {
-        const children = buildSidebarMenuItems(node.children, { includeAdminOnly: true, resolveIcon })
+        const children = buildSidebarMenuItems(node.children, { includeAdminOnly, resolveIcon })
         if (children.length === 0) return null
         return {
           key: node.menuKey || node.key,
@@ -390,6 +390,7 @@ export function buildSidebarMenuItems(nodes = NAVIGATION_TREE, opts = {}) {
       if (!node.path) return null
       return {
         key: node.path,
+        module: node.module,
         icon: node.iconName && resolveIcon ? resolveIcon(node.iconName) : undefined,
         label: node.label,
       }

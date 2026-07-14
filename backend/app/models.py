@@ -840,6 +840,26 @@ class Project(models.Model):
         self.planned_progress = result.planned_progress
 
 
+class UserProjectPin(models.Model):
+    """Per-user pin so a project stays at the top of that user's project list."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='project_pins')
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='user_pins')
+    pinned_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'user_project_pins'
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'project'], name='uniq_user_project_pin'),
+        ]
+        indexes = [
+            models.Index(fields=['user', '-pinned_at'], name='user_proj_pin_user_at_idx'),
+        ]
+        ordering = ['-pinned_at']
+
+    def __str__(self):
+        return f'{self.user_id} pin {self.project_id}'
+
+
 # =====================================================
 # PROJECT PHASE – Giai đoạn dự án
 # =====================================================

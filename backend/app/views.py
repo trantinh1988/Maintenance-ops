@@ -1160,7 +1160,7 @@ from .models import (
     MaintenanceSchedule, MaintenanceLog, Incident, IncidentAssignment, IncidentEquipment,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
     ProjectTaskDocument, ProjectFile, ProjectScheduleDependency, ProjectScheduleLog, ProjectBaseline,
-    UserBuildingAssignment, IncidentTransfer, PersonnelTask, WorkLog,
+    UserProjectPin, UserBuildingAssignment, IncidentTransfer, PersonnelTask, WorkLog,
     MaintenanceCycle, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory, MaintenanceReport, Repair, Role,
     ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
     Backup, LoginHistory, SystemLog, Department, ActivityLog
@@ -3163,7 +3163,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         return ProjectSerializer
 
     def get_queryset(self):
-        from django.db.models import Case, Count, F, IntegerField, Max, Min, Value, When, Q as DjQ
+        from django.db.models import Case, Count, Exists, F, IntegerField, Max, Min, Value, When, Q as DjQ
         from app.services.project_access import filter_projects_queryset_for_user
         from app.services.project_planned_progress import SCHEDULE_STATUS_THRESHOLD
         from app.services.project_schema import apply_model_schema_hints
@@ -3173,6 +3173,10 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         )
         if self.action == 'list':
             today = date.today()
+            user_pins = UserProjectPin.objects.filter(
+                user=self.request.user,
+                project_id=OuterRef('pk'),
+            )
             queryset = queryset.annotate(
                 file_count=Count('files', distinct=True),
                 _tasks_total=Count('tasks', distinct=True),
@@ -3188,6 +3192,8 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 _phase_finish_date=Max('phases__planned_end_date'),
                 _item_finish_date=Max('phases__items__planned_end_date'),
                 _task_finish_date=Max('tasks__due_date'),
+                is_pinned=Exists(user_pins),
+                _pinned_at=Subquery(user_pins.values('pinned_at')[:1]),
             )
             behind = self.request.query_params.get('behind_schedule')
             if behind in ('true', '1'):
@@ -3220,7 +3226,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 output_field=IntegerField(),
             )
             queryset = queryset.annotate(_status_order=status_order).order_by(
-                '_status_order', '-created_at',
+                '-is_pinned', '-_pinned_at', '_status_order', '-created_at',
             )
         if self.action == 'retrieve':
             queryset = queryset.prefetch_related(
@@ -3228,6 +3234,16 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 'assignments',
             )
         return queryset
+
+    @action(detail=True, methods=['post', 'delete'], url_path='pin')
+    def pin(self, request, pk=None):
+        """Pin or unpin a project for the current user only."""
+        project = self.get_object()
+        if request.method == 'POST':
+            UserProjectPin.objects.get_or_create(user=request.user, project=project)
+            return Response({'is_pinned': True})
+        deleted, _ = UserProjectPin.objects.filter(user=request.user, project=project).delete()
+        return Response({'is_pinned': False, 'deleted': bool(deleted)})
 
     def list(self, request, *args, **kwargs):
         try:

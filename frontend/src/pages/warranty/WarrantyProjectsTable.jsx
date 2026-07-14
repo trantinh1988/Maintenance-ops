@@ -41,6 +41,8 @@ const WarrantyProjectsTable = ({
   onView,
   onEdit,
   onDelete,
+  canEdit = true,
+  canDelete = true,
 }) => {
   const columns = useMemo(
     () => [
@@ -161,26 +163,30 @@ const WarrantyProjectsTable = ({
               <Tooltip title="Xem chi tiết">
                 <Button type="link" icon={<EyeOutlined />} onClick={() => onView(record)} />
               </Tooltip>
-              <Tooltip title="Chỉnh sửa">
-                <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(record)} />
-              </Tooltip>
-              <Popconfirm
-                title="Xóa công trình bảo hành"
-                description="Bạn có chắc chắn muốn xóa công trình bảo hành này?"
-                onConfirm={() => onDelete(record.id)}
-                okText="Xóa"
-                cancelText="Hủy"
-              >
-                <Tooltip title="Xóa">
-                  <Button type="link" danger icon={<DeleteOutlined />} />
+              {canEdit && (
+                <Tooltip title="Chỉnh sửa">
+                  <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(record)} />
                 </Tooltip>
-              </Popconfirm>
+              )}
+              {canDelete && (
+                <Popconfirm
+                  title="Xóa công trình bảo hành"
+                  description="Bạn có chắc chắn muốn xóa công trình bảo hành này?"
+                  onConfirm={() => onDelete(record.id)}
+                  okText="Xóa"
+                  cancelText="Hủy"
+                >
+                  <Tooltip title="Xóa">
+                    <Button type="link" danger icon={<DeleteOutlined />} />
+                  </Tooltip>
+                </Popconfirm>
+              )}
             </Space>
           </div>
         ),
       },
     ],
-    [pagination.current, pagination.pageSize, onView, onEdit, onDelete]
+    [pagination.current, pagination.pageSize, onView, onEdit, onDelete, canEdit, canDelete]
   )
 
   return (

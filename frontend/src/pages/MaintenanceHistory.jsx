@@ -52,6 +52,7 @@ import { filterTechnicianUsers } from '../utils/rolePermissions'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useAuthStore } from '../store/authStore'
+import { useModulePermission } from '../hooks/useModulePermission'
 import { useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
 import * as MaintenanceUtils from './Maintenance/utils'
 
@@ -61,6 +62,7 @@ const MaintenanceHistory = () => {
   const navigate = useNavigate()
   const { id } = useParams()
   const user = useAuthStore((state) => state.user)
+  const { canDelete } = useModulePermission('maintenance_history')
   
   const [loading, setLoading] = useState(false)
   const [historyList, setHistoryList] = useState([])
@@ -891,22 +893,24 @@ const MaintenanceHistory = () => {
               onClick={() => handleViewDetail(record)}
             />
           </Tooltip>
-          <Popconfirm
-            title="Xác nhận xóa"
-            description="Bạn có chắc chắn muốn xóa lịch sử bảo trì này?"
-            onConfirm={() => handleDelete(record.id)}
-            okText="Xóa"
-            okType="danger"
-            cancelText="Hủy"
-          >
-            <Tooltip title="Xóa">
-              <Button
-                type="link"
-                danger
-                icon={<DeleteOutlined />}
-              />
-            </Tooltip>
-          </Popconfirm>
+          {canDelete && (
+            <Popconfirm
+              title="Xác nhận xóa"
+              description="Bạn có chắc chắn muốn xóa lịch sử bảo trì này?"
+              onConfirm={() => handleDelete(record.id)}
+              okText="Xóa"
+              okType="danger"
+              cancelText="Hủy"
+            >
+              <Tooltip title="Xóa">
+                <Button
+                  type="link"
+                  danger
+                  icon={<DeleteOutlined />}
+                />
+              </Tooltip>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },

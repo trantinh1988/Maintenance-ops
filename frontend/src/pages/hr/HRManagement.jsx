@@ -14,6 +14,7 @@ import {
   TeamOutlined, ApartmentOutlined, UserOutlined, StopOutlined, ToolOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../../utils/api'
+import { useModulePermission } from '../../hooks/useModulePermission'
 
 // Tabs
 import HREmployeeTab from './tabs/HREmployeeTab'
@@ -59,6 +60,7 @@ const matchInternalDept = (dept) => !matchExternalDept(dept)
 const HRManagement = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab      = searchParams.get('tab') || 'employees'
+  const { canCreate, canEdit, canDelete } = useModulePermission('hr_employees')
 
   const [users,       setUsers]       = useState([])
   const [departments, setDepartments] = useState([])
@@ -219,6 +221,9 @@ const HRManagement = () => {
           onDelete={handleDeleteUser}
           onRefresh={fetchUsers}
           tabLabel="Nhân viên"
+          canCreate={canCreate}
+          canEdit={canEdit}
+          canDelete={canDelete}
         />
       ),
     },
@@ -241,6 +246,9 @@ const HRManagement = () => {
           onDelete={handleDeleteUser}
           onRefresh={fetchUsers}
           tabLabel="Đội ngoài"
+          canCreate={canCreate}
+          canEdit={canEdit}
+          canDelete={canDelete}
         />
       ),
     },
@@ -254,6 +262,9 @@ const HRManagement = () => {
           onAdd={handleAddDept}
           onEdit={handleEditDept}
           onDelete={handleDeleteDept}
+          canCreate={canCreate}
+          canEdit={canEdit}
+          canDelete={canDelete}
         />
       ),
     },

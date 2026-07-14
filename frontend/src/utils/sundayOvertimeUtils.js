@@ -108,8 +108,14 @@ export function formatHourForApi(hour) {
   return `${String(h).padStart(2, '0')}:00:00`
 }
 
+import { hasPermission } from './permissions'
+
 export function canManageOvertime(user) {
-  return user?.role === 'admin' || user?.role === 'manager'
+  return (
+    hasPermission(user, 'hr_schedule', 'edit') ||
+    hasPermission(user, 'hr_attendance', 'edit') ||
+    hasPermission(user, 'assignments_maintenance', 'edit')
+  )
 }
 
 export function normalizeDateSet(raw) {

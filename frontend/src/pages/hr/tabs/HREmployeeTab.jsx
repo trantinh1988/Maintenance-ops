@@ -29,7 +29,19 @@ const CONTRACT_TYPE_COLORS = {
   CONTRACTOR: 'orange',
 }
 
-const HREmployeeTab = ({ users = [], loading, departments = [], onAdd, onEdit, onDelete, onRefresh, tabLabel = 'Nhân viên' }) => {
+const HREmployeeTab = ({
+  users = [],
+  loading,
+  departments = [],
+  onAdd,
+  onEdit,
+  onDelete,
+  onRefresh,
+  tabLabel = 'Nhân viên',
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
+}) => {
   const [searchText, setSearchText]           = useState('')
   const [filterDept, setFilterDept]           = useState('')
   const [filterStatus, setFilterStatus]       = useState('')
@@ -163,10 +175,12 @@ const HREmployeeTab = ({ users = [], loading, departments = [], onAdd, onEdit, o
       fixed: 'right',
       render: (_, r) => (
         <Space size={4}>
-          <Tooltip title="Sửa thông tin">
-            <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(r)} size="small" />
-          </Tooltip>
-          {!r.is_terminated ? (
+          {canEdit && (
+            <Tooltip title="Sửa thông tin">
+              <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(r)} size="small" />
+            </Tooltip>
+          )}
+          {canEdit && !r.is_terminated ? (
             <Tooltip title="Xác nhận nghỉ việc">
               <Button
                 type="link"
@@ -176,7 +190,7 @@ const HREmployeeTab = ({ users = [], loading, departments = [], onAdd, onEdit, o
                 size="small"
               />
             </Tooltip>
-          ) : (
+          ) : canEdit && r.is_terminated ? (
             <Tooltip title="Khôi phục tài khoản">
               <Popconfirm
                 title="Khôi phục tài khoản và đánh dấu đang làm?"
@@ -186,10 +200,12 @@ const HREmployeeTab = ({ users = [], loading, departments = [], onAdd, onEdit, o
                 <Button type="link" icon={<UndoOutlined />} size="small" style={{ color: '#52c41a' }} />
               </Popconfirm>
             </Tooltip>
+          ) : null}
+          {canDelete && (
+            <Popconfirm title="Xóa nhân viên này?" onConfirm={() => onDelete(r.id)} okText="Xóa" okButtonProps={{ danger: true }}>
+              <Button type="link" danger icon={<DeleteOutlined />} size="small" />
+            </Popconfirm>
           )}
-          <Popconfirm title="Xóa nhân viên này?" onConfirm={() => onDelete(r.id)} okText="Xóa" okButtonProps={{ danger: true }}>
-            <Button type="link" danger icon={<DeleteOutlined />} size="small" />
-          </Popconfirm>
         </Space>
       ),
     },
@@ -251,9 +267,11 @@ const HREmployeeTab = ({ users = [], loading, departments = [], onAdd, onEdit, o
             Xuất báo cáo
           </Button>
         </Dropdown>
-        <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
-          Thêm nhân viên
-        </Button>
+        {canCreate && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
+            Thêm nhân viên
+          </Button>
+        )}
       </div>
 
       <Table

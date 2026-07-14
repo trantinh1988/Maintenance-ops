@@ -15,7 +15,19 @@ import { UserOutlined, PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-d
  *   onEdit(user)       - mở modal sửa
  *   onDelete(userId)   - xóa user
  */
-const AdminTab = ({ users, loading, pagination, onPaginationChange, roles, onAdd, onEdit, onDelete }) => {
+const AdminTab = ({
+  users,
+  loading,
+  pagination,
+  onPaginationChange,
+  roles,
+  onAdd,
+  onEdit,
+  onDelete,
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
+}) => {
   const getRoleColor = (code) => roles.find((r) => r.code === code)?.color || 'default'
   const getRoleLabel = (code) => roles.find((r) => r.code === code)?.name || code
 
@@ -75,19 +87,23 @@ const AdminTab = ({ users, loading, pagination, onPaginationChange, roles, onAdd
       key: 'actions',
       render: (_, record) => (
         <Space size="small">
-          <Tooltip title="Sửa">
-            <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(record)} size="small" />
-          </Tooltip>
-          <Popconfirm
-            title="Bạn có chắc chắn muốn xóa người dùng này?"
-            onConfirm={() => onDelete(record.id)}
-            okText="Xóa"
-            cancelText="Hủy"
-          >
-            <Tooltip title="Xóa">
-              <Button type="link" danger icon={<DeleteOutlined />} size="small" />
+          {canEdit && (
+            <Tooltip title="Sửa">
+              <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(record)} size="small" />
             </Tooltip>
-          </Popconfirm>
+          )}
+          {canDelete && (
+            <Popconfirm
+              title="Bạn có chắc chắn muốn xóa người dùng này?"
+              onConfirm={() => onDelete(record.id)}
+              okText="Xóa"
+              cancelText="Hủy"
+            >
+              <Tooltip title="Xóa">
+                <Button type="link" danger icon={<DeleteOutlined />} size="small" />
+              </Tooltip>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -106,14 +122,16 @@ const AdminTab = ({ users, loading, pagination, onPaginationChange, roles, onAdd
         <div style={{ fontSize: 13, color: '#666' }}>
           Danh sách tài khoản quản trị viên dùng để đăng nhập App
         </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          className="users-tab-add-btn equipment-tab-btn equipment-tab-btn-add btn-ripple"
-          onClick={onAdd}
-        >
-          Thêm quản trị viên
-        </Button>
+        {canCreate && (
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            className="users-tab-add-btn equipment-tab-btn equipment-tab-btn-add btn-ripple"
+            onClick={onAdd}
+          >
+            Thêm quản trị viên
+          </Button>
+        )}
       </div>
 
       {users.length > 0 ? (

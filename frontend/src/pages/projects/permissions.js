@@ -1,7 +1,7 @@
 /**
- * Phân quyền cơ bản trên UI module dự án (không thay đổi auth hệ thống).
+ * Phân quyền UI module dự án — kết hợp ma trận Role + phân công dự án.
  */
-import { isProjectManagerRole } from '../../utils/permissions'
+import { hasPermission, isProjectManagerRole } from '../../utils/permissions'
 
 /** Dự án đã kết thúc — không cho phép chỉnh sửa với role project_manager */
 const LOCKED_STATUSES = ['accepted', 'closed']
@@ -14,12 +14,38 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
     return { role: 'none', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
   }
 
+  const canEditByRole = hasPermission(user, 'projects', 'edit')
+  const canDeleteByRole = hasPermission(user, 'projects', 'delete')
+  const canViewByRole = hasPermission(user, 'projects', 'view')
+
+  // Admin/manager (và role khác) — tuân theo ma trận Phân quyền chi tiết
   if (user.role === 'admin' || user.role === 'manager') {
-    return { role: 'admin', canEditProject: true, canManageTeam: true, canDeleteProject: true, isObserver: false }
+    return {
+      role: 'admin',
+      canEditProject: canEditByRole,
+      canManageTeam: canEditByRole,
+      canDeleteProject: canDeleteByRole,
+      isObserver: !canEditByRole,
+    }
   }
 
   if (isProjectManagerRole(user)) {
-    // Dự án đã nghiệm thu / đóng → chỉ xem, không chỉnh sửa
+    if (!canViewByRole && !canEditByRole) {
+      return { role: 'none', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
+    }
+    if (isProjectLocked(project)) {
+      return { role: 'manager', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
+    }
+    return {
+      role: 'manager',
+      canEditProject: canEditByRole,
+      canManageTeam: canEditByRole,
+      canDeleteProject: canDeleteByRole,
+      isObserver: !canEditByRole,
+    }
+  }
+
+  if (project?.project_manager === user.id) {
     if (isProjectLocked(project)) {
       return { role: 'manager', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
     }
@@ -27,17 +53,9 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
       role: 'manager',
       canEditProject: true,
       canManageTeam: true,
-      canDeleteProject: false,
+      canDeleteProject: canDeleteByRole,
       isObserver: false,
     }
-  }
-
-  if (project?.project_manager === user.id) {
-    // Dự án đã nghiệm thu / đóng → chỉ xem
-    if (isProjectLocked(project)) {
-      return { role: 'manager', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
-    }
-    return { role: 'manager', canEditProject: true, canManageTeam: true, canDeleteProject: false, isObserver: false }
   }
 
   const mine = (projectAssignments || []).find(
@@ -45,7 +63,13 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
   )
 
   if (!mine) {
-    return { role: 'none', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
+    return {
+      role: 'none',
+      canEditProject: false,
+      canManageTeam: false,
+      canDeleteProject: false,
+      isObserver: !canViewByRole,
+    }
   }
 
   if (
@@ -54,7 +78,13 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
     mine.role === 'deputy_commander' ||
     mine.role === 'supervisor'
   ) {
-    return { role: 'manager', canEditProject: true, canManageTeam: true, canDeleteProject: false, isObserver: false }
+    return {
+      role: 'manager',
+      canEditProject: true,
+      canManageTeam: true,
+      canDeleteProject: canDeleteByRole,
+      isObserver: false,
+    }
   }
 
   return { role: 'member', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: false }

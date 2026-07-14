@@ -45,7 +45,6 @@ import {
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { filterMenuItems } from '../../utils/permissions'
-import { ADMIN_ONLY_MODULES } from '../../utils/moduleConfig'
 import { buildSidebarMenuItems } from '../../utils/navigationConfig'
 import api, { getResponseData } from '../../utils/api'
 import { fetchDashboardSummary, getStoredOperatingYear, peekDashboardSummaryCache } from '../../utils/apiCache'
@@ -221,24 +220,17 @@ const AppLayout = () => {
     if (groups.length) setOpenMenuKeys(groups)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Quyền admin/manager — menu HR / Hệ thống (adminOnly trong navigationConfig)
-  // Hoặc user được cấp view ít nhất 1 module adminOnly trong ma trận Vai trò
-  const isAdminOrManager = user?.role === 'admin' || user?.role === 'manager'
-  const canSeeAdminMenus =
-    isAdminOrManager ||
-    ADMIN_ONLY_MODULES.some((mod) => user?.permissions?.[mod]?.view === true)
-
-  // Menu sidebar derive từ NAVIGATION_TREE — thêm menu mới chỉ cần sửa navigationConfig.js
+  // Menu sidebar: luôn build đủ cây (kể cả HR/Hệ thống), rồi lọc theo ma trận quyền
   const menuItems = useMemo(
     () =>
       filterMenuItems(
         buildSidebarMenuItems(undefined, {
-          includeAdminOnly: canSeeAdminMenus,
+          includeAdminOnly: true,
           resolveIcon: resolveMenuIcon,
         }),
         user
       ),
-    [user, canSeeAdminMenus]
+    [user]
   )
 
   const userMenuItems = [

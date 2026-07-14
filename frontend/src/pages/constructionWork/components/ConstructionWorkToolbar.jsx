@@ -21,6 +21,7 @@ const ConstructionWorkToolbar = ({
   activeOperatingYear,
   onOperatingYearChange,
   operatingYearsList,
+  canCreate = true,
 }) => {
   const currentYear = dayjs().year()
   const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
@@ -33,6 +34,7 @@ const ConstructionWorkToolbar = ({
   return (
     <div className="page-action-bar page-action-bar-with-year">
       <div className="page-pill-toolbar page-pill-toolbar-left">
+        {canCreate && (
         <Button
           type="primary"
           icon={<PlusOutlined />}
@@ -41,6 +43,7 @@ const ConstructionWorkToolbar = ({
         >
           Thêm công việc thi công
         </Button>
+        )}
         <Button
           icon={<FilterOutlined />}
           onClick={onToggleFilter}

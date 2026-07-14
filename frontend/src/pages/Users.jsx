@@ -9,8 +9,10 @@ import AdminTab from './users/tabs/AdminTab'
 import RoleTab from './users/tabs/RoleTab'
 import UserFormModal from './users/modals/UserFormModal'
 import RoleFormModal from './users/modals/RoleFormModal'
+import { useModulePermission } from '../hooks/useModulePermission'
 
 const Users = () => {
+  const { canCreate, canEdit, canDelete } = useModulePermission('users_admin')
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(false)
   const [roles, setRoles] = useState([])
@@ -254,6 +256,9 @@ const Users = () => {
                   onAdd={openAddUser}
                   onEdit={openEditUser}
                   onDelete={handleDeleteUser}
+                  canCreate={canCreate}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
                 />
               ),
             },
@@ -273,6 +278,9 @@ const Users = () => {
                   onAdd={openAddRole}
                   onEdit={openEditRole}
                   onDelete={handleDeleteRole}
+                  canCreate={canCreate}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
                 />
               ),
             },

@@ -36,6 +36,7 @@ import IncidentFiltersCard from './assignments/components/IncidentFiltersCard'
 import { buildAssignmentsColumns } from './assignments/components/assignmentsTableColumns'
 import AssignmentDetailModal from './assignments/components/AssignmentDetailModal'
 import DispatchTableCard from '../components/workDispatch/DispatchTableCard'
+import { useModulePermission } from '../hooks/useModulePermission'
 
 const { TextArea } = Input
 /** 7 ngày liền kề: 2 ngày trước + hôm nay + 4 ngày sau */
@@ -59,6 +60,12 @@ const Assignments = () => {
   const location = useLocation()
   const isMaintenancePage = location.pathname === '/assignments/add'
   const isIncidentPage = location.pathname === '/assignments/list'
+  const permissionModule = isMaintenancePage
+    ? 'assignments_maintenance'
+    : isIncidentPage
+      ? 'assignments_incidents'
+      : 'assignments_maintenance'
+  const { canCreate, canEdit, canDelete } = useModulePermission(permissionModule)
   const [loading, setLoading] = useState(false)
   const [assignments, setAssignments] = useState([])
   const [buildings, setBuildings] = useState([])
@@ -1820,6 +1827,8 @@ const Assignments = () => {
     handleView,
     handleEdit,
     handleDelete,
+    canEdit,
+    canDelete,
   })
 
   const patchFilters = (patch, replace = false) => {
@@ -1946,6 +1955,7 @@ const Assignments = () => {
           filterVisible={filterVisible}
           onToggleFilter={() => setFilterVisible(!filterVisible)}
           onCreate={handleCreate}
+          canCreate={canCreate}
           onRefresh={fetchAssignments}
           activeOperatingYear={activeOperatingYear}
           onOperatingYearChange={setActiveOperatingYear}

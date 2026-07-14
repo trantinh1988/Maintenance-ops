@@ -12,7 +12,15 @@ import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
  *   onEdit(dept)         - mở modal sửa
  *   onDelete(dept)       - xóa phòng ban (parent kiểm tra in-use trước khi gọi API)
  */
-const DepartmentTab = ({ departments, onAdd, onEdit, onDelete }) => {
+const DepartmentTab = ({
+  departments,
+  onAdd,
+  onEdit,
+  onDelete,
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
+}) => {
   const columns = [
     {
       title: 'STT',
@@ -65,20 +73,24 @@ const DepartmentTab = ({ departments, onAdd, onEdit, onDelete }) => {
       width: 120,
       render: (_, record) => (
         <Space size="small">
-          <Tooltip title="Sửa">
-            <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(record)} size="small" />
-          </Tooltip>
-          <Popconfirm
-            title="Xóa phòng ban này?"
-            description="Chỉ xóa được khi không có nhân viên nào thuộc phòng ban"
-            onConfirm={() => onDelete(record)}
-            okText="Xóa"
-            cancelText="Hủy"
-          >
-            <Tooltip title="Xóa">
-              <Button type="link" danger icon={<DeleteOutlined />} size="small" />
+          {canEdit && (
+            <Tooltip title="Sửa">
+              <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(record)} size="small" />
             </Tooltip>
-          </Popconfirm>
+          )}
+          {canDelete && (
+            <Popconfirm
+              title="Xóa phòng ban này?"
+              description="Chỉ xóa được khi không có nhân viên nào thuộc phòng ban"
+              onConfirm={() => onDelete(record)}
+              okText="Xóa"
+              cancelText="Hủy"
+            >
+              <Tooltip title="Xóa">
+                <Button type="link" danger icon={<DeleteOutlined />} size="small" />
+              </Tooltip>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -97,14 +109,16 @@ const DepartmentTab = ({ departments, onAdd, onEdit, onDelete }) => {
         <div style={{ fontSize: 13, color: '#666' }}>
           Quản lý danh sách phòng ban — dùng khi tạo nhân viên
         </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={onAdd}
-          className="page-pill-btn page-pill-btn-add btn-ripple"
-        >
-          Thêm phòng ban
-        </Button>
+        {canCreate && (
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={onAdd}
+            className="page-pill-btn page-pill-btn-add btn-ripple"
+          >
+            Thêm phòng ban
+          </Button>
+        )}
       </div>
 
       <Table

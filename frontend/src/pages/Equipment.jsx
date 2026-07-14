@@ -42,10 +42,12 @@ import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { findCategoryForBuilding, findZoneForBuilding, getCategories, getZones, getZonesByCategory, getBuildingsByZone, getBuildingsByCategory } from './Maintenance/utils'
+import { useModulePermission } from '../hooks/useModulePermission'
 
 const { TextArea } = Input
 
 const Equipment = () => {
+  const { canCreate, canEdit, canDelete } = useModulePermission('equipment')
   const [equipment, setEquipment] = useState([])
   const [buildingsTree, setBuildingsTree] = useState([])
   const [allBuildings, setAllBuildings] = useState([])
@@ -985,13 +987,15 @@ const Equipment = () => {
       width: 80,
       render: (_, record) => (
         <Space>
-          <Tooltip title="Sửa">
-            <Button
-              type="link"
-              icon={<EditOutlined />}
-              onClick={() => handleEdit(record)}
-            />
-          </Tooltip>
+          {canEdit && (
+            <Tooltip title="Sửa">
+              <Button
+                type="link"
+                icon={<EditOutlined />}
+                onClick={() => handleEdit(record)}
+              />
+            </Tooltip>
+          )}
         </Space>
       ),
     },
@@ -999,7 +1003,7 @@ const Equipment = () => {
 
   const tabBarExtraContent = {
     left:
-      activeTab === 'system' ? (
+      activeTab === 'system' && canCreate ? (
         <Button
           type="primary"
           icon={<PlusOutlined />}
@@ -1053,16 +1057,18 @@ const Equipment = () => {
           }}
           tabBarExtraContent={tabBarExtraContent}
           items={[
-            {
-              key: 'add',
-              label: (
-                <div className="equipment-tab-btn equipment-tab-btn-add btn-ripple">
-                  <PlusOutlined />
-                  <span>Thêm thiết bị</span>
-                </div>
-              ),
-              children: <></>,
-            },
+            ...(canCreate
+              ? [{
+                  key: 'add',
+                  label: (
+                    <div className="equipment-tab-btn equipment-tab-btn-add btn-ripple">
+                      <PlusOutlined />
+                      <span>Thêm thiết bị</span>
+                    </div>
+                  ),
+                  children: <></>,
+                }]
+              : []),
             {
               key: 'category',
               label: (
@@ -1147,7 +1153,7 @@ const Equipment = () => {
                   </Card>
 
                   {/* Xóa đã chọn */}
-                  {selectedRowKeys.length > 0 && (
+                  {canDelete && selectedRowKeys.length > 0 && (
                     <div style={{ marginBottom: 16 }}>
                       <Popconfirm
                         title="Xác nhận xóa"
@@ -1431,28 +1437,32 @@ const Equipment = () => {
                           fixed: 'right',
                           render: (_, record) => (
                             <Space>
-                              <Tooltip title="Sửa">
-                                <Button
-                                  type="link"
-                                  icon={<EditOutlined />}
-                                  onClick={() => handleEditSystemType(record)}
-                                />
-                              </Tooltip>
-                              <Popconfirm
-                                title="Xác nhận xóa"
-                                description="Bạn có chắc chắn muốn xóa hệ thống này?"
-                                onConfirm={() => handleDeleteSystemType(record.id)}
-                                okText="Xóa"
-                                okType="danger"
-                              >
-                                <Tooltip title="Xóa">
+                              {canEdit && (
+                                <Tooltip title="Sửa">
                                   <Button
                                     type="link"
-                                    danger
-                                    icon={<DeleteOutlined />}
+                                    icon={<EditOutlined />}
+                                    onClick={() => handleEditSystemType(record)}
                                   />
                                 </Tooltip>
-                              </Popconfirm>
+                              )}
+                              {canDelete && (
+                                <Popconfirm
+                                  title="Xác nhận xóa"
+                                  description="Bạn có chắc chắn muốn xóa hệ thống này?"
+                                  onConfirm={() => handleDeleteSystemType(record.id)}
+                                  okText="Xóa"
+                                  okType="danger"
+                                >
+                                  <Tooltip title="Xóa">
+                                    <Button
+                                      type="link"
+                                      danger
+                                      icon={<DeleteOutlined />}
+                                    />
+                                  </Tooltip>
+                                </Popconfirm>
+                              )}
                             </Space>
                           ),
                         },
@@ -1461,9 +1471,11 @@ const Equipment = () => {
                     />
                   ) : (
                     <Empty description="Chưa có hệ thống nào" image={Empty.PRESENTED_IMAGE_SIMPLE}>
-                      <Button type="primary" icon={<PlusOutlined />} onClick={handleCreateSystemType}>
-                        Tạo hệ thống đầu tiên
-                      </Button>
+                      {canCreate && (
+                        <Button type="primary" icon={<PlusOutlined />} onClick={handleCreateSystemType}>
+                          Tạo hệ thống đầu tiên
+                        </Button>
+                      )}
                     </Empty>
                   )}
                 </div>

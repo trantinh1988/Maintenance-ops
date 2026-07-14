@@ -1,27 +1,22 @@
 /**
  * Shared UI permission helpers.
  *
- * Nguồn sự thật: user.permissions (JSON từ Role khi login /users/me).
- * Tab "Vai trò" chỉnh ma trận → lưu Role → đồng bộ User → login trả quyền đó.
- *
- * Fallback khi permissions trống:
- *  admin / manager → full access
- *  project_manager → projects only
- *  technician → no UI
+ * Nguồn sự thật: user.permissions (JSON từ Role — tab "Phân quyền chi tiết").
+ * Mọi role (kể cả admin/manager) đều tuân theo ma trận khi đã có dữ liệu.
  */
 
 export const PROJECT_MANAGER_ROLE = 'project_manager'
 
-/** Roles with unconditional full access when JSON permissions are empty. */
+/** Roles with unconditional full access ONLY when JSON permissions are empty. */
 export const FULL_ACCESS_ROLES = ['admin', 'manager']
 
 /** Roles that must not access the web UI at all. */
 export const NO_UI_ROLES = ['technician']
 
-// MODULE_MENU_MAP / ADMIN_ONLY_MODULES tự derive từ navigationConfig
 import {
   MODULE_MENU_MAP as _MODULE_MENU_MAP,
   ADMIN_ONLY_MODULES,
+  MODULE_ACTIONS,
 } from './moduleConfig'
 export const MODULE_MENU_MAP = _MODULE_MENU_MAP
 
@@ -44,13 +39,29 @@ function hasPermissionMatrix(user) {
   return Boolean(perms && typeof perms === 'object' && Object.keys(perms).length > 0)
 }
 
+/**
+ * @returns {{ view: boolean, create: boolean, edit: boolean, delete: boolean }}
+ */
+export function getModuleActions(user, module) {
+  const actions = MODULE_ACTIONS[module] || ['view', 'create', 'edit', 'delete']
+  const result = {}
+  actions.forEach((action) => {
+    result[action] = hasPermission(user, module, action)
+  })
+  // Đảm bảo đủ 4 action phổ biến cho UI
+  ;['view', 'create', 'edit', 'delete'].forEach((action) => {
+    if (result[action] === undefined) {
+      result[action] = hasPermission(user, module, action)
+    }
+  })
+  return result
+}
+
 export function hasPermission(user, module, action = 'view') {
   if (!user) return false
-
-  // Technician → no UI access
   if (isNoUiRole(user)) return false
 
-  // Ưu tiên ma trận JSON từ Role (tab Vai trò)
+  // Ưu tiên ma trận JSON từ Role (tab Vai trò) — kể cả admin/manager
   if (hasPermissionMatrix(user)) {
     const modulePerms = user.permissions?.[module]
     if (!modulePerms || typeof modulePerms !== 'object') return false
@@ -76,12 +87,14 @@ export function canViewModule(user, module) {
 export function getDefaultRoute(user) {
   if (isNoUiRole(user)) return '/no-access'
   if (isProjectManagerRole(user)) return '/projects'
+  // Về dashboard nếu được xem; nếu không → trang đầu tiên còn quyền view
+  if (canViewModule(user, 'dashboard')) return '/'
+  if (canViewModule(user, 'projects')) return '/projects'
   return '/'
 }
 
 export function resolveModuleForPath(pathname) {
   if (!pathname) return null
-  // Bỏ query string nếu có (vd: /hr?tab=employees)
   const path = pathname.split('?')[0]
   if (MODULE_MENU_MAP[path]) return MODULE_MENU_MAP[path]
   const entries = Object.entries(MODULE_MENU_MAP).sort((a, b) => b[0].length - a[0].length)
@@ -95,11 +108,8 @@ export function resolveModuleForPath(pathname) {
 
 export function canAccessPath(user, pathname) {
   if (!user) return false
-
-  // Technician → blocked from all UI paths
   if (isNoUiRole(user)) return false
 
-  // Có ma trận JSON → kiểm tra theo module của path
   if (hasPermissionMatrix(user)) {
     if (pathname.startsWith('/projects')) {
       return hasPermission(user, 'projects', 'view')
@@ -109,7 +119,6 @@ export function canAccessPath(user, pathname) {
     return canViewModule(user, module)
   }
 
-  // Fallback khi chưa có ma trận
   if (FULL_ACCESS_ROLES.includes(user.role)) return true
 
   if (user.role === PROJECT_MANAGER_ROLE) {
@@ -124,41 +133,33 @@ export function canAccessPath(user, pathname) {
 
 export function filterMenuItems(items, user) {
   if (!user) return []
-
-  // Technician → no menu at all
   if (isNoUiRole(user)) return []
 
-  // Có ma trận JSON → lọc theo từng module (kể cả admin/manager nếu Role bị thu hẹp)
-  if (hasPermissionMatrix(user)) {
-    return items
+  const filterTree = (list) =>
+    (list || [])
       .map((item) => {
         if (item.children) {
-          const children = filterMenuItems(item.children, user)
+          const children = filterTree(item.children)
           if (children.length === 0) return null
           return { ...item, children }
         }
         const menuPath = (item.key || '').split('?')[0]
-        const module = MODULE_MENU_MAP[menuPath] || resolveModuleForPath(menuPath)
+        const module =
+          item.module ||
+          MODULE_MENU_MAP[menuPath] ||
+          resolveModuleForPath(menuPath)
         if (!module) return item
         return canViewModule(user, module) ? item : null
       })
       .filter(Boolean)
+
+  // Có ma trận → luôn lọc theo module (kể cả admin/manager)
+  if (hasPermissionMatrix(user)) {
+    return filterTree(items)
   }
 
   // Fallback: admin/manager full menu khi chưa có JSON
   if (FULL_ACCESS_ROLES.includes(user.role)) return items
 
-  return items
-    .map((item) => {
-      if (item.children) {
-        const children = filterMenuItems(item.children, user)
-        if (children.length === 0) return null
-        return { ...item, children }
-      }
-      const menuPath = (item.key || '').split('?')[0]
-      const module = MODULE_MENU_MAP[menuPath] || resolveModuleForPath(menuPath)
-      if (!module) return item
-      return canViewModule(user, module) ? item : null
-    })
-    .filter(Boolean)
+  return filterTree(items)
 }

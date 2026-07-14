@@ -47,11 +47,11 @@ import {
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import api, { getResponseData } from '../utils/api'
-import { useAuthStore } from '../store/authStore'
 import { fetchFromSchedules } from '../utils/apiCache'
 import { setVisibleInterval } from '../utils/visibilityPoll'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
+import { useModulePermission } from '../hooks/useModulePermission'
 import { 
   DUE_DAYS_THRESHOLD, 
   TAB_KEYS, 
@@ -93,8 +93,7 @@ const { TextArea } = Input
 const Maintenance = () => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const userRole = useAuthStore((s) => s.user?.role)
-  const canManageMaintenance = userRole === 'admin' || userRole === 'manager'
+  const { canCreate, canEdit, canDelete } = useModulePermission('maintenance_plans')
   
   // Năm vận hành active: đọc từ localStorage.
   // Trả null khi chưa có giá trị hợp lệ — hiển thị toàn bộ dữ liệu mọi năm thay vì chỉ năm hiện tại.
@@ -3211,7 +3210,7 @@ const Maintenance = () => {
         const showRenew = getMaintenanceScheduleStatus(record).label === 'Hết hạn HĐ'
         return (
           <Space onClick={(e) => e.stopPropagation()}>
-            {showRenew && (
+            {showRenew && canEdit && (
               <Tooltip title="Gia hạn HĐ (tạo hợp đồng mới)">
                 <Button
                   type="link"
@@ -3220,18 +3219,20 @@ const Maintenance = () => {
                 />
               </Tooltip>
             )}
-            <Tooltip title="Sửa">
-              <Button
-                type="link"
-                icon={<EditOutlined />}
-                onClick={() => handleEdit(record)}
-              />
-            </Tooltip>
+            {canEdit && (
+              <Tooltip title="Sửa">
+                <Button
+                  type="link"
+                  icon={<EditOutlined />}
+                  onClick={() => handleEdit(record)}
+                />
+              </Tooltip>
+            )}
           </Space>
         )
       },
     },
-  ], [buildingsPagination.current, buildingsPagination.pageSize, cyclesByMonths, handleRenewContract, handleEdit])
+  ], [buildingsPagination.current, buildingsPagination.pageSize, cyclesByMonths, handleRenewContract, handleEdit, canEdit])
 
   const tabExportActions = useMemo(() => ({
     [TAB_KEYS.BUILDINGS]: { print: handlePrint, excel: handleExportExcel, pdf: handleExportPDF },
@@ -3463,7 +3464,7 @@ const Maintenance = () => {
     activeTab === TAB_KEYS.BUILDINGS || tabExportActions
       ? {
           left:
-            activeTab === TAB_KEYS.BUILDINGS ? (
+            activeTab === TAB_KEYS.BUILDINGS && canCreate ? (
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
@@ -3503,7 +3504,7 @@ const Maintenance = () => {
           ) : undefined,
         }
       : undefined,
-    [activeTab, tabExportActions, handleCreate]
+    [activeTab, tabExportActions, handleCreate, canCreate]
   )
 
   return (
@@ -3540,7 +3541,7 @@ const Maintenance = () => {
                   {/* Bộ lọc + Actions - Tab Danh sách công trình bảo trì */}
                   <div className="page-action-bar page-action-bar-with-year">
                     <div className="page-pill-toolbar page-pill-toolbar-left">
-                      {selectedRowKeys.length > 0 && (
+                      {canDelete && selectedRowKeys.length > 0 && (
                         <Popconfirm
                           title="Xác nhận xóa"
                           description={`Bạn có chắc chắn muốn xóa ${selectedRowKeys.length} công trình bảo trì đã chọn?`}
@@ -3578,7 +3579,7 @@ const Maintenance = () => {
                           aria-label="Bộ lọc"
                         />
                       </Tooltip>
-                      {canManageMaintenance && (
+                      {canEdit && (
                         <Tooltip title="Đồng bộ hệ thiếu — Tạo lịch bảo trì cho các hệ đã gán trên công trình (vd. PCCC) nhưng chưa có trong danh sách. Áp dụng theo bộ lọc Danh mục / Hệ thống hiện tại.">
                           <Button
                             icon={<SyncOutlined />}
@@ -5393,13 +5394,15 @@ const Maintenance = () => {
 
                   {/* Actions */}
                   <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-start', alignItems: 'center' }}>
-                    <Button
-                      type="primary"
-                      icon={<PlusOutlined />}
-                      onClick={handleCreateCycle}
-                    >
-                      Thêm chu kỳ
-                    </Button>
+                    {canCreate && (
+                      <Button
+                        type="primary"
+                        icon={<PlusOutlined />}
+                        onClick={handleCreateCycle}
+                      >
+                        Thêm chu kỳ
+                      </Button>
+                    )}
                   </div>
 
                   {/* Table */}
@@ -5463,27 +5466,31 @@ const Maintenance = () => {
                           width: 150,
                           render: (_, record) => (
                             <Space>
-                              <Button
-                                type="link"
-                                icon={<EditOutlined />}
-                                onClick={() => handleEditCycle(record)}
-                              >
-                                Sửa
-                              </Button>
-                              <Popconfirm
-                                title="Bạn có chắc chắn muốn xóa chu kỳ này?"
-                                onConfirm={() => handleDeleteCycle(record.id)}
-                                okText="Xóa"
-                                cancelText="Hủy"
-                              >
+                              {canEdit && (
                                 <Button
                                   type="link"
-                                  danger
-                                  icon={<DeleteOutlined />}
+                                  icon={<EditOutlined />}
+                                  onClick={() => handleEditCycle(record)}
                                 >
-                                  Xóa
+                                  Sửa
                                 </Button>
-                              </Popconfirm>
+                              )}
+                              {canDelete && (
+                                <Popconfirm
+                                  title="Bạn có chắc chắn muốn xóa chu kỳ này?"
+                                  onConfirm={() => handleDeleteCycle(record.id)}
+                                  okText="Xóa"
+                                  cancelText="Hủy"
+                                >
+                                  <Button
+                                    type="link"
+                                    danger
+                                    icon={<DeleteOutlined />}
+                                  >
+                                    Xóa
+                                  </Button>
+                                </Popconfirm>
+                              )}
                             </Space>
                           ),
                         },

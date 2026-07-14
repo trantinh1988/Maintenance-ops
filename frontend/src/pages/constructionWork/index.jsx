@@ -8,6 +8,7 @@ import ConstructionWorkList from './components/ConstructionWorkList'
 import ConstructionWorkFormModal from './components/ConstructionWorkFormModal'
 import ConstructionWorkViewModal from './components/ConstructionWorkViewModal'
 import DispatchTableCard from '../../components/workDispatch/DispatchTableCard'
+import { useModulePermission } from '../../hooks/useModulePermission'
 
 const cardStyle = {
   borderRadius: 16,
@@ -15,6 +16,7 @@ const cardStyle = {
 }
 
 const ConstructionWorkPage = () => {
+  const { canCreate } = useModulePermission('assignments_construction')
   const {
     loading,
     constructionWorks,
@@ -69,6 +71,7 @@ const ConstructionWorkPage = () => {
           activeOperatingYear={activeOperatingYear}
           onOperatingYearChange={setActiveOperatingYear}
           operatingYearsList={operatingYearsList}
+          canCreate={canCreate}
         />
         {filterVisible && (
           <div style={{ marginTop: 12 }}>

@@ -43,9 +43,11 @@ import {
   ToolOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
+import { useModulePermission } from '../hooks/useModulePermission'
 
 const Buildings = () => {
   const navigate = useNavigate()
+  const { canCreate, canEdit, canDelete } = useModulePermission('buildings')
   const [buildings, setBuildings] = useState([])
   const [buildingsTree, setBuildingsTree] = useState([])
   const [organizations, setOrganizations] = useState([])
@@ -993,7 +995,7 @@ const Buildings = () => {
                   </Tooltip>
                 )}
 
-                {nextType && (
+                {nextType && canCreate && (
                   <Tooltip title={`Thêm ${getTypeLabel(nextType)}`}>
                     <Button
                       size="small"
@@ -1019,6 +1021,7 @@ const Buildings = () => {
                   </Tooltip>
                 )}
 
+                {canEdit && (
                 <Tooltip title="Sửa">
                   <Button
                     size="small"
@@ -1042,7 +1045,9 @@ const Buildings = () => {
                     }}
                   />
                 </Tooltip>
+                )}
 
+                {canDelete && (
                 <Popconfirm
                   title="Xác nhận xóa"
                   description={hasChildren ? "Sẽ xóa cả các mục con!" : "Xóa mục này?"}
@@ -1070,6 +1075,7 @@ const Buildings = () => {
                     />
                   </Tooltip>
                 </Popconfirm>
+                )}
               </Space>
             </Col>
           </Row>
@@ -1103,7 +1109,9 @@ const Buildings = () => {
   }
 
   // ========== QUICK ADD BUTTONS ==========
-  const QuickAddButtons = () => (
+  const QuickAddButtons = () => {
+    if (!canCreate) return null
+    return (
     <Space>
       <Button
         type="primary"
@@ -1179,7 +1187,8 @@ const Buildings = () => {
         + Công trình
       </Button>
     </Space>
-  )
+    )
+  }
 
   // ========== STATS SUMMARY ==========
   const StatsSummary = () => {
@@ -1551,7 +1560,10 @@ const Buildings = () => {
                                       Dashboard
                                     </Button>
                                   )}
-                                  <Button size="small" icon={<EditOutlined />} onClick={() => handleShowModal(building.building_type, building.parent ? { id: building.parent } : null, building)} />
+                                  {canEdit && (
+                                    <Button size="small" icon={<EditOutlined />} onClick={() => handleShowModal(building.building_type, building.parent ? { id: building.parent } : null, building)} />
+                                  )}
+                                  {canDelete && (
                                   <Popconfirm
                                     title="Xác nhận xóa?"
                                     onConfirm={() => handleDelete(building.id)}
@@ -1559,6 +1571,7 @@ const Buildings = () => {
                                   >
                                     <Button size="small" danger icon={<DeleteOutlined />} />
                                   </Popconfirm>
+                                  )}
                                 </Space>
                               </div>
                             ))}

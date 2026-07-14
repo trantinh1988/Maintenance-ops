@@ -1140,6 +1140,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
     remaining_days = serializers.SerializerMethodField()
     schedule_status = serializers.SerializerMethodField()
     file_count = serializers.IntegerField(read_only=True, default=0)
+    is_pinned = serializers.BooleanField(read_only=True, default=False)
 
     class Meta:
         model = Project
@@ -1153,7 +1154,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
             'created_by', 'created_by_name',
             'converted_to_maintenance', 'maintenance_schedule_id',
             'converted_to_warranty', 'warranty_project_id',
-            'file_count',
+            'file_count', 'is_pinned',
             'created_at', 'updated_at',
         ]
 

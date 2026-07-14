@@ -40,6 +40,8 @@ import {
   PaperClipOutlined,
   LinkOutlined,
   EyeOutlined,
+  PushpinOutlined,
+  PushpinFilled,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseObject, getAllPaginatedData } from '../utils/api'
@@ -86,7 +88,7 @@ const STATUS_BORDER_COLORS = {
 const Projects = () => {
   const navigate = useNavigate()
   const user = useAuthStore((state) => state.user)
-  const canCreateProject = user?.role === 'admin' || user?.role === 'manager' || hasPermission(user, 'projects', 'create')
+  const canCreateProject = hasPermission(user, 'projects', 'create')
   const projectAccessFor = (record) => resolveProjectAccess(user, [], record)
   const [loading, setLoading] = useState(false)
   const [projects, setProjects] = useState([])
@@ -180,6 +182,31 @@ const Projects = () => {
   useEffect(() => {
     fetchProjects()
   }, [fetchProjects])
+
+  const handleTogglePin = async (project) => {
+    const nextPinned = !project.is_pinned
+    setProjects((list) =>
+      list.map((p) => (p.id === project.id ? { ...p, is_pinned: nextPinned } : p)),
+    )
+    try {
+      if (nextPinned) {
+        await api.post(`/projects/${project.id}/pin/`)
+        message.success('Đã ghim dự án lên đầu danh sách')
+        if (pagination.current !== 1) {
+          setPagination((p) => ({ ...p, current: 1 }))
+        } else {
+          await fetchProjects()
+        }
+      } else {
+        await api.delete(`/projects/${project.id}/pin/`)
+        message.success('Đã bỏ ghim dự án')
+        await fetchProjects()
+      }
+    } catch (error) {
+      message.error(error.response?.data?.detail || 'Không thể cập nhật ghim dự án')
+      await fetchProjects()
+    }
+  }
 
   useEffect(() => {
     const loadMeta = async () => {
@@ -576,6 +603,15 @@ const Projects = () => {
         }}
         bodyStyle={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}
         actions={[
+          <Tooltip title={project.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu'} key="pin">
+            <Button
+              type="link"
+              icon={project.is_pinned ? <PushpinFilled style={{ color: '#fa8c16' }} /> : <PushpinOutlined />}
+              onClick={() => handleTogglePin(project)}
+            >
+              {project.is_pinned ? 'Đã ghim' : 'Ghim'}
+            </Button>
+          </Tooltip>,
           ...(project.file_count > 0 ? [
             <Tooltip title="Tài liệu dự án" key="files">
               <Button
@@ -612,7 +648,10 @@ const Projects = () => {
         {/* Header: code + status */}
         <Row justify="space-between" align="top">
           <Col>
-            <Text type="secondary" style={{ fontSize: 11 }}>{project.code}</Text>
+            <Space size={4}>
+              {project.is_pinned && <PushpinFilled style={{ color: '#fa8c16', fontSize: 12 }} />}
+              <Text type="secondary" style={{ fontSize: 11 }}>{project.code}</Text>
+            </Space>
           </Col>
           <Col>
             <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, project.status)} style={{ margin: 0 }}>
@@ -698,9 +737,12 @@ const Projects = () => {
       >
         {/* code + status */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text type="secondary" style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.3 }}>
-            {proj.code}
-          </Text>
+          <Space size={4}>
+            {proj.is_pinned && <PushpinFilled style={{ color: '#fa8c16', fontSize: 12 }} />}
+            <Text type="secondary" style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.3 }}>
+              {proj.code}
+            </Text>
+          </Space>
           <Tag
             color={getOptionColor(PROJECT_STATUS_OPTIONS, proj.status)}
             style={{ margin: 0, fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '1px 8px' }}
@@ -776,6 +818,14 @@ const Projects = () => {
           <Button
             type="text"
             size="small"
+            icon={proj.is_pinned ? <PushpinFilled style={{ color: '#fa8c16' }} /> : <PushpinOutlined />}
+            onClick={() => handleTogglePin(proj)}
+          >
+            {proj.is_pinned ? 'Bỏ ghim' : 'Ghim'}
+          </Button>
+          <Button
+            type="text"
+            size="small"
             icon={<EyeOutlined />}
             onClick={() => navigate(`/projects/${proj.id}`)}
           >
@@ -838,6 +888,7 @@ const Projects = () => {
       >
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 3 }}>
+            {proj.is_pinned && <PushpinFilled style={{ color: '#fa8c16', fontSize: 11, flexShrink: 0 }} />}
             <Text type="secondary" style={{ fontSize: 10, flexShrink: 0 }}>{proj.code}</Text>
             <Tag
               color={getOptionColor(PROJECT_STATUS_OPTIONS, proj.status)}
@@ -866,6 +917,14 @@ const Projects = () => {
           </div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
+          <Tooltip title={proj.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu'}>
+            <Button
+              type="text"
+              size="small"
+              icon={proj.is_pinned ? <PushpinFilled style={{ color: '#fa8c16' }} /> : <PushpinOutlined />}
+              onClick={() => handleTogglePin(proj)}
+            />
+          </Tooltip>
           <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => navigate(`/projects/${proj.id}`)} />
           {access.canEditProject && <Button type="text" size="small" icon={<EditOutlined />} onClick={() => handleEdit(proj)} />}
         </div>
@@ -875,6 +934,23 @@ const Projects = () => {
 
   // ---------- Table columns (table view) ----------
   const columns = [
+    {
+      title: '',
+      key: 'pin',
+      width: 44,
+      fixed: 'left',
+      align: 'center',
+      render: (_, record) => (
+        <Tooltip title={record.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu'}>
+          <Button
+            type="text"
+            size="small"
+            icon={record.is_pinned ? <PushpinFilled style={{ color: '#fa8c16' }} /> : <PushpinOutlined />}
+            onClick={() => handleTogglePin(record)}
+          />
+        </Tooltip>
+      ),
+    },
     { title: 'Mã', dataIndex: 'code', key: 'code', width: 110, fixed: 'left' },
     {
       title: 'Tên dự án',
@@ -1293,7 +1369,7 @@ const Projects = () => {
             loading={loading}
             columns={columns}
             dataSource={projects}
-            scroll={{ x: 1320 }}
+            scroll={{ x: 1364 }}
             pagination={{
               current: pagination.current,
               pageSize: pagination.pageSize,
@@ -1302,7 +1378,9 @@ const Projects = () => {
               showTotal: (t) => `Tổng ${t} dự án`,
               onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
             }}
-            rowClassName={(record) => `project-row-${record.status}`}
+            rowClassName={(record) =>
+              `project-row-${record.status}${record.is_pinned ? ' project-row-pinned' : ''}`
+            }
           />
         )}
       </Card>

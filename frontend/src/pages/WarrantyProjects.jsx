@@ -39,6 +39,7 @@ import {
   exportWarrantyProjectsPdf,
   printWarrantyProjects,
 } from './warranty/exportReports'
+import { useModulePermission } from '../hooks/useModulePermission'
 
 const { TextArea } = Input
 
@@ -51,6 +52,7 @@ const EMPTY_FILTERS = {
 }
 
 const WarrantyProjects = () => {
+  const { canCreate, canEdit, canDelete } = useModulePermission('maintenance_warranty')
   const [loading, setLoading] = useState(false)
   const [projects, setProjects] = useState([])
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
@@ -289,14 +291,16 @@ const WarrantyProjects = () => {
       >
         <div className="warranty-toolbar">
           <Space wrap size="small">
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleAdd}
-              className="equipment-tab-btn equipment-tab-btn-add btn-ripple"
-            >
-              Thêm Công Trình
-            </Button>
+            {canCreate && (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={handleAdd}
+                className="equipment-tab-btn equipment-tab-btn-add btn-ripple"
+              >
+                Thêm Công Trình
+              </Button>
+            )}
             <Button
               icon={<ReloadOutlined />}
               onClick={fetchProjects}
@@ -353,6 +357,8 @@ const WarrantyProjects = () => {
           onView={handleView}
           onEdit={handleEdit}
           onDelete={handleDelete}
+          canEdit={canEdit}
+          canDelete={canDelete}
         />
       </Card>
 
