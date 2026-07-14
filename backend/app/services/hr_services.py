@@ -196,14 +196,18 @@ class OTSyncService:
       - Repair (repair_location=at_site) — assigned_to_ids
       - ProjectTaskDailyStaffing — nhân sự theo ngày
 
-    CHỈ lấy ngày có «Khoản ngoài giờ» trên Lịch công tác:
-      overtime_date_notes[day] = { time_from, time_to, note? }
+    Nguồn OT khớp Lịch công tác:
+      - Có «Khoản ngoài giờ» (time_from + time_to), hoặc
+      - Ngày nghỉ (CN) trong khoảng task → mặc định khung HC.
 
-    Số giờ OT = time_to − time_from (vd. 17:00–21:00 → 4.0h).
-    Không tự gắn OT vì Chủ nhật / ngoài khung giờ / chỉ có overtime_dates không có Khoản.
+    Số giờ OT = time_to − time_from.
+    Chủ nhật full ca 08:00–17:00: trừ 1,5h nghỉ trưa (→ 7,5h).
+    Khoản thời gian ngắn: không trừ nghỉ trưa.
 
     Unique key: (employee, source_type, source_id, work_date).
     """
+
+    LUNCH_BREAK_HOURS = Decimal('1.5')
 
     @staticmethod
     def _get_settings():
@@ -415,6 +419,34 @@ class OTSyncService:
         return Decimal(str(round(max(hours, 0), 2)))
 
     @classmethod
+    def _covers_full_business_day(cls, t_from: time, t_to: time, settings) -> bool:
+        """True khi khoảng TG bao phủ cả khung HC (vd. 08:00–17:00)."""
+        biz_start = settings.business_hour_start
+        biz_end = settings.business_hour_end
+        start_m = t_from.hour * 60 + t_from.minute
+        end_m = t_to.hour * 60 + t_to.minute
+        if end_m < start_m:
+            end_m += 24 * 60
+        biz_start_m = biz_start.hour * 60 + biz_start.minute
+        biz_end_m = biz_end.hour * 60 + biz_end.minute
+        return start_m <= biz_start_m and end_m >= biz_end_m
+
+    @classmethod
+    def _sunday_ot_hours(cls, t_from: time, t_to: time, settings) -> Decimal:
+        """
+        Giờ OT Chủ nhật:
+          - Full ngày 08:00–17:00 (hoặc bao phủ khung HC) → trừ 1,5h nghỉ trưa
+          - Khoản thời gian ngắn → không trừ
+        """
+        hours = cls._hours_between(t_from, t_to)
+        if hours <= 0:
+            return hours
+        if cls._covers_full_business_day(t_from, t_to, settings):
+            hours = hours - cls.LUNCH_BREAK_HOURS
+            return Decimal(str(round(max(hours, Decimal('0')), 2)))
+        return hours
+
+    @classmethod
     def _build_day_row_times(
         cls,
         day: date,
@@ -470,8 +502,11 @@ class OTSyncService:
         biz_end = settings.business_hour_end
 
         if off_day:
-            # CN/ngày nghỉ: mặc định khung HC (08:00–17:00)
-            hours = cls._hours_between(biz_start, biz_end)
+            # CN/ngày nghỉ: mặc định khung HC (08:00–17:00); CN full ca trừ nghỉ trưa
+            if is_sunday:
+                hours = cls._sunday_ot_hours(biz_start, biz_end, settings)
+            else:
+                hours = cls._hours_between(biz_start, biz_end)
             return biz_start, biz_end, hours, is_sunday, False
 
         # Ngày hành chính: phần ngoài khung HC (trước start / sau end)
@@ -588,7 +623,10 @@ class OTSyncService:
             is_sunday = day.weekday() == 6 and off_day
 
             if t_from and t_to:
-                ot_hours = cls._hours_between(t_from, t_to)
+                if is_sunday:
+                    ot_hours = cls._sunday_ot_hours(t_from, t_to, settings)
+                else:
+                    ot_hours = cls._hours_between(t_from, t_to)
                 if ot_hours <= 0:
                     continue
                 ot_start = datetime.combine(day, t_from)
@@ -602,7 +640,10 @@ class OTSyncService:
             if not off_day:
                 continue
 
-            ot_hours = cls._hours_between(biz_start, biz_end)
+            if is_sunday:
+                ot_hours = cls._sunday_ot_hours(biz_start, biz_end, settings)
+            else:
+                ot_hours = cls._hours_between(biz_start, biz_end)
             if ot_hours <= 0:
                 continue
             # Ghi chú text-only (không có time_from/to) vẫn lấy nếu có
@@ -1060,16 +1101,22 @@ class OTSyncService:
             is_sunday = work_date.weekday() == 6 and off_day
 
             if t_from and t_to:
-                ot_hours = cls._hours_between(t_from, t_to)
+                if is_sunday:
+                    ot_hours = cls._sunday_ot_hours(t_from, t_to, settings)
+                else:
+                    ot_hours = cls._hours_between(t_from, t_to)
                 if ot_hours <= 0:
                     continue
                 row_start = datetime.combine(work_date, t_from)
                 row_end = datetime.combine(work_date, t_to)
             elif off_day:
-                # CN trên lịch dự án: mặc định khung HC
+                # CN trên lịch dự án: mặc định khung HC (CN full ca trừ nghỉ trưa)
                 biz_start = settings.business_hour_start
                 biz_end = settings.business_hour_end
-                ot_hours = cls._hours_between(biz_start, biz_end)
+                if is_sunday:
+                    ot_hours = cls._sunday_ot_hours(biz_start, biz_end, settings)
+                else:
+                    ot_hours = cls._hours_between(biz_start, biz_end)
                 row_start = datetime.combine(work_date, biz_start)
                 row_end = datetime.combine(work_date, biz_end)
                 if not note_text:
