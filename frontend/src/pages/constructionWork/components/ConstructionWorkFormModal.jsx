@@ -45,16 +45,18 @@ const ConstructionWorkFormModal = ({
         rules={[{ required: true, message: 'Vui lòng chọn người phụ trách' }]}
       >
         <Select
-          placeholder="Chọn người phụ trách"
+          placeholder="Chọn người phụ trách (tìm theo tên hoặc mã NV)"
           showSearch
           optionFilterProp="label"
           filterOption={(input, option) =>
-            (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
+            (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
           }
-          options={users.map((user) => ({
-            label: user.full_name || user.username || `User ${user.id}`,
-            value: user.id,
-          }))}
+          options={users.map((user) => {
+            const codePart = user.employee_code ? ` [${user.employee_code}]` : ''
+            const deptPart = user.department ? ` (${user.department})` : ''
+            const label = `${user.full_name || user.username || `User ${user.id}`}${codePart}${deptPart}`.trim()
+            return { label, value: user.id, searchText: `${user.full_name || ''} ${user.employee_code || ''}` }
+          })}
         />
       </Form.Item>
 
@@ -65,16 +67,18 @@ const ConstructionWorkFormModal = ({
       >
         <Select
           mode="multiple"
-          placeholder="Chọn nhân viên (có thể chọn nhiều)"
+          placeholder="Chọn nhân viên (tìm theo tên hoặc mã NV)"
           showSearch
           optionFilterProp="label"
           filterOption={(input, option) =>
-            (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
+            (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
           }
-          options={users.map((user) => ({
-            label: user.full_name || user.username || `User ${user.id}`,
-            value: user.id,
-          }))}
+          options={users.map((user) => {
+            const codePart = user.employee_code ? ` [${user.employee_code}]` : ''
+            const deptPart = user.department ? ` (${user.department})` : ''
+            const label = `${user.full_name || user.username || `User ${user.id}`}${codePart}${deptPart}`.trim()
+            return { label, value: user.id, searchText: `${user.full_name || ''} ${user.employee_code || ''}` }
+          })}
         />
       </Form.Item>
 

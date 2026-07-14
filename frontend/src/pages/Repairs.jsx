@@ -1758,31 +1758,26 @@ const Repairs = () => {
             >
               <Select 
                 mode="multiple" 
-                placeholder="Chọn nhân viên xử lý (1 hoặc nhiều người)"
+                placeholder="Chọn nhân viên xử lý (tìm theo tên hoặc mã NV)"
                 showSearch
                 filterOption={(input, option) => {
                   if (!input || !input.trim()) return true
-                  
                   const searchText = input.toLowerCase().trim()
                   const userId = option?.value
-                  
-                  // Tìm user từ users array
                   const user = users.find(u => u && u.id === userId)
                   if (!user) return false
-                  
-                  // Tạo search text từ full_name và department
                   const fullName = (user.full_name || '').toLowerCase()
+                  const empCode = (user.employee_code || '').toLowerCase()
                   const department = (user.department || '').toLowerCase()
-                  const searchableText = `${fullName} ${department}`.trim()
-                  
-                  return searchableText.includes(searchText)
+                  return `${fullName} ${empCode} ${department}`.includes(searchText)
                 }}
               >
                 {users.filter(u => u && u.id).map(u => {
-                  const displayText = `${u.full_name || ''} ${u.department ? `(${u.department})` : ''}`.trim()
+                  const codePart = u.employee_code ? ` [${u.employee_code}]` : ''
+                  const deptPart = u.department ? ` (${u.department})` : ''
                   return (
                     <Select.Option key={u.id} value={u.id}>
-                      {displayText}
+                      {`${u.full_name || ''}${codePart}${deptPart}`.trim()}
                     </Select.Option>
                   )
                 })}

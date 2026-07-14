@@ -2445,17 +2445,26 @@ const Assignments = () => {
             rules={[{ required: true, message: 'Vui lòng chọn người phụ trách' }]}
           >
             <Select
-              placeholder="Chọn người phụ trách"
+              placeholder="Chọn người phụ trách (tìm theo tên hoặc mã NV)"
               showSearch
-              filterOption={(input, option) =>
-                option?.children?.toLowerCase().includes(input.toLowerCase())
-              }
+              filterOption={(input, option) => {
+                const s = input.toLowerCase().trim()
+                const user = users.find(u => u.id === option?.value)
+                if (!user) return false
+                const name = (user.full_name || user.username || '').toLowerCase()
+                const code = (user.employee_code || '').toLowerCase()
+                return `${name} ${code}`.includes(s)
+              }}
             >
-              {users.map(user => (
-                <Select.Option key={user.id} value={user.id}>
-                  {user.full_name}
-                </Select.Option>
-              ))}
+              {users.map(user => {
+                const codePart = user.employee_code ? ` [${user.employee_code}]` : ''
+                const deptPart = user.department ? ` (${user.department})` : ''
+                return (
+                  <Select.Option key={user.id} value={user.id}>
+                    {`${user.full_name || user.username || ''}${codePart}${deptPart}`.trim()}
+                  </Select.Option>
+                )
+              })}
             </Select>
           </Form.Item>
 
@@ -2466,23 +2475,27 @@ const Assignments = () => {
           >
             <Select
               mode="multiple"
-              placeholder="Chọn nhân viên (có thể chọn nhiều)"
+              placeholder="Chọn nhân viên (tìm theo tên hoặc mã NV)"
               showSearch
-              optionFilterProp="children"
               filterOption={(input, option) => {
-                const searchText = input.toLowerCase()
-                const optionText = option?.children?.toLowerCase() || ''
-                const optionValue = option?.value?.toString().toLowerCase() || ''
-                // Tìm kiếm theo tên hoặc ID
-                return optionText.includes(searchText) || optionValue.includes(searchText)
+                const s = input.toLowerCase().trim()
+                const user = users.find(u => u.id === option?.value)
+                if (!user) return false
+                const name = (user.full_name || user.username || '').toLowerCase()
+                const code = (user.employee_code || '').toLowerCase()
+                return `${name} ${code}`.includes(s)
               }}
               style={{ width: '100%' }}
             >
-              {users.map(user => (
-                <Select.Option key={user.id} value={user.id}>
-                  {user.full_name || user.username || `User ${user.id}`}
-                </Select.Option>
-              ))}
+              {users.map(user => {
+                const codePart = user.employee_code ? ` [${user.employee_code}]` : ''
+                const deptPart = user.department ? ` (${user.department})` : ''
+                return (
+                  <Select.Option key={user.id} value={user.id}>
+                    {`${user.full_name || user.username || `User ${user.id}`}${codePart}${deptPart}`.trim()}
+                  </Select.Option>
+                )
+              })}
             </Select>
           </Form.Item>
 

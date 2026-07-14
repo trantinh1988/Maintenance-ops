@@ -142,10 +142,24 @@ export function filterTechnicianUsers(users = []) {
 /** Phòng ban được phép phân công công việc kỹ thuật/thi công (lowercase để so sánh không phân biệt hoa thường) */
 const TECH_DEPARTMENTS = ['kỹ thuật', 'đội ngoài']
 
-/** Nhân viên thuộc phòng ban Kỹ thuật hoặc Đội ngoài, đang hoạt động — so sánh không phân biệt hoa thường */
+/** Vai trò quản trị — không hiển thị trong dropdown phân công kỹ thuật */
+const ADMIN_ROLES = ['admin', 'manager', 'project_manager']
+
+/**
+ * Nhân viên hợp lệ để phân công công việc kỹ thuật/thi công:
+ * - Thuộc phòng ban "Kỹ thuật" hoặc "Đội ngoài" (không phân biệt hoa thường)
+ * - Đang hoạt động, chưa nghỉ việc
+ * - Không phải vai trò quản trị (admin/manager/project_manager)
+ * Tương đương danh sách nhân viên từ trang Quản lý nhân sự.
+ */
 export function filterTechDepartmentUsers(users = []) {
   return (users || []).filter(
-    (u) => u && u.status === 'active' && TECH_DEPARTMENTS.includes(u.department?.toLowerCase?.().trim())
+    (u) =>
+      u &&
+      u.status === 'active' &&
+      !u.is_terminated &&
+      !ADMIN_ROLES.includes(u.role) &&
+      TECH_DEPARTMENTS.includes(u.department?.toLowerCase?.().trim())
   )
 }
 

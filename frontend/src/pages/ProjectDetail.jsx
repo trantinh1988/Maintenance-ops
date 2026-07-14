@@ -329,18 +329,20 @@ const ProjectDetail = () => {
   }, [staffingPlan, tasks, users])
 
   const taskAssigneeUserOptions = useMemo(() => {
+    const toOption = (u) => {
+      const codePart = u.employee_code ? ` [${u.employee_code}]` : ''
+      const deptPart = u.department ? ` (${u.department})` : ''
+      const label = `${u.full_name || u.username || ''}${codePart}${deptPart}`.trim()
+      return { value: u.id, label, searchText: `${u.full_name || ''} ${u.employee_code || ''}`.toLowerCase() }
+    }
     if (!editingTask) {
-      return users.map((u) => ({ value: u.id, label: u.full_name || u.username }))
+      return users.map(toOption)
     }
     const userIds = new Set(users.map((u) => u.id))
-    const currentIds = new Set((editingTask.assignments || []).map((a) => a.user))
     const extras = (editingTask.assignments || [])
       .filter((a) => !userIds.has(a.user))
-      .map((a) => ({ value: a.user, label: a.user_name || `User ${a.user}` }))
-    return [
-      ...users.map((u) => ({ value: u.id, label: u.full_name || u.username })),
-      ...extras,
-    ]
+      .map((a) => ({ value: a.user, label: a.user_name || `User ${a.user}`, searchText: (a.user_name || '').toLowerCase() }))
+    return [...users.map(toOption), ...extras]
   }, [users, editingTask])
 
   const rootTasks = useMemo(() => tasks.filter((t) => !t.parent_task), [tasks])
@@ -1354,8 +1356,10 @@ const ProjectDetail = () => {
               mode="multiple"
               allowClear
               showSearch
-              optionFilterProp="label"
-              placeholder="Chọn nhân viên"
+              placeholder="Chọn nhân viên (tìm theo tên hoặc mã NV)"
+              filterOption={(input, option) =>
+                (option?.searchText ?? option?.label ?? '').toLowerCase().includes(input.toLowerCase().trim())
+              }
               options={taskAssigneeUserOptions}
             />
           </Form.Item>
