@@ -91,9 +91,14 @@ const LeaveTab = ({ employees, year, month, refreshKey = 0 }) => {
     }
   }
 
-  const filteredLeaves = filterType
+  const filteredLeaves = (filterType
     ? leaves.filter(l => l.leave_type === filterType)
     : leaves
+  ).slice().sort((a, b) => {
+    const da = a.start_date || ''
+    const db = b.start_date || ''
+    return da.localeCompare(db)
+  })
 
   // ─── Export Excel ───────────────────────────────────────────────────────────
   const handleExportLeaveExcel = async () => {
@@ -274,6 +279,8 @@ const LeaveTab = ({ employees, year, month, refreshKey = 0 }) => {
     },
     {
       title: 'Từ ngày', dataIndex: 'start_date', key: 'start', width: 110,
+      defaultSortOrder: 'ascend',
+      sorter: (a, b) => (a.start_date || '').localeCompare(b.start_date || ''),
       render: d => dayjs(d).format('DD/MM/YYYY'),
     },
     {
