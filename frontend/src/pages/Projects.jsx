@@ -32,8 +32,8 @@ import {
   AppstoreOutlined,
   UnorderedListOutlined,
   SearchOutlined,
-  WarningOutlined,
   CheckCircleOutlined,
+  CloseCircleOutlined,
   FundProjectionScreenOutlined,
   SyncOutlined,
   ClockCircleOutlined,
@@ -119,7 +119,7 @@ const Projects = () => {
   const [documentsLoading, setDocumentsLoading] = useState(false)
 
   const currentYear = new Date().getFullYear()
-  const [filters, setFilters] = useState({ search: '', status: null, behindSchedule: false, year: null, month: null })
+  const [filters, setFilters] = useState({ search: '', status: null, year: null, month: null })
   const [kpi, setKpi] = useState(null)
   const [summaryLoading, setSummaryLoading] = useState(false)
 
@@ -162,7 +162,6 @@ const Projects = () => {
       const params = { page: pagination.current, page_size: pagination.pageSize }
       if (filters.search?.trim()) params.search = filters.search.trim()
       if (filters.status) params.status = filters.status
-      if (filters.behindSchedule) params.behind_schedule = 'true'
       if (filters.year) params.year = filters.year
       if (filters.month) params.month = filters.month
       const response = await api.get('/projects/', { params })
@@ -502,20 +501,11 @@ const Projects = () => {
   const handleStatCardClick = (type) => {
     setPagination((p) => ({ ...p, current: 1 }))
     if (type === 'all') {
-      setFilters((f) => ({ ...f, status: null, behindSchedule: false }))
-      return
-    }
-    if (type === 'behind') {
-      setFilters((f) => ({
-        ...f,
-        status: null,
-        behindSchedule: !f.behindSchedule,
-      }))
+      setFilters((f) => ({ ...f, status: null }))
       return
     }
     setFilters((f) => ({
       ...f,
-      behindSchedule: false,
       status: f.status === type ? null : type,
     }))
   }
@@ -1127,10 +1117,10 @@ const Projects = () => {
         {isMobile ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 14 }}>
             {[
-              { title: 'Tổng', value: kpi?.total_projects ?? '—', icon: ProjectOutlined, color: '#1677ff', type: 'all', active: !filters.status && !filters.behindSchedule },
+              { title: 'Tổng', value: kpi?.total_projects ?? '—', icon: ProjectOutlined, color: '#1677ff', type: 'all', active: !filters.status },
               { title: 'Kế hoạch', value: kpi?.by_status?.planning ?? 0, icon: FundProjectionScreenOutlined, color: '#722ed1', type: 'planning', active: filters.status === 'planning' },
               { title: 'Đang làm', value: kpi?.in_progress ?? '—', icon: SyncOutlined, color: '#1890ff', type: 'in_progress', active: filters.status === 'in_progress' },
-              { title: 'Chậm', value: kpi?.behind_schedule_count ?? 0, icon: WarningOutlined, color: '#fa541c', type: 'behind', active: filters.behindSchedule },
+              { title: 'Đã đóng', value: kpi?.by_status?.closed ?? 0, icon: CloseCircleOutlined, color: '#8c8c8c', type: 'closed', active: filters.status === 'closed' },
               { title: 'Chờ NT', value: kpi?.by_status?.pending_acceptance ?? 0, icon: ClockCircleOutlined, color: '#faad14', type: 'pending_acceptance', active: filters.status === 'pending_acceptance' },
               { title: 'Đã NT', value: kpi?.by_status?.accepted ?? 0, icon: CheckCircleOutlined, color: '#52c41a', type: 'accepted', active: filters.status === 'accepted' },
             ].map(({ title, value, icon, color, type, active }) => (
@@ -1160,7 +1150,7 @@ const Projects = () => {
               icon={ProjectOutlined}
               color="#1677ff"
               loading={summaryLoading}
-              active={!filters.status && !filters.behindSchedule}
+              active={!filters.status}
               onClick={() => handleStatCardClick('all')}
             />
           </Col>
@@ -1188,13 +1178,13 @@ const Projects = () => {
           </Col>
           <Col flex="1 0 150px" style={{ minWidth: 150 }}>
             <StatCard
-              title="Dự Án Chậm"
-              value={kpi?.behind_schedule_count ?? 0}
-              icon={WarningOutlined}
-              color="#fa541c"
+              title="Đã Đóng"
+              value={kpi?.by_status?.closed ?? 0}
+              icon={CloseCircleOutlined}
+              color="#8c8c8c"
               loading={summaryLoading}
-              active={filters.behindSchedule}
-              onClick={() => handleStatCardClick('behind')}
+              active={filters.status === 'closed'}
+              onClick={() => handleStatCardClick('closed')}
             />
           </Col>
           <Col flex="1 0 150px" style={{ minWidth: 150 }}>
@@ -1241,9 +1231,9 @@ const Projects = () => {
               placeholder="Lọc trạng thái"
               allowClear
               style={{ width: '100%' }}
-              value={filters.behindSchedule ? undefined : filters.status}
+              value={filters.status}
               onChange={(v) => {
-                setFilters((f) => ({ ...f, status: v, behindSchedule: false }))
+                setFilters((f) => ({ ...f, status: v }))
                 setPagination((p) => ({ ...p, current: 1 }))
               }}
               options={PROJECT_STATUS_OPTIONS}
