@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Card } from 'antd'
 import api, { getResponseData } from '../../utils/api'
+import { isEmployeeTabRole } from '../../utils/rolePermissions'
 import AttendanceTab from './tabs/AttendanceTab'
 
 // Bảng chấm công: lấy NV từ mọi phòng ban, ngoại trừ "Đội ngoài" và "Giám đốc" (không phân biệt hoa thường)
@@ -21,8 +22,9 @@ const AttendancePage = () => {
     ]).then(([usersRes, deptsRes]) => {
       const usersData = getResponseData(usersRes)
       const usersAll = Array.isArray(usersData) ? usersData : usersData?.results || []
+      // Chỉ technician (hồ sơ Nhân viên) — không lấy tài khoản Quản trị
       setEmployees(usersAll.filter(u =>
-        (u.role === 'technician' || !['admin', 'manager', 'project_manager'].includes(u.role)) &&
+        isEmployeeTabRole(u.role) &&
         isTimesheetDept(u.department)
       ))
 

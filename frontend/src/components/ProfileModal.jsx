@@ -38,7 +38,7 @@ const ProfileModal = ({ open, onClose }) => {
         const data = response?.data
         if (!cancelled && data) {
           setProfile(data)
-          // Đồng bộ auth store (email/mã NV đã resolve từ hồ sơ Nhân viên)
+          // Đồng bộ auth store với /users/me/ (email/mã NV chỉ overlay khi PM liên kết .pm)
           setUser?.(data)
         }
       } catch (error) {

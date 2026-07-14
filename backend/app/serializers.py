@@ -373,11 +373,12 @@ class DepartmentSerializer(serializers.ModelSerializer):
     def get_employee_count(self, obj):
         from .models import User as UserModel
         from .constants import UserRole
-        # Chỉ đếm nhân viên (technician, office, sale, ...) — không đếm admin/manager/project_manager
+        # Chỉ đếm hồ sơ Nhân viên (technician) — không đếm tài khoản tab Quản trị
         return UserModel.objects.filter(
             department=obj.name,
             status='active',
-        ).exclude(role__in=[UserRole.ADMIN, UserRole.MANAGER, UserRole.PROJECT_MANAGER]).count()
+            role=UserRole.TECHNICIAN,
+        ).count()
 
 
 class OrganizationSerializer(serializers.ModelSerializer):

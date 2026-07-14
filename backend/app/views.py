@@ -1289,72 +1289,54 @@ class UserViewSet(viewsets.ModelViewSet):
         """
         return UserService.get_queryset_for_user(self.request.user)
 
-    # (không còn dùng role list cứng — tìm hồ sơ NV theo Mã NV + SĐT/họ tên)
-
-    @staticmethod
-    def _normalize_phone(phone):
-        if not phone:
-            return ''
-        return ''.join(ch for ch in str(phone) if ch.isdigit())
-
     def _find_hr_employee(self, user):
         """
-        Tìm hồ sơ Nhân viên (có Mã NV) gắn với tài khoản đăng nhập.
-        Email / Mã NV trên profile luôn ưu tiên lấy từ hồ sơ này.
+        Tìm hồ sơ Nhân viên (technician có Mã NV) gắn với tài khoản đăng nhập.
+
+        Chỉ liên kết tường minh:
+        - User hiện tại đã là hồ sơ NV (có employee_code + role technician)
+        - QL dự án tạo từ NV: username dạng {nv_username}.pm → hồ sơ technician gốc
+
+        Không khớp mơ hồ theo SĐT/họ tên — tránh tài khoản Quản trị “đồng bộ”
+        thông tin sang/từ trang Nhân viên.
         """
         from .models import User as AppUser
+        from .constants import UserRole
 
-        # Đã có Mã NV → chính là hồ sơ nhân viên
-        if getattr(user, 'employee_code', None):
+        # Hồ sơ technician có Mã NV → chính là nhân viên
+        if (
+            getattr(user, 'role', None) == UserRole.TECHNICIAN
+            and getattr(user, 'employee_code', None)
+        ):
             return user
-
-        # Ưu tiên các user có Mã NV (hồ sơ trang Nhân viên)
-        qs = (
-            AppUser.objects.exclude(id=user.id)
-            .exclude(employee_code__isnull=True)
-            .exclude(employee_code='')
-        )
 
         # QL dự án tạo từ NV: username dạng {nv}.pm
         username = (user.username or '').strip()
-        if username.endswith('.pm'):
+        if username.endswith('.pm') and getattr(user, 'role', None) == UserRole.PROJECT_MANAGER:
             base = username[:-3]
             if base:
-                match = qs.filter(username=base).first()
+                match = (
+                    AppUser.objects.filter(
+                        username=base,
+                        role=UserRole.TECHNICIAN,
+                    )
+                    .exclude(employee_code__isnull=True)
+                    .exclude(employee_code='')
+                    .first()
+                )
                 if match:
                     return match
 
-        full_name = (user.full_name or '').strip()
-        phone_norm = self._normalize_phone(user.phone)
-
-        # Khớp SĐT (bỏ khoảng trắng/ký tự) + họ tên
-        if phone_norm and full_name:
-            for cand in qs.filter(full_name=full_name).iterator():
-                if self._normalize_phone(cand.phone) == phone_norm:
-                    return cand
-
-        # Khớp SĐT đã chuẩn hóa
-        if phone_norm:
-            for cand in qs.iterator():
-                if self._normalize_phone(cand.phone) == phone_norm:
-                    return cand
-
-        # Khớp họ tên (khi SĐT khác nhau giữa tài khoản login và hồ sơ NV)
-        if full_name:
-            match = qs.filter(full_name=full_name).order_by('id').first()
-            if match:
-                return match
-
-        return user
+        return None
 
     @action(detail=False, methods=['get'])
     def me(self, request):
         """Get current user info - tất cả user đều có quyền"""
         serializer = self.get_serializer(request.user)
         data = serializer.data
-        # Email + Mã NV lấy từ trang Nhân viên (HR) nếu có hồ sơ liên kết
+        # Email + Mã NV chỉ overlay từ hồ sơ NV khi có liên kết tường minh (.pm)
         hr = self._find_hr_employee(request.user)
-        if hr is not None:
+        if hr is not None and hr.id != request.user.id:
             if hr.email:
                 data['email'] = hr.email
             if hr.employee_code:

@@ -123,11 +123,28 @@ export function mergeSystemRoles(apiRoles = []) {
   }))
 }
 
-/** Vai trò tab "Nhân viên" — đồng bộ Users.jsx EMPLOYEE_ROLES */
+/**
+ * Vai trò tab "Nhân viên" (Quản lý nhân sự).
+ * Chỉ technician — tài khoản tạo từ tab "Quản trị" (mọi role khác) không được
+ * coi là hồ sơ nhân sự / đồng bộ sang trang Nhân viên hay chấm công.
+ */
 export const EMPLOYEE_TAB_ROLES = ['technician']
 
 export function isEmployeeTabRole(roleCode) {
   return EMPLOYEE_TAB_ROLES.includes(roleCode)
+}
+
+/** Tài khoản đăng nhập UI từ tab Quản trị (mọi role trừ technician) */
+export function isAdminTabRole(roleCode) {
+  return Boolean(roleCode) && !isEmployeeTabRole(roleCode)
+}
+
+export function filterEmployeeTabUsers(users = []) {
+  return (users || []).filter((u) => u && isEmployeeTabRole(u.role))
+}
+
+export function filterAdminTabUsers(users = []) {
+  return (users || []).filter((u) => u && isAdminTabRole(u.role))
 }
 
 /** Kỹ thuật viên đang hoạt động — dùng cho dropdown phân công bảo trì/điều phối */
@@ -142,23 +159,19 @@ export function filterTechnicianUsers(users = []) {
 /** Phòng ban được phép phân công công việc kỹ thuật/thi công (lowercase để so sánh không phân biệt hoa thường) */
 const TECH_DEPARTMENTS = ['kỹ thuật', 'đội ngoài']
 
-/** Vai trò quản trị — không hiển thị trong dropdown phân công kỹ thuật */
-const ADMIN_ROLES = ['admin', 'manager', 'project_manager']
-
 /**
  * Nhân viên hợp lệ để phân công công việc kỹ thuật/thi công:
+ * - Vai trò technician (hồ sơ trang Nhân viên)
  * - Thuộc phòng ban "Kỹ thuật" hoặc "Đội ngoài" (không phân biệt hoa thường)
  * - Đang hoạt động, chưa nghỉ việc
- * - Không phải vai trò quản trị (admin/manager/project_manager)
- * Tương đương danh sách nhân viên từ trang Quản lý nhân sự.
  */
 export function filterTechDepartmentUsers(users = []) {
   return (users || []).filter(
     (u) =>
       u &&
+      isEmployeeTabRole(u.role) &&
       u.status === 'active' &&
       !u.is_terminated &&
-      !ADMIN_ROLES.includes(u.role) &&
       TECH_DEPARTMENTS.includes(u.department?.toLowerCase?.().trim())
   )
 }

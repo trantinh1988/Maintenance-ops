@@ -23,7 +23,7 @@ import HREmployeeTab from './tabs/HREmployeeTab'
 import DepartmentTab     from '../users/tabs/DepartmentTab'
 import UserFormModal     from '../users/modals/UserFormModal'
 import DepartmentFormModal from '../users/modals/DepartmentFormModal'
-import { mergeSystemRoles, permissionsForRoleCode } from '../../utils/rolePermissions'
+import { mergeSystemRoles, permissionsForRoleCode, isEmployeeTabRole } from '../../utils/rolePermissions'
 
 // ─── Stats card ───────────────────────────────────────────────────────────────
 
@@ -112,7 +112,8 @@ const HRManagement = () => {
 
   // ─── Stats ─────────────────────────────────────────────────────────────────
 
-  const employees         = users.filter(u => u.role === 'technician' || !['admin', 'manager', 'project_manager'].includes(u.role))
+  // Chỉ hồ sơ technician — không lấy tài khoản tab Quản trị (office/sale/custom/...)
+  const employees         = users.filter((u) => isEmployeeTabRole(u.role))
   const internalEmployees = employees.filter(e => matchInternalDept(e.department))
   const externalEmployees = employees.filter(e => matchExternalDept(e.department))
 
@@ -131,7 +132,7 @@ const HRManagement = () => {
 
   const handleEditUser = (user) => {
     setEditingUser(user)
-    setUserModalMode(user.role === 'technician' ? 'employee' : 'admin')
+    setUserModalMode('employee')
     setUserModalOpen(true)
   }
 

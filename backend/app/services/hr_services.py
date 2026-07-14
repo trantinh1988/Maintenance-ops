@@ -38,8 +38,7 @@ class TimesheetInitService:
     Nếu bản ghi đã tồn tại thì giữ nguyên (skip_existing=True mặc định).
     """
 
-    # Khớp frontend AttendancePage.jsx
-    EXCLUDED_ROLES = ('admin', 'manager', 'project_manager')
+    # Chỉ hồ sơ technician (trang Nhân viên). Tài khoản tab Quản trị không vào chấm công.
     EXCLUDED_DEPTS = frozenset({'đội ngoài', 'giám đốc'})
 
     @staticmethod
@@ -51,7 +50,8 @@ class TimesheetInitService:
     @staticmethod
     def _eligible_qs():
         from app.models import User
-        return User.objects.exclude(role__in=TimesheetInitService.EXCLUDED_ROLES)
+        from app.constants import UserRole
+        return User.objects.filter(role=UserRole.TECHNICIAN)
 
     @staticmethod
     def get_eligible_employee_state(year: int, month: int) -> tuple[list[int], dict[int, int]]:
@@ -1305,9 +1305,10 @@ class KPIScoringService:
     def calculate_all(cls, year: int, month: int) -> list[dict]:
         """Tính KPI cho tất cả nhân viên trong tháng. Trả về list kết quả."""
         from app.models import User
+        from app.constants import UserRole
         employees = User.objects.filter(
-            status='active', is_terminated=False,
-        ).exclude(role='admin').values_list('id', flat=True)
+            status='active', is_terminated=False, role=UserRole.TECHNICIAN,
+        ).values_list('id', flat=True)
 
         results = []
         for emp_id in employees:

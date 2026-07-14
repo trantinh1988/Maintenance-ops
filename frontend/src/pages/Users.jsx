@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react'
 import { Card, Tabs, Badge, message } from 'antd'
 import { SafetyOutlined, SettingOutlined } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
-import { mergeSystemRoles, permissionsForRoleCode } from '../utils/rolePermissions'
+import {
+  mergeSystemRoles,
+  permissionsForRoleCode,
+  isEmployeeTabRole,
+  filterAdminTabUsers,
+} from '../utils/rolePermissions'
 import { useAuthStore } from '../store/authStore'
 
 import AdminTab from './users/tabs/AdminTab'
@@ -217,11 +222,11 @@ const Users = () => {
     }
   }
 
-  const adminUsers = users.filter((u) => u.role !== 'technician')
+  const adminUsers = filterAdminTabUsers(users)
 
-  // Nhân viên cho AutoComplete khi tạo quản trị viên (khớp lọc trang HR → Nhân viên)
+  // Nhân viên cho AutoComplete khi tạo quản trị viên (chỉ hồ sơ tab Nhân viên)
   const hrEmployeesForPicker = users.filter((u) =>
-    (u.role === 'technician' || !['admin', 'manager', 'project_manager'].includes(u.role)) &&
+    isEmployeeTabRole(u.role) &&
     u.department?.toLowerCase?.().trim() !== 'đội ngoài' &&
     !u.is_terminated
   )

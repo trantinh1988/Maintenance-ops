@@ -523,7 +523,10 @@ class LeaveBalanceViewSet(viewsets.ModelViewSet):
         year = int(request.data.get('year', today.year))
         total_days = float(request.data.get('total_days', 12))
 
-        employees = User.objects.filter(status='active', is_terminated=False).exclude(role='admin')
+        from app.constants import UserRole
+        employees = User.objects.filter(
+            status='active', is_terminated=False, role=UserRole.TECHNICIAN,
+        )
         created = 0
         for emp in employees:
             _, was_created = LeaveBalance.objects.get_or_create(

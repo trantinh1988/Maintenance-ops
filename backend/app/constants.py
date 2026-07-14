@@ -29,8 +29,15 @@ class UserRole:
     # Roles that are NOT allowed to log in via the web UI
     NO_UI_ROLES = [TECHNICIAN]
 
+    # Hồ sơ trang Nhân viên / chấm công (không phải tài khoản tab Quản trị)
+    HR_EMPLOYEE_ROLES = [TECHNICIAN]
+
     # Roles with full admin/manager privileges (bypass permission checks)
     ADMIN_ROLES = [ADMIN, MANAGER]
+
+    @classmethod
+    def is_hr_employee(cls, role):
+        return role in cls.HR_EMPLOYEE_ROLES
 
     @classmethod
     def get_all(cls):
