@@ -1289,11 +1289,116 @@ class UserViewSet(viewsets.ModelViewSet):
         """
         return UserService.get_queryset_for_user(self.request.user)
 
+    # (không còn dùng role list cứng — tìm hồ sơ NV theo Mã NV + SĐT/họ tên)
+
+    @staticmethod
+    def _normalize_phone(phone):
+        if not phone:
+            return ''
+        return ''.join(ch for ch in str(phone) if ch.isdigit())
+
+    def _find_hr_employee(self, user):
+        """
+        Tìm hồ sơ Nhân viên (có Mã NV) gắn với tài khoản đăng nhập.
+        Email / Mã NV trên profile luôn ưu tiên lấy từ hồ sơ này.
+        """
+        from .models import User as AppUser
+
+        # Đã có Mã NV → chính là hồ sơ nhân viên
+        if getattr(user, 'employee_code', None):
+            return user
+
+        # Ưu tiên các user có Mã NV (hồ sơ trang Nhân viên)
+        qs = (
+            AppUser.objects.exclude(id=user.id)
+            .exclude(employee_code__isnull=True)
+            .exclude(employee_code='')
+        )
+
+        # QL dự án tạo từ NV: username dạng {nv}.pm
+        username = (user.username or '').strip()
+        if username.endswith('.pm'):
+            base = username[:-3]
+            if base:
+                match = qs.filter(username=base).first()
+                if match:
+                    return match
+
+        full_name = (user.full_name or '').strip()
+        phone_norm = self._normalize_phone(user.phone)
+
+        # Khớp SĐT (bỏ khoảng trắng/ký tự) + họ tên
+        if phone_norm and full_name:
+            for cand in qs.filter(full_name=full_name).iterator():
+                if self._normalize_phone(cand.phone) == phone_norm:
+                    return cand
+
+        # Khớp SĐT đã chuẩn hóa
+        if phone_norm:
+            for cand in qs.iterator():
+                if self._normalize_phone(cand.phone) == phone_norm:
+                    return cand
+
+        # Khớp họ tên (khi SĐT khác nhau giữa tài khoản login và hồ sơ NV)
+        if full_name:
+            match = qs.filter(full_name=full_name).order_by('id').first()
+            if match:
+                return match
+
+        return user
+
     @action(detail=False, methods=['get'])
     def me(self, request):
         """Get current user info - tất cả user đều có quyền"""
         serializer = self.get_serializer(request.user)
-        return Response(serializer.data)
+        data = serializer.data
+        # Email + Mã NV lấy từ trang Nhân viên (HR) nếu có hồ sơ liên kết
+        hr = self._find_hr_employee(request.user)
+        if hr is not None:
+            if hr.email:
+                data['email'] = hr.email
+            if hr.employee_code:
+                data['employee_code'] = hr.employee_code
+        return Response(data)
+
+    @action(detail=False, methods=['post'], url_path='me/change-password', permission_classes=[IsAuthenticated])
+    def change_password(self, request):
+        """Cho phép user đang đăng nhập tự đổi mật khẩu."""
+        current_password = (request.data.get('current_password') or '').strip()
+        new_password = (request.data.get('new_password') or '').strip()
+        confirm_password = (request.data.get('confirm_password') or '').strip()
+
+        if not current_password or not new_password:
+            return Response(
+                {'detail': 'Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+        if new_password != confirm_password:
+            return Response(
+                {'detail': 'Mật khẩu xác nhận không khớp.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+        if len(new_password) < 6:
+            return Response(
+                {'detail': 'Mật khẩu mới phải có ít nhất 6 ký tự.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+        if current_password == new_password:
+            return Response(
+                {'detail': 'Mật khẩu mới phải khác mật khẩu hiện tại.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = request.user
+        if not user.check_password(current_password):
+            return Response(
+                {'detail': 'Mật khẩu hiện tại không đúng.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        user.set_password(new_password)
+        user.save(update_fields=['password'])
+        return Response({'detail': 'Đổi mật khẩu thành công.'}, status=http_status.HTTP_200_OK)
 
     def create(self, request, *args, **kwargs):
         try:

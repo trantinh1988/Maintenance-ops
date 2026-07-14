@@ -61,6 +61,7 @@ import useAutoLogout from '../../hooks/useAutoLogout'
 import useDocumentTitle from '../../hooks/useDocumentTitle'
 import useAdminActivityFeed from '../../hooks/useAdminActivityFeed'
 import { APP_TITLE, APP_BRAND_SHORT, resolvePageHeading } from '../../utils/pageTitle'
+import ProfileModal from '../ProfileModal'
 
 const MENU_ICON_MAP = {
   DashboardOutlined: <DashboardOutlined />,
@@ -96,6 +97,7 @@ const AppLayout = () => {
   const [openMenuKeys, setOpenMenuKeys] = useState([])
   const [mobileMenuVisible, setMobileMenuVisible] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
+  const [profileModalOpen, setProfileModalOpen] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
   const user = useAuthStore((state) => state.user)
@@ -255,7 +257,7 @@ const AppLayout = () => {
       logout()
       navigate('/login')
     } else if (key === 'profile') {
-      // TODO: Navigate to profile
+      setProfileModalOpen(true)
     } else if (key.startsWith('/hr?')) {
       const [path, query] = key.split('?')
       navigate(`${path}?${query}`)
@@ -856,6 +858,7 @@ const AppLayout = () => {
           </div>
         </Content>
       </Layout>
+      <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
     </Layout>
   )
 }
