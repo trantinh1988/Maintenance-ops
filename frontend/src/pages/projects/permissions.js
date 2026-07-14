@@ -1,5 +1,10 @@
 /**
  * Phân quyền UI module dự án — kết hợp ma trận Role + phân công dự án.
+ *
+ * Ưu tiên:
+ * 1. Ma trận "Phân quyền chi tiết" (projects:edit/delete) — áp dụng cho mọi role
+ *    trừ project_manager (scoped theo phân công).
+ * 2. Phân công trên từng dự án (PM / team role) — cho user chỉ có view hoặc không có quyền ma trận.
  */
 import { hasPermission, isProjectManagerRole } from '../../utils/permissions'
 
@@ -18,17 +23,7 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
   const canDeleteByRole = hasPermission(user, 'projects', 'delete')
   const canViewByRole = hasPermission(user, 'projects', 'view')
 
-  // Admin/manager (và role khác) — tuân theo ma trận Phân quyền chi tiết
-  if (user.role === 'admin' || user.role === 'manager') {
-    return {
-      role: 'admin',
-      canEditProject: canEditByRole,
-      canManageTeam: canEditByRole,
-      canDeleteProject: canDeleteByRole,
-      isObserver: !canEditByRole,
-    }
-  }
-
+  // project_manager: theo ma trận + khóa dự án đã nghiệm thu/đóng
   if (isProjectManagerRole(user)) {
     if (!canViewByRole && !canEditByRole) {
       return { role: 'none', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
@@ -45,6 +40,19 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
     }
   }
 
+  // admin / manager / hr / custom role: ma trận edit|delete → quyền toàn cục
+  // (không phụ thuộc phân công dự án — sửa bug mất Edit khi đã cấp full quyền)
+  if (canEditByRole || canDeleteByRole) {
+    return {
+      role: 'admin',
+      canEditProject: canEditByRole,
+      canManageTeam: canEditByRole,
+      canDeleteProject: canDeleteByRole,
+      isObserver: !canEditByRole,
+    }
+  }
+
+  // Chỉ view (hoặc chưa có quyền ma trận): theo phân công trên dự án
   if (project?.project_manager === user.id) {
     if (isProjectLocked(project)) {
       return { role: 'manager', canEditProject: false, canManageTeam: false, canDeleteProject: false, isObserver: true }
@@ -53,7 +61,7 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
       role: 'manager',
       canEditProject: true,
       canManageTeam: true,
-      canDeleteProject: canDeleteByRole,
+      canDeleteProject: false,
       isObserver: false,
     }
   }
@@ -82,7 +90,7 @@ export function resolveProjectAccess(user, projectAssignments = [], project = nu
       role: 'manager',
       canEditProject: true,
       canManageTeam: true,
-      canDeleteProject: canDeleteByRole,
+      canDeleteProject: false,
       isObserver: false,
     }
   }
