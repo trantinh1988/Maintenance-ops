@@ -2,6 +2,7 @@
 Custom Authentication Views
 """
 from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.exceptions import AuthenticationFailed
@@ -12,10 +13,18 @@ from .serializers import UserSerializer
 logger = logging.getLogger(__name__)
 
 
+class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+    default_error_messages = {
+        'no_active_account': 'Tài khoản đăng nhập không hợp lệ',
+    }
+
+
 class CustomTokenObtainPairView(TokenObtainPairView):
     """
     Custom login view that returns token + user info
     """
+    serializer_class = CustomTokenObtainPairSerializer
+
     def post(self, request, *args, **kwargs):
         try:
             # Gọi super().post() để authenticate và tạo token
@@ -126,7 +135,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
             # Authentication failed - trả về 401, không phải 500
             logger.warning(f"Authentication failed: {e}")
             return Response(
-                {'detail': str(e.detail) if hasattr(e, 'detail') else str(e)},
+                {'detail': 'Tài khoản đăng nhập không hợp lệ'},
                 status=status.HTTP_401_UNAUTHORIZED
             )
         except Exception as e:

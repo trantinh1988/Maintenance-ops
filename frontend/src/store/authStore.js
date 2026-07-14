@@ -73,7 +73,7 @@ const useAuthStore = create(
             const data = error.response.data
             
             if (status === 401) {
-              errorMessage = data?.detail || data?.message || 'Tên đăng nhập hoặc mật khẩu không đúng'
+              errorMessage = 'Tài khoản đăng nhập không hợp lệ'
             } else if (status === 500) {
               errorMessage = data?.detail || data?.message || 'Lỗi server. Vui lòng thử lại sau.'
             } else if (status === 504 || status === 502) {
