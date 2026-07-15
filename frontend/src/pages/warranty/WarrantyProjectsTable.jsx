@@ -11,6 +11,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
+  getDaysLeft,
   getDisplayStatus,
   getRowClassName,
   getWarrantyLabel,
@@ -31,6 +32,22 @@ const renderStatusTag = (record) => {
       {status.label}
     </Tag>
   )
+}
+
+const getTimelineTooltip = (startDate, endDate) => {
+  const status = getDisplayStatus(startDate, endDate)
+  const daysLeft = getDaysLeft(endDate)
+  if (daysLeft == null) return null
+
+  if (status.key === 'expired') {
+    return `Đã hết bảo hành ${Math.abs(daysLeft)} ngày`
+  }
+  if (status.key === 'not_started') {
+    const daysUntilStart = dayjs(startDate).startOf('day').diff(dayjs().startOf('day'), 'day')
+    return daysUntilStart > 0 ? `Còn ${daysUntilStart} ngày đến khi bắt đầu BH` : status.label
+  }
+  if (daysLeft === 0) return 'Hết bảo hành hôm nay'
+  return `Còn ${daysLeft} ngày bảo hành`
 }
 
 const WarrantyProjectsTable = ({
@@ -105,14 +122,19 @@ const WarrantyProjectsTable = ({
           const status = getDisplayStatus(record.start_date, record.end_date)
           const percent = getWarrantyProgress(record.start_date, record.end_date)
           const strokeColor = getWarrantyProgressColor(status.key)
+          const tooltip = getTimelineTooltip(record.start_date, record.end_date)
           return (
-            <Progress
-              percent={percent}
-              size="small"
-              strokeColor={strokeColor}
-              showInfo={false}
-              className={status.key === 'expiring_soon' ? 'warranty-progress-pulse' : undefined}
-            />
+            <Tooltip title={tooltip}>
+              <div>
+                <Progress
+                  percent={percent}
+                  size="small"
+                  strokeColor={strokeColor}
+                  showInfo={false}
+                  className={status.key === 'expiring_soon' ? 'warranty-progress-pulse' : undefined}
+                />
+              </div>
+            </Tooltip>
           )
         },
       },

@@ -186,9 +186,14 @@ export function formatHourForApi(hour) {
 import { hasPermission } from './permissions'
 
 export function canManageOvertime(user) {
+  if (!user) return false
+  // Vai trò hr — luôn được đánh dấu / ghi chú ngoài giờ
+  if (user.role === 'hr') return true
   return (
     hasPermission(user, 'hr_schedule', 'edit') ||
     hasPermission(user, 'hr_attendance', 'edit') ||
+    hasPermission(user, 'hr_attendance', 'create') ||
+    hasPermission(user, 'hr_attendance', 'view') ||
     hasPermission(user, 'assignments_maintenance', 'edit')
   )
 }
