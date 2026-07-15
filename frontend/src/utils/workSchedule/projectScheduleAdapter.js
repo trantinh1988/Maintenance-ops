@@ -5,6 +5,7 @@ import {
   getOvertimeNoteForDay,
   hasOtEligibleAssignee,
   normalizeDateSet,
+  sanitizeSaturdayOvertimeDates,
 } from '../sundayOvertimeUtils'
 
 /**
@@ -41,18 +42,19 @@ export function applyProjectScheduleDayMeta(rows, { otEligibleByTaskId } = {}) {
     const otEligible = otEligibleByTaskId
       ? otEligibleByTaskId[taskKey] !== false && otEligibleByTaskId[String(taskKey)] !== false
       : true
+    const status = excludedSet.has(dayStr)
+      ? 'paused'
+      : (task.project_status || task.status || 'planning')
+    const isPaused = status === 'paused'
     const ot = computeRowOvertime({
       dayDate,
       dayStr,
       rowStart,
       rowEnd,
       overtimeDates: task.overtime_dates,
-      otEligible,
+      overtimeDateNotes: notesMap,
+      otEligible: otEligible && !isPaused,
     })
-
-    const status = excludedSet.has(dayStr)
-      ? 'paused'
-      : (task.project_status || task.status || 'planning')
 
     return {
       ...task,
@@ -63,7 +65,7 @@ export function applyProjectScheduleDayMeta(rows, { otEligibleByTaskId } = {}) {
       status,
       is_overtime: ot.is_overtime,
       overtime_reason: ot.overtime_reason,
-      overtime_note: getOvertimeNoteForDay(notesMap, dayStr),
+      overtime_note: isPaused ? null : getOvertimeNoteForDay(notesMap, dayStr),
     }
   })
 }
@@ -82,6 +84,10 @@ export function transformProjectScheduleRows(rows, users = []) {
           || null,
       }))
     }
+
+    const notes = entry.overtime_date_notes && typeof entry.overtime_date_notes === 'object'
+      ? entry.overtime_date_notes
+      : {}
 
     return {
       id: entry.id,
@@ -104,8 +110,8 @@ export function transformProjectScheduleRows(rows, users = []) {
       task_name: entry.task_name,
       excluded_dates: entry.excluded_dates || [],
       excluded_date_notes: entry.excluded_date_notes || {},
-      overtime_dates: entry.overtime_dates || [],
-      overtime_date_notes: entry.overtime_date_notes || {},
+      overtime_dates: sanitizeSaturdayOvertimeDates(entry.overtime_dates || [], notes),
+      overtime_date_notes: notes,
       leader_id: entry.leader_id,
       leader_name: entry.leader_name,
     }

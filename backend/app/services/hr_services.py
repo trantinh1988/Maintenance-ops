@@ -382,6 +382,13 @@ class OTSyncService:
             return None
         return notes.get(day_str)
 
+    @staticmethod
+    def _is_ot_cleared(note_entry) -> bool:
+        """True khi user đã «Xóa ghi chú» — chặn OT tay + tự động cho ngày đó."""
+        if not isinstance(note_entry, dict):
+            return False
+        return bool(note_entry.get('ot_cleared') or note_entry.get('suppress_ot'))
+
     @classmethod
     def _period_from_note(cls, note_entry) -> tuple[time | None, time | None, str | None]:
         """
@@ -718,6 +725,8 @@ class OTSyncService:
                 continue
 
             note_entry = cls._note_entry(notes, day_key)
+            if cls._is_ot_cleared(note_entry):
+                continue
             t_from, t_to, note_text = cls._period_from_note(note_entry)
             off_day = cls._is_off_day(day, settings)
             is_sunday = day.weekday() == 6 and off_day
@@ -1227,6 +1236,8 @@ class OTSyncService:
 
             notes_map = task.overtime_date_notes if isinstance(task.overtime_date_notes, dict) else {}
             note_entry = cls._note_entry(notes_map, day_str)
+            if cls._is_ot_cleared(note_entry):
+                continue
             t_from, t_to, note_text = cls._period_from_note(note_entry)
             off_day = cls._is_off_day(work_date, settings)
             is_sunday = work_date.weekday() == 6 and off_day

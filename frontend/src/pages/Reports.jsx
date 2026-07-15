@@ -79,6 +79,7 @@ import {
   hasOtEligibleAssignee,
   isOffDayDate,
   previewOtHours,
+  buildOtClearedNotePayload,
   DEFAULT_LUNCH_BREAK_MINUTES,
   DEFAULT_AUTO_BREAK_MIN_OT_MINUTES,
   DEFAULT_AFTER_HOURS_GRACE_MINUTES,
@@ -534,6 +535,18 @@ const Reports = () => {
             // vẫn lọc lại trên client để đảm bảo an toàn.
             data = allTasks.filter(task => !task.from_execution_plan)
           }
+
+          // Bỏ OT Thứ 7 ảo từ dữ liệu cũ (T7 là ngày HC trừ khi có Khoản TG)
+          data = data.map((task) => {
+            const notes = task.overtime_date_notes && typeof task.overtime_date_notes === 'object'
+              ? task.overtime_date_notes
+              : {}
+            return {
+              ...task,
+              overtime_dates: sanitizeSaturdayOvertimeDates(task.overtime_dates || [], notes, scheduleConfig),
+              overtime_date_notes: notes,
+            }
+          })
           
           Object.assign(summary, result?.summary || {})
         }
@@ -571,7 +584,11 @@ const Reports = () => {
               const constructionNotes = cw.overtime_date_notes && typeof cw.overtime_date_notes === 'object'
                 ? cw.overtime_date_notes
                 : {}
-              const constructionOvertimeDates = sanitizeSaturdayOvertimeDates(cw.overtime_dates || [], constructionNotes)
+              const constructionOvertimeDates = sanitizeSaturdayOvertimeDates(
+                cw.overtime_dates || [],
+                constructionNotes,
+                scheduleConfig,
+              )
               
               // Ưu tiên 1: Lấy từ assignments (từ employee_ids JSONField) - cách mới
               if (cw.assignments && Array.isArray(cw.assignments) && cw.assignments.length > 0) {
@@ -686,7 +703,11 @@ const Reports = () => {
               const repairNotes = r.overtime_date_notes && typeof r.overtime_date_notes === 'object'
                 ? r.overtime_date_notes
                 : {}
-              const repairOvertimeDates = sanitizeSaturdayOvertimeDates(r.overtime_dates || [], repairNotes)
+              const repairOvertimeDates = sanitizeSaturdayOvertimeDates(
+                r.overtime_dates || [],
+                repairNotes,
+                scheduleConfig,
+              )
               return {
                 id: `repair_${r.id}`,
                 execution_date: r.receive_date,
@@ -924,14 +945,13 @@ const Reports = () => {
               : []
 
           // Đội ngoài không gắn OT — chỉ badge OT khi có ít nhất 1 NV Kỹ thuật
+          // Ngày Tạm ngưng (paused): không gắn icon OT (kể cả Chủ nhật)
           const usersById = Object.fromEntries((users || []).map((u) => [u.id, u]))
           const otEligible = hasOtEligibleAssignee(userNames.map((u) => u.user_id), usersById)
-          const rowIsOvertime = otEligible && Boolean(task.is_overtime)
-            
-          // Đảm bảo status 'paused' được giữ lại từ expandedData
-          // Ưu tiên status từ task (có thể là 'paused' nếu ngày đó trong excluded_dates)
           const rowStatus = task.status || 'pending'
-          
+          const isPaused = rowStatus === 'paused'
+          const rowIsOvertime = !isPaused && otEligible && Boolean(task.is_overtime)
+            
           const row = {
             id: rowKey, // rowKey for Table + selection
             source,
@@ -956,10 +976,10 @@ const Reports = () => {
             user_name: userNames.length > 0 ? userNames.map(u => u.user_name).join(', ') : null,
             user_ids: userNames.map(u => u.user_id),
 
-              status: rowStatus, // Đảm bảo status được giữ lại đúng cách (bao gồm 'paused')
+              status: rowStatus,
               is_overtime: rowIsOvertime,
               overtime_reason: rowIsOvertime ? (task.overtime_reason || null) : null,
-              overtime_note: rowIsOvertime || task.overtime_note ? (task.overtime_note || null) : null,
+              overtime_note: (!isPaused && (rowIsOvertime || task.overtime_note)) ? (task.overtime_note || null) : null,
               overtime_date_notes: task.overtime_date_notes && typeof task.overtime_date_notes === 'object'
                 ? task.overtime_date_notes
                 : {},
@@ -2477,21 +2497,35 @@ const Reports = () => {
       if (!dateStr) return
 
       const refs = Array.isArray(row.task_refs) ? row.task_refs : []
-      refs.forEach((tr) => {
+      const effectiveRefs = refs.length > 0
+        ? refs
+        : [{
+            source: row.source,
+            task_id: row.task_id,
+            source_id: row.source_id,
+            work_type: row.work_type,
+          }]
+
+      effectiveRefs.forEach((tr) => {
         let key = null
         let source = tr.source
-        if (source === 'personnel_task' && tr.task_id != null) {
-          key = `personnel_task:${tr.task_id}`
-        } else if (source === 'construction_work' && tr.source_id != null) {
-          key = `construction_work:${tr.source_id}`
-        } else if (source === 'repair' && tr.source_id != null) {
-          key = `repair:${tr.source_id}`
-        } else if (source === 'project_task' && tr.task_id != null) {
-          key = `project_task:${tr.task_id}`
+        let recordId = null
+        if (source === 'personnel_task' && (tr.task_id != null || row.task_id != null)) {
+          recordId = tr.task_id ?? row.task_id
+          key = `personnel_task:${recordId}`
+        } else if (source === 'construction_work' && (tr.source_id != null || row.source_id != null)) {
+          recordId = tr.source_id ?? row.source_id
+          key = `construction_work:${recordId}`
+        } else if (source === 'repair' && (tr.source_id != null || row.source_id != null)) {
+          recordId = tr.source_id ?? row.source_id
+          key = `repair:${recordId}`
+        } else if (source === 'project_task' && (tr.task_id != null || row.task_id != null)) {
+          recordId = tr.task_id ?? row.task_id
+          key = `project_task:${recordId}`
         }
-        if (!key) return
+        if (!key || recordId == null) return
         if (!updates.has(key)) {
-          updates.set(key, { source, id: tr.task_id ?? tr.source_id, dates: new Set(), notes: {} })
+          updates.set(key, { source, id: recordId, dates: new Set(), notes: {} })
         }
         const u = updates.get(key)
         u.dates.add(dateStr)
@@ -2501,6 +2535,9 @@ const Reports = () => {
             timeTo: '',
             note: 'Ghi nhận ngoài giờ từ Lịch công tác',
           })
+        } else if (mode === 'remove') {
+          // Chặn mọi OT (tay + tự động) cho ngày này
+          u.notes[dateStr] = buildOtClearedNotePayload()
         }
       })
     })
@@ -2586,15 +2623,23 @@ const Reports = () => {
       const curNotes = currentRecord?.overtime_date_notes && typeof currentRecord.overtime_date_notes === 'object'
         ? currentRecord.overtime_date_notes
         : {}
-      const newNotes = { ...curNotes, ...(notes || {}) }
+      const curDates = normalizeDateList(currentRecord?.overtime_dates)
       if (mode === 'remove') {
-        datesArray.forEach((d) => { delete newNotes[d] })
-        await api.patch(patchUrl, { overtime_date_notes: newNotes })
+        const newNotes = { ...curNotes, ...(notes || {}) }
+        // Gỡ khỏi overtime_dates + gắn ot_cleared để chặn OT tự động
+        datesArray.forEach((d) => {
+          newNotes[d] = (notes && notes[d]) || buildOtClearedNotePayload()
+        })
+        const newDates = removeOvertimeDates(curDates, datesArray)
+        await api.patch(patchUrl, {
+          overtime_dates: newDates.length ? newDates : [],
+          overtime_date_notes: newNotes,
+        })
         return
       }
-      const curDates = normalizeDateList(currentRecord?.overtime_dates)
+      const newNotes = { ...curNotes, ...(notes || {}) }
+      // Ghi chú mới ghi đè ot_cleared
       const newDates = mergeOvertimeDates(curDates, datesArray)
-      Object.assign(newNotes, notes || {})
       await api.patch(patchUrl, {
         overtime_dates: newDates.length ? newDates : [],
         overtime_date_notes: newNotes,
@@ -2633,12 +2678,19 @@ const Reports = () => {
     }
     const arr = Array.isArray(reportData) ? reportData : []
     const selectedRows = arr.filter((r) => r && selectedRowKeys.includes(r.id))
-    const overtimeRows = selectedRows.filter((r) => r.overtime_note)
+    // Quyền lực: xóa mọi OT — tay (ghi chú) lẫn tự động (CN / sau giờ HC)
+    const overtimeRows = selectedRows.filter(
+      (r) => r.is_overtime || r.overtime_note || hasManualOvertimeAssignment(r),
+    )
     if (overtimeRows.length === 0) {
-      message.warning('Chọn dòng đã có ghi chú khoản thời gian ngoài giờ để xóa.')
+      message.warning('Chọn dòng đang gắn OT (tự động hoặc ghi chú) để xóa.')
       return
     }
     const taskUpdates = collectOvertimeUpdatesFromRows(overtimeRows, 'remove')
+    if (taskUpdates.size === 0) {
+      message.warning('Không tìm thấy nguồn task để xóa OT.')
+      return
+    }
     setOvertimeLoading(true)
     try {
       for (const { source, id, dates, notes } of taskUpdates.values()) {
@@ -2646,7 +2698,7 @@ const Reports = () => {
       }
       setSelectedRowKeys([])
       await fetchReportData()
-      message.success(`Đã hủy ngoài giờ cho ${overtimeRows.length} dòng`)
+      message.success(`Đã xóa OT (tay + tự động) cho ${overtimeRows.length} dòng`)
     } catch (error) {
       console.error('Error canceling overtime:', error)
       message.error(error?.response?.data?.detail || 'Lỗi khi hủy ngoài giờ')
@@ -3072,14 +3124,14 @@ const Reports = () => {
                         Ghi chú ngoài giờ
                       </Button>
                       <Popconfirm
-                        title="Xóa ghi chú ngoài giờ"
-                        description="Gỡ ghi chú ngoài giờ đã lưu cho các dòng đã chọn."
+                        title="Xóa OT / ghi chú ngoài giờ"
+                        description="Xóa mọi OT trên dòng đã chọn — gồm ghi chú thủ công và OT tự động (CN / sau giờ HC). Ngày đó sẽ không còn gắn OT."
                         onConfirm={handleCancelOvertimeSelected}
-                        okText="Xác nhận"
+                        okText="Xác nhận xóa"
                         cancelText="Hủy"
-                        okButtonProps={{ loading: overtimeLoading }}
+                        okButtonProps={{ danger: true, loading: overtimeLoading }}
                       >
-                        <Button loading={overtimeLoading} className="page-pill-btn btn-ripple">
+                        <Button danger loading={overtimeLoading} className="page-pill-btn btn-ripple">
                           Xóa ghi chú
                         </Button>
                       </Popconfirm>

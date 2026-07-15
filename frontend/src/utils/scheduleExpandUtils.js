@@ -52,7 +52,7 @@ function buildDayRowTimes(dayDate, i, calendarDays, task) {
  * Expand tasks theo từng ngày lịch.
  * - Ngày nghỉ (mặc định CN): luôn hiển thị, tự gắn ngoài giờ
  * - Ngày hành chính (T2–T7): tự gắn ngoài giờ nếu giờ thực hiện ngoài khung HC
- * - excluded_dates: đánh dấu paused (PersonnelTask, Thi công, Sửa chữa)
+ * - excluded_dates / status paused: đánh dấu tạm ngưng — không gắn icon OT
  */
 export function expandTasksByCalendarDay(tasks) {
   const expandedData = []
@@ -77,12 +77,15 @@ export function expandTasksByCalendarDay(tasks) {
     const calendarDays = endDay.diff(startDay, 'day') + 1
 
     const pushExpandedRow = (dayDate, dayStr, rowStart, rowEnd, extra = {}) => {
+      const isPaused = extra.status === 'paused' || excludedSet.has(dayStr)
       const ot = computeRowOvertime({
         dayDate,
         dayStr,
         rowStart,
         rowEnd,
         overtimeDates: task.overtime_dates,
+        overtimeDateNotes: notesMap,
+        otEligible: !isPaused,
       })
 
       expandedData.push({
@@ -95,7 +98,7 @@ export function expandTasksByCalendarDay(tasks) {
         status: extra.status ?? task.status ?? 'pending',
         is_overtime: ot.is_overtime,
         overtime_reason: ot.overtime_reason,
-        overtime_note: getOvertimeNoteForDay(notesMap, dayStr),
+        overtime_note: isPaused ? null : getOvertimeNoteForDay(notesMap, dayStr),
         ...extra,
       })
     }
@@ -104,22 +107,25 @@ export function expandTasksByCalendarDay(tasks) {
       const dayStr = startDay.format('YYYY-MM-DD')
       const rowStart = task.incident_execution_datetime || task.execution_date
       const rowEnd = task.incident_end_datetime || task.end_date
+      const isPaused = excludedSet.has(dayStr)
       const ot = computeRowOvertime({
         dayDate: startDay,
         dayStr,
         rowStart,
         rowEnd,
         overtimeDates: task.overtime_dates,
+        overtimeDateNotes: notesMap,
+        otEligible: !isPaused,
       })
 
-      if (excludedSet.has(dayStr)) {
+      if (isPaused) {
         expandedData.push({
           ...task,
           execution_date: dayStr,
           status: 'paused',
-          is_overtime: ot.is_overtime,
-          overtime_reason: ot.overtime_reason,
-          overtime_note: getOvertimeNoteForDay(notesMap, dayStr),
+          is_overtime: false,
+          overtime_reason: null,
+          overtime_note: null,
         })
         return
       }

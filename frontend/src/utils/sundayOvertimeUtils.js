@@ -261,9 +261,22 @@ function hasMeaningfulTime(dateInput) {
   if (dateInput == null || dateInput === '') return false
   const s = String(dateInput)
   if (!s.includes('T') && !s.includes(':')) return false
+  // Prefer wall-clock in ISO string (tránh lệch UTC → local khi gắn OT)
+  if (/T\d{1,2}:\d{2}/.test(s)) return true
   const d = dayjs(dateInput)
   if (!d.isValid()) return false
   return d.hour() !== 0 || d.minute() !== 0
+}
+
+/** Lấy phút trong ngày từ HH:mm trên chuỗi ISO (ưu tiên), tránh lệch múi giờ. */
+function extractClockMinutes(dateInput) {
+  if (dateInput == null || dateInput === '') return null
+  const s = String(dateInput)
+  const m = s.match(/T(\d{1,2}):(\d{2})/)
+  if (m) return parseInt(m[1], 10) * 60 + parseInt(m[2], 10)
+  const d = dayjs(dateInput)
+  if (!d.isValid()) return null
+  return d.hour() * 60 + d.minute()
 }
 
 function formatMinutesAsTime(totalMinutes) {
@@ -285,34 +298,45 @@ export function getAfterHoursThresholdLabel(config = workScheduleConfig) {
 /**
  * Ngoài giờ ngày hành chính:
  * - Trước giờ bắt đầu HC: tính ngay
- * - Sau giờ kết thúc HC: chỉ tính khi vượt mốc +60 phút (mặc định từ 18:00 nếu giờ HC kết thúc là 17:00)
+ * - Sau giờ kết thúc HC: chỉ tính khi vượt mốc + grace (mặc định từ 18:00 nếu HC kết thúc 17:00)
+ * - Trong khung HC (kể cả kết thúc đúng giờ HC): không tính OT
  */
 export function isOutsideBusinessHours(rowStart, rowEnd, config = workScheduleConfig) {
   const startHour = config.businessHourStart ?? DEFAULT_BUSINESS_HOUR_START
+  const endHour = config.businessHourEnd ?? DEFAULT_BUSINESS_HOUR_END
   const startBoundary = startHour * 60
+  const businessEndBoundary = endHour * 60
   const afterHoursThreshold = getAfterHoursThresholdMinutes(config)
   const startHasTime = hasMeaningfulTime(rowStart)
   const endHasTime = hasMeaningfulTime(rowEnd)
 
   if (!startHasTime && !endHasTime) return false
 
-  if (startHasTime) {
-    const start = dayjs(rowStart)
-    const startMinutes = start.hour() * 60 + start.minute()
+  const startMinutes = startHasTime ? extractClockMinutes(rowStart) : null
+  const endMinutes = endHasTime ? extractClockMinutes(rowEnd) : null
+
+  // Cùng ngày tường / khoảng hợp lệ nằm trọn trong khung HC → không OT
+  if (
+    startMinutes != null
+    && endMinutes != null
+    && endMinutes >= startMinutes
+    && startMinutes >= startBoundary
+    && endMinutes <= businessEndBoundary
+  ) {
+    return false
+  }
+
+  if (startMinutes != null) {
     if (startMinutes < startBoundary || startMinutes >= afterHoursThreshold) return true
   }
 
-  if (endHasTime) {
-    const end = dayjs(rowEnd)
-    const endMinutes = end.hour() * 60 + end.minute()
+  if (endMinutes != null) {
     if (endMinutes < startBoundary || endMinutes >= afterHoursThreshold) return true
   }
 
-  // Dải giờ bị đảo (thường xuất hiện khi row được tách theo ngày) => ngoài giờ.
-  if (startHasTime && endHasTime) {
-    const start = dayjs(rowStart)
-    const end = dayjs(rowEnd)
-    if (start.isValid() && end.isValid() && end.isBefore(start)) return true
+  // Dải giờ bị đảo (thường khi tách ngày) => ngoài giờ
+  if (startMinutes != null && endMinutes != null && endMinutes < startMinutes) {
+    return true
   }
 
   return false
@@ -320,25 +344,56 @@ export function isOutsideBusinessHours(rowStart, rowEnd, config = workScheduleCo
 
 /**
  * Tính ngoài giờ cho một dòng lịch (một ngày).
- * - Chủ nhật (và T7 nếu bật cài đặt): luôn ngoài giờ
- * - Thứ 2–Thứ 7: ngoài giờ nếu giờ thực hiện ngoài khung HC
- * - otEligible=false (vd. chỉ Đội ngoài): không gắn OT
+ * - Chủ nhật (và T7 nếu bật cài đặt): luôn ngoài giờ (trừ khi đã Xóa ghi chú / ot_cleared)
+ * - Thứ 2–Thứ 7 (T7 là ngày HC): ngoài giờ nếu giờ thực hiện ngoài khung HC
+ * - overtime_dates chỉ tính OT khi có Khoản TG (time_from + time_to) — tránh OT ảo từ dữ liệu cũ
+ * - otEligible=false (vd. chỉ Đội ngoài / tạm ngưng): không gắn OT
  */
-export function computeRowOvertime({ dayDate, dayStr, rowStart, rowEnd, overtimeDates, otEligible = true }) {
+export function isOtClearedNote(notes, dayStr) {
+  if (!notes || typeof notes !== 'object' || !dayStr) return false
+  const raw = notes[dayStr]
+  if (!raw || typeof raw !== 'object') return false
+  return raw.ot_cleared === true || raw.suppress_ot === true
+}
+
+export function buildOtClearedNotePayload() {
+  return { ot_cleared: true }
+}
+
+export function computeRowOvertime({
+  dayDate,
+  dayStr,
+  rowStart,
+  rowEnd,
+  overtimeDates,
+  overtimeDateNotes,
+  otEligible = true,
+  config = workScheduleConfig,
+}) {
   if (otEligible === false) {
     return { is_overtime: false, overtime_reason: null, shouldHide: false }
   }
 
-  const offDay = isOffDayDate(dayDate)
+  // Nút «Xóa ghi chú» — chặn mọi OT (tay + tự động) cho ngày này
+  if (dayStr && isOtClearedNote(overtimeDateNotes, dayStr)) {
+    return { is_overtime: false, overtime_reason: null, shouldHide: false }
+  }
+
+  const offDay = isOffDayDate(dayDate, config)
   const weekendOvertime = offDay
-  const afterHours = isBusinessDayDate(dayDate) && isOutsideBusinessHours(rowStart, rowEnd)
-  const manualOvertime = Boolean(dayStr && normalizeDateSet(overtimeDates).has(dayStr))
+  const afterHours = isBusinessDayDate(dayDate, config) && isOutsideBusinessHours(rowStart, rowEnd, config)
+  // Chỉ OT thủ công khi có Khoản TG thật (không dùng overtime_dates trống)
+  const manualOvertime = Boolean(
+    dayStr
+    && normalizeDateSet(overtimeDates).has(dayStr)
+    && hasKhoanOvertimeNote(overtimeDateNotes, dayStr),
+  )
 
   const is_overtime = weekendOvertime || afterHours || manualOvertime
 
   let overtime_reason = null
   if (weekendOvertime) {
-    overtime_reason = isSundayDate(dayDate) ? 'sunday' : 'saturday'
+    overtime_reason = isSundayDate(dayDate, config) ? 'sunday' : 'saturday'
   } else if (afterHours) {
     overtime_reason = 'after_hours'
   } else if (manualOvertime) {
@@ -350,6 +405,9 @@ export function computeRowOvertime({ dayDate, dayStr, rowStart, rowEnd, overtime
 
 export function formatOvertimeNoteEntry(raw) {
   if (raw == null || raw === '') return null
+  if (typeof raw === 'object' && (raw.ot_cleared === true || raw.suppress_ot === true)) {
+    return null
+  }
   if (typeof raw === 'string') return raw.trim() || null
   if (typeof raw === 'object') {
     const from = raw.time_from || raw.from || ''
@@ -373,14 +431,35 @@ export function getOvertimeNoteForDay(notes, dayStr) {
 }
 
 /**
- * Loại bỏ OT thứ 7 tự động từ dữ liệu cũ, nhưng vẫn giữ thứ 7 nếu có ghi chú OT thủ công.
+ * Loại bỏ OT thứ 7 tự động từ dữ liệu cũ, nhưng vẫn giữ thứ 7 nếu có Khoản ngoài giờ (time_from + time_to).
+ * Khi T7 được cấu hình là ngày nghỉ (saturdayOff): giữ nguyên overtime_dates.
  */
-export function sanitizeSaturdayOvertimeDates(rawDates, notes = {}) {
+export function hasKhoanOvertimeNote(notes, dayStr) {
+  if (!notes || typeof notes !== 'object' || !dayStr) return false
+  if (isOtClearedNote(notes, dayStr)) return false
+  const raw = notes[dayStr]
+  if (raw == null || raw === '') return false
+  if (typeof raw === 'string') {
+    return Boolean(parseTimePeriodString(raw))
+  }
+  if (typeof raw === 'object') {
+    const from = raw.time_from || raw.from || ''
+    const to = raw.time_to || raw.to || ''
+    return Boolean(from && to)
+  }
+  return false
+}
+
+export function sanitizeSaturdayOvertimeDates(rawDates, notes = {}, config = workScheduleConfig) {
+  if (config.saturdayOff === true) {
+    return normalizeDateList(rawDates)
+  }
   const notesMap = notes && typeof notes === 'object' ? notes : {}
   return normalizeDateList(rawDates).filter((d) => {
     const day = dayjs(d)
     if (!day.isValid() || day.day() !== 6) return true
-    return Boolean(formatOvertimeNoteEntry(notesMap[d]))
+    // Chỉ giữ T7 khi có Khoản TG thật — bỏ dấu OT T7 cũ / ghi chú rỗng
+    return hasKhoanOvertimeNote(notesMap, d)
   })
 }
 
