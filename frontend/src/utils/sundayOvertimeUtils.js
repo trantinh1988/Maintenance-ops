@@ -4,6 +4,10 @@ export const DEFAULT_BUSINESS_HOUR_START = 8
 export const DEFAULT_BUSINESS_HOUR_END = 17
 export const DEFAULT_AFTER_HOURS_GRACE_MINUTES = 60
 export const DEFAULT_OFF_WEEKDAYS = [0]
+export const DEFAULT_LUNCH_BREAK_MINUTES = 90
+export const DEFAULT_AUTO_BREAK_MIN_OT_MINUTES = 360
+export const OT_ELIGIBLE_DEPARTMENT = 'kỹ thuật'
+export const EXTERNAL_TEAM_DEPARTMENT = 'đội ngoài'
 
 let workScheduleConfig = {
   businessHourStart: DEFAULT_BUSINESS_HOUR_START,
@@ -12,6 +16,8 @@ let workScheduleConfig = {
   saturdayOff: false,
   sundayOff: true,
   offWeekdays: [...DEFAULT_OFF_WEEKDAYS],
+  defaultLunchBreakMinutes: DEFAULT_LUNCH_BREAK_MINUTES,
+  autoBreakMinOtMinutes: DEFAULT_AUTO_BREAK_MIN_OT_MINUTES,
 }
 
 export function getDefaultWorkScheduleConfig() {
@@ -22,6 +28,8 @@ export function getDefaultWorkScheduleConfig() {
     saturdayOff: false,
     sundayOff: true,
     offWeekdays: [...DEFAULT_OFF_WEEKDAYS],
+    defaultLunchBreakMinutes: DEFAULT_LUNCH_BREAK_MINUTES,
+    autoBreakMinOtMinutes: DEFAULT_AUTO_BREAK_MIN_OT_MINUTES,
   }
 }
 
@@ -35,8 +43,8 @@ function sanitizeOffWeekdays(days) {
   if (!Array.isArray(days)) return [...DEFAULT_OFF_WEEKDAYS]
   const normalized = [...new Set(days
     .map((d) => parseInt(d, 10))
-    .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6 && d !== 6))]
-  return normalized
+    .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))]
+  return normalized.length ? normalized : [...DEFAULT_OFF_WEEKDAYS]
 }
 
 export function getWorkScheduleConfig() {
@@ -45,11 +53,19 @@ export function getWorkScheduleConfig() {
 
 export function setWorkScheduleConfig(config) {
   if (!config) return
-  const saturdayOff = false
+  const saturdayOff = config.saturdayOff === true
   const sundayOff = config.sundayOff ?? workScheduleConfig.sundayOff ?? true
   const afterHoursGraceMinutes = normalizeGraceMinutes(
     config.afterHoursGraceMinutes,
     workScheduleConfig.afterHoursGraceMinutes ?? DEFAULT_AFTER_HOURS_GRACE_MINUTES,
+  )
+  const defaultLunchBreakMinutes = normalizeNonNegInt(
+    config.defaultLunchBreakMinutes,
+    workScheduleConfig.defaultLunchBreakMinutes ?? DEFAULT_LUNCH_BREAK_MINUTES,
+  )
+  const autoBreakMinOtMinutes = normalizeNonNegInt(
+    config.autoBreakMinOtMinutes,
+    workScheduleConfig.autoBreakMinOtMinutes ?? DEFAULT_AUTO_BREAK_MIN_OT_MINUTES,
   )
   const offWeekdays = Array.isArray(config.offWeekdays)
     ? sanitizeOffWeekdays(config.offWeekdays)
@@ -62,13 +78,62 @@ export function setWorkScheduleConfig(config) {
     saturdayOff,
     sundayOff,
     offWeekdays,
+    defaultLunchBreakMinutes,
+    autoBreakMinOtMinutes,
   }
 }
 
 function buildOffWeekdays(saturdayOff, sundayOff) {
   const days = []
   if (sundayOff !== false) days.push(0)
+  if (saturdayOff === true) days.push(6)
   return days
+}
+
+function normalizeNonNegInt(value, fallback = 0) {
+  const n = parseInt(value, 10)
+  if (!Number.isFinite(n) || n < 0) return fallback
+  return n
+}
+
+export function normalizeDepartment(department) {
+  return String(department || '').trim().toLowerCase()
+}
+
+/** Đội ngoài — không gắn OT trên Lịch công tác / tab OT. */
+export function isExternalTeamDepartment(department) {
+  return normalizeDepartment(department) === EXTERNAL_TEAM_DEPARTMENT
+}
+
+/** Chỉ phòng Kỹ thuật được tính OT. */
+export function isOtEligibleDepartment(department) {
+  return normalizeDepartment(department) === OT_ELIGIBLE_DEPARTMENT
+}
+
+/** True nếu trong danh sách NV có ít nhất 1 người thuộc Kỹ thuật.
+ *  Chỉ trả false khi biết chắc toàn bộ assignee là Đội ngoài (không có Kỹ thuật).
+ *  Thiếu thông tin phòng ban → true (BE vẫn lọc khi sync).
+ */
+export function hasOtEligibleAssignee(userIds, usersById) {
+  const ids = Array.isArray(userIds) ? userIds : []
+  if (!ids.length) return false
+  const map = usersById && typeof usersById === 'object' ? usersById : {}
+  let knownEligible = 0
+  let knownExternal = 0
+  let unknown = 0
+  ids.forEach((id) => {
+    const u = map[id] || map[String(id)]
+    if (!u) {
+      unknown += 1
+      return
+    }
+    if (isOtEligibleDepartment(u.department)) knownEligible += 1
+    else if (isExternalTeamDepartment(u.department)) knownExternal += 1
+    else unknown += 1
+  })
+  if (knownEligible > 0) return true
+  if (knownExternal > 0 && knownEligible === 0 && unknown === 0) return false
+  return true
 }
 
 /** @deprecated dùng getWorkScheduleConfig().businessHourStart */
@@ -91,8 +156,16 @@ export function parseWorkScheduleSettingsFromApi(data) {
   const start = parseHourFromTimeValue(data.business_hour_start)
   const end = parseHourFromTimeValue(data.business_hour_end)
   const afterHoursGraceMinutes = normalizeGraceMinutes(data.after_hours_grace_minutes)
-  const saturdayOff = false
+  const saturdayOff = data.saturday_off === true
   const sundayOff = data.sunday_off !== false
+  const defaultLunchBreakMinutes = normalizeNonNegInt(
+    data.default_lunch_break_minutes,
+    DEFAULT_LUNCH_BREAK_MINUTES,
+  )
+  const autoBreakMinOtMinutes = normalizeNonNegInt(
+    data.auto_break_min_ot_minutes,
+    DEFAULT_AUTO_BREAK_MIN_OT_MINUTES,
+  )
   return {
     businessHourStart: start ?? DEFAULT_BUSINESS_HOUR_START,
     businessHourEnd: end ?? DEFAULT_BUSINESS_HOUR_END,
@@ -100,6 +173,8 @@ export function parseWorkScheduleSettingsFromApi(data) {
     saturdayOff,
     sundayOff,
     offWeekdays: buildOffWeekdays(saturdayOff, sundayOff),
+    defaultLunchBreakMinutes,
+    autoBreakMinOtMinutes,
   }
 }
 
@@ -247,8 +322,13 @@ export function isOutsideBusinessHours(rowStart, rowEnd, config = workScheduleCo
  * Tính ngoài giờ cho một dòng lịch (một ngày).
  * - Chủ nhật (và T7 nếu bật cài đặt): luôn ngoài giờ
  * - Thứ 2–Thứ 7: ngoài giờ nếu giờ thực hiện ngoài khung HC
+ * - otEligible=false (vd. chỉ Đội ngoài): không gắn OT
  */
-export function computeRowOvertime({ dayDate, dayStr, rowStart, rowEnd, overtimeDates }) {
+export function computeRowOvertime({ dayDate, dayStr, rowStart, rowEnd, overtimeDates, otEligible = true }) {
+  if (otEligible === false) {
+    return { is_overtime: false, overtime_reason: null, shouldHide: false }
+  }
+
   const offDay = isOffDayDate(dayDate)
   const weekendOvertime = offDay
   const afterHours = isBusinessDayDate(dayDate) && isOutsideBusinessHours(rowStart, rowEnd)
@@ -275,10 +355,14 @@ export function formatOvertimeNoteEntry(raw) {
     const from = raw.time_from || raw.from || ''
     const to = raw.time_to || raw.to || ''
     const note = raw.note || raw.text || ''
+    const breakMinutes = raw.break_minutes ?? raw.break_mins
+    const breakPart = (breakMinutes != null && Number(breakMinutes) > 0)
+      ? ` nghỉ ${breakMinutes}p`
+      : ''
     if (from && to) {
-      return `${from}–${to}${note ? ` (${note})` : ''}`
+      return `${from}–${to}${breakPart}${note ? ` (${note})` : ''}`
     }
-    return note.trim() || null
+    return (typeof note === 'string' ? note.trim() : '') || null
   }
   return null
 }
@@ -300,11 +384,93 @@ export function sanitizeSaturdayOvertimeDates(rawDates, notes = {}) {
   })
 }
 
-export function buildOvertimeNotePayload({ timeFrom, timeTo, note }) {
-  return {
+export function buildOvertimeNotePayload({ timeFrom, timeTo, note, breakMinutes, breakMode }) {
+  const mode = ['auto', 'manual', 'none'].includes(breakMode) ? breakMode : 'auto'
+  const payload = {
     time_from: timeFrom,
     time_to: timeTo,
     note: note || '',
+    break_mode: mode,
+  }
+  if (mode === 'manual') {
+    payload.break_minutes = Math.max(0, parseInt(breakMinutes, 10) || 0)
+  } else if (mode === 'none') {
+    payload.break_minutes = 0
+  } else if (breakMinutes != null && breakMinutes !== '') {
+    payload.break_minutes = Math.max(0, parseInt(breakMinutes, 10) || 0)
+  }
+  return payload
+}
+
+/** Phút giữa hai mốc HH:mm (hỗ trợ qua đêm). */
+export function minutesBetweenHhmm(timeFrom, timeTo) {
+  const parse = (v) => {
+    if (!v) return null
+    if (dayjs.isDayjs?.(v) || (v && typeof v.hour === 'function')) {
+      return v.hour() * 60 + v.minute()
+    }
+    const m = String(v).match(/^(\d{1,2}):(\d{2})/)
+    if (!m) return null
+    return parseInt(m[1], 10) * 60 + parseInt(m[2], 10)
+  }
+  const a = parse(timeFrom)
+  const b = parse(timeTo)
+  if (a == null || b == null) return 0
+  let end = b
+  if (end < a) end += 24 * 60
+  return Math.max(end - a, 0)
+}
+
+export function resolveBreakMinutes({
+  timeFrom,
+  timeTo,
+  breakMode = 'auto',
+  breakMinutes = 0,
+  isOffDay = false,
+  config = workScheduleConfig,
+}) {
+  const gross = minutesBetweenHhmm(timeFrom, timeTo)
+  if (gross <= 0) return 0
+  const mode = ['auto', 'manual', 'none'].includes(breakMode) ? breakMode : 'auto'
+  if (mode === 'none') return 0
+  if (mode === 'manual') return Math.min(Math.max(0, parseInt(breakMinutes, 10) || 0), gross)
+
+  if (!isOffDay) return 0
+  const lunch = config.defaultLunchBreakMinutes ?? DEFAULT_LUNCH_BREAK_MINUTES
+  const minOt = config.autoBreakMinOtMinutes ?? DEFAULT_AUTO_BREAK_MIN_OT_MINUTES
+  const startH = config.businessHourStart ?? DEFAULT_BUSINESS_HOUR_START
+  const endH = config.businessHourEnd ?? DEFAULT_BUSINESS_HOUR_END
+  const parseM = (v) => {
+    if (dayjs.isDayjs?.(v) || (v && typeof v.hour === 'function')) return v.hour() * 60 + v.minute()
+    const m = String(v).match(/^(\d{1,2}):(\d{2})/)
+    return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null
+  }
+  let fromM = parseM(timeFrom)
+  let toM = parseM(timeTo)
+  if (fromM == null || toM == null) return 0
+  if (toM < fromM) toM += 24 * 60
+  const coversFull = fromM <= startH * 60 && toM >= endH * 60
+  if (coversFull || gross >= minOt) return Math.min(lunch, gross)
+  return 0
+}
+
+export function previewOtHours({
+  timeFrom,
+  timeTo,
+  breakMode = 'auto',
+  breakMinutes = 0,
+  isOffDay = false,
+  config = workScheduleConfig,
+}) {
+  const grossM = minutesBetweenHhmm(timeFrom, timeTo)
+  const breakM = resolveBreakMinutes({
+    timeFrom, timeTo, breakMode, breakMinutes, isOffDay, config,
+  })
+  const otM = Math.max(grossM - breakM, 0)
+  return {
+    grossHours: Math.round((grossM / 60) * 100) / 100,
+    breakMinutes: breakM,
+    otHours: Math.round((otM / 60) * 100) / 100,
   }
 }
 
@@ -342,9 +508,31 @@ export function getOvertimeNoteFormDefaults(record, config = workScheduleConfig)
         dayjs().hour(parsed.endH).minute(parsed.endM).second(0).millisecond(0),
       ]
     : null
+
+  let breakMode = 'auto'
+  let breakMinutes = config.defaultLunchBreakMinutes ?? DEFAULT_LUNCH_BREAK_MINUTES
+  const rawNote = record?.overtime_date_notes?.[record?.execution_date]
+    || record?.overtime_note_raw
+  if (rawNote && typeof rawNote === 'object') {
+    if (['auto', 'manual', 'none'].includes(rawNote.break_mode)) {
+      breakMode = rawNote.break_mode
+    }
+    if (rawNote.break_minutes != null) {
+      breakMinutes = parseInt(rawNote.break_minutes, 10) || 0
+    }
+  } else if (isOffDayDate(record?.execution_date, config)) {
+    breakMode = 'auto'
+    breakMinutes = config.defaultLunchBreakMinutes ?? DEFAULT_LUNCH_BREAK_MINUTES
+  } else {
+    breakMode = 'none'
+    breakMinutes = 0
+  }
+
   return {
     overtimeTimeRange,
     note: ot.overtime_note_text !== '-' ? ot.overtime_note_text : '',
+    breakMode,
+    breakMinutes,
   }
 }
 

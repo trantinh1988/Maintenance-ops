@@ -5,6 +5,9 @@ import {
   parseWorkScheduleSettingsFromApi,
   setWorkScheduleConfig,
   formatHourForApi,
+  DEFAULT_AFTER_HOURS_GRACE_MINUTES,
+  DEFAULT_LUNCH_BREAK_MINUTES,
+  DEFAULT_AUTO_BREAK_MIN_OT_MINUTES,
 } from '../utils/sundayOvertimeUtils'
 
 export function useWorkScheduleSettings() {
@@ -40,13 +43,17 @@ export function useWorkScheduleSettings() {
     afterHoursGraceMinutes,
     saturdayOff,
     sundayOff,
+    defaultLunchBreakMinutes,
+    autoBreakMinOtMinutes,
   }) => {
     const payload = {
       business_hour_start: formatHourForApi(businessHourStart),
       business_hour_end: formatHourForApi(businessHourEnd),
-      after_hours_grace_minutes: afterHoursGraceMinutes,
+      after_hours_grace_minutes: afterHoursGraceMinutes ?? DEFAULT_AFTER_HOURS_GRACE_MINUTES,
       saturday_off: saturdayOff === true,
       sunday_off: sundayOff !== false,
+      default_lunch_break_minutes: defaultLunchBreakMinutes ?? DEFAULT_LUNCH_BREAK_MINUTES,
+      auto_break_min_ot_minutes: autoBreakMinOtMinutes ?? DEFAULT_AUTO_BREAK_MIN_OT_MINUTES,
     }
     const res = await api.put('/work-schedule/settings/', payload)
     const parsed = parseWorkScheduleSettingsFromApi(res?.data)

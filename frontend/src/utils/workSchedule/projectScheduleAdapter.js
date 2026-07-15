@@ -3,6 +3,7 @@ import api, { getResponseData } from '../api'
 import {
   computeRowOvertime,
   getOvertimeNoteForDay,
+  hasOtEligibleAssignee,
   normalizeDateSet,
 } from '../sundayOvertimeUtils'
 
@@ -17,8 +18,9 @@ export async function fetchProjectScheduleEntries(params = {}) {
 
 /**
  * Apply overtime / paused status per day — không dùng expandTasksByCalendarDay.
+ * Đội ngoài không gắn OT (otEligible=false).
  */
-export function applyProjectScheduleDayMeta(rows) {
+export function applyProjectScheduleDayMeta(rows, { otEligibleByTaskId } = {}) {
   if (!Array.isArray(rows)) return []
 
   return rows.map((task) => {
@@ -35,12 +37,17 @@ export function applyProjectScheduleDayMeta(rows) {
     const rowStart = task.incident_execution_datetime || `${dayStr}T08:00:00`
     const rowEnd = task.incident_end_datetime || `${dayStr}T17:00:00`
     const dayDate = dayjs(dayStr)
+    const taskKey = task.original_task_id ?? task.id
+    const otEligible = otEligibleByTaskId
+      ? otEligibleByTaskId[taskKey] !== false && otEligibleByTaskId[String(taskKey)] !== false
+      : true
     const ot = computeRowOvertime({
       dayDate,
       dayStr,
       rowStart,
       rowEnd,
       overtimeDates: task.overtime_dates,
+      otEligible,
     })
 
     const status = excludedSet.has(dayStr)
@@ -108,5 +115,15 @@ export function transformProjectScheduleRows(rows, users = []) {
 export async function loadProjectScheduleTasks({ params = {}, users = [] } = {}) {
   const raw = await fetchProjectScheduleEntries(params)
   const transformed = transformProjectScheduleRows(raw, users)
-  return applyProjectScheduleDayMeta(transformed)
+  const usersById = Object.fromEntries((users || []).map((u) => [u.id, u]))
+  const otEligibleByTaskId = {}
+  transformed.forEach((task) => {
+    const key = task.original_task_id ?? task.id
+    const ids = (task.assignments || []).map((a) => a.user_id).filter(Boolean)
+    // Fallback: nếu thiếu users list thì vẫn gắn OT (BE sẽ lọc Đội ngoài khi sync)
+    otEligibleByTaskId[key] = ids.length
+      ? hasOtEligibleAssignee(ids, usersById)
+      : true
+  })
+  return applyProjectScheduleDayMeta(transformed, { otEligibleByTaskId })
 }

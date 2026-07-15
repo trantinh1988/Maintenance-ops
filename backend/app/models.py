@@ -2517,7 +2517,15 @@ class OvertimeRecord(models.Model):
     work_date      = models.DateField(db_index=True, help_text='Ngày làm OT')
     ot_start_time  = models.TimeField(null=True, blank=True, help_text='Giờ bắt đầu OT (Khoản ngoài giờ)')
     ot_end_time    = models.TimeField(null=True, blank=True, help_text='Giờ kết thúc OT (Khoản ngoài giờ)')
-    ot_hours       = models.DecimalField(max_digits=4, decimal_places=2, default=0, help_text='Số giờ OT thực tế')
+    gross_hours    = models.DecimalField(
+        max_digits=4, decimal_places=2, default=0,
+        help_text='Số giờ gộp (time_to − time_from), chưa trừ nghỉ',
+    )
+    break_minutes  = models.PositiveSmallIntegerField(
+        default=0,
+        help_text='Phút nghỉ trong khoảng OT (không tính vào ot_hours)',
+    )
+    ot_hours       = models.DecimalField(max_digits=4, decimal_places=2, default=0, help_text='Số giờ OT thực tế (đã trừ nghỉ)')
     is_sunday      = models.BooleanField(default=False, db_index=True, help_text='Rơi vào Chủ Nhật')
     is_after_hours = models.BooleanField(default=False, help_text='Sau giờ hành chính (>17:00)')
     note           = models.TextField(blank=True, null=True)
@@ -2552,6 +2560,14 @@ class WorkScheduleSettings(models.Model):
     )
     saturday_off = models.BooleanField(default=False, help_text='Thứ Bảy là ngày nghỉ (ngoài giờ). Mặc định: Thứ Bảy là ngày hành chính.')
     sunday_off = models.BooleanField(default=True, help_text='Chủ nhật là ngày nghỉ (ngoài giờ)')
+    default_lunch_break_minutes = models.PositiveSmallIntegerField(
+        default=90,
+        help_text='Phút nghỉ mặc định trừ khỏi OT khi break_mode=auto (vd. nghỉ trưa CN full ca).',
+    )
+    auto_break_min_ot_minutes = models.PositiveSmallIntegerField(
+        default=360,
+        help_text='Chỉ auto-trừ nghỉ khi OT (ngày nghỉ) dài tối thiểu số phút này, hoặc bao phủ full khung HC.',
+    )
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(
         User,

@@ -37,3 +37,11 @@ export const formatOtPeriod = (r) => {
   if (!r?.ot_start_time || !r?.ot_end_time) return '-'
   return `${String(r.ot_start_time).slice(0, 5)}–${String(r.ot_end_time).slice(0, 5)}`
 }
+
+export const formatOtBreak = (r) => {
+  const m = parseInt(r?.break_minutes, 10)
+  if (!Number.isFinite(m) || m <= 0) return '-'
+  if (m % 60 === 0) return `${m / 60}h`
+  if (m > 60) return `${Math.floor(m / 60)}h${m % 60}p`
+  return `${m}p`
+}

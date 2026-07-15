@@ -2095,6 +2095,8 @@ class WorkScheduleSettingsSerializer(serializers.ModelSerializer):
             'after_hours_grace_minutes',
             'saturday_off',
             'sunday_off',
+            'default_lunch_break_minutes',
+            'auto_break_min_ot_minutes',
             'updated_at',
         ]
         read_only_fields = ['updated_at']
@@ -2103,10 +2105,14 @@ class WorkScheduleSettingsSerializer(serializers.ModelSerializer):
         start = attrs.get('business_hour_start')
         end = attrs.get('business_hour_end')
         grace = attrs.get('after_hours_grace_minutes')
+        lunch = attrs.get('default_lunch_break_minutes')
+        min_ot = attrs.get('auto_break_min_ot_minutes')
         if self.instance:
             start = start if start is not None else self.instance.business_hour_start
             end = end if end is not None else self.instance.business_hour_end
             grace = grace if grace is not None else self.instance.after_hours_grace_minutes
+            lunch = lunch if lunch is not None else self.instance.default_lunch_break_minutes
+            min_ot = min_ot if min_ot is not None else self.instance.auto_break_min_ot_minutes
         if start and end and start >= end:
             raise serializers.ValidationError(
                 {'business_hour_end': 'Giờ kết thúc phải sau giờ bắt đầu hành chính.'}
@@ -2114,6 +2120,14 @@ class WorkScheduleSettingsSerializer(serializers.ModelSerializer):
         if grace not in (30, 45, 60):
             raise serializers.ValidationError(
                 {'after_hours_grace_minutes': 'Ngưỡng ngoài giờ chỉ hỗ trợ 30, 45 hoặc 60 phút.'}
+            )
+        if lunch is not None and (lunch < 0 or lunch > 240):
+            raise serializers.ValidationError(
+                {'default_lunch_break_minutes': 'Thời gian nghỉ mặc định phải từ 0–240 phút.'}
+            )
+        if min_ot is not None and (min_ot < 0 or min_ot > 24 * 60):
+            raise serializers.ValidationError(
+                {'auto_break_min_ot_minutes': 'Ngưỡng OT auto-trừ nghỉ không hợp lệ.'}
             )
         return attrs
 
@@ -2323,7 +2337,8 @@ class OvertimeRecordSerializer(serializers.ModelSerializer):
             'id', 'employee', 'employee_name',
             'source_type', 'source_type_display', 'source_id', 'source_code',
             'building_name', 'work_type', 'work_type_display',
-            'work_date', 'ot_start_time', 'ot_end_time', 'ot_hours',
+            'work_date', 'ot_start_time', 'ot_end_time',
+            'gross_hours', 'break_minutes', 'ot_hours',
             'is_sunday', 'is_after_hours', 'note',
             'created_at', 'updated_at',
         ]

@@ -47,7 +47,7 @@ export default function SundayOvertimeFields({
               </Space>
             </Checkbox.Group>
             <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
-              Chủ nhật tự gắn ngoài giờ. Thứ 2–Thứ 7: tự gắn khi giờ &lt; {businessHourStart}:00 hoặc &gt;= {afterHoursThreshold}. Ghi chú khoản TG trên Lịch công tác áp dụng mọi ngày.
+              Chủ nhật tự gắn ngoài giờ (không áp dụng Đội ngoài). Thứ 2–Thứ 7: tự gắn khi giờ &lt; {businessHourStart}:00 hoặc &gt;= {afterHoursThreshold}. Ghi chú khoản TG + thời gian nghỉ trên Lịch công tác.
             </Text>
           </Form.Item>
         )

@@ -573,7 +573,7 @@ class OvertimeRecordViewSet(viewsets.ReadOnlyModelViewSet):
         if source_type:
             qs = qs.filter(source_type=source_type)
 
-        # Tab OT: chỉ nhân viên phòng ban Kỹ thuật (không phân biệt hoa thường)
+        # Tab OT: chỉ nhân viên phòng ban Kỹ thuật — Đội ngoài không gắn OT
         qs = qs.annotate(_dept_cf=Lower('employee__department')).filter(_dept_cf='kỹ thuật')
         if department and str(department).strip().casefold() != 'kỹ thuật':
             # Bộ lọc phòng ban khác → không trả dữ liệu (OT chỉ dành cho Kỹ thuật)

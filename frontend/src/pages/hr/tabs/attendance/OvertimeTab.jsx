@@ -9,7 +9,7 @@ import {
 import dayjs from 'dayjs'
 import api from '../../../../utils/api'
 import { OT_WORK_TYPE_COLOR } from './constants'
-import { formatOtPeriod } from './helpers'
+import { formatOtPeriod, formatOtBreak } from './helpers'
 
 const OtStatCard = ({ value, label, color, icon, suffix }) => (
   <Card
@@ -93,7 +93,7 @@ const OvertimeTab = ({ year, month }) => {
       const XLSX = (await import('xlsx-js-style')).default
       const headers = [
         'STT', 'Nhân viên', 'Ngày', 'Nguồn', 'Công trình',
-        'Khoản ngoài giờ', 'Số giờ OT', 'Ghi chú',
+        'Khoản ngoài giờ', 'Nghỉ', 'Số giờ OT', 'Ghi chú',
       ]
       const rows = records.map((r, i) => [
         i + 1,
@@ -102,6 +102,7 @@ const OvertimeTab = ({ year, month }) => {
         r.work_type_display || r.source_type_display || '',
         r.building_name || '',
         formatOtPeriod(r),
+        formatOtBreak(r),
         parseFloat(r.ot_hours || 0).toFixed(1),
         r.note || '',
       ])
@@ -118,7 +119,7 @@ const OvertimeTab = ({ year, month }) => {
       ]
       ws['!cols'] = [
         { wch: 5 }, { wch: 22 }, { wch: 12 }, { wch: 12 },
-        { wch: 28 }, { wch: 14 }, { wch: 10 }, { wch: 36 },
+        { wch: 28 }, { wch: 14 }, { wch: 8 }, { wch: 10 }, { wch: 36 },
       ]
       if (ws['A1']) {
         ws['A1'].s = { font: { bold: true, sz: 13 }, alignment: { horizontal: 'center' } }
@@ -146,12 +147,12 @@ const OvertimeTab = ({ year, month }) => {
           const addr = XLSX.utils.encode_cell({ r: ri + 3, c: ci })
           if (!ws[addr]) return
           ws[addr].s = {
-            font: { sz: 9, bold: ci === 6, color: { rgb: ci === 6 ? 'CF1322' : '000000' } },
+            font: { sz: 9, bold: ci === 7, color: { rgb: ci === 7 ? 'CF1322' : '000000' } },
             fill: { fgColor: { rgb: ri % 2 === 1 ? 'F5F5F5' : 'FFFFFF' } },
             alignment: {
-              horizontal: [0, 2, 5, 6].includes(ci) ? 'center' : 'left',
+              horizontal: [0, 2, 5, 6, 7].includes(ci) ? 'center' : 'left',
               vertical: 'center',
-              wrapText: ci === 7,
+              wrapText: ci === 8,
             },
             border: {
               top: { style: 'thin', color: { rgb: 'E0E0E0' } },
@@ -189,6 +190,7 @@ const OvertimeTab = ({ year, month }) => {
         <td style="text-align:center;background:${rowBg}">${escapeHtml(r.work_type_display || r.source_type_display || '')}</td>
         <td style="background:${rowBg}">${escapeHtml(r.building_name || '-')}</td>
         <td style="text-align:center;background:${rowBg}">${escapeHtml(formatOtPeriod(r))}</td>
+        <td style="text-align:center;background:${rowBg}">${escapeHtml(formatOtBreak(r))}</td>
         <td style="text-align:center;font-weight:700;color:#cf1322;background:${rowBg}">${parseFloat(r.ot_hours || 0).toFixed(1)}h</td>
         <td style="background:${rowBg};color:#444">${escapeHtml(r.note || '-')}</td>
       </tr>`
@@ -223,11 +225,12 @@ const OvertimeTab = ({ year, month }) => {
         <th style="width:80px">Nguồn</th>
         <th style="width:160px">Công trình</th>
         <th style="width:100px">Khoản ngoài giờ</th>
+        <th style="width:60px">Nghỉ</th>
         <th style="width:70px">Số giờ OT</th>
         <th>Ghi chú</th>
       </tr>
     </thead>
-    <tbody>${bodyRows || '<tr><td colspan="8" style="text-align:center;padding:16px;color:#888">Không có dữ liệu</td></tr>'}</tbody>
+    <tbody>${bodyRows || '<tr><td colspan="9" style="text-align:center;padding:16px;color:#888">Không có dữ liệu</td></tr>'}</tbody>
   </table>
   <script>window.onload = () => window.print()</script>
 </body>
@@ -280,6 +283,13 @@ const OvertimeTab = ({ year, month }) => {
       width: 120,
       align: 'center',
       render: (_, r) => formatOtPeriod(r),
+    },
+    {
+      title: 'Nghỉ',
+      key: 'break',
+      width: 70,
+      align: 'center',
+      render: (_, r) => formatOtBreak(r),
     },
     {
       title: 'Số giờ OT', dataIndex: 'ot_hours', key: 'hours', width: 90, align: 'right',

@@ -25,6 +25,8 @@ import {
   Popconfirm,
   Checkbox,
   TimePicker,
+  InputNumber,
+  Alert,
 } from 'antd'
 import {
   FileExcelOutlined,
@@ -74,6 +76,12 @@ import {
   selectionCanPause,
   selectionCanUnpause,
   hasManualOvertimeAssignment,
+  hasOtEligibleAssignee,
+  isOffDayDate,
+  previewOtHours,
+  DEFAULT_LUNCH_BREAK_MINUTES,
+  DEFAULT_AUTO_BREAK_MIN_OT_MINUTES,
+  DEFAULT_AFTER_HOURS_GRACE_MINUTES,
   PAUSABLE_WORK_TYPES,
 } from '../utils/sundayOvertimeUtils'
 import { useWorkScheduleSettings } from '../hooks/useWorkScheduleSettings'
@@ -914,6 +922,11 @@ const Reports = () => {
             const userNames = assignments.length > 0
               ? assignments.map(a => ({ user_id: a.user_id, user_name: a.user_name }))
               : []
+
+          // Đội ngoài không gắn OT — chỉ badge OT khi có ít nhất 1 NV Kỹ thuật
+          const usersById = Object.fromEntries((users || []).map((u) => [u.id, u]))
+          const otEligible = hasOtEligibleAssignee(userNames.map((u) => u.user_id), usersById)
+          const rowIsOvertime = otEligible && Boolean(task.is_overtime)
             
           // Đảm bảo status 'paused' được giữ lại từ expandedData
           // Ưu tiên status từ task (có thể là 'paused' nếu ngày đó trong excluded_dates)
@@ -944,9 +957,12 @@ const Reports = () => {
             user_ids: userNames.map(u => u.user_id),
 
               status: rowStatus, // Đảm bảo status được giữ lại đúng cách (bao gồm 'paused')
-              is_overtime: Boolean(task.is_overtime),
-              overtime_reason: task.overtime_reason || null,
-              overtime_note: task.overtime_note || null,
+              is_overtime: rowIsOvertime,
+              overtime_reason: rowIsOvertime ? (task.overtime_reason || null) : null,
+              overtime_note: rowIsOvertime || task.overtime_note ? (task.overtime_note || null) : null,
+              overtime_date_notes: task.overtime_date_notes && typeof task.overtime_date_notes === 'object'
+                ? task.overtime_date_notes
+                : {},
               work_type: workType
                 || (source === 'construction_work' ? 'construction' : source === 'repair' ? 'repair' : source === 'project_task' ? 'project' : 'maintenance'),
               building_id: task.building || task.building_id,
@@ -2422,8 +2438,11 @@ const Reports = () => {
     overtimeSettingsForm.setFieldsValue({
       businessHourStart: dayjs().hour(scheduleConfig.businessHourStart).minute(0).second(0),
       businessHourEnd: dayjs().hour(scheduleConfig.businessHourEnd).minute(0).second(0),
+      afterHoursGraceMinutes: scheduleConfig.afterHoursGraceMinutes ?? DEFAULT_AFTER_HOURS_GRACE_MINUTES,
       saturdayOff: scheduleConfig.saturdayOff === true,
       sundayOff: scheduleConfig.sundayOff !== false,
+      defaultLunchBreakMinutes: scheduleConfig.defaultLunchBreakMinutes ?? DEFAULT_LUNCH_BREAK_MINUTES,
+      autoBreakMinOtMinutes: scheduleConfig.autoBreakMinOtMinutes ?? DEFAULT_AUTO_BREAK_MIN_OT_MINUTES,
     })
     setOvertimeSettingsOpen(true)
   }
@@ -2435,8 +2454,11 @@ const Reports = () => {
       await saveScheduleSettings({
         businessHourStart: values.businessHourStart.hour(),
         businessHourEnd: values.businessHourEnd.hour(),
+        afterHoursGraceMinutes: values.afterHoursGraceMinutes,
         saturdayOff: values.saturdayOff,
         sundayOff: values.sundayOff,
+        defaultLunchBreakMinutes: values.defaultLunchBreakMinutes,
+        autoBreakMinOtMinutes: values.autoBreakMinOtMinutes,
       })
       message.success('Đã lưu khung giờ hành chính')
       setOvertimeSettingsOpen(false)
@@ -2500,7 +2522,13 @@ const Reports = () => {
       message.warning('Vui lòng tick chọn ít nhất một dòng')
       return
     }
-    const primaryRow = selectedRows.find(hasManualOvertimeAssignment) || selectedRows[0]
+    const usersById = Object.fromEntries((users || []).map((u) => [u.id, u]))
+    const eligibleRows = selectedRows.filter((r) => hasOtEligibleAssignee(r.user_ids, usersById))
+    if (eligibleRows.length === 0) {
+      message.warning('Nhân viên Đội ngoài không gắn OT — vui lòng chọn dòng có nhân viên Kỹ thuật')
+      return
+    }
+    const primaryRow = eligibleRows.find(hasManualOvertimeAssignment) || eligibleRows[0]
     overtimeNoteForm.resetFields()
     overtimeNoteForm.setFieldsValue(getOvertimeNoteFormDefaults(primaryRow, scheduleConfig))
     setOvertimeNoteModalOpen(true)
@@ -2519,10 +2547,18 @@ const Reports = () => {
         timeFrom: timeFrom.format('HH:mm'),
         timeTo: timeTo.format('HH:mm'),
         note: values.note || '',
+        breakMode: values.breakMode || 'auto',
+        breakMinutes: values.breakMinutes,
       })
       const arr = Array.isArray(reportData) ? reportData : []
       const selectedRows = arr.filter((r) => r && selectedRowKeys.includes(r.id))
-      const taskUpdates = collectOvertimeUpdatesFromRows(selectedRows, 'add', notePayload)
+      const usersById = Object.fromEntries((users || []).map((u) => [u.id, u]))
+      const eligibleRows = selectedRows.filter((r) => hasOtEligibleAssignee(r.user_ids, usersById))
+      if (eligibleRows.length === 0) {
+        message.warning('Nhân viên Đội ngoài không gắn OT')
+        return
+      }
+      const taskUpdates = collectOvertimeUpdatesFromRows(eligibleRows, 'add', notePayload)
       if (taskUpdates.size === 0) {
         message.warning('Không có dòng phù hợp để ghi chú ngoài giờ.')
         return
@@ -2534,7 +2570,7 @@ const Reports = () => {
       setSelectedRowKeys([])
       closeOvertimeNoteModal()
       await fetchReportData()
-      message.success(`Đã lưu ghi chú ngoài giờ cho ${selectedRows.length} dòng`)
+      message.success(`Đã lưu ghi chú ngoài giờ cho ${eligibleRows.length} dòng`)
     } catch (error) {
       if (error?.errorFields) return
       console.error('Error saving overtime note:', error)
@@ -3050,7 +3086,7 @@ const Reports = () => {
                     </>
                   )}
                   <span style={{ fontSize: 12, color: '#999' }}>
-                    Tạm ngừng / Xóa tạm ngừng: Bảo trì · Sự cố · Thi công · Sửa chữa · Dự án · Ghi chú TG: mọi ngày · CN: ngày nghỉ · T2–T7: tự nhận &lt;{scheduleConfig.businessHourStart}h hoặc &gt;{scheduleConfig.businessHourEnd}h
+                    Tạm ngừng / Xóa tạm ngừng: Bảo trì · Sự cố · Thi công · Sửa chữa · Dự án · Ghi chú TG + nghỉ linh động · CN: ngày nghỉ · T2–T7: tự nhận &lt;{scheduleConfig.businessHourStart}h hoặc ≥ ngưỡng sau HC · Đội ngoài: không gắn OT
                   </span>
                 </div>
                 )
@@ -3245,7 +3281,7 @@ const Reports = () => {
         okText="Lưu"
         cancelText="Hủy"
         confirmLoading={savingOvertimeSettings}
-        width={480}
+        width={520}
       >
         <Form form={overtimeSettingsForm} layout="vertical">
           <Form.Item
@@ -3264,11 +3300,41 @@ const Reports = () => {
           >
             <TimePicker format="HH:mm" minuteStep={60} style={{ width: '100%' }} />
           </Form.Item>
+          <Form.Item
+            label="Ngưỡng ngoài giờ sau HC (phút)"
+            name="afterHoursGraceMinutes"
+            rules={[{ required: true, message: 'Chọn ngưỡng' }]}
+            extra="Chỉ tính OT weekday khi kết thúc ≥ giờ HC + ngưỡng này."
+          >
+            <Select
+              options={[
+                { value: 30, label: '30 phút' },
+                { value: 45, label: '45 phút' },
+                { value: 60, label: '60 phút' },
+              ]}
+            />
+          </Form.Item>
           <Form.Item name="saturdayOff" valuePropName="checked">
             <Checkbox>Thứ Bảy là ngày nghỉ (mặc định: Thứ Bảy là ngày hành chính như Thứ 2–6)</Checkbox>
           </Form.Item>
           <Form.Item name="sundayOff" valuePropName="checked">
-            <Checkbox>Chủ nhật là ngày nghỉ (tự gắn ngoài giờ)</Checkbox>
+            <Checkbox>Chủ nhật là ngày nghỉ (tự gắn ngoài giờ — không áp dụng Đội ngoài)</Checkbox>
+          </Form.Item>
+          <Form.Item
+            label="Nghỉ mặc định trừ khỏi OT (phút)"
+            name="defaultLunchBreakMinutes"
+            rules={[{ required: true, message: 'Nhập phút nghỉ mặc định' }]}
+            extra="Dùng khi break_mode=auto (vd. CN full ca trừ nghỉ trưa)."
+          >
+            <InputNumber min={0} max={240} step={15} style={{ width: '100%' }} addonAfter="phút" />
+          </Form.Item>
+          <Form.Item
+            label="Ngưỡng OT dài để auto-trừ nghỉ (phút)"
+            name="autoBreakMinOtMinutes"
+            rules={[{ required: true, message: 'Nhập ngưỡng' }]}
+            extra="Ngày nghỉ: auto-trừ nghỉ nếu bao phủ full khung HC hoặc OT ≥ ngưỡng này."
+          >
+            <InputNumber min={0} max={1440} step={30} style={{ width: '100%' }} addonAfter="phút" />
           </Form.Item>
         </Form>
       </Modal>
@@ -3281,8 +3347,14 @@ const Reports = () => {
         okText="Lưu"
         cancelText="Hủy"
         confirmLoading={overtimeLoading}
-        width={520}
+        width={560}
       >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="Thời gian nghỉ không tính vào giờ OT. Đội ngoài không gắn OT."
+        />
         <Form form={overtimeNoteForm} layout="vertical">
           <Form.Item
             label="Khoản thời gian ngoài giờ"
@@ -3291,6 +3363,66 @@ const Reports = () => {
             extra="Áp dụng cho mọi ngày đã chọn (Thứ 2 – Chủ nhật)."
           >
             <TimePicker.RangePicker format="HH:mm" minuteStep={15} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item
+            label="Cách trừ thời gian nghỉ"
+            name="breakMode"
+            initialValue="auto"
+            rules={[{ required: true, message: 'Chọn cách trừ nghỉ' }]}
+          >
+            <Select
+              options={[
+                { value: 'auto', label: 'Tự động (theo cài đặt — ngày nghỉ dài / full ca)' },
+                { value: 'manual', label: 'Nhập tay số phút nghỉ' },
+                { value: 'none', label: 'Không trừ nghỉ' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(prev, cur) => prev.breakMode !== cur.breakMode || prev.overtimeTimeRange !== cur.overtimeTimeRange || prev.breakMinutes !== cur.breakMinutes}>
+            {() => {
+              const breakMode = overtimeNoteForm.getFieldValue('breakMode') || 'auto'
+              const range = overtimeNoteForm.getFieldValue('overtimeTimeRange') || []
+              const [tf, tt] = range
+              const breakMinutes = overtimeNoteForm.getFieldValue('breakMinutes')
+              const offDay = selectedRowKeys.length > 0
+                ? isOffDayDate(
+                  (Array.isArray(reportData) ? reportData : []).find((r) => r?.id === selectedRowKeys[0])?.execution_date,
+                  scheduleConfig,
+                )
+                : false
+              const preview = (tf && tt)
+                ? previewOtHours({
+                  timeFrom: tf,
+                  timeTo: tt,
+                  breakMode,
+                  breakMinutes,
+                  isOffDay: offDay,
+                  config: scheduleConfig,
+                })
+                : null
+              return (
+                <>
+                  {breakMode === 'manual' && (
+                    <Form.Item
+                      label="Thời gian nghỉ trong khoảng OT"
+                      name="breakMinutes"
+                      rules={[{ required: true, message: 'Nhập phút nghỉ' }]}
+                      extra="Không tính vào số giờ OT."
+                    >
+                      <InputNumber min={0} max={240} step={15} style={{ width: '100%' }} addonAfter="phút" />
+                    </Form.Item>
+                  )}
+                  {preview && (
+                    <Alert
+                      type="success"
+                      showIcon
+                      style={{ marginBottom: 12 }}
+                      message={`OT thực tế: ${preview.otHours}h (gộp ${preview.grossHours}h − nghỉ ${preview.breakMinutes}p)`}
+                    />
+                  )}
+                </>
+              )
+            }}
           </Form.Item>
           <Form.Item label="Ghi chú" name="note">
             <Input.TextArea rows={3} placeholder="Mô tả công việc ngoài giờ (tùy chọn)" />
