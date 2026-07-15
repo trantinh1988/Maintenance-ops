@@ -46,7 +46,43 @@ logger = logging.getLogger(__name__)
 # ─── Permission helpers ───────────────────────────────────────────────────────
 
 def _is_admin_or_manager(user):
-    return user.role in ('admin', 'manager')
+    return bool(user) and user.role in ('admin', 'manager')
+
+
+def _user_has_module_action(user, module, action='view'):
+    """Kiểm tra ma trận quyền (Role / user.permissions)."""
+    if not user:
+        return False
+    if _is_admin_or_manager(user):
+        return True
+    try:
+        from .services.role_permissions import resolve_effective_permissions
+        perms = resolve_effective_permissions(user) or {}
+    except Exception:
+        perms = getattr(user, 'permissions', None) or {}
+    if not isinstance(perms, dict):
+        return False
+    mod = perms.get(module)
+    return isinstance(mod, dict) and mod.get(action) is True
+
+
+def _can_access_hr_attendance(user, *, write=False):
+    """
+    Quyền tab Chấm công / Ngoài giờ OT.
+    - admin / manager: đầy đủ
+    - role HR (hoặc role tùy chỉnh) có hr_attendance.view|edit|create
+    Sync OT cần quyền view (tab tự sync khi mở).
+    """
+    if _is_admin_or_manager(user):
+        return True
+    if _user_has_module_action(user, 'hr_attendance', 'view'):
+        return True
+    if write:
+        return (
+            _user_has_module_action(user, 'hr_attendance', 'edit')
+            or _user_has_module_action(user, 'hr_attendance', 'create')
+        )
+    return False
 
 
 class IsAdminOrManager(IsAuthenticated):
@@ -56,6 +92,16 @@ class IsAdminOrManager(IsAuthenticated):
         if request.method in ('GET', 'HEAD', 'OPTIONS'):
             return True
         return _is_admin_or_manager(request.user)
+
+
+class IsHRAttendanceAccess(IsAuthenticated):
+    """Cho phép admin/manager và role có quyền hr_attendance (vd. HR)."""
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        write = request.method not in ('GET', 'HEAD', 'OPTIONS')
+        return _can_access_hr_attendance(request.user, write=write)
 
 
 # ─── 1. TERMINATE ACTION trên UserViewSet ────────────────────────────────────
@@ -548,9 +594,11 @@ class OvertimeRecordViewSet(viewsets.ReadOnlyModelViewSet):
     Danh sách OT — chỉ xem. Dữ liệu được populate bởi sync action.
     GET ?year=2026&month=7
     GET ?employee=5&year=2026
+
+    Quyền: admin/manager hoặc role có hr_attendance (vd. HR).
     """
     serializer_class = OvertimeRecordSerializer
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [IsHRAttendanceAccess]
     pagination_class = None
     filter_backends = []
 
@@ -587,7 +635,7 @@ class OvertimeRecordViewSet(viewsets.ReadOnlyModelViewSet):
         Body: { "year": 2026, "month": 7 }   (optional)
         Quét Lịch công tác → cập nhật bảng OT.
         """
-        if not _is_admin_or_manager(request.user):
+        if not _can_access_hr_attendance(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         year = request.data.get('year')
