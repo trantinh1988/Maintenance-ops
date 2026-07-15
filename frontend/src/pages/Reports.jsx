@@ -2101,6 +2101,16 @@ const Reports = () => {
     setPagination((p) => ({ ...p, current: 1 }))
   }
 
+  const activeQuickDateDays = (() => {
+    if (!dateRange || dateRange.length !== 2 || !dateRange[0] || !dateRange[1]) return null
+    const today = dayjs().startOf('day')
+    const start = dateRange[0].startOf('day')
+    const end = dateRange[1].startOf('day')
+    if (!end.isSame(today, 'day')) return null
+    const days = end.diff(start, 'day') + 1
+    return [1, 3, 7, 30].includes(days) ? days : null
+  })()
+
   // Xử lý chỉnh sửa nhân viên cho một lịch trình
   const handleEditEmployees = (record) => {
     if (!record) return
@@ -2718,8 +2728,20 @@ const Reports = () => {
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
       >
-        <div className="page-action-bar page-action-bar-with-year">
+        <div className="page-action-bar work-schedule-action-bar">
           <div className="page-pill-toolbar page-pill-toolbar-left">
+            <div className="work-schedule-year-control">
+              <span>Năm:</span>
+              <Select
+                value={availableYearsFromData.length > 0 && availableYearsFromData.includes(activeOperatingYear) ? activeOperatingYear : (availableYearsFromData[0] ?? dayjs().year())}
+                onChange={(year) => setActiveOperatingYear(year)}
+                options={
+                  availableYearsFromData.length > 0
+                    ? availableYearsFromData.map((y) => ({ label: String(y), value: y }))
+                    : [{ label: String(dayjs().year()), value: dayjs().year() }]
+                }
+              />
+            </div>
             <Button
               icon={<FilterOutlined />}
               onClick={() => setFilterVisible(!filterVisible)}
@@ -2735,19 +2757,6 @@ const Reports = () => {
             >
               Làm mới
             </Button>
-          </div>
-          <div className="page-pill-toolbar page-pill-toolbar-center">
-            <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-            <Select
-              value={availableYearsFromData.length > 0 && availableYearsFromData.includes(activeOperatingYear) ? activeOperatingYear : (availableYearsFromData[0] ?? dayjs().year())}
-              onChange={(year) => setActiveOperatingYear(year)}
-              style={{ minWidth: 130 }}
-              options={
-                availableYearsFromData.length > 0
-                  ? availableYearsFromData.map((y) => ({ label: String(y), value: y }))
-                  : [{ label: String(dayjs().year()), value: dayjs().year() }]
-              }
-            />
           </div>
           <div className="page-pill-toolbar page-pill-toolbar-right">
             <Button
@@ -2776,44 +2785,45 @@ const Reports = () => {
           </div>
         </div>
 
-        {/* Quick stats — compact inline */}
         {activeTab === 'employee' && (
-          <>
-            <ConstructionWorkStatsBar statusCounts={reportStatusCounts} />
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 8,
-                marginBottom: filterVisible ? 12 : 0,
-                alignItems: 'center',
-              }}
-            >
-            {[
-              { label: 'Hôm nay', value: quickDateStats.today, days: 1, color: '#1890ff' },
-              { label: '3 ngày', value: quickDateStats.last3, days: 3, color: '#52c41a' },
-              { label: '7 ngày', value: quickDateStats.last7, days: 7, color: '#faad14' },
-              { label: '30 ngày', value: quickDateStats.last30, days: 30, color: '#722ed1' },
-            ].map(({ label, value, days, color }) => (
-              <Button
-                key={label}
-                size="small"
-                type="text"
-                onClick={() => applyQuickDateRange(days)}
-                style={{
-                  border: `1px solid ${color}33`,
-                  borderRadius: 8,
-                  padding: '4px 12px',
-                  height: 'auto',
-                  background: `${color}08`,
-                }}
-              >
-                <span style={{ color: '#666', marginRight: 6 }}>{label}:</span>
-                <strong style={{ color, fontSize: 15 }}>{value}</strong>
-              </Button>
-            ))}
+          <div
+            className="work-schedule-summary"
+            style={{ marginBottom: filterVisible ? 12 : 0 }}
+          >
+            <div className="work-schedule-summary-row">
+              <span className="work-schedule-summary-label">Thời gian</span>
+              <div className="work-schedule-quick-dates">
+                {[
+                  { label: 'Hôm nay', value: quickDateStats.today, days: 1, color: '#1890ff' },
+                  { label: '3 ngày', value: quickDateStats.last3, days: 3, color: '#52c41a' },
+                  { label: '7 ngày', value: quickDateStats.last7, days: 7, color: '#faad14' },
+                  { label: '30 ngày', value: quickDateStats.last30, days: 30, color: '#722ed1' },
+                ].map(({ label, value, days, color }) => {
+                  const isActive = activeQuickDateDays === days
+                  return (
+                    <Button
+                      key={label}
+                      type="text"
+                      onClick={() => applyQuickDateRange(days)}
+                      className={`work-schedule-quick-date-btn${isActive ? ' is-active' : ''}`}
+                      style={{
+                        borderColor: isActive ? color : `${color}44`,
+                        background: isActive ? `${color}18` : `${color}0a`,
+                        color,
+                      }}
+                    >
+                      <span className="ws-qd-label">{label}:</span>
+                      <span className="ws-qd-value" style={{ color }}>{value}</span>
+                    </Button>
+                  )
+                })}
+              </div>
             </div>
-          </>
+            <div className="work-schedule-summary-row">
+              <span className="work-schedule-summary-label">Trạng thái</span>
+              <ConstructionWorkStatsBar statusCounts={reportStatusCounts} />
+            </div>
+          </div>
         )}
 
         {filterVisible && (
