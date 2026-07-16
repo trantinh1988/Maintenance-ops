@@ -107,6 +107,16 @@ def _movement_context_valid(movement, d):
 
     ctx = movement.work_context_type
     if ctx == EquipmentMovement.WORK_CONTEXT_AD_HOC:
+        # Xuất kho dự án không gắn CV: nếu dự án không thuộc danh sách công trình → tên dự án
+        if movement.project_id and not movement.building_id:
+            p = movement.project
+            if p and not p.building_id:
+                return True, _loc(
+                    project_id=p.id,
+                    project_name=p.name,
+                    region=movement.region_snapshot,
+                    source_label='Phiếu mượn – dự án',
+                )
         return False, None
 
     if ctx == EquipmentMovement.WORK_CONTEXT_PERSONNEL_TASK and movement.personnel_task_id:
@@ -219,6 +229,27 @@ def _pick_with_conflict_rules(candidates, movement):
                 return filtered[0], []
 
     return None, filtered
+
+
+def _project_loc_without_building(movement, asset):
+    """
+    Dự án không gắn công trình (không thuộc danh sách công trình):
+    dùng tên dự án thay cho nhãn ambiguous kiểu "Nhiều điểm (Tab Phân công)".
+    """
+    project = None
+    if movement and movement.project_id:
+        if movement.building_id:
+            return None
+        project = movement.project
+    elif asset and asset.current_project_id and not asset.current_building_id:
+        project = asset.current_project
+    if not project or project.building_id:
+        return None
+    return _loc(
+        project_id=project.id,
+        project_name=project.name,
+        source_label='Phiếu mượn – dự án',
+    )
 
 
 def _daily_staffing_locs(holder_id, d):
@@ -397,6 +428,11 @@ def resolve_asset_live_location(asset, on_date=None):
         base.update({'location_status': 'resolved', 'priority_used': 2})
         return base
     if amb:
+        project_loc = _project_loc_without_building(movement, asset)
+        if project_loc:
+            base.update(project_loc)
+            base.update({'location_status': 'resolved', 'priority_used': 2, 'sources': amb})
+            return base
         base.update({
             'location_status': 'ambiguous',
             'priority_used': 2,

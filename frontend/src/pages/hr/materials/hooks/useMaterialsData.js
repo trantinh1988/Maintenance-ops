@@ -140,11 +140,13 @@ export default function useMaterialsData() {
       const usersData = getResponseData(uRes)
       let projectsData = getResponseData(pRes)
       projectsData = Array.isArray(projectsData) ? projectsData : projectsData?.results || []
+      // Chỉ dự án Đang thực hiện (Xuất kho / Chuyển tới Dự án).
+      projectsData = projectsData.filter((p) => p.status === 'in_progress')
       if (!projectsData.length) {
         const allP = await api.get('/projects/', { params: { page_size: 100 } })
         const allData = getResponseData(allP)
-        projectsData = (Array.isArray(allData) ? allData : allData?.results || []).filter((p) =>
-          ['in_progress', 'planning', 'pending_acceptance'].includes(p.status)
+        projectsData = (Array.isArray(allData) ? allData : allData?.results || []).filter(
+          (p) => p.status === 'in_progress',
         )
       }
       let cwData = getResponseData(cRes)

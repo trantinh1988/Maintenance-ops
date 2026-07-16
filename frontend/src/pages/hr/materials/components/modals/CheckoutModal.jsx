@@ -87,10 +87,12 @@ const CheckoutModal = ({
             <Select
               showSearch
               optionFilterProp="label"
-              options={projects.map((p) => ({
-                value: p.id,
-                label: `${p.code || ''} ${p.name}`.trim(),
-              }))}
+              options={projects
+                .filter((p) => p.status === 'in_progress')
+                .map((p) => ({
+                  value: p.id,
+                  label: `${p.code || ''} ${p.name}`.trim(),
+                }))}
             />
           </Form.Item>
         )}
