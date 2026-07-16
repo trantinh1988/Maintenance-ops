@@ -35,6 +35,7 @@ export function buildInventoryColumns({
   onOpenTransfer,
   onLifecycleAction,
   onOpenAssetHistory,
+  onUpdateNotes,
 }) {
   return [
     {
@@ -102,18 +103,38 @@ export function buildInventoryColumns({
         ),
     },
     {
-      title: 'Model / Serial',
-      key: 'ms',
-      width: 140,
+      title: 'Ghi chú',
+      dataIndex: 'notes',
+      key: 'notes',
+      width: 180,
       ellipsis: true,
-      render: (_, row) =>
-        row.is_category ? (
-          <Text type="secondary">—</Text>
-        ) : (
-          <Text type="secondary" ellipsis>
-            {[row.model, row.serial_number].filter(Boolean).join(' · ') || '—'}
+      render: (notes, row) => {
+        if (row.is_category) return <Text type="secondary">—</Text>
+        if (!canEdit || !onUpdateNotes) {
+          return (
+            <Text type="secondary" ellipsis title={notes || undefined}>
+              {notes || '—'}
+            </Text>
+          )
+        }
+        return (
+          <Text
+            className="materials-notes-cell"
+            type="secondary"
+            ellipsis
+            title={notes ? `${notes} (nhấp để sửa)` : 'Nhấp để sửa'}
+            style={{ cursor: 'pointer', display: 'block', minHeight: 22 }}
+            editable={{
+              tooltip: false,
+              triggerType: ['text'],
+              icon: <span />,
+              onChange: (value) => onUpdateNotes(row, value),
+            }}
+          >
+            {notes || '—'}
           </Text>
-        ),
+        )
+      },
     },
     {
       title: 'Trạng thái',

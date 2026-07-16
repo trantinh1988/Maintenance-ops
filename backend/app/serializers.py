@@ -2381,6 +2381,7 @@ class EquipmentAssetListSerializer(serializers.ModelSerializer):
         model = EquipmentAsset
         fields = [
             'id', 'category', 'category_name', 'asset_code', 'name', 'model', 'serial_number',
+            'notes',
             'system_type', 'system_type_name',
             'lifecycle_status', 'lifecycle_status_display',
             'condition_on_hand', 'status',
@@ -2428,6 +2429,7 @@ class EquipmentAssetSerializer(serializers.ModelSerializer):
 class EquipmentMovementListSerializer(serializers.ModelSerializer):
     asset_code = serializers.CharField(source='asset.asset_code', read_only=True)
     asset_name = serializers.CharField(source='asset.name', read_only=True)
+    asset_notes = serializers.CharField(source='asset.notes', read_only=True, default='')
     category_id = serializers.IntegerField(source='asset.category_id', read_only=True, default=None)
     category_name = serializers.CharField(source='asset.category.name', read_only=True, default=None)
     borrower_name = serializers.CharField(source='borrower.full_name', read_only=True, default=None)
@@ -2439,11 +2441,12 @@ class EquipmentMovementListSerializer(serializers.ModelSerializer):
         model = EquipmentMovement
         fields = [
             'id', 'code', 'slip_code', 'return_slip_code', 'movement_type', 'status',
-            'asset', 'asset_code', 'asset_name', 'category_id', 'category_name',
+            'asset', 'asset_code', 'asset_name', 'asset_notes', 'category_id', 'category_name',
             'destination_type', 'project', 'project_name', 'building', 'building_name',
             'borrower', 'borrower_name',
             'checkout_at', 'expected_return_at', 'actual_return_at',
             'condition_out', 'condition_in', 'damage_flag', 'replace_flag',
+            'handover_notes_out', 'handover_notes_in',
             'purpose_label', 'region_snapshot', 'maintenance_dot',
             'linked_repair', 'is_overdue', 'created_at',
         ]

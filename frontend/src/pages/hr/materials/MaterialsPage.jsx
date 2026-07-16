@@ -211,8 +211,6 @@ const MaterialsPage = () => {
       const payload = {
         name: values.name,
         category: values.category || assetModal.categoryId || null,
-        model: values.model || '',
-        serial_number: values.serial_number || '',
         notes: values.notes || '',
       }
       const code = (values.asset_code || '').trim()
@@ -352,11 +350,27 @@ const MaterialsPage = () => {
       category: asset.category,
       name: asset.name,
       asset_code: asset.asset_code,
-      model: asset.model,
-      serial_number: asset.serial_number,
       notes: asset.notes,
     })
     setAssetModal({ open: true, categoryId: asset.category, editing: asset })
+  }
+
+  const handleUpdateNotes = async (asset, notes) => {
+    const next = (notes || '').trim()
+    const normalized = next === '—' ? '' : next
+    if ((asset.notes || '') === normalized) return
+    try {
+      await api.patch(`/equipment-assets/${asset.id}/`, { notes: normalized })
+      message.success('Đã cập nhật ghi chú')
+      refreshInventory()
+    } catch (err) {
+      const data = err?.response?.data
+      message.error(
+        typeof data === 'object' && data
+          ? Object.values(data).flat().join(' ')
+          : data?.detail || 'Không cập nhật được ghi chú',
+      )
+    }
   }
 
   const handleSelectedEdit = () => {
@@ -478,6 +492,7 @@ const MaterialsPage = () => {
           onOpenTransfer={openTransferModal}
           onLifecycleAction={handleLifecycleAction}
           onOpenAssetHistory={openAssetHistory}
+          onUpdateNotes={handleUpdateNotes}
         />
       ),
     },

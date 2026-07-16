@@ -134,7 +134,7 @@ export async function exportSlipExcel(slip) {
           'Mã TB': r.asset_code || '',
           'Tên thiết bị': r.asset_name || '',
           'Loại VT': r.category_name || '',
-          Model: r.model || '',
+          'Ghi chú': r.handover_notes_in || r.asset_notes || '',
           'Tình trạng trả': r.condition_in || '',
           'Ngày trả': r.actual_return_at
             ? dayjs(r.actual_return_at).format('DD/MM/YYYY HH:mm')
@@ -147,7 +147,7 @@ export async function exportSlipExcel(slip) {
           'Mã TB': r.asset_code || '',
           'Tên thiết bị': r.asset_name || '',
           'Loại VT': r.category_name || '',
-          Model: r.model || '',
+          'Ghi chú': r.handover_notes_out || r.asset_notes || '',
           TT: r.status === 'closed' ? 'Đã trả' : 'Đang mượn',
           'Hạn trả': r.expected_return_at
             ? dayjs(r.expected_return_at).format('DD/MM/YYYY HH:mm')
@@ -188,6 +188,7 @@ export function exportSlipPdf(slip) {
       <td>${r.asset_code || ''}</td>
       <td>${r.asset_name || ''}</td>
       <td>${r.category_name || ''}</td>
+      <td>${r.handover_notes_in || r.asset_notes || '—'}</td>
       <td>${r.condition_in || '—'}</td>
       <td>${r.actual_return_at ? dayjs(r.actual_return_at).format('DD/MM/YYYY HH:mm') : '—'}</td>
       <td>${r.damage_flag ? 'Hư' : r.replace_flag ? 'Thay' : 'OK'}</td>
@@ -202,6 +203,7 @@ export function exportSlipPdf(slip) {
       <td>${r.asset_code || ''}</td>
       <td>${r.asset_name || ''}</td>
       <td>${r.category_name || ''}</td>
+      <td>${r.handover_notes_out || r.asset_notes || '—'}</td>
       <td>${r.status === 'closed' ? 'Đã trả' : 'Đang mượn'}</td>
       <td>${r.expected_return_at ? dayjs(r.expected_return_at).format('DD/MM/YYYY HH:mm') : '—'}</td>
     </tr>`
@@ -228,9 +230,9 @@ export function exportSlipPdf(slip) {
       <div><b>Số lượng:</b> ${slip.item_count || rows.length} thiết bị</div>`
   const tableHead = isReturn
     ? `<th>STT</th><th>Mã TB</th><th>Tên thiết bị</th><th>Loại VT</th>
-       <th>TT trả</th><th>Ngày trả</th><th>Ghi chú</th>`
+       <th>Ghi chú</th><th>TT trả</th><th>Ngày trả</th><th>Tình trạng</th>`
     : `<th>STT</th><th>Mã TB</th><th>Tên thiết bị</th><th>Loại VT</th>
-       <th>TT</th><th>Hạn trả</th>`
+       <th>Ghi chú</th><th>TT</th><th>Hạn trả</th>`
   const signHtml = isReturn
     ? `<div><p>Người trả</p><br/><br/><p>(Ký, ghi rõ họ tên)</p></div>
        <div><p>Thủ kho / Người nhận</p><br/><br/><p>(Ký, ghi rõ họ tên)</p></div>`
@@ -269,8 +271,7 @@ export function flattenAssetsForExport(tableRows) {
         Loại: cat.name,
         'Mã kho': a.asset_code,
         'Tên thiết bị': a.name,
-        Model: a.model || '',
-        Serial: a.serial_number || '',
+        'Ghi chú': a.notes || '',
         'Trạng thái': LIFECYCLE_LABELS[a.lifecycle_status]?.text || a.lifecycle_status || '',
         'Đang tại': a.live_location_display || a.current_building_name || a.current_project_name || '',
         'Người giữ': a.current_holder_name || '',
@@ -319,8 +320,7 @@ export function exportAssetListPdf(tableRows) {
       <td>${r['Loại'] || ''}</td>
       <td>${r['Mã kho'] || ''}</td>
       <td>${r['Tên thiết bị'] || ''}</td>
-      <td>${r.Model || ''}</td>
-      <td>${r.Serial || ''}</td>
+      <td>${r['Ghi chú'] || ''}</td>
       <td>${r['Trạng thái'] || ''}</td>
       <td>${r['Đang tại'] || ''}</td>
       <td>${r['Người giữ'] || ''}</td>
@@ -339,8 +339,8 @@ export function exportAssetListPdf(tableRows) {
     <h2>DANH SÁCH VẬT TƯ KHO</h2>
     <div class="meta">Xuất lúc: ${dayjs().format('DD/MM/YYYY HH:mm')}</div>
     <table><thead><tr>
-      <th>STT</th><th>Loại</th><th>Mã</th><th>Tên</th><th>Model</th>
-      <th>Serial</th><th>Trạng thái</th><th>Đang tại</th><th>Người giữ</th>
+      <th>STT</th><th>Loại</th><th>Mã</th><th>Tên</th><th>Ghi chú</th>
+      <th>Trạng thái</th><th>Đang tại</th><th>Người giữ</th>
     </tr></thead><tbody>${bodyRows}</tbody></table>
     </body></html>`)
   w.document.close()

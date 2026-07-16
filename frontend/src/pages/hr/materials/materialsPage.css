@@ -407,6 +407,15 @@
   font-size: 12px;
 }
 
+/* Ghi chú: nhấp vào chữ để sửa, không hiện icon Edit */
+.materials-notes-cell.ant-typography-edit-content,
+.materials-notes-cell {
+  cursor: pointer;
+}
+.materials-notes-cell .ant-typography-edit {
+  display: none !important;
+}
+
 .materials-loc-one-line {
   display: block;
   white-space: nowrap;

@@ -24,12 +24,6 @@ const AssetFormModal = ({ open, editing, categories, form, onOk, onCancel }) => 
       <Form.Item name="asset_code" label="Mã kho (để trống = tự sinh)">
         <Input placeholder="TB-2026-0001" disabled={Boolean(editing)} />
       </Form.Item>
-      <Form.Item name="model" label="Model">
-        <Input />
-      </Form.Item>
-      <Form.Item name="serial_number" label="Số serial">
-        <Input />
-      </Form.Item>
       <Form.Item name="notes" label="Ghi chú">
         <Input.TextArea rows={2} />
       </Form.Item>

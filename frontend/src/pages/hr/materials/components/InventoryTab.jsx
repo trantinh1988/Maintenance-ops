@@ -25,6 +25,7 @@ const InventoryTab = ({
   onOpenTransfer,
   onLifecycleAction,
   onOpenAssetHistory,
+  onUpdateNotes,
 }) => {
   // Cây nhẹ: không tự mở rộng — người dùng mở loại khi cần.
   const [expandedRowKeys, setExpandedRowKeys] = useState([])
@@ -46,6 +47,7 @@ const InventoryTab = ({
         onOpenTransfer,
         onLifecycleAction,
         onOpenAssetHistory,
+        onUpdateNotes,
       }),
     [
       canCreate,
@@ -62,6 +64,7 @@ const InventoryTab = ({
       onOpenTransfer,
       onLifecycleAction,
       onOpenAssetHistory,
+      onUpdateNotes,
     ]
   )
 

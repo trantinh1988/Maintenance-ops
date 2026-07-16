@@ -588,9 +588,11 @@ def checkout_asset(*, asset_id, actor, data):
     asset.current_holder_id = borrower_id
     asset.current_movement = movement
     asset.condition_on_hand = movement.condition_out
+    # Đồng bộ ghi chú bàn giao lên cột Ghi chú danh sách vật tư (có thể sửa sau).
+    asset.notes = data.get('handover_notes_out') or ''
     asset.save(update_fields=[
         'lifecycle_status', 'current_project', 'current_building',
-        'current_holder', 'current_movement', 'condition_on_hand', 'updated_at',
+        'current_holder', 'current_movement', 'condition_on_hand', 'notes', 'updated_at',
     ])
     return movement
 
