@@ -242,7 +242,7 @@ export const NAVIGATION_TREE = [
     module: 'materials',
     actions: CRUD_ACTIONS,
     routes: ['/materials'],
-    // Cùng cấp với Quản lý Nhân sự — gán quyền cho vai trò Thủ kho sau
+    // Vai trò Thủ kho (warehouse_keeper): dashboard + materials CRUD
   },
   {
     key: 'system-group',
