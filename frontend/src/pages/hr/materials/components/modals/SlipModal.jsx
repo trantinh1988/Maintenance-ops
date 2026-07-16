@@ -1,7 +1,12 @@
 import { Button, Modal, Table, Tag, Typography } from 'antd'
 import { FileExcelOutlined, FilePdfOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { DEST_TYPE_LABELS, MOVEMENT_STATUS_LABELS, CONDITION_LABELS } from '../../constants'
+import {
+  CONDITION_LABELS,
+  DEST_TYPE_COLORS,
+  DEST_TYPE_LABELS,
+  MOVEMENT_STATUS_LABELS,
+} from '../../constants'
 import { exportSlipExcel, exportSlipPdf } from '../../utils/exportMaterials'
 
 const { Text } = Typography
@@ -57,7 +62,9 @@ const SlipModal = ({ open, loading, data, onCancel }) => (
           <div>
             <span className="mat-meta-label">Loại xuất</span>
             <span className="mat-meta-value">
-              {DEST_TYPE_LABELS[data.destination_type] || data.destination_type || '—'}
+              <Tag color={DEST_TYPE_COLORS[data.destination_type] || 'default'}>
+                {DEST_TYPE_LABELS[data.destination_type] || data.destination_type || '—'}
+              </Tag>
             </span>
           </div>
           {data.slip_type === 'return' ? (

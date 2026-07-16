@@ -44,3 +44,44 @@ export const CONDITION_LABELS = {
   fair: 'Khá',
   damaged: 'Hư hỏng',
 }
+
+/** Bảng màu cố định cho loại vật tư — lặp theo index/id để dễ nhận diện. */
+export const CATEGORY_COLOR_PALETTE = [
+  { key: 'teal', tag: 'cyan', ink: '#0f766e', soft: '#ecfeff', border: '#5eead4' },
+  { key: 'blue', tag: 'blue', ink: '#1d4ed8', soft: '#eff6ff', border: '#93c5fd' },
+  { key: 'violet', tag: 'purple', ink: '#6d28d9', soft: '#f5f3ff', border: '#c4b5fd' },
+  { key: 'amber', tag: 'gold', ink: '#b45309', soft: '#fffbeb', border: '#fcd34d' },
+  { key: 'rose', tag: 'magenta', ink: '#be185d', soft: '#fdf2f8', border: '#f9a8d4' },
+  { key: 'orange', tag: 'orange', ink: '#c2410c', soft: '#fff7ed', border: '#fdba74' },
+  { key: 'green', tag: 'green', ink: '#15803d', soft: '#f0fdf4', border: '#86efac' },
+  { key: 'indigo', tag: 'geekblue', ink: '#3730a3', soft: '#eef2ff', border: '#a5b4fc' },
+  { key: 'red', tag: 'red', ink: '#b91c1c', soft: '#fef2f2', border: '#fca5a5' },
+  { key: 'slate', tag: 'default', ink: '#334155', soft: '#f8fafc', border: '#cbd5e1' },
+]
+
+/**
+ * Màu nhận diện theo loại vật tư.
+ * Ưu tiên index trong danh sách (ổn định khi sắp xếp cố định); fallback hash theo id.
+ */
+export function getCategoryColor(categoryId, index) {
+  const palette = CATEGORY_COLOR_PALETTE
+  if (typeof index === 'number' && index >= 0) {
+    return palette[index % palette.length]
+  }
+  const n = Number(categoryId)
+  if (Number.isFinite(n) && n > 0) {
+    return palette[n % palette.length]
+  }
+  let hash = 0
+  const s = String(categoryId ?? '')
+  for (let i = 0; i < s.length; i += 1) hash = (hash + s.charCodeAt(i) * (i + 1)) % palette.length
+  return palette[hash]
+}
+
+export const DEST_TYPE_COLORS = {
+  project: 'blue',
+  maintenance: 'cyan',
+  incident: 'purple',
+  construction: 'geekblue',
+  repair: 'orange',
+}

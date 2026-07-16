@@ -9782,8 +9782,23 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
 
         return qs.order_by('-timestamp')
 
+    def _serialize_item(self, item):
+        return {
+            'id': item.id,
+            'timestamp': item.timestamp.isoformat() if item.timestamp else None,
+            'user_id': item.user_id,
+            'user_display': item.user_display,
+            'action': item.action,
+            'action_display': item.get_action_display(),
+            'module': item.module,
+            'module_display': item.module_display,
+            'object_id': item.object_id,
+            'object_name': item.object_name,
+            'description': item.description,
+            'ip_address': item.ip_address,
+        }
+
     def list(self, request, *args, **kwargs):
-        from .models import ActivityLog
         qs = self.get_queryset()
 
         # Pagination thủ công
@@ -9794,22 +9809,7 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
         end = start + page_size
         items = qs[start:end]
 
-        data = []
-        for item in items:
-            data.append({
-                'id': item.id,
-                'timestamp': item.timestamp.isoformat() if item.timestamp else None,
-                'user_id': item.user_id,
-                'user_display': item.user_display,
-                'action': item.action,
-                'action_display': item.get_action_display(),
-                'module': item.module,
-                'module_display': item.module_display,
-                'object_id': item.object_id,
-                'object_name': item.object_name,
-                'description': item.description,
-                'ip_address': item.ip_address,
-            })
+        data = [self._serialize_item(item) for item in items]
 
         return Response({
             'count': total,
@@ -9817,4 +9817,71 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
             'page_size': page_size,
             'results': data,
         })
+
+    @action(detail=False, methods=['get'], url_path='export')
+    def export(self, request):
+        """
+        Xuất nhật ký ra file TXT theo điều kiện lọc hiện tại.
+        Không có filter → xuất toàn bộ (trong phạm vi lưu trữ 90 ngày).
+        """
+        from django.http import HttpResponse
+        from django.utils import timezone
+
+        qs = self.get_queryset()
+        total = qs.count()
+
+        # Giới hạn an toàn để tránh xuất quá lớn
+        MAX_EXPORT = 50000
+        items = list(qs[:MAX_EXPORT])
+
+        params = request.query_params
+        filter_parts = []
+        if params.get('start_date') or params.get('end_date'):
+            filter_parts.append(
+                f"Khoảng ngày: {params.get('start_date') or '...'} → {params.get('end_date') or '...'}"
+            )
+        if params.get('month') or params.get('year'):
+            filter_parts.append(
+                f"Tháng/Năm: {params.get('month') or '...'}/{params.get('year') or '...'}"
+            )
+        if params.get('module'):
+            filter_parts.append(f"Module: {params.get('module')}")
+        if params.get('action'):
+            filter_parts.append(f"Hành động: {params.get('action')}")
+        if params.get('search'):
+            filter_parts.append(f"Tìm kiếm: {params.get('search')}")
+        if params.get('user_id'):
+            filter_parts.append(f"User ID: {params.get('user_id')}")
+
+        now = timezone.localtime(timezone.now())
+        lines = [
+            '=' * 80,
+            'NHẬT KÝ HOẠT ĐỘNG HỆ THỐNG (Activity Log)',
+            f'Xuất lúc: {now.strftime("%d/%m/%Y %H:%M:%S")}',
+            f'Điều kiện lọc: {"; ".join(filter_parts) if filter_parts else "Không (xuất toàn bộ)"}',
+            f'Tổng số bản ghi: {total}' + (f' (xuất tối đa {MAX_EXPORT})' if total > MAX_EXPORT else ''),
+            '=' * 80,
+            '',
+        ]
+
+        for idx, item in enumerate(items, start=1):
+            ts = timezone.localtime(item.timestamp).strftime('%d/%m/%Y %H:%M:%S') if item.timestamp else ''
+            lines.append(f'[{idx}] {ts}')
+            lines.append(f'  Người thực hiện : {item.user_display or "Hệ thống"}')
+            lines.append(f'  Hành động       : {item.get_action_display()} ({item.action})')
+            lines.append(f'  Module          : {item.module_display or item.module}')
+            lines.append(f'  Đối tượng       : {item.object_name or "—"}')
+            lines.append(f'  Mô tả           : {item.description or "—"}')
+            lines.append(f'  IP              : {item.ip_address or "—"}')
+            lines.append('-' * 80)
+
+        content = '\n'.join(lines) + '\n'
+        # BOM để Windows Notepad đọc UTF-8 đúng
+        response = HttpResponse(
+            '\ufeff' + content,
+            content_type='text/plain; charset=utf-8',
+        )
+        filename = f'activity_log_{now.strftime("%Y%m%d_%H%M%S")}.txt'
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
 

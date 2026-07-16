@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Badge, Card, Form, Tabs, message } from 'antd'
 import { FolderOutlined, HistoryOutlined, WarningOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -20,8 +21,15 @@ import AssetHistoryModal from './components/modals/AssetHistoryModal'
 import { exportAssetListExcel, exportAssetListPdf } from './utils/exportMaterials'
 import './materialsPage.css'
 
+const MATERIALS_TABS = new Set(['assets', 'history', 'overdue'])
+
 const MaterialsPage = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('materials')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialTab = MATERIALS_TABS.has(searchParams.get('tab'))
+    ? searchParams.get('tab')
+    : 'assets'
+  const [activeTab, setActiveTab] = useState(initialTab)
   const {
     stats,
     treeData,
@@ -455,9 +463,26 @@ const MaterialsPage = () => {
     }
   }
 
+  useEffect(() => {
+    const tab = searchParams.get('tab')
+    if (MATERIALS_TABS.has(tab) && tab !== activeTab) {
+      setActiveTab(tab)
+    }
+  }, [searchParams, activeTab])
+
+  useEffect(() => {
+    if (activeTab === 'overdue') ensureOverdueLoaded()
+    if (activeTab === 'history') ensureHistoryLoaded()
+  }, [activeTab, ensureOverdueLoaded, ensureHistoryLoaded])
+
   const handleTabChange = (key) => {
+    setActiveTab(key)
     if (key === 'overdue') ensureOverdueLoaded()
     if (key === 'history') ensureHistoryLoaded()
+    const next = new URLSearchParams(searchParams)
+    if (key === 'assets') next.delete('tab')
+    else next.set('tab', key)
+    setSearchParams(next, { replace: true })
   }
 
   const tabItems = [
@@ -552,7 +577,12 @@ const MaterialsPage = () => {
       <MaterialsStats stats={stats} categoryCount={categories.length} />
 
       <Card className="materials-panel">
-        <Tabs className="materials-tabs" items={tabItems} onChange={handleTabChange} />
+        <Tabs
+          className="materials-tabs"
+          activeKey={activeTab}
+          items={tabItems}
+          onChange={handleTabChange}
+        />
       </Card>
 
       <SlipModal

@@ -1,7 +1,12 @@
 import { Badge, Button, Popconfirm, Space, Table, Tag, Typography, message } from 'antd'
 import { DeleteOutlined, PrinterOutlined, WarningOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { DEST_TYPE_LABELS, MOVEMENT_STATUS_LABELS, CONDITION_LABELS } from '../constants'
+import {
+  CONDITION_LABELS,
+  DEST_TYPE_COLORS,
+  DEST_TYPE_LABELS,
+  MOVEMENT_STATUS_LABELS,
+} from '../constants'
 
 const { Text } = Typography
 
@@ -176,7 +181,9 @@ export function buildHistoryTaskColumns({
       dataIndex: 'destination_type',
       width: 100,
       render: (v) => (
-        <Tag color="geekblue">{DEST_TYPE_LABELS[v] || v || '—'}</Tag>
+        <Tag color={DEST_TYPE_COLORS[v] || 'default'}>
+          {DEST_TYPE_LABELS[v] || v || '—'}
+        </Tag>
       ),
     },
     {

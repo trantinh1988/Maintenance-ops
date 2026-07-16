@@ -45,7 +45,11 @@ import {
   InboxOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
-import { filterMenuItems } from '../../utils/permissions'
+import {
+  filterMenuItems,
+  isProjectManagerRole,
+  isWarehouseKeeperRole,
+} from '../../utils/permissions'
 import { buildSidebarMenuItems } from '../../utils/navigationConfig'
 import api, { getResponseData } from '../../utils/api'
 import { fetchDashboardSummary, getStoredOperatingYear, peekDashboardSummaryCache } from '../../utils/apiCache'
@@ -111,6 +115,8 @@ const AppLayout = () => {
   const pageHeading = resolvePageHeading(location.pathname)
   const [overdueCount, setOverdueCount] = useState(0)
   const [overdueItems, setOverdueItems] = useState([])
+  const [materialsOverdueCount, setMaterialsOverdueCount] = useState(0)
+  const [materialsOverdueItems, setMaterialsOverdueItems] = useState([])
   const [openIncidents, setOpenIncidents] = useState([])
   const [recentRepairs, setRecentRepairs] = useState([])
   const [notificationLoading, setNotificationLoading] = useState(false)
@@ -121,6 +127,7 @@ const AppLayout = () => {
   const notificationsBackoffUntilRef = useRef(0)
   // Ref để tránh ghi đè overdue count khi fetch mới đang chạy
   const overdueLoadedRef = useRef(false)
+  const isWarehouseKeeper = isWarehouseKeeperRole(user)
 
   const LAST_SEEN_INCIDENT_TS_KEY = 'mo_last_seen_incident_ts'
   const LAST_SEEN_REPAIR_TS_KEY = 'mo_last_seen_repair_ts'
@@ -270,9 +277,10 @@ const AppLayout = () => {
 
   // Fetch notification — trì hoãn lần đầu; refresh mỗi 5 phút (chỉ khi tab hiển thị)
   useEffect(() => {
+    if (!user) return undefined
     const initialDelay = setTimeout(() => {
       fetchNotifications()
-    }, 4000)
+    }, isWarehouseKeeperRole(user) ? 800 : 4000)
     const clearPoll = setVisibleInterval(() => {
       if (!notificationsFetchingRef.current) fetchNotifications()
     }, 5 * 60 * 1000)
@@ -280,12 +288,44 @@ const AppLayout = () => {
       clearTimeout(initialDelay)
       clearPoll()
     }
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- poll theo user.role; fetchNotifications đọc user mới nhất mỗi lần gọi từ interval sau remount effect
+  }, [user?.role])
 
   const fetchNotifications = async () => {
     if (notificationsFetchingRef.current) return
     if (shouldSkipFetchDueToBackoff(notificationsBackoffUntilRef.current)) return
     notificationsFetchingRef.current = true
+
+    // Thủ kho: chỉ thông báo vật tư quá hạn (không gọi incidents/repairs/dashboard)
+    if (isWarehouseKeeperRole(user)) {
+      try {
+        setNotificationLoading(true)
+        const res = await api.get('/equipment-movements/overdue/', {
+          params: { page_size: 20 },
+          timeout: 20000,
+        })
+        const data = getResponseData(res)
+        const rows = Array.isArray(data) ? data : data?.results || []
+        const count = typeof res.data?.count === 'number' ? res.data.count : rows.length
+        setMaterialsOverdueItems(rows.slice(0, 5))
+        setMaterialsOverdueCount(count)
+        setUnreadIncidentsCount(0)
+        setUnreadRepairsCount(0)
+        setOpenIncidents([])
+        setRecentRepairs([])
+        setOverdueCount(0)
+        setOverdueItems([])
+      } catch (error) {
+        const backoff = computeBackoffUntilMs(error)
+        if (backoff) notificationsBackoffUntilRef.current = backoff
+        setMaterialsOverdueItems([])
+        setMaterialsOverdueCount(0)
+      } finally {
+        setNotificationLoading(false)
+        notificationsFetchingRef.current = false
+      }
+      return
+    }
 
     // ─── Phần 1: Incidents + Repairs (chỉ 20 bản ghi/trang — badge/thông báo) ─
     try {
@@ -399,8 +439,10 @@ const AppLayout = () => {
     }
   }
 
-  // Badge trên chuông: chỉ đếm thông báo mới (Sự cố + Sửa chữa)
-  const totalNotifications = unreadIncidentsCount + unreadRepairsCount
+  // Badge trên chuông: Thủ kho = vật tư quá hạn; còn lại = Sự cố + Sửa chữa mới
+  const totalNotifications = isWarehouseKeeper
+    ? materialsOverdueCount
+    : unreadIncidentsCount + unreadRepairsCount
 
   const notificationMenuItems = [
     {
@@ -415,6 +457,71 @@ const AppLayout = () => {
     {
       type: 'divider',
     },
+    ...(isWarehouseKeeper
+      ? [
+          ...(materialsOverdueCount > 0
+            ? [
+                {
+                  key: 'materials-overdue-header',
+                  label: (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontWeight: 600, color: '#ff4d4f' }}>
+                        <InboxOutlined style={{ marginRight: 8 }} />
+                        Vật tư quá hạn trả
+                      </span>
+                      <Badge count={materialsOverdueCount} style={{ backgroundColor: '#ff4d4f' }} />
+                    </div>
+                  ),
+                  disabled: true,
+                },
+              ]
+            : []),
+          ...materialsOverdueItems.map((item, index) => ({
+            key: `materials-overdue-${item.id || index}`,
+            label: (
+              <div style={{ padding: '4px 0' }}>
+                <div style={{ fontSize: 13, fontWeight: 500 }}>
+                  {item.asset_name || item.asset_code || 'Thiết bị'}
+                  {item.asset_code ? ` · ${item.asset_code}` : ''}
+                </div>
+                <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>
+                  {item.borrower_name || '—'}
+                  {item.expected_return_at
+                    ? ` • Hạn ${dayjs(item.expected_return_at).format('DD/MM/YY HH:mm')}`
+                    : ''}
+                </div>
+              </div>
+            ),
+            onClick: () => navigate('/materials?tab=overdue'),
+          })),
+          ...(materialsOverdueCount > 5
+            ? [
+                {
+                  key: 'view-all-materials-overdue',
+                  label: (
+                    <div style={{ textAlign: 'center', color: '#1890ff', cursor: 'pointer' }}>
+                      Xem tất cả ({materialsOverdueCount})
+                    </div>
+                  ),
+                  onClick: () => navigate('/materials?tab=overdue'),
+                },
+              ]
+            : []),
+          ...(materialsOverdueCount === 0
+            ? [
+                {
+                  key: 'no-notifications',
+                  label: (
+                    <div style={{ textAlign: 'center', color: '#999', padding: '20px 0' }}>
+                      Không có thông báo
+                    </div>
+                  ),
+                  disabled: true,
+                },
+              ]
+            : []),
+        ]
+      : [
     ...(overdueCount > 0 ? [{
       key: 'overdue-header',
       label: (
@@ -558,6 +665,7 @@ const AppLayout = () => {
       ),
       disabled: true,
     }] : []),
+      ]),
   ]
 
   const contentMarginLeft = isMobile ? 0 : (collapsed ? siderCollapsedWidth : siderWidth)
@@ -715,25 +823,35 @@ const AppLayout = () => {
           style={{
             background: 'rgba(255, 255, 255, 0.95)',
             backdropFilter: 'blur(10px)',
-            padding: isMobile ? '0 16px' : 'var(--layout-header-padding, 0 24px)',
+            padding: isMobile ? '0 12px' : 'var(--layout-header-padding, 0 24px)',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
+            gap: isMobile ? 8 : 16,
             boxShadow: '0 4px 20px rgba(0,0,0,0.08)',
             borderBottom: '1px solid rgba(0,0,0,0.06)',
             position: 'sticky',
             top: 0,
             zIndex: 100,
+            overflow: 'hidden',
           }}
           className="slide-in-right"
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: isMobile ? 8 : 16,
+              flex: 1,
+              minWidth: 0,
+            }}
+          >
             {isMobile && (
               <Button
                 type="text"
                 icon={<MenuOutlined />}
                 onClick={() => setMobileMenuVisible(true)}
-                style={{ fontSize: 18 }}
+                style={{ fontSize: 18, flexShrink: 0 }}
               />
             )}
             <div 
@@ -744,6 +862,7 @@ const AppLayout = () => {
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 backgroundClip: 'text',
+                flexShrink: 0,
               }}
             >
               {isMobile ? APP_BRAND_SHORT : pageHeading}
@@ -754,14 +873,18 @@ const AppLayout = () => {
                   fontSize: 14, 
                   fontWeight: 600,
                   color: '#666',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  minWidth: 0,
                 }}
               >
                 {pageHeading}
               </div>
             )}
           </div>
-          <Space size={isMobile ? 'small' : 'large'}>
-            {user?.role !== 'project_manager' && (
+          <Space size={isMobile ? 'small' : 'large'} style={{ flexShrink: 0 }}>
+            {!isProjectManagerRole(user) && (
             <Dropdown
               menu={{
                 items: notificationMenuItems,

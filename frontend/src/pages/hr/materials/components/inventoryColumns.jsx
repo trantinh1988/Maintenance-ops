@@ -11,7 +11,12 @@ import {
   SwapOutlined,
   ToolOutlined,
 } from '@ant-design/icons'
-import { ALLOCATED_STATUSES, EXCEPTION_STATUSES, LIFECYCLE_LABELS } from '../constants'
+import {
+  ALLOCATED_STATUSES,
+  EXCEPTION_STATUSES,
+  LIFECYCLE_LABELS,
+  getCategoryColor,
+} from '../constants'
 
 const { Text } = Typography
 
@@ -85,22 +90,34 @@ export function buildInventoryColumns({
       dataIndex: 'name',
       width: 260,
       ellipsis: true,
-      render: (name, row) =>
-        row.is_category ? (
-          <Space size={6} wrap={false} style={{ whiteSpace: 'nowrap' }}>
-            <FolderOutlined style={{ color: '#0f766e' }} />
-            <Text strong style={{ fontSize: 14 }}>{name}</Text>
-            <Tag color="cyan">{row.asset_count ?? 0} TB</Tag>
-            <Tag color="green">{row.in_stock_count ?? 0} kho</Tag>
-          </Space>
-        ) : (
+      render: (name, row) => {
+        if (row.is_category) {
+          const color = getCategoryColor(row.category_id ?? row.id)
+          return (
+            <Space size={6} wrap={false} style={{ whiteSpace: 'nowrap' }}>
+              <span
+                className="materials-cat-dot"
+                style={{ background: color.ink }}
+                aria-hidden
+              />
+              <FolderOutlined style={{ color: color.ink }} />
+              <Text strong style={{ fontSize: 14, color: color.ink }}>
+                {name}
+              </Text>
+              <Tag color={color.tag}>{row.asset_count ?? 0} TB</Tag>
+              <Tag color="green">{row.in_stock_count ?? 0} kho</Tag>
+            </Space>
+          )
+        }
+        return (
           <Space size={6} wrap={false} style={{ whiteSpace: 'nowrap' }}>
             <span className="materials-asset-name">{name}</span>
             {row.asset_code && (
               <span className="materials-asset-code">{row.asset_code}</span>
             )}
           </Space>
-        ),
+        )
+      },
     },
     {
       title: 'Ghi chú',

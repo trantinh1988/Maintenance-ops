@@ -1,6 +1,6 @@
-import { Alert, DatePicker, Form, Input, Modal, Select } from 'antd'
+import { Alert, DatePicker, Form, Input, Modal, Select, Tag } from 'antd'
 import dayjs from 'dayjs'
-import { DEST_OPTIONS } from '../../constants'
+import { DEST_OPTIONS, DEST_TYPE_COLORS } from '../../constants'
 
 const TransferModal = ({
   open,
@@ -69,6 +69,16 @@ const TransferModal = ({
         <Form.Item name="destination_type" label="Chuyển tới" rules={[{ required: true }]}>
           <Select
             options={DEST_OPTIONS.filter((o) => o.value !== 'repair')}
+            optionRender={(option) => (
+              <Tag color={DEST_TYPE_COLORS[option.value] || 'default'} style={{ marginInlineEnd: 0 }}>
+                {option.label}
+              </Tag>
+            )}
+            labelRender={(props) => (
+              <Tag color={DEST_TYPE_COLORS[props.value] || 'default'} style={{ marginInlineEnd: 0 }}>
+                {props.label}
+              </Tag>
+            )}
           />
         </Form.Item>
 

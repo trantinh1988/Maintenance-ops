@@ -1,19 +1,19 @@
 import { useEffect, useState, useCallback } from 'react'
 import {
   Table, Card, Button, Space, Tag, Select, DatePicker,
-  Row, Col, Statistic, Input, Tooltip, Badge,
+  Input, Tooltip, message,
 } from 'antd'
 import {
   ReloadOutlined, SearchOutlined, FilterOutlined,
   ClearOutlined, LoginOutlined, LogoutOutlined,
   PlusCircleOutlined, EditOutlined, DeleteOutlined,
-  InfoCircleOutlined,
+  InfoCircleOutlined, DownloadOutlined,
+  CalendarOutlined, ScheduleOutlined,
 } from '@ant-design/icons'
-import api, { getResponseData } from '../utils/api'
+import api from '../utils/api'
 import dayjs from 'dayjs'
 
 const { RangePicker } = DatePicker
-const { Option } = Select
 
 const MODULE_OPTIONS = [
   { value: '', label: 'Tất cả module' },
@@ -27,6 +27,8 @@ const MODULE_OPTIONS = [
   { value: 'users', label: 'Người dùng' },
   { value: 'buildings', label: 'Công trình' },
   { value: 'assignments', label: 'Phân công' },
+  { value: 'hr', label: 'Nhân sự' },
+  { value: 'materials', label: 'Vật tư' },
 ]
 
 const ACTION_OPTIONS = [
@@ -57,6 +59,8 @@ const MODULE_TAG_COLOR = {
   users:       'green',
   buildings:   'lime',
   assignments: 'magenta',
+  hr:          'processing',
+  materials:   'orange',
 }
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: `Tháng ${i + 1}` }))
@@ -80,9 +84,26 @@ const Log = () => {
   const [pageSize, setPageSize] = useState(20)
   const [filters, setFilters] = useState(defaultFilters)
   const [filterMode, setFilterMode] = useState('range') // 'range' | 'month'
+  const [exporting, setExporting] = useState(false)
 
   const buildParams = useCallback((currentPage, currentPageSize, f) => {
     const params = { page: currentPage, page_size: currentPageSize }
+    if (f.module) params.module = f.module
+    if (f.action) params.action = f.action
+    if (f.search) params.search = f.search
+    if (filterMode === 'range' && f.dateRange && f.dateRange[0] && f.dateRange[1]) {
+      params.start_date = f.dateRange[0].format('YYYY-MM-DD')
+      params.end_date = f.dateRange[1].format('YYYY-MM-DD')
+    }
+    if (filterMode === 'month') {
+      if (f.month) params.month = f.month
+      if (f.year) params.year = f.year
+    }
+    return params
+  }, [filterMode])
+
+  const buildFilterParams = useCallback((f) => {
+    const params = {}
     if (f.module) params.module = f.module
     if (f.action) params.action = f.action
     if (f.search) params.search = f.search
@@ -135,6 +156,33 @@ const Log = () => {
     setPage(pagination.current)
     setPageSize(pagination.pageSize)
     fetchLogs(pagination.current, pagination.pageSize, filters)
+  }
+
+  const handleExportTxt = async () => {
+    try {
+      setExporting(true)
+      const params = buildFilterParams(filters)
+      const response = await api.get('/activity-logs/export/', {
+        params,
+        responseType: 'blob',
+      })
+      const blob = new Blob([response.data], { type: 'text/plain;charset=utf-8' })
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `activity_log_${dayjs().format('YYYYMMDD_HHmmss')}.txt`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+      const hasFilter = Object.keys(params).length > 0
+      message.success(hasFilter ? 'Đã xuất log theo điều kiện lọc' : 'Đã xuất toàn bộ log')
+    } catch (error) {
+      console.error('Error exporting activity logs:', error)
+      message.error('Xuất file log thất bại')
+    } finally {
+      setExporting(false)
+    }
   }
 
   const columns = [
@@ -225,170 +273,165 @@ const Log = () => {
   // Thống kê nhanh
   const countByAction = (action) => logs.filter((l) => l.action === action).length
 
+  const STAT_ITEMS = [
+    { label: 'Tổng sự kiện', value: total, color: '#1890ff' },
+    { label: 'Đăng nhập', value: countByAction('login'), color: '#722ed1' },
+    { label: 'Tạo mới', value: countByAction('create'), color: '#52c41a' },
+    { label: 'Cập nhật', value: countByAction('update'), color: '#1890ff' },
+    { label: 'Xóa', value: countByAction('delete'), color: '#ff4d4f' },
+  ]
+
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
 
-      {/* Thống kê nhanh */}
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-        {[
-          { label: 'Tổng sự kiện', value: total, color: '#1890ff' },
-          { label: 'Đăng nhập', value: countByAction('login'), color: '#722ed1' },
-          { label: 'Tạo mới', value: countByAction('create'), color: '#52c41a' },
-          { label: 'Cập nhật', value: countByAction('update'), color: '#1890ff' },
-          { label: 'Xóa', value: countByAction('delete'), color: '#ff4d4f' },
-        ].map(({ label, value, color }) => (
-          <Col xs={12} sm={4} key={label}>
-            <Card
-              size="small"
-              className="fade-in"
-              style={{ borderTop: `3px solid ${color}`, borderRadius: 12, textAlign: 'center' }}
-              styles={{ body: { padding: '10px 12px' } }}
-            >
-              <div style={{ fontSize: 22, fontWeight: 'bold', color }}>{value}</div>
-              <div style={{ fontSize: 12, color: '#888' }}>{label}</div>
-            </Card>
-          </Col>
+      {/* Thống kê nhanh — 1 hàng gọn */}
+      <div
+        className="fade-in"
+        style={{
+          display: 'flex',
+          gap: 8,
+          marginBottom: 12,
+          flexWrap: 'nowrap',
+          overflowX: 'auto',
+        }}
+      >
+        {STAT_ITEMS.map(({ label, value, color }) => (
+          <div
+            key={label}
+            style={{
+              flex: '1 1 0',
+              minWidth: 110,
+              background: '#fff',
+              borderRadius: 10,
+              borderTop: `3px solid ${color}`,
+              boxShadow: '0 1px 4px rgba(0,0,0,0.06)',
+              padding: '8px 10px',
+              textAlign: 'center',
+            }}
+          >
+            <div style={{ fontSize: 18, fontWeight: 700, color, lineHeight: 1.2 }}>{value}</div>
+            <div style={{ fontSize: 11, color: '#888', marginTop: 2, whiteSpace: 'nowrap' }}>{label}</div>
+          </div>
         ))}
-      </Row>
+      </div>
 
       {/* Bộ lọc */}
       <Card
         className="fade-in glass"
-        style={{ borderRadius: 16, marginBottom: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}
+        size="small"
+        style={{ borderRadius: 12, marginBottom: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}
+        styles={{ body: { padding: '12px 14px' } }}
       >
-        <div style={{ marginBottom: 12, display: 'flex', gap: 8, alignItems: 'center' }}>
-          <FilterOutlined style={{ color: '#1890ff' }} />
-          <span style={{ fontWeight: 600, color: '#333' }}>Bộ lọc</span>
-          <div style={{ marginLeft: 'auto' }}>
-            <Button.Group size="small">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, color: '#333', whiteSpace: 'nowrap' }}>
+            <FilterOutlined style={{ color: '#1890ff' }} />
+            Bộ lọc
+          </span>
+
+          <Button.Group size="middle">
+            <Tooltip title="Khoảng ngày">
               <Button
                 type={filterMode === 'range' ? 'primary' : 'default'}
+                icon={<CalendarOutlined />}
                 onClick={() => setFilterMode('range')}
-              >
-                Khoảng ngày
-              </Button>
+              />
+            </Tooltip>
+            <Tooltip title="Theo tháng">
               <Button
                 type={filterMode === 'month' ? 'primary' : 'default'}
+                icon={<ScheduleOutlined />}
                 onClick={() => setFilterMode('month')}
-              >
-                Theo tháng
-              </Button>
-            </Button.Group>
-          </div>
-        </div>
-
-        <Row gutter={[10, 10]} align="middle">
-          {filterMode === 'range' ? (
-            <Col xs={24} sm={8}>
-              <RangePicker
-                style={{ width: '100%' }}
-                format="DD/MM/YYYY"
-                placeholder={['Từ ngày', 'Đến ngày']}
-                value={filters.dateRange}
-                onChange={(val) => setFilters((f) => ({ ...f, dateRange: val }))}
-                allowClear
               />
-            </Col>
-          ) : (
-            <>
-              <Col xs={12} sm={4}>
-                <Select
-                  style={{ width: '100%' }}
-                  placeholder="Tháng"
-                  value={filters.month || undefined}
-                  onChange={(val) => setFilters((f) => ({ ...f, month: val || '' }))}
-                  allowClear
-                >
-                  {MONTHS.map((m) => (
-                    <Option key={m.value} value={m.value}>{m.label}</Option>
-                  ))}
-                </Select>
-              </Col>
-              <Col xs={12} sm={4}>
-                <Select
-                  style={{ width: '100%' }}
-                  placeholder="Năm"
-                  value={filters.year || undefined}
-                  onChange={(val) => setFilters((f) => ({ ...f, year: val || '' }))}
-                  allowClear
-                >
-                  {YEARS.map((y) => (
-                    <Option key={y} value={y}>{y}</Option>
-                  ))}
-                </Select>
-              </Col>
-            </>
-          )}
+            </Tooltip>
+          </Button.Group>
 
-          <Col xs={12} sm={4}>
-            <Select
-              style={{ width: '100%' }}
-              value={filters.module}
-              onChange={(val) => setFilters((f) => ({ ...f, module: val }))}
-            >
-              {MODULE_OPTIONS.map((o) => (
-                <Option key={o.value} value={o.value}>{o.label}</Option>
-              ))}
-            </Select>
-          </Col>
-
-          <Col xs={12} sm={4}>
-            <Select
-              style={{ width: '100%' }}
-              value={filters.action}
-              onChange={(val) => setFilters((f) => ({ ...f, action: val }))}
-            >
-              {ACTION_OPTIONS.map((o) => (
-                <Option key={o.value} value={o.value}>{o.label}</Option>
-              ))}
-            </Select>
-          </Col>
-
-          <Col xs={24} sm={filterMode === 'range' ? 5 : 8}>
-            <Input
-              placeholder="Tìm theo tên, mô tả..."
-              prefix={<SearchOutlined style={{ color: '#bbb' }} />}
-              value={filters.search}
-              onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
-              onPressEnter={handleFilter}
+          {filterMode === 'range' ? (
+            <RangePicker
+              size="middle"
+              style={{ width: 240 }}
+              format="DD/MM/YYYY"
+              placeholder={['Từ ngày', 'Đến ngày']}
+              value={filters.dateRange}
+              onChange={(val) => setFilters((f) => ({ ...f, dateRange: val }))}
               allowClear
             />
-          </Col>
+          ) : (
+            <Space.Compact>
+              <Select
+                style={{ width: 110 }}
+                placeholder="Tháng"
+                value={filters.month || undefined}
+                onChange={(val) => setFilters((f) => ({ ...f, month: val || '' }))}
+                allowClear
+                options={MONTHS.map((m) => ({ value: m.value, label: m.label }))}
+              />
+              <Select
+                style={{ width: 90 }}
+                placeholder="Năm"
+                value={filters.year || undefined}
+                onChange={(val) => setFilters((f) => ({ ...f, year: val || '' }))}
+                allowClear
+                options={YEARS.map((y) => ({ value: y, label: String(y) }))}
+              />
+            </Space.Compact>
+          )}
 
-          <Col xs={24} sm={3}>
-            <Space>
+          <Select
+            style={{ width: 150 }}
+            value={filters.module}
+            onChange={(val) => setFilters((f) => ({ ...f, module: val }))}
+            options={MODULE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          />
+
+          <Select
+            style={{ width: 150 }}
+            value={filters.action}
+            onChange={(val) => setFilters((f) => ({ ...f, action: val }))}
+            options={ACTION_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          />
+
+          <Input
+            style={{ width: 200, flex: '1 1 160px', minWidth: 140, maxWidth: 280 }}
+            placeholder="Tìm theo tên, mô tả..."
+            prefix={<SearchOutlined style={{ color: '#bbb' }} />}
+            value={filters.search}
+            onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+            onPressEnter={handleFilter}
+            allowClear
+          />
+
+          <Space size={6} style={{ marginLeft: 'auto' }}>
+            <Button
+              type="primary"
+              icon={<SearchOutlined />}
+              onClick={handleFilter}
+              className="btn-ripple"
+            >
+              Lọc
+            </Button>
+            <Tooltip title="Đặt lại bộ lọc">
               <Button
-                type="primary"
-                icon={<SearchOutlined />}
-                onClick={handleFilter}
+                icon={<ClearOutlined />}
+                onClick={handleReset}
                 className="btn-ripple"
-              >
-                Lọc
-              </Button>
-              <Tooltip title="Đặt lại bộ lọc">
-                <Button
-                  icon={<ClearOutlined />}
-                  onClick={handleReset}
-                  className="btn-ripple"
-                />
-              </Tooltip>
-              <Tooltip title="Làm mới">
-                <Button
-                  icon={<ReloadOutlined />}
-                  onClick={() => fetchLogs(page, pageSize, filters)}
-                  loading={loading}
-                  className="btn-ripple"
-                />
-              </Tooltip>
-            </Space>
-          </Col>
-        </Row>
+              />
+            </Tooltip>
+            <Tooltip title="Làm mới">
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => fetchLogs(page, pageSize, filters)}
+                loading={loading}
+                className="btn-ripple"
+              />
+            </Tooltip>
+          </Space>
+        </div>
 
         {/* Hiển thị filter đang áp dụng */}
         {(filters.module || filters.action || filters.search ||
           (filterMode === 'range' && filters.dateRange) ||
           (filterMode === 'month' && (filters.month || filters.year))) && (
-          <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             <span style={{ fontSize: 12, color: '#888' }}>Đang lọc:</span>
             {filterMode === 'range' && filters.dateRange && (
               <Tag color="blue" closable onClose={() => setFilters((f) => ({ ...f, dateRange: null }))}>
@@ -440,6 +483,22 @@ const Log = () => {
               (lưu trữ tối đa 3 tháng gần nhất)
             </span>
           </span>
+          <Tooltip title={
+            (filters.module || filters.action || filters.search ||
+              (filterMode === 'range' && filters.dateRange) ||
+              (filterMode === 'month' && (filters.month || filters.year)))
+              ? 'Xuất file TXT theo điều kiện lọc hiện tại'
+              : 'Xuất toàn bộ log ra file TXT'
+          }>
+            <Button
+              icon={<DownloadOutlined />}
+              onClick={handleExportTxt}
+              loading={exporting}
+              className="btn-ripple"
+            >
+              Xuất TXT
+            </Button>
+          </Tooltip>
         </div>
         <Table
           columns={columns}

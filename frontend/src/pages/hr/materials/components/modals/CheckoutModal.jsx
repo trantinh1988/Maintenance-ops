@@ -1,6 +1,7 @@
-import { Alert, DatePicker, Form, Input, Modal, Select } from 'antd'
+import { Alert, DatePicker, Form, Input, Modal, Select, Tag } from 'antd'
 import dayjs from 'dayjs'
-import { DEST_OPTIONS } from '../../constants'
+import { useIsMobile } from '../../../../../hooks/useIsMobile'
+import { DEST_OPTIONS, DEST_TYPE_COLORS } from '../../constants'
 
 const CheckoutModal = ({
   open,
@@ -16,18 +17,49 @@ const CheckoutModal = ({
   setBorrowerHint,
   onFetchBorrowerContext,
 }) => {
+  const isMobile = useIsMobile()
   const destType = Form.useWatch('destination_type', form)
 
   return (
     <Modal
-      rootClassName="materials-modal"
+      rootClassName={`materials-modal materials-modal--checkout${isMobile ? ' materials-modal--mobile' : ''}`}
+      className={isMobile ? 'materials-modal-dialog--mobile' : undefined}
       title={`Xuất kho — ${asset?.name || ''}`}
       open={open}
       onCancel={onCancel}
       onOk={onOk}
       okText="Xác nhận xuất"
-      width={560}
+      width={isMobile ? '100%' : 560}
+      centered={!isMobile}
       destroyOnClose
+      styles={
+        isMobile
+          ? {
+              wrapper: { overflow: 'hidden' },
+              content: {
+                height: '100dvh',
+                maxHeight: '100dvh',
+                borderRadius: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+              },
+              body: {
+                flex: '1 1 auto',
+                minHeight: 0,
+                overflowY: 'auto',
+                WebkitOverflowScrolling: 'touch',
+                padding: '12px 14px',
+              },
+              header: { padding: '12px 14px', marginBottom: 0, flexShrink: 0 },
+              footer: {
+                padding: '10px 14px calc(10px + env(safe-area-inset-bottom, 0px))',
+                marginTop: 0,
+                flexShrink: 0,
+              },
+            }
+          : undefined
+      }
     >
       <Form
         form={form}
@@ -79,7 +111,19 @@ const CheckoutModal = ({
         }}
       >
         <Form.Item name="destination_type" label="Xuất tới" rules={[{ required: true }]}>
-          <Select options={DEST_OPTIONS} />
+          <Select
+            options={DEST_OPTIONS}
+            optionRender={(option) => (
+              <Tag color={DEST_TYPE_COLORS[option.value] || 'default'} style={{ marginInlineEnd: 0 }}>
+                {option.label}
+              </Tag>
+            )}
+            labelRender={(props) => (
+              <Tag color={DEST_TYPE_COLORS[props.value] || 'default'} style={{ marginInlineEnd: 0 }}>
+                {props.label}
+              </Tag>
+            )}
+          />
         </Form.Item>
 
         {destType === 'project' && (
@@ -166,11 +210,23 @@ const CheckoutModal = ({
         </Form.Item>
 
         <Form.Item name="checkout_at" label="Ngày mượn" rules={[{ required: true, message: 'Chọn ngày mượn' }]}>
-          <DatePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+          <DatePicker
+            showTime
+            style={{ width: '100%' }}
+            format="DD/MM/YYYY HH:mm"
+            inputReadOnly={isMobile}
+            getPopupContainer={(node) => node.parentElement || document.body}
+          />
         </Form.Item>
 
         <Form.Item name="expected_return_at" label="Ngày dự kiến trả">
-          <DatePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+          <DatePicker
+            showTime
+            style={{ width: '100%' }}
+            format="DD/MM/YYYY HH:mm"
+            inputReadOnly={isMobile}
+            getPopupContainer={(node) => node.parentElement || document.body}
+          />
         </Form.Item>
 
         {destType && destType !== 'maintenance' && destType !== 'incident' && (

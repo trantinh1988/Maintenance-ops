@@ -54,7 +54,7 @@ const ROUTE_ENTRIES = [
   { path: '/maintenance/warranty-projects', title: 'Công Trình Bảo Hành' },
   { path: '/maintenance/history', title: 'Lịch Sử Bảo Trì' },
   { path: '/maintenance/reports', title: 'Quản lý Biên Bản' },
-  { path: '/maintenance/projects', title: 'Quản Lý Bảo Trì' },
+  { path: '/maintenance/projects', title: 'Kế hoạch bảo trì' },
   { path: '/maintenance', title: 'Quản Lý Bảo Trì' },
   { path: '/incidents/list', title: 'Sự cố' },
   { path: '/incidents', title: 'Sự cố' },
@@ -72,7 +72,8 @@ const ROUTE_ENTRIES = [
   { path: '/hr/attendance', title: 'Chấm Công' },
   // Tạm ẩn KPI — chờ phát triển sau
   // { path: '/hr/kpi', title: 'KPI Nhân viên' },
-  { path: '/hr', title: 'Quản lý Nhân sự' },
+  { path: '/hr', title: 'Nhân viên' },
+  { path: '/materials', title: 'Quản lý vật tư' },
   { path: '/users/employee', title: 'Quản trị viên' },
   { path: '/users/admin', title: 'Quản trị viên' },
   { path: '/users', title: 'Quản trị viên' },
@@ -83,7 +84,7 @@ const ROUTE_ENTRIES = [
   { path: '/buildings/list', title: 'Công Trình Bảo Trì' },
   { path: '/buildings', title: 'Công Trình Bảo Trì' },
   { path: '/projects', title: 'Quản lý dự án' },
-  { path: '/equipment', title: 'Thiết bị' },
+  { path: '/equipment', title: 'Danh sách thiết bị' },
   { path: '/backup', title: 'Backup' },
   { path: '/log', title: 'Log' },
 ].sort((a, b) => b.path.length - a.path.length)

@@ -189,7 +189,13 @@ def equipment_delete_activity(sender, instance, **kwargs):
     _log('delete', 'equipment', object_name=name, object_id=instance.pk)
 
 
-# ─── User ────────────────────────────────────────────────────────────────────
+# ─── User / Nhân sự ──────────────────────────────────────────────────────────
+
+def _user_module(instance):
+    """Admin quản trị → users; nhân viên/HR → hr."""
+    role = (getattr(instance, 'role', '') or '').lower()
+    return 'users' if role == 'admin' else 'hr'
+
 
 @receiver(post_save, sender='app.User')
 def user_activity(sender, instance, created, **kwargs):
@@ -200,13 +206,19 @@ def user_activity(sender, instance, created, **kwargs):
         return
     display = getattr(instance, 'full_name', '') or getattr(instance, 'username', '') or f'User #{instance.pk}'
     action = 'create' if created else 'update'
-    _log(action, 'users', object_name=display, object_id=instance.pk)
+    module = _user_module(instance)
+    description = ''
+    if not created and getattr(instance, 'is_terminated', False):
+        update_fields = kwargs.get('update_fields')
+        if update_fields is None or 'is_terminated' in update_fields:
+            description = f'Xác nhận nghỉ việc: {display}'
+    _log(action, module, object_name=display, object_id=instance.pk, description=description)
 
 
 @receiver(post_delete, sender='app.User')
 def user_delete_activity(sender, instance, **kwargs):
     display = getattr(instance, 'full_name', '') or getattr(instance, 'username', '') or f'User #{instance.pk}'
-    _log('delete', 'users', object_name=display, object_id=instance.pk)
+    _log('delete', _user_module(instance), object_name=display, object_id=instance.pk)
 
 
 # ─── Building ────────────────────────────────────────────────────────────────
@@ -240,3 +252,185 @@ def personnel_task_activity(sender, instance, created, **kwargs):
     label = building_name or f'Phân công #{instance.pk}'
     action = 'create' if created else 'update'
     _log(action, 'assignments', object_name=label, object_id=instance.pk)
+
+
+# ─── Department (Quản lý nhân sự) ─────────────────────────────────────────────
+
+@receiver(post_save, sender='app.Department')
+def department_activity(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    name = getattr(instance, 'name', '') or f'Phòng ban #{instance.pk}'
+    action = 'create' if created else 'update'
+    _log(action, 'hr', object_name=name, object_id=instance.pk,
+         description=f'{"Tạo" if created else "Cập nhật"} phòng ban: {name}')
+
+
+@receiver(post_delete, sender='app.Department')
+def department_delete_activity(sender, instance, **kwargs):
+    name = getattr(instance, 'name', '') or f'Phòng ban #{instance.pk}'
+    _log('delete', 'hr', object_name=name, object_id=instance.pk,
+         description=f'Xóa phòng ban: {name}')
+
+
+# ─── Timesheet (chỉ ghi khi sửa tay MANUAL) ───────────────────────────────────
+
+@receiver(post_save, sender='app.Timesheet')
+def timesheet_activity(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    source = getattr(instance, 'source', '') or ''
+    if source != 'MANUAL':
+        return
+    emp_name = ''
+    try:
+        emp_name = instance.employee.full_name if instance.employee_id else ''
+    except Exception:
+        pass
+    date_label = f'{instance.year}/{instance.month:02d}/{instance.day:02d}'
+    status = getattr(instance, 'status', '') or ''
+    label = f'{emp_name} – {date_label}' if emp_name else f'Chấm công #{instance.pk}'
+    action = 'create' if created else 'update'
+    _log(action, 'hr', object_name=label, object_id=instance.pk,
+         description=f'{"Tạo" if created else "Cập nhật"} chấm công {label} [{status}]')
+
+
+# ─── LeaveRequest ─────────────────────────────────────────────────────────────
+
+@receiver(post_save, sender='app.LeaveRequest')
+def leave_request_activity(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    emp_name = ''
+    try:
+        emp_name = instance.employee.full_name if instance.employee_id else ''
+    except Exception:
+        pass
+    start = getattr(instance, 'start_date', None)
+    end = getattr(instance, 'end_date', None)
+    date_range = ''
+    if start and end:
+        date_range = f'{start.isoformat()} → {end.isoformat()}'
+    elif start:
+        date_range = start.isoformat()
+    status = getattr(instance, 'status', '') or ''
+    label = f'{emp_name} ({date_range})' if emp_name else f'Đơn nghỉ #{instance.pk}'
+    action = 'create' if created else 'update'
+    _log(action, 'hr', object_name=label, object_id=instance.pk,
+         description=f'{"Tạo" if created else "Cập nhật"} đơn nghỉ phép: {label} [{status}]')
+
+
+@receiver(post_delete, sender='app.LeaveRequest')
+def leave_request_delete_activity(sender, instance, **kwargs):
+    label = f'Đơn nghỉ #{instance.pk}'
+    try:
+        emp_name = instance.employee.full_name if instance.employee_id else ''
+        if emp_name:
+            label = f'{emp_name} – đơn nghỉ #{instance.pk}'
+    except Exception:
+        pass
+    _log('delete', 'hr', object_name=label, object_id=instance.pk)
+
+
+# ─── PublicHoliday ────────────────────────────────────────────────────────────
+
+@receiver(post_save, sender='app.PublicHoliday')
+def public_holiday_activity(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    date_val = getattr(instance, 'date', None)
+    name = getattr(instance, 'name', '') or 'Nghỉ lễ'
+    label = f'{date_val.isoformat()} – {name}' if date_val else name
+    action = 'create' if created else 'update'
+    _log(action, 'hr', object_name=label, object_id=instance.pk,
+         description=f'{"Tạo" if created else "Cập nhật"} ngày lễ: {label}')
+
+
+@receiver(post_delete, sender='app.PublicHoliday')
+def public_holiday_delete_activity(sender, instance, **kwargs):
+    date_val = getattr(instance, 'date', None)
+    name = getattr(instance, 'name', '') or 'Nghỉ lễ'
+    label = f'{date_val.isoformat()} – {name}' if date_val else name
+    _log('delete', 'hr', object_name=label, object_id=instance.pk)
+
+
+# ─── EquipmentAssetCategory (Quản lý vật tư) ──────────────────────────────────
+
+@receiver(post_save, sender='app.EquipmentAssetCategory')
+def equipment_asset_category_activity(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    name = getattr(instance, 'name', '') or f'Loại vật tư #{instance.pk}'
+    action = 'create' if created else 'update'
+    _log(action, 'materials', object_name=name, object_id=instance.pk,
+         description=f'{"Tạo" if created else "Cập nhật"} loại vật tư: {name}')
+
+
+@receiver(post_delete, sender='app.EquipmentAssetCategory')
+def equipment_asset_category_delete_activity(sender, instance, **kwargs):
+    name = getattr(instance, 'name', '') or f'Loại vật tư #{instance.pk}'
+    _log('delete', 'materials', object_name=name, object_id=instance.pk,
+         description=f'Xóa loại vật tư: {name}')
+
+
+# ─── EquipmentAsset ───────────────────────────────────────────────────────────
+
+@receiver(post_save, sender='app.EquipmentAsset')
+def equipment_asset_activity(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    code = getattr(instance, 'asset_code', '') or ''
+    name = getattr(instance, 'name', '') or ''
+    label = f'{code} – {name}' if code and name else (name or code or f'Vật tư #{instance.pk}')
+    action = 'create' if created else 'update'
+    _log(action, 'materials', object_name=label, object_id=instance.pk,
+         description=f'{"Tạo" if created else "Cập nhật"} vật tư: {label}')
+
+
+@receiver(post_delete, sender='app.EquipmentAsset')
+def equipment_asset_delete_activity(sender, instance, **kwargs):
+    code = getattr(instance, 'asset_code', '') or ''
+    name = getattr(instance, 'name', '') or ''
+    label = f'{code} – {name}' if code and name else (name or code or f'Vật tư #{instance.pk}')
+    _log('delete', 'materials', object_name=label, object_id=instance.pk,
+         description=f'Xóa vật tư: {label}')
+
+
+# ─── EquipmentMovement ────────────────────────────────────────────────────────
+
+_MOVEMENT_TYPE_LABEL = {
+    'checkout': 'Xuất kho',
+    'checkin': 'Trả kho',
+    'transfer': 'Điều động',
+    'adjust': 'Điều chỉnh',
+}
+
+
+@receiver(post_save, sender='app.EquipmentMovement')
+def equipment_movement_activity(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    mtype = getattr(instance, 'movement_type', '') or ''
+    type_label = _MOVEMENT_TYPE_LABEL.get(mtype, mtype or 'Phiếu kho')
+    code = getattr(instance, 'code', '') or f'#{instance.pk}'
+    asset_label = ''
+    try:
+        if instance.asset_id:
+            asset = instance.asset
+            asset_label = getattr(asset, 'name', '') or getattr(asset, 'asset_code', '') or ''
+    except Exception:
+        pass
+    label = f'{code} – {asset_label}' if asset_label else code
+    action = 'create' if created else 'update'
+    status = getattr(instance, 'status', '') or ''
+    _log(action, 'materials', object_name=label, object_id=instance.pk,
+         description=f'{type_label}: {label}' + (f' [{status}]' if status else ''))
+
+
+@receiver(post_delete, sender='app.EquipmentMovement')
+def equipment_movement_delete_activity(sender, instance, **kwargs):
+    code = getattr(instance, 'code', '') or f'#{instance.pk}'
+    mtype = getattr(instance, 'movement_type', '') or ''
+    type_label = _MOVEMENT_TYPE_LABEL.get(mtype, 'Phiếu kho')
+    _log('delete', 'materials', object_name=code, object_id=instance.pk,
+         description=f'Xóa {type_label}: {code}')
