@@ -107,16 +107,19 @@ def _movement_context_valid(movement, d):
 
     ctx = movement.work_context_type
     if ctx == EquipmentMovement.WORK_CONTEXT_AD_HOC:
-        # Xuất kho dự án không gắn CV: nếu dự án không thuộc danh sách công trình → tên dự án
-        if movement.project_id and not movement.building_id:
+        # Xuất kho dự án (không gắn CV cụ thể): luôn dùng công trình/dự án trên phiếu,
+        # không lấy "Nhiều điểm" từ Tab Phân công của người giữ.
+        if movement.project_id or movement.building_id:
+            b = movement.building
             p = movement.project
-            if p and not p.building_id:
-                return True, _loc(
-                    project_id=p.id,
-                    project_name=p.name,
-                    region=movement.region_snapshot,
-                    source_label='Phiếu mượn – dự án',
-                )
+            return True, _loc(
+                building_id=b.id if b else None,
+                building_name=b.name if b else None,
+                project_id=p.id if p else None,
+                project_name=p.name if p else None,
+                region=movement.region_snapshot or (getattr(b, 'region', None) if b else None),
+                source_label='Phiếu mượn – dự án',
+            )
         return False, None
 
     if ctx == EquipmentMovement.WORK_CONTEXT_PERSONNEL_TASK and movement.personnel_task_id:
@@ -231,25 +234,32 @@ def _pick_with_conflict_rules(candidates, movement):
     return None, filtered
 
 
-def _project_loc_without_building(movement, asset):
+def _movement_project_snapshot_loc(movement, asset=None):
     """
-    Dự án không gắn công trình (không thuộc danh sách công trình):
-    dùng tên dự án thay cho nhãn ambiguous kiểu "Nhiều điểm (Tab Phân công)".
+    Snapshot công trình/dự án trên phiếu (hoặc trên thiết bị) — dùng khi Tab Phân công
+    bị ambiguous để không hiện "Nhiều điểm".
     """
-    project = None
-    if movement and movement.project_id:
-        if movement.building_id:
-            return None
-        project = movement.project
-    elif asset and asset.current_project_id and not asset.current_building_id:
-        project = asset.current_project
-    if not project or project.building_id:
-        return None
-    return _loc(
-        project_id=project.id,
-        project_name=project.name,
-        source_label='Phiếu mượn – dự án',
-    )
+    if movement and (movement.building_id or movement.project_id):
+        b, p = movement.building, movement.project
+        return _loc(
+            building_id=b.id if b else None,
+            building_name=b.name if b else None,
+            project_id=p.id if p else None,
+            project_name=p.name if p else None,
+            region=movement.region_snapshot or (getattr(b, 'region', None) if b else None),
+            source_label='Phiếu mượn – dự án',
+        )
+    if asset and (asset.current_building_id or asset.current_project_id):
+        b, p = asset.current_building, asset.current_project
+        return _loc(
+            building_id=b.id if b else None,
+            building_name=b.name if b else None,
+            project_id=p.id if p else None,
+            project_name=p.name if p else None,
+            region=getattr(b, 'region', None) if b else None,
+            source_label='Trạng thái lưu trên thiết bị',
+        )
+    return None
 
 
 def _daily_staffing_locs(holder_id, d):
@@ -428,9 +438,10 @@ def resolve_asset_live_location(asset, on_date=None):
         base.update({'location_status': 'resolved', 'priority_used': 2})
         return base
     if amb:
-        project_loc = _project_loc_without_building(movement, asset)
-        if project_loc:
-            base.update(project_loc)
+        # Xuất dự án đã có công trình/dự án trên phiếu → ưu tiên snapshot, không "Nhiều điểm"
+        snapshot = _movement_project_snapshot_loc(movement, asset)
+        if snapshot:
+            base.update(snapshot)
             base.update({'location_status': 'resolved', 'priority_used': 2, 'sources': amb})
             return base
         base.update({
