@@ -235,6 +235,16 @@ export const NAVIGATION_TREE = [
     ],
   },
   {
+    key: 'materials',
+    label: 'Quản lý vật tư',
+    path: '/materials',
+    iconName: 'InboxOutlined',
+    module: 'materials',
+    actions: CRUD_ACTIONS,
+    routes: ['/materials'],
+    // Cùng cấp với Quản lý Nhân sự — gán quyền cho vai trò Thủ kho sau
+  },
+  {
     key: 'system-group',
     label: 'Hệ thống',
     iconName: 'SettingOutlined',

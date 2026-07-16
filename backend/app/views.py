@@ -3093,6 +3093,7 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         if request_updates_overtime_fields(self.request.data):
             assert_can_manage_overtime(self.request.user)
         instance = serializer.instance
+        old_status = instance.status
         validated = serializer.validated_data
         request_data = self.request.data
 
@@ -3114,7 +3115,18 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 setattr(instance, field, None)
                 validated[field] = None
 
-        serializer.save()
+        repair = serializer.save()
+        new_status = repair.status
+        if (
+            old_status not in ('completed', 'returned')
+            and new_status in ('completed', 'returned')
+            and repair.equipment_asset_id
+        ):
+            try:
+                from .services.warehouse_service import sync_asset_after_repair_completed
+                sync_asset_after_repair_completed(repair)
+            except Exception as exc:
+                logger.warning('[repair] sync warehouse asset skipped: %s', exc)
 
     @action(detail=True, methods=['get'], url_path=r'image/(?P<field>[^/.]+)')
     def serve_image(self, request, pk=None, field=None):
@@ -5772,6 +5784,18 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                             incident.save()
                         except Incident.DoesNotExist:
                             pass
+
+                # Đồng bộ vị trí vật tư kho khi hoàn thành task bảo trì / sự cố
+                if (
+                    task.work_type in ('maintenance', 'incident')
+                    and task.status in ('completed', 'done')
+                    and old_status not in ('completed', 'done')
+                ):
+                    try:
+                        from .services.warehouse_service import advance_assets_after_personnel_task_completed
+                        advance_assets_after_personnel_task_completed(task)
+                    except Exception as wh_exc:
+                        logger.warning('[UPDATE] warehouse advance skipped: %s', wh_exc)
                 
                 # Update assignments if user_ids provided
                 if user_ids is not None:

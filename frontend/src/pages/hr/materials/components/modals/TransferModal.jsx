@@ -1,0 +1,141 @@
+import { Alert, DatePicker, Form, Input, Modal, Select } from 'antd'
+import dayjs from 'dayjs'
+import { DEST_OPTIONS } from '../../constants'
+
+const TransferModal = ({
+  open,
+  asset,
+  form,
+  onCancel,
+  onOk,
+  projects,
+  constructionWorks,
+  borrowerUsers,
+  borrowerHint,
+  setBorrowerHint,
+  onFetchBorrowerContext,
+}) => {
+  const transferDestType = Form.useWatch('destination_type', form)
+
+  return (
+    <Modal
+      rootClassName="materials-modal"
+      title={`Chuyển — ${asset?.name || ''}`}
+      open={open}
+      onCancel={onCancel}
+      onOk={onOk}
+      okText="Xác nhận chuyển"
+      width={560}
+      destroyOnClose
+    >
+      <Form
+        form={form}
+        layout="vertical"
+        onValuesChange={(changed, all) => {
+          if (changed.destination_type) {
+            setBorrowerHint(null)
+            form.setFieldsValue({
+              project_id: undefined,
+              construction_work_id: undefined,
+              expected_return_at: undefined,
+            })
+            if (all.borrower_id && ['maintenance', 'incident'].includes(changed.destination_type)) {
+              onFetchBorrowerContext(all.borrower_id, changed.destination_type)
+            }
+          }
+          if (changed.borrower_id && ['maintenance', 'incident'].includes(all.destination_type)) {
+            onFetchBorrowerContext(changed.borrower_id, all.destination_type)
+          }
+          if (changed.project_id) {
+            const p = projects.find((x) => x.id === changed.project_id)
+            if (p?.planned_end_date) {
+              form.setFieldsValue({
+                expected_return_at: dayjs(p.planned_end_date).hour(17).minute(0),
+                purpose_label: `Chuyển → Dự án ${p.code || p.name}`,
+              })
+            }
+          }
+          if (changed.construction_work_id) {
+            const w = constructionWorks.find((x) => x.id === changed.construction_work_id)
+            if (w?.end_date) {
+              form.setFieldsValue({
+                expected_return_at: dayjs(w.end_date),
+                purpose_label: `Chuyển → Thi công ${w.name}`,
+              })
+            }
+          }
+        }}
+      >
+        <Form.Item name="destination_type" label="Chuyển tới" rules={[{ required: true }]}>
+          <Select
+            options={DEST_OPTIONS.filter((o) => o.value !== 'repair')}
+          />
+        </Form.Item>
+
+        {transferDestType === 'project' && (
+          <Form.Item name="project_id" label="Dự án" rules={[{ required: true, message: 'Chọn dự án' }]}>
+            <Select
+              showSearch
+              optionFilterProp="label"
+              options={projects.map((p) => ({
+                value: p.id,
+                label: `${p.code || ''} ${p.name}`.trim(),
+              }))}
+            />
+          </Form.Item>
+        )}
+
+        {transferDestType === 'construction' && (
+          <Form.Item
+            name="construction_work_id"
+            label="Công việc thi công"
+            rules={[{ required: true, message: 'Chọn công việc' }]}
+          >
+            <Select
+              showSearch
+              optionFilterProp="label"
+              options={constructionWorks.map((w) => ({
+                value: w.id,
+                label: `${w.name}${w.building_name ? ` – ${w.building_name}` : ''}`,
+              }))}
+            />
+          </Form.Item>
+        )}
+
+        {(transferDestType === 'maintenance' || transferDestType === 'incident') && borrowerHint && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="Công trình lấy từ phân công Điều phối của người giữ"
+            description={
+              <div>
+                <strong>Đang tại:</strong> {borrowerHint.building_name || '—'}
+                {borrowerHint.region ? ` (${borrowerHint.region})` : ''}
+              </div>
+            }
+          />
+        )}
+
+        <Form.Item name="borrower_id" label="Người giữ" rules={[{ required: true }]}>
+          <Select
+            showSearch
+            optionFilterProp="label"
+            options={borrowerUsers.map((u) => ({ value: u.id, label: u.full_name || u.username }))}
+          />
+        </Form.Item>
+        <Form.Item name="expected_return_at" label="Ngày dự kiến trả (mới)">
+          <DatePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+        </Form.Item>
+        <Form.Item name="purpose_label" label="Mục đích / nhãn">
+          <Input />
+        </Form.Item>
+        <Form.Item name="handover_notes" label="Ghi chú chuyển">
+          <Input.TextArea rows={2} />
+        </Form.Item>
+      </Form>
+    </Modal>
+  )
+}
+
+export default TransferModal

@@ -1,0 +1,263 @@
+import { Button, Dropdown, Modal, Popconfirm, Space, Tag, Typography } from 'antd'
+import {
+  DeleteOutlined,
+  DownOutlined,
+  EditOutlined,
+  ExportOutlined,
+  FolderOutlined,
+  HistoryOutlined,
+  ImportOutlined,
+  PlusOutlined,
+  SwapOutlined,
+  ToolOutlined,
+} from '@ant-design/icons'
+import { ALLOCATED_STATUSES, EXCEPTION_STATUSES, LIFECYCLE_LABELS } from '../constants'
+
+const { Text } = Typography
+
+/**
+ * Xây dựng cột cho bảng cây Loại / Thiết bị.
+ * Tất cả hành động được truyền vào dưới dạng callback để tránh phụ thuộc vòng
+ * với MaterialsPage (nơi giữ state modal/form).
+ */
+export function buildInventoryColumns({
+  canCreate,
+  canEdit,
+  canDelete,
+  selectedAssets,
+  onEditSelected,
+  onDeleteSelected,
+  onAddAsset,
+  onEditCategory,
+  onDeleteCategory,
+  onOpenCheckout,
+  onOpenCheckin,
+  onOpenTransfer,
+  onLifecycleAction,
+  onOpenAssetHistory,
+}) {
+  return [
+    {
+      title: (
+        <Space size={8}>
+          <span>Loại / Thiết bị</span>
+          {(canEdit || canDelete) && (
+            <Space size={4}>
+              {canEdit && (
+                <Button
+                  size="small"
+                  icon={<EditOutlined />}
+                  disabled={selectedAssets.length !== 1}
+                  title="Sửa thiết bị đã chọn"
+                  onClick={onEditSelected}
+                />
+              )}
+              {canDelete && (
+                <Popconfirm
+                  title={
+                    selectedAssets.length > 1
+                      ? `Xóa ${selectedAssets.filter((a) => a.lifecycle_status === 'in_stock').length} thiết bị trong kho?`
+                      : 'Xóa thiết bị này?'
+                  }
+                  onConfirm={onDeleteSelected}
+                  disabled={
+                    !selectedAssets.length ||
+                    !selectedAssets.some((a) => a.lifecycle_status === 'in_stock')
+                  }
+                >
+                  <Button
+                    size="small"
+                    danger
+                    icon={<DeleteOutlined />}
+                    disabled={
+                      !selectedAssets.length ||
+                      !selectedAssets.some((a) => a.lifecycle_status === 'in_stock')
+                    }
+                    title="Xóa thiết bị đã chọn"
+                  />
+                </Popconfirm>
+              )}
+            </Space>
+          )}
+        </Space>
+      ),
+      dataIndex: 'name',
+      width: 260,
+      ellipsis: true,
+      render: (name, row) =>
+        row.is_category ? (
+          <Space size={6} wrap={false} style={{ whiteSpace: 'nowrap' }}>
+            <FolderOutlined style={{ color: '#0f766e' }} />
+            <Text strong style={{ fontSize: 14 }}>{name}</Text>
+            <Tag color="cyan">{row.asset_count ?? 0} TB</Tag>
+            <Tag color="green">{row.in_stock_count ?? 0} kho</Tag>
+          </Space>
+        ) : (
+          <Space size={6} wrap={false} style={{ whiteSpace: 'nowrap' }}>
+            <span className="materials-asset-name">{name}</span>
+            {row.asset_code && (
+              <span className="materials-asset-code">{row.asset_code}</span>
+            )}
+          </Space>
+        ),
+    },
+    {
+      title: 'Model / Serial',
+      key: 'ms',
+      width: 140,
+      ellipsis: true,
+      render: (_, row) =>
+        row.is_category ? (
+          <Text type="secondary">—</Text>
+        ) : (
+          <Text type="secondary" ellipsis>
+            {[row.model, row.serial_number].filter(Boolean).join(' · ') || '—'}
+          </Text>
+        ),
+    },
+    {
+      title: 'Trạng thái',
+      dataIndex: 'lifecycle_status',
+      width: 130,
+      render: (s, row) => {
+        if (row.is_category) return null
+        const meta = LIFECYCLE_LABELS[s] || { color: 'default', text: s }
+        return <Tag color={meta.color}>{meta.text}</Tag>
+      },
+    },
+    {
+      title: 'Đang tại / Người giữ',
+      key: 'loc',
+      width: 320,
+      ellipsis: true,
+      render: (_, row) => {
+        if (row.is_category) return null
+        const liveName = row.live_location_display
+        const stored = row.current_building_name || row.current_project_name
+        const place = liveName || stored || '—'
+        const holder = row.current_holder_name
+        return (
+          <div className="materials-loc-one-line" title={holder ? `${place} · ${holder}` : place}>
+            <span className="materials-loc-main">{place}</span>
+            {holder ? <span className="materials-loc-sub"> · {holder}</span> : null}
+          </div>
+        )
+      },
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      width: 260,
+      render: (_, row) => {
+        if (row.is_category) {
+          return (
+            <Space size="small" wrap>
+              {canCreate && row.category_id && (
+                <Button size="small" icon={<PlusOutlined />} onClick={() => onAddAsset(row.category_id)}>
+                  Thêm TB
+                </Button>
+              )}
+              {canEdit && row.category_id && (
+                <Button size="small" icon={<EditOutlined />} onClick={() => onEditCategory(row)} />
+              )}
+              {canDelete && row.category_id && (
+                <Popconfirm
+                  title="Xóa loại này?"
+                  onConfirm={() => onDeleteCategory(row)}
+                >
+                  <Button size="small" danger icon={<DeleteOutlined />} />
+                </Popconfirm>
+              )}
+            </Space>
+          )
+        }
+        return (
+          <Space size="small" wrap>
+            {row.lifecycle_status === 'in_stock' && canEdit && (
+              <Button
+                size="small"
+                type="primary"
+                icon={<ExportOutlined />}
+                onClick={() => onOpenCheckout(row)}
+              >
+                Xuất
+              </Button>
+            )}
+            {ALLOCATED_STATUSES.includes(row.lifecycle_status) && canEdit && (
+              <>
+                <Button
+                  size="small"
+                  icon={<ImportOutlined />}
+                  onClick={() => onOpenCheckin(row)}
+                >
+                  Trả
+                </Button>
+                <Button
+                  size="small"
+                  icon={<SwapOutlined />}
+                  onClick={() => onOpenTransfer(row)}
+                >
+                  Chuyển
+                </Button>
+              </>
+            )}
+            {/* Xuất kho → SC: under_repair nhưng vẫn còn phiếu mở → cho phép Trả */}
+            {row.lifecycle_status === 'under_repair' && row.current_movement && canEdit && (
+              <Button
+                size="small"
+                icon={<ImportOutlined />}
+                onClick={() => onOpenCheckin(row)}
+              >
+                Trả
+              </Button>
+            )}
+            {EXCEPTION_STATUSES.includes(row.lifecycle_status) && canEdit && (
+              <Dropdown
+                menu={{
+                  items: [
+                    ...(row.lifecycle_next_actions || []).map((a) => ({
+                      key: a.action,
+                      label: a.label,
+                      danger: a.action === 'dispose',
+                      onClick: () => {
+                        if (a.action === 'dispose') {
+                          Modal.confirm({
+                            title: 'Thanh lý thiết bị?',
+                            content: `${row.asset_code} – ${row.name} sẽ không còn dùng được.`,
+                            okText: 'Thanh lý',
+                            okButtonProps: { danger: true },
+                            onOk: () => onLifecycleAction(row, a.action),
+                          })
+                        } else {
+                          onLifecycleAction(row, a.action)
+                        }
+                      },
+                    })),
+                    row.latest_repair_id
+                      ? {
+                          key: 'view_repair',
+                          label: `Xem phiếu SC #${row.latest_repair_id}`,
+                          icon: <ToolOutlined />,
+                          onClick: () => window.open(`/repairs?id=${row.latest_repair_id}`, '_blank'),
+                        }
+                      : null,
+                  ].filter(Boolean),
+                }}
+              >
+                <Button size="small" type="primary" ghost icon={<ToolOutlined />}>
+                  Xử lý tiếp <DownOutlined />
+                </Button>
+              </Dropdown>
+            )}
+            <Button
+              size="small"
+              icon={<HistoryOutlined />}
+              onClick={() => onOpenAssetHistory(row)}
+              title="Lịch sử mượn/trả"
+            />
+          </Space>
+        )
+      },
+    },
+  ]
+}

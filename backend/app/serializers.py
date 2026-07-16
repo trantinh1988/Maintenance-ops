@@ -13,7 +13,8 @@ from .models import (
     User, Role, Department, Organization, Building, SystemType, BuildingSystemType,
     MaintenanceSchedule, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory, MaintenanceLog,
     MaintenanceReport,
-    Equipment, Incident, IncidentEquipment, IncidentAssignment, UserBuildingAssignment, PersonnelTask, WorkLog,
+    Equipment, EquipmentAsset, EquipmentAssetCategory, EquipmentMovement,
+    Incident, IncidentEquipment, IncidentAssignment, UserBuildingAssignment, PersonnelTask, WorkLog,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
     ProjectTaskDocument, ProjectFile, ProjectScheduleDependency, ProjectScheduleLog,
     ProjectBaseline, ProjectBaselineItem,
@@ -2350,3 +2351,127 @@ class OvertimeRecordSerializer(serializers.ModelSerializer):
             return self.WORK_TYPE_LABELS[code]
         # Fallback theo source_type cũ
         return obj.get_source_type_display() if obj.source_type else ''
+
+
+# =====================================================
+# WAREHOUSE / MATERIALS — Quản lý vật tư
+# =====================================================
+class EquipmentAssetCategorySerializer(serializers.ModelSerializer):
+    asset_count = serializers.IntegerField(read_only=True, required=False)
+    in_stock_count = serializers.IntegerField(read_only=True, required=False)
+
+    class Meta:
+        model = EquipmentAssetCategory
+        fields = [
+            'id', 'name', 'code', 'description', 'sort_order', 'status',
+            'asset_count', 'in_stock_count', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at', 'asset_count', 'in_stock_count']
+
+
+class EquipmentAssetListSerializer(serializers.ModelSerializer):
+    category_name = serializers.CharField(source='category.name', read_only=True, default=None)
+    system_type_name = serializers.CharField(source='system_type.name', read_only=True, default=None)
+    current_project_name = serializers.CharField(source='current_project.name', read_only=True, default=None)
+    current_building_name = serializers.CharField(source='current_building.name', read_only=True, default=None)
+    current_holder_name = serializers.CharField(source='current_holder.full_name', read_only=True, default=None)
+    lifecycle_status_display = serializers.CharField(source='get_lifecycle_status_display', read_only=True)
+
+    class Meta:
+        model = EquipmentAsset
+        fields = [
+            'id', 'category', 'category_name', 'asset_code', 'name', 'model', 'serial_number',
+            'system_type', 'system_type_name',
+            'lifecycle_status', 'lifecycle_status_display',
+            'condition_on_hand', 'status',
+            'current_project', 'current_project_name',
+            'current_building', 'current_building_name',
+            'current_holder', 'current_holder_name',
+            'current_movement', 'created_at', 'updated_at',
+        ]
+        read_only_fields = fields
+
+
+class EquipmentAssetSerializer(serializers.ModelSerializer):
+    category_name = serializers.CharField(source='category.name', read_only=True, default=None)
+    system_type_name = serializers.CharField(source='system_type.name', read_only=True, default=None)
+    current_project_name = serializers.CharField(source='current_project.name', read_only=True, default=None)
+    current_building_name = serializers.CharField(source='current_building.name', read_only=True, default=None)
+    current_holder_name = serializers.CharField(source='current_holder.full_name', read_only=True, default=None)
+    lifecycle_status_display = serializers.CharField(source='get_lifecycle_status_display', read_only=True)
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True, default=None)
+
+    class Meta:
+        model = EquipmentAsset
+        fields = '__all__'
+        read_only_fields = [
+            'id', 'lifecycle_status', 'current_project', 'current_building',
+            'current_holder', 'current_movement', 'created_by', 'created_at', 'updated_at',
+        ]
+        extra_kwargs = {
+            # FE cho phép để trống → backend tự sinh TB-YYYY-xxxx
+            'asset_code': {'required': False, 'allow_blank': True},
+        }
+
+    def validate_asset_code(self, value):
+        code = (value or '').strip()
+        if not code:
+            return ''
+        qs = EquipmentAsset.objects.filter(asset_code=code)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError('Mã kho đã tồn tại.')
+        return code
+
+
+class EquipmentMovementListSerializer(serializers.ModelSerializer):
+    asset_code = serializers.CharField(source='asset.asset_code', read_only=True)
+    asset_name = serializers.CharField(source='asset.name', read_only=True)
+    category_id = serializers.IntegerField(source='asset.category_id', read_only=True, default=None)
+    category_name = serializers.CharField(source='asset.category.name', read_only=True, default=None)
+    borrower_name = serializers.CharField(source='borrower.full_name', read_only=True, default=None)
+    project_name = serializers.CharField(source='project.name', read_only=True, default=None)
+    building_name = serializers.CharField(source='building.name', read_only=True, default=None)
+    is_overdue = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EquipmentMovement
+        fields = [
+            'id', 'code', 'slip_code', 'return_slip_code', 'movement_type', 'status',
+            'asset', 'asset_code', 'asset_name', 'category_id', 'category_name',
+            'destination_type', 'project', 'project_name', 'building', 'building_name',
+            'borrower', 'borrower_name',
+            'checkout_at', 'expected_return_at', 'actual_return_at',
+            'condition_out', 'condition_in', 'damage_flag', 'replace_flag',
+            'purpose_label', 'region_snapshot', 'maintenance_dot',
+            'linked_repair', 'is_overdue', 'created_at',
+        ]
+        read_only_fields = fields
+
+    def get_is_overdue(self, obj):
+        return obj.is_overdue
+
+
+class EquipmentMovementSerializer(serializers.ModelSerializer):
+    asset_code = serializers.CharField(source='asset.asset_code', read_only=True)
+    asset_name = serializers.CharField(source='asset.name', read_only=True)
+    category_id = serializers.IntegerField(source='asset.category_id', read_only=True, default=None)
+    category_name = serializers.CharField(source='asset.category.name', read_only=True, default=None)
+    borrower_name = serializers.CharField(source='borrower.full_name', read_only=True, default=None)
+    issued_by_name = serializers.CharField(source='issued_by.full_name', read_only=True, default=None)
+    received_by_name = serializers.CharField(source='received_by.full_name', read_only=True, default=None)
+    project_name = serializers.CharField(source='project.name', read_only=True, default=None)
+    building_name = serializers.CharField(source='building.name', read_only=True, default=None)
+    is_overdue = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EquipmentMovement
+        fields = '__all__'
+        read_only_fields = [
+            'id', 'code', 'slip_code', 'return_slip_code', 'status', 'linked_repair',
+            'issued_by', 'received_by', 'created_at', 'updated_at',
+        ]
+
+    def get_is_overdue(self, obj):
+        return obj.is_overdue

@@ -20,6 +20,7 @@ import AdminUsers from './pages/AdminUsers'
 import EmployeeUsers from './pages/EmployeeUsers'
 import HRManagement from './pages/hr/HRManagement'
 import AttendancePage from './pages/hr/AttendancePage'
+import MaterialsPage from './pages/hr/MaterialsPage'
 // Tạm ẩn KPI — chờ phát triển sau
 // import KPIPage from './pages/hr/KPIPage'
 import Backup from './pages/Backup'
@@ -132,6 +133,9 @@ function App() {
           {/* Tạm ẩn KPI — chờ phát triển sau
           <Route path="hr/kpi"         element={<AdminRoute><KPIPage /></AdminRoute>} />
           */}
+
+          <Route path="materials" element={<MaterialsPage />} />
+          <Route path="hr/materials" element={<Navigate to="/materials" replace />} />
 
           {/* Users Routes - Chỉ admin mới có quyền */}
           <Route path="users" element={<AdminRoute><Users /></AdminRoute>} />

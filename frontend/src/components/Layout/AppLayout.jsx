@@ -42,6 +42,7 @@ import {
   IdcardOutlined,
   TrophyOutlined,
   ScheduleOutlined,
+  InboxOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { filterMenuItems } from '../../utils/permissions'
@@ -86,6 +87,7 @@ const MENU_ICON_MAP = {
   FileOutlined: <FileOutlined />,
   UnorderedListOutlined: <UnorderedListOutlined />,
   ApartmentOutlined: <ApartmentOutlined />,
+  InboxOutlined: <InboxOutlined />,
 }
 
 const resolveMenuIcon = (iconName) => MENU_ICON_MAP[iconName] || <AppstoreOutlined />

@@ -323,6 +323,145 @@ class Equipment(models.Model):
 
 
 # =====================================================
+# EQUIPMENT ASSET CATEGORY – Nhóm loại vật tư (Máy khoan, Thang…)
+# =====================================================
+class EquipmentAssetCategory(models.Model):
+    """Loại vật tư cấp cha — chứa các đơn vị cụ thể (Máy khoan 1, Máy khoan 2…)."""
+
+    name = models.CharField(max_length=255, unique=True, help_text='VD: Máy Khoan, Thang')
+    code = models.CharField(max_length=50, unique=True, blank=True, null=True, db_index=True)
+    description = models.TextField(blank=True, null=True)
+    sort_order = models.PositiveIntegerField(default=0, db_index=True)
+    status = models.CharField(max_length=20, default='active', db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'equipment_asset_categories'
+        ordering = ['sort_order', 'name']
+
+    def __str__(self):
+        return self.name
+
+
+# =====================================================
+# EQUIPMENT ASSET – Vật tư / thiết bị kho (1 serial = 1 bản ghi)
+# =====================================================
+class EquipmentAsset(models.Model):
+    """Đơn vị vật tư theo dõi vòng đời kho (xuất/nhập/phân bổ)."""
+
+    LIFECYCLE_IN_STOCK = 'in_stock'
+    LIFECYCLE_ALLOCATED_PROJECT = 'allocated_project'
+    LIFECYCLE_ALLOCATED_MAINTENANCE = 'allocated_maintenance'
+    LIFECYCLE_ALLOCATED_INCIDENT = 'allocated_incident'
+    LIFECYCLE_ALLOCATED_CONSTRUCTION = 'allocated_construction'
+    LIFECYCLE_UNDER_REPAIR = 'under_repair'
+    LIFECYCLE_PENDING_REPLACEMENT = 'pending_replacement'
+    LIFECYCLE_STATUS_CHOICES = [
+        (LIFECYCLE_IN_STOCK, 'Trong kho'),
+        (LIFECYCLE_ALLOCATED_PROJECT, 'Đang cấp dự án'),
+        (LIFECYCLE_ALLOCATED_MAINTENANCE, 'Đang cấp bảo trì'),
+        (LIFECYCLE_ALLOCATED_INCIDENT, 'Đang cấp sự cố'),
+        (LIFECYCLE_ALLOCATED_CONSTRUCTION, 'Đang cấp thi công'),
+        (LIFECYCLE_UNDER_REPAIR, 'Đang sửa chữa'),
+        (LIFECYCLE_PENDING_REPLACEMENT, 'Chờ thay thế'),
+    ]
+
+    CONDITION_CHOICES = [
+        ('good', 'Tốt'),
+        ('fair', 'Khá'),
+        ('damaged', 'Hư hỏng'),
+        ('unknown', 'Không xác định'),
+    ]
+
+    RECORD_STATUS_CHOICES = [
+        ('active', 'Đang dùng'),
+        ('disposed', 'Đã thanh lý'),
+        ('lost', 'Thất lạc'),
+    ]
+
+    category = models.ForeignKey(
+        EquipmentAssetCategory,
+        on_delete=models.PROTECT,
+        related_name='assets',
+        null=True,
+        blank=True,
+        help_text='Loại cha: Máy Khoan, Thang…',
+    )
+    asset_code = models.CharField(max_length=50, unique=True, db_index=True, help_text='Mã kho nội bộ')
+    name = models.CharField(max_length=255, help_text='Tên đơn vị: Máy khoan 1, Thang 2…')
+    model = models.CharField(max_length=255, blank=True, null=True)
+    serial_number = models.CharField(max_length=255, blank=True, null=True, db_index=True)
+    system_type = models.ForeignKey(
+        SystemType, on_delete=models.SET_NULL, null=True, blank=True, related_name='warehouse_assets'
+    )
+    manufacturer = models.CharField(max_length=255, blank=True, null=True)
+    purchase_date = models.DateField(null=True, blank=True)
+    purchase_cost = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
+    warranty_expiry = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, null=True)
+
+    lifecycle_status = models.CharField(
+        max_length=40, choices=LIFECYCLE_STATUS_CHOICES, default=LIFECYCLE_IN_STOCK, db_index=True
+    )
+    condition_on_hand = models.CharField(
+        max_length=20, choices=CONDITION_CHOICES, default='good', db_index=True
+    )
+    status = models.CharField(
+        max_length=20, choices=RECORD_STATUS_CHOICES, default='active', db_index=True
+    )
+
+    current_project = models.ForeignKey(
+        'Project', on_delete=models.SET_NULL, null=True, blank=True, related_name='warehouse_assets'
+    )
+    current_building = models.ForeignKey(
+        Building, on_delete=models.SET_NULL, null=True, blank=True, related_name='warehouse_assets'
+    )
+    current_holder = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='held_warehouse_assets'
+    )
+    current_movement = models.ForeignKey(
+        'EquipmentMovement',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        help_text='Phiếu mượn đang mở',
+    )
+    site_equipment = models.ForeignKey(
+        Equipment,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='warehouse_assets',
+        help_text='Liên kết danh mục thiết bị công trình (nếu có)',
+    )
+
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='warehouse_assets_created'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'equipment_assets'
+        ordering = ['category__sort_order', 'category__name', 'name', '-id']
+        indexes = [
+            models.Index(fields=['lifecycle_status']),
+            models.Index(fields=['status']),
+            models.Index(fields=['serial_number']),
+            models.Index(fields=['current_project']),
+            models.Index(fields=['current_building']),
+            models.Index(fields=['current_holder']),
+            models.Index(fields=['lifecycle_status', 'status'], name='eq_asset_life_status_idx'),
+            models.Index(fields=['category', 'lifecycle_status'], name='eq_asset_cat_life_idx'),
+        ]
+
+    def __str__(self):
+        return f"{self.asset_code} – {self.name}"
+
+
+# =====================================================
 # MAINTENANCE SCHEDULE – Lịch bảo trì định kỳ
 # =====================================================
 class MaintenanceSchedule(models.Model):
@@ -1706,6 +1845,14 @@ class Repair(models.Model):
     
     # Thiết bị (có thể null nếu tự nhập)
     equipment = models.ForeignKey(Equipment, on_delete=models.SET_NULL, null=True, blank=True, related_name='repairs', help_text='Thiết bị cần sửa chữa (nếu có trong hệ thống)')
+    equipment_asset = models.ForeignKey(
+        'EquipmentAsset',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='repairs',
+        help_text='Vật tư kho cần sửa (từ module Quản lý vật tư)',
+    )
     
     # Thông tin tự nhập (nếu không chọn từ hệ thống)
     building_name = models.CharField(max_length=255, blank=True, null=True, help_text='Tên công trình (tự nhập)')
@@ -1862,12 +2009,180 @@ class Repair(models.Model):
                 self.model = self.equipment.model
             if not self.serial_number and self.equipment.serial_number:
                 self.serial_number = self.equipment.serial_number
+        if self.equipment_asset:
+            if not self.model and self.equipment_asset.model:
+                self.model = self.equipment_asset.model
+            if not self.serial_number and self.equipment_asset.serial_number:
+                self.serial_number = self.equipment_asset.serial_number
+            if not self.equipment_name:
+                self.equipment_name = self.equipment_asset.name
         
         # Tự động tính trạng thái bảo hành nếu có đủ thông tin
         if self.warranty_status == 'unknown' and self.warranty_start_date and self.warranty_period_months:
             self.warranty_status = self.calculate_warranty_status()
         
         super().save(*args, **kwargs)
+
+
+# =====================================================
+# EQUIPMENT MOVEMENT – Phiếu mượn / trả / điều động vật tư
+# =====================================================
+class EquipmentMovement(models.Model):
+    MOVEMENT_CHECKOUT = 'checkout'
+    MOVEMENT_CHECKIN = 'checkin'
+    MOVEMENT_TRANSFER = 'transfer'
+    MOVEMENT_ADJUST = 'adjust'
+    MOVEMENT_TYPE_CHOICES = [
+        (MOVEMENT_CHECKOUT, 'Xuất kho'),
+        (MOVEMENT_CHECKIN, 'Trả kho'),
+        (MOVEMENT_TRANSFER, 'Điều động'),
+        (MOVEMENT_ADJUST, 'Điều chỉnh'),
+    ]
+
+    WORK_CONTEXT_AD_HOC = 'ad_hoc'
+    WORK_CONTEXT_PROJECT_TASK = 'project_task'
+    WORK_CONTEXT_PERSONNEL_TASK = 'personnel_task'
+    WORK_CONTEXT_CONSTRUCTION = 'construction_work'
+    WORK_CONTEXT_REPAIR = 'repair'
+    WORK_CONTEXT_CHOICES = [
+        (WORK_CONTEXT_AD_HOC, 'Độc lập'),
+        (WORK_CONTEXT_PROJECT_TASK, 'Công việc dự án'),
+        (WORK_CONTEXT_PERSONNEL_TASK, 'Công việc bảo trì/sự cố'),
+        (WORK_CONTEXT_CONSTRUCTION, 'Công việc thi công'),
+        (WORK_CONTEXT_REPAIR, 'Sửa chữa'),
+    ]
+
+    CONDITION_CHOICES = [
+        ('good', 'Tốt'),
+        ('fair', 'Khá'),
+        ('damaged', 'Hư hỏng'),
+    ]
+
+    STATUS_OPEN = 'open'
+    STATUS_CLOSED = 'closed'
+    STATUS_CANCELLED = 'cancelled'
+    STATUS_CHOICES = [
+        (STATUS_OPEN, 'Đang mượn'),
+        (STATUS_CLOSED, 'Đã trả'),
+        (STATUS_CANCELLED, 'Đã hủy'),
+    ]
+
+    DEST_PROJECT = 'project'
+    DEST_MAINTENANCE = 'maintenance'
+    DEST_INCIDENT = 'incident'
+    DEST_CONSTRUCTION = 'construction'
+    DEST_REPAIR = 'repair'
+    DESTINATION_TYPE_CHOICES = [
+        (DEST_PROJECT, 'Dự án'),
+        (DEST_MAINTENANCE, 'Công trình bảo trì'),
+        (DEST_INCIDENT, 'Công việc sự cố'),
+        (DEST_CONSTRUCTION, 'Công việc thi công'),
+        (DEST_REPAIR, 'Sửa chữa'),
+    ]
+
+    code = models.CharField(max_length=50, unique=True, db_index=True)
+    slip_code = models.CharField(
+        max_length=50,
+        blank=True,
+        default='',
+        db_index=True,
+        help_text='Số phiếu mượn (PM): cùng loại xuất + người mượn + ngày mượn',
+    )
+    return_slip_code = models.CharField(
+        max_length=50,
+        blank=True,
+        default='',
+        db_index=True,
+        help_text='Số phiếu trả (PT): cùng người trả + ngày trả — tách biệt phiếu mượn',
+    )
+    movement_type = models.CharField(max_length=20, choices=MOVEMENT_TYPE_CHOICES, default=MOVEMENT_CHECKOUT)
+    asset = models.ForeignKey(EquipmentAsset, on_delete=models.CASCADE, related_name='movements')
+
+    destination_type = models.CharField(
+        max_length=20, choices=DESTINATION_TYPE_CHOICES, blank=True, null=True
+    )
+    project = models.ForeignKey(
+        Project, on_delete=models.SET_NULL, null=True, blank=True, related_name='equipment_movements'
+    )
+    building = models.ForeignKey(
+        Building, on_delete=models.SET_NULL, null=True, blank=True, related_name='equipment_movements'
+    )
+    personnel_task = models.ForeignKey(
+        'PersonnelTask', on_delete=models.SET_NULL, null=True, blank=True, related_name='equipment_movements'
+    )
+    project_task = models.ForeignKey(
+        'ProjectTask', on_delete=models.SET_NULL, null=True, blank=True, related_name='equipment_movements'
+    )
+    construction_work = models.ForeignKey(
+        'ConstructionWork', on_delete=models.SET_NULL, null=True, blank=True, related_name='equipment_movements'
+    )
+    target_repair = models.ForeignKey(
+        Repair,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='warehouse_checkouts',
+        help_text='Phiếu sửa chữa đang thực hiện khi xuất kho loại Sửa chữa',
+    )
+
+    work_context_type = models.CharField(
+        max_length=30, choices=WORK_CONTEXT_CHOICES, default=WORK_CONTEXT_AD_HOC, db_index=True
+    )
+    work_context_id = models.PositiveIntegerField(null=True, blank=True)
+    region_snapshot = models.CharField(max_length=100, blank=True, null=True)
+    maintenance_dot = models.PositiveIntegerField(null=True, blank=True, help_text='Số thứ tự đợt BT')
+    purpose_label = models.CharField(max_length=255, blank=True, null=True)
+
+    borrower = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name='equipment_borrowed'
+    )
+    issued_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='equipment_issued'
+    )
+    received_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='equipment_received'
+    )
+
+    checkout_at = models.DateTimeField(db_index=True)
+    expected_return_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    actual_return_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    condition_out = models.CharField(max_length=20, choices=CONDITION_CHOICES, default='good')
+    condition_in = models.CharField(max_length=20, choices=CONDITION_CHOICES, blank=True, null=True)
+    damage_flag = models.BooleanField(default=False, help_text='Hư hỏng chờ sửa khi trả')
+    replace_flag = models.BooleanField(default=False, help_text='Hỏng cần thay thế khi trả')
+    handover_notes_out = models.TextField(blank=True, null=True)
+    handover_notes_in = models.TextField(blank=True, null=True)
+
+    linked_repair = models.ForeignKey(
+        Repair, on_delete=models.SET_NULL, null=True, blank=True, related_name='source_movements'
+    )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_OPEN, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'equipment_movements'
+        ordering = ['-checkout_at', '-id']
+        indexes = [
+            models.Index(fields=['status', 'expected_return_at']),
+            models.Index(fields=['asset', 'status']),
+            models.Index(fields=['borrower']),
+            models.Index(fields=['project']),
+            models.Index(fields=['building']),
+            models.Index(fields=['work_context_type', 'work_context_id'], name='eq_mov_work_ctx_idx'),
+            models.Index(fields=['slip_code', 'borrower'], name='eq_mov_slip_borrower_idx'),
+            models.Index(fields=['return_slip_code', 'borrower'], name='eq_mov_ret_slip_brw_idx'),
+        ]
+
+    def __str__(self):
+        return f"{self.slip_code or self.code} – {self.asset_id}"
+
+    @property
+    def is_overdue(self):
+        if self.status != self.STATUS_OPEN or not self.expected_return_at:
+            return False
+        return timezone.now() > self.expected_return_at
 
 
 # =====================================================

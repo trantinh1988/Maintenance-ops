@@ -1,0 +1,621 @@
+import { useMemo, useState } from 'react'
+import { Badge, Card, Form, Tabs, message } from 'antd'
+import { FolderOutlined, HistoryOutlined, WarningOutlined } from '@ant-design/icons'
+import dayjs from 'dayjs'
+import api, { getResponseData } from '../../../utils/api'
+import useModulePermission from '../../../hooks/useModulePermission'
+import useMaterialsData from './hooks/useMaterialsData'
+import MaterialsHero from './components/MaterialsHero'
+import MaterialsStats from './components/MaterialsStats'
+import InventoryTab from './components/InventoryTab'
+import HistoryTab from './components/HistoryTab'
+import OverdueTab from './components/OverdueTab'
+import CategoryFormModal from './components/modals/CategoryFormModal'
+import AssetFormModal from './components/modals/AssetFormModal'
+import CheckoutModal from './components/modals/CheckoutModal'
+import TransferModal from './components/modals/TransferModal'
+import CheckinModal from './components/modals/CheckinModal'
+import SlipModal from './components/modals/SlipModal'
+import AssetHistoryModal from './components/modals/AssetHistoryModal'
+import { exportAssetListExcel, exportAssetListPdf } from './utils/exportMaterials'
+import './materialsPage.css'
+
+const MaterialsPage = () => {
+  const { canCreate, canEdit, canDelete } = useModulePermission('materials')
+  const {
+    stats,
+    treeData,
+    categories,
+    overdue,
+    overdueTotal,
+    loading,
+    filters,
+    setFilters,
+    movementHistory,
+    historyLoading,
+    historyFilters,
+    setHistoryFilters,
+    ensureOverdueLoaded,
+    ensureHistoryLoaded,
+    ensureLookups,
+    refreshInventory,
+    refreshAfterMovement,
+    refreshAll,
+    projects,
+    constructionWorks,
+    repairs,
+    borrowerUsers,
+  } = useMaterialsData()
+
+  const [categoryModal, setCategoryModal] = useState({ open: false, editing: null })
+  const [assetModal, setAssetModal] = useState({ open: false, categoryId: null, editing: null })
+  const [checkoutModal, setCheckoutModal] = useState({ open: false, asset: null })
+  const [checkinModal, setCheckinModal] = useState({ open: false, asset: null })
+  const [transferModal, setTransferModal] = useState({ open: false, asset: null })
+  const [historyModal, setHistoryModal] = useState({ open: false, asset: null, rows: [], loading: false })
+  const [slipModal, setSlipModal] = useState({ open: false, loading: false, data: null })
+  const [borrowerHint, setBorrowerHint] = useState(null)
+  const [selectedAssetKeys, setSelectedAssetKeys] = useState([])
+
+  const [categoryForm] = Form.useForm()
+  const [assetForm] = Form.useForm()
+  const [checkoutForm] = Form.useForm()
+  const [checkinForm] = Form.useForm()
+  const [transferForm] = Form.useForm()
+
+  const tableRows = useMemo(
+    () =>
+      treeData.map((cat) => ({
+        ...cat,
+        key: cat.key || cat.id,
+        children: (cat.children || []).map((a) => ({
+          ...a,
+          key: `asset-${a.id}`,
+          is_category: false,
+        })),
+      })),
+    [treeData]
+  )
+
+  const flatAssets = useMemo(() => tableRows.flatMap((cat) => cat.children || []), [tableRows])
+
+  const selectedAssets = useMemo(
+    () => flatAssets.filter((a) => selectedAssetKeys.includes(a.key)),
+    [flatAssets, selectedAssetKeys]
+  )
+
+  const fetchBorrowerContext = async (borrowerId, destinationType, targetForm = checkoutForm) => {
+    if (!borrowerId || !['maintenance', 'incident'].includes(destinationType)) {
+      setBorrowerHint(null)
+      return
+    }
+    try {
+      const res = await api.get('/equipment-movements/borrower-context/', {
+        params: { borrower_id: borrowerId, destination_type: destinationType },
+      })
+      setBorrowerHint(res.data)
+      if (res.data?.expected_return_at) {
+        targetForm.setFieldsValue({
+          expected_return_at: dayjs(res.data.expected_return_at),
+          purpose_label: res.data.purpose_label || undefined,
+        })
+      }
+    } catch (err) {
+      setBorrowerHint(null)
+      const data = err?.response?.data
+      const msg = data?.borrower_id
+        ? Array.isArray(data.borrower_id)
+          ? data.borrower_id[0]
+          : data.borrower_id
+        : null
+      if (msg) message.warning(msg)
+    }
+  }
+
+  const openSlipModal = async (slipCode, slipType = 'borrow') => {
+    if (!slipCode) {
+      message.warning('Không có số phiếu')
+      return
+    }
+    setSlipModal({ open: true, loading: true, data: null })
+    try {
+      const res = await api.get('/equipment-movements/slip/', {
+        params: { slip_code: slipCode, slip_type: slipType },
+      })
+      setSlipModal({ open: true, loading: false, data: res.data })
+    } catch {
+      message.error(slipType === 'return' ? 'Không tải được phiếu trả' : 'Không tải được phiếu mượn')
+      setSlipModal({ open: false, loading: false, data: null })
+    }
+  }
+
+  const openAssetHistory = async (asset) => {
+    setHistoryModal({ open: true, asset, rows: [], loading: true })
+    try {
+      const res = await api.get(`/equipment-assets/${asset.id}/movements/`, { params: { page_size: 50 } })
+      const data = getResponseData(res)
+      const rows = Array.isArray(data) ? data : data?.results || []
+      const sorted = [...rows].sort((a, b) => {
+        const ta = a.checkout_at ? dayjs(a.checkout_at).valueOf() : a.id || 0
+        const tb = b.checkout_at ? dayjs(b.checkout_at).valueOf() : b.id || 0
+        return tb - ta
+      })
+      setHistoryModal({ open: true, asset, rows: sorted, loading: false })
+    } catch {
+      message.error('Không tải được lịch sử')
+      setHistoryModal({ open: true, asset, rows: [], loading: false })
+    }
+  }
+
+  const handleDeleteTask = async (task) => {
+    if (!task?.slip_code) return
+    try {
+      await api.post('/equipment-movements/delete-slip/', {
+        slip_code: task.slip_code,
+        slip_type: task.task_type === 'return' ? 'return' : 'borrow',
+      })
+      message.success(
+        task.task_type === 'return'
+          ? `Đã xóa phiếu trả ${task.slip_code} — thiết bị mở lại trạng thái đang mượn`
+          : `Đã xóa phiếu mượn ${task.slip_code} — thiết bị về kho`
+      )
+      refreshAfterMovement()
+    } catch (err) {
+      const data = err?.response?.data
+      const msg =
+        data?.detail ||
+        (typeof data === 'object' ? Object.values(data).flat().join(' ') : null) ||
+        'Xóa task thất bại'
+      message.error(msg)
+    }
+  }
+
+  const handleSaveCategory = async () => {
+    try {
+      const values = await categoryForm.validateFields()
+      const payload = {
+        name: values.name.trim(),
+        code: values.code?.trim() || null,
+        description: values.description || '',
+      }
+      if (categoryModal.editing) {
+        await api.patch(`/equipment-asset-categories/${categoryModal.editing.id}/`, payload)
+        message.success('Đã cập nhật loại')
+      } else {
+        await api.post('/equipment-asset-categories/', payload)
+        message.success('Đã thêm loại vật tư')
+      }
+      setCategoryModal({ open: false, editing: null })
+      categoryForm.resetFields()
+      refreshInventory()
+    } catch (err) {
+      if (err?.errorFields) return
+      const data = err?.response?.data
+      message.error(data?.name?.[0] || data?.detail || 'Không lưu được loại')
+    }
+  }
+
+  const handleDeleteCategory = async (cat) => {
+    try {
+      await api.delete(`/equipment-asset-categories/${cat.category_id}/`)
+      message.success('Đã xóa loại')
+      refreshInventory()
+    } catch (err) {
+      message.error(err?.response?.data?.detail || 'Không xóa được loại')
+    }
+  }
+
+  const handleSaveAsset = async () => {
+    try {
+      const values = await assetForm.validateFields()
+      const payload = {
+        name: values.name,
+        category: values.category || assetModal.categoryId || null,
+        model: values.model || '',
+        serial_number: values.serial_number || '',
+        notes: values.notes || '',
+      }
+      const code = (values.asset_code || '').trim()
+      if (code) payload.asset_code = code
+      if (assetModal.editing) {
+        await api.patch(`/equipment-assets/${assetModal.editing.id}/`, payload)
+        message.success('Đã cập nhật thiết bị')
+      } else {
+        await api.post('/equipment-assets/', payload)
+        message.success('Đã thêm thiết bị')
+      }
+      setAssetModal({ open: false, categoryId: null, editing: null })
+      assetForm.resetFields()
+      refreshInventory()
+    } catch (err) {
+      if (err?.errorFields) return
+      const data = err?.response?.data
+      const msg =
+        typeof data === 'object' && data
+          ? Object.values(data).flat().join(' ')
+          : data?.detail || 'Không lưu được thiết bị'
+      message.error(msg)
+    }
+  }
+
+  const handleCheckout = async () => {
+    try {
+      const values = await checkoutForm.validateFields()
+      const payload = {
+        asset_id: checkoutModal.asset.id,
+        destination_type: values.destination_type,
+        borrower_id: values.borrower_id,
+        project_id: values.project_id || undefined,
+        construction_work_id: values.construction_work_id || undefined,
+        repair_id: values.repair_id || undefined,
+        checkout_at: values.checkout_at ? values.checkout_at.toISOString() : undefined,
+        expected_return_at: values.expected_return_at ? values.expected_return_at.toISOString() : undefined,
+        condition_out: values.condition_out || 'good',
+        handover_notes_out: values.handover_notes_out || '',
+        purpose_label: values.purpose_label || '',
+      }
+      await api.post('/equipment-movements/checkout/', payload)
+      message.success('Đã xuất kho')
+      setCheckoutModal({ open: false, asset: null })
+      setBorrowerHint(null)
+      checkoutForm.resetFields()
+      refreshAfterMovement()
+    } catch (err) {
+      if (err?.errorFields) return
+      const data = err?.response?.data
+      message.error(typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Xuất kho thất bại')
+    }
+  }
+
+  const handleCheckin = async () => {
+    try {
+      const values = await checkinForm.validateFields()
+      const movementId = checkinModal.asset?.current_movement
+      if (!movementId) {
+        message.error('Không tìm thấy phiếu mượn đang mở')
+        return
+      }
+      const res = await api.post(`/equipment-movements/${movementId}/checkin/`, {
+        condition_in: values.condition_in || 'good',
+        damage_flag: Boolean(values.damage_flag),
+        replace_flag: Boolean(values.replace_flag),
+        handover_notes_in: values.handover_notes_in || '',
+      })
+      const repairId = res.data?.created_repair_id
+      message.success(repairId ? `Đã trả kho — tạo phiếu sửa chữa #${repairId}` : 'Đã trả kho')
+      setCheckinModal({ open: false, asset: null })
+      checkinForm.resetFields()
+      refreshAfterMovement()
+    } catch (err) {
+      if (err?.errorFields) return
+      const data = err?.response?.data
+      message.error(typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Trả kho thất bại')
+    }
+  }
+
+  const handleTransfer = async () => {
+    try {
+      const values = await transferForm.validateFields()
+      const movementId = transferModal.asset?.current_movement
+      if (!movementId) {
+        message.error('Không tìm thấy phiếu mượn đang mở')
+        return
+      }
+      await api.post(`/equipment-movements/${movementId}/transfer/`, {
+        destination_type: values.destination_type,
+        borrower_id: values.borrower_id,
+        project_id: values.project_id || undefined,
+        construction_work_id: values.construction_work_id || undefined,
+        expected_return_at: values.expected_return_at ? values.expected_return_at.toISOString() : undefined,
+        purpose_label: values.purpose_label || '',
+        handover_notes: values.handover_notes || '',
+      })
+      message.success('Đã chuyển thiết bị')
+      setTransferModal({ open: false, asset: null })
+      setBorrowerHint(null)
+      transferForm.resetFields()
+      refreshAfterMovement()
+    } catch (err) {
+      if (err?.errorFields) return
+      const data = err?.response?.data
+      message.error(typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Chuyển thất bại')
+    }
+  }
+
+  const handleLifecycleAction = async (asset, action) => {
+    try {
+      const res = await api.post(`/equipment-assets/${asset.id}/lifecycle-action/`, { action })
+      const repairId = res.data?.created_repair_id
+      const labels = {
+        repair_done: 'Đã đưa về kho (sửa xong)',
+        repair_failed: 'Đã chuyển sang Chờ thay thế',
+        cancel_replacement: 'Đã hủy chờ thay — về kho',
+        send_to_repair: repairId ? `Đã chuyển sang sửa chữa — phiếu #${repairId}` : 'Đã chuyển sang sửa chữa',
+        dispose: 'Đã thanh lý / ghi nhận thay thế',
+      }
+      message.success(labels[action] || 'Đã cập nhật trạng thái')
+      refreshAfterMovement()
+    } catch (err) {
+      const data = err?.response?.data
+      message.error(typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Cập nhật thất bại')
+    }
+  }
+
+  const openAddAsset = (categoryId = null) => {
+    assetForm.resetFields()
+    if (categoryId) assetForm.setFieldsValue({ category: categoryId })
+    setAssetModal({ open: true, categoryId, editing: null })
+  }
+
+  const openEditAsset = (asset) => {
+    assetForm.setFieldsValue({
+      category: asset.category,
+      name: asset.name,
+      asset_code: asset.asset_code,
+      model: asset.model,
+      serial_number: asset.serial_number,
+      notes: asset.notes,
+    })
+    setAssetModal({ open: true, categoryId: asset.category, editing: asset })
+  }
+
+  const handleSelectedEdit = () => {
+    if (selectedAssets.length !== 1) {
+      message.warning('Chọn đúng 1 thiết bị để sửa')
+      return
+    }
+    openEditAsset(selectedAssets[0])
+  }
+
+  const handleSelectedDelete = async () => {
+    const deletable = selectedAssets.filter((a) => a.lifecycle_status === 'in_stock')
+    if (!deletable.length) {
+      message.warning('Chỉ xóa được thiết bị đang trong kho')
+      return
+    }
+    if (deletable.length < selectedAssets.length) {
+      message.warning('Bỏ qua thiết bị không ở trạng thái trong kho')
+    }
+    try {
+      await Promise.all(deletable.map((a) => api.delete(`/equipment-assets/${a.id}/`)))
+      message.success(deletable.length === 1 ? 'Đã xóa thiết bị' : `Đã xóa ${deletable.length} thiết bị`)
+      setSelectedAssetKeys([])
+      refreshInventory()
+    } catch (err) {
+      message.error(err?.response?.data?.detail || 'Không xóa được thiết bị')
+    }
+  }
+
+  const openEditCategory = (row) => {
+    const cat = categories.find((c) => c.id === row.category_id)
+    categoryForm.setFieldsValue({
+      name: row.name,
+      code: row.code || cat?.code,
+      description: cat?.description,
+    })
+    setCategoryModal({ open: true, editing: { id: row.category_id, name: row.name } })
+  }
+
+  const openCheckoutModal = (row) => {
+    checkoutForm.resetFields()
+    setBorrowerHint(null)
+    checkoutForm.setFieldsValue({
+      destination_type: 'project',
+      condition_out: 'good',
+      checkout_at: dayjs(),
+    })
+    setCheckoutModal({ open: true, asset: row })
+    ensureLookups()
+  }
+
+  const openCheckinModal = (row) => {
+    checkinForm.resetFields()
+    checkinForm.setFieldsValue({
+      condition_in: 'good',
+      damage_flag: false,
+      replace_flag: false,
+    })
+    setCheckinModal({ open: true, asset: row })
+  }
+
+  /** Mở modal trả từ dòng movement trên tab Lịch sử (id = movement đang open). */
+  const openCheckinFromMovement = (mov) => {
+    openCheckinModal({
+      name: mov.asset_name,
+      code: mov.asset_code,
+      current_movement: mov.id,
+    })
+  }
+
+  const openTransferModal = (row) => {
+    transferForm.resetFields()
+    setBorrowerHint(null)
+    transferForm.setFieldsValue({
+      destination_type: 'maintenance',
+      borrower_id: row.current_holder,
+    })
+    setTransferModal({ open: true, asset: row })
+    ensureLookups()
+    if (row.current_holder) {
+      fetchBorrowerContext(row.current_holder, 'maintenance', transferForm)
+    }
+  }
+
+  const handleTabChange = (key) => {
+    if (key === 'overdue') ensureOverdueLoaded()
+    if (key === 'history') ensureHistoryLoaded()
+  }
+
+  const tabItems = [
+    {
+      key: 'assets',
+      label: (
+        <span>
+          <FolderOutlined style={{ marginRight: 6 }} />
+          Danh sách vật tư
+        </span>
+      ),
+      children: (
+        <InventoryTab
+          filters={filters}
+          setFilters={setFilters}
+          categories={categories}
+          loading={loading}
+          tableRows={tableRows}
+          selectedAssetKeys={selectedAssetKeys}
+          setSelectedAssetKeys={setSelectedAssetKeys}
+          selectedAssets={selectedAssets}
+          canCreate={canCreate}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onEditSelected={handleSelectedEdit}
+          onDeleteSelected={handleSelectedDelete}
+          onAddAsset={openAddAsset}
+          onEditCategory={openEditCategory}
+          onDeleteCategory={handleDeleteCategory}
+          onOpenCheckout={openCheckoutModal}
+          onOpenCheckin={openCheckinModal}
+          onOpenTransfer={openTransferModal}
+          onLifecycleAction={handleLifecycleAction}
+          onOpenAssetHistory={openAssetHistory}
+        />
+      ),
+    },
+    {
+      key: 'history',
+      label: (
+        <span>
+          <HistoryOutlined style={{ marginRight: 6 }} />
+          Lịch sử mượn / trả
+        </span>
+      ),
+      children: (
+        <HistoryTab
+          historyFilters={historyFilters}
+          setHistoryFilters={setHistoryFilters}
+          historyLoading={historyLoading}
+          movementHistory={movementHistory}
+          treeData={treeData}
+          categories={categories}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onOpenSlip={openSlipModal}
+          onDeleteTask={handleDeleteTask}
+          onOpenCheckin={openCheckinFromMovement}
+        />
+      ),
+    },
+    {
+      key: 'overdue',
+      label: (
+        <span>
+          <WarningOutlined style={{ marginRight: 6 }} />
+          Cảnh báo quá hạn{' '}
+          {(stats?.overdue ?? overdueTotal) > 0 && (
+            <Badge count={stats?.overdue ?? overdueTotal} size="small" overflowCount={999} />
+          )}
+        </span>
+      ),
+      children: <OverdueTab overdue={overdue} overdueTotal={overdueTotal} />,
+    },
+  ]
+
+  return (
+    <div className="materials-page">
+      <MaterialsHero
+        canCreate={canCreate}
+        onExportExcel={() => exportAssetListExcel(tableRows)}
+        onExportPdf={() => exportAssetListPdf(tableRows)}
+        onRefresh={refreshAll}
+        onAddCategory={() => {
+          categoryForm.resetFields()
+          setCategoryModal({ open: true, editing: null })
+        }}
+        onAddAsset={() => openAddAsset(null)}
+      />
+
+      <MaterialsStats stats={stats} categoryCount={categories.length} />
+
+      <Card className="materials-panel">
+        <Tabs className="materials-tabs" items={tabItems} onChange={handleTabChange} />
+      </Card>
+
+      <SlipModal
+        open={slipModal.open}
+        loading={slipModal.loading}
+        data={slipModal.data}
+        onCancel={() => setSlipModal({ open: false, loading: false, data: null })}
+      />
+
+      <AssetHistoryModal
+        open={historyModal.open}
+        asset={historyModal.asset}
+        rows={historyModal.rows}
+        loading={historyModal.loading}
+        onCancel={() => setHistoryModal({ open: false, asset: null, rows: [], loading: false })}
+      />
+
+      <CategoryFormModal
+        open={categoryModal.open}
+        editing={categoryModal.editing}
+        form={categoryForm}
+        onOk={handleSaveCategory}
+        onCancel={() => setCategoryModal({ open: false, editing: null })}
+      />
+
+      <AssetFormModal
+        open={assetModal.open}
+        editing={assetModal.editing}
+        categories={categories}
+        form={assetForm}
+        onOk={handleSaveAsset}
+        onCancel={() => setAssetModal({ open: false, categoryId: null, editing: null })}
+      />
+
+      <CheckoutModal
+        open={checkoutModal.open}
+        asset={checkoutModal.asset}
+        form={checkoutForm}
+        projects={projects}
+        constructionWorks={constructionWorks}
+        repairs={repairs}
+        borrowerUsers={borrowerUsers}
+        borrowerHint={borrowerHint}
+        setBorrowerHint={setBorrowerHint}
+        onFetchBorrowerContext={(id, type) => fetchBorrowerContext(id, type, checkoutForm)}
+        onOk={handleCheckout}
+        onCancel={() => {
+          setCheckoutModal({ open: false, asset: null })
+          setBorrowerHint(null)
+        }}
+      />
+
+      <TransferModal
+        open={transferModal.open}
+        asset={transferModal.asset}
+        form={transferForm}
+        projects={projects}
+        constructionWorks={constructionWorks}
+        borrowerUsers={borrowerUsers}
+        borrowerHint={borrowerHint}
+        setBorrowerHint={setBorrowerHint}
+        onFetchBorrowerContext={(id, type) => fetchBorrowerContext(id, type, transferForm)}
+        onOk={handleTransfer}
+        onCancel={() => {
+          setTransferModal({ open: false, asset: null })
+          setBorrowerHint(null)
+        }}
+      />
+
+      <CheckinModal
+        open={checkinModal.open}
+        asset={checkinModal.asset}
+        form={checkinForm}
+        onOk={handleCheckin}
+        onCancel={() => setCheckinModal({ open: false, asset: null })}
+      />
+    </div>
+  )
+}
+
+export default MaterialsPage

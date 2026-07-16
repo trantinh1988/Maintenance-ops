@@ -43,6 +43,7 @@ MODULE_ACTIONS = {
     'hr_attendance': ['view', 'create', 'edit', 'delete'],
     'hr_schedule': ['view'],
     'hr_kpi': ['view', 'create', 'edit', 'delete'],
+    'materials': ['view', 'create', 'edit', 'delete'],
     'users_admin': ['view', 'create', 'edit', 'delete'],
     'system_backup': ['view', 'create', 'edit', 'delete'],
     'system_log': ['view'],
@@ -99,6 +100,19 @@ def sale_permissions():
     return perms
 
 
+def warehouse_keeper_permissions():
+    """Thủ kho — Dashboard + Quản lý vật tư (full CRUD)."""
+    perms = build_module_permissions(set())
+    perms['dashboard'] = {'view': True}
+    perms['materials'] = {
+        'view': True,
+        'create': True,
+        'edit': True,
+        'delete': True,
+    }
+    return perms
+
+
 ROLE_DEFAULT_PERMISSIONS = {
     'admin': full_permissions,
     'manager': full_permissions,
@@ -106,6 +120,7 @@ ROLE_DEFAULT_PERMISSIONS = {
     'technician': technician_permissions,
     'office': office_permissions,
     'sale': sale_permissions,
+    'warehouse_keeper': warehouse_keeper_permissions,
 }
 
 

@@ -54,3 +54,87 @@ class IsAdminOrManagerOrReadOnly(permissions.BasePermission):
             request.user.is_authenticated and
             request.user.role in ['admin', 'manager']
         )
+
+
+def user_has_module_action(user, module, action='view'):
+    """
+    Kiểm tra ma trận quyền hiệu lực (Role.permissions / user.permissions).
+    Khớp frontend hasPermission + resolve_effective_permissions.
+    """
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    if not module or not action:
+        return False
+    try:
+        from app.services.role_permissions import resolve_effective_permissions
+        perms = resolve_effective_permissions(user) or {}
+    except Exception:
+        perms = getattr(user, 'permissions', None) or {}
+    if not isinstance(perms, dict):
+        return False
+    mod = perms.get(module)
+    return isinstance(mod, dict) and mod.get(action) is True
+
+
+def resolve_required_module_action(view, request):
+    """
+    Suy ra action cần có (view|create|edit|delete) từ view.action / method.
+    View có thể khai báo:
+      module_key = 'materials'
+      module_action_map = {'checkout': 'edit', 'delete_slip': 'delete', ...}
+    """
+    action_name = getattr(view, 'action', None) or ''
+    action_map = getattr(view, 'module_action_map', None) or {}
+    if action_name in action_map:
+        return action_map[action_name]
+
+    if action_name in ('list', 'retrieve', 'metadata'):
+        return 'view'
+    if action_name == 'create':
+        return 'create'
+    if action_name in ('update', 'partial_update'):
+        return 'edit'
+    if action_name == 'destroy':
+        return 'delete'
+
+    method = (request.method or 'GET').upper()
+    if method in permissions.SAFE_METHODS:
+        return 'view'
+    if method == 'POST':
+        # Custom POST không map → mặc định edit (vd. checkout/checkin)
+        return 'edit'
+    if method in ('PUT', 'PATCH'):
+        return 'edit'
+    if method == 'DELETE':
+        return 'delete'
+    return 'view'
+
+
+class HasModulePermission(permissions.BasePermission):
+    """
+    Chặn API theo module trong ma trận «Phân quyền chi tiết».
+
+    View bắt buộc set:
+      module_key = 'materials'   # hoặc module khác
+
+    Tuỳ chọn:
+      module_action_map = {
+          'tree': 'view',
+          'checkout': 'edit',
+          'delete_slip': 'delete',
+      }
+    """
+
+    message = 'Bạn không có quyền thực hiện thao tác này.'
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        module = getattr(view, 'module_key', None)
+        if not module:
+            # View chưa cấu hình module → chỉ yêu cầu đăng nhập
+            return True
+
+        required = resolve_required_module_action(view, request)
+        return user_has_module_action(request.user, module, required)

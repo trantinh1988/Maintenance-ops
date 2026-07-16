@@ -11,9 +11,10 @@ WORKDIR /app
 # Copy package files
 COPY package.json package-lock.json* ./
 
-# Giới hạn heap hợp lý với Docker Desktop (mặc định thường chỉ 2GB RAM)
+# Heap Node thấp hơn 2GB — Docker Desktop thường chỉ ~2GB RAM cho build;
+# để 2048 dễ OOM/SIGTRAP (exit 133) vì vite/esbuild còn cần thêm RAM ngoài V8 heap.
 ENV CI=true \
-    NODE_OPTIONS="--max-old-space-size=2048"
+    NODE_OPTIONS="--max-old-space-size=1536"
 
 # Install ALL dependencies (including dev deps needed for build)
 # npm install — tránh npm ci fail khi lock file chưa sync trên VPS (xlsx-js-style…)
@@ -22,8 +23,11 @@ RUN npm install
 # Copy application code
 COPY . .
 
-# Build for production (esbuild native binary ổn định hơn trên Debian/glibc)
-RUN npm run build
+# Build for production — retry 1 lần nếu SIGTRAP/OOM thoáng qua trên Docker Desktop
+RUN npm run build \
+ || (echo "vite build failed (exit $?) — retry with smaller heap..." \
+     && export NODE_OPTIONS="--max-old-space-size=1024" \
+     && npm run build)
 
 # Production stage - serve with nginx
 FROM ${NGINX_IMAGE}

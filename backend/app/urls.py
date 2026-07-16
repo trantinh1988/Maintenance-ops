@@ -31,6 +31,11 @@ from .hr_views import (
     EmployeeKPIViewSet, LeaveBalanceViewSet, OvertimeRecordViewSet,
     PublicHolidayViewSet,
 )
+from .warehouse_views import (
+    EquipmentAssetCategoryViewSet,
+    EquipmentAssetViewSet,
+    EquipmentMovementViewSet,
+)
 
 # Health check endpoint for Docker / watchdog
 @api_view(['GET'])
@@ -183,6 +188,11 @@ router.register(r'hr/kpis',          EmployeeKPIViewSet,     basename='hr-kpi')
 router.register(r'hr/leave-balances', LeaveBalanceViewSet,   basename='hr-leave-balance')
 router.register(r'hr/overtime',       OvertimeRecordViewSet, basename='hr-overtime')
 router.register(r'hr/holidays',       PublicHolidayViewSet,  basename='hr-holiday')
+
+# ── Quản lý vật tư (kho) ─────────────────────────────────────────────────────
+router.register(r'equipment-asset-categories', EquipmentAssetCategoryViewSet, basename='equipment-asset-category')
+router.register(r'equipment-assets', EquipmentAssetViewSet, basename='equipment-asset')
+router.register(r'equipment-movements', EquipmentMovementViewSet, basename='equipment-movement')
 
 urlpatterns = [
     path('health/pm-schema/', health_pm_schema, name='health_pm_schema'),

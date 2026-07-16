@@ -6,6 +6,7 @@
  */
 
 export const PROJECT_MANAGER_ROLE = 'project_manager'
+export const WAREHOUSE_KEEPER_ROLE = 'warehouse_keeper'
 
 /** Roles with unconditional full access ONLY when JSON permissions are empty. */
 export const FULL_ACCESS_ROLES = ['admin', 'manager']
@@ -24,6 +25,10 @@ const RESTRICTED_ADMIN_MODULE_SET = new Set(ADMIN_ONLY_MODULES)
 
 export function isProjectManagerRole(user) {
   return user?.role === PROJECT_MANAGER_ROLE
+}
+
+export function isWarehouseKeeperRole(user) {
+  return user?.role === WAREHOUSE_KEEPER_ROLE
 }
 
 export function isAdminRole(user) {
@@ -86,9 +91,10 @@ export function canViewModule(user, module) {
 
 export function getDefaultRoute(user) {
   if (isNoUiRole(user)) return '/no-access'
+  if (isWarehouseKeeperRole(user)) return '/materials'
   if (isProjectManagerRole(user)) return '/projects'
-  // Về dashboard nếu được xem; nếu không → trang đầu tiên còn quyền view
   if (canViewModule(user, 'dashboard')) return '/'
+  if (canViewModule(user, 'materials')) return '/materials'
   if (canViewModule(user, 'projects')) return '/projects'
   return '/'
 }

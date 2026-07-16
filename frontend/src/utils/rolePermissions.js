@@ -51,6 +51,17 @@ export function salePermissions() {
   return buildModulePermissions(enabled)
 }
 
+export function warehouseKeeperPermissions() {
+  const enabled = new Set([
+    'dashboard:view',
+    'materials:view',
+    'materials:create',
+    'materials:edit',
+    'materials:delete',
+  ])
+  return buildModulePermissions(enabled)
+}
+
 export const SYSTEM_ROLE_DEFAULTS = [
   {
     code: 'admin',
@@ -94,6 +105,13 @@ export const SYSTEM_ROLE_DEFAULTS = [
     color: 'green',
     permissions: salePermissions(),
   },
+  {
+    code: 'warehouse_keeper',
+    name: 'Thủ kho',
+    description: 'Quản lý vật tư kho: xuất / nhập / điều động thiết bị',
+    color: 'gold',
+    permissions: warehouseKeeperPermissions(),
+  },
 ]
 
 export function mergeSystemRoles(apiRoles = []) {
@@ -104,6 +122,7 @@ export function mergeSystemRoles(apiRoles = []) {
     project_manager: 'purple',
     office: 'cyan',
     sale: 'green',
+    warehouse_keeper: 'gold',
   }
   const byCode = new Map((apiRoles || []).map((role) => [role.code, role]))
   SYSTEM_ROLE_DEFAULTS.forEach((fallback) => {
@@ -192,6 +211,9 @@ export function permissionsForRoleCode(roleCode, roleRecord) {
   }
   if (roleCode === 'sale') {
     return salePermissions()
+  }
+  if (roleCode === 'warehouse_keeper') {
+    return warehouseKeeperPermissions()
   }
   return {}
 }

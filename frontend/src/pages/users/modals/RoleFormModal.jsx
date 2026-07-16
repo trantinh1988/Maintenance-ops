@@ -9,7 +9,7 @@ import {
   SafetyOutlined, UsergroupAddOutlined, AppstoreOutlined,
   SolutionOutlined, IdcardOutlined, CalendarOutlined, TrophyOutlined,
   ScheduleOutlined, UserOutlined, DatabaseOutlined, HistoryOutlined,
-  FileOutlined, UnorderedListOutlined, ApartmentOutlined,
+  FileOutlined, UnorderedListOutlined, ApartmentOutlined, InboxOutlined,
 } from '@ant-design/icons'
 import { PERMISSION_MATRIX_TREE, PERMISSION_MATRIX_MODULES } from '../../../utils/moduleConfig'
 
@@ -37,6 +37,7 @@ const ICON_COMPONENTS = {
   FileOutlined: <FileOutlined />,
   UnorderedListOutlined: <UnorderedListOutlined />,
   ApartmentOutlined: <ApartmentOutlined />,
+  InboxOutlined: <InboxOutlined />,
 }
 
 const ROLE_MODULES = PERMISSION_MATRIX_MODULES
