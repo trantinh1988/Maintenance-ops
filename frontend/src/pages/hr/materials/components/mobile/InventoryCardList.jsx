@@ -123,40 +123,36 @@ function AssetCard({
               {meta.text}
             </Tag>
           </div>
-          <div
-            className="materials-m-asset-sub"
-            title={[locLine, notesText].filter(Boolean).join(' · ')}
-          >
+          <div className="materials-m-asset-sub" title={locLine}>
             <span className="materials-m-asset-loc">
               <span className="materials-loc-main">{place}</span>
               {holder ? <span className="materials-loc-sub"> · {holder}</span> : null}
             </span>
-            {(notesText || (canEdit && onUpdateNotes)) && (
-              <>
-                <span className="materials-loc-sub materials-m-asset-dot">·</span>
-                {canEdit && onUpdateNotes ? (
-                  <Text
-                    className="materials-notes-cell materials-m-card-notes-inline"
-                    type="secondary"
-                    ellipsis
-                    title={notesText ? `${notesText} (nhấp để sửa)` : 'Nhấp để thêm ghi chú'}
-                    editable={{
-                      tooltip: false,
-                      triggerType: ['text'],
-                      icon: <span />,
-                      onChange: (value) => onUpdateNotes(row, value),
-                    }}
-                  >
-                    {notesText || '—'}
-                  </Text>
-                ) : (
-                  <Text type="secondary" ellipsis className="materials-m-card-notes-inline">
-                    {notesText}
-                  </Text>
-                )}
-              </>
-            )}
           </div>
+          {(notesText || (canEdit && onUpdateNotes)) && (
+            <div className="materials-m-asset-notes">
+              {canEdit && onUpdateNotes ? (
+                <Text
+                  className="materials-notes-cell materials-m-card-notes-wrap"
+                  type="secondary"
+                  title={notesText ? `${notesText} (nhấp để sửa)` : 'Nhấp để thêm ghi chú'}
+                  editable={{
+                    tooltip: false,
+                    triggerType: ['text'],
+                    icon: <span />,
+                    autoSize: { minRows: 1, maxRows: 6 },
+                    onChange: (value) => onUpdateNotes(row, value),
+                  }}
+                >
+                  {notesText || 'Ghi chú'}
+                </Text>
+              ) : (
+                <Text type="secondary" className="materials-m-card-notes-wrap">
+                  {notesText}
+                </Text>
+              )}
+            </div>
+          )}
         </div>
         <div className="materials-m-asset-actions">
           {row.lifecycle_status === 'in_stock' && canEdit && (

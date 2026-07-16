@@ -736,16 +736,45 @@
   flex-shrink: 0;
 }
 
-.materials-m-card-notes-inline.ant-typography,
-.materials-m-card-notes-inline {
-  flex: 0 1 36%;
-  max-width: 36%;
-  font-size: 12px !important;
-  min-height: 0 !important;
+/* Ghi chú: full width, xuống dòng khi hết chiều ngang màn hình */
+.materials-m-asset-notes {
+  margin-top: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.materials-m-card-notes-wrap.ant-typography,
+.materials-m-card-notes-wrap {
+  display: block !important;
+  width: 100%;
+  max-width: 100%;
+  font-size: 12.5px !important;
+  line-height: 1.45 !important;
   margin-bottom: 0 !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-height: 0 !important;
+  white-space: pre-wrap !important;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.materials-m-asset-notes .ant-typography-edit-content {
+  left: 0 !important;
+  margin: 0 !important;
+  inset-inline-start: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+.materials-m-asset-notes .ant-typography-edit-content textarea,
+.materials-m-asset-notes .ant-input {
+  width: 100% !important;
+  max-width: 100% !important;
+  font-size: 12.5px !important;
+  line-height: 1.45 !important;
+  white-space: pre-wrap !important;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  resize: none;
 }
 
 .materials-m-asset-actions {
