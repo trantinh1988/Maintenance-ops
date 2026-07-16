@@ -163,6 +163,11 @@ export function buildInventoryColumns({
               {canDelete && row.category_id && (
                 <Popconfirm
                   title="Xóa loại này?"
+                  description={
+                    (row.children?.length || 0) > 0
+                      ? 'Loại còn thiết bị — cần xóa/chuyển hết thiết bị trước.'
+                      : 'Thao tác không hoàn tác.'
+                  }
                   onConfirm={() => onDeleteCategory(row)}
                 >
                   <Button size="small" danger icon={<DeleteOutlined />} />

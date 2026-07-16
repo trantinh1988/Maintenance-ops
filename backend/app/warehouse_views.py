@@ -2,6 +2,7 @@
 API ViewSets — Quản lý vật tư (kho).
 """
 from django.db.models import Count, Q, Prefetch
+from django.db.models.deletion import ProtectedError
 from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -60,12 +61,26 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
-        if instance.assets.filter(status='active').exists():
+        active_count = instance.assets.filter(status='active').count()
+        if active_count:
             return Response(
-                {'detail': 'Không thể xóa loại còn thiết bị. Hãy xóa hoặc chuyển thiết bị trước.'},
+                {
+                    'detail': (
+                        f'Không thể xóa loại còn {active_count} thiết bị đang dùng. '
+                        'Hãy xóa hoặc chuyển thiết bị trước.'
+                    ),
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        return super().destroy(request, *args, **kwargs)
+        # Thiết bị đã thanh lý/thất lạc vẫn giữ FK PROTECT — gỡ liên kết trước khi xóa loại
+        instance.assets.exclude(status='active').update(category=None)
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response(
+                {'detail': 'Không thể xóa loại vì còn thiết bị liên kết. Hãy chuyển hoặc xóa thiết bị trước.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
     @action(detail=False, methods=['get'], url_path='tree')
     def tree(self, request):
