@@ -1,124 +1,179 @@
-import { Button, Card, Col, DatePicker, message, Row, Select } from 'antd'
-import { ReloadOutlined } from '@ant-design/icons'
+import { useEffect, useRef, useState } from 'react'
+import { AutoComplete, Button, Card, Col, DatePicker, Input, Row, Select, Space, Tooltip } from 'antd'
+import {
+  CalendarOutlined,
+  ReloadOutlined,
+  ScheduleOutlined,
+  SearchOutlined,
+} from '@ant-design/icons'
+
+const filterSuggestOption = (inputValue, option) =>
+  String(option?.value ?? '')
+    .toLowerCase()
+    .includes(String(inputValue || '').toLowerCase().trim())
+
+const KeywordSuggest = ({ value, options, placeholder, onCommit }) => {
+  const [draft, setDraft] = useState(value || '')
+  const debounceRef = useRef(null)
+
+  useEffect(() => {
+    setDraft(value || '')
+  }, [value])
+
+  useEffect(() => () => {
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+  }, [])
+
+  const commit = (next) => {
+    const normalized = (next || '').trim() || null
+    onCommit(normalized)
+  }
+
+  const handleChange = (next) => {
+    setDraft(next)
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    debounceRef.current = setTimeout(() => commit(next), 350)
+  }
+
+  return (
+    <AutoComplete
+      style={{ width: '100%' }}
+      value={draft}
+      options={(options || []).map((name) => ({ value: name }))}
+      placeholder={placeholder}
+      filterOption={filterSuggestOption}
+      size="middle"
+      onChange={handleChange}
+      onSelect={commit}
+      onBlur={() => commit(draft)}
+    >
+      <Input prefix={<SearchOutlined style={{ color: '#bbb' }} />} allowClear size="middle" />
+    </AutoComplete>
+  )
+}
 
 const ConstructionWorkFilters = ({
   filters,
-  buildingOptions,
-  systemOptions,
+  keywordOptions = [],
   users,
   onFilterChange,
   onReset,
-}) => (
-  <Card
-    size="small"
-    className="fade-in glass"
-    style={{
-      marginBottom: 0,
-      borderRadius: 12,
-      boxShadow: 'none',
-      backgroundColor: '#f5f5f5',
-    }}
-  >
-    <Row gutter={[12, 12]} align="middle" wrap={false}>
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <DatePicker.RangePicker
-          style={{ width: '100%' }}
-          placeholder={['Từ ngày', 'Đến ngày']}
-          value={filters.date_range}
-          onChange={(dates) => {
-            if (dates && dates.length === 2) {
-              const [startDate, endDate] = dates
-              if (startDate && endDate && startDate.isAfter(endDate)) {
-                message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
-                return
-              }
+}) => {
+  const dateMode = filters.dateMode || 'day'
+
+  return (
+    <Card
+      size="small"
+      className="fade-in glass"
+      style={{
+        marginBottom: 0,
+        borderRadius: 12,
+        boxShadow: 'none',
+        backgroundColor: '#f5f5f5',
+      }}
+    >
+      <Row gutter={[12, 12]} align="middle">
+        <Col xs={24} sm={24} md={10} lg={8} xl={7}>
+          <Space size={6} style={{ width: '100%' }} wrap>
+            <Button.Group size="middle">
+              <Tooltip title="Lọc theo ngày bất kỳ">
+                <Button
+                  type={dateMode === 'day' ? 'primary' : 'default'}
+                  icon={<CalendarOutlined />}
+                  onClick={() => onFilterChange('dateMode', 'day')}
+                >
+                  Ngày
+                </Button>
+              </Tooltip>
+              <Tooltip title="Lọc theo tháng / năm">
+                <Button
+                  type={dateMode === 'month' ? 'primary' : 'default'}
+                  icon={<ScheduleOutlined />}
+                  onClick={() => onFilterChange('dateMode', 'month')}
+                >
+                  Tháng/Năm
+                </Button>
+              </Tooltip>
+            </Button.Group>
+            {dateMode === 'day' ? (
+              <DatePicker
+                style={{ minWidth: 140, flex: 1 }}
+                size="middle"
+                format="DD/MM/YYYY"
+                placeholder="Chọn ngày"
+                value={filters.filterDate}
+                onChange={(value) => onFilterChange('filterDate', value)}
+                allowClear
+              />
+            ) : (
+              <DatePicker
+                style={{ minWidth: 140, flex: 1 }}
+                size="middle"
+                picker="month"
+                format="MM/YYYY"
+                placeholder="Chọn tháng/năm"
+                value={filters.filterMonth}
+                onChange={(value) => onFilterChange('filterMonth', value)}
+                allowClear
+              />
+            )}
+          </Space>
+        </Col>
+
+        <Col xs={24} sm={24} md={14} lg={8} xl={8}>
+          <KeywordSuggest
+            value={filters.keyword}
+            options={keywordOptions}
+            placeholder="Mã CT / Tên công trình / Hệ thống"
+            onCommit={(value) => onFilterChange('keyword', value)}
+          />
+        </Col>
+
+        <Col xs={24} sm={12} md={8} lg={4} xl={4}>
+          <Select
+            style={{ width: '100%' }}
+            placeholder="Người phụ trách"
+            allowClear
+            value={filters.leader || undefined}
+            onChange={(value) => onFilterChange('leader', value ?? null)}
+            size="middle"
+            showSearch
+            optionFilterProp="label"
+            filterOption={(input, option) =>
+              (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
             }
-            onFilterChange('date_range', dates)
-          }}
-          disabledDate={(current) => {
-            if (!filters.date_range || !filters.date_range[0]) return false
-            if (filters.date_range[0] && !filters.date_range[1]) {
-              return current && current.isBefore(filters.date_range[0], 'day')
-            }
-            return false
-          }}
-          format="DD/MM/YYYY"
-          size="small"
-        />
-      </Col>
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <Select
-          style={{ width: '100%' }}
-          placeholder="Công trình"
-          allowClear
-          value={filters.building || undefined}
-          onChange={(value) => onFilterChange('building', value)}
-          size="small"
-          showSearch
-          optionFilterProp="label"
-          filterOption={(input, option) =>
-            (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
-          }
-          options={buildingOptions.map((name) => ({ label: name, value: name }))}
-        />
-      </Col>
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <Select
-          style={{ width: '100%' }}
-          placeholder="Hệ thống"
-          allowClear
-          value={filters.system || undefined}
-          onChange={(value) => onFilterChange('system', value)}
-          size="small"
-          showSearch
-          optionFilterProp="label"
-          filterOption={(input, option) =>
-            (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
-          }
-          options={systemOptions.map((name) => ({ label: name, value: name }))}
-        />
-      </Col>
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <Select
-          style={{ width: '100%' }}
-          placeholder="Người phụ trách"
-          allowClear
-          value={filters.leader}
-          onChange={(value) => onFilterChange('leader', value)}
-          size="small"
-          showSearch
-          filterOption={(input, option) =>
-            (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
-          }
-          options={users.map((user) => ({
-            label: user.full_name,
-            value: user.id,
-          }))}
-        />
-      </Col>
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <Select
-          style={{ width: '100%' }}
-          placeholder="Trạng thái"
-          allowClear
-          value={filters.status}
-          onChange={(value) => onFilterChange('status', value)}
-          size="small"
-          options={[
-            { label: 'Chưa bắt đầu', value: 'pending' },
-            { label: 'Đang thực hiện', value: 'in_progress' },
-            { label: 'Hoàn thành', value: 'completed' },
-            { label: 'Đã hủy', value: 'cancelled' },
-          ]}
-        />
-      </Col>
-      <Col flex="0 0 auto">
-        <Button icon={<ReloadOutlined />} onClick={onReset} size="small">
-          Đặt lại
-        </Button>
-      </Col>
-    </Row>
-  </Card>
-)
+            options={users.map((user) => ({
+              label: user.full_name || user.username || `User ${user.id}`,
+              value: user.id,
+            }))}
+          />
+        </Col>
+
+        <Col xs={24} sm={12} md={8} lg={3} xl={3}>
+          <Select
+            style={{ width: '100%' }}
+            placeholder="Trạng thái"
+            allowClear
+            value={filters.status || undefined}
+            onChange={(value) => onFilterChange('status', value ?? null)}
+            size="middle"
+            options={[
+              { label: 'Chưa bắt đầu', value: 'pending' },
+              { label: 'Đang thực hiện', value: 'in_progress' },
+              { label: 'Hoàn thành', value: 'completed' },
+              { label: 'Đã hủy', value: 'cancelled' },
+            ]}
+          />
+        </Col>
+
+        <Col xs={24} sm={12} md={8} lg={3} xl={2} flex="0 0 auto">
+          <Button icon={<ReloadOutlined />} onClick={onReset} size="middle">
+            Đặt lại
+          </Button>
+        </Col>
+      </Row>
+    </Card>
+  )
+}
 
 export default ConstructionWorkFilters

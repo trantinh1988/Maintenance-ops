@@ -1,4 +1,4 @@
-import { Card, Col, Row, Select, Space, Spin, Typography, Button } from 'antd'
+import { Card, Select, Space, Spin, Typography, Button } from 'antd'
 import {
   ProjectOutlined,
   ApartmentOutlined,
@@ -19,22 +19,29 @@ import OverviewStatCard from './components/OverviewStatCard'
 import { useConstructionOverview } from './hooks/useConstructionOverview'
 import './constructionOverview.css'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
 const PROJECT_CARD_DEFS = [
-  { key: 'all', title: 'Tổng dự án', color: '#1677ff', icon: ProjectOutlined, status: null },
-  { key: 'planning', title: 'Lập kế hoạch', color: '#722ed1', icon: FundProjectionScreenOutlined, status: 'planning' },
-  { key: 'in_progress', title: 'Đang thực hiện', color: '#1677ff', icon: SyncOutlined, status: 'in_progress' },
-  { key: 'pending_acceptance', title: 'Chờ nghiệm thu', color: '#faad14', icon: ClockCircleOutlined, status: 'pending_acceptance' },
-  { key: 'accepted', title: 'Đã nghiệm thu', color: '#52c41a', icon: CheckCircleOutlined, status: 'accepted' },
+  { key: 'all', title: 'Tổng', color: '#1677ff', icon: ProjectOutlined, status: null },
+  { key: 'planning', title: 'Kế hoạch', color: '#722ed1', icon: FundProjectionScreenOutlined, status: 'planning' },
+  { key: 'in_progress', title: 'Đang làm', color: '#1677ff', icon: SyncOutlined, status: 'in_progress' },
+  { key: 'pending_acceptance', title: 'Chờ NT', color: '#faad14', icon: ClockCircleOutlined, status: 'pending_acceptance' },
+  { key: 'accepted', title: 'Đã NT', color: '#52c41a', icon: CheckCircleOutlined, status: 'accepted' },
   { key: 'closed', title: 'Đã đóng', color: '#8c8c8c', icon: CloseCircleOutlined, status: 'closed' },
 ]
 
 const CONSTRUCTION_CARD_DEFS = [
-  { key: 'all', title: 'Tổng hạng mục', color: '#1677ff', icon: ApartmentOutlined, status: null },
+  { key: 'all', title: 'Tổng', color: '#1677ff', icon: ApartmentOutlined, status: null },
   ...CONSTRUCTION_STATUS_STATS.map((s) => ({
     key: s.key,
-    title: s.label,
+    title:
+      s.key === 'pending'
+        ? 'Chưa bắt đầu'
+        : s.key === 'in_progress'
+          ? 'Đang làm'
+          : s.key === 'completed'
+            ? 'Hoàn thành'
+            : 'Đã hủy',
     color: s.color,
     icon:
       s.key === 'pending'
@@ -46,29 +53,37 @@ const CONSTRUCTION_CARD_DEFS = [
             : CloseCircleOutlined,
     status: s.key,
   })),
+  {
+    key: 'converted_to_warranty',
+    title: 'Chuyển BH',
+    color: '#13c2c2',
+    icon: SafetyCertificateOutlined,
+    status: 'completed',
+    valueKey: 'converted_to_warranty',
+  },
 ]
 
-const PROJECT_CHART_COLORS = Object.fromEntries(
-  PROJECT_STATUS_OPTIONS.map((o) => {
-    const map = {
-      planning: '#722ed1',
-      in_progress: '#1677ff',
-      pending_acceptance: '#faad14',
-      accepted: '#52c41a',
-      closed: '#8c8c8c',
-      cancelled: '#ff4d4f',
-    }
-    return [o.value, map[o.value] || '#bfbfbf']
-  })
-)
+const PROJECT_CHART_COLORS = {
+  planning: '#722ed1',
+  in_progress: '#1677ff',
+  pending_acceptance: '#faad14',
+  accepted: '#52c41a',
+  closed: '#8c8c8c',
+  behind_schedule: '#ff4d4f',
+}
 
 function buildProjectChartItems(kpi) {
-  return PROJECT_STATUS_OPTIONS.map((o) => ({
+  return PROJECT_STATUS_OPTIONS.filter((o) => o.value !== 'cancelled').map((o) => ({
     key: o.value,
     label: o.label,
     value: kpi?.by_status?.[o.value] ?? 0,
-    color: PROJECT_CHART_COLORS[o.value],
-  }))
+    color: PROJECT_CHART_COLORS[o.value] || '#bfbfbf',
+  })).concat({
+    key: 'behind_schedule',
+    label: 'Chậm tiến độ',
+    value: kpi?.behind_schedule_count ?? 0,
+    color: PROJECT_CHART_COLORS.behind_schedule,
+  })
 }
 
 function buildConstructionChartItems(kpi) {
@@ -80,12 +95,80 @@ function buildConstructionChartItems(kpi) {
   }))
 }
 
+function OverviewPanel({
+  title,
+  icon: Icon,
+  cards,
+  chartItems,
+  centerLabel,
+  centerValue,
+  loading,
+  onOpenList,
+  onCardClick,
+  extraStat,
+  statsCols,
+}) {
+  return (
+    <Card
+      size="small"
+      className="construction-overview-section glass"
+      title={
+        <Space size={6}>
+          <Icon />
+          <span>{title}</span>
+        </Space>
+      }
+      extra={
+        <Button type="link" size="small" onClick={onOpenList} icon={<ArrowRightOutlined />}>
+          Danh sách
+        </Button>
+      }
+    >
+      <Spin spinning={loading}>
+        <div className="construction-overview-panel-body">
+          <div
+            className={`construction-overview-stats${statsCols ? ` is-row-${statsCols}` : ''}`}
+          >
+            {cards.map((card) => (
+              <OverviewStatCard
+                key={card.key}
+                title={card.title}
+                value={card.value}
+                color={card.color}
+                icon={card.icon}
+                onClick={() => onCardClick(card.status)}
+              />
+            ))}
+            {extraStat}
+          </div>
+          <div className="construction-overview-charts">
+            <div className="construction-overview-chart-box is-combined">
+              <StatusDonutChart
+                items={chartItems}
+                size={200}
+                thickness={22}
+                centerLabel={centerLabel}
+                centerValue={centerValue}
+                fillHeight
+              />
+              <StatusBarChart items={chartItems} fillHeight />
+            </div>
+          </div>
+        </div>
+      </Spin>
+    </Card>
+  )
+}
+
 const ConstructionOverviewPage = () => {
   const navigate = useNavigate()
   const {
     year,
     setYear,
+    month,
+    setMonth,
     yearOptions,
+    monthOptions,
     loading,
     projectKpi,
     constructionKpi,
@@ -97,7 +180,12 @@ const ConstructionOverviewPage = () => {
   const goProjects = (status) => {
     const params = new URLSearchParams()
     if (year) params.set('year', String(year))
-    if (status) params.set('status', status)
+    if (month) params.set('month', String(month))
+    if (status === 'behind_schedule') {
+      params.set('behind_schedule', 'true')
+    } else if (status) {
+      params.set('status', status)
+    }
     const qs = params.toString()
     navigate(qs ? `/projects?${qs}` : '/projects')
   }
@@ -105,181 +193,109 @@ const ConstructionOverviewPage = () => {
   const goConstruction = (status) => {
     const params = new URLSearchParams()
     if (year) params.set('operating_year', String(year))
+    if (month) params.set('month', String(month))
     if (status) params.set('status', status)
     const qs = params.toString()
     navigate(qs ? `/assignments/construction?${qs}` : '/assignments/construction')
   }
 
-  const projectCards = PROJECT_CARD_DEFS.map((def) => ({
-    ...def,
-    value:
-      def.key === 'all'
-        ? (projectKpi?.total_projects ?? 0)
-        : (projectKpi?.by_status?.[def.key] ?? 0),
-  }))
+  const projectCards = [
+    ...PROJECT_CARD_DEFS.map((def) => ({
+      ...def,
+      value:
+        def.key === 'all'
+          ? (projectKpi?.total_projects ?? 0)
+          : (projectKpi?.by_status?.[def.key] ?? 0),
+    })),
+    {
+      key: 'behind_schedule',
+      title: 'Chậm TĐ',
+      color: '#ff4d4f',
+      icon: ClockCircleOutlined,
+      status: 'behind_schedule',
+      value: projectKpi?.behind_schedule_count ?? 0,
+    },
+  ]
 
   const constructionCards = CONSTRUCTION_CARD_DEFS.map((def) => ({
     ...def,
     value:
-      def.key === 'all'
-        ? (constructionKpi?.total ?? 0)
-        : (constructionKpi?.by_status?.[def.key] ?? 0),
+      def.valueKey === 'converted_to_warranty'
+        ? (constructionKpi?.converted_to_warranty ?? 0)
+        : def.key === 'all'
+          ? (constructionKpi?.total ?? 0)
+          : (constructionKpi?.by_status?.[def.key] ?? 0),
   }))
+
+  const bothPanels = canViewProjects && canViewConstruction
 
   return (
     <div className="construction-overview-page fade-in">
       <div className="construction-overview-toolbar">
-        <div>
-          <Title level={4} style={{ margin: 0 }}>
-            Tổng quan công trình
-          </Title>
-          <Text type="secondary">
-            Theo dõi nhanh trạng thái Dự án và Hạng mục nhỏ theo năm
-          </Text>
-        </div>
-        <Space wrap>
+        <Text strong className="construction-overview-title">
+          Tổng quan công trình
+        </Text>
+        <Space size={8}>
           <Select
+            size="small"
             value={year}
             onChange={setYear}
             options={yearOptions}
-            style={{ width: 120 }}
+            style={{ width: 100 }}
             placeholder="Năm"
           />
-          <Button icon={<SyncOutlined />} onClick={refresh} loading={loading}>
+          <Select
+            size="small"
+            value={month ?? undefined}
+            onChange={(v) => setMonth(v ?? null)}
+            options={monthOptions}
+            style={{ width: 130 }}
+            placeholder="Tất cả tháng"
+            allowClear
+          />
+          <Button size="small" icon={<SyncOutlined />} onClick={refresh} loading={loading}>
             Làm mới
           </Button>
         </Space>
       </div>
 
       {!canViewProjects && !canViewConstruction && (
-        <Card>
+        <Card size="small">
           <Text type="secondary">Bạn chưa có quyền xem Dự án hoặc Hạng mục nhỏ.</Text>
         </Card>
       )}
 
-      {canViewProjects && (
-        <Card
-          className="construction-overview-section glass"
-          title={
-            <Space>
-              <ProjectOutlined />
-              <span>Dự án</span>
-            </Space>
-          }
-          extra={
-            <Button type="link" onClick={() => goProjects(null)} icon={<ArrowRightOutlined />}>
-              Xem danh sách
-            </Button>
-          }
-        >
-          <Spin spinning={loading}>
-            <Row gutter={[12, 12]} className="construction-overview-stats">
-              {projectCards.map((card) => (
-                <Col key={card.key} xs={12} sm={8} md={6} lg={4}>
-                  <OverviewStatCard
-                    title={card.title}
-                    value={card.value}
-                    color={card.color}
-                    icon={card.icon}
-                    onClick={() => goProjects(card.status)}
-                  />
-                </Col>
-              ))}
-              {typeof projectKpi?.behind_schedule_count === 'number' && (
-                <Col xs={12} sm={8} md={6} lg={4}>
-                  <OverviewStatCard
-                    title="Chậm tiến độ"
-                    value={projectKpi.behind_schedule_count}
-                    color="#ff4d4f"
-                    icon={ClockCircleOutlined}
-                    onClick={() => goProjects('in_progress')}
-                  />
-                </Col>
-              )}
-            </Row>
+      <div className={`construction-overview-panels${bothPanels ? ' is-stacked' : ''}`}>
+        {canViewProjects && (
+          <OverviewPanel
+            title="Dự án"
+            icon={ProjectOutlined}
+            cards={projectCards}
+            chartItems={buildProjectChartItems(projectKpi)}
+            centerLabel="Dự án"
+            centerValue={projectKpi?.total_projects ?? 0}
+            loading={loading}
+            onOpenList={() => goProjects(null)}
+            onCardClick={goProjects}
+            statsCols={7}
+          />
+        )}
 
-            <Row gutter={[16, 16]} className="construction-overview-charts">
-              <Col xs={24} md={10}>
-                <div className="construction-overview-chart-box">
-                  <div className="construction-overview-chart-title">Phân bố trạng thái</div>
-                  <StatusDonutChart
-                    items={buildProjectChartItems(projectKpi)}
-                    centerLabel="Dự án"
-                    centerValue={projectKpi?.total_projects ?? 0}
-                  />
-                </div>
-              </Col>
-              <Col xs={24} md={14}>
-                <div className="construction-overview-chart-box">
-                  <div className="construction-overview-chart-title">So sánh theo trạng thái</div>
-                  <StatusBarChart items={buildProjectChartItems(projectKpi)} />
-                </div>
-              </Col>
-            </Row>
-          </Spin>
-        </Card>
-      )}
-
-      {canViewConstruction && (
-        <Card
-          className="construction-overview-section glass"
-          title={
-            <Space>
-              <ApartmentOutlined />
-              <span>Hạng mục nhỏ</span>
-            </Space>
-          }
-          extra={
-            <Button type="link" onClick={() => goConstruction(null)} icon={<ArrowRightOutlined />}>
-              Xem danh sách
-            </Button>
-          }
-        >
-          <Spin spinning={loading}>
-            <Row gutter={[12, 12]} className="construction-overview-stats">
-              {constructionCards.map((card) => (
-                <Col key={card.key} xs={12} sm={8} md={6} lg={4}>
-                  <OverviewStatCard
-                    title={card.title}
-                    value={card.value}
-                    color={card.color}
-                    icon={card.icon}
-                    onClick={() => goConstruction(card.status)}
-                  />
-                </Col>
-              ))}
-              <Col xs={12} sm={8} md={6} lg={4}>
-                <OverviewStatCard
-                  title="Đã chuyển BH"
-                  value={constructionKpi?.converted_to_warranty ?? 0}
-                  color="#13c2c2"
-                  icon={SafetyCertificateOutlined}
-                  onClick={() => goConstruction('completed')}
-                />
-              </Col>
-            </Row>
-
-            <Row gutter={[16, 16]} className="construction-overview-charts">
-              <Col xs={24} md={10}>
-                <div className="construction-overview-chart-box">
-                  <div className="construction-overview-chart-title">Phân bố trạng thái</div>
-                  <StatusDonutChart
-                    items={buildConstructionChartItems(constructionKpi)}
-                    centerLabel="Hạng mục"
-                    centerValue={constructionKpi?.total ?? 0}
-                  />
-                </div>
-              </Col>
-              <Col xs={24} md={14}>
-                <div className="construction-overview-chart-box">
-                  <div className="construction-overview-chart-title">So sánh theo trạng thái</div>
-                  <StatusBarChart items={buildConstructionChartItems(constructionKpi)} />
-                </div>
-              </Col>
-            </Row>
-          </Spin>
-        </Card>
-      )}
+        {canViewConstruction && (
+          <OverviewPanel
+            title="Hạng mục nhỏ"
+            icon={ApartmentOutlined}
+            cards={constructionCards}
+            chartItems={buildConstructionChartItems(constructionKpi)}
+            centerLabel="Hạng mục"
+            centerValue={constructionKpi?.total ?? 0}
+            loading={loading}
+            onOpenList={() => goConstruction(null)}
+            onCardClick={goConstruction}
+            statsCols={6}
+          />
+        )}
+      </div>
     </div>
   )
 }

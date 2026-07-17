@@ -1,3 +1,23 @@
+/* Cho phép sticky header cột bảng khi cuộn dọc */
+.construction-work-page .dispatch-modern-table .ant-table,
+.construction-work-table-card .ant-card-body,
+.construction-work-table-card {
+  overflow: visible !important;
+}
+
+.construction-work-table .ant-table-sticky-holder {
+  z-index: 6 !important;
+  background: linear-gradient(180deg, #eef6fb 0%, #e6f1f8 100%) !important;
+}
+
+.construction-work-table .ant-table-sticky-holder .ant-table-thead > tr > th {
+  background: linear-gradient(180deg, #eef6fb 0%, #e6f1f8 100%) !important;
+}
+
+.construction-work-table .ant-table-sticky-scroll {
+  z-index: 7 !important;
+}
+
 .construction-work-table .ant-table-tbody > tr > td {
   white-space: nowrap;
   overflow: hidden;
@@ -27,4 +47,81 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   vertical-align: middle;
+}
+
+.construction-work-date-range {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+  font-size: 12px;
+  white-space: normal;
+  color: rgba(0, 0, 0, 0.88);
+}
+
+.construction-work-table .construction-work-col-date,
+.construction-work-table .construction-work-col-timeline {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+}
+
+.construction-work-timeline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 56px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.construction-work-timeline .ant-progress {
+  flex: 1;
+  margin-bottom: 0;
+  line-height: 1;
+}
+
+.construction-work-timeline .ant-progress-inner {
+  height: 4px !important;
+}
+
+.construction-work-timeline-tick {
+  flex-shrink: 0;
+  color: #52c41a;
+  font-size: 12px;
+}
+
+/* Modal thêm/sửa & chi tiết — gọn, 2 cột, không cuộn */
+.construction-work-form-modal .ant-modal-body,
+.construction-work-detail-modal .ant-modal-body {
+  padding: 12px 20px 8px;
+  overflow: hidden;
+}
+
+.construction-work-form-modal .ant-form-item {
+  margin-bottom: 10px;
+}
+
+.construction-work-form-modal .ant-form-item-label {
+  padding-bottom: 2px;
+}
+
+.construction-work-form-modal .ant-form-item-label > label {
+  height: auto;
+  font-size: 13px;
+}
+
+.construction-work-form-modal .ant-select-selection-overflow {
+  max-height: 56px;
+  overflow-y: auto;
+}
+
+.construction-work-detail-descriptions .ant-descriptions-item-label {
+  width: 120px;
+  font-size: 13px;
+  padding: 8px 12px !important;
+}
+
+.construction-work-detail-descriptions .ant-descriptions-item-content {
+  font-size: 13px;
+  padding: 8px 12px !important;
 }

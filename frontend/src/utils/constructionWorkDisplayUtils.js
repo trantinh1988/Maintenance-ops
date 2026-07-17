@@ -114,6 +114,70 @@ export function formatDateRange(startDate, endDate) {
   return '-'
 }
 
+/**
+ * Timeline theo ngày (bao gồm cả ngày bắt đầu & kết thúc).
+ * Ví dụ CV 2 ngày: ngày 1 = 50%, ngày 2 = 100%.
+ */
+export function getConstructionTimelineProgress(startDate, endDate, status) {
+  if (status === 'completed') return 100
+  if (!startDate || !endDate) return 0
+
+  const start = dayjs(startDate).startOf('day')
+  const end = dayjs(endDate).startOf('day')
+  if (!start.isValid() || !end.isValid()) return 0
+
+  const today = dayjs().startOf('day')
+  const totalDays = Math.max(1, end.diff(start, 'day') + 1)
+
+  if (today.isBefore(start)) return 0
+  if (today.isAfter(end) || today.isSame(end)) return 100
+
+  const currentDay = today.diff(start, 'day') + 1
+  return Math.min(100, Math.max(0, Math.round((currentDay / totalDays) * 100)))
+}
+
+/** Màu timeline theo trạng thái (mỗi trạng thái một màu riêng). */
+export function getConstructionTimelineColor(startDate, endDate, status) {
+  if (status === 'cancelled') return '#ff4d4f'
+  if (status === 'completed') return '#52c41a'
+  if (status === 'in_progress') {
+    // Quá hạn vẫn giữ tông cảnh báo riêng trong lúc đang thực hiện
+    if (endDate && dayjs(endDate).isValid()) {
+      const end = dayjs(endDate).startOf('day')
+      if (dayjs().startOf('day').isAfter(end)) return '#fa8c16'
+    }
+    return '#1677ff'
+  }
+  // pending / chưa bắt đầu
+  return '#8c8c8c'
+}
+
+export function getConstructionTimelineTooltip(startDate, endDate, status) {
+  if (status === 'cancelled') return 'Đã hủy'
+  if (status === 'completed') return 'Hoàn thành'
+
+  if (!startDate || !endDate) return 'Chưa có thời gian'
+  const start = dayjs(startDate).startOf('day')
+  const end = dayjs(endDate).startOf('day')
+  if (!start.isValid() || !end.isValid()) return 'Chưa có thời gian'
+
+  const today = dayjs().startOf('day')
+  const totalDays = Math.max(1, end.diff(start, 'day') + 1)
+  const percent = getConstructionTimelineProgress(startDate, endDate, status)
+
+  if (today.isBefore(start)) {
+    const days = start.diff(today, 'day')
+    return days > 0 ? `Còn ${days} ngày đến khi bắt đầu` : 'Bắt đầu hôm nay'
+  }
+  if (today.isAfter(end)) {
+    const days = today.diff(end, 'day')
+    return days > 0 ? `Đã quá hạn ${days} ngày` : 'Kết thúc hôm nay'
+  }
+
+  const currentDay = today.diff(start, 'day') + 1
+  return `Ngày ${currentDay}/${totalDays} · ${percent}%`
+}
+
 export function countByStatus(items, statusKey = 'status') {
   return (items || []).reduce((acc, item) => {
     const key = item?.[statusKey]

@@ -27,10 +27,14 @@ const getInitialOperatingYear = () => {
 
 const getInitialFilters = () => {
   try {
-    const status = new URLSearchParams(window.location.search).get('status')
-    return { ...INITIAL_FILTERS, status: status || null }
+    const params = new URLSearchParams(window.location.search)
+    const status = params.get('status')
+    const monthRaw = parseInt(params.get('month'), 10)
+    const overviewMonth =
+      Number.isFinite(monthRaw) && monthRaw >= 1 && monthRaw <= 12 ? monthRaw : null
+    return { ...INITIAL_FILTERS, status: status || null, overviewMonth }
   } catch (_) {
-    return INITIAL_FILTERS
+    return { ...INITIAL_FILTERS, overviewMonth: null }
   }
 }
 
@@ -41,6 +45,7 @@ const INITIAL_FILTERS = {
   keyword: null,
   status: null,
   leader: null,
+  overviewMonth: null,
 }
 
 function buildConstructionWorkQueryParams(filters, activeOperatingYear) {
@@ -64,6 +69,7 @@ function buildConstructionWorkQueryParams(filters, activeOperatingYear) {
   } else if (activeOperatingYear) {
     // Chỉ dùng năm toolbar khi không có lọc ngày/tháng
     params.operating_year = activeOperatingYear
+    if (filters.overviewMonth) params.month = filters.overviewMonth
   }
 
   return params
@@ -104,6 +110,14 @@ export function useConstructionWork() {
   const [warrantyModalOpen, setWarrantyModalOpen] = useState(false)
   const [warrantyTargetWork, setWarrantyTargetWork] = useState(null)
   const [warrantySubmitting, setWarrantySubmitting] = useState(false)
+  const [pendingFiles, setPendingFiles] = useState([])
+  const [existingFiles, setExistingFiles] = useState([])
+  const [filesToDelete, setFilesToDelete] = useState([])
+  const [documentsModalWork, setDocumentsModalWork] = useState(null)
+  const [workDocuments, setWorkDocuments] = useState([])
+  const [documentsLoading, setDocumentsLoading] = useState(false)
+  const [viewFiles, setViewFiles] = useState([])
+  const [viewFilesLoading, setViewFilesLoading] = useState(false)
   const [activeOperatingYear, setActiveOperatingYear] = useState(getInitialOperatingYear)
   const { years: operatingYearsList } = useOperatingYears()
   const { allBuildings } = useAllBuildings()
@@ -235,19 +249,100 @@ export function useConstructionWork() {
     }
   }, [filters, activeOperatingYear])
 
+  const resetFileState = () => {
+    setPendingFiles([])
+    setExistingFiles([])
+    setFilesToDelete([])
+  }
+
+  const uploadConstructionWorkFiles = async (workId, files = []) => {
+    if (!files.length) return { uploaded: 0, failed: 0, errors: [] }
+    let uploaded = 0
+    let failed = 0
+    const errors = []
+    for (const item of files) {
+      const file = item.originFileObj || item
+      if (!file) continue
+      try {
+        const fd = new FormData()
+        fd.append('construction_work', workId)
+        fd.append('name', file.name)
+        fd.append('file', file)
+        await api.post('/construction-work-files/', fd, {
+          timeout: 300000,
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+        uploaded += 1
+      } catch (error) {
+        failed += 1
+        const status = error?.response?.status
+        if (status === 413) {
+          errors.push(`${file.name}: file quá lớn (giới hạn upload server)`)
+        } else {
+          errors.push(`${file.name}: ${error?.response?.data?.detail || 'upload thất bại'}`)
+        }
+      }
+    }
+    return { uploaded, failed, errors }
+  }
+
+  const deleteConstructionWorkFiles = async (ids = []) => {
+    for (const fileId of ids) {
+      await api.delete(`/construction-work-files/${fileId}/`)
+    }
+  }
+
+  const loadConstructionWorkFiles = async (workId) => {
+    const files = await getAllPaginatedData(
+      '/construction-work-files/',
+      { construction_work: workId },
+      { maxPages: 20 }
+    )
+    setExistingFiles(files)
+    setFilesToDelete([])
+    return files
+  }
+
+  const openWorkDocuments = async (work) => {
+    setDocumentsModalWork(work)
+    setWorkDocuments([])
+    setDocumentsLoading(true)
+    try {
+      const docs = await getAllPaginatedData(
+        '/construction-work-files/',
+        { construction_work: work.id },
+        { maxPages: 20 }
+      )
+      setWorkDocuments(
+        docs.map((doc) => ({
+          ...doc,
+          doc_type: 'file',
+          _downloadEndpoint: 'construction-work-files',
+        }))
+      )
+    } catch {
+      message.error('Không tải được tài liệu hạng mục nhỏ')
+    } finally {
+      setDocumentsLoading(false)
+    }
+  }
+
+  const closeWorkDocuments = () => {
+    setDocumentsModalWork(null)
+    setWorkDocuments([])
+  }
+
   const handleAdd = () => {
     setEditingWork(null)
     form.resetFields()
-    form.setFieldsValue({
-      start_date: dayjs().hour(8).minute(0).second(0).millisecond(0),
-      end_date: dayjs().hour(17).minute(0).second(0).millisecond(0),
-    })
+    resetFileState()
     setModalVisible(true)
   }
 
-  const handleEdit = (record) => {
+  const handleEdit = async (record) => {
     setEditingWork(record)
     const employeeValue = resolveEmployeeIds(record)
+    resetFileState()
 
     form.setFieldsValue({
       ...record,
@@ -257,6 +352,11 @@ export function useConstructionWork() {
       end_date: normalizeDateForForm(record.end_date, 17),
     })
     setModalVisible(true)
+    try {
+      await loadConstructionWorkFiles(record.id)
+    } catch {
+      message.error('Không tải được tài liệu đính kèm')
+    }
   }
 
   const handleDelete = async (id) => {
@@ -335,9 +435,42 @@ export function useConstructionWork() {
     warrantyForm.resetFields()
   }
 
-  const handleView = (record) => {
+  const handleView = async (record) => {
     setViewingWork(record)
     setViewModalVisible(true)
+    setViewFiles([])
+    setViewFilesLoading(true)
+    try {
+      const docs = await getAllPaginatedData(
+        '/construction-work-files/',
+        { construction_work: record.id },
+        { maxPages: 20 }
+      )
+      setViewFiles(
+        docs.map((doc) => ({
+          ...doc,
+          doc_type: 'file',
+          _downloadEndpoint: 'construction-work-files',
+        }))
+      )
+    } catch {
+      message.error('Không tải được tài liệu đính kèm')
+    } finally {
+      setViewFilesLoading(false)
+    }
+  }
+
+  const closeViewModal = () => {
+    setViewModalVisible(false)
+    setViewingWork(null)
+    setViewFiles([])
+  }
+
+  const closeFormModal = () => {
+    setModalVisible(false)
+    setEditingWork(null)
+    form.resetFields()
+    resetFileState()
   }
 
   const handleSubmit = async (values) => {
@@ -352,6 +485,7 @@ export function useConstructionWork() {
       const baseData = {
         ...restValues,
         building_name: values.building_name || '',
+        leader: values.leader || null,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DDTHH:mm:ss') : null,
         end_date: values.end_date ? values.end_date.format('YYYY-MM-DDTHH:mm:ss') : null,
       }
@@ -365,7 +499,23 @@ export function useConstructionWork() {
 
         try {
           await api.put(`/construction-works/${editingWork.id}/`, updateData)
-          message.success('Đã cập nhật công việc thi công thành công')
+          if (filesToDelete.length) {
+            await deleteConstructionWorkFiles(filesToDelete)
+          }
+          if (pendingFiles.length) {
+            const { failed, errors } = await uploadConstructionWorkFiles(editingWork.id, pendingFiles)
+            if (failed > 0) {
+              message.warning(
+                `Đã cập nhật hạng mục, nhưng ${failed} file upload thất bại${
+                  errors?.[0] ? `: ${errors[0]}` : ''
+                }`
+              )
+            } else {
+              message.success('Đã cập nhật công việc thi công thành công')
+            }
+          } else {
+            message.success('Đã cập nhật công việc thi công thành công')
+          }
         } catch (error) {
           console.error('[ConstructionWork] Error updating record:', error)
           const errorDetail =
@@ -378,20 +528,13 @@ export function useConstructionWork() {
           return
         }
 
-        setModalVisible(false)
-        setEditingWork(null)
-        form.resetFields()
+        closeFormModal()
         await new Promise((resolve) => setTimeout(resolve, 500))
         await refreshAfterMutation()
         return
       }
 
       if (!editingWork) {
-        if (employeeIds.length === 0) {
-          message.error('Vui lòng chọn ít nhất một nhân viên')
-          return
-        }
-
         const data = {
           ...baseData,
           employee: employeeIds[0] || null,
@@ -399,8 +542,23 @@ export function useConstructionWork() {
         }
 
         try {
-          await api.post('/construction-works/', data)
-          message.success('Đã tạo công việc thi công thành công')
+          const res = await api.post('/construction-works/', data)
+          const created = getResponseObject(res)
+          const workId = created?.id
+          if (workId && pendingFiles.length) {
+            const { failed, errors } = await uploadConstructionWorkFiles(workId, pendingFiles)
+            if (failed > 0) {
+              message.warning(
+                `Đã tạo hạng mục, nhưng ${failed} file upload thất bại${
+                  errors?.[0] ? `: ${errors[0]}` : ''
+                }`
+              )
+            } else {
+              message.success('Đã tạo công việc thi công thành công')
+            }
+          } else {
+            message.success('Đã tạo công việc thi công thành công')
+          }
         } catch (error) {
           console.error('[ConstructionWork] Error creating record:', error)
           const errorDetail =
@@ -413,9 +571,7 @@ export function useConstructionWork() {
           return
         }
 
-        setModalVisible(false)
-        setEditingWork(null)
-        form.resetFields()
+        closeFormModal()
         await new Promise((resolve) => setTimeout(resolve, 500))
         await refreshAfterMutation()
       }
@@ -464,6 +620,14 @@ export function useConstructionWork() {
     warrantyModalOpen,
     warrantyTargetWork,
     warrantySubmitting,
+    pendingFiles,
+    existingFiles,
+    filesToDelete,
+    documentsModalWork,
+    workDocuments,
+    documentsLoading,
+    viewFiles,
+    viewFilesLoading,
     activeOperatingYear,
     operatingYearsList,
     filters,
@@ -475,6 +639,8 @@ export function useConstructionWork() {
     setViewModalVisible,
     setActiveOperatingYear,
     setPagination,
+    setPendingFiles,
+    setFilesToDelete,
     fetchConstructionWorks,
     handleAdd,
     handleEdit,
@@ -484,6 +650,10 @@ export function useConstructionWork() {
     handleConvertToWarranty,
     closeWarrantyModal,
     handleView,
+    closeViewModal,
+    closeFormModal,
+    openWorkDocuments,
+    closeWorkDocuments,
     handleSubmit,
     handleFilterChange,
     handleReset,

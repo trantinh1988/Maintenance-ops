@@ -171,9 +171,17 @@ def _repair_list_queryset():
 
 
 def _construction_work_list_queryset():
-    return ConstructionWork.objects.select_related(
+    qs = ConstructionWork.objects.select_related(
         'leader', 'employee',
     ).defer('description').order_by('-start_date', '-created_at')
+    # Chỉ annotate khi bảng file đã migrate — tránh 500 nếu chưa chạy migrate
+    try:
+        from django.db import connection
+        if 'construction_work_files' in connection.introspection.table_names():
+            qs = qs.annotate(file_count=Count('files', distinct=True))
+    except Exception:
+        pass
+    return qs
 
 
 def _apply_operating_year_filter(qs, request, date_field):
@@ -1162,7 +1170,7 @@ from .models import (
     ProjectTaskDocument, ProjectFile, ProjectScheduleDependency, ProjectScheduleLog, ProjectBaseline,
     UserProjectPin, UserBuildingAssignment, IncidentTransfer, PersonnelTask, WorkLog,
     MaintenanceCycle, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory, MaintenanceReport, Repair, Role,
-    ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
+    ConstructionWork, ConstructionWorkAssignment, ConstructionWorkFile, WarrantyProject,
     Backup, LoginHistory, SystemLog, Department, ActivityLog
 )
 from .serializers import (
@@ -1177,7 +1185,7 @@ from .serializers import (
     PersonnelTaskSerializer, WorkLogSerializer, MaintenanceCycleSerializer,
     MaintenancePlanSerializer, MaintenancePlanItemSerializer, MaintenanceHistorySerializer, MaintenanceReportSerializer,
     RepairSerializer, RepairListSerializer,
-    ConstructionWorkSerializer, ConstructionWorkListSerializer, WarrantyProjectSerializer,
+    ConstructionWorkSerializer, ConstructionWorkListSerializer, ConstructionWorkFileSerializer, WarrantyProjectSerializer,
     BackupSerializer, LoginHistorySerializer, SystemLogSerializer
 )
 from .mixins.project_access import (
@@ -3297,9 +3305,11 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             behind = self.request.query_params.get('behind_schedule')
             if behind in ('true', '1'):
                 queryset = queryset.filter(
+                    ~DjQ(status='planning'),
+                    DjQ(overall_progress__lt=100),
                     overall_progress__lt=F('planned_progress') - SCHEDULE_STATUS_THRESHOLD,
                     _tasks_overdue_open__gt=0,
-                ).exclude(status='planning')
+                )
 
             year_param = self.request.query_params.get('year')
             month_param = self.request.query_params.get('month')
@@ -9415,6 +9425,13 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 queryset = queryset.filter(start_date__year=year)
             except (ValueError, TypeError):
                 pass
+
+        month = self.request.query_params.get('month')
+        if month:
+            try:
+                queryset = queryset.filter(start_date__month=int(month))
+            except (ValueError, TypeError):
+                pass
             
         return queryset
 
@@ -9426,6 +9443,12 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         if operating_year:
             try:
                 qs = qs.filter(start_date__year=int(operating_year))
+            except (ValueError, TypeError):
+                pass
+        month = request.query_params.get('month')
+        if month:
+            try:
+                qs = qs.filter(start_date__month=int(month))
             except (ValueError, TypeError):
                 pass
 
@@ -9628,6 +9651,43 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             'construction_work': ConstructionWorkSerializer(work).data,
             'warranty_project': WarrantyProjectSerializer(warranty_project).data,
         })
+
+
+class ConstructionWorkFileViewSet(viewsets.ModelViewSet):
+    """API tài liệu đính kèm Hạng mục nhỏ."""
+    queryset = ConstructionWorkFile.objects.select_related('construction_work', 'uploaded_by')
+    serializer_class = ConstructionWorkFileSerializer
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    filterset_fields = ['construction_work']
+
+    def perform_create(self, serializer):
+        serializer.save(uploaded_by=self.request.user)
+
+    @action(detail=True, methods=['get'])
+    def download(self, request, pk=None):
+        """Serve uploaded construction work file."""
+        from django.http import Http404
+        from django.conf import settings
+        from .project_document_utils import build_document_download_response
+
+        doc = self.get_object()
+        inline = request.query_params.get('inline', '').lower() in ('1', 'true', 'yes')
+        try:
+            return build_document_download_response(doc, inline=inline)
+        except Http404:
+            file_name = getattr(doc.file, 'name', None) if doc.file else None
+            logger.warning(
+                'Construction work file not found: id=%s name=%r file=%r media_root=%r',
+                doc.id,
+                doc.name,
+                file_name,
+                str(settings.MEDIA_ROOT),
+            )
+            return Response(
+                {'detail': 'Không tìm thấy file tài liệu.'},
+                status=http_status.HTTP_404_NOT_FOUND,
+            )
 
 
 class WarrantyProjectViewSet(viewsets.ModelViewSet):

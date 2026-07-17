@@ -124,15 +124,18 @@ const Projects = () => {
     try {
       const params = new URLSearchParams(window.location.search)
       const status = params.get('status')
+      const behind = params.get('behind_schedule')
       const yearRaw = parseInt(params.get('year'), 10)
+      const monthRaw = parseInt(params.get('month'), 10)
       return {
         search: '',
         status: status || null,
+        behind_schedule: behind === 'true' || behind === '1',
         year: Number.isFinite(yearRaw) ? yearRaw : null,
-        month: null,
+        month: Number.isFinite(monthRaw) && monthRaw >= 1 && monthRaw <= 12 ? monthRaw : null,
       }
     } catch {
-      return { search: '', status: null, year: null, month: null }
+      return { search: '', status: null, behind_schedule: false, year: null, month: null }
     }
   })
   const [kpi, setKpi] = useState(null)
@@ -176,7 +179,11 @@ const Projects = () => {
       setLoading(true)
       const params = { page: pagination.current, page_size: pagination.pageSize }
       if (filters.search?.trim()) params.search = filters.search.trim()
-      if (filters.status) params.status = filters.status
+      if (filters.behind_schedule) {
+        params.behind_schedule = 'true'
+      } else if (filters.status) {
+        params.status = filters.status
+      }
       if (filters.year) params.year = filters.year
       if (filters.month) params.month = filters.month
       const response = await api.get('/projects/', { params })
@@ -519,11 +526,20 @@ const Projects = () => {
   const handleStatCardClick = (type) => {
     setPagination((p) => ({ ...p, current: 1 }))
     if (type === 'all') {
-      setFilters((f) => ({ ...f, status: null }))
+      setFilters((f) => ({ ...f, status: null, behind_schedule: false }))
+      return
+    }
+    if (type === 'behind_schedule') {
+      setFilters((f) => ({
+        ...f,
+        status: null,
+        behind_schedule: !f.behind_schedule,
+      }))
       return
     }
     setFilters((f) => ({
       ...f,
+      behind_schedule: false,
       status: f.status === type ? null : type,
     }))
   }
@@ -1135,7 +1151,7 @@ const Projects = () => {
         {isMobile ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 14 }}>
             {[
-              { title: 'Tổng', value: kpi?.total_projects ?? '—', icon: ProjectOutlined, color: '#1677ff', type: 'all', active: !filters.status },
+              { title: 'Tổng', value: kpi?.total_projects ?? '—', icon: ProjectOutlined, color: '#1677ff', type: 'all', active: !filters.status && !filters.behind_schedule },
               { title: 'Kế hoạch', value: kpi?.by_status?.planning ?? 0, icon: FundProjectionScreenOutlined, color: '#722ed1', type: 'planning', active: filters.status === 'planning' },
               { title: 'Đang làm', value: kpi?.in_progress ?? '—', icon: SyncOutlined, color: '#1890ff', type: 'in_progress', active: filters.status === 'in_progress' },
               { title: 'Đã đóng', value: kpi?.by_status?.closed ?? 0, icon: CloseCircleOutlined, color: '#8c8c8c', type: 'closed', active: filters.status === 'closed' },
@@ -1168,7 +1184,7 @@ const Projects = () => {
               icon={ProjectOutlined}
               color="#1677ff"
               loading={summaryLoading}
-              active={!filters.status}
+              active={!filters.status && !filters.behind_schedule}
               onClick={() => handleStatCardClick('all')}
             />
           </Col>
@@ -1251,7 +1267,7 @@ const Projects = () => {
               style={{ width: '100%' }}
               value={filters.status}
               onChange={(v) => {
-                setFilters((f) => ({ ...f, status: v }))
+                setFilters((f) => ({ ...f, status: v ?? null, behind_schedule: false }))
                 setPagination((p) => ({ ...p, current: 1 }))
               }}
               options={PROJECT_STATUS_OPTIONS}

@@ -6,7 +6,6 @@ const { RangePicker } = DatePicker
 const PeriodicFiltersCard = ({
   filters,
   onFiltersChange,
-  getDefaultMaintenanceDateRange,
   getCategories,
   getZones,
   getZonesByCategory,
@@ -208,7 +207,7 @@ const PeriodicFiltersCard = ({
               dot: null,
               status: null,
               search: '',
-              date_range: getDefaultMaintenanceDateRange(),
+              date_range: null,
             }, true)
           }
           size="small"

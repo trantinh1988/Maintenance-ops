@@ -7,7 +7,8 @@ import ConstructionWorkFilters from './components/ConstructionWorkFilters'
 import ConstructionWorkList from './components/ConstructionWorkList'
 import ConstructionWorkFormModal from './components/ConstructionWorkFormModal'
 import ConstructionWorkViewModal from './components/ConstructionWorkViewModal'
-import DispatchTableCard from '../../components/workDispatch/DispatchTableCard'
+import ConstructionWorkWarrantyModal from './components/ConstructionWorkWarrantyModal'
+import ConstructionWorkDocumentsModal from './components/ConstructionWorkDocumentsModal'
 import { useModulePermission } from '../../hooks/useModulePermission'
 
 const cardStyle = {
@@ -19,7 +20,6 @@ const ConstructionWorkPage = () => {
   const { canCreate } = useModulePermission('assignments_construction')
   const {
     loading,
-    constructionWorks,
     sortedConstructionWorks,
     users,
     modalVisible,
@@ -28,24 +28,43 @@ const ConstructionWorkPage = () => {
     viewingWork,
     exportLoading,
     form,
+    warrantyForm,
     pagination,
-    filterVisible,
+    warrantyModalOpen,
+    warrantyTargetWork,
+    warrantySubmitting,
+    pendingFiles,
+    existingFiles,
+    filesToDelete,
+    documentsModalWork,
+    workDocuments,
+    documentsLoading,
+    viewFiles,
+    viewFilesLoading,
     activeOperatingYear,
     operatingYearsList,
     filters,
-    buildingOptionsFromWorks,
-    systemOptionsFromWorks,
+    keywordSuggestOptions,
+    buildingSuggestOptions,
+    systemSuggestOptions,
     statusCounts,
-    setModalVisible,
-    setViewModalVisible,
-    setFilterVisible,
     setActiveOperatingYear,
     setPagination,
+    setPendingFiles,
+    setFilesToDelete,
     fetchConstructionWorks,
     handleAdd,
     handleEdit,
     handleDelete,
+    handleComplete,
+    openWarrantyModal,
+    handleConvertToWarranty,
+    closeWarrantyModal,
     handleView,
+    closeViewModal,
+    closeFormModal,
+    openWorkDocuments,
+    closeWorkDocuments,
     handleSubmit,
     handleFilterChange,
     handleReset,
@@ -55,13 +74,11 @@ const ConstructionWorkPage = () => {
   } = useConstructionWork()
 
   return (
-    <div>
+    <div className="construction-work-page">
       <ConstructionWorkStatsBar statusCounts={statusCounts} />
 
       <Card className="fade-in glass" style={{ ...cardStyle, marginBottom: 16 }}>
         <ConstructionWorkToolbar
-          filterVisible={filterVisible}
-          onToggleFilter={() => setFilterVisible(!filterVisible)}
           onAdd={handleAdd}
           onRefresh={fetchConstructionWorks}
           onPrint={handlePrint}
@@ -73,50 +90,47 @@ const ConstructionWorkPage = () => {
           operatingYearsList={operatingYearsList}
           canCreate={canCreate}
         />
-        {filterVisible && (
-          <div style={{ marginTop: 12 }}>
-            <ConstructionWorkFilters
-              filters={filters}
-              buildingOptions={buildingOptionsFromWorks}
-              systemOptions={systemOptionsFromWorks}
-              users={users}
-              onFilterChange={handleFilterChange}
-              onReset={handleReset}
-            />
-          </div>
-        )}
+        <div style={{ marginTop: 12 }}>
+          <ConstructionWorkFilters
+            filters={filters}
+            keywordOptions={keywordSuggestOptions}
+            users={users}
+            onFilterChange={handleFilterChange}
+            onReset={handleReset}
+          />
+        </div>
       </Card>
 
-      <DispatchTableCard
-        title="Danh sách công việc thi công"
-        subtitle="Giám sát tiến độ thi công, phân bổ nhân sự và xử lý trạng thái theo thời gian thực"
-        summaryItems={[
-          { key: 'total', label: 'Tổng công việc', value: sortedConstructionWorks.length },
-          { key: 'pending', label: 'Chưa bắt đầu', value: statusCounts.pending || 0 },
-          { key: 'in_progress', label: 'Đang thực hiện', value: statusCounts.in_progress || 0 },
-          { key: 'completed', label: 'Hoàn thành', value: statusCounts.completed || 0 },
-        ]}
-        toolbarRight={<span className="dispatch-table-total-pill">Tổng: {sortedConstructionWorks.length}</span>}
-      >
+      <Card className="fade-in glass construction-work-table-card" style={cardStyle}>
         <ConstructionWorkList
           data={sortedConstructionWorks}
           users={users}
           loading={loading}
           pagination={pagination}
-          stickyOffsetHeader={0}
+          stickyOffsetHeader={64}
           onPaginationChange={setPagination}
           onView={handleView}
           onEdit={handleEdit}
           onDelete={handleDelete}
+          onComplete={handleComplete}
+          onConvertToWarranty={openWarrantyModal}
+          onOpenDocuments={openWorkDocuments}
         />
-      </DispatchTableCard>
+      </Card>
 
       <ConstructionWorkFormModal
         open={modalVisible}
         editingWork={editingWork}
         form={form}
         users={users}
-        onCancel={() => setModalVisible(false)}
+        buildingOptions={buildingSuggestOptions}
+        systemOptions={systemSuggestOptions}
+        pendingFiles={pendingFiles}
+        existingFiles={existingFiles}
+        filesToDelete={filesToDelete}
+        onPendingFilesChange={setPendingFiles}
+        onMarkFileDelete={(id) => setFilesToDelete((prev) => [...prev, id])}
+        onCancel={closeFormModal}
         onSubmit={handleSubmit}
       />
 
@@ -124,7 +138,25 @@ const ConstructionWorkPage = () => {
         open={viewModalVisible}
         viewingWork={viewingWork}
         users={users}
-        onClose={() => setViewModalVisible(false)}
+        files={viewFiles}
+        filesLoading={viewFilesLoading}
+        onClose={closeViewModal}
+      />
+
+      <ConstructionWorkWarrantyModal
+        open={warrantyModalOpen}
+        work={warrantyTargetWork}
+        form={warrantyForm}
+        confirming={warrantySubmitting}
+        onCancel={closeWarrantyModal}
+        onSubmit={handleConvertToWarranty}
+      />
+
+      <ConstructionWorkDocumentsModal
+        work={documentsModalWork}
+        documents={workDocuments}
+        loading={documentsLoading}
+        onClose={closeWorkDocuments}
       />
     </div>
   )

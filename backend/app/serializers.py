@@ -18,7 +18,7 @@ from .models import (
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
     ProjectTaskDocument, ProjectFile, ProjectScheduleDependency, ProjectScheduleLog,
     ProjectBaseline, ProjectBaselineItem,
-    MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, WarrantyProject,
+    MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, ConstructionWorkFile, WarrantyProject,
     Backup, BackupSchedule, LoginHistory, SystemLog, AdminActivityEvent,
     WorkScheduleSettings,
     Timesheet, LeaveRequest, EmployeeKPI, LeaveBalance, OvertimeRecord, PublicHoliday,
@@ -1710,6 +1710,21 @@ class RepairSerializer(serializers.ModelSerializer):
         return super().to_internal_value(data)
 
 
+class ConstructionWorkFileSerializer(serializers.ModelSerializer):
+    uploaded_by_name = serializers.CharField(source='uploaded_by.full_name', read_only=True)
+
+    class Meta:
+        model = ConstructionWorkFile
+        fields = '__all__'
+        read_only_fields = ['id', 'created_at', 'uploaded_by']
+
+    def create(self, validated_data):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            validated_data['uploaded_by'] = request.user
+        return super().create(validated_data)
+
+
 class ConstructionWorkListSerializer(serializers.ModelSerializer):
     """Serializer nhẹ cho list — không load description dài."""
     leader_name = serializers.SerializerMethodField()
@@ -1717,6 +1732,7 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
     leader_id = serializers.SerializerMethodField()
     employee_id = serializers.SerializerMethodField()
     assignments = serializers.SerializerMethodField()
+    file_count = serializers.SerializerMethodField()
 
     class Meta:
         model = ConstructionWork
@@ -1726,10 +1742,14 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
             'excluded_dates', 'excluded_date_notes',
             'overtime_dates', 'overtime_date_notes',
             'converted_to_warranty', 'warranty_project_id',
+            'file_count',
             'created_at', 'updated_at',
             'leader_name', 'employee_name', 'leader_id', 'employee_id', 'assignments',
         ]
         read_only_fields = fields
+
+    def get_file_count(self, obj):
+        return int(getattr(obj, 'file_count', 0) or 0)
 
     def get_leader_name(self, obj):
         return obj.leader.full_name if obj.leader else None

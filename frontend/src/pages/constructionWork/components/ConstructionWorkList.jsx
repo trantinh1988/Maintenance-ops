@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Table, Button, Space, Tag, Tooltip, Popconfirm } from 'antd'
+import { Table, Button, Space, Tag, Tooltip, Popconfirm, Progress } from 'antd'
 import {
   EditOutlined,
   DeleteOutlined,
@@ -8,18 +8,27 @@ import {
   UserOutlined,
   EyeOutlined,
   TeamOutlined,
-  CalendarOutlined,
+  CheckCircleFilled,
+  CheckOutlined,
+  SafetyCertificateOutlined,
+  PaperClipOutlined,
 } from '@ant-design/icons'
+import dayjs from 'dayjs'
 import {
   collectEmployeeNames,
   formatDateRange,
   formatEmployeeCountLabel,
   getConstructionStatusColor,
   getConstructionStatusLabel,
+  getConstructionTimelineColor,
+  getConstructionTimelineProgress,
+  getConstructionTimelineTooltip,
 } from '../../../utils/constructionWorkDisplayUtils'
 import { useModulePermission } from '../../../hooks/useModulePermission'
+import ListPaginationBar from '../../../components/incidentsRepairs/ListPaginationBar'
 
 const CELL_STYLE = { display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: '100%' }
+const DATE_FMT = 'DD/MM/YYYY HH:mm'
 
 const ConstructionWorkList = ({
   data,
@@ -31,6 +40,9 @@ const ConstructionWorkList = ({
   onView,
   onEdit,
   onDelete,
+  onComplete,
+  onConvertToWarranty,
+  onOpenDocuments,
 }) => {
   const { canEdit, canDelete } = useModulePermission('assignments_construction')
   const columns = useMemo(
@@ -38,7 +50,7 @@ const ConstructionWorkList = ({
       {
         title: 'STT',
         key: 'index',
-        width: 52,
+        width: 48,
         align: 'center',
         fixed: 'left',
         render: (_, __, index) => {
@@ -47,24 +59,40 @@ const ConstructionWorkList = ({
         },
       },
       {
-        title: 'Tên công việc',
+        title: 'Mã Công Trình',
         dataIndex: 'name',
         key: 'name',
-        width: '18%',
+        width: 130,
         ellipsis: true,
-        render: (text) => (
-          <Tooltip title={text || '-'}>
-            <span className="construction-work-cell-ellipsis" style={{ fontWeight: 600 }}>
-              {text || '-'}
-            </span>
-          </Tooltip>
+        render: (text, record) => (
+          <span style={CELL_STYLE}>
+            {record.file_count > 0 && (
+              <Tooltip title="Tài liệu đính kèm">
+                <Button
+                  type="link"
+                  size="small"
+                  icon={<PaperClipOutlined />}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onOpenDocuments?.(record)
+                  }}
+                  style={{ padding: 0, height: 'auto', flexShrink: 0 }}
+                />
+              </Tooltip>
+            )}
+            <Tooltip title={text || '-'}>
+              <span className="construction-work-cell-ellipsis" style={{ fontWeight: 600 }}>
+                {text || '-'}
+              </span>
+            </Tooltip>
+          </span>
         ),
       },
       {
         title: 'Công trình',
         dataIndex: 'building_name',
         key: 'building_name',
-        width: '14%',
+        width: 140,
         ellipsis: true,
         render: (text) => (
           <Tooltip title={text || '-'}>
@@ -79,7 +107,7 @@ const ConstructionWorkList = ({
         title: 'Hệ thống',
         dataIndex: 'system',
         key: 'system',
-        width: '12%',
+        width: 110,
         ellipsis: true,
         render: (text) => (
           <Tooltip title={text || '-'}>
@@ -93,16 +121,68 @@ const ConstructionWorkList = ({
       {
         title: 'Thời gian',
         key: 'date_range',
-        width: '20%',
-        ellipsis: true,
+        width: 128,
+        className: 'construction-work-col-date',
         render: (_, record) => {
-          const label = formatDateRange(record.start_date, record.end_date)
+          const start =
+            record.start_date && dayjs(record.start_date).isValid()
+              ? dayjs(record.start_date).format(DATE_FMT)
+              : null
+          const end =
+            record.end_date && dayjs(record.end_date).isValid()
+              ? dayjs(record.end_date).format(DATE_FMT)
+              : null
+          const tooltip = formatDateRange(record.start_date, record.end_date)
+
+          if (!start && !end) {
+            return <span style={{ color: '#999' }}>-</span>
+          }
+
           return (
-            <Tooltip title={label}>
-              <span style={CELL_STYLE}>
-                <CalendarOutlined style={{ color: '#fa8c16', flexShrink: 0 }} />
-                <span className="construction-work-cell-ellipsis">{label}</span>
-              </span>
+            <Tooltip title={tooltip}>
+              <div className="construction-work-date-range">
+                <div>{start || '-'}</div>
+                {end ? <div>{end}</div> : null}
+              </div>
+            </Tooltip>
+          )
+        },
+      },
+      {
+        title: 'Timeline',
+        key: 'timeline',
+        width: 72,
+        className: 'construction-work-col-timeline',
+        render: (_, record) => {
+          const isCompleted = record.status === 'completed'
+          const percent = getConstructionTimelineProgress(
+            record.start_date,
+            record.end_date,
+            record.status
+          )
+          const strokeColor = getConstructionTimelineColor(
+            record.start_date,
+            record.end_date,
+            record.status
+          )
+          const tooltip = getConstructionTimelineTooltip(
+            record.start_date,
+            record.end_date,
+            record.status
+          )
+          return (
+            <Tooltip title={tooltip}>
+              <div className="construction-work-timeline">
+                <Progress
+                  percent={percent}
+                  size="small"
+                  strokeColor={strokeColor}
+                  showInfo={false}
+                />
+                {isCompleted ? (
+                  <CheckCircleFilled className="construction-work-timeline-tick" />
+                ) : null}
+              </div>
             </Tooltip>
           )
         },
@@ -111,7 +191,7 @@ const ConstructionWorkList = ({
         title: 'Người phụ trách',
         dataIndex: 'leader_name',
         key: 'leader',
-        width: '12%',
+        width: 130,
         ellipsis: true,
         render: (text) => (
           <Tooltip title={text || '-'}>
@@ -125,7 +205,7 @@ const ConstructionWorkList = ({
       {
         title: 'Nhân viên',
         key: 'employees',
-        width: '10%',
+        width: 100,
         render: (_, record) => {
           const names = collectEmployeeNames(record, users)
           const label = formatEmployeeCountLabel(names.length)
@@ -156,7 +236,7 @@ const ConstructionWorkList = ({
       {
         title: 'Thao tác',
         key: 'actions',
-        width: 110,
+        width: 148,
         fixed: 'right',
         align: 'center',
         render: (_, record) => (
@@ -164,6 +244,35 @@ const ConstructionWorkList = ({
             <Tooltip title="Xem chi tiết">
               <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => onView(record)} />
             </Tooltip>
+            {canEdit && record.status === 'in_progress' && (
+              <Popconfirm
+                title="Xác nhận hoàn thành"
+                description="Đánh dấu công việc thi công này là hoàn thành?"
+                onConfirm={() => onComplete?.(record)}
+                okText="Hoàn thành"
+                cancelText="Hủy"
+              >
+                <Tooltip title="Hoàn thành">
+                  <Button
+                    type="link"
+                    size="small"
+                    icon={<CheckOutlined />}
+                    style={{ color: '#52c41a' }}
+                  />
+                </Tooltip>
+              </Popconfirm>
+            )}
+            {canEdit && record.status === 'completed' && !record.converted_to_warranty && (
+              <Tooltip title="Chuyển bảo hành">
+                <Button
+                  type="link"
+                  size="small"
+                  icon={<SafetyCertificateOutlined />}
+                  style={{ color: '#1677ff' }}
+                  onClick={() => onConvertToWarranty?.(record)}
+                />
+              </Tooltip>
+            )}
             {canEdit && (
             <Tooltip title="Chỉnh sửa">
               <Button type="link" size="small" icon={<EditOutlined />} onClick={() => onEdit(record)} />
@@ -186,45 +295,60 @@ const ConstructionWorkList = ({
         ),
       },
     ],
-    [users, pagination, onView, onEdit, onDelete, canEdit, canDelete]
+    [users, pagination.current, pagination.pageSize, onView, onEdit, onDelete, onComplete, onConvertToWarranty, onOpenDocuments, canEdit, canDelete]
   )
 
+  const pageData = useMemo(() => {
+    const start = (pagination.current - 1) * pagination.pageSize
+    return (data || []).slice(start, start + pagination.pageSize)
+  }, [data, pagination.current, pagination.pageSize])
+
+  const totalCount = data?.length || 0
+  const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
+
   return (
-    <Table
-      className="construction-work-table dispatch-modern-table"
-      columns={columns}
-      dataSource={data}
-      rowKey="id"
-      loading={loading}
-      locale={{
-        emptyText: (
-          <div className="dispatch-table-empty-state">
-            <div className="dispatch-table-empty-title">Chưa có công việc thi công phù hợp bộ lọc</div>
-            <div className="dispatch-table-empty-subtitle">Thử thay đổi tiêu chí lọc hoặc thêm công việc mới.</div>
-          </div>
-        ),
-      }}
-      size="middle"
-      tableLayout="fixed"
-      sticky={{ offsetHeader: stickyOffsetHeader }}
-      rowClassName={(record) => `ant-table-row-status-${record.status || 'pending'}`}
-      pagination={{
-        current: pagination.current,
-        pageSize: pagination.pageSize,
-        total: data.length,
-        showSizeChanger: true,
-        showQuickJumper: true,
-        pageSizeOptions: ['10', '20', '50', '100'],
-        showTotal: (total, range) => `${range[0]}-${range[1]} của ${total} công việc thi công`,
-        onChange: (page, pageSize) => {
-          onPaginationChange({ current: page, pageSize: pageSize || pagination.pageSize })
-        },
-        onShowSizeChange: (_current, size) => {
-          onPaginationChange({ current: 1, pageSize: size })
-        },
-      }}
-      scroll={{ x: 1100 }}
-    />
+    <>
+      <Table
+        className="construction-work-table dispatch-modern-table"
+        columns={columns}
+        dataSource={pageData}
+        rowKey="id"
+        loading={loading}
+        locale={{
+          emptyText: (
+            <div className="dispatch-table-empty-state">
+              <div className="dispatch-table-empty-title">Chưa có công việc thi công phù hợp bộ lọc</div>
+              <div className="dispatch-table-empty-subtitle">Thử thay đổi tiêu chí lọc hoặc thêm công việc mới.</div>
+            </div>
+          ),
+        }}
+        size="middle"
+        tableLayout="fixed"
+        sticky={{ offsetHeader: stickyOffsetHeader }}
+        rowClassName={(record) => `ant-table-row-status-${record.status || 'pending'}`}
+        pagination={false}
+        scroll={{ x: 1150 }}
+      />
+      <ListPaginationBar
+        totalCount={totalCount}
+        current={pagination.current}
+        pageSize={pagination.pageSize}
+        totalPages={totalPages}
+        noun="công việc thi công"
+        emptyLabel="Không có công việc thi công nào"
+        pageSizeOptions={[10, 20, 50, 100]}
+        onPageSizeChange={(size) => onPaginationChange({ current: 1, pageSize: size })}
+        onPrev={() =>
+          onPaginationChange({ current: Math.max(1, pagination.current - 1), pageSize: pagination.pageSize })
+        }
+        onNext={() =>
+          onPaginationChange({
+            current: Math.min(totalPages, pagination.current + 1),
+            pageSize: pagination.pageSize,
+          })
+        }
+      />
+    </>
   )
 }
 

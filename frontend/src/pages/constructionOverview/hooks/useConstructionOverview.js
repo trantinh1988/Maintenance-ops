@@ -5,6 +5,11 @@ import { useAuthStore } from '../../../store/authStore'
 import { canViewModule } from '../../../utils/permissions'
 import { getStoredOperatingYear } from '../../../utils/apiCache'
 
+export const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
+  value: i + 1,
+  label: `Tháng ${i + 1}`,
+}))
+
 export function useConstructionOverview() {
   const user = useAuthStore((s) => s.user)
   const canViewProjects = canViewModule(user, 'projects')
@@ -12,6 +17,7 @@ export function useConstructionOverview() {
 
   const currentYear = dayjs().year()
   const [year, setYear] = useState(() => getStoredOperatingYear(true) || currentYear)
+  const [month, setMonth] = useState(null) // null = tất cả tháng
   const [loading, setLoading] = useState(false)
   const [projectKpi, setProjectKpi] = useState(null)
   const [constructionKpi, setConstructionKpi] = useState(null)
@@ -27,9 +33,12 @@ export function useConstructionOverview() {
     try {
       const tasks = []
       if (canViewProjects) {
+        const projectParams = {}
+        if (year) projectParams.year = year
+        if (month) projectParams.month = month
         tasks.push(
           api
-            .get('/projects/kpi-summary/', { params: year ? { year } : {} })
+            .get('/projects/kpi-summary/', { params: projectParams })
             .then((res) => setProjectKpi(getResponseObject(res)))
             .catch((err) => {
               console.error('[ConstructionOverview] projects kpi:', err)
@@ -41,11 +50,12 @@ export function useConstructionOverview() {
       }
 
       if (canViewConstruction) {
+        const constructionParams = {}
+        if (year) constructionParams.operating_year = year
+        if (month) constructionParams.month = month
         tasks.push(
           api
-            .get('/construction-works/kpi-summary/', {
-              params: year ? { operating_year: year } : {},
-            })
+            .get('/construction-works/kpi-summary/', { params: constructionParams })
             .then((res) => setConstructionKpi(getResponseObject(res)))
             .catch((err) => {
               console.error('[ConstructionOverview] construction kpi:', err)
@@ -60,7 +70,7 @@ export function useConstructionOverview() {
     } finally {
       setLoading(false)
     }
-  }, [canViewProjects, canViewConstruction, year])
+  }, [canViewProjects, canViewConstruction, year, month])
 
   useEffect(() => {
     fetchOverview()
@@ -69,7 +79,10 @@ export function useConstructionOverview() {
   return {
     year,
     setYear,
+    month,
+    setMonth,
     yearOptions,
+    monthOptions: MONTH_OPTIONS,
     loading,
     projectKpi,
     constructionKpi,

@@ -41,6 +41,7 @@ def _find_file_by_basename(basename: str) -> str | None:
     preferred_roots = [
         os.path.join(media_root, 'project_files'),
         os.path.join(media_root, 'project_tasks'),
+        os.path.join(media_root, 'construction_work_files'),
         media_root,
     ]
     seen = set()

@@ -1,0 +1,83 @@
+import { Modal, Form, Input, Select, DatePicker, Row, Col } from 'antd'
+import { WARRANTY_OPTIONS } from '../../warranty/constants'
+
+const { TextArea } = Input
+
+const ConstructionWorkWarrantyModal = ({
+  open,
+  work,
+  form,
+  onCancel,
+  onSubmit,
+  confirming = false,
+}) => (
+  <Modal
+    className="construction-work-form-modal"
+    title="Chuyển sang công trình bảo hành"
+    open={open}
+    onCancel={onCancel}
+    onOk={() => form.submit()}
+    okText="Chuyển bảo hành"
+    cancelText="Hủy"
+    confirmLoading={confirming}
+    destroyOnClose
+    centered
+    width={720}
+    styles={{ body: { overflow: 'hidden', padding: '12px 20px 8px' } }}
+  >
+    <Form form={form} layout="vertical" size="small" onFinish={onSubmit}>
+      <Row gutter={12}>
+        <Col span={12}>
+          <Form.Item label="Mã Công Trình">
+            <Input value={work?.name || ''} disabled />
+          </Form.Item>
+        </Col>
+        <Col span={12}>
+          <Form.Item label="Tên Công Trình">
+            <Input value={work?.building_name || work?.name || ''} disabled />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Row gutter={12}>
+        <Col span={12}>
+          <Form.Item name="address" label="Địa chỉ">
+            <Input placeholder="Địa chỉ công trình bảo hành" />
+          </Form.Item>
+        </Col>
+        <Col span={12}>
+          <Form.Item name="system" label="Hệ thống">
+            <Input placeholder="Hệ thống (tùy chọn)" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Row gutter={12}>
+        <Col span={12}>
+          <Form.Item
+            name="warranty_months"
+            label="Thời gian bảo hành"
+            rules={[{ required: true, message: 'Vui lòng chọn thời gian bảo hành' }]}
+          >
+            <Select placeholder="Chọn thời gian bảo hành" options={WARRANTY_OPTIONS} />
+          </Form.Item>
+        </Col>
+        <Col span={12}>
+          <Form.Item
+            name="start_date"
+            label="Ngày bắt đầu bảo hành"
+            rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu' }]}
+          >
+            <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="DD/MM/YYYY" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Form.Item name="content" label="Nội dung bảo hành" style={{ marginBottom: 4 }}>
+        <TextArea rows={2} placeholder="Phạm vi / nội dung bảo hành" />
+      </Form.Item>
+    </Form>
+  </Modal>
+)
+
+export default ConstructionWorkWarrantyModal

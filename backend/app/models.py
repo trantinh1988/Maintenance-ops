@@ -2261,6 +2261,35 @@ class ConstructionWork(models.Model):
 
 
 # =====================================================
+# CONSTRUCTION WORK FILE – Tài liệu đính kèm Hạng mục nhỏ
+# =====================================================
+class ConstructionWorkFile(models.Model):
+    construction_work = models.ForeignKey(
+        ConstructionWork, on_delete=models.CASCADE, related_name='files'
+    )
+    name = models.CharField(max_length=255, help_text='Tên file')
+    file = models.FileField(upload_to='construction_work_files/%Y/%m/', max_length=500)
+    uploaded_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='uploaded_construction_work_files',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'construction_work_files'
+        indexes = [
+            models.Index(fields=['construction_work_id'], name='cw_file_work_idx'),
+        ]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.construction_work.name} - {self.name}"
+
+
+# =====================================================
 # WARRANTY PROJECT – Công trình bảo hành (độc lập)
 # =====================================================
 class WarrantyProject(models.Model):

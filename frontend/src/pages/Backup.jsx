@@ -7,14 +7,12 @@ import {
   Tag,
   Modal,
   Form,
-  Input,
   message,
   Popconfirm,
   Tooltip,
   Row,
   Col,
   Statistic,
-  Progress,
   Alert,
   Descriptions,
   Badge,
@@ -22,18 +20,15 @@ import {
   Switch,
   Checkbox,
   TimePicker,
-  Divider,
 } from 'antd'
 import {
   DatabaseOutlined,
   DownloadOutlined,
   DeleteOutlined,
   PlusOutlined,
-  CloudDownloadOutlined,
   CloudUploadOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
-  WarningOutlined,
   FileZipOutlined,
   HistoryOutlined,
   ScheduleOutlined,
@@ -552,80 +547,142 @@ const Backup = () => {
     },
   ]
 
+  const cardStyle = {
+    borderRadius: 16,
+    boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+  }
+
+  const statCards = [
+    {
+      title: 'Tổng số backup',
+      value: stats.total,
+      color: '#1890ff',
+      icon: <DatabaseOutlined />,
+      valueStyle: { color: '#1890ff', fontSize: 24 },
+    },
+    {
+      title: 'Backup thành công',
+      value: stats.completed,
+      color: '#52c41a',
+      icon: <CheckCircleOutlined />,
+      valueStyle: { color: '#52c41a', fontSize: 24 },
+    },
+    {
+      title: 'Tổng dung lượng',
+      value: formatFileSize(stats.totalSize),
+      color: '#722ed1',
+      icon: <FileZipOutlined />,
+      valueStyle: { color: '#722ed1', fontSize: 20 },
+    },
+    {
+      title: 'Backup gần nhất',
+      value: stats.latestBackup
+        ? dayjs(stats.latestBackup.created_at).format('DD/MM/YYYY')
+        : 'Chưa có',
+      color: '#faad14',
+      icon: <ClockCircleOutlined />,
+      valueStyle: { color: '#faad14', fontSize: 18 },
+    },
+  ]
+
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Backup tự động */}
+      {/* Thao tác chính */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 16,
+          flexWrap: 'wrap',
+          marginBottom: 16,
+        }}
+      >
+        <div>
+          <div style={{ fontSize: 16, fontWeight: 600, color: 'rgba(0,0,0,0.88)' }}>
+            Quản lý Backup
+          </div>
+          <div style={{ fontSize: 13, color: 'rgba(0,0,0,0.45)', marginTop: 2 }}>
+            Sao lưu thủ công, khôi phục và cấu hình lịch tự động
+          </div>
+        </div>
+        <Space wrap>
+          {canCreate && (
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={handleCreateBackup}
+              loading={creating}
+            >
+              Tạo Backup
+            </Button>
+          )}
+          <Button
+            icon={<CloudUploadOutlined />}
+            onClick={() => setUploadModalVisible(true)}
+          >
+            Restore từ File
+          </Button>
+        </Space>
+      </div>
+
+      {/* Thống kê */}
+      <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
+        {statCards.map((item) => (
+          <Col xs={12} sm={6} key={item.title}>
+            <Card
+              className="fade-in card-hover"
+              size="small"
+              style={{
+                textAlign: 'center',
+                borderTop: `4px solid ${item.color}`,
+                borderRadius: 12,
+                background: `linear-gradient(135deg, ${item.color}15 0%, #fff 100%)`,
+                boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+              }}
+              styles={{ body: { padding: '12px 16px' } }}
+            >
+              <Statistic
+                title={item.title}
+                value={item.value}
+                valueStyle={item.valueStyle}
+                prefix={item.icon}
+              />
+            </Card>
+          </Col>
+        ))}
+      </Row>
+
+      {/* Cấu hình backup tự động */}
       <Card
         className="fade-in glass"
-        styles={{
-          header: { width: '100%', padding: '16px 24px' },
-          title: { flex: 1, margin: 0, padding: 0, fontSize: 14, fontWeight: 'normal', lineHeight: 1 },
-        }}
-        title={
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              width: '100%',
-              gap: 16,
-              flexWrap: 'nowrap',
-            }}
-          >
-            <Space align="center" size="middle" style={{ flexWrap: 'nowrap' }}>
-              <ScheduleOutlined style={{ color: '#722ed1', fontSize: 16 }} />
-              <span style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>Backup tự động</span>
-              {autoSettings?.is_active && (
-                <Badge status="processing" text="Đang bật" style={{ whiteSpace: 'nowrap' }} />
-              )}
-              <Button
-                type="primary"
-                size="middle"
-                icon={<SaveOutlined />}
-                loading={autoSettingsSaving}
-                onClick={handleSaveAutoSettings}
-              >
-                Lưu cấu hình
-              </Button>
-            </Space>
-            <Space align="center" size="middle" style={{ flexWrap: 'nowrap', flexShrink: 0 }}>
-              {canCreate && (
-                <Button
-                  type="primary"
-                  size="middle"
-                  icon={<PlusOutlined />}
-                  onClick={handleCreateBackup}
-                  loading={creating}
-                >
-                  Tạo Backup
-                </Button>
-              )}
-              <Button
-                size="middle"
-                icon={<CloudUploadOutlined />}
-                onClick={() => setUploadModalVisible(true)}
-              >
-                Restore từ File
-              </Button>
-            </Space>
-          </div>
-        }
-        style={{
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-          marginBottom: 24,
-        }}
+        style={{ ...cardStyle, marginBottom: 16 }}
         loading={autoSettingsLoading}
+        title={
+          <Space size="middle">
+            <ScheduleOutlined style={{ color: '#722ed1' }} />
+            <span style={{ fontWeight: 600 }}>Backup tự động</span>
+            {autoSettings?.is_active ? (
+              <Badge status="processing" text="Đang bật" />
+            ) : (
+              <Badge status="default" text="Đang tắt" />
+            )}
+          </Space>
+        }
+        extra={
+          <Button
+            type="primary"
+            icon={<SaveOutlined />}
+            loading={autoSettingsSaving}
+            onClick={handleSaveAutoSettings}
+          >
+            Lưu cấu hình
+          </Button>
+        }
       >
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message="Hệ thống chỉ giữ tối đa 5 file backup gần nhất (auto và manual gộp chung). File cũ hơn sẽ bị xóa tự động."
-        />
         <Form form={autoForm} layout="vertical">
-          <Row gutter={[24, 0]} align="middle">
-            <Col xs={24} md={8}>
+          <Row gutter={[24, 8]}>
+            <Col xs={24} sm={12} md={6}>
               <Form.Item
                 name="is_active"
                 label="Bật backup tự động"
@@ -634,34 +691,41 @@ const Backup = () => {
                 <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
               </Form.Item>
             </Col>
-            <Col xs={24} md={8}>
+            <Col xs={24} sm={12} md={6}>
               <Form.Item
                 name="time"
-                label="Giờ chạy backup trong ngày"
+                label="Giờ chạy trong ngày"
                 rules={[{ required: true, message: 'Vui lòng chọn giờ' }]}
               >
                 <TimePicker format="HH:mm" style={{ width: '100%' }} minuteStep={5} />
               </Form.Item>
             </Col>
-            <Col xs={24} md={8}>
-              <Descriptions column={1} size="small">
-                <Descriptions.Item label="Lần chạy cuối">
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item label="Lần chạy cuối">
+                <div style={{ lineHeight: '32px', color: 'rgba(0,0,0,0.65)' }}>
                   {autoSettings?.last_run
                     ? dayjs(autoSettings.last_run).format('DD/MM/YYYY HH:mm')
                     : 'Chưa có'}
-                </Descriptions.Item>
-                <Descriptions.Item label="Lần chạy tiếp theo">
+                </div>
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item label="Lần chạy tiếp theo">
+                <div style={{ lineHeight: '32px', color: 'rgba(0,0,0,0.65)' }}>
                   {autoSettings?.is_active && autoSettings?.next_run
                     ? dayjs(autoSettings.next_run).format('DD/MM/YYYY HH:mm')
-                    : autoSettings?.is_active ? 'Đang tính...' : '—'}
-                </Descriptions.Item>
-              </Descriptions>
+                    : autoSettings?.is_active
+                      ? 'Đang tính...'
+                      : '—'}
+                </div>
+              </Form.Item>
             </Col>
           </Row>
-          <Divider style={{ margin: '8px 0 16px' }} />
+
           <Form.Item
             name="days_of_week"
-            label="Chọn ngày trong tuần"
+            label="Ngày trong tuần"
+            style={{ marginBottom: 16 }}
             rules={[
               {
                 validator: (_, value) => {
@@ -674,107 +738,31 @@ const Backup = () => {
               },
             ]}
           >
-            <Checkbox.Group options={WEEKDAY_OPTIONS} />
+            <Checkbox.Group
+              options={WEEKDAY_OPTIONS}
+              style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px' }}
+            />
           </Form.Item>
         </Form>
+
+        <Alert
+          type="info"
+          showIcon
+          message="Hệ thống chỉ giữ tối đa 5 file backup gần nhất (auto và manual gộp chung). File cũ hơn sẽ bị xóa tự động."
+        />
       </Card>
 
-      {/* Statistics */}
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-        <Col xs={12} sm={6}>
-          <Card
-            className="fade-in card-hover"
-            size="small"
-            style={{
-              textAlign: 'center',
-              borderTop: '4px solid #1890ff',
-              borderRadius: 12,
-              background: 'linear-gradient(135deg, #1890ff15 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-            }}
-            styles={{ body: { padding: '12px 16px' } }}
-          >
-            <Statistic
-              title="Tổng số backup"
-              value={stats.total}
-              valueStyle={{ color: '#1890ff', fontSize: 24 }}
-              prefix={<DatabaseOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card
-            className="fade-in card-hover"
-            size="small"
-            style={{
-              textAlign: 'center',
-              borderTop: '4px solid #52c41a',
-              borderRadius: 12,
-              background: 'linear-gradient(135deg, #52c41a15 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-            }}
-            styles={{ body: { padding: '12px 16px' } }}
-          >
-            <Statistic
-              title="Backup thành công"
-              value={stats.completed}
-              valueStyle={{ color: '#52c41a', fontSize: 24 }}
-              prefix={<CheckCircleOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card
-            className="fade-in card-hover"
-            size="small"
-            style={{
-              textAlign: 'center',
-              borderTop: '4px solid #722ed1',
-              borderRadius: 12,
-              background: 'linear-gradient(135deg, #722ed115 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-            }}
-            styles={{ body: { padding: '12px 16px' } }}
-          >
-            <Statistic
-              title="Tổng dung lượng"
-              value={formatFileSize(stats.totalSize)}
-              valueStyle={{ color: '#722ed1', fontSize: 20 }}
-              prefix={<FileZipOutlined />}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card
-            className="fade-in card-hover"
-            size="small"
-            style={{
-              textAlign: 'center',
-              borderTop: '4px solid #faad14',
-              borderRadius: 12,
-              background: 'linear-gradient(135deg, #faad1415 0%, #fff 100%)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-            }}
-            styles={{ body: { padding: '12px 16px' } }}
-          >
-            <Statistic
-              title="Backup gần nhất"
-              value={stats.latestBackup ? dayjs(stats.latestBackup.created_at).format('DD/MM/YYYY') : 'Chưa có'}
-              valueStyle={{ color: '#faad14', fontSize: 18 }}
-              prefix={<ClockCircleOutlined />}
-            />
-          </Card>
-        </Col>
-      </Row>
-
-      {/* Danh sách Backup */}
+      {/* Danh sách backup */}
       <Card
         className="fade-in glass"
-        style={{
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
-        styles={{ body: { padding: '16px' } }}
+        style={cardStyle}
+        title={
+          <Space>
+            <FileZipOutlined style={{ color: '#1890ff' }} />
+            <span style={{ fontWeight: 600 }}>Danh sách backup</span>
+          </Space>
+        }
+        styles={{ body: { padding: '0 0 8px' } }}
       >
         <Table
           columns={columns}

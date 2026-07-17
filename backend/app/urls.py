@@ -19,7 +19,7 @@ from .views import (
     DashboardView, UserBuildingAssignmentViewSet,
     PersonnelTaskViewSet, WorkLogViewSet, MaintenanceCycleViewSet,
     MaintenancePlanViewSet, MaintenancePlanItemViewSet, MaintenanceHistoryViewSet, MaintenanceReportViewSet,
-    ReportsViewSet, ConstructionWorkViewSet, WarrantyProjectViewSet, LoginHistoryViewSet, SystemLogViewSet,
+    ReportsViewSet, ConstructionWorkViewSet, ConstructionWorkFileViewSet, WarrantyProjectViewSet, LoginHistoryViewSet, SystemLogViewSet,
     ActivityLogViewSet,
 )
 from .backup_views import BackupViewSet
@@ -174,6 +174,7 @@ router.register(r'maintenance/history', MaintenanceHistoryViewSet, basename='mai
 router.register(r'maintenance/reports', MaintenanceReportViewSet, basename='maintenance-report')
 router.register(r'reports', ReportsViewSet, basename='reports')
 router.register(r'construction-works', ConstructionWorkViewSet, basename='construction-work')
+router.register(r'construction-work-files', ConstructionWorkFileViewSet, basename='construction-work-file')
 router.register(r'warranty-projects', WarrantyProjectViewSet, basename='warranty-project')
 router.register(r'backups', BackupViewSet, basename='backup')
 router.register(r'backup-schedules', BackupScheduleViewSet, basename='backup-schedule')

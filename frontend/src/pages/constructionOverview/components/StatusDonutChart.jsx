@@ -1,7 +1,15 @@
 /**
  * Biểu đồ donut SVG nhẹ — không thêm thư viện chart.
+ * fillHeight: giãn theo chiều cao khung chứa.
  */
-const StatusDonutChart = ({ items = [], size = 180, thickness = 28, centerLabel, centerValue }) => {
+const StatusDonutChart = ({
+  items = [],
+  size = 180,
+  thickness = 28,
+  centerLabel,
+  centerValue,
+  fillHeight = false,
+}) => {
   const total = items.reduce((sum, item) => sum + (Number(item.value) || 0), 0)
   const radius = (size - thickness) / 2
   const cx = size / 2
@@ -26,8 +34,15 @@ const StatusDonutChart = ({ items = [], size = 180, thickness = 28, centerLabel,
     : []
 
   return (
-    <div className="status-donut-wrap">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Biểu đồ trạng thái">
+    <div className={`status-donut-wrap${fillHeight ? ' is-fill-height' : ''}`}>
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        preserveAspectRatio="xMidYMid meet"
+        role="img"
+        aria-label="Biểu đồ trạng thái"
+      >
         <circle
           cx={cx}
           cy={cy}
@@ -51,10 +66,10 @@ const StatusDonutChart = ({ items = [], size = 180, thickness = 28, centerLabel,
             transform={`rotate(-90 ${cx} ${cy})`}
           />
         ))}
-        <text x={cx} y={cy - 6} textAnchor="middle" className="status-donut-value">
+        <text x={cx} y={cy - 8} textAnchor="middle" className="status-donut-value">
           {centerValue ?? total}
         </text>
-        <text x={cx} y={cy + 14} textAnchor="middle" className="status-donut-label">
+        <text x={cx} y={cy + 16} textAnchor="middle" className="status-donut-label">
           {centerLabel || 'Tổng'}
         </text>
       </svg>

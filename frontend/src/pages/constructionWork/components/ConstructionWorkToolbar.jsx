@@ -1,7 +1,6 @@
 import { Button, Select } from 'antd'
 import {
   PlusOutlined,
-  FilterOutlined,
   ReloadOutlined,
   PrinterOutlined,
   FileExcelOutlined,
@@ -10,8 +9,6 @@ import {
 import dayjs from 'dayjs'
 
 const ConstructionWorkToolbar = ({
-  filterVisible,
-  onToggleFilter,
   onAdd,
   onRefresh,
   onPrint,
@@ -44,13 +41,6 @@ const ConstructionWorkToolbar = ({
           Thêm công việc thi công
         </Button>
         )}
-        <Button
-          icon={<FilterOutlined />}
-          onClick={onToggleFilter}
-          className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-        >
-          Bộ lọc
-        </Button>
         <Button
           icon={<ReloadOutlined />}
           onClick={onRefresh}

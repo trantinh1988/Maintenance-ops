@@ -1,6 +1,8 @@
-import { Button, Descriptions, Divider, Form, Image, Input, Modal, Space, Tag } from 'antd'
+import { Button, Descriptions, Form, Image, Input, Modal, Space, Tag } from 'antd'
 import { EyeOutlined, FileExcelOutlined, FilePdfOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
+
+const DATE_TIME_FMT = 'DD/MM/YYYY HH:mm'
 
 const AssignmentDetailModal = ({
   open,
@@ -51,8 +53,17 @@ const AssignmentDetailModal = ({
     return findZone(buildingsTree) || '-'
   }
 
+  const formatDateTime = (value) =>
+    value && dayjs(value).isValid() ? dayjs(value).format(DATE_TIME_FMT) : null
+
+  const startText = formatDateTime(viewingAssignment?.execution_date)
+  const endText = formatDateTime(viewingAssignment?.end_date)
+  const isIncident = viewingAssignment?.work_type === 'incident'
+  const isMaintenance = viewingAssignment?.work_type === 'maintenance'
+
   return (
     <Modal
+      className="assignments-detail-modal"
       title={
         <Space>
           <EyeOutlined style={{ color: '#667eea' }} />
@@ -61,99 +72,109 @@ const AssignmentDetailModal = ({
       }
       open={open}
       onCancel={onClose}
+      centered
+      destroyOnClose
+      width={720}
+      styles={{ body: { overflow: 'hidden', padding: '12px 20px 8px' } }}
       footer={[
-        <Button key="save" type="primary" onClick={onSave}>
+        <Button key="save" type="primary" size="small" onClick={onSave}>
           Lưu
         </Button>,
-        <Button key="print" className="export-button-hover" icon={<PrinterOutlined />} onClick={onPrint}>
+        <Button key="print" size="small" className="export-button-hover" icon={<PrinterOutlined />} onClick={onPrint}>
           In
         </Button>,
-        <Button key="excel" className="export-button-hover" icon={<FileExcelOutlined />} onClick={onExportExcel}>
+        <Button key="excel" size="small" className="export-button-hover" icon={<FileExcelOutlined />} onClick={onExportExcel}>
           Xuất Excel
         </Button>,
-        <Button key="pdf" className="export-button-hover" icon={<FilePdfOutlined />} onClick={onExportPDF}>
+        <Button key="pdf" size="small" className="export-button-hover" icon={<FilePdfOutlined />} onClick={onExportPDF}>
           Xuất PDF
         </Button>,
       ]}
-      width={800}
     >
       {viewingAssignment && (
-        <Form form={viewForm} layout="vertical">
-          <Descriptions bordered column={2}>
-            <Descriptions.Item label="Ngày phân công" span={2}>
-              {viewingAssignment.created_at ? dayjs(viewingAssignment.created_at).format('DD/MM/YYYY HH:mm') : '-'}
+        <Form form={viewForm} layout="vertical" size="small">
+          <Descriptions
+            bordered
+            size="small"
+            column={2}
+            className="assignments-detail-descriptions"
+          >
+            <Descriptions.Item label="Khu vực">{resolveZoneName()}</Descriptions.Item>
+            <Descriptions.Item label="Công trình">{viewingAssignment.building_name || '-'}</Descriptions.Item>
+
+            <Descriptions.Item label="Loại thực hiện">
+              <Tag color="blue" style={{ margin: 0 }}>
+                {getWorkTypeLabel(viewingAssignment.work_type)}
+              </Tag>
             </Descriptions.Item>
-            <Descriptions.Item label="Khu vực" span={1}>
-              {resolveZoneName()}
-            </Descriptions.Item>
-            <Descriptions.Item label="Công trình" span={1}>
-              {viewingAssignment.building_name || '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Loại thực hiện" span={1}>
-              <Tag color="blue">{getWorkTypeLabel(viewingAssignment.work_type)}</Tag>
-            </Descriptions.Item>
-            <Descriptions.Item label="Hệ thống" span={1}>
-              {viewingAssignment.system_type_name || '-'}
-            </Descriptions.Item>
-            {viewingAssignment.work_type === 'incident' && viewingAssignment.incident_title && (
+            <Descriptions.Item label="Hệ thống">{viewingAssignment.system_type_name || '-'}</Descriptions.Item>
+
+            {isIncident && viewingAssignment.incident_title && (
               <Descriptions.Item label="Tiêu đề" span={2}>
                 {viewingAssignment.incident_title}
               </Descriptions.Item>
             )}
-            {viewingAssignment.work_type === 'maintenance' && viewingAssignment.so_thu_tu_dot && (
-              <Descriptions.Item label="Đợt" span={1}>
-                Đợt {viewingAssignment.so_thu_tu_dot}
-              </Descriptions.Item>
-            )}
-            <Descriptions.Item label="Ngày thực hiện" span={1}>
-              {viewingAssignment.execution_date ? dayjs(viewingAssignment.execution_date).format('DD/MM/YYYY HH:mm') : '-'}
+
+            <Descriptions.Item label="Người phụ trách">{viewingAssignment.leader_name || '-'}</Descriptions.Item>
+            <Descriptions.Item label="Nhân viên">
+              {viewingAssignment.assignments?.length > 0 ? (
+                <Space size={[4, 4]} wrap>
+                  {viewingAssignment.assignments.map((a) => (
+                    <Tag key={a.user_id} style={{ margin: 0 }}>{a.user_name}</Tag>
+                  ))}
+                </Space>
+              ) : (
+                '-'
+              )}
             </Descriptions.Item>
-            <Descriptions.Item label="Ngày kết thúc" span={1}>
-              {viewingAssignment.end_date ? dayjs(viewingAssignment.end_date).format('DD/MM/YYYY HH:mm') : '-'}
+
+            <Descriptions.Item label="Thời gian">
+              {startText || endText ? (
+                <div className="assignments-date-range">
+                  {startText ? <div>{startText}</div> : null}
+                  {endText ? <div>{endText}</div> : null}
+                </div>
+              ) : (
+                '-'
+              )}
             </Descriptions.Item>
-            <Descriptions.Item label="Người phụ trách" span={1}>
-              {viewingAssignment.leader_name || '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Trạng thái" span={1}>
-              <Tag color={getStatusColor(viewingAssignment.status)}>
+            <Descriptions.Item label="Trạng thái">
+              <Tag color={getStatusColor(viewingAssignment.status)} style={{ margin: 0 }}>
                 {getStatusLabel(viewingAssignment.status, viewingAssignment.work_type)}
               </Tag>
             </Descriptions.Item>
-            <Descriptions.Item label="Nhân viên" span={2}>
-              {viewingAssignment.assignments && viewingAssignment.assignments.length > 0 ? (
-                <Space wrap>
-                  {viewingAssignment.assignments.map((a) => (
-                    <Tag key={a.user_id}>{a.user_name}</Tag>
-                  ))}
-                </Space>
-              ) : '-'}
+
+            {isMaintenance && (
+              <Descriptions.Item label="Đợt">
+                {viewingAssignment.so_thu_tu_dot ? `Đợt ${viewingAssignment.so_thu_tu_dot}` : '-'}
+              </Descriptions.Item>
+            )}
+            <Descriptions.Item label="Ngày phân công" span={isMaintenance ? 1 : 2}>
+              {viewingAssignment.created_at
+                ? dayjs(viewingAssignment.created_at).format(DATE_TIME_FMT)
+                : '-'}
             </Descriptions.Item>
+
             <Descriptions.Item label="Mô tả" span={2}>
               {viewingAssignment.description || '-'}
             </Descriptions.Item>
           </Descriptions>
 
-          <Divider />
-
           <Form.Item
-              name="phuong_an_khac_phuc"
-              label={viewingAssignment.work_type === 'maintenance' ? 'Đề xuất' : 'Phương án khắc phục'}
-            >
-              <Input.TextArea
-                rows={4}
-                placeholder={
-                  viewingAssignment.work_type === 'maintenance'
-                    ? 'Nhập đề xuất...'
-                    : 'Nhập phương án khắc phục...'
-                }
-                value={viewForm.getFieldValue('phuong_an_khac_phuc') || ''}
-                onChange={(e) => viewForm.setFieldsValue({ phuong_an_khac_phuc: e.target.value })}
-                style={{ width: '100%', resize: 'vertical', borderColor: '#d9d9d9', borderRadius: 6, padding: 8 }}
-              />
+            name="phuong_an_khac_phuc"
+            label={isMaintenance ? 'Đề xuất' : 'Phương án khắc phục'}
+            style={{ marginTop: 12, marginBottom: isIncident ? 10 : 4 }}
+          >
+            <Input.TextArea
+              rows={2}
+              placeholder={isMaintenance ? 'Nhập đề xuất...' : 'Nhập phương án khắc phục...'}
+              value={viewForm.getFieldValue('phuong_an_khac_phuc') || ''}
+              onChange={(e) => viewForm.setFieldsValue({ phuong_an_khac_phuc: e.target.value })}
+            />
           </Form.Item>
 
-          {viewingAssignment.work_type === 'incident' && (
-            <Form.Item label="Ảnh biên bản kiểm tra sự cố (tối đa 3)">
+          {isIncident && (
+            <Form.Item label="Ảnh biên bản kiểm tra sự cố (tối đa 3)" style={{ marginBottom: 4 }}>
               <div>
                 <input
                   id="detail-inspection-image-input"
@@ -165,7 +186,7 @@ const AssignmentDetailModal = ({
                   onChange={handleInspectionImageInputChange}
                 />
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                   {(() => {
                     const removed = inspectionImageRemovedSlots || []
                     const serverList = [
@@ -181,7 +202,14 @@ const AssignmentDetailModal = ({
                         {serverList.map(([img, slotIdx]) => (
                           <div
                             key={`s-${slotIdx}`}
-                            style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}
+                            style={{
+                              position: 'relative',
+                              width: 64,
+                              height: 64,
+                              border: '1px solid #d9d9d9',
+                              borderRadius: 6,
+                              overflow: 'hidden',
+                            }}
                           >
                             <Image
                               src={getUrl(img)}
@@ -193,7 +221,7 @@ const AssignmentDetailModal = ({
                               type="text"
                               danger
                               size="small"
-                              style={{ position: 'absolute', top: 0, right: 0, minWidth: 24, height: 24, padding: 0, zIndex: 1 }}
+                              style={{ position: 'absolute', top: 0, right: 0, minWidth: 20, height: 20, padding: 0, zIndex: 1 }}
                               onClick={(e) => {
                                 e.stopPropagation()
                                 setInspectionImageRemovedSlots((prev) => {
@@ -211,7 +239,14 @@ const AssignmentDetailModal = ({
                         {inspectionImageFiles.map((f, i) => (
                           <div
                             key={`n-${i}`}
-                            style={{ position: 'relative', width: 80, height: 80, border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}
+                            style={{
+                              position: 'relative',
+                              width: 64,
+                              height: 64,
+                              border: '1px solid #d9d9d9',
+                              borderRadius: 6,
+                              overflow: 'hidden',
+                            }}
                           >
                             <Image
                               src={f.preview}
@@ -223,7 +258,7 @@ const AssignmentDetailModal = ({
                               type="text"
                               danger
                               size="small"
-                              style={{ position: 'absolute', top: 0, right: 0, minWidth: 24, height: 24, padding: 0, zIndex: 1 }}
+                              style={{ position: 'absolute', top: 0, right: 0, minWidth: 20, height: 20, padding: 0, zIndex: 1 }}
                               onClick={(e) => {
                                 e.stopPropagation()
                                 if (f.preview?.startsWith?.('blob:')) URL.revokeObjectURL(f.preview)
@@ -235,43 +270,40 @@ const AssignmentDetailModal = ({
                             </Button>
                           </div>
                         ))}
+
+                        {(() => {
+                          const serverCount = [
+                            viewingAssignment.inspection_image,
+                            viewingAssignment.inspection_image_2,
+                            viewingAssignment.inspection_image_3,
+                          ].filter((img, i) => img && !removed[i]).length
+                          const total = serverCount + inspectionImageFiles.length
+
+                          return total < 3 ? (
+                            <label
+                              htmlFor="detail-inspection-image-input"
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                width: 64,
+                                height: 64,
+                                border: '1px dashed #d9d9d9',
+                                borderRadius: 6,
+                                cursor: 'pointer',
+                                background: '#fafafa',
+                              }}
+                            >
+                              <PlusOutlined style={{ fontSize: 16, color: '#999' }} />
+                              <span style={{ fontSize: 11, color: '#999' }}>Upload</span>
+                            </label>
+                          ) : null
+                        })()}
                       </>
                     )
                   })()}
                 </div>
-
-                {(() => {
-                  const removed = inspectionImageRemovedSlots || []
-                  const serverCount = [
-                    viewingAssignment.inspection_image,
-                    viewingAssignment.inspection_image_2,
-                    viewingAssignment.inspection_image_3,
-                  ].filter((img, i) => img && !removed[i]).length
-                  const total = serverCount + inspectionImageFiles.length
-
-                  return total < 3 ? (
-                    <label
-                      htmlFor="detail-inspection-image-input"
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        width: 104,
-                        height: 104,
-                        border: '1px dashed #d9d9d9',
-                        borderRadius: 8,
-                        cursor: 'pointer',
-                        background: '#fafafa',
-                        marginTop: 8,
-                      }}
-                    >
-                      <PlusOutlined style={{ fontSize: 24, color: '#999', marginBottom: 4 }} />
-                      <span style={{ fontSize: 12, color: '#999' }}>Upload</span>
-                      <span style={{ fontSize: 11, color: '#bbb' }}>(tối đa {3 - total})</span>
-                    </label>
-                  ) : null
-                })()}
               </div>
             </Form.Item>
           )}
