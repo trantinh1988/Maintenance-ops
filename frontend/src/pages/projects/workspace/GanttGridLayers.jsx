@@ -20,10 +20,13 @@ const GanttGridLayers = ({
       const isWeekend = isWeekendDay(d)
       const isHoliday = holidayProvider?.isHoliday?.(d) ?? false
       if (!isWeekend && !isHoliday) return null
+      const weekday = d.day()
+      const weekendClass =
+        weekday === 6 ? ' weekend saturday' : weekday === 0 ? ' weekend sunday' : ''
       return (
         <div
           key={d.format('YYYY-MM-DD')}
-          className={`gantt-grid-col${isWeekend ? ' weekend' : ''}${isHoliday ? ' holiday' : ''}`}
+          className={`gantt-grid-col${weekendClass}${isHoliday ? ' holiday' : ''}`}
           style={{
             left: dayIndex * dayWidth,
             width: dayWidth,

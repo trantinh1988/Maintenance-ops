@@ -54,6 +54,7 @@ import { mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
 import { fetchWbsTree, fetchProjectStaffingPlan, recalculateProject, previewScheduleChange, applyScheduleChange, updateProjectScheduleMode, syncTaskPersonnelPool } from './projects/api/projectApi'
 import { computeWorkloadByUserFromStaffingPlan } from './projects/staffing/staffingUtils'
 import { showProjectVersionConflict } from './projects/utils/projectConflict'
+import { assertEndDateNotBeforeStart } from './projects/utils/dateRangeValidation'
 import SchedulePreviewModal from './projects/workspace/SchedulePreviewModal'
 import { NODE_TYPES } from './projects/workspace/buildWbsTree'
 import ProjectOverviewTab from './projects/ProjectOverviewTab'
@@ -414,6 +415,9 @@ const ProjectDetail = () => {
         ? values.planned_end_date.format('YYYY-MM-DD')
         : null,
     }
+    if (!assertEndDateNotBeforeStart(payload.start_date, payload.planned_end_date)) {
+      return
+    }
     try {
       if (editingPhase) {
         await api.patch(`/project-phases/${editingPhase.id}/`, payload)
@@ -480,6 +484,9 @@ const ProjectDetail = () => {
         ? values.planned_end_date.format('YYYY-MM-DD')
         : null,
       notes: values.notes || '',
+    }
+    if (!assertEndDateNotBeforeStart(payload.start_date, payload.planned_end_date)) {
+      return
     }
     try {
       if (editingItem) {
@@ -559,6 +566,15 @@ const ProjectDetail = () => {
       start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
       due_date: values.due_date ? values.due_date.format('YYYY-MM-DD') : null,
       notes: values.notes || '',
+    }
+    if (
+      !assertEndDateNotBeforeStart(
+        payload.start_date,
+        payload.due_date,
+        'Hạn hoàn thành không được nhỏ hơn ngày bắt đầu'
+      )
+    ) {
+      return
     }
     try {
       let taskId

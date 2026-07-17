@@ -765,16 +765,22 @@
   font-weight: 700;
 }
 
-.gantt-timeline-cell.today-col {
-  background: #fff2cc;
-}
-
+/* Weekend columns (Sat/Sun) — distinct soft blue */
 .gantt-timeline-cell.weekend {
-  background: #f5f5f5;
+  background: #d9e4f5;
+  color: #3b4f75;
+  font-weight: 600;
 }
 
 .gantt-timeline-cell.holiday {
   background: #ffe8e8;
+  color: #8b3a3a;
+}
+
+/* Today / holiday override weekend when they overlap */
+.gantt-timeline-cell.today-col {
+  background: #fff2cc;
+  color: #000000;
 }
 
 .gantt-grid-layers {
@@ -782,7 +788,7 @@
   top: 0;
   left: 0;
   pointer-events: none;
-  z-index: 0;
+  z-index: 1;
 }
 
 .gantt-grid-col {
@@ -792,15 +798,16 @@
 }
 
 .gantt-grid-col.weekend {
-  background: rgba(245, 245, 245, 0.85);
+  background: rgba(217, 228, 245, 0.92);
 }
 
 .gantt-grid-col.holiday {
-  background: rgba(255, 232, 232, 0.75);
+  background: rgba(255, 232, 232, 0.78);
 }
 
 .gantt-rows-container {
   position: relative;
+  background: #ffffff;
 }
 
 .gantt-rows-window {
@@ -816,7 +823,8 @@
   max-height: var(--wbs-row-height) !important;
   position: relative;
   border-bottom: 1px solid #000000;
-  background: #ffffff;
+  /* Transparent so weekend/holiday column layers underneath remain visible */
+  background: transparent;
   box-sizing: border-box;
 }
 

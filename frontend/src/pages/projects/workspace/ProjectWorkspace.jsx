@@ -18,6 +18,7 @@ import useScrollSync from './useScrollSync'
 import { NODE_TYPES } from './buildWbsTree'
 import { buildSyncedTaskPatch } from './taskStatusProgress'
 import { canEditTask } from '../permissions'
+import { assertEndDateNotBeforeStart } from '../utils/dateRangeValidation'
 import ScheduleModeToggle from './ScheduleModeToggle'
 import MobileProjectWorkspace from './MobileProjectWorkspace'
 import '../projectWorkspace.css'
@@ -104,6 +105,20 @@ const ProjectWorkspace = ({
     async (node, field, value) => {
       try {
         const isDateField = DATE_FIELDS.has(field)
+        if (isDateField) {
+          const isTask =
+            node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK
+          const nextStart = field === 'start_date' ? value : node.startDate
+          const nextEnd = field === 'start_date' ? node.finishDate : value
+          const endLabel = isTask
+            ? 'Hạn hoàn thành không được nhỏ hơn ngày bắt đầu'
+            : 'Ngày kết thúc không được nhỏ hơn ngày bắt đầu'
+          if (!assertEndDateNotBeforeStart(nextStart, nextEnd, endLabel)) {
+            const err = new Error('invalid_date_range')
+            err.code = 'invalid_date_range'
+            throw err
+          }
+        }
         if (isDateField && project?.schedule_mode === 'auto' && onScheduleDateChange) {
           const handled = await onScheduleDateChange(node, field, value)
           if (handled) return
@@ -119,12 +134,21 @@ const ProjectWorkspace = ({
         } else {
           return
         }
-        if (node.nodeType !== NODE_TYPES.TASK && node.nodeType !== NODE_TYPES.SUBTASK) {
+        // Tasks normally refresh via debounced patch callback; date cells need an
+        // immediate refresh so Bắt đầu/Kết thúc reflect the saved value.
+        if (
+          node.nodeType !== NODE_TYPES.TASK &&
+          node.nodeType !== NODE_TYPES.SUBTASK
+        ) {
+          await onRefresh?.()
+        } else if (isDateField) {
           await onRefresh?.()
         }
         message.success('Đã cập nhật')
-      } catch {
+      } catch (error) {
+        if (error?.code === 'invalid_date_range') throw error
         message.error('Không cập nhật được')
+        throw error
       }
     },
     [onSavePhase, onSaveItem, onSaveTask, onRefresh, onScheduleDateChange, project?.schedule_mode]

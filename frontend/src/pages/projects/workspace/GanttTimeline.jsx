@@ -66,22 +66,33 @@ const GanttTimeline = ({
             const isWeekend = isWeekendDay(d)
             const isHoliday = holidayProvider?.isHoliday?.(d) ?? false
             const label = formatDayHeaderLabel(d, zoom)
+            const weekday = d.day()
             const classes = [
               'gantt-timeline-cell',
               'day',
               isToday ? 'today-col' : '',
               isWeekend ? 'weekend' : '',
+              weekday === 6 ? 'saturday' : '',
+              weekday === 0 ? 'sunday' : '',
               isHoliday ? 'holiday' : '',
             ]
               .filter(Boolean)
               .join(' ')
+
+            const title = isHoliday
+              ? 'Ngày nghỉ lễ'
+              : isWeekend
+                ? weekday === 6
+                  ? 'Thứ bảy'
+                  : 'Chủ nhật'
+                : undefined
 
             return (
               <div
                 key={`${iso}-${dayIndex}`}
                 className={classes}
                 style={{ width: dayWidth, height: TIMELINE_ROW_HEIGHT }}
-                title={isHoliday ? 'Ngày nghỉ (placeholder)' : undefined}
+                title={title}
               >
                 {label}
               </div>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useImperativeHandle, forwardRef } from 'react'
+import { useEffect, useRef, useState, useImperativeHandle, forwardRef, useCallback } from 'react'
 import { DatePicker, Input, InputNumber, Select } from 'antd'
 import dayjs from 'dayjs'
 
@@ -18,22 +18,33 @@ const InlineEditCell = forwardRef(({
 }, ref) => {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
+  const draftRef = useRef(value)
+  const savedRef = useRef(value)
   const inputRef = useRef(null)
   const committing = useRef(false)
+
+  const updateDraft = useCallback((next) => {
+    draftRef.current = next
+    setDraft(next)
+  }, [])
+
+  useEffect(() => {
+    savedRef.current = value
+  }, [value])
 
   useImperativeHandle(ref, () => ({
     startEdit: () => {
       if (editable) setEditing(true)
     },
     cancelEdit: () => {
-      setDraft(value)
+      updateDraft(value)
       setEditing(false)
     },
   }))
 
   useEffect(() => {
-    if (!editing) setDraft(value)
-  }, [value, editing])
+    if (!editing) updateDraft(value)
+  }, [value, editing, updateDraft])
 
   useEffect(() => {
     if (editing && inputRef.current?.focus) {
@@ -51,21 +62,25 @@ const InlineEditCell = forwardRef(({
     }
   }, [editSignal, isFocused, editable, editing])
 
-  const commit = async () => {
+  const commit = useCallback(async (nextValue) => {
     if (committing.current) return
     committing.current = true
+    const next = nextValue !== undefined ? nextValue : draftRef.current
     setEditing(false)
     try {
-      if (draft !== value && onSave) {
-        await onSave(draft)
-      }
+      if (next === savedRef.current || !onSave) return
+      await onSave(next)
+      savedRef.current = next
+    } catch {
+      // Revert draft so deferred onOpenChange commit does not retry the same invalid value
+      updateDraft(savedRef.current)
     } finally {
       committing.current = false
     }
-  }
+  }, [onSave, updateDraft])
 
   const cancel = () => {
-    setDraft(value)
+    updateDraft(value)
     setEditing(false)
   }
 
@@ -125,9 +140,20 @@ const InlineEditCell = forwardRef(({
         style={{ width: '100%' }}
         open
         autoFocus
-        onChange={(d) => setDraft(d ? d.format('YYYY-MM-DD') : null)}
+        onChange={(d) => {
+          // Commit with the picked value immediately — do not rely on draft state.
+          const next = d ? d.format('YYYY-MM-DD') : null
+          updateDraft(next)
+          void commit(next)
+        }}
         onOpenChange={(open) => {
-          if (!open) commit()
+          if (!open) {
+            // Ant Design may fire onOpenChange(false) before onChange; defer so
+            // the selected value is written to draftRef first when a date was picked.
+            setTimeout(() => {
+              void commit()
+            }, 0)
+          }
         }}
         onKeyDown={handleKeyDown}
       />
@@ -145,8 +171,8 @@ const InlineEditCell = forwardRef(({
         value={draft}
         style={{ width: '100%' }}
         autoFocus
-        onChange={(v) => setDraft(v ?? 0)}
-        onBlur={commit}
+        onChange={(v) => updateDraft(v ?? 0)}
+        onBlur={() => void commit()}
         onKeyDown={handleKeyDown}
         onClick={(e) => e.stopPropagation()}
       />
@@ -165,8 +191,11 @@ const InlineEditCell = forwardRef(({
         style={{ width: '100%' }}
         open
         autoFocus
-        onChange={(v) => setDraft(v)}
-        onBlur={commit}
+        onChange={(v) => {
+          updateDraft(v)
+          void commit(v)
+        }}
+        onBlur={() => void commit()}
         onKeyDown={handleKeyDown}
       />
     )
@@ -179,8 +208,8 @@ const InlineEditCell = forwardRef(({
       className="wbs-inline-input"
       value={draft ?? ''}
       autoFocus
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onChange={(e) => updateDraft(e.target.value)}
+      onBlur={() => void commit()}
       onKeyDown={handleKeyDown}
     />
   )

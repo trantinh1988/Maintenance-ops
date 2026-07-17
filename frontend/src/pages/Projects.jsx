@@ -64,6 +64,7 @@ import { ProjectReportExportModal } from './projects/ProjectReportExport'
 import { useAuthStore } from '../store/authStore'
 import { hasPermission } from '../utils/permissions'
 import { resolveProjectAccess } from './projects/permissions'
+import { assertEndDateNotBeforeStart } from './projects/utils/dateRangeValidation'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -392,11 +393,14 @@ const Projects = () => {
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
         planned_end_date: values.planned_end_date ? values.planned_end_date.format('YYYY-MM-DD') : null,
       }
-      if (payload.start_date && payload.planned_end_date) {
-        if (dayjs(payload.planned_end_date).isBefore(dayjs(payload.start_date), 'day')) {
-          message.error('Ngày kết thúc dự kiến không được nhỏ hơn ngày bắt đầu')
-          return
-        }
+      if (
+        !assertEndDateNotBeforeStart(
+          payload.start_date,
+          payload.planned_end_date,
+          'Ngày kết thúc dự kiến không được nhỏ hơn ngày bắt đầu'
+        )
+      ) {
+        return
       }
       if (editingProject) {
         await api.patch(`/projects/${editingProject.id}/`, payload)
