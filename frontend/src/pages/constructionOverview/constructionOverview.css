@@ -1,0 +1,139 @@
+.construction-overview-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.construction-overview-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.construction-overview-section {
+  border-radius: 16px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.construction-overview-stats {
+  margin-bottom: 8px;
+}
+
+.construction-overview-charts {
+  margin-top: 8px;
+}
+
+.construction-overview-chart-box {
+  background: #fafafa;
+  border: 1px solid #f0f0f0;
+  border-radius: 12px;
+  padding: 16px;
+  height: 100%;
+  min-height: 220px;
+}
+
+.construction-overview-chart-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #595959;
+  margin-bottom: 12px;
+}
+
+.status-donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.status-donut-value {
+  font-size: 22px;
+  font-weight: 700;
+  fill: #262626;
+}
+
+.status-donut-label {
+  font-size: 12px;
+  fill: #8c8c8c;
+}
+
+.status-donut-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 140px;
+}
+
+.status-donut-legend-item {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.status-donut-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.status-donut-legend-label {
+  color: #595959;
+}
+
+.status-donut-legend-value {
+  font-weight: 600;
+  color: #262626;
+}
+
+.status-bar-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.status-bar-row {
+  display: grid;
+  grid-template-columns: 110px minmax(80px, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+}
+
+.status-bar-label {
+  font-size: 12px;
+  color: #595959;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-bar-track {
+  height: 10px;
+  background: #f0f0f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.status-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  min-width: 0;
+  transition: width 0.25s ease;
+}
+
+.status-bar-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: #262626;
+  text-align: right;
+}
+
+@media (max-width: 576px) {
+  .status-bar-row {
+    grid-template-columns: 90px minmax(60px, 1fr) 28px;
+  }
+}

@@ -9348,7 +9348,7 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     serializer_class = ConstructionWorkSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = LargeResultsPagination
-    search_fields = ['name', 'building_name', 'description']
+    search_fields = ['name', 'building_name', 'system', 'description']
     filterset_fields = ['status', 'leader', 'employee']
 
     def get_serializer_class(self):
@@ -9369,6 +9369,10 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             queryset = super().get_queryset()
             queryset = queryset.prefetch_related('assignments__user')
         # Filter logic
+        # Giữ tương thích filter riêng (nếu client cũ còn gửi)
+        name = self.request.query_params.get('name')
+        if name:
+            queryset = queryset.filter(name__icontains=str(name))
         building = self.request.query_params.get('building')
         if building:
             queryset = queryset.filter(building_name__icontains=str(building))
@@ -9413,6 +9417,31 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 pass
             
         return queryset
+
+    @action(detail=False, methods=['get'], url_path='kpi-summary')
+    def kpi_summary(self, request):
+        """KPI tổng hợp Hạng mục nhỏ (ConstructionWork) — chỉ đếm, không đổi nghiệp vụ list."""
+        qs = ConstructionWork.objects.all()
+        operating_year = request.query_params.get('operating_year')
+        if operating_year:
+            try:
+                qs = qs.filter(start_date__year=int(operating_year))
+            except (ValueError, TypeError):
+                pass
+
+        by_status = {}
+        for row in qs.values('status').annotate(count=Count('id')):
+            by_status[row['status'] or 'pending'] = row['count']
+
+        return Response({
+            'total': qs.count(),
+            'pending': by_status.get('pending', 0),
+            'in_progress': by_status.get('in_progress', 0),
+            'completed': by_status.get('completed', 0),
+            'cancelled': by_status.get('cancelled', 0),
+            'converted_to_warranty': qs.filter(converted_to_warranty=True).count(),
+            'by_status': by_status,
+        })
 
     def create(self, request, *args, **kwargs):
         """Create construction work with multiple employee assignments"""
@@ -9500,6 +9529,106 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         
         return Response(serializer.data)
 
+    @action(detail=True, methods=['post'], url_path='convert_to_warranty')
+    def convert_to_warranty(self, request, pk=None):
+        """Chuyển công việc thi công đã hoàn thành sang công trình bảo hành."""
+        work = self.get_object()
+
+        if work.status != 'completed':
+            return Response(
+                {'detail': 'Công việc phải ở trạng thái Hoàn thành trước khi chuyển bảo hành'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        if work.converted_to_warranty:
+            return Response(
+                {'detail': 'Công việc thi công đã được chuyển sang bảo hành'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        warranty_months = request.data.get('warranty_months')
+        if warranty_months is None:
+            return Response(
+                {'detail': 'warranty_months is required'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            warranty_months = int(warranty_months)
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': 'Invalid warranty_months'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        valid_months = [choice[0] for choice in WarrantyProject.WARRANTY_MONTH_CHOICES]
+        if warranty_months not in valid_months:
+            return Response(
+                {'detail': f'warranty_months must be one of {valid_months}'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        start_date_raw = request.data.get('start_date')
+        if start_date_raw:
+            try:
+                start_date = datetime.strptime(str(start_date_raw), '%Y-%m-%d').date()
+            except ValueError:
+                return Response(
+                    {'detail': 'start_date must be YYYY-MM-DD'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            start_date = (work.end_date.date() if work.end_date else None) or date.today()
+
+        end_date = start_date + relativedelta(months=warranty_months)
+
+        code = (work.name or '').strip()
+        if not code:
+            return Response(
+                {'detail': 'Công việc thi công thiếu mã công trình'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        if WarrantyProject.objects.filter(code=code).exists():
+            return Response(
+                {'detail': f'Công trình bảo hành với mã {code} đã tồn tại'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        address = (request.data.get('address') or '').strip()
+        if not address:
+            address = (work.building_name or '').strip()
+
+        content = (request.data.get('content') or '').strip()
+        if not content:
+            content = (work.description or '').strip()
+
+        warranty_name = (work.building_name or work.name or '').strip() or code
+        system = (request.data.get('system') or work.system or '').strip() or None
+
+        warranty_project = WarrantyProject.objects.create(
+            code=code,
+            name=warranty_name,
+            address=address or None,
+            content=content or None,
+            system=system,
+            warranty_months=warranty_months,
+            start_date=start_date,
+            end_date=end_date,
+            source_construction_work_id=work.id,
+        )
+
+        work.converted_to_warranty = True
+        work.warranty_project_id = warranty_project.id
+        work.save(update_fields=['converted_to_warranty', 'warranty_project_id', 'updated_at'])
+
+        return Response({
+            'message': 'Construction work converted to warranty project',
+            'warranty_project_id': warranty_project.id,
+            'construction_work': ConstructionWorkSerializer(work).data,
+            'warranty_project': WarrantyProjectSerializer(warranty_project).data,
+        })
+
 
 class WarrantyProjectViewSet(viewsets.ModelViewSet):
     """
@@ -9514,6 +9643,7 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         warranty_id = instance.id
         source_project_id = instance.source_project_id
+        source_construction_work_id = instance.source_construction_work_id
         instance.delete()
         reset_filter = Q(warranty_project_id=warranty_id)
         if source_project_id:
@@ -9522,6 +9652,14 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
             converted_to_warranty=False,
             warranty_project_id=None,
         )
+        if source_construction_work_id or warranty_id:
+            cw_filter = Q(warranty_project_id=warranty_id)
+            if source_construction_work_id:
+                cw_filter |= Q(id=source_construction_work_id)
+            ConstructionWork.objects.filter(cw_filter).update(
+                converted_to_warranty=False,
+                warranty_project_id=None,
+            )
 
     def get_queryset(self):
         queryset = super().get_queryset()

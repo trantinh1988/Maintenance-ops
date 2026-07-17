@@ -120,7 +120,21 @@ const Projects = () => {
   const [documentsLoading, setDocumentsLoading] = useState(false)
 
   const currentYear = new Date().getFullYear()
-  const [filters, setFilters] = useState({ search: '', status: null, year: null, month: null })
+  const [filters, setFilters] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const status = params.get('status')
+      const yearRaw = parseInt(params.get('year'), 10)
+      return {
+        search: '',
+        status: status || null,
+        year: Number.isFinite(yearRaw) ? yearRaw : null,
+        month: null,
+      }
+    } catch {
+      return { search: '', status: null, year: null, month: null }
+    }
+  })
   const [kpi, setKpi] = useState(null)
   const [summaryLoading, setSummaryLoading] = useState(false)
 
@@ -1083,7 +1097,7 @@ const Projects = () => {
         title={
           <Space>
             <ProjectOutlined />
-            <span>Quản lý dự án</span>
+            <span>Dự án</span>
           </Space>
         }
         extra={

@@ -1725,6 +1725,7 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
             'employee_ids', 'start_date', 'end_date', 'status',
             'excluded_dates', 'excluded_date_notes',
             'overtime_dates', 'overtime_date_notes',
+            'converted_to_warranty', 'warranty_project_id',
             'created_at', 'updated_at',
             'leader_name', 'employee_name', 'leader_id', 'employee_id', 'assignments',
         ]

@@ -37,6 +37,7 @@ const Maintenance = lazy(() => import('./pages/Maintenance'))
 const MaintenanceHistory = lazy(() => import('./pages/MaintenanceHistory'))
 const MaintenanceReports = lazy(() => import('./pages/MaintenanceReports'))
 const WarrantyProjects = lazy(() => import('./pages/WarrantyProjects'))
+const ConstructionOverview = lazy(() => import('./pages/constructionOverview'))
 
 const PageLoader = () => (
   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 240 }}>
@@ -156,7 +157,19 @@ function App() {
           {/* Legacy Lịch công tác URL dưới Điều phối → redirect sang báo cáo */}
           <Route path="assignments/schedule" element={<Navigate to="/reports/employee" replace />} />
           
-          {/* Project Management Routes — Quản lý dự án */}
+          {/* Project Management Routes — Quản lý công trình */}
+          <Route
+            path="construction-mgmt/overview"
+            element={
+              <Suspense fallback={<PageLoader />}>
+                <ConstructionOverview />
+              </Suspense>
+            }
+          />
+          <Route
+            path="construction-mgmt"
+            element={<Navigate to="/construction-mgmt/overview" replace />}
+          />
           <Route
             path="projects"
             element={

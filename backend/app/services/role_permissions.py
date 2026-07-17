@@ -26,6 +26,7 @@ RESTRICTED_ADMIN_MODULES = frozenset({
 # Mỗi mục menu = 1 module — khớp NAVIGATION_TREE
 MODULE_ACTIONS = {
     'dashboard': ['view'],
+    'construction_overview': ['view'],
     'projects': ['view', 'create', 'edit', 'delete'],
     'buildings': ['view', 'create', 'edit', 'delete'],
     'equipment': ['view', 'create', 'edit', 'delete'],
@@ -67,6 +68,7 @@ def full_permissions():
 
 def project_manager_permissions():
     perms = build_module_permissions(set())
+    perms['construction_overview'] = {'view': True}
     perms['projects'] = {'view': True, 'create': True, 'edit': True, 'delete': False}
     return perms
 

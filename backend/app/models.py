@@ -2230,6 +2230,18 @@ class ConstructionWork(models.Model):
 
     status = models.CharField(max_length=50, default='pending', db_index=True, choices=STATUS_CHOICES)
     description = models.TextField(blank=True, null=True)
+
+    # Chuyển đổi sang công trình bảo hành
+    converted_to_warranty = models.BooleanField(
+        default=False,
+        help_text='Đã chuyển sang công trình bảo hành',
+    )
+    warranty_project_id = models.IntegerField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text='ID của WarrantyProject sau khi chuyển đổi',
+    )
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -2283,6 +2295,12 @@ class WarrantyProject(models.Model):
         blank=True,
         db_index=True,
         help_text='ID dự án nguồn (nếu chuyển từ Quản lý dự án)',
+    )
+    source_construction_work_id = models.IntegerField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text='ID công việc thi công nguồn (nếu chuyển từ Điều phối công việc)',
     )
 
     created_at = models.DateTimeField(auto_now_add=True)

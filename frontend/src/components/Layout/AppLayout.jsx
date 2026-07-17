@@ -39,6 +39,7 @@ import {
   ProjectOutlined,
   SolutionOutlined,
   ApartmentOutlined,
+  BuildOutlined,
   IdcardOutlined,
   TrophyOutlined,
   ScheduleOutlined,
@@ -71,6 +72,7 @@ import ProfileModal from '../ProfileModal'
 const MENU_ICON_MAP = {
   DashboardOutlined: <DashboardOutlined />,
   ProjectOutlined: <ProjectOutlined />,
+  BuildOutlined: <BuildOutlined />,
   HomeOutlined: <HomeOutlined />,
   ToolOutlined: <ToolOutlined />,
   SettingOutlined: <SettingOutlined />,
@@ -224,7 +226,11 @@ const AppLayout = () => {
     const path = location.pathname
     const groups = []
     if (path.startsWith('/maintenance')) groups.push('/maintenance')
-    if (path.startsWith('/assignments')) groups.push('/assignments')
+    if (path.startsWith('/construction-mgmt') || path.startsWith('/projects') || path.startsWith('/assignments/construction')) {
+      groups.push('/construction-mgmt')
+    } else if (path.startsWith('/assignments')) {
+      groups.push('/assignments')
+    }
     if (path.startsWith('/incidents') || path.startsWith('/repairs')) groups.push('/incidents-repairs')
     if (path.startsWith('/users') || path.startsWith('/backup') || path.startsWith('/log')) groups.push('/users-menu')
     if (path.startsWith('/hr')) groups.push('/hr-menu')
@@ -752,6 +758,7 @@ const AppLayout = () => {
             location.pathname,
             ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
             ...(location.pathname.startsWith('/projects') ? ['/projects'] : []),
+            ...(location.pathname.startsWith('/construction-mgmt') ? ['/construction-mgmt/overview'] : []),
             ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') || location.pathname.startsWith('/log') ? ['/users-menu'] : []),
             ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
             ...(location.pathname.startsWith('/hr') ? ['/hr-menu'] : []),
@@ -789,6 +796,7 @@ const AppLayout = () => {
               location.pathname,
               ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
               ...(location.pathname.startsWith('/projects') ? ['/projects'] : []),
+              ...(location.pathname.startsWith('/construction-mgmt') ? ['/construction-mgmt/overview'] : []),
               ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') || location.pathname.startsWith('/log') ? ['/users-menu'] : []),
               ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
               ...(location.pathname.startsWith('/hr') ? ['/hr-menu'] : []),

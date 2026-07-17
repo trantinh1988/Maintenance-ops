@@ -1,9 +1,14 @@
 import { useEffect, useState, useMemo, useCallback } from 'react'
 import { Form, message } from 'antd'
 import dayjs from 'dayjs'
-import api, { getResponseData, getAllPaginatedData } from '../../../utils/api'
+import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../../../utils/api'
 import { filterTechnicianUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
-import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../../Maintenance/hooks'
+import {
+  useOperatingYears,
+  useAllBuildings,
+  useSystemTypes,
+  OPERATING_YEAR_STORAGE_KEY,
+} from '../../Maintenance/hooks'
 import { countByStatus, sortConstructionWorks } from '../../../utils/constructionWorkDisplayUtils'
 import {
   exportConstructionWorkExcel,
@@ -12,19 +17,56 @@ import {
 
 const getInitialOperatingYear = () => {
   try {
+    const fromUrl = parseInt(new URLSearchParams(window.location.search).get('operating_year'), 10)
+    if (Number.isFinite(fromUrl)) return fromUrl
     const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
     if (Number.isFinite(v)) return v
   } catch (_) {}
   return dayjs().year()
 }
 
+const getInitialFilters = () => {
+  try {
+    const status = new URLSearchParams(window.location.search).get('status')
+    return { ...INITIAL_FILTERS, status: status || null }
+  } catch (_) {
+    return INITIAL_FILTERS
+  }
+}
+
 const INITIAL_FILTERS = {
-  building: null,
-  system: null,
+  dateMode: 'day', // 'day' | 'month'
+  filterDate: null,
+  filterMonth: null,
+  keyword: null,
   status: null,
-  search: '',
-  date_range: null,
   leader: null,
+}
+
+function buildConstructionWorkQueryParams(filters, activeOperatingYear) {
+  const params = {}
+
+  if (filters.keyword) params.search = filters.keyword
+  if (filters.status) params.status = filters.status
+  if (filters.leader) params.leader = filters.leader
+
+  const hasDayFilter = filters.dateMode === 'day' && filters.filterDate
+  const hasMonthFilter = filters.dateMode === 'month' && filters.filterMonth
+
+  if (hasDayFilter) {
+    const day = filters.filterDate.format('YYYY-MM-DD')
+    params['date_range[]'] = [day, day]
+  } else if (hasMonthFilter) {
+    params['date_range[]'] = [
+      filters.filterMonth.startOf('month').format('YYYY-MM-DD'),
+      filters.filterMonth.endOf('month').format('YYYY-MM-DD'),
+    ]
+  } else if (activeOperatingYear) {
+    // Chỉ dùng năm toolbar khi không có lọc ngày/tháng
+    params.operating_year = activeOperatingYear
+  }
+
+  return params
 }
 
 function resolveEmployeeIds(record) {
@@ -57,11 +99,16 @@ export function useConstructionWork() {
   const [viewingWork, setViewingWork] = useState(null)
   const [exportLoading] = useState(false)
   const [form] = Form.useForm()
-  const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
-  const [filterVisible, setFilterVisible] = useState(false)
+  const [warrantyForm] = Form.useForm()
+  const [pagination, setPagination] = useState({ current: 1, pageSize: 10 })
+  const [warrantyModalOpen, setWarrantyModalOpen] = useState(false)
+  const [warrantyTargetWork, setWarrantyTargetWork] = useState(null)
+  const [warrantySubmitting, setWarrantySubmitting] = useState(false)
   const [activeOperatingYear, setActiveOperatingYear] = useState(getInitialOperatingYear)
   const { years: operatingYearsList } = useOperatingYears()
-  const [filters, setFilters] = useState(INITIAL_FILTERS)
+  const { allBuildings } = useAllBuildings()
+  const { systemTypes } = useSystemTypes()
+  const [filters, setFilters] = useState(getInitialFilters)
 
   useEffect(() => {
     try {
@@ -69,21 +116,67 @@ export function useConstructionWork() {
     } catch (_) {}
   }, [activeOperatingYear])
 
-  const buildingOptionsFromWorks = useMemo(() => {
-    const names = new Set()
-    ;(constructionWorks || []).forEach((w) => {
-      if (w.building_name && String(w.building_name).trim()) names.add(String(w.building_name).trim())
+  const [nameOptionsFromWorks, setNameOptionsFromWorks] = useState([])
+  const [buildingOptionsFromWorks, setBuildingOptionsFromWorks] = useState([])
+  const [systemOptionsFromWorks, setSystemOptionsFromWorks] = useState([])
+
+  // Giữ gợi ý ổn định (không mất khi đang lọc)
+  useEffect(() => {
+    if (!constructionWorks?.length) return
+    setNameOptionsFromWorks((prev) => {
+      const names = new Set(prev)
+      constructionWorks.forEach((w) => {
+        if (w.name && String(w.name).trim()) names.add(String(w.name).trim())
+      })
+      return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
     })
-    return Array.from(names).sort((a, b) => a.localeCompare(b))
+    setBuildingOptionsFromWorks((prev) => {
+      const names = new Set(prev)
+      constructionWorks.forEach((w) => {
+        if (w.building_name && String(w.building_name).trim()) {
+          names.add(String(w.building_name).trim())
+        }
+      })
+      return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
+    })
+    setSystemOptionsFromWorks((prev) => {
+      const names = new Set(prev)
+      constructionWorks.forEach((w) => {
+        if (w.system && String(w.system).trim()) names.add(String(w.system).trim())
+      })
+      return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
+    })
   }, [constructionWorks])
 
-  const systemOptionsFromWorks = useMemo(() => {
-    const systems = new Set()
-    ;(constructionWorks || []).forEach((w) => {
-      if (w.system && String(w.system).trim()) systems.add(String(w.system).trim())
+  /** Gợi ý form Công trình */
+  const buildingSuggestOptions = useMemo(() => {
+    const names = new Set(buildingOptionsFromWorks)
+    ;(allBuildings || []).forEach((b) => {
+      const name = b?.name && String(b.name).trim()
+      if (name) names.add(name)
     })
-    return Array.from(systems).sort((a, b) => a.localeCompare(b))
-  }, [constructionWorks])
+    return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
+  }, [allBuildings, buildingOptionsFromWorks])
+
+  /** Gợi ý form Hệ thống */
+  const systemSuggestOptions = useMemo(() => {
+    const names = new Set(systemOptionsFromWorks)
+    ;(systemTypes || []).forEach((st) => {
+      const name = st?.name && String(st.name).trim()
+      if (name) names.add(name)
+    })
+    return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
+  }, [systemTypes, systemOptionsFromWorks])
+
+  /** Gợi ý bộ lọc gom: Mã CT + Tên công trình + Hệ thống */
+  const keywordSuggestOptions = useMemo(() => {
+    const names = new Set([
+      ...nameOptionsFromWorks,
+      ...buildingSuggestOptions,
+      ...systemSuggestOptions,
+    ])
+    return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
+  }, [nameOptionsFromWorks, buildingSuggestOptions, systemSuggestOptions])
 
   const statusCounts = useMemo(() => countByStatus(constructionWorks), [constructionWorks])
 
@@ -95,15 +188,7 @@ export function useConstructionWork() {
   const fetchConstructionWorks = useCallback(async () => {
     try {
       setLoading(true)
-      const params = { ...filters }
-      if (activeOperatingYear) params.operating_year = activeOperatingYear
-      if (params.date_range && Array.isArray(params.date_range) && params.date_range.length === 2) {
-        params['date_range[]'] = [
-          params.date_range[0].format('YYYY-MM-DD'),
-          params.date_range[1].format('YYYY-MM-DD'),
-        ]
-        delete params.date_range
-      }
+      const params = buildConstructionWorkQueryParams(filters, activeOperatingYear)
 
       let data = await getAllPaginatedData('/construction-works/', params)
       data = sortConstructionWorks(data)
@@ -140,15 +225,15 @@ export function useConstructionWork() {
   const refreshAfterMutation = useCallback(async () => {
     try {
       setLoading(true)
-      const response = await api.get('/construction-works/', { params: filters })
-      const data = sortConstructionWorks(getResponseData(response) || [])
+      const params = buildConstructionWorkQueryParams(filters, activeOperatingYear)
+      const data = sortConstructionWorks(await getAllPaginatedData('/construction-works/', params))
       setConstructionWorks(data)
     } catch (error) {
       console.error('[ConstructionWork] Error fetching after mutation:', error)
     } finally {
       setLoading(false)
     }
-  }, [filters])
+  }, [filters, activeOperatingYear])
 
   const handleAdd = () => {
     setEditingWork(null)
@@ -183,6 +268,71 @@ export function useConstructionWork() {
       message.error('Lỗi khi xóa công việc thi công')
       console.error(error)
     }
+  }
+
+  const handleComplete = async (record) => {
+    if (!record?.id || record.status !== 'in_progress') return
+    try {
+      await api.patch(`/construction-works/${record.id}/`, { status: 'completed' })
+      message.success('Đã xác nhận hoàn thành công việc thi công')
+      await refreshAfterMutation()
+    } catch (error) {
+      console.error('[ConstructionWork] Error completing work:', error)
+      const errorDetail =
+        error.response?.data?.detail ||
+        (typeof error.response?.data === 'string'
+          ? error.response.data
+          : JSON.stringify(error.response?.data)) ||
+        'Lỗi không xác định'
+      message.error(`Lỗi khi xác nhận hoàn thành: ${errorDetail}`)
+    }
+  }
+
+  const openWarrantyModal = (record) => {
+    if (!record || record.status !== 'completed' || record.converted_to_warranty) return
+    setWarrantyTargetWork(record)
+    warrantyForm.setFieldsValue({
+      address: record.building_name || '',
+      content: record.description || '',
+      system: record.system || '',
+      warranty_months: 12,
+      start_date: record.end_date ? dayjs(record.end_date) : dayjs(),
+    })
+    setWarrantyModalOpen(true)
+  }
+
+  const handleConvertToWarranty = async (values) => {
+    if (!warrantyTargetWork?.id) return
+    try {
+      setWarrantySubmitting(true)
+      const res = await api.post(`/construction-works/${warrantyTargetWork.id}/convert_to_warranty/`, {
+        warranty_months: values.warranty_months,
+        start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : undefined,
+        address: values.address || '',
+        content: values.content || '',
+        system: values.system || '',
+      })
+      message.success('Đã chuyển sang công trình bảo hành')
+      const warrantyProjectId = getResponseObject(res)?.warranty_project_id
+      if (warrantyProjectId) {
+        message.info(`ID công trình bảo hành: ${warrantyProjectId}`)
+      }
+      setWarrantyModalOpen(false)
+      setWarrantyTargetWork(null)
+      warrantyForm.resetFields()
+      await refreshAfterMutation()
+    } catch (error) {
+      console.error('[ConstructionWork] Error converting to warranty:', error)
+      message.error(error.response?.data?.detail || 'Không thể chuyển sang bảo hành')
+    } finally {
+      setWarrantySubmitting(false)
+    }
+  }
+
+  const closeWarrantyModal = () => {
+    setWarrantyModalOpen(false)
+    setWarrantyTargetWork(null)
+    warrantyForm.resetFields()
   }
 
   const handleView = (record) => {
@@ -280,7 +430,14 @@ export function useConstructionWork() {
   }
 
   const handleFilterChange = (key, value) => {
-    setFilters((prev) => ({ ...prev, [key]: value }))
+    setFilters((prev) => {
+      const next = { ...prev, [key]: value }
+      if (key === 'dateMode') {
+        if (value === 'day') next.filterMonth = null
+        if (value === 'month') next.filterDate = null
+      }
+      return next
+    })
   }
 
   const handleReset = () => {
@@ -302,23 +459,30 @@ export function useConstructionWork() {
     viewingWork,
     exportLoading,
     form,
+    warrantyForm,
     pagination,
-    filterVisible,
+    warrantyModalOpen,
+    warrantyTargetWork,
+    warrantySubmitting,
     activeOperatingYear,
     operatingYearsList,
     filters,
-    buildingOptionsFromWorks,
-    systemOptionsFromWorks,
+    keywordSuggestOptions,
+    buildingSuggestOptions,
+    systemSuggestOptions,
     statusCounts,
     setModalVisible,
     setViewModalVisible,
-    setFilterVisible,
     setActiveOperatingYear,
     setPagination,
     fetchConstructionWorks,
     handleAdd,
     handleEdit,
     handleDelete,
+    handleComplete,
+    openWarrantyModal,
+    handleConvertToWarranty,
+    closeWarrantyModal,
     handleView,
     handleSubmit,
     handleFilterChange,
