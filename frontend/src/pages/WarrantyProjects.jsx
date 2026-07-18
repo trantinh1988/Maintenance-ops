@@ -23,7 +23,7 @@ import {
   LinkOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import api, { getResponseData } from '../utils/api'
+import api, { getAllPaginatedData } from '../utils/api'
 import { KPI_FILTER_KEYS, WARRANTY_OPTIONS } from './warranty/constants'
 import {
   computeKpiCounts,
@@ -84,8 +84,7 @@ const WarrantyProjects = () => {
         ]
       }
 
-      const response = await api.get('/warranty-projects/', { params })
-      const data = getResponseData(response) || []
+      const data = await getAllPaginatedData('/warranty-projects/', params)
 
       data.sort((a, b) => {
         const aStart = a.start_date ? dayjs(a.start_date).valueOf() : 0
