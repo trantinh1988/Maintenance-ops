@@ -170,10 +170,42 @@ def _repair_list_queryset():
     ).order_by('-receive_date', '-created_at')
 
 
+def _construction_work_status_order():
+    """Ưu tiên: Đang thực hiện → Chưa bắt đầu → Hoàn thành → Đã hủy."""
+    return Case(
+        When(status='in_progress', then=Value(0)),
+        When(status='pending', then=Value(1)),
+        When(status='completed', then=Value(2)),
+        When(status='cancelled', then=Value(3)),
+        default=Value(99),
+        output_field=IntegerField(),
+    )
+
+
+def _construction_work_order_by():
+    return (
+        _construction_work_status_order(),
+        F('start_date').desc(nulls_last=True),
+        F('created_at').desc(nulls_last=True),
+    )
+
+
+def _filter_construction_works_by_operating_year(qs, year):
+    """
+    Lọc theo năm vận hành.
+    Bản ghi không có start_date vẫn hiện nếu created_at thuộc năm đó
+    (tránh mất task mới tạo khi để trống ngày bắt đầu/kết thúc).
+    """
+    return qs.filter(
+        Q(start_date__year=year)
+        | Q(start_date__isnull=True, created_at__year=year)
+    )
+
+
 def _construction_work_list_queryset():
     qs = ConstructionWork.objects.select_related(
         'leader', 'employee',
-    ).defer('description').order_by('-start_date', '-created_at')
+    ).defer('description').order_by(*_construction_work_order_by())
     # Chỉ annotate khi bảng file đã migrate — tránh 500 nếu chưa chạy migrate
     try:
         from django.db import connection
@@ -9354,7 +9386,9 @@ class ReportsViewSet(viewsets.ViewSet):
 
 
 class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
-    queryset = ConstructionWork.objects.select_related('leader', 'employee').order_by('-start_date', '-created_at')
+    queryset = ConstructionWork.objects.select_related('leader', 'employee').order_by(
+        *_construction_work_order_by()
+    )
     serializer_class = ConstructionWorkSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = LargeResultsPagination
@@ -9377,7 +9411,7 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             queryset = _construction_work_list_queryset()
         else:
             queryset = super().get_queryset()
-            queryset = queryset.prefetch_related('assignments__user')
+            queryset = queryset.prefetch_related('assignments__user').order_by(*_construction_work_order_by())
         # Filter logic
         # Giữ tương thích filter riêng (nếu client cũ còn gửi)
         name = self.request.query_params.get('name')
@@ -9422,18 +9456,22 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         if operating_year:
             try:
                 year = int(operating_year)
-                queryset = queryset.filter(start_date__year=year)
+                queryset = _filter_construction_works_by_operating_year(queryset, year)
             except (ValueError, TypeError):
                 pass
 
         month = self.request.query_params.get('month')
         if month:
             try:
-                queryset = queryset.filter(start_date__month=int(month))
+                month_int = int(month)
+                queryset = queryset.filter(
+                    Q(start_date__month=month_int)
+                    | Q(start_date__isnull=True, created_at__month=month_int)
+                )
             except (ValueError, TypeError):
                 pass
-            
-        return queryset
+
+        return queryset.order_by(*_construction_work_order_by())
 
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):
@@ -9442,13 +9480,17 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         operating_year = request.query_params.get('operating_year')
         if operating_year:
             try:
-                qs = qs.filter(start_date__year=int(operating_year))
+                qs = _filter_construction_works_by_operating_year(qs, int(operating_year))
             except (ValueError, TypeError):
                 pass
         month = request.query_params.get('month')
         if month:
             try:
-                qs = qs.filter(start_date__month=int(month))
+                month_int = int(month)
+                qs = qs.filter(
+                    Q(start_date__month=month_int)
+                    | Q(start_date__isnull=True, created_at__month=month_int)
+                )
             except (ValueError, TypeError):
                 pass
 
