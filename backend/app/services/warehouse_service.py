@@ -418,7 +418,7 @@ def advance_assets_after_personnel_task_completed(task):
 def checkout_asset(*, asset_id, actor, data):
     """
     Xuất kho vật tư.
-    destination_type: project | maintenance | incident | construction | repair
+    destination_type: project | maintenance | incident | construction | repair | personal
     """
     asset = (
         EquipmentAsset.objects.select_for_update()
@@ -442,6 +442,7 @@ def checkout_asset(*, asset_id, actor, data):
         EquipmentMovement.DEST_INCIDENT,
         EquipmentMovement.DEST_CONSTRUCTION,
         EquipmentMovement.DEST_REPAIR,
+        EquipmentMovement.DEST_PERSONAL,
     }
     if destination_type not in allowed:
         raise ValidationError({'destination_type': 'Loại xuất kho không hợp lệ.'})
@@ -498,12 +499,14 @@ def checkout_asset(*, asset_id, actor, data):
 
     elif destination_type == EquipmentMovement.DEST_CONSTRUCTION:
         if not construction_work_id:
-            raise ValidationError({'construction_work_id': 'Chọn công việc thi công đang thực hiện.'})
+            raise ValidationError({'construction_work_id': 'Chọn hạng mục nhỏ.'})
         cw = ConstructionWork.objects.filter(pk=construction_work_id).first()
         if not cw:
-            raise ValidationError({'construction_work_id': 'Không tìm thấy công việc thi công.'})
+            raise ValidationError({'construction_work_id': 'Không tìm thấy hạng mục nhỏ.'})
         if cw.status not in ('in_progress', 'pending', 'active'):
-            raise ValidationError({'construction_work_id': 'Chỉ xuất cho công việc đang thực hiện.'})
+            raise ValidationError({
+                'construction_work_id': 'Chỉ xuất cho hạng mục nhỏ đang thực hiện hoặc chưa bắt đầu.',
+            })
         work_context_type = EquipmentMovement.WORK_CONTEXT_CONSTRUCTION
         work_context_id = cw.id
         if not data.get('expected_return_at') and cw.end_date:
@@ -529,6 +532,21 @@ def checkout_asset(*, asset_id, actor, data):
             purpose_label = f'Sửa chữa #{repair.id} – {repair.equipment_name or repair.building_name or ""}'
         lifecycle = EquipmentAsset.LIFECYCLE_UNDER_REPAIR
 
+    elif destination_type == EquipmentMovement.DEST_PERSONAL:
+        # Xuất cá nhân: chỉ người mượn + ngày / bàn giao — không gắn công trình.
+        project = None
+        building = None
+        construction_work_id = None
+        target_repair_id = None
+        personnel_task_id = None
+        project_task_id = None
+        maintenance_dot = None
+        work_context_type = EquipmentMovement.WORK_CONTEXT_AD_HOC
+        work_context_id = None
+        if not purpose_label:
+            purpose_label = 'Cá nhân'
+        lifecycle = EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL
+
     else:
         raise ValidationError({'destination_type': 'Không hỗ trợ.'})
 
@@ -544,6 +562,10 @@ def checkout_asset(*, asset_id, actor, data):
     now = timezone.now()
     checkout_at = _parse_dt(data.get('checkout_at')) or now
     expected_return_at = _parse_dt(data.get('expected_return_at'))
+    if expected_return_at and expected_return_at < checkout_at:
+        raise ValidationError({
+            'expected_return_at': 'Ngày dự kiến trả không được nhỏ hơn ngày mượn.',
+        })
 
     line_code = _next_movement_code()
     slip_code = resolve_slip_code(
@@ -697,6 +719,7 @@ def _lifecycle_for_destination(destination_type):
         EquipmentMovement.DEST_MAINTENANCE: EquipmentAsset.LIFECYCLE_ALLOCATED_MAINTENANCE,
         EquipmentMovement.DEST_INCIDENT: EquipmentAsset.LIFECYCLE_ALLOCATED_INCIDENT,
         EquipmentMovement.DEST_CONSTRUCTION: EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION,
+        EquipmentMovement.DEST_PERSONAL: EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL,
         EquipmentMovement.DEST_REPAIR: EquipmentAsset.LIFECYCLE_UNDER_REPAIR,
     }.get(destination_type, EquipmentAsset.LIFECYCLE_IN_STOCK)
 
@@ -1083,6 +1106,7 @@ def transfer_asset(*, movement_id, actor, data):
         EquipmentAsset.LIFECYCLE_ALLOCATED_MAINTENANCE,
         EquipmentAsset.LIFECYCLE_ALLOCATED_INCIDENT,
         EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION,
+        EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL,
     ):
         raise ValidationError({'asset_id': 'Thiết bị không ở trạng thái có thể điều động.'})
 
@@ -1092,6 +1116,7 @@ def transfer_asset(*, movement_id, actor, data):
         EquipmentMovement.DEST_MAINTENANCE,
         EquipmentMovement.DEST_INCIDENT,
         EquipmentMovement.DEST_CONSTRUCTION,
+        EquipmentMovement.DEST_PERSONAL,
     }
     if destination_type not in allowed:
         raise ValidationError({'destination_type': 'Loại điều động không hợp lệ (không dùng sửa chữa).'})
@@ -1147,6 +1172,15 @@ def transfer_asset(*, movement_id, actor, data):
         purpose_label = purpose_label or f'Điều động → Thi công {cw.name}'
         lifecycle = EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION
 
+    elif destination_type == EquipmentMovement.DEST_PERSONAL:
+        project = None
+        building = None
+        construction_work_id = None
+        personnel_task_id = None
+        maintenance_dot = None
+        purpose_label = purpose_label or 'Điều động → Cá nhân'
+        lifecycle = EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL
+
     note = (data.get('handover_notes') or '').strip()
     if note:
         prev = movement.handover_notes_out or ''
@@ -1156,6 +1190,10 @@ def transfer_asset(*, movement_id, actor, data):
         )
 
     expected_return_at = _parse_dt(data.get('expected_return_at')) or movement.expected_return_at
+    if expected_return_at and movement.checkout_at and expected_return_at < movement.checkout_at:
+        raise ValidationError({
+            'expected_return_at': 'Ngày dự kiến trả không được nhỏ hơn ngày mượn.',
+        })
 
     movement.destination_type = destination_type
     movement.project = project
@@ -1166,7 +1204,12 @@ def transfer_asset(*, movement_id, actor, data):
     movement.purpose_label = purpose_label
     movement.borrower_id = borrower_id
     movement.expected_return_at = expected_return_at
-    movement.region_snapshot = (building.region if building and building.region else movement.region_snapshot)
+    if destination_type == EquipmentMovement.DEST_PERSONAL:
+        movement.region_snapshot = None
+    else:
+        movement.region_snapshot = (
+            building.region if building and building.region else movement.region_snapshot
+        )
     movement.movement_type = EquipmentMovement.MOVEMENT_TRANSFER
     if personnel_task_id:
         movement.work_context_type = EquipmentMovement.WORK_CONTEXT_PERSONNEL_TASK
@@ -1177,6 +1220,9 @@ def transfer_asset(*, movement_id, actor, data):
     elif project:
         movement.work_context_type = EquipmentMovement.WORK_CONTEXT_AD_HOC
         movement.work_context_id = project.id
+    elif destination_type == EquipmentMovement.DEST_PERSONAL:
+        movement.work_context_type = EquipmentMovement.WORK_CONTEXT_AD_HOC
+        movement.work_context_id = None
     movement.save()
 
     asset.lifecycle_status = lifecycle

@@ -133,31 +133,23 @@ export default function useMaterialsData() {
     try {
       const [uRes, pRes, cRes, rRes] = await Promise.all([
         api.get('/users/', { params: { page_size: 200 } }),
-        api.get('/projects/', { params: { page_size: 100, status: 'in_progress' } }),
-        api.get('/construction-works/', { params: { page_size: 100, status: 'in_progress' } }),
+        api.get('/projects/', { params: { page_size: 200 } }),
+        api.get('/construction-works/', { params: { page_size: 200 } }),
         api.get('/repairs/', { params: { page_size: 100, status: 'in_progress' } }),
       ])
       const usersData = getResponseData(uRes)
       let projectsData = getResponseData(pRes)
       projectsData = Array.isArray(projectsData) ? projectsData : projectsData?.results || []
-      // Chỉ dự án Đang thực hiện (Xuất kho / Chuyển tới Dự án).
-      projectsData = projectsData.filter((p) => p.status === 'in_progress')
-      if (!projectsData.length) {
-        const allP = await api.get('/projects/', { params: { page_size: 100 } })
-        const allData = getResponseData(allP)
-        projectsData = (Array.isArray(allData) ? allData : allData?.results || []).filter(
-          (p) => p.status === 'in_progress',
-        )
-      }
+      // Xuất kho / Chuyển: Đang thực hiện + Lập kế hoạch.
+      projectsData = projectsData.filter((p) =>
+        ['in_progress', 'planning'].includes(p.status),
+      )
       let cwData = getResponseData(cRes)
       cwData = Array.isArray(cwData) ? cwData : cwData?.results || []
-      if (!cwData.length) {
-        const allC = await api.get('/construction-works/', { params: { page_size: 100 } })
-        const allCd = getResponseData(allC)
-        cwData = (Array.isArray(allCd) ? allCd : allCd?.results || []).filter((w) =>
-          ['in_progress', 'pending', 'active'].includes(w.status)
-        )
-      }
+      // Xuất kho / Chuyển: Đang thực hiện + Chưa bắt đầu.
+      cwData = cwData.filter((w) =>
+        ['in_progress', 'pending'].includes(w.status),
+      )
       let repairData = getResponseData(rRes)
       repairData = Array.isArray(repairData) ? repairData : repairData?.results || []
       if (!repairData.length) {

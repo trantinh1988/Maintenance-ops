@@ -46,6 +46,13 @@ const MaterialsStats = ({ stats, categoryCount }) => {
       bg: 'linear-gradient(135deg, #6366f118 0%, #fff 100%)',
     },
     {
+      title: 'Cá nhân',
+      value: stats?.allocated_personal ?? 0,
+      color: '#65a30d',
+      border: '#84cc16',
+      bg: 'linear-gradient(135deg, #84cc1618 0%, #fff 100%)',
+    },
+    {
       title: 'Sửa chữa',
       value: stats?.under_repair ?? 0,
       color: '#c2410c',

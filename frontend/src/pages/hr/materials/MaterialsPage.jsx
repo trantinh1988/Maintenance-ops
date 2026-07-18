@@ -92,7 +92,12 @@ const MaterialsPage = () => {
     [flatAssets, selectedAssetKeys]
   )
 
-  const fetchBorrowerContext = async (borrowerId, destinationType, targetForm = checkoutForm) => {
+  const fetchBorrowerContext = async (
+    borrowerId,
+    destinationType,
+    targetForm = checkoutForm,
+    minCheckoutAt = null,
+  ) => {
     if (!borrowerId || !['maintenance', 'incident'].includes(destinationType)) {
       setBorrowerHint(null)
       return
@@ -103,8 +108,11 @@ const MaterialsPage = () => {
       })
       setBorrowerHint(res.data)
       if (res.data?.expected_return_at) {
+        const checkoutAt = targetForm.getFieldValue('checkout_at') || minCheckoutAt
+        const expected = dayjs(res.data.expected_return_at)
         targetForm.setFieldsValue({
-          expected_return_at: dayjs(res.data.expected_return_at),
+          expected_return_at:
+            checkoutAt && expected.isBefore(dayjs(checkoutAt)) ? dayjs(checkoutAt) : expected,
           purpose_label: res.data.purpose_label || undefined,
         })
       }
@@ -459,7 +467,7 @@ const MaterialsPage = () => {
     setTransferModal({ open: true, asset: row })
     ensureLookups()
     if (row.current_holder) {
-      fetchBorrowerContext(row.current_holder, 'maintenance', transferForm)
+      fetchBorrowerContext(row.current_holder, 'maintenance', transferForm, row.checkout_at)
     }
   }
 
@@ -644,7 +652,9 @@ const MaterialsPage = () => {
         borrowerUsers={borrowerUsers}
         borrowerHint={borrowerHint}
         setBorrowerHint={setBorrowerHint}
-        onFetchBorrowerContext={(id, type) => fetchBorrowerContext(id, type, transferForm)}
+        onFetchBorrowerContext={(id, type) =>
+          fetchBorrowerContext(id, type, transferForm, transferModal.asset?.checkout_at)
+        }
         onOk={handleTransfer}
         onCancel={() => {
           setTransferModal({ open: false, asset: null })

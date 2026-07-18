@@ -2475,6 +2475,9 @@ class EquipmentAssetListSerializer(serializers.ModelSerializer):
     current_building_name = serializers.CharField(source='current_building.name', read_only=True, default=None)
     current_holder_name = serializers.CharField(source='current_holder.full_name', read_only=True, default=None)
     lifecycle_status_display = serializers.CharField(source='get_lifecycle_status_display', read_only=True)
+    checkout_at = serializers.DateTimeField(
+        source='current_movement.checkout_at', read_only=True, default=None, allow_null=True,
+    )
 
     class Meta:
         model = EquipmentAsset
@@ -2487,7 +2490,7 @@ class EquipmentAssetListSerializer(serializers.ModelSerializer):
             'current_project', 'current_project_name',
             'current_building', 'current_building_name',
             'current_holder', 'current_holder_name',
-            'current_movement', 'created_at', 'updated_at',
+            'current_movement', 'checkout_at', 'created_at', 'updated_at',
         ]
         read_only_fields = fields
 

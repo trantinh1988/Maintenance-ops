@@ -24,31 +24,13 @@ const OverviewStatCard = ({ title, value, icon: Icon, color, onClick, loading, c
       }}
     >
       <div style={{ minWidth: 0, flex: 1 }}>
-        <div
-          style={{
-            fontSize: compact ? 10 : 11,
-            color: '#666',
-            marginBottom: 2,
-            fontWeight: 500,
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
-          title={title}
-        >
+        <div className="construction-overview-stat-title" title={title}>
           {title}
         </div>
         {loading ? (
           <Spin size="small" />
         ) : (
-          <div
-            style={{
-              fontSize: compact ? 16 : 18,
-              fontWeight: 700,
-              color,
-              lineHeight: 1.15,
-            }}
-          >
+          <div className="construction-overview-stat-value" style={{ color }}>
             {value ?? 0}
           </div>
         )}

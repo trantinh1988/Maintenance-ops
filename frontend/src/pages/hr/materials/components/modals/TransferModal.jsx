@@ -1,6 +1,11 @@
 import { Alert, DatePicker, Form, Input, Modal, Select, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { DEST_OPTIONS, DEST_TYPE_COLORS } from '../../constants'
+import {
+  clampExpectedReturn,
+  disableDateBeforeCheckout,
+  expectedReturnNotBeforeCheckout,
+} from '../../utils/expectedReturnRules'
 
 const TransferModal = ({
   open,
@@ -16,6 +21,7 @@ const TransferModal = ({
   onFetchBorrowerContext,
 }) => {
   const transferDestType = Form.useWatch('destination_type', form)
+  const checkoutAt = asset?.checkout_at ? dayjs(asset.checkout_at) : null
 
   return (
     <Modal
@@ -38,6 +44,7 @@ const TransferModal = ({
               project_id: undefined,
               construction_work_id: undefined,
               expected_return_at: undefined,
+              purpose_label: changed.destination_type === 'personal' ? 'Điều động → Cá nhân' : undefined,
             })
             if (all.borrower_id && ['maintenance', 'incident'].includes(changed.destination_type)) {
               onFetchBorrowerContext(all.borrower_id, changed.destination_type)
@@ -50,7 +57,10 @@ const TransferModal = ({
             const p = projects.find((x) => x.id === changed.project_id)
             if (p?.planned_end_date) {
               form.setFieldsValue({
-                expected_return_at: dayjs(p.planned_end_date).hour(17).minute(0),
+                expected_return_at: clampExpectedReturn(
+                  dayjs(p.planned_end_date).hour(17).minute(0),
+                  checkoutAt,
+                ),
                 purpose_label: `Chuyển → Dự án ${p.code || p.name}`,
               })
             }
@@ -59,7 +69,7 @@ const TransferModal = ({
             const w = constructionWorks.find((x) => x.id === changed.construction_work_id)
             if (w?.end_date) {
               form.setFieldsValue({
-                expected_return_at: dayjs(w.end_date),
+                expected_return_at: clampExpectedReturn(dayjs(w.end_date), checkoutAt),
                 purpose_label: `Chuyển → Thi công ${w.name}`,
               })
             }
@@ -134,12 +144,27 @@ const TransferModal = ({
             options={borrowerUsers.map((u) => ({ value: u.id, label: u.full_name || u.username }))}
           />
         </Form.Item>
-        <Form.Item name="expected_return_at" label="Ngày dự kiến trả (mới)">
-          <DatePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+        <Form.Item
+          name="expected_return_at"
+          label="Ngày dự kiến trả (mới)"
+          rules={[expectedReturnNotBeforeCheckout(checkoutAt)]}
+        >
+          <DatePicker
+            showTime
+            style={{ width: '100%' }}
+            format="DD/MM/YYYY HH:mm"
+            disabledDate={disableDateBeforeCheckout(checkoutAt)}
+          />
         </Form.Item>
-        <Form.Item name="purpose_label" label="Mục đích / nhãn">
-          <Input />
-        </Form.Item>
+        {transferDestType !== 'personal' ? (
+          <Form.Item name="purpose_label" label="Mục đích / nhãn">
+            <Input />
+          </Form.Item>
+        ) : (
+          <Form.Item name="purpose_label" hidden>
+            <Input />
+          </Form.Item>
+        )}
         <Form.Item name="handover_notes" label="Ghi chú chuyển">
           <Input.TextArea rows={2} />
         </Form.Item>

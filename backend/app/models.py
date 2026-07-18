@@ -355,6 +355,7 @@ class EquipmentAsset(models.Model):
     LIFECYCLE_ALLOCATED_MAINTENANCE = 'allocated_maintenance'
     LIFECYCLE_ALLOCATED_INCIDENT = 'allocated_incident'
     LIFECYCLE_ALLOCATED_CONSTRUCTION = 'allocated_construction'
+    LIFECYCLE_ALLOCATED_PERSONAL = 'allocated_personal'
     LIFECYCLE_UNDER_REPAIR = 'under_repair'
     LIFECYCLE_PENDING_REPLACEMENT = 'pending_replacement'
     LIFECYCLE_STATUS_CHOICES = [
@@ -363,6 +364,7 @@ class EquipmentAsset(models.Model):
         (LIFECYCLE_ALLOCATED_MAINTENANCE, 'Đang cấp bảo trì'),
         (LIFECYCLE_ALLOCATED_INCIDENT, 'Đang cấp sự cố'),
         (LIFECYCLE_ALLOCATED_CONSTRUCTION, 'Đang cấp thi công'),
+        (LIFECYCLE_ALLOCATED_PERSONAL, 'Đang cấp cá nhân'),
         (LIFECYCLE_UNDER_REPAIR, 'Đang sửa chữa'),
         (LIFECYCLE_PENDING_REPLACEMENT, 'Chờ thay thế'),
     ]
@@ -2072,12 +2074,14 @@ class EquipmentMovement(models.Model):
     DEST_INCIDENT = 'incident'
     DEST_CONSTRUCTION = 'construction'
     DEST_REPAIR = 'repair'
+    DEST_PERSONAL = 'personal'
     DESTINATION_TYPE_CHOICES = [
         (DEST_PROJECT, 'Dự án'),
         (DEST_MAINTENANCE, 'Công trình bảo trì'),
         (DEST_INCIDENT, 'Công việc sự cố'),
         (DEST_CONSTRUCTION, 'Công việc thi công'),
         (DEST_REPAIR, 'Sửa chữa'),
+        (DEST_PERSONAL, 'Cá nhân'),
     ]
 
     code = models.CharField(max_length=50, unique=True, db_index=True)

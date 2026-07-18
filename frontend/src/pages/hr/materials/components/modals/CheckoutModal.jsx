@@ -2,6 +2,11 @@ import { Alert, DatePicker, Form, Input, Modal, Select, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { useIsMobile } from '../../../../../hooks/useIsMobile'
 import { DEST_OPTIONS, DEST_TYPE_COLORS } from '../../constants'
+import {
+  clampExpectedReturn,
+  disableDateBeforeCheckout,
+  expectedReturnNotBeforeCheckout,
+} from '../../utils/expectedReturnRules'
 
 const CheckoutModal = ({
   open,
@@ -19,6 +24,7 @@ const CheckoutModal = ({
 }) => {
   const isMobile = useIsMobile()
   const destType = Form.useWatch('destination_type', form)
+  const checkoutAt = Form.useWatch('checkout_at', form)
 
   return (
     <Modal
@@ -72,7 +78,7 @@ const CheckoutModal = ({
               construction_work_id: undefined,
               repair_id: undefined,
               expected_return_at: undefined,
-              purpose_label: undefined,
+              purpose_label: changed.destination_type === 'personal' ? 'Cá nhân' : undefined,
             })
             if (all.borrower_id && ['maintenance', 'incident'].includes(changed.destination_type)) {
               onFetchBorrowerContext(all.borrower_id, changed.destination_type)
@@ -81,11 +87,22 @@ const CheckoutModal = ({
           if (changed.borrower_id && ['maintenance', 'incident'].includes(all.destination_type)) {
             onFetchBorrowerContext(changed.borrower_id, all.destination_type)
           }
+          if (changed.checkout_at) {
+            const expected = all.expected_return_at
+            if (expected && dayjs(expected).isBefore(dayjs(changed.checkout_at))) {
+              form.setFieldsValue({ expected_return_at: dayjs(changed.checkout_at) })
+            } else {
+              form.validateFields(['expected_return_at']).catch(() => {})
+            }
+          }
           if (changed.project_id) {
             const p = projects.find((x) => x.id === changed.project_id)
             if (p?.planned_end_date) {
               form.setFieldsValue({
-                expected_return_at: dayjs(p.planned_end_date).hour(17).minute(0),
+                expected_return_at: clampExpectedReturn(
+                  dayjs(p.planned_end_date).hour(17).minute(0),
+                  all.checkout_at,
+                ),
                 purpose_label: `Dự án ${p.code || p.name}`,
               })
             }
@@ -94,7 +111,7 @@ const CheckoutModal = ({
             const w = constructionWorks.find((x) => x.id === changed.construction_work_id)
             if (w?.end_date) {
               form.setFieldsValue({
-                expected_return_at: dayjs(w.end_date),
+                expected_return_at: clampExpectedReturn(dayjs(w.end_date), all.checkout_at),
                 purpose_label: `Thi công ${w.name}`,
               })
             }
@@ -103,7 +120,10 @@ const CheckoutModal = ({
             const r = repairs.find((x) => x.id === changed.repair_id)
             if (r?.expected_return_date) {
               form.setFieldsValue({
-                expected_return_at: dayjs(r.expected_return_date),
+                expected_return_at: clampExpectedReturn(
+                  dayjs(r.expected_return_date),
+                  all.checkout_at,
+                ),
                 purpose_label: `Sửa chữa #${r.id}`,
               })
             }
@@ -127,12 +147,16 @@ const CheckoutModal = ({
         </Form.Item>
 
         {destType === 'project' && (
-          <Form.Item name="project_id" label="Dự án" rules={[{ required: true, message: 'Chọn dự án' }]}>
+          <Form.Item
+            name="project_id"
+            label="Công trình dự án"
+            rules={[{ required: true, message: 'Chọn công trình dự án' }]}
+          >
             <Select
               showSearch
               optionFilterProp="label"
               options={projects
-                .filter((p) => p.status === 'in_progress')
+                .filter((p) => ['in_progress', 'planning'].includes(p.status))
                 .map((p) => ({
                   value: p.id,
                   label: `${p.code || ''} ${p.name}`.trim(),
@@ -144,16 +168,18 @@ const CheckoutModal = ({
         {destType === 'construction' && (
           <Form.Item
             name="construction_work_id"
-            label="Công việc thi công"
-            rules={[{ required: true, message: 'Chọn công việc đang thực hiện' }]}
+            label="Hạng mục nhỏ"
+            rules={[{ required: true, message: 'Chọn hạng mục nhỏ' }]}
           >
             <Select
               showSearch
               optionFilterProp="label"
-              options={constructionWorks.map((w) => ({
-                value: w.id,
-                label: `${w.name}${w.building_name ? ` – ${w.building_name}` : ''}`,
-              }))}
+              options={constructionWorks
+                .filter((w) => ['in_progress', 'pending'].includes(w.status))
+                .map((w) => ({
+                  value: w.id,
+                  label: `${w.name}${w.building_name ? ` – ${w.building_name}` : ''}`,
+                }))}
             />
           </Form.Item>
         )}
@@ -219,23 +245,32 @@ const CheckoutModal = ({
           />
         </Form.Item>
 
-        <Form.Item name="expected_return_at" label="Ngày dự kiến trả">
+        <Form.Item
+          name="expected_return_at"
+          label="Ngày dự kiến trả"
+          dependencies={['checkout_at']}
+          rules={[expectedReturnNotBeforeCheckout(() => form.getFieldValue('checkout_at'))]}
+        >
           <DatePicker
             showTime
             style={{ width: '100%' }}
             format="DD/MM/YYYY HH:mm"
             inputReadOnly={isMobile}
+            disabledDate={disableDateBeforeCheckout(checkoutAt)}
             getPopupContainer={(node) => node.parentElement || document.body}
           />
         </Form.Item>
 
-        {destType && destType !== 'maintenance' && destType !== 'incident' && (
+        {destType &&
+          destType !== 'maintenance' &&
+          destType !== 'incident' &&
+          destType !== 'personal' && (
           <Form.Item name="purpose_label" label="Mục đích / nhãn">
             <Input placeholder="Tự điền theo công việc đã chọn" />
           </Form.Item>
         )}
 
-        {(destType === 'maintenance' || destType === 'incident') && (
+        {(destType === 'maintenance' || destType === 'incident' || destType === 'personal') && (
           <Form.Item name="purpose_label" label="Mục đích / nhãn" hidden>
             <Input />
           </Form.Item>

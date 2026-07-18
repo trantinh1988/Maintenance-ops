@@ -283,6 +283,7 @@ class EquipmentAssetViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             'allocated_maintenance': by_status.get(EquipmentAsset.LIFECYCLE_ALLOCATED_MAINTENANCE, 0),
             'allocated_incident': by_status.get(EquipmentAsset.LIFECYCLE_ALLOCATED_INCIDENT, 0),
             'allocated_construction': by_status.get(EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION, 0),
+            'allocated_personal': by_status.get(EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL, 0),
             'under_repair': by_status.get(EquipmentAsset.LIFECYCLE_UNDER_REPAIR, 0),
             'pending_replacement': by_status.get(EquipmentAsset.LIFECYCLE_PENDING_REPLACEMENT, 0),
             'overdue': overdue,

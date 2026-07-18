@@ -4,6 +4,7 @@ export const LIFECYCLE_LABELS = {
   allocated_maintenance: { color: 'cyan', text: 'Đang cấp bảo trì' },
   allocated_incident: { color: 'purple', text: 'Đang cấp sự cố' },
   allocated_construction: { color: 'geekblue', text: 'Đang cấp thi công' },
+  allocated_personal: { color: 'lime', text: 'Đang cấp cá nhân' },
   under_repair: { color: 'orange', text: 'Đang sửa chữa' },
   pending_replacement: { color: 'magenta', text: 'Chờ thay thế' },
 }
@@ -14,6 +15,7 @@ export const DEST_OPTIONS = [
   { value: 'incident', label: 'Công việc sự cố' },
   { value: 'construction', label: 'Công việc thi công' },
   { value: 'repair', label: 'Sửa chữa' },
+  { value: 'personal', label: 'Cá nhân' },
 ]
 
 export const ALLOCATED_STATUSES = [
@@ -21,6 +23,7 @@ export const ALLOCATED_STATUSES = [
   'allocated_maintenance',
   'allocated_incident',
   'allocated_construction',
+  'allocated_personal',
 ]
 
 export const EXCEPTION_STATUSES = ['under_repair', 'pending_replacement']
@@ -37,6 +40,7 @@ export const DEST_TYPE_LABELS = {
   incident: 'Sự cố',
   construction: 'Thi công',
   repair: 'Sửa chữa',
+  personal: 'Cá nhân',
 }
 
 export const CONDITION_LABELS = {
@@ -84,4 +88,5 @@ export const DEST_TYPE_COLORS = {
   incident: 'purple',
   construction: 'geekblue',
   repair: 'orange',
+  personal: 'lime',
 }
