@@ -1,10 +1,14 @@
-import { Card } from 'antd'
+import { useState } from 'react'
+import { Card, FloatButton } from 'antd'
+import { PlusOutlined } from '@ant-design/icons'
 import './constructionWork.css'
 import { useConstructionWork } from './hooks/useConstructionWork'
+import { useIsMobile } from '../../hooks/useIsMobile'
 import ConstructionWorkStatsBar from './components/ConstructionWorkStatsBar'
 import ConstructionWorkToolbar from './components/ConstructionWorkToolbar'
 import ConstructionWorkFilters from './components/ConstructionWorkFilters'
 import ConstructionWorkList from './components/ConstructionWorkList'
+import ConstructionWorkMobileList from './components/ConstructionWorkMobileList'
 import ConstructionWorkFormModal from './components/ConstructionWorkFormModal'
 import ConstructionWorkViewModal from './components/ConstructionWorkViewModal'
 import ConstructionWorkWarrantyModal from './components/ConstructionWorkWarrantyModal'
@@ -17,11 +21,15 @@ const cardStyle = {
 }
 
 const ConstructionWorkPage = () => {
+  const isMobile = useIsMobile()
+  const [mobileListView, setMobileListView] = useState(true) // true = danh sách (mặc định mobile)
   const { canCreate } = useModulePermission('assignments_construction')
   const {
     loading,
     sortedConstructionWorks,
     users,
+    leaderUsers,
+    isProjectManager,
     modalVisible,
     viewModalVisible,
     editingWork,
@@ -73,56 +81,93 @@ const ConstructionWorkPage = () => {
     handleExportPDF,
   } = useConstructionWork()
 
+  const listProps = {
+    data: sortedConstructionWorks,
+    users,
+    loading,
+    pagination,
+    onPaginationChange: setPagination,
+    onView: handleView,
+    onEdit: handleEdit,
+    onDelete: handleDelete,
+    onComplete: handleComplete,
+    onConvertToWarranty: openWarrantyModal,
+    onOpenDocuments: openWorkDocuments,
+  }
+
+  const toolbar = (
+    <ConstructionWorkToolbar
+      onAdd={handleAdd}
+      onRefresh={fetchConstructionWorks}
+      onPrint={handlePrint}
+      onExportExcel={handleExportExcel}
+      onExportPDF={handleExportPDF}
+      exportLoading={exportLoading}
+      activeOperatingYear={activeOperatingYear}
+      onOperatingYearChange={setActiveOperatingYear}
+      operatingYearsList={operatingYearsList}
+      canCreate={canCreate}
+      isMobile={isMobile}
+      mobileListView={mobileListView}
+      onToggleMobileListView={() => setMobileListView((v) => !v)}
+    />
+  )
+
+  const filterBar = (
+    <ConstructionWorkFilters
+      filters={filters}
+      keywordOptions={keywordSuggestOptions}
+      users={users}
+      leaderUsers={leaderUsers}
+      hideLeaderFilter={isProjectManager}
+      onFilterChange={handleFilterChange}
+      onReset={handleReset}
+      isMobile={isMobile}
+    />
+  )
+
   return (
-    <div className="construction-work-page">
+    <div className={`construction-work-page${isMobile ? ' construction-work-page-mobile' : ''}`}>
       <ConstructionWorkStatsBar statusCounts={statusCounts} />
 
-      <Card className="fade-in glass" style={{ ...cardStyle, marginBottom: 16 }}>
-        <ConstructionWorkToolbar
-          onAdd={handleAdd}
-          onRefresh={fetchConstructionWorks}
-          onPrint={handlePrint}
-          onExportExcel={handleExportExcel}
-          onExportPDF={handleExportPDF}
-          exportLoading={exportLoading}
-          activeOperatingYear={activeOperatingYear}
-          onOperatingYearChange={setActiveOperatingYear}
-          operatingYearsList={operatingYearsList}
-          canCreate={canCreate}
-        />
-        <div style={{ marginTop: 12 }}>
-          <ConstructionWorkFilters
-            filters={filters}
-            keywordOptions={keywordSuggestOptions}
-            users={users}
-            onFilterChange={handleFilterChange}
-            onReset={handleReset}
-          />
+      {isMobile ? (
+        <div className="cw-mobile-controls fade-in">
+          {toolbar}
+          {filterBar}
         </div>
-      </Card>
+      ) : (
+        <Card className="fade-in glass" style={{ ...cardStyle, marginBottom: 16 }}>
+          {toolbar}
+          <div style={{ marginTop: 12 }}>{filterBar}</div>
+        </Card>
+      )}
 
-      <Card className="fade-in glass construction-work-table-card" style={cardStyle}>
-        <ConstructionWorkList
-          data={sortedConstructionWorks}
-          users={users}
-          loading={loading}
-          pagination={pagination}
-          stickyOffsetHeader={64}
-          onPaginationChange={setPagination}
-          onView={handleView}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          onComplete={handleComplete}
-          onConvertToWarranty={openWarrantyModal}
-          onOpenDocuments={openWorkDocuments}
+      {isMobile ? (
+        <div className="cw-mobile-list-wrap fade-in">
+          <ConstructionWorkMobileList {...listProps} listView={mobileListView} />
+        </div>
+      ) : (
+        <Card className="fade-in glass construction-work-table-card" style={cardStyle}>
+          <ConstructionWorkList {...listProps} stickyOffsetHeader={64} />
+        </Card>
+      )}
+
+      {isMobile && canCreate && (
+        <FloatButton
+          type="primary"
+          icon={<PlusOutlined />}
+          tooltip="Thêm công việc thi công"
+          onClick={handleAdd}
         />
-      </Card>
+      )}
 
       <ConstructionWorkFormModal
         open={modalVisible}
         editingWork={editingWork}
         form={form}
         users={users}
+        leaderUsers={leaderUsers}
+        isProjectManager={isProjectManager}
         buildingOptions={buildingSuggestOptions}
         systemOptions={systemSuggestOptions}
         pendingFiles={pendingFiles}
@@ -132,6 +177,7 @@ const ConstructionWorkPage = () => {
         onMarkFileDelete={(id) => setFilesToDelete((prev) => [...prev, id])}
         onCancel={closeFormModal}
         onSubmit={handleSubmit}
+        isMobile={isMobile}
       />
 
       <ConstructionWorkViewModal
@@ -141,6 +187,7 @@ const ConstructionWorkPage = () => {
         files={viewFiles}
         filesLoading={viewFilesLoading}
         onClose={closeViewModal}
+        isMobile={isMobile}
       />
 
       <ConstructionWorkWarrantyModal

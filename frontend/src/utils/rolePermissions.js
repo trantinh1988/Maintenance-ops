@@ -25,7 +25,15 @@ export function fullPermissions() {
 }
 
 export function projectManagerPermissions() {
-  const enabled = new Set(['projects:view', 'projects:create', 'projects:edit'])
+  const enabled = new Set([
+    'construction_overview:view',
+    'projects:view',
+    'projects:create',
+    'projects:edit',
+    'assignments_construction:view',
+    'assignments_construction:create',
+    'assignments_construction:edit',
+  ])
   return buildModulePermissions(enabled)
 }
 
@@ -87,7 +95,7 @@ export const SYSTEM_ROLE_DEFAULTS = [
   {
     code: 'project_manager',
     name: 'Quản lý dự án',
-    description: 'Chỉ truy cập module Quản lý Dự Án được phân công',
+    description: 'Chỉ truy cập Dự án / Hạng mục nhỏ được phân công (Người phụ trách)',
     color: 'purple',
     permissions: projectManagerPermissions(),
   },

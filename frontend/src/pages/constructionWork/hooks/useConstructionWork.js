@@ -3,6 +3,8 @@ import { Form, message } from 'antd'
 import dayjs from 'dayjs'
 import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../../../utils/api'
 import { filterTechnicianUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
+import { isProjectManagerRole } from '../../../utils/permissions'
+import { useAuthStore } from '../../../store/authStore'
 import {
   useOperatingYears,
   useAllBuildings,
@@ -14,6 +16,35 @@ import {
   exportConstructionWorkExcel,
   exportConstructionWorkPDF,
 } from '../utils/exportUtils'
+
+/** Vai trò được chọn làm Người phụ trách (Hạng mục nhỏ) */
+export const CONSTRUCTION_LEADER_ROLES = ['admin', 'manager', 'project_full', 'project_manager']
+
+function filterConstructionLeaderUsers(users = []) {
+  return (users || []).filter(
+    (u) =>
+      u &&
+      u.status === 'active' &&
+      !u.is_terminated &&
+      CONSTRUCTION_LEADER_ROLES.includes(u.role)
+  )
+}
+
+function formatConstructionWorkApiError(error, fallback = 'Lỗi không xác định') {
+  const data = error?.response?.data
+  if (!data) return fallback
+  if (typeof data === 'string') return data
+  if (data.name) {
+    const msg = Array.isArray(data.name) ? data.name[0] : data.name
+    if (msg) return msg
+  }
+  if (data.detail) return data.detail
+  try {
+    return JSON.stringify(data)
+  } catch {
+    return fallback
+  }
+}
 
 const getInitialOperatingYear = () => {
   try {
@@ -96,9 +127,12 @@ function normalizeDateForForm(dateValue, defaultHour) {
 }
 
 export function useConstructionWork() {
+  const user = useAuthStore((s) => s.user)
+  const isProjectManager = isProjectManagerRole(user)
   const [loading, setLoading] = useState(false)
   const [constructionWorks, setConstructionWorks] = useState([])
   const [users, setUsers] = useState([])
+  const [leaderUsers, setLeaderUsers] = useState([])
   const [modalVisible, setModalVisible] = useState(false)
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [editingWork, setEditingWork] = useState(null)
@@ -221,10 +255,13 @@ export function useConstructionWork() {
   const fetchUsers = useCallback(async () => {
     try {
       const response = await api.get('/users', { params: { status: 'active' } })
-      setUsers(filterTechDepartmentUsers(getResponseData(response) || []))
+      const allUsers = getResponseData(response) || []
+      setUsers(filterTechDepartmentUsers(allUsers))
+      setLeaderUsers(filterConstructionLeaderUsers(allUsers))
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])
+      setLeaderUsers([])
     }
   }, [])
 
@@ -336,6 +373,9 @@ export function useConstructionWork() {
     setEditingWork(null)
     form.resetFields()
     resetFileState()
+    if (isProjectManager && user?.id) {
+      form.setFieldsValue({ leader: user.id })
+    }
     setModalVisible(true)
   }
 
@@ -348,8 +388,12 @@ export function useConstructionWork() {
       ...record,
       building_name: record.building_name || '',
       employee: employeeValue,
+      leader: isProjectManager && user?.id ? user.id : record.leader || record.leader_id || null,
       start_date: normalizeDateForForm(record.start_date, 8),
       end_date: normalizeDateForForm(record.end_date, 17),
+      excluded_dates: (Array.isArray(record.excluded_dates) ? record.excluded_dates : [])
+        .map((d) => dayjs(d))
+        .filter((d) => d.isValid()),
     })
     setModalVisible(true)
     try {
@@ -482,12 +526,26 @@ export function useConstructionWork() {
           : []
 
       const { employee, ...restValues } = values
+      const startKey = values.start_date?.isValid?.()
+        ? values.start_date.format('YYYY-MM-DD')
+        : null
+      const endKey = values.end_date?.isValid?.()
+        ? values.end_date.format('YYYY-MM-DD')
+        : null
+      const excludedDates = (Array.isArray(values.excluded_dates) ? values.excluded_dates : [])
+        .map((d) => (dayjs.isDayjs(d) ? d : dayjs(d)))
+        .filter((d) => d.isValid())
+        .map((d) => d.format('YYYY-MM-DD'))
+        .filter((d) => (!startKey || d >= startKey) && (!endKey || d <= endKey))
+      const uniqueExcluded = [...new Set(excludedDates)].sort()
+
       const baseData = {
         ...restValues,
         building_name: values.building_name || '',
-        leader: values.leader || null,
+        leader: isProjectManager && user?.id ? user.id : values.leader || null,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DDTHH:mm:ss') : null,
         end_date: values.end_date ? values.end_date.format('YYYY-MM-DDTHH:mm:ss') : null,
+        excluded_dates: uniqueExcluded,
       }
 
       if (editingWork) {
@@ -518,13 +576,9 @@ export function useConstructionWork() {
           }
         } catch (error) {
           console.error('[ConstructionWork] Error updating record:', error)
-          const errorDetail =
-            error.response?.data?.detail ||
-            (typeof error.response?.data === 'string'
-              ? error.response.data
-              : JSON.stringify(error.response?.data)) ||
-            'Lỗi không xác định'
-          message.error(`Lỗi khi cập nhật công việc thi công: ${errorDetail}`)
+          message.error(
+            `Lỗi khi cập nhật công việc thi công: ${formatConstructionWorkApiError(error)}`
+          )
           return
         }
 
@@ -561,13 +615,9 @@ export function useConstructionWork() {
           }
         } catch (error) {
           console.error('[ConstructionWork] Error creating record:', error)
-          const errorDetail =
-            error.response?.data?.detail ||
-            (typeof error.response?.data === 'string'
-              ? error.response.data
-              : JSON.stringify(error.response?.data)) ||
-            'Lỗi không xác định'
-          message.error(`Lỗi khi tạo công việc thi công: ${errorDetail}`)
+          message.error(
+            `Lỗi khi tạo công việc thi công: ${formatConstructionWorkApiError(error)}`
+          )
           return
         }
 
@@ -609,6 +659,8 @@ export function useConstructionWork() {
     constructionWorks,
     sortedConstructionWorks,
     users,
+    leaderUsers,
+    isProjectManager,
     modalVisible,
     viewModalVisible,
     editingWork,

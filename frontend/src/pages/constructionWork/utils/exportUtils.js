@@ -21,7 +21,12 @@ function formatDateLines(startDate, endDate, separator = '\n') {
 function formatTimelineLabel(item) {
   if (item.status === 'completed') return '100%'
   if (!item.start_date || !item.end_date) return '-'
-  return `${getConstructionTimelineProgress(item.start_date, item.end_date, item.status)}%`
+  return `${getConstructionTimelineProgress(
+    item.start_date,
+    item.end_date,
+    item.status,
+    item.excluded_dates
+  )}%`
 }
 
 function buildExportRows(constructionWorks, users, dateSeparator = '\n') {

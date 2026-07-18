@@ -21,6 +21,7 @@ const ConstructionWorkViewModal = ({
   files = [],
   filesLoading = false,
   onClose,
+  isMobile = false,
 }) => {
   const startText = formatDateTime(viewingWork?.start_date)
   const endText = formatDateTime(viewingWork?.end_date)
@@ -33,8 +34,14 @@ const ConstructionWorkViewModal = ({
       onCancel={onClose}
       centered
       destroyOnClose
-      width={720}
-      styles={{ body: { overflow: 'auto', maxHeight: '70vh', padding: '12px 20px 8px' } }}
+      width={isMobile ? '100%' : 720}
+      styles={{
+        body: {
+          overflow: 'auto',
+          maxHeight: isMobile ? '75vh' : '70vh',
+          padding: isMobile ? '12px 14px 8px' : '12px 20px 8px',
+        },
+      }}
       footer={[
         <Button key="close" size="small" onClick={onClose}>
           Đóng
@@ -46,7 +53,7 @@ const ConstructionWorkViewModal = ({
           <Descriptions
             bordered
             size="small"
-            column={2}
+            column={isMobile ? 1 : 2}
             className="construction-work-detail-descriptions"
           >
             <Descriptions.Item label="Mã Công Trình">{viewingWork.name || '-'}</Descriptions.Item>
@@ -73,6 +80,14 @@ const ConstructionWorkViewModal = ({
               ) : (
                 '-'
               )}
+            </Descriptions.Item>
+
+            <Descriptions.Item label="Ngày tạm ngưng" span={2}>
+              {Array.isArray(viewingWork.excluded_dates) && viewingWork.excluded_dates.length > 0
+                ? viewingWork.excluded_dates
+                    .map((d) => (dayjs(d).isValid() ? dayjs(d).format('DD/MM/YYYY') : d))
+                    .join(', ')
+                : '-'}
             </Descriptions.Item>
 
             <Descriptions.Item label="Mô tả" span={2}>

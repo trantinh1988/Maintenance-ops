@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AutoComplete, Button, Card, Col, DatePicker, Input, Row, Select, Space, Tooltip } from 'antd'
+import { AutoComplete, Button, Col, DatePicker, Input, Row, Select, Space, Tooltip } from 'antd'
 import {
   CalendarOutlined,
   ReloadOutlined,
@@ -12,7 +12,7 @@ const filterSuggestOption = (inputValue, option) =>
     .toLowerCase()
     .includes(String(inputValue || '').toLowerCase().trim())
 
-const KeywordSuggest = ({ value, options, placeholder, onCommit }) => {
+const KeywordSuggest = ({ value, options, placeholder, onCommit, size = 'middle' }) => {
   const [draft, setDraft] = useState(value || '')
   const debounceRef = useRef(null)
 
@@ -42,137 +42,180 @@ const KeywordSuggest = ({ value, options, placeholder, onCommit }) => {
       options={(options || []).map((name) => ({ value: name }))}
       placeholder={placeholder}
       filterOption={filterSuggestOption}
-      size="middle"
+      size={size}
       onChange={handleChange}
       onSelect={commit}
       onBlur={() => commit(draft)}
     >
-      <Input prefix={<SearchOutlined style={{ color: '#bbb' }} />} allowClear size="middle" />
+      <Input prefix={<SearchOutlined style={{ color: '#bbb' }} />} allowClear size={size} />
     </AutoComplete>
   )
 }
+
+const STATUS_OPTIONS = [
+  { label: 'Chưa bắt đầu', value: 'pending' },
+  { label: 'Đang thực hiện', value: 'in_progress' },
+  { label: 'Hoàn thành', value: 'completed' },
+  { label: 'Đã hủy', value: 'cancelled' },
+]
 
 const ConstructionWorkFilters = ({
   filters,
   keywordOptions = [],
   users,
+  leaderUsers,
+  hideLeaderFilter = false,
   onFilterChange,
   onReset,
+  isMobile = false,
 }) => {
+  const leaderOptionsSource = leaderUsers || users
   const dateMode = filters.dateMode || 'day'
+  const controlSize = isMobile ? 'small' : 'middle'
+
+  const dateToggle = (
+    <Button.Group size={controlSize} className="cw-filter-date-toggle">
+      <Tooltip title="Lọc theo ngày">
+        <Button
+          type={dateMode === 'day' ? 'primary' : 'default'}
+          icon={<CalendarOutlined />}
+          onClick={() => onFilterChange('dateMode', 'day')}
+        >
+          {isMobile ? 'Ngày' : 'Ngày'}
+        </Button>
+      </Tooltip>
+      <Tooltip title="Lọc theo tháng / năm">
+        <Button
+          type={dateMode === 'month' ? 'primary' : 'default'}
+          icon={<ScheduleOutlined />}
+          onClick={() => onFilterChange('dateMode', 'month')}
+        >
+          {isMobile ? 'Tháng' : 'Tháng/Năm'}
+        </Button>
+      </Tooltip>
+    </Button.Group>
+  )
+
+  const datePicker =
+    dateMode === 'day' ? (
+      <DatePicker
+        style={{ width: '100%' }}
+        size={controlSize}
+        format="DD/MM/YYYY"
+        placeholder="Chọn ngày"
+        value={filters.filterDate}
+        onChange={(value) => onFilterChange('filterDate', value)}
+        allowClear
+      />
+    ) : (
+      <DatePicker
+        style={{ width: '100%' }}
+        size={controlSize}
+        picker="month"
+        format="MM/YYYY"
+        placeholder="Tháng/năm"
+        value={filters.filterMonth}
+        onChange={(value) => onFilterChange('filterMonth', value)}
+        allowClear
+      />
+    )
+
+  const keyword = (
+    <KeywordSuggest
+      value={filters.keyword}
+      options={keywordOptions}
+      placeholder={isMobile ? 'Mã CT / công trình / hệ thống' : 'Mã CT / Tên công trình / Hệ thống'}
+      onCommit={(value) => onFilterChange('keyword', value)}
+      size={controlSize}
+    />
+  )
+
+  const statusSelect = (
+    <Select
+      style={{ width: '100%' }}
+      placeholder="Trạng thái"
+      allowClear
+      value={filters.status || undefined}
+      onChange={(value) => onFilterChange('status', value ?? null)}
+      size={controlSize}
+      options={STATUS_OPTIONS}
+    />
+  )
+
+  const leaderSelect = !hideLeaderFilter ? (
+    <Select
+      style={{ width: '100%' }}
+      placeholder="Người phụ trách"
+      allowClear
+      value={filters.leader || undefined}
+      onChange={(value) => onFilterChange('leader', value ?? null)}
+      size={controlSize}
+      showSearch
+      optionFilterProp="label"
+      filterOption={(input, option) =>
+        (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
+      }
+      options={leaderOptionsSource.map((user) => ({
+        label: user.full_name || user.username || `User ${user.id}`,
+        value: user.id,
+      }))}
+    />
+  ) : null
+
+  const resetBtn = isMobile ? (
+    <Tooltip title="Đặt lại bộ lọc">
+      <Button icon={<ReloadOutlined />} onClick={onReset} size={controlSize} block />
+    </Tooltip>
+  ) : (
+    <Button icon={<ReloadOutlined />} onClick={onReset} size={controlSize}>
+      Đặt lại
+    </Button>
+  )
+
+  if (isMobile) {
+    return (
+      <div className="cw-filters cw-filters-mobile">
+        <Row gutter={[8, 8]}>
+          <Col span={24}>{keyword}</Col>
+          <Col span={14}>{dateToggle}</Col>
+          <Col span={10}>{datePicker}</Col>
+          {!hideLeaderFilter && <Col span={12}>{leaderSelect}</Col>}
+          <Col span={hideLeaderFilter ? 18 : 8}>{statusSelect}</Col>
+          <Col span={hideLeaderFilter ? 6 : 4}>{resetBtn}</Col>
+        </Row>
+      </div>
+    )
+  }
 
   return (
-    <Card
-      size="small"
-      className="fade-in glass"
-      style={{
-        marginBottom: 0,
-        borderRadius: 12,
-        boxShadow: 'none',
-        backgroundColor: '#f5f5f5',
-      }}
-    >
+    <div className="cw-filters">
       <Row gutter={[12, 12]} align="middle">
         <Col xs={24} sm={24} md={10} lg={8} xl={7}>
           <Space size={6} style={{ width: '100%' }} wrap>
-            <Button.Group size="middle">
-              <Tooltip title="Lọc theo ngày bất kỳ">
-                <Button
-                  type={dateMode === 'day' ? 'primary' : 'default'}
-                  icon={<CalendarOutlined />}
-                  onClick={() => onFilterChange('dateMode', 'day')}
-                >
-                  Ngày
-                </Button>
-              </Tooltip>
-              <Tooltip title="Lọc theo tháng / năm">
-                <Button
-                  type={dateMode === 'month' ? 'primary' : 'default'}
-                  icon={<ScheduleOutlined />}
-                  onClick={() => onFilterChange('dateMode', 'month')}
-                >
-                  Tháng/Năm
-                </Button>
-              </Tooltip>
-            </Button.Group>
-            {dateMode === 'day' ? (
-              <DatePicker
-                style={{ minWidth: 140, flex: 1 }}
-                size="middle"
-                format="DD/MM/YYYY"
-                placeholder="Chọn ngày"
-                value={filters.filterDate}
-                onChange={(value) => onFilterChange('filterDate', value)}
-                allowClear
-              />
-            ) : (
-              <DatePicker
-                style={{ minWidth: 140, flex: 1 }}
-                size="middle"
-                picker="month"
-                format="MM/YYYY"
-                placeholder="Chọn tháng/năm"
-                value={filters.filterMonth}
-                onChange={(value) => onFilterChange('filterMonth', value)}
-                allowClear
-              />
-            )}
+            {dateToggle}
+            <div style={{ minWidth: 140, flex: 1 }}>{datePicker}</div>
           </Space>
         </Col>
 
         <Col xs={24} sm={24} md={14} lg={8} xl={8}>
-          <KeywordSuggest
-            value={filters.keyword}
-            options={keywordOptions}
-            placeholder="Mã CT / Tên công trình / Hệ thống"
-            onCommit={(value) => onFilterChange('keyword', value)}
-          />
+          {keyword}
         </Col>
 
-        <Col xs={24} sm={12} md={8} lg={4} xl={4}>
-          <Select
-            style={{ width: '100%' }}
-            placeholder="Người phụ trách"
-            allowClear
-            value={filters.leader || undefined}
-            onChange={(value) => onFilterChange('leader', value ?? null)}
-            size="middle"
-            showSearch
-            optionFilterProp="label"
-            filterOption={(input, option) =>
-              (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
-            }
-            options={users.map((user) => ({
-              label: user.full_name || user.username || `User ${user.id}`,
-              value: user.id,
-            }))}
-          />
-        </Col>
+        {!hideLeaderFilter && (
+          <Col xs={24} sm={12} md={8} lg={4} xl={4}>
+            {leaderSelect}
+          </Col>
+        )}
 
         <Col xs={24} sm={12} md={8} lg={3} xl={3}>
-          <Select
-            style={{ width: '100%' }}
-            placeholder="Trạng thái"
-            allowClear
-            value={filters.status || undefined}
-            onChange={(value) => onFilterChange('status', value ?? null)}
-            size="middle"
-            options={[
-              { label: 'Chưa bắt đầu', value: 'pending' },
-              { label: 'Đang thực hiện', value: 'in_progress' },
-              { label: 'Hoàn thành', value: 'completed' },
-              { label: 'Đã hủy', value: 'cancelled' },
-            ]}
-          />
+          {statusSelect}
         </Col>
 
         <Col xs={24} sm={12} md={8} lg={3} xl={2} flex="0 0 auto">
-          <Button icon={<ReloadOutlined />} onClick={onReset} size="middle">
-            Đặt lại
-          </Button>
+          {resetBtn}
         </Col>
       </Row>
-    </Card>
+    </div>
   )
 }
 

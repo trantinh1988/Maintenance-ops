@@ -20,6 +20,13 @@
   min-height: 28px;
 }
 
+.construction-overview-toolbar-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .construction-overview-title {
   font-size: 15px;
   line-height: 1.2;
@@ -284,32 +291,200 @@
   text-align: right;
 }
 
+/* Mobile — cuộn dọc, thẻ KPI 3 cột, biểu đồ xếp dọc */
 @media (max-width: 768px) {
-  .construction-overview-page {
+  .construction-overview-page,
+  .construction-overview-page.is-mobile {
+    --overview-gap: 10px;
     height: auto;
     max-height: none;
     overflow: auto;
+    overflow-x: hidden;
+    padding-bottom: 16px;
   }
 
-  .construction-overview-panels.is-stacked {
-    grid-template-rows: auto auto;
+  .construction-overview-toolbar,
+  .construction-overview-toolbar.is-mobile {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    min-height: 0;
+  }
+
+  .construction-overview-title {
+    font-size: 16px;
+    white-space: normal;
+  }
+
+  .construction-overview-toolbar-filters {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr auto;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .construction-overview-toolbar-filters .ant-select {
+    min-width: 0;
+  }
+
+  .construction-overview-refresh-btn {
+    width: 36px;
+    padding-inline: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .construction-overview-panels,
+  .construction-overview-panels.is-stacked,
+  .construction-overview-panels.is-mobile {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow: visible;
+    min-height: 0;
+  }
+
+  .construction-overview-section,
+  .construction-overview-section.is-mobile {
+    height: auto;
+    overflow: visible;
+  }
+
+  .construction-overview-section > .ant-card-head {
+    min-height: 40px;
+    padding: 0 12px;
+  }
+
+  .construction-overview-section > .ant-card-body {
+    padding: 10px 10px 12px;
+    overflow: visible;
+  }
+
+  .construction-overview-panel-body {
+    gap: 10px;
+    overflow: visible;
+  }
+
+  /* KPI: 3 cột (thay vì 6–7 cột desktop) */
+  .construction-overview-stats,
+  .construction-overview-stats.is-row-7,
+  .construction-overview-stats.is-row-6,
+  .construction-overview-stats.is-mobile {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .construction-overview-stats.is-row-7 .construction-overview-stat-card .ant-card-body,
+  .construction-overview-stats.is-row-6 .construction-overview-stat-card .ant-card-body,
+  .construction-overview-stats.is-mobile .construction-overview-stat-card .ant-card-body {
+    padding: 8px 8px !important;
+  }
+
+  .construction-overview-stat-card.ant-card {
+    border-radius: 10px;
+    min-height: 56px;
   }
 
   .construction-overview-charts {
-    min-height: 200px;
+    min-height: 0;
+    overflow: visible;
   }
 
-  .construction-overview-chart-box.is-combined {
+  .construction-overview-chart-box {
+    height: auto;
+    padding: 12px 10px;
+  }
+
+  .construction-overview-chart-box.is-combined,
+  .construction-overview-chart-box.is-combined.is-mobile {
     grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .status-donut-wrap {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: flex-start;
+    height: auto;
+  }
+
+  .status-donut-wrap.is-stacked-legend {
+    flex-direction: column;
+    align-items: center;
     gap: 12px;
   }
 
-  .status-donut-wrap.is-fill-height svg {
-    height: 160px;
-    max-width: 160px;
+  .status-donut-wrap.is-stacked-legend svg {
+    width: 140px;
+    height: 140px;
+    max-width: 140px;
+    max-height: 140px;
+    flex: none;
+  }
+
+  .status-donut-wrap.is-stacked-legend .status-donut-legend {
+    width: 100%;
+    height: auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 10px;
+    justify-content: stretch;
+  }
+
+  .status-donut-value {
+    font-size: 18px;
+  }
+
+  .status-donut-label {
+    font-size: 11px;
+  }
+
+  .status-donut-legend-item {
+    font-size: 11px;
+    gap: 6px;
+  }
+
+  .status-bar-chart {
+    height: auto;
+    gap: 10px;
+    justify-content: flex-start;
   }
 
   .status-bar-row {
-    grid-template-columns: 84px minmax(0, 1fr) 28px;
+    grid-template-columns: minmax(72px, 96px) minmax(0, 1fr) 28px;
+    gap: 8px;
+  }
+
+  .status-bar-label {
+    font-size: 11px;
+  }
+
+  .status-bar-track {
+    height: 10px;
+  }
+
+  .status-bar-value {
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 380px) {
+  .construction-overview-stats,
+  .construction-overview-stats.is-row-7,
+  .construction-overview-stats.is-row-6,
+  .construction-overview-stats.is-mobile {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .construction-overview-toolbar-filters {
+    grid-template-columns: 1fr 1fr auto;
+  }
+
+  .status-donut-wrap.is-stacked-legend .status-donut-legend {
+    grid-template-columns: 1fr;
   }
 }

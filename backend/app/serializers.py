@@ -1921,6 +1921,18 @@ class ConstructionWorkSerializer(serializers.ModelSerializer):
         
         return assignments
 
+    def validate_name(self, value):
+        """Mã Công Trình không được trùng (không phân biệt hoa thường, bỏ khoảng trắng đầu/cuối)."""
+        name = (value or '').strip()
+        if not name:
+            raise serializers.ValidationError('Vui lòng nhập mã công trình')
+        qs = ConstructionWork.objects.filter(name__iexact=name)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError('Mã công trình đã tồn tại')
+        return name
+
     def validate(self, attrs):
         return _normalize_schedule_json_fields(attrs)
 

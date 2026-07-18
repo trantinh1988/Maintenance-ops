@@ -9,6 +9,7 @@ const StatusDonutChart = ({
   centerLabel,
   centerValue,
   fillHeight = false,
+  stackedLegend = false,
 }) => {
   const total = items.reduce((sum, item) => sum + (Number(item.value) || 0), 0)
   const radius = (size - thickness) / 2
@@ -34,7 +35,9 @@ const StatusDonutChart = ({
     : []
 
   return (
-    <div className={`status-donut-wrap${fillHeight ? ' is-fill-height' : ''}`}>
+    <div
+      className={`status-donut-wrap${fillHeight ? ' is-fill-height' : ''}${stackedLegend ? ' is-stacked-legend' : ''}`}
+    >
       <svg
         width={size}
         height={size}

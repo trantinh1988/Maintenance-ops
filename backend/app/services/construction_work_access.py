@@ -1,0 +1,66 @@
+"""
+Hạng mục nhỏ (ConstructionWork) access — project_manager scoped by leader.
+"""
+from __future__ import annotations
+
+from rest_framework.exceptions import PermissionDenied
+
+from app.constants import ErrorMessages
+from app.models import ConstructionWork
+from app.services.project_access import is_elevated_project_role, is_project_manager_role
+
+
+def filter_construction_works_queryset_for_user(queryset, user):
+    """project_manager chỉ thấy hạng mục mình là Người phụ trách."""
+    if not user or not user.is_authenticated:
+        return queryset.none()
+    if is_elevated_project_role(user):
+        return queryset
+    if is_project_manager_role(user):
+        return queryset.filter(leader_id=user.id)
+    return queryset
+
+
+def can_view_construction_work(user, work: ConstructionWork) -> bool:
+    if not user or not user.is_authenticated or work is None:
+        return False
+    if is_elevated_project_role(user):
+        return True
+    if is_project_manager_role(user):
+        return work.leader_id == user.id
+    return True
+
+
+def can_edit_construction_work(user, work: ConstructionWork) -> bool:
+    if not user or not user.is_authenticated or work is None:
+        return False
+    if is_elevated_project_role(user):
+        return True
+    if is_project_manager_role(user):
+        return work.leader_id == user.id
+    return True
+
+
+def can_delete_construction_work(user, work: ConstructionWork) -> bool:
+    if not user or not user.is_authenticated or work is None:
+        return False
+    if is_project_manager_role(user):
+        return False
+    if is_elevated_project_role(user):
+        return True
+    return True
+
+
+def ensure_can_view_construction_work(user, work: ConstructionWork) -> None:
+    if not can_view_construction_work(user, work):
+        raise PermissionDenied(ErrorMessages.PERMISSION_DENIED)
+
+
+def ensure_can_edit_construction_work(user, work: ConstructionWork) -> None:
+    if not can_edit_construction_work(user, work):
+        raise PermissionDenied(ErrorMessages.PERMISSION_DENIED)
+
+
+def ensure_can_delete_construction_work(user, work: ConstructionWork) -> None:
+    if not can_delete_construction_work(user, work):
+        raise PermissionDenied(ErrorMessages.PERMISSION_DENIED)

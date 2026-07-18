@@ -121,18 +121,31 @@ const AppLayout = () => {
   const [materialsOverdueItems, setMaterialsOverdueItems] = useState([])
   const [openIncidents, setOpenIncidents] = useState([])
   const [recentRepairs, setRecentRepairs] = useState([])
+  const [newAssignedProjects, setNewAssignedProjects] = useState([])
+  const [newAssignedConstructionWorks, setNewAssignedConstructionWorks] = useState([])
   const [notificationLoading, setNotificationLoading] = useState(false)
   const [unreadIncidentsCount, setUnreadIncidentsCount] = useState(0)
   const [unreadRepairsCount, setUnreadRepairsCount] = useState(0)
+  const [unreadProjectsCount, setUnreadProjectsCount] = useState(0)
+  const [unreadConstructionWorksCount, setUnreadConstructionWorksCount] = useState(0)
   const soundArmedRef = useRef(false)
   const notificationsFetchingRef = useRef(false)
   const notificationsBackoffUntilRef = useRef(0)
   // Ref để tránh ghi đè overdue count khi fetch mới đang chạy
   const overdueLoadedRef = useRef(false)
   const isWarehouseKeeper = isWarehouseKeeperRole(user)
+  const isProjectManager = isProjectManagerRole(user)
 
   const LAST_SEEN_INCIDENT_TS_KEY = 'mo_last_seen_incident_ts'
   const LAST_SEEN_REPAIR_TS_KEY = 'mo_last_seen_repair_ts'
+  const LAST_SEEN_PROJECT_TS_KEY = 'mo_last_seen_project_ts'
+  const LAST_SEEN_CONSTRUCTION_TS_KEY = 'mo_last_seen_construction_ts'
+
+  const itemCreatedTs = (obj) => {
+    const created = obj?.created_at ? dayjs(obj.created_at) : null
+    if (created && created.isValid()) return created.valueOf()
+    return 0
+  }
 
   const safeReadLastSeen = (key) => {
     try {
@@ -281,26 +294,140 @@ const AppLayout = () => {
     }
   }
 
-  // Fetch notification — trì hoãn lần đầu; refresh mỗi 5 phút (chỉ khi tab hiển thị)
+  // Fetch notification — trì hoãn lần đầu; PM poll 60s, còn lại 5 phút (chỉ khi tab hiển thị)
   useEffect(() => {
     if (!user) return undefined
+    const isPm = isProjectManagerRole(user)
     const initialDelay = setTimeout(() => {
       fetchNotifications()
-    }, isWarehouseKeeperRole(user) ? 800 : 4000)
+    }, isWarehouseKeeperRole(user) ? 800 : isPm ? 1500 : 4000)
     const clearPoll = setVisibleInterval(() => {
       if (!notificationsFetchingRef.current) fetchNotifications()
-    }, 5 * 60 * 1000)
+    }, isPm ? 60 * 1000 : 5 * 60 * 1000)
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && !notificationsFetchingRef.current) {
+        fetchNotifications()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+
     return () => {
       clearTimeout(initialDelay)
       clearPoll()
+      document.removeEventListener('visibilitychange', onVisible)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- poll theo user.role; fetchNotifications đọc user mới nhất mỗi lần gọi từ interval sau remount effect
-  }, [user?.role])
+  }, [user?.role, user?.id])
+
+  const fetchAssignmentNotifications = async () => {
+    let lastSeenProjectTs = safeReadLastSeen(LAST_SEEN_PROJECT_TS_KEY)
+    let lastSeenConstructionTs = safeReadLastSeen(LAST_SEEN_CONSTRUCTION_TS_KEY)
+
+    // Lần đầu: mốc "đã xem" = hiện tại để không đổ toàn bộ dữ liệu cũ vào chuông
+    if (!lastSeenProjectTs && !lastSeenConstructionTs) {
+      const now = Date.now()
+      safeWriteLastSeen(LAST_SEEN_PROJECT_TS_KEY, now)
+      safeWriteLastSeen(LAST_SEEN_CONSTRUCTION_TS_KEY, now)
+      setUnreadProjectsCount(0)
+      setUnreadConstructionWorksCount(0)
+      setNewAssignedProjects([])
+      setNewAssignedConstructionWorks([])
+      return
+    }
+
+    // Trừ 3s buffer tránh lệch giờ client/server làm miss bản ghi vừa tạo
+    const projectAfter = new Date(Math.max(0, (lastSeenProjectTs || 0) - 3000)).toISOString()
+    const workAfter = new Date(Math.max(0, (lastSeenConstructionTs || 0) - 3000)).toISOString()
+    let projects = []
+    let works = []
+
+    try {
+      const projectsRes = await api.get('/projects/', {
+        params: { page_size: 20, created_after: projectAfter },
+        timeout: 20000,
+      })
+      projects = parsePaginatedList(projectsRes).results
+    } catch (err) {
+      const backoff = computeBackoffUntilMs(err)
+      if (backoff) notificationsBackoffUntilRef.current = backoff
+    }
+
+    try {
+      const worksRes = await api.get('/construction-works/', {
+        params: {
+          page_size: 20,
+          leader: user.id,
+          created_after: workAfter,
+        },
+        timeout: 20000,
+      })
+      works = parsePaginatedList(worksRes).results
+    } catch (err) {
+      const backoff = computeBackoffUntilMs(err)
+      if (backoff) {
+        notificationsBackoffUntilRef.current = Math.max(
+          notificationsBackoffUntilRef.current,
+          backoff,
+        )
+      }
+    }
+
+    // Backend đã scope theo phụ trách; chỉ hiện mục mới hơn mốc đã xem.
+    // Dự án: bỏ qua bản ghi tự mình tạo (chỉ báo khi vai trò khác giao).
+    const unreadProjects = projects.filter((p) => {
+      const ts = itemCreatedTs(p)
+      if (!ts || ts <= lastSeenProjectTs) return false
+      const createdBy = p.created_by_id ?? p.created_by
+      if (createdBy != null && Number(createdBy) === Number(user.id)) return false
+      return true
+    })
+    const unreadWorks = works.filter((w) => {
+      const ts = itemCreatedTs(w)
+      return Boolean(ts && ts > lastSeenConstructionTs)
+    })
+
+    const prevUnreadTotal = unreadProjectsCount + unreadConstructionWorksCount
+    const nextUnreadTotal = unreadProjects.length + unreadWorks.length
+    if (nextUnreadTotal > prevUnreadTotal) tryBeep()
+
+    setUnreadProjectsCount(unreadProjects.length)
+    setUnreadConstructionWorksCount(unreadWorks.length)
+    setNewAssignedProjects(unreadProjects.slice(0, 5))
+    setNewAssignedConstructionWorks(unreadWorks.slice(0, 5))
+  }
 
   const fetchNotifications = async () => {
     if (notificationsFetchingRef.current) return
     if (shouldSkipFetchDueToBackoff(notificationsBackoffUntilRef.current)) return
     notificationsFetchingRef.current = true
+
+    // Quản lý dự án: chỉ thông báo dự án / hạng mục nhỏ mới được giao phụ trách
+    if (isProjectManagerRole(user)) {
+      try {
+        setNotificationLoading(true)
+        await fetchAssignmentNotifications()
+        setUnreadIncidentsCount(0)
+        setUnreadRepairsCount(0)
+        setOpenIncidents([])
+        setRecentRepairs([])
+        setOverdueCount(0)
+        setOverdueItems([])
+        setMaterialsOverdueCount(0)
+        setMaterialsOverdueItems([])
+      } catch (error) {
+        const backoff = computeBackoffUntilMs(error)
+        if (backoff) notificationsBackoffUntilRef.current = backoff
+        setUnreadProjectsCount(0)
+        setUnreadConstructionWorksCount(0)
+        setNewAssignedProjects([])
+        setNewAssignedConstructionWorks([])
+      } finally {
+        setNotificationLoading(false)
+        notificationsFetchingRef.current = false
+      }
+      return
+    }
 
     // Thủ kho: chỉ thông báo vật tư quá hạn (không gọi incidents/repairs/dashboard)
     if (isWarehouseKeeperRole(user)) {
@@ -445,17 +572,30 @@ const AppLayout = () => {
     }
   }
 
-  // Badge trên chuông: Thủ kho = vật tư quá hạn; còn lại = Sự cố + Sửa chữa mới
+  // Badge trên chuông:
+  // - Thủ kho = vật tư quá hạn
+  // - Quản lý dự án = dự án / hạng mục nhỏ mới được giao phụ trách
+  // - Còn lại = Sự cố + Sửa chữa mới
   const totalNotifications = isWarehouseKeeper
     ? materialsOverdueCount
-    : unreadIncidentsCount + unreadRepairsCount
+    : isProjectManager
+      ? unreadProjectsCount + unreadConstructionWorksCount
+      : unreadIncidentsCount + unreadRepairsCount
+
+  // Luôn hiện chuông (badge chỉ hiện khi có số > 0)
+  const showNotificationBell = true
+
+  const assignmentMenuCount = newAssignedProjects.length + newAssignedConstructionWorks.length
+  const menuNotificationCount = isProjectManager
+    ? Math.max(totalNotifications, assignmentMenuCount)
+    : totalNotifications
 
   const notificationMenuItems = [
     {
       key: 'header',
       label: (
         <div style={{ fontWeight: 'bold', padding: '8px 0' }}>
-          Thông báo ({totalNotifications})
+          Thông báo ({menuNotificationCount})
         </div>
       ),
       disabled: true,
@@ -463,7 +603,119 @@ const AppLayout = () => {
     {
       type: 'divider',
     },
-    ...(isWarehouseKeeper
+    ...(isProjectManager
+      ? [
+          // Dùng độ dài mảng (không dùng count) — count bị reset khi mở chuông để tắt badge
+          ...(newAssignedProjects.length > 0
+            ? [
+                {
+                  key: 'projects-header',
+                  label: (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontWeight: 600, color: '#1677ff' }}>
+                        <ProjectOutlined style={{ marginRight: 8 }} />
+                        Dự án mới
+                      </span>
+                      <Badge count={newAssignedProjects.length} style={{ backgroundColor: '#1677ff' }} />
+                    </div>
+                  ),
+                  disabled: true,
+                },
+              ]
+            : []),
+          ...newAssignedProjects.map((project, index) => ({
+            key: `project-${project.id || index}`,
+            label: (
+              <div style={{ padding: '4px 0' }}>
+                <div style={{ fontSize: 13, fontWeight: 500 }}>
+                  {project.name || project.code || 'Dự án'}
+                </div>
+                <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>
+                  {project.code ? `${project.code} • ` : ''}
+                  {project.created_at ? dayjs(project.created_at).format('DD/MM/YY HH:mm') : 'Mới giao phụ trách'}
+                </div>
+              </div>
+            ),
+            onClick: () => navigate(project.id ? `/projects/${project.id}` : '/projects'),
+          })),
+          ...(newAssignedProjects.length >= 5 && unreadProjectsCount > 5
+            ? [
+                {
+                  key: 'view-all-projects',
+                  label: (
+                    <div style={{ textAlign: 'center', color: '#1890ff', cursor: 'pointer' }}>
+                      Xem tất cả
+                    </div>
+                  ),
+                  onClick: () => navigate('/projects'),
+                },
+              ]
+            : []),
+          ...(newAssignedConstructionWorks.length > 0
+            ? [
+                ...(newAssignedProjects.length > 0 ? [{ type: 'divider' }] : []),
+                {
+                  key: 'construction-header',
+                  label: (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontWeight: 600, color: '#722ed1' }}>
+                        <BuildOutlined style={{ marginRight: 8 }} />
+                        Hạng mục nhỏ mới
+                      </span>
+                      <Badge
+                        count={newAssignedConstructionWorks.length}
+                        style={{ backgroundColor: '#722ed1' }}
+                      />
+                    </div>
+                  ),
+                  disabled: true,
+                },
+              ]
+            : []),
+          ...newAssignedConstructionWorks.map((work, index) => ({
+            key: `construction-${work.id || index}`,
+            label: (
+              <div style={{ padding: '4px 0' }}>
+                <div style={{ fontSize: 13, fontWeight: 500 }}>
+                  {work.name || work.building_name || 'Hạng mục nhỏ'}
+                </div>
+                <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>
+                  {work.building_name || '—'}
+                  {work.system ? ` • ${work.system}` : ''}
+                  {work.created_at ? ` • ${dayjs(work.created_at).format('DD/MM/YY HH:mm')}` : ''}
+                </div>
+              </div>
+            ),
+            onClick: () => navigate('/assignments/construction'),
+          })),
+          ...(newAssignedConstructionWorks.length >= 5 && unreadConstructionWorksCount > 5
+            ? [
+                {
+                  key: 'view-all-construction',
+                  label: (
+                    <div style={{ textAlign: 'center', color: '#1890ff', cursor: 'pointer' }}>
+                      Xem tất cả
+                    </div>
+                  ),
+                  onClick: () => navigate('/assignments/construction'),
+                },
+              ]
+            : []),
+          ...(newAssignedProjects.length === 0 && newAssignedConstructionWorks.length === 0
+            ? [
+                {
+                  key: 'no-notifications',
+                  label: (
+                    <div style={{ textAlign: 'center', color: '#999', padding: '20px 0' }}>
+                      Không có thông báo
+                    </div>
+                  ),
+                  disabled: true,
+                },
+              ]
+            : []),
+        ]
+      : isWarehouseKeeper
       ? [
           ...(materialsOverdueCount > 0
             ? [
@@ -892,7 +1144,7 @@ const AppLayout = () => {
             )}
           </div>
           <Space size={isMobile ? 'small' : 'large'} style={{ flexShrink: 0 }}>
-            {!isProjectManagerRole(user) && (
+            {showNotificationBell && (
             <Dropdown
               menu={{
                 items: notificationMenuItems,
@@ -901,15 +1153,33 @@ const AppLayout = () => {
               placement="bottomRight"
               trigger={['click']}
               onOpenChange={(open) => {
-                // Mở chuông -> coi như đã xem, reset thông báo mới
                 if (open) {
+                  // Mở chuông: tắt badge (count) nhưng GIỮ danh sách để dropdown còn hiển thị
                   const now = Date.now()
-                  safeWriteLastSeen(LAST_SEEN_INCIDENT_TS_KEY, now)
-                  safeWriteLastSeen(LAST_SEEN_REPAIR_TS_KEY, now)
-                  setUnreadIncidentsCount(0)
-                  setUnreadRepairsCount(0)
-                  // Arm sound if user clicks bell
+                  if (isProjectManager) {
+                    const latestProjectTs = Math.max(
+                      now,
+                      ...newAssignedProjects.map((p) => itemCreatedTs(p) || 0),
+                    )
+                    const latestWorkTs = Math.max(
+                      now,
+                      ...newAssignedConstructionWorks.map((w) => itemCreatedTs(w) || 0),
+                    )
+                    safeWriteLastSeen(LAST_SEEN_PROJECT_TS_KEY, latestProjectTs)
+                    safeWriteLastSeen(LAST_SEEN_CONSTRUCTION_TS_KEY, latestWorkTs)
+                    setUnreadProjectsCount(0)
+                    setUnreadConstructionWorksCount(0)
+                  } else {
+                    safeWriteLastSeen(LAST_SEEN_INCIDENT_TS_KEY, now)
+                    safeWriteLastSeen(LAST_SEEN_REPAIR_TS_KEY, now)
+                    setUnreadIncidentsCount(0)
+                    setUnreadRepairsCount(0)
+                  }
                   soundArmedRef.current = true
+                } else if (isProjectManager) {
+                  // Đóng chuông: xóa danh sách đã xem
+                  setNewAssignedProjects([])
+                  setNewAssignedConstructionWorks([])
                 }
               }}
             >

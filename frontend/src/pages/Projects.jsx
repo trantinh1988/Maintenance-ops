@@ -110,7 +110,7 @@ const Projects = () => {
     if (typeof window === 'undefined') return 'table'
     return window.matchMedia('(max-width: 768px)').matches ? 'card' : 'table'
   }) // 'table' | 'card'
-  const [mobileListView, setMobileListView] = useState(false) // false = card (mặc định), true = danh sách
+  const [mobileListView, setMobileListView] = useState(true) // true = danh sách (mặc định mobile)
   const [reportProject, setReportProject] = useState(null)
   const [pendingFiles, setPendingFiles] = useState([])
   const [existingFiles, setExistingFiles] = useState([])

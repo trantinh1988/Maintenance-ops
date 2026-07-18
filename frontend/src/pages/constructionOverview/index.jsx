@@ -13,6 +13,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { PROJECT_STATUS_OPTIONS } from '../projects/constants'
 import { CONSTRUCTION_STATUS_STATS } from '../../utils/constructionWorkDisplayUtils'
+import { useIsMobile } from '../../hooks/useIsMobile'
 import StatusDonutChart from './components/StatusDonutChart'
 import StatusBarChart from './components/StatusBarChart'
 import OverviewStatCard from './components/OverviewStatCard'
@@ -107,11 +108,12 @@ function OverviewPanel({
   onCardClick,
   extraStat,
   statsCols,
+  isMobile = false,
 }) {
   return (
     <Card
       size="small"
-      className="construction-overview-section glass"
+      className={`construction-overview-section glass${isMobile ? ' is-mobile' : ''}`}
       title={
         <Space size={6}>
           <Icon />
@@ -120,14 +122,14 @@ function OverviewPanel({
       }
       extra={
         <Button type="link" size="small" onClick={onOpenList} icon={<ArrowRightOutlined />}>
-          Danh sách
+          {isMobile ? 'Xem' : 'Danh sách'}
         </Button>
       }
     >
       <Spin spinning={loading}>
         <div className="construction-overview-panel-body">
           <div
-            className={`construction-overview-stats${statsCols ? ` is-row-${statsCols}` : ''}`}
+            className={`construction-overview-stats${statsCols ? ` is-row-${statsCols}` : ''}${isMobile ? ' is-mobile' : ''}`}
           >
             {cards.map((card) => (
               <OverviewStatCard
@@ -136,22 +138,24 @@ function OverviewPanel({
                 value={card.value}
                 color={card.color}
                 icon={card.icon}
+                compact={isMobile}
                 onClick={() => onCardClick(card.status)}
               />
             ))}
             {extraStat}
           </div>
           <div className="construction-overview-charts">
-            <div className="construction-overview-chart-box is-combined">
+            <div className={`construction-overview-chart-box is-combined${isMobile ? ' is-mobile' : ''}`}>
               <StatusDonutChart
                 items={chartItems}
-                size={200}
-                thickness={22}
+                size={isMobile ? 140 : 200}
+                thickness={isMobile ? 16 : 22}
                 centerLabel={centerLabel}
                 centerValue={centerValue}
-                fillHeight
+                fillHeight={!isMobile}
+                stackedLegend={isMobile}
               />
-              <StatusBarChart items={chartItems} fillHeight />
+              <StatusBarChart items={chartItems} fillHeight={!isMobile} />
             </div>
           </div>
         </div>
@@ -162,6 +166,7 @@ function OverviewPanel({
 
 const ConstructionOverviewPage = () => {
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
   const {
     year,
     setYear,
@@ -230,18 +235,18 @@ const ConstructionOverviewPage = () => {
   const bothPanels = canViewProjects && canViewConstruction
 
   return (
-    <div className="construction-overview-page fade-in">
-      <div className="construction-overview-toolbar">
+    <div className={`construction-overview-page fade-in${isMobile ? ' is-mobile' : ''}`}>
+      <div className={`construction-overview-toolbar${isMobile ? ' is-mobile' : ''}`}>
         <Text strong className="construction-overview-title">
           Tổng quan công trình
         </Text>
-        <Space size={8}>
+        <div className="construction-overview-toolbar-filters">
           <Select
             size="small"
             value={year}
             onChange={setYear}
             options={yearOptions}
-            style={{ width: 100 }}
+            style={{ width: isMobile ? '100%' : 100 }}
             placeholder="Năm"
           />
           <Select
@@ -249,14 +254,22 @@ const ConstructionOverviewPage = () => {
             value={month ?? undefined}
             onChange={(v) => setMonth(v ?? null)}
             options={monthOptions}
-            style={{ width: 130 }}
+            style={{ width: isMobile ? '100%' : 130 }}
             placeholder="Tất cả tháng"
             allowClear
           />
-          <Button size="small" icon={<SyncOutlined />} onClick={refresh} loading={loading}>
-            Làm mới
+          <Button
+            size="small"
+            icon={<SyncOutlined />}
+            onClick={refresh}
+            loading={loading}
+            title="Làm mới"
+            aria-label="Làm mới"
+            className={isMobile ? 'construction-overview-refresh-btn' : undefined}
+          >
+            {isMobile ? null : 'Làm mới'}
           </Button>
-        </Space>
+        </div>
       </div>
 
       {!canViewProjects && !canViewConstruction && (
@@ -265,7 +278,7 @@ const ConstructionOverviewPage = () => {
         </Card>
       )}
 
-      <div className={`construction-overview-panels${bothPanels ? ' is-stacked' : ''}`}>
+      <div className={`construction-overview-panels${bothPanels ? ' is-stacked' : ''}${isMobile ? ' is-mobile' : ''}`}>
         {canViewProjects && (
           <OverviewPanel
             title="Dự án"
@@ -278,6 +291,7 @@ const ConstructionOverviewPage = () => {
             onOpenList={() => goProjects(null)}
             onCardClick={goProjects}
             statsCols={7}
+            isMobile={isMobile}
           />
         )}
 
@@ -293,6 +307,7 @@ const ConstructionOverviewPage = () => {
             onOpenList={() => goConstruction(null)}
             onCardClick={goConstruction}
             statsCols={6}
+            isMobile={isMobile}
           />
         )}
       </div>

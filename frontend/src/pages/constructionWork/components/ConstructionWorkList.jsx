@@ -158,7 +158,8 @@ const ConstructionWorkList = ({
           const percent = getConstructionTimelineProgress(
             record.start_date,
             record.end_date,
-            record.status
+            record.status,
+            record.excluded_dates
           )
           const strokeColor = getConstructionTimelineColor(
             record.start_date,
@@ -168,7 +169,8 @@ const ConstructionWorkList = ({
           const tooltip = getConstructionTimelineTooltip(
             record.start_date,
             record.end_date,
-            record.status
+            record.status,
+            record.excluded_dates
           )
           return (
             <Tooltip title={tooltip}>

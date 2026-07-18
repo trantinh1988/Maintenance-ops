@@ -190,6 +190,25 @@ def _construction_work_order_by():
     )
 
 
+def _parse_created_after_param(raw):
+    """Parse ?created_after=ISO8601 cho chuông thông báo công trình mới."""
+    if not raw:
+        return None
+    try:
+        from django.utils.dateparse import parse_datetime
+        from django.utils import timezone as dj_tz
+
+        text = str(raw).strip().replace('Z', '+00:00')
+        dt = parse_datetime(text)
+        if dt is None:
+            return None
+        if dj_tz.is_naive(dt):
+            dt = dj_tz.make_aware(dt, dj_tz.utc)
+        return dt
+    except Exception:
+        return None
+
+
 def _filter_construction_works_by_operating_year(qs, year):
     """
     Lọc theo năm vận hành.
@@ -3355,6 +3374,11 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                     queryset = queryset.filter(start_date__month=int(month_param))
                 except (ValueError, TypeError):
                     pass
+
+            # Chuông thông báo: chỉ lấy bản ghi mới sau mốc created_after, sort theo thời gian tạo
+            created_after = _parse_created_after_param(self.request.query_params.get('created_after'))
+            if created_after is not None:
+                return queryset.filter(created_at__gt=created_after).order_by('-created_at')
 
             status_order = Case(
                 When(status='planning', then=Value(0)),
@@ -9407,11 +9431,16 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         """Override to safely prefetch assignments if model exists and apply filters"""
+        from app.services.construction_work_access import filter_construction_works_queryset_for_user
+
         if self.action == 'list' and not _wants_full_payload(self.request):
             queryset = _construction_work_list_queryset()
         else:
             queryset = super().get_queryset()
             queryset = queryset.prefetch_related('assignments__user').order_by(*_construction_work_order_by())
+
+        queryset = filter_construction_works_queryset_for_user(queryset, self.request.user)
+
         # Filter logic
         # Giữ tương thích filter riêng (nếu client cũ còn gửi)
         name = self.request.query_params.get('name')
@@ -9471,12 +9500,20 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             except (ValueError, TypeError):
                 pass
 
+        # Chuông thông báo: lọc theo thời điểm tạo + sort mới nhất trước
+        # (tránh miss bản ghi mới vì list mặc định sort theo trạng thái)
+        created_after = _parse_created_after_param(self.request.query_params.get('created_after'))
+        if created_after is not None:
+            return queryset.filter(created_at__gt=created_after).order_by('-created_at')
+
         return queryset.order_by(*_construction_work_order_by())
 
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):
         """KPI tổng hợp Hạng mục nhỏ (ConstructionWork) — chỉ đếm, không đổi nghiệp vụ list."""
-        qs = ConstructionWork.objects.all()
+        from app.services.construction_work_access import filter_construction_works_queryset_for_user
+
+        qs = filter_construction_works_queryset_for_user(ConstructionWork.objects.all(), request.user)
         operating_year = request.query_params.get('operating_year')
         if operating_year:
             try:
@@ -9510,6 +9547,8 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """Create construction work with multiple employee assignments"""
+        from app.services.project_access import is_project_manager_role
+
         if request_updates_overtime_fields(request.data):
             assert_can_manage_overtime(request.user)
         data = dict(request.data)
@@ -9534,6 +9573,10 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             data['system'] = None
         
         data['employee_ids'] = employee_ids
+
+        # project_manager: luôn gán Người phụ trách = chính mình
+        if is_project_manager_role(request.user):
+            data['leader'] = request.user.id
         
         serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
@@ -9556,9 +9599,13 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         """Update construction work with multiple employee assignments"""
+        from app.services.construction_work_access import ensure_can_edit_construction_work
+        from app.services.project_access import is_project_manager_role
+
         if request_updates_overtime_fields(request.data):
             assert_can_manage_overtime(request.user)
         instance = self.get_object()
+        ensure_can_edit_construction_work(request.user, instance)
         data = dict(request.data)
         employee_ids = data.pop('employee_ids', None)
         
@@ -9575,6 +9622,9 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         
         if 'system' in data and data['system'] == '':
             data['system'] = None
+
+        if is_project_manager_role(request.user):
+            data['leader'] = request.user.id
         
         serializer = self.get_serializer(instance, data=data, partial=kwargs.get('partial', False))
         serializer.is_valid(raise_exception=True)
@@ -9594,10 +9644,20 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         
         return Response(serializer.data)
 
+    def destroy(self, request, *args, **kwargs):
+        from app.services.construction_work_access import ensure_can_delete_construction_work
+
+        instance = self.get_object()
+        ensure_can_delete_construction_work(request.user, instance)
+        return super().destroy(request, *args, **kwargs)
+
     @action(detail=True, methods=['post'], url_path='convert_to_warranty')
     def convert_to_warranty(self, request, pk=None):
         """Chuyển công việc thi công đã hoàn thành sang công trình bảo hành."""
+        from app.services.construction_work_access import ensure_can_edit_construction_work
+
         work = self.get_object()
+        ensure_can_edit_construction_work(request.user, work)
 
         if work.status != 'completed':
             return Response(
@@ -9703,8 +9763,31 @@ class ConstructionWorkFileViewSet(viewsets.ModelViewSet):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     filterset_fields = ['construction_work']
 
+    def get_queryset(self):
+        from app.services.construction_work_access import filter_construction_works_queryset_for_user
+        from app.services.project_access import is_project_manager_role
+
+        qs = super().get_queryset()
+        if is_project_manager_role(self.request.user):
+            allowed_ids = filter_construction_works_queryset_for_user(
+                ConstructionWork.objects.all(),
+                self.request.user,
+            ).values('id')
+            qs = qs.filter(construction_work_id__in=allowed_ids)
+        return qs
+
     def perform_create(self, serializer):
+        from app.services.construction_work_access import ensure_can_edit_construction_work
+
+        work = serializer.validated_data.get('construction_work')
+        ensure_can_edit_construction_work(self.request.user, work)
         serializer.save(uploaded_by=self.request.user)
+
+    def perform_destroy(self, instance):
+        from app.services.construction_work_access import ensure_can_edit_construction_work
+
+        ensure_can_edit_construction_work(self.request.user, instance.construction_work)
+        return super().perform_destroy(instance)
 
     @action(detail=True, methods=['get'])
     def download(self, request, pk=None):

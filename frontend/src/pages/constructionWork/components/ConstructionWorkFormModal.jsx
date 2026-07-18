@@ -1,8 +1,78 @@
-import { Modal, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography } from 'antd'
-import { PaperClipOutlined } from '@ant-design/icons'
+import { Modal, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography, Tag, Space } from 'antd'
+import { PaperClipOutlined, CloseOutlined } from '@ant-design/icons'
+import dayjs from 'dayjs'
 
 const { TextArea } = Input
 const { Text } = Typography
+
+/** Chọn nhiều ngày tạm ngưng (không liên tiếp) trong khoảng thực hiện. */
+const ExcludedDatesField = ({ value = [], onChange, startDate, endDate }) => {
+  const dates = (Array.isArray(value) ? value : [])
+    .map((d) => (dayjs.isDayjs(d) ? d : dayjs(d)))
+    .filter((d) => d.isValid())
+    .sort((a, b) => a.valueOf() - b.valueOf())
+
+  const keys = new Set(dates.map((d) => d.format('YYYY-MM-DD')))
+
+  const disabledDate = (current) => {
+    if (!current) return false
+    if (startDate && dayjs(startDate).isValid() && current.isBefore(dayjs(startDate), 'day')) {
+      return true
+    }
+    if (endDate && dayjs(endDate).isValid() && current.isAfter(dayjs(endDate), 'day')) {
+      return true
+    }
+    return keys.has(current.format('YYYY-MM-DD'))
+  }
+
+  const handleAdd = (date) => {
+    if (!date || !dayjs.isDayjs(date) || !date.isValid()) return
+    const key = date.format('YYYY-MM-DD')
+    if (keys.has(key)) return
+    onChange?.([...dates, date.startOf('day')])
+  }
+
+  const handleRemove = (key) => {
+    onChange?.(dates.filter((d) => d.format('YYYY-MM-DD') !== key))
+  }
+
+  return (
+    <div>
+      <DatePicker
+        style={{ width: '100%' }}
+        format="DD/MM/YYYY"
+        placeholder="Chọn ngày tạm ngưng"
+        disabledDate={disabledDate}
+        onChange={handleAdd}
+        value={null}
+        allowClear={false}
+      />
+      {dates.length > 0 && (
+        <Space size={[4, 4]} wrap style={{ marginTop: 8 }}>
+          {dates.map((d) => {
+            const key = d.format('YYYY-MM-DD')
+            return (
+              <Tag
+                key={key}
+                closable
+                closeIcon={<CloseOutlined />}
+                onClose={(e) => {
+                  e.preventDefault()
+                  handleRemove(key)
+                }}
+              >
+                {d.format('DD/MM/YYYY')}
+              </Tag>
+            )
+          })}
+        </Space>
+      )}
+      <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
+        Ngày không thực hiện trong khoảng bắt đầu → kết thúc (Timeline / Lịch công tác bỏ qua các ngày này).
+      </Text>
+    </div>
+  )
+}
 
 const filterSuggestOption = (inputValue, option) =>
   String(option?.value ?? '')
@@ -26,6 +96,8 @@ const ConstructionWorkFormModal = ({
   editingWork,
   form,
   users,
+  leaderUsers = [],
+  isProjectManager = false,
   buildingOptions = [],
   systemOptions = [],
   pendingFiles = [],
@@ -35,23 +107,33 @@ const ConstructionWorkFormModal = ({
   onMarkFileDelete,
   onCancel,
   onSubmit,
-}) => (
+  isMobile = false,
+}) => {
+  const colSpan = isMobile ? 24 : 12
+
+  return (
   <Modal
     className="construction-work-form-modal"
     title={editingWork ? 'Chỉnh sửa Công việc Thi công' : 'Thêm Công việc Thi công Mới'}
     open={open}
     onCancel={onCancel}
     onOk={() => form.submit()}
-    width={720}
+    width={isMobile ? '100%' : 720}
     centered
     destroyOnClose
     okText="Lưu"
     cancelText="Hủy"
-    styles={{ body: { overflow: 'auto', maxHeight: '70vh', padding: '12px 20px 8px' } }}
+    styles={{
+      body: {
+        overflow: 'auto',
+        maxHeight: isMobile ? '75vh' : '70vh',
+        padding: isMobile ? '12px 14px 8px' : '12px 20px 8px',
+      },
+    }}
   >
     <Form form={form} layout="vertical" size="small" onFinish={onSubmit}>
       <Row gutter={12}>
-        <Col span={12}>
+        <Col span={colSpan}>
           <Form.Item
             name="name"
             label="Mã Công Trình"
@@ -60,7 +142,7 @@ const ConstructionWorkFormModal = ({
             <Input placeholder="Nhập mã công trình" />
           </Form.Item>
         </Col>
-        <Col span={12}>
+        <Col span={colSpan}>
           <Form.Item
             name="building_name"
             label="Công trình"
@@ -77,7 +159,7 @@ const ConstructionWorkFormModal = ({
       </Row>
 
       <Row gutter={12}>
-        <Col span={12}>
+        <Col span={colSpan}>
           <Form.Item name="system" label="Hệ thống">
             <AutoComplete
               options={systemOptions.map((name) => ({ value: name }))}
@@ -87,7 +169,7 @@ const ConstructionWorkFormModal = ({
             />
           </Form.Item>
         </Col>
-        <Col span={12}>
+        <Col span={colSpan}>
           <Form.Item name="status" label="Trạng thái" initialValue="pending">
             <Select
               options={[
@@ -102,21 +184,22 @@ const ConstructionWorkFormModal = ({
       </Row>
 
       <Row gutter={12}>
-        <Col span={12}>
+        <Col span={colSpan}>
           <Form.Item name="leader" label="Người phụ trách">
             <Select
-              allowClear
+              allowClear={!isProjectManager}
+              disabled={isProjectManager}
               placeholder="Tìm theo tên hoặc mã NV"
               showSearch
               optionFilterProp="label"
               filterOption={(input, option) =>
                 (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
               }
-              options={userSelectOptions(users)}
+              options={userSelectOptions(leaderUsers)}
             />
           </Form.Item>
         </Col>
-        <Col span={12}>
+        <Col span={colSpan}>
           <Form.Item name="employee" label="Nhân viên">
             <Select
               mode="multiple"
@@ -135,7 +218,7 @@ const ConstructionWorkFormModal = ({
       </Row>
 
       <Row gutter={12}>
-        <Col span={12}>
+        <Col span={colSpan}>
           <Form.Item name="start_date" label="Ngày bắt đầu">
             <DatePicker
               style={{ width: '100%' }}
@@ -146,7 +229,7 @@ const ConstructionWorkFormModal = ({
             />
           </Form.Item>
         </Col>
-        <Col span={12}>
+        <Col span={colSpan}>
           <Form.Item name="end_date" label="Ngày kết thúc">
             <DatePicker
               style={{ width: '100%' }}
@@ -158,6 +241,26 @@ const ConstructionWorkFormModal = ({
           </Form.Item>
         </Col>
       </Row>
+
+      <Form.Item
+        noStyle
+        shouldUpdate={(prev, next) =>
+          prev.start_date !== next.start_date || prev.end_date !== next.end_date
+        }
+      >
+        {({ getFieldValue }) => (
+          <Form.Item
+            name="excluded_dates"
+            label="Ngày tạm ngưng"
+            style={{ marginBottom: 8 }}
+          >
+            <ExcludedDatesField
+              startDate={getFieldValue('start_date')}
+              endDate={getFieldValue('end_date')}
+            />
+          </Form.Item>
+        )}
+      </Form.Item>
 
       <Form.Item name="description" label="Mô tả" style={{ marginBottom: 8 }}>
         <TextArea rows={2} placeholder="Nhập mô tả công việc" />
@@ -204,6 +307,7 @@ const ConstructionWorkFormModal = ({
       </Form.Item>
     </Form>
   </Modal>
-)
+  )
+}
 
 export default ConstructionWorkFormModal

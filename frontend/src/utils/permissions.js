@@ -77,6 +77,11 @@ export function hasPermission(user, module, action = 'view') {
   if (FULL_ACCESS_ROLES.includes(user.role)) return true
 
   if (user.role === PROJECT_MANAGER_ROLE) {
+    if (module === 'construction_overview') return action === 'view'
+    if (module === 'assignments_construction') {
+      if (action === 'delete') return false
+      return action === 'view' || action === 'create' || action === 'edit'
+    }
     if (module !== 'projects') return false
     if (action === 'delete') return false
     return action === 'view' || action === 'create' || action === 'edit'
@@ -89,10 +94,21 @@ export function canViewModule(user, module) {
   return hasPermission(user, module, 'view')
 }
 
+function isMobileViewport() {
+  if (typeof window === 'undefined') return false
+  return window.innerWidth < 768
+}
+
 export function getDefaultRoute(user) {
   if (isNoUiRole(user)) return '/no-access'
   if (isWarehouseKeeperRole(user)) return '/materials'
-  if (isProjectManagerRole(user)) return '/projects'
+  if (isProjectManagerRole(user)) {
+    // Mobile: trang mặc định = Tổng quan; Desktop: Dự án
+    if (isMobileViewport() && canViewModule(user, 'construction_overview')) {
+      return '/construction-mgmt/overview'
+    }
+    return '/projects'
+  }
   if (canViewModule(user, 'dashboard')) return '/'
   if (canViewModule(user, 'materials')) return '/materials'
   if (canViewModule(user, 'projects')) return '/projects'
@@ -128,7 +144,11 @@ export function canAccessPath(user, pathname) {
   if (FULL_ACCESS_ROLES.includes(user.role)) return true
 
   if (user.role === PROJECT_MANAGER_ROLE) {
-    return pathname.startsWith('/projects')
+    return (
+      pathname.startsWith('/projects')
+      || pathname.startsWith('/construction-mgmt')
+      || pathname.startsWith('/assignments/construction')
+    )
   }
 
   const module = resolveModuleForPath(pathname)

@@ -114,26 +114,56 @@ export function formatDateRange(startDate, endDate) {
   return '-'
 }
 
-/**
- * Timeline theo ngày (bao gồm cả ngày bắt đầu & kết thúc).
- * Ví dụ CV 2 ngày: ngày 1 = 50%, ngày 2 = 100%.
- */
-export function getConstructionTimelineProgress(startDate, endDate, status) {
-  if (status === 'completed') return 100
-  if (!startDate || !endDate) return 0
+/** Chuẩn hóa danh sách ngày tạm ngưng → Set 'YYYY-MM-DD'. */
+export function normalizeExcludedDateSet(excludedDates = []) {
+  const set = new Set()
+  ;(excludedDates || []).forEach((d) => {
+    const parsed = dayjs(d)
+    if (parsed.isValid()) set.add(parsed.format('YYYY-MM-DD'))
+  })
+  return set
+}
 
+/**
+ * Các ngày thực hiện trong khoảng [start, end], trừ ngày tạm ngưng.
+ * Trả về mảng 'YYYY-MM-DD' tăng dần.
+ */
+export function getConstructionWorkingDays(startDate, endDate, excludedDates = []) {
+  if (!startDate || !endDate) return []
   const start = dayjs(startDate).startOf('day')
   const end = dayjs(endDate).startOf('day')
-  if (!start.isValid() || !end.isValid()) return 0
+  if (!start.isValid() || !end.isValid() || end.isBefore(start)) return []
 
-  const today = dayjs().startOf('day')
-  const totalDays = Math.max(1, end.diff(start, 'day') + 1)
+  const excluded = normalizeExcludedDateSet(excludedDates)
+  const days = []
+  let cur = start.clone()
+  while (cur.isBefore(end) || cur.isSame(end, 'day')) {
+    const key = cur.format('YYYY-MM-DD')
+    if (!excluded.has(key)) days.push(key)
+    cur = cur.add(1, 'day')
+  }
+  return days
+}
 
-  if (today.isBefore(start)) return 0
-  if (today.isAfter(end) || today.isSame(end)) return 100
+/**
+ * Timeline theo ngày thực hiện (bỏ qua ngày tạm ngưng).
+ * Ví dụ CV 2 ngày làm: ngày 1 = 50%, ngày 2 = 100%.
+ */
+export function getConstructionTimelineProgress(startDate, endDate, status, excludedDates = []) {
+  if (status === 'completed') return 100
+  const working = getConstructionWorkingDays(startDate, endDate, excludedDates)
+  if (!working.length) return 0
 
-  const currentDay = today.diff(start, 'day') + 1
-  return Math.min(100, Math.max(0, Math.round((currentDay / totalDays) * 100)))
+  const today = dayjs().startOf('day').format('YYYY-MM-DD')
+  if (today < working[0]) return 0
+  if (today > working[working.length - 1]) return 100
+
+  let completedCount = 0
+  for (const d of working) {
+    if (d <= today) completedCount += 1
+    else break
+  }
+  return Math.min(100, Math.max(0, Math.round((completedCount / working.length) * 100)))
 }
 
 /** Màu timeline theo trạng thái (mỗi trạng thái một màu riêng). */
@@ -152,30 +182,39 @@ export function getConstructionTimelineColor(startDate, endDate, status) {
   return '#8c8c8c'
 }
 
-export function getConstructionTimelineTooltip(startDate, endDate, status) {
+export function getConstructionTimelineTooltip(startDate, endDate, status, excludedDates = []) {
   if (status === 'cancelled') return 'Đã hủy'
   if (status === 'completed') return 'Hoàn thành'
 
-  if (!startDate || !endDate) return 'Chưa có thời gian'
-  const start = dayjs(startDate).startOf('day')
-  const end = dayjs(endDate).startOf('day')
-  if (!start.isValid() || !end.isValid()) return 'Chưa có thời gian'
+  const working = getConstructionWorkingDays(startDate, endDate, excludedDates)
+  if (!working.length) return 'Chưa có thời gian'
 
   const today = dayjs().startOf('day')
-  const totalDays = Math.max(1, end.diff(start, 'day') + 1)
-  const percent = getConstructionTimelineProgress(startDate, endDate, status)
+  const todayKey = today.format('YYYY-MM-DD')
+  const totalDays = working.length
+  const percent = getConstructionTimelineProgress(startDate, endDate, status, excludedDates)
+  const pauseCount = normalizeExcludedDateSet(excludedDates).size
+  const pauseNote = pauseCount > 0 ? ` · tạm ngưng ${pauseCount} ngày` : ''
 
-  if (today.isBefore(start)) {
-    const days = start.diff(today, 'day')
-    return days > 0 ? `Còn ${days} ngày đến khi bắt đầu` : 'Bắt đầu hôm nay'
+  if (todayKey < working[0]) {
+    const days = dayjs(working[0]).diff(today, 'day')
+    return days > 0
+      ? `Còn ${days} ngày đến khi bắt đầu${pauseNote}`
+      : `Bắt đầu hôm nay${pauseNote}`
   }
-  if (today.isAfter(end)) {
-    const days = today.diff(end, 'day')
-    return days > 0 ? `Đã quá hạn ${days} ngày` : 'Kết thúc hôm nay'
+  if (todayKey > working[working.length - 1]) {
+    const days = today.diff(dayjs(working[working.length - 1]), 'day')
+    return days > 0
+      ? `Đã quá hạn ${days} ngày${pauseNote}`
+      : `Kết thúc hôm nay${pauseNote}`
   }
 
-  const currentDay = today.diff(start, 'day') + 1
-  return `Ngày ${currentDay}/${totalDays} · ${percent}%`
+  let currentDay = 0
+  for (const d of working) {
+    currentDay += 1
+    if (d >= todayKey) break
+  }
+  return `Ngày làm ${currentDay}/${totalDays} · ${percent}%${pauseNote}`
 }
 
 export function countByStatus(items, statusKey = 'status') {

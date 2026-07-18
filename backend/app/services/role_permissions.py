@@ -70,6 +70,13 @@ def project_manager_permissions():
     perms = build_module_permissions(set())
     perms['construction_overview'] = {'view': True}
     perms['projects'] = {'view': True, 'create': True, 'edit': True, 'delete': False}
+    # Hạng mục nhỏ — scoped theo Người phụ trách (leader) giống Dự án
+    perms['assignments_construction'] = {
+        'view': True,
+        'create': True,
+        'edit': True,
+        'delete': False,
+    }
     return perms
 
 
