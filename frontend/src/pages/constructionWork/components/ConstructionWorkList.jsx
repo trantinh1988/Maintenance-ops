@@ -94,14 +94,30 @@ const ConstructionWorkList = ({
         key: 'building_name',
         width: 140,
         ellipsis: true,
-        render: (text) => (
-          <Tooltip title={text || '-'}>
-            <span style={CELL_STYLE}>
-              <HomeOutlined style={{ color: '#1677ff', flexShrink: 0 }} />
-              <span className="construction-work-cell-ellipsis">{text || '-'}</span>
-            </span>
-          </Tooltip>
-        ),
+        render: (text, record) => {
+          const description = (record.description || '').trim()
+          return (
+            <Tooltip
+              title={
+                <div style={{ whiteSpace: 'pre-wrap', maxWidth: 360 }}>
+                  {description ? (
+                    <>
+                      <div style={{ fontWeight: 600, marginBottom: 4 }}>{text || '-'}</div>
+                      <div>{description}</div>
+                    </>
+                  ) : (
+                    text || '-'
+                  )}
+                </div>
+              }
+            >
+              <span style={CELL_STYLE}>
+                <HomeOutlined style={{ color: '#1677ff', flexShrink: 0 }} />
+                <span className="construction-work-cell-ellipsis">{text || '-'}</span>
+              </span>
+            </Tooltip>
+          )
+        },
       },
       {
         title: 'Hệ thống',

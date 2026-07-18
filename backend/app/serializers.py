@@ -1726,7 +1726,7 @@ class ConstructionWorkFileSerializer(serializers.ModelSerializer):
 
 
 class ConstructionWorkListSerializer(serializers.ModelSerializer):
-    """Serializer nhẹ cho list — không load description dài."""
+    """Serializer list — gồm description để Dashboard / Lịch công tác hiển thị."""
     leader_name = serializers.SerializerMethodField()
     employee_name = serializers.SerializerMethodField()
     leader_id = serializers.SerializerMethodField()
@@ -1738,7 +1738,7 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
         model = ConstructionWork
         fields = [
             'id', 'name', 'building_name', 'system', 'leader', 'employee',
-            'employee_ids', 'start_date', 'end_date', 'status',
+            'employee_ids', 'start_date', 'end_date', 'status', 'description',
             'excluded_dates', 'excluded_date_notes',
             'overtime_dates', 'overtime_date_notes',
             'converted_to_warranty', 'warranty_project_id',

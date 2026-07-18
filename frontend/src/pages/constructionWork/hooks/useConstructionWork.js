@@ -379,14 +379,12 @@ export function useConstructionWork() {
     setModalVisible(true)
   }
 
-  const handleEdit = async (record) => {
-    setEditingWork(record)
+  const fillConstructionWorkForm = (record) => {
     const employeeValue = resolveEmployeeIds(record)
-    resetFileState()
-
     form.setFieldsValue({
       ...record,
       building_name: record.building_name || '',
+      description: record.description || '',
       employee: employeeValue,
       leader: isProjectManager && user?.id ? user.id : record.leader || record.leader_id || null,
       start_date: normalizeDateForForm(record.start_date, 8),
@@ -395,11 +393,22 @@ export function useConstructionWork() {
         .map((d) => dayjs(d))
         .filter((d) => d.isValid()),
     })
+  }
+
+  const handleEdit = async (record) => {
+    setEditingWork(record)
+    resetFileState()
+    fillConstructionWorkForm(record)
     setModalVisible(true)
     try {
+      // List API không trả description — lấy bản đầy đủ khi mở form sửa
+      const res = await api.get(`/construction-works/${record.id}/`)
+      const full = getResponseObject(res) || record
+      setEditingWork(full)
+      fillConstructionWorkForm(full)
       await loadConstructionWorkFiles(record.id)
     } catch {
-      message.error('Không tải được tài liệu đính kèm')
+      message.error('Không tải được chi tiết / tài liệu đính kèm')
     }
   }
 
@@ -485,11 +494,15 @@ export function useConstructionWork() {
     setViewFiles([])
     setViewFilesLoading(true)
     try {
-      const docs = await getAllPaginatedData(
-        '/construction-work-files/',
-        { construction_work: record.id },
-        { maxPages: 20 }
-      )
+      const [detailRes, docs] = await Promise.all([
+        api.get(`/construction-works/${record.id}/`),
+        getAllPaginatedData(
+          '/construction-work-files/',
+          { construction_work: record.id },
+          { maxPages: 20 }
+        ),
+      ])
+      setViewingWork(getResponseObject(detailRes) || record)
       setViewFiles(
         docs.map((doc) => ({
           ...doc,
@@ -498,7 +511,7 @@ export function useConstructionWork() {
         }))
       )
     } catch {
-      message.error('Không tải được tài liệu đính kèm')
+      message.error('Không tải được chi tiết / tài liệu đính kèm')
     } finally {
       setViewFilesLoading(false)
     }
@@ -542,6 +555,7 @@ export function useConstructionWork() {
       const baseData = {
         ...restValues,
         building_name: values.building_name || '',
+        description: values.description ?? '',
         leader: isProjectManager && user?.id ? user.id : values.leader || null,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DDTHH:mm:ss') : null,
         end_date: values.end_date ? values.end_date.format('YYYY-MM-DDTHH:mm:ss') : null,

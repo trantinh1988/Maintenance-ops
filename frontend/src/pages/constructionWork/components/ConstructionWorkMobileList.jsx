@@ -181,9 +181,24 @@ const MobileConstructionWorkCard = ({
         </Tag>
       </div>
 
-      <div className="cw-mobile-card-title" onClick={() => onView(work)}>
-        {work.building_name || 'Chưa có công trình'}
-      </div>
+      <Tooltip
+        title={
+          (work.description || '').trim() ? (
+            <div style={{ whiteSpace: 'pre-wrap', maxWidth: 280 }}>
+              <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                {work.building_name || 'Chưa có công trình'}
+              </div>
+              <div>{work.description.trim()}</div>
+            </div>
+          ) : (
+            work.building_name || 'Chưa có công trình'
+          )
+        }
+      >
+        <div className="cw-mobile-card-title" onClick={() => onView(work)}>
+          {work.building_name || 'Chưa có công trình'}
+        </div>
+      </Tooltip>
 
       <Tooltip title={timelineTip}>
         <div className="cw-mobile-card-progress">

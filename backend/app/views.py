@@ -221,10 +221,29 @@ def _filter_construction_works_by_operating_year(qs, year):
     )
 
 
+def _filter_projects_by_year(qs, year):
+    """
+    Lọc dự án theo năm.
+    Không có start_date thì dùng năm tạo (created_at) — tránh bỏ sót dự án mới tạo.
+    """
+    return qs.filter(
+        Q(start_date__year=year)
+        | Q(start_date__isnull=True, created_at__year=year)
+    )
+
+
+def _filter_projects_by_month(qs, month):
+    """Lọc dự án theo tháng; không có start_date thì dùng tháng tạo."""
+    return qs.filter(
+        Q(start_date__month=month)
+        | Q(start_date__isnull=True, created_at__month=month)
+    )
+
+
 def _construction_work_list_queryset():
     qs = ConstructionWork.objects.select_related(
         'leader', 'employee',
-    ).defer('description').order_by(*_construction_work_order_by())
+    ).order_by(*_construction_work_order_by())
     # Chỉ annotate khi bảng file đã migrate — tránh 500 nếu chưa chạy migrate
     try:
         from django.db import connection
@@ -3366,12 +3385,12 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             month_param = self.request.query_params.get('month')
             if year_param:
                 try:
-                    queryset = queryset.filter(start_date__year=int(year_param))
+                    queryset = _filter_projects_by_year(queryset, int(year_param))
                 except (ValueError, TypeError):
                     pass
             if month_param:
                 try:
-                    queryset = queryset.filter(start_date__month=int(month_param))
+                    queryset = _filter_projects_by_month(queryset, int(month_param))
                 except (ValueError, TypeError):
                     pass
 
@@ -4314,12 +4333,12 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         month_param = request.query_params.get('month')
         if year_param:
             try:
-                projects_qs = projects_qs.filter(start_date__year=int(year_param))
+                projects_qs = _filter_projects_by_year(projects_qs, int(year_param))
             except (ValueError, TypeError):
                 pass
         if month_param:
             try:
-                projects_qs = projects_qs.filter(start_date__month=int(month_param))
+                projects_qs = _filter_projects_by_month(projects_qs, int(month_param))
             except (ValueError, TypeError):
                 pass
 
