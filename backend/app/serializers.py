@@ -4,6 +4,7 @@ import unicodedata
 import logging
 
 from django.db import IntegrityError
+from django.utils import timezone
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -866,11 +867,25 @@ class IncidentEquipmentSerializer(serializers.ModelSerializer):
         read_only_fields = ['id']
 
 
+def _incident_active_handler_name(obj):
+    """Người đang giữ sự cố (assignment assigned/in_progress mới nhất)."""
+    active = [
+        a for a in obj.assignments.all()
+        if getattr(a, 'status', None) in ('assigned', 'in_progress') and a.user_id
+    ]
+    if not active:
+        return None
+    active.sort(key=lambda a: (a.assigned_at or timezone.now(), a.id or 0), reverse=True)
+    user = active[0].user
+    return getattr(user, 'full_name', None) or getattr(user, 'username', None) or f'User #{user.id}'
+
+
 class IncidentListSerializer(serializers.ModelSerializer):
     """Serializer nhẹ cho list/dashboard — tránh prefetch nặng personnel_tasks + equipment."""
     building_name = serializers.CharField(source='building.name', read_only=True)
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
     urgent_work_status = serializers.CharField(read_only=True, required=False, allow_null=True)
+    current_handler_name = serializers.CharField(read_only=True, required=False, allow_null=True)
 
     class Meta:
         model = Incident
@@ -879,6 +894,7 @@ class IncidentListSerializer(serializers.ModelSerializer):
             'building', 'building_name', 'system_type', 'system_type_name',
             'reported_at', 'created_at', 'updated_at', 'started_at', 'resolved_at', 'closed_at',
             'error_description', 'is_chargeable', 'urgent_work_status',
+            'current_handler_name',
         ]
         read_only_fields = fields
 
@@ -888,10 +904,12 @@ class IncidentSerializer(serializers.ModelSerializer):
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
     equipment_list = IncidentEquipmentSerializer(many=True, read_only=True)
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
-    assigned_to_name = serializers.CharField(source='assigned_to.full_name', read_only=True)
     # Trạng thái và nhân viên từ Công việc đột xuất (PersonnelTask work_type='incident') nếu có
     urgent_work_status = serializers.SerializerMethodField()
     urgent_work_employees = serializers.SerializerMethodField()
+    assignments = serializers.SerializerMethodField()
+    transfers = serializers.SerializerMethodField()
+    current_handler_name = serializers.SerializerMethodField()
 
     def get_urgent_work_status(self, obj):
         # Trạng thái từ Công việc đột xuất (PersonnelTask work_type='incident') nếu có
@@ -905,6 +923,54 @@ class IncidentSerializer(serializers.ModelSerializer):
         if not task:
             return []
         return [a.user.full_name for a in task.assignments.all() if a.user]
+
+    def get_current_handler_name(self, obj):
+        return _incident_active_handler_name(obj)
+
+    def get_assignments(self, obj):
+        rows = list(obj.assignments.all())
+        rows.sort(key=lambda a: (a.assigned_at or timezone.now(), a.id or 0), reverse=True)
+        return [
+            {
+                'id': a.id,
+                'user': a.user_id,
+                'user_name': (
+                    getattr(a.user, 'full_name', None)
+                    or getattr(a.user, 'username', None)
+                    or f'User #{a.user_id}'
+                ) if a.user_id else None,
+                'status': a.status,
+                'assigned_at': a.assigned_at.isoformat() if a.assigned_at else None,
+                'started_at': a.started_at.isoformat() if a.started_at else None,
+                'completed_at': a.completed_at.isoformat() if a.completed_at else None,
+                'work_done': a.work_done,
+            }
+            for a in rows
+        ]
+
+    def get_transfers(self, obj):
+        rows = list(obj.transfers.all()) if hasattr(obj, 'transfers') else []
+        rows.sort(key=lambda t: (t.transferred_at or timezone.now(), t.id or 0), reverse=True)
+        return [
+            {
+                'id': t.id,
+                'from_user': t.from_user_id,
+                'from_user_name': (
+                    getattr(t.from_user, 'full_name', None)
+                    or getattr(t.from_user, 'username', None)
+                ) if t.from_user_id else None,
+                'to_user': t.to_user_id,
+                'to_user_name': (
+                    getattr(t.to_user, 'full_name', None)
+                    or getattr(t.to_user, 'username', None)
+                    or f'User #{t.to_user_id}'
+                ) if t.to_user_id else None,
+                'reason': t.reason,
+                'work_progress': t.work_progress,
+                'transferred_at': t.transferred_at.isoformat() if t.transferred_at else None,
+            }
+            for t in rows
+        ]
 
     class Meta:
         model = Incident

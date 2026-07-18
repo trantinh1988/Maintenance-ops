@@ -38,6 +38,7 @@ const MaintenanceHistory = lazy(() => import('./pages/MaintenanceHistory'))
 const MaintenanceReports = lazy(() => import('./pages/MaintenanceReports'))
 const WarrantyProjects = lazy(() => import('./pages/WarrantyProjects'))
 const ConstructionOverview = lazy(() => import('./pages/constructionOverview'))
+const IncidentsRepairsOverview = lazy(() => import('./pages/incidentsRepairsOverview'))
 
 const PageLoader = () => (
   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 240 }}>
@@ -111,7 +112,19 @@ function App() {
           <Route path="maintenance/reports" element={<Suspense fallback={<PageLoader />}><MaintenanceReports /></Suspense>} />
           <Route path="maintenance/plans" element={<Navigate to="/maintenance" replace />} />
           
-          {/* Incidents Routes */}
+          {/* Sự cố - Sửa chữa: Tổng quan + list */}
+          <Route
+            path="incidents-repairs/overview"
+            element={
+              <Suspense fallback={<PageLoader />}>
+                <IncidentsRepairsOverview />
+              </Suspense>
+            }
+          />
+          <Route
+            path="incidents-repairs"
+            element={<Navigate to="/incidents-repairs/overview" replace />}
+          />
           <Route path="incidents" element={<Incidents />} />
           <Route path="incidents/list" element={<Incidents />} />
           

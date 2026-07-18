@@ -1,0 +1,216 @@
+import { Form, Input, Modal, Select, Space } from 'antd'
+import {
+  EnvironmentOutlined,
+  FolderOutlined,
+  HomeOutlined,
+} from '@ant-design/icons'
+import { getTypeLabel } from '../utils/typeHelpers'
+import {
+  getCategoriesFromTree,
+  getZonesByCategoryFromTree,
+} from '../utils/treeHelpers'
+
+const BuildingFormModal = ({
+  open,
+  formType,
+  editingBuilding,
+  parentForForm,
+  buildingForm,
+  organizations = [],
+  buildings = [],
+  buildingsTree = [],
+  selectedCategoryInModal,
+  onSelectedCategoryChange,
+  systemTypeOptions = [],
+  onCancel,
+  onOk,
+}) => {
+  const categories = getCategoriesFromTree(buildingsTree)
+
+  return (
+    <Modal
+      title={
+        <Space>
+          {formType === 'category' && <FolderOutlined style={{ color: '#1890ff' }} />}
+          {formType === 'zone' && <EnvironmentOutlined style={{ color: '#52c41a' }} />}
+          {formType === 'building' && <HomeOutlined style={{ color: '#722ed1' }} />}
+          <span>
+            {editingBuilding ? 'Sửa' : 'Thêm mới'} {getTypeLabel(formType)}
+          </span>
+        </Space>
+      }
+      open={open}
+      onCancel={onCancel}
+      onOk={onOk}
+      okText="Lưu"
+      cancelText="Hủy"
+      width={700}
+    >
+      <Form form={buildingForm} layout="vertical">
+        {!parentForForm && (
+          <Form.Item
+            name="organization"
+            label="Tổ chức"
+            rules={[{ required: true, message: 'Vui lòng chọn tổ chức' }]}
+          >
+            <Select placeholder="Chọn tổ chức">
+              {organizations
+                .filter((org) => org.name === 'Công Ty Gia Bảo')
+                .map((org) => (
+                  <Select.Option key={org.id} value={org.id}>
+                    {org.name}
+                  </Select.Option>
+                ))}
+            </Select>
+          </Form.Item>
+        )}
+
+        {formType === 'building' && (
+          <Form.Item
+            name="category"
+            label="Danh mục"
+            rules={[{ required: true, message: 'Vui lòng chọn danh mục' }]}
+          >
+            <Select
+              placeholder="Chọn danh mục"
+              onChange={(value) => {
+                onSelectedCategoryChange(value)
+                buildingForm.setFieldsValue({ parent: undefined })
+              }}
+            >
+              {categories.map((cat) => (
+                <Select.Option key={cat.id} value={cat.id}>
+                  {cat.name}
+                </Select.Option>
+              ))}
+            </Select>
+          </Form.Item>
+        )}
+
+        {formType !== 'category' && (
+          <Form.Item
+            name="parent"
+            label={formType === 'building' ? 'Khu vực' : 'Cấp cha'}
+            rules={
+              formType === 'building'
+                ? [{ required: true, message: 'Vui lòng chọn khu vực' }]
+                : []
+            }
+          >
+            <Select
+              placeholder={formType === 'building' ? 'Chọn khu vực' : 'Chọn cấp cha'}
+              disabled={!!parentForForm || (formType === 'building' && !selectedCategoryInModal)}
+            >
+              {buildings
+                .filter((b) => {
+                  if (formType === 'zone' && b.building_type === 'category') {
+                    return true
+                  }
+                  if (formType === 'building' && b.building_type === 'zone') {
+                    if (selectedCategoryInModal) {
+                      const zones = getZonesByCategoryFromTree(
+                        buildingsTree,
+                        selectedCategoryInModal
+                      )
+                      return zones.some((z) => z.id === b.id)
+                    }
+                    return true
+                  }
+                  return false
+                })
+                .map((b) => (
+                  <Select.Option key={b.id} value={b.id}>
+                    {b.name}
+                  </Select.Option>
+                ))}
+            </Select>
+          </Form.Item>
+        )}
+
+        {formType === 'building' ? (
+          <Form.Item name="responsible_user" label="Nhân viên phụ trách">
+            <Input placeholder="Nhập tên nhân viên phụ trách" />
+          </Form.Item>
+        ) : (
+          <Form.Item
+            name="code"
+            label="Mã"
+            rules={[{ required: true, message: 'Vui lòng nhập mã' }]}
+          >
+            <Input placeholder="Nhập mã" />
+          </Form.Item>
+        )}
+
+        <Form.Item
+          name="name"
+          label={formType === 'building' ? 'Tên công trình' : 'Tên'}
+          rules={[
+            {
+              required: true,
+              message:
+                formType === 'building' ? 'Vui lòng nhập tên công trình' : 'Vui lòng nhập tên',
+            },
+          ]}
+        >
+          <Input
+            placeholder={
+              formType === 'building'
+                ? 'Nhập tên công trình'
+                : `Nhập tên ${getTypeLabel(formType).toLowerCase()}`
+            }
+          />
+        </Form.Item>
+
+        {formType !== 'category' && (
+          <Form.Item name="region" label="Khu vực">
+            <Input placeholder="VD: HCM, Miền Tây..." />
+          </Form.Item>
+        )}
+
+        {formType === 'building' && (
+          <>
+            <Form.Item name="address" label="Địa chỉ">
+              <Input.TextArea rows={3} placeholder="Nhập địa chỉ" />
+            </Form.Item>
+
+            <Form.Item
+              name="system_type_ids"
+              label="Hệ thống kỹ thuật đang bảo trì"
+              tooltip="Chọn các hệ thống kỹ thuật đang được bảo trì tại công trình này. Dashboard sẽ chỉ hiển thị các hệ thống được chọn."
+              rules={[
+                { required: true, message: 'Vui lòng chọn ít nhất một hệ thống kỹ thuật' },
+              ]}
+            >
+              <Select
+                mode="multiple"
+                placeholder="Chọn hệ thống kỹ thuật"
+                showSearch
+                filterOption={(input, option) =>
+                  option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                }
+              >
+                {systemTypeOptions.map((st) => (
+                  <Select.Option key={st.id} value={st.id}>
+                    {st.name || st.code || `Hệ thống ${st.id}`}
+                    {st.code ? ` (${st.code})` : ''}
+                  </Select.Option>
+                ))}
+              </Select>
+            </Form.Item>
+          </>
+        )}
+
+        {formType === 'building' && (
+          <Form.Item name="status" label="Trạng thái" initialValue="active">
+            <Select>
+              <Select.Option value="active">Hoạt động</Select.Option>
+              <Select.Option value="inactive">Ngừng</Select.Option>
+            </Select>
+          </Form.Item>
+        )}
+      </Form>
+    </Modal>
+  )
+}
+
+export default BuildingFormModal

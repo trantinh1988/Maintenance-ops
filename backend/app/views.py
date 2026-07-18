@@ -152,15 +152,20 @@ REPAIR_IMAGE_FIELDS = frozenset({
 
 
 def _incident_list_queryset():
-    """Queryset nhẹ cho list incidents — annotate urgent_work_status bằng subquery."""
+    """Queryset nhẹ cho list incidents — annotate urgent_work_status + người đang xử lý."""
     urgent_status_sq = PersonnelTask.objects.filter(
         incident_id=OuterRef('pk'),
         work_type='incident',
     ).order_by('-id').values('status')[:1]
+    current_handler_sq = IncidentAssignment.objects.filter(
+        incident_id=OuterRef('pk'),
+        status__in=['assigned', 'in_progress'],
+    ).order_by('-assigned_at', '-id').values('user__full_name')[:1]
     return Incident.objects.select_related(
         'building', 'building__parent', 'system_type',
     ).annotate(
         urgent_work_status=Subquery(urgent_status_sq),
+        current_handler_name=Subquery(current_handler_sq),
     ).order_by('-reported_at', '-id')
 
 
@@ -263,6 +268,33 @@ def _apply_operating_year_filter(qs, request, date_field):
         except (ValueError, TypeError):
             pass
     return qs
+
+
+def _apply_year_month_on_field(qs, request, date_field, year_param='operating_year'):
+    """Lọc năm/tháng nhẹ cho KPI overview — không đụng serializer/list."""
+    year_raw = request.query_params.get(year_param) or request.query_params.get('year')
+    if year_raw:
+        try:
+            qs = qs.filter(**{f'{date_field}__year': int(year_raw)})
+        except (ValueError, TypeError):
+            pass
+    month_raw = request.query_params.get('month')
+    if month_raw not in (None, ''):
+        try:
+            month_int = int(month_raw)
+            if 1 <= month_int <= 12:
+                qs = qs.filter(**{f'{date_field}__month': month_int})
+        except (ValueError, TypeError):
+            pass
+    return qs
+
+
+def _status_counts(qs):
+    by_status = {}
+    for row in qs.values('status').annotate(count=Count('id')):
+        key = row['status'] or ''
+        by_status[key] = row['count']
+    return by_status
 
 
 def _serialize_list_with_users_map(viewset, queryset, user_id_attr='assigned_to_ids'):
@@ -2722,6 +2754,8 @@ class MaintenanceLogViewSet(viewsets.ModelViewSet):
 class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     queryset = Incident.objects.select_related('building', 'system_type').prefetch_related(
         'assignments__user',
+        'transfers__from_user',
+        'transfers__to_user',
         'equipment_list__equipment',
         Prefetch('personnel_tasks', queryset=PersonnelTask.objects.filter(work_type='incident').prefetch_related('assignments__user')),
     )
@@ -2779,6 +2813,31 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             _cache_set_safe(cache_key, resp.data, timeout=cache_ttl)
             return resp
         return super().list(request, *args, **kwargs)
+
+    @action(detail=False, methods=['get'], url_path='kpi-summary')
+    def kpi_summary(self, request):
+        """KPI nhẹ Tổng quan Sự cố — chỉ đếm + Top 5 công trình, không serialize list."""
+        qs = _apply_year_month_on_field(Incident.objects.all(), request, 'reported_at')
+        by_status = _status_counts(qs)
+        total = sum(by_status.values())
+        top_buildings = list(
+            qs.values('building_id', 'building__name')
+            .annotate(count=Count('id'))
+            .order_by('-count', 'building__name')[:5]
+        )
+        by_building = [
+            {
+                'building_id': row['building_id'],
+                'building_name': row['building__name'] or f"#{row['building_id']}",
+                'count': row['count'],
+            }
+            for row in top_buildings
+        ]
+        return Response({
+            'total': total,
+            'by_status': by_status,
+            'by_building': by_building,
+        })
 
     def create(self, request, *args, **kwargs):
         """Create incident with equipment associations"""
@@ -2898,41 +2957,60 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def transfer(self, request, pk=None):
-        """Transfer incident to another user"""
+        """Transfer incident to another user + đồng bộ Công việc sự cố (PersonnelTask + Thời gian)."""
         from django.db import transaction
-        
+
+        def _parse_execution_datetime(raw):
+            if not raw:
+                return timezone.now()
+            if isinstance(raw, datetime):
+                return timezone.make_aware(raw) if timezone.is_naive(raw) else raw
+            try:
+                dt = datetime.fromisoformat(str(raw).replace('Z', '+00:00'))
+            except (TypeError, ValueError):
+                return timezone.now()
+            if timezone.is_naive(dt):
+                dt = timezone.make_aware(dt, timezone.get_current_timezone())
+            return dt
+
         try:
             incident = self.get_object()
+            if incident.status in ('resolved', 'closed'):
+                return Response(
+                    {'detail': 'Sự cố đã hoàn thành/đóng — không thể chuyển giao'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+
             to_user_id = request.data.get('to_user_id')
             reason = request.data.get('reason', '')
             work_progress = request.data.get('work_progress', '')
+            execution_date = _parse_execution_datetime(request.data.get('execution_date'))
 
             if not to_user_id:
                 return Response({'detail': 'to_user_id is required'}, status=http_status.HTTP_400_BAD_REQUEST)
 
-            # Convert to integer if it's a string
             try:
                 to_user_id = int(to_user_id)
             except (ValueError, TypeError):
                 return Response({'detail': 'to_user_id must be a valid integer'}, status=http_status.HTTP_400_BAD_REQUEST)
-
-            # Check if trying to transfer to the same user
-            if to_user_id == request.user.id:
-                return Response({'detail': 'Cannot transfer to the same user'}, status=http_status.HTTP_400_BAD_REQUEST)
 
             try:
                 to_user = User.objects.get(id=to_user_id)
             except User.DoesNotExist:
                 return Response({'detail': 'Target user not found'}, status=http_status.HTTP_404_NOT_FOUND)
 
-            # Use transaction to ensure atomicity
             with transaction.atomic():
                 current_assignment = IncidentAssignment.objects.filter(
                     incident=incident,
                     status__in=['assigned', 'in_progress']
-                ).first()
+                ).order_by('-assigned_at', '-id').first()
 
-                # Determine from_user: use current assignment user if exists, otherwise use request.user
+                if current_assignment and current_assignment.user_id == to_user_id:
+                    return Response(
+                        {'detail': 'Không thể chuyển giao cho cùng nhân viên đang giữ sự cố'},
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
+
                 from_user = None
                 if current_assignment and current_assignment.user:
                     from_user = current_assignment.user
@@ -2940,8 +3018,7 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                     from_user = request.user
                 else:
                     return Response({'detail': 'Unable to determine source user'}, status=http_status.HTTP_400_BAD_REQUEST)
-                
-                # Create transfer record
+
                 transfer = IncidentTransfer.objects.create(
                     incident=incident,
                     from_user=from_user,
@@ -2950,24 +3027,97 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                     work_progress=work_progress or None
                 )
 
-                # Update current assignment if exists
                 if current_assignment:
                     current_assignment.status = 'completed'
                     current_assignment.completed_at = timezone.now()
-                    current_assignment.save()
+                    current_assignment.save(update_fields=['status', 'completed_at'])
 
-                # Create new assignment for the new user
                 IncidentAssignment.objects.create(
                     incident=incident,
                     user=to_user,
                     status='assigned'
                 )
 
-                # Update incident status to in_progress (not transferred, since we're continuing work)
+                if not incident.started_at:
+                    incident.started_at = timezone.now()
                 incident.status = 'in_progress'
-                incident.save()
+                incident.save(update_fields=['status', 'started_at', 'updated_at'])
 
-            return Response({'message': 'Transfer successful', 'transfer_id': transfer.id}, status=http_status.HTTP_201_CREATED)
+                # Đồng bộ Công việc sự cố — bắt buộc có execution_date để hiện trên danh sách (lọc theo năm)
+                task = (
+                    PersonnelTask.objects.filter(incident=incident, work_type='incident')
+                    .exclude(status__in=['completed', 'cancelled', 'deleted', 'inactive'])
+                    .order_by('-id')
+                    .first()
+                )
+                desc_parts = [incident.title or 'Sự cố']
+                if reason:
+                    desc_parts.append(f'Chuyển giao: {reason}')
+                if work_progress:
+                    desc_parts.append(f'Tiến độ: {work_progress}')
+                task_description = ' | '.join(desc_parts)
+
+                if task:
+                    task.leader = to_user
+                    task.execution_date = execution_date
+                    task.status = 'in_progress'
+                    task.system_type = incident.system_type or task.system_type
+                    task.building = incident.building or task.building
+                    if task_description:
+                        task.description = task_description
+                    task.save()
+                    UserBuildingAssignment.objects.filter(
+                        personnel_task=task, status='active'
+                    ).exclude(user_id=to_user_id).update(status='inactive')
+                    existing_uba = UserBuildingAssignment.objects.filter(
+                        personnel_task=task, user=to_user
+                    ).order_by('-id').first()
+                    if existing_uba:
+                        existing_uba.status = 'active'
+                        existing_uba.building = task.building
+                        existing_uba.save(update_fields=['status', 'building'])
+                    else:
+                        UserBuildingAssignment.objects.create(
+                            personnel_task=task,
+                            user=to_user,
+                            building=task.building,
+                            status='active',
+                        )
+                else:
+                    task = PersonnelTask.objects.create(
+                        building=incident.building,
+                        incident=incident,
+                        work_type='incident',
+                        system_type=incident.system_type,
+                        execution_date=execution_date,
+                        leader=to_user,
+                        description=task_description,
+                        status='in_progress',
+                        from_execution_plan=False,
+                    )
+                    UserBuildingAssignment.objects.create(
+                        personnel_task=task,
+                        user=to_user,
+                        building=incident.building,
+                        status='active',
+                    )
+
+            from_name = getattr(from_user, 'full_name', None) or getattr(from_user, 'username', None)
+            to_name = getattr(to_user, 'full_name', None) or getattr(to_user, 'username', None) or f'User #{to_user.id}'
+            return Response({
+                'message': 'Transfer successful',
+                'transfer_id': transfer.id,
+                'incident_id': incident.id,
+                'personnel_task_id': task.id if task else None,
+                'execution_date': execution_date.isoformat() if execution_date else None,
+                'from_user_id': from_user.id if from_user else None,
+                'from_user_name': from_name,
+                'to_user_id': to_user.id,
+                'to_user_name': to_name,
+                'status': incident.status,
+                'stays_on': 'incidents',
+                'also_visible_on': 'assignments_incidents',
+            }, status=http_status.HTTP_201_CREATED)
         except Exception as e:
             import traceback
             traceback.print_exc()
@@ -2986,7 +3136,7 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     serializer_class = RepairSerializer
     permission_classes = [IsAuthenticated]
     parser_classes = (JSONParser, MultiPartParser, FormParser)
-    filterset_fields = ['warranty_status', 'is_chargeable']
+    filterset_fields = ['warranty_status', 'is_chargeable', 'status']
     search_fields = ['model', 'serial_number', 'description', 'equipment_name']
     pagination_class = LargeResultsPagination
 
@@ -3041,6 +3191,10 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             queryset = queryset.filter(receive_date__gte=start_date)
         if end_date:
             queryset = queryset.filter(receive_date__lte=end_date)
+
+        status_param = self.request.query_params.get('status')
+        if status_param:
+            queryset = queryset.filter(status=status_param)
         
         # Filter by các trường được tạo ban đầu (tự nhập)
         building_name = self.request.query_params.get('building_name')
@@ -3097,13 +3251,60 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
         return queryset
 
+    @action(detail=False, methods=['get'], url_path='kpi-summary')
+    def kpi_summary(self, request):
+        """KPI nhẹ Tổng quan Sửa chữa — chỉ đếm theo status, không serialize list."""
+        qs = _apply_year_month_on_field(Repair.objects.all(), request, 'receive_date')
+        by_status = _status_counts(qs)
+        total = sum(by_status.values())
+        return Response({
+            'total': total,
+            'by_status': by_status,
+        })
+
     @action(detail=False, methods=['get'], url_path='revenue-summary')
     def revenue_summary(self, request):
-        queryset = self.get_queryset().filter(actual_cost__gt=0, actual_return_date__isnull=False)
-        summary = queryset.aggregate(total_cost=Sum('actual_cost'))
+        # Queryset nhẹ (không select_related/prefetch) — cùng điều kiện doanh thu hiện có
+        queryset = Repair.objects.filter(actual_cost__gt=0, actual_return_date__isnull=False)
+        queryset = _apply_year_month_on_field(queryset, request, 'receive_date')
+
+        building_name = request.query_params.get('building_name')
+        if building_name:
+            queryset = queryset.filter(building_name__icontains=building_name)
+        system_type_name = request.query_params.get('system_type_name')
+        if system_type_name:
+            queryset = queryset.filter(system_type_name__icontains=system_type_name)
+        equipment_name = request.query_params.get('equipment_name')
+        if equipment_name:
+            queryset = queryset.filter(equipment_name__icontains=equipment_name)
+        return_start_date = request.query_params.get('return_start_date') or request.query_params.get('actual_return_start_date')
+        if return_start_date:
+            queryset = queryset.filter(actual_return_date__date__gte=return_start_date)
+        return_end_date = request.query_params.get('return_end_date') or request.query_params.get('actual_return_end_date')
+        if return_end_date:
+            queryset = queryset.filter(actual_return_date__date__lte=return_end_date)
+
+        summary = queryset.aggregate(total_cost=Sum('actual_cost'), count=Count('id'))
+        count = summary.get('count') or 0
+        total_cost = summary.get('total_cost') or 0
+        top_buildings = list(
+            queryset.exclude(building_name__isnull=True)
+            .exclude(building_name__exact='')
+            .values('building_name')
+            .annotate(count=Count('id'), total_cost=Sum('actual_cost'))
+            .order_by('-total_cost', 'building_name')[:5]
+        )
         return Response({
-            'count': queryset.count(),
-            'total_cost': summary.get('total_cost') or 0,
+            'count': count,
+            'total_cost': total_cost,
+            'by_building': [
+                {
+                    'building_name': row['building_name'],
+                    'count': row['count'],
+                    'total_cost': row['total_cost'] or 0,
+                }
+                for row in top_buildings
+            ],
         })
 
     @action(detail=False, methods=['get'], url_path='revenue-filter-options')

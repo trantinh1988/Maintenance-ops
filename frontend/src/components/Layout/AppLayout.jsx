@@ -244,7 +244,13 @@ const AppLayout = () => {
     } else if (path.startsWith('/assignments')) {
       groups.push('/assignments')
     }
-    if (path.startsWith('/incidents') || path.startsWith('/repairs')) groups.push('/incidents-repairs')
+    if (
+      path.startsWith('/incidents') ||
+      path.startsWith('/repairs') ||
+      path.startsWith('/incidents-repairs')
+    ) {
+      groups.push('/incidents-repairs')
+    }
     if (path.startsWith('/users') || path.startsWith('/backup') || path.startsWith('/log')) groups.push('/users-menu')
     if (path.startsWith('/hr')) groups.push('/hr-menu')
     if (groups.length) setOpenMenuKeys(groups)
@@ -1012,7 +1018,13 @@ const AppLayout = () => {
             ...(location.pathname.startsWith('/projects') ? ['/projects'] : []),
             ...(location.pathname.startsWith('/construction-mgmt') ? ['/construction-mgmt/overview'] : []),
             ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') || location.pathname.startsWith('/log') ? ['/users-menu'] : []),
-            ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
+            ...(
+              location.pathname.startsWith('/incidents') ||
+              location.pathname.startsWith('/repairs') ||
+              location.pathname.startsWith('/incidents-repairs')
+                ? ['/incidents-repairs']
+                : []
+            ),
             ...(location.pathname.startsWith('/hr') ? ['/hr-menu'] : []),
           ]}
           openKeys={openMenuKeys}
@@ -1050,7 +1062,13 @@ const AppLayout = () => {
               ...(location.pathname.startsWith('/projects') ? ['/projects'] : []),
               ...(location.pathname.startsWith('/construction-mgmt') ? ['/construction-mgmt/overview'] : []),
               ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') || location.pathname.startsWith('/log') ? ['/users-menu'] : []),
-              ...(location.pathname.startsWith('/incidents') || location.pathname.startsWith('/repairs') ? ['/incidents-repairs'] : []),
+              ...(
+              location.pathname.startsWith('/incidents') ||
+              location.pathname.startsWith('/repairs') ||
+              location.pathname.startsWith('/incidents-repairs')
+                ? ['/incidents-repairs']
+                : []
+            ),
               ...(location.pathname.startsWith('/hr') ? ['/hr-menu'] : []),
             ]}
             openKeys={openMenuKeys}

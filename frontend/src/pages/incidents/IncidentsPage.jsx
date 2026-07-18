@@ -1,0 +1,902 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import {
+  Table,
+  Tag,
+  Space,
+  Button,
+  Card,
+  Select,
+  Form,
+  Popconfirm,
+  Tooltip,
+  Empty,
+  message,
+} from 'antd'
+import {
+  PlusOutlined,
+  DeleteOutlined,
+  EyeOutlined,
+  EditOutlined,
+  FilterOutlined,
+  ReloadOutlined,
+  PrinterOutlined,
+  FileExcelOutlined,
+  FilePdfOutlined,
+} from '@ant-design/icons'
+import dayjs from 'dayjs'
+import api from '../../utils/api'
+import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
+import ModuleActionBar from '../../components/incidentsRepairs/ModuleActionBar'
+import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
+import {
+  colorIncidentPriority,
+  colorIncidentStatus,
+  labelIncidentPriority,
+  labelIncidentStatus,
+} from '../../constants/incidentRepairLabels'
+import {
+  getCategories,
+  getZonesByCategory,
+  getBuildingsByCategory,
+  getBuildingsByZone,
+  findCategoryForBuilding,
+  findZoneForBuilding,
+} from '../Maintenance/utils'
+import { useBuildingsTree, useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../Maintenance/hooks'
+import { useModulePermission } from '../../hooks/useModulePermission'
+import IncidentStatusStrip from './components/IncidentStatusStrip'
+import IncidentFilters from './components/IncidentFilters'
+import IncidentFormDrawer from './components/IncidentFormDrawer'
+import IncidentDetailDrawer from './components/IncidentDetailDrawer'
+import IncidentTransferModal from './components/IncidentTransferModal'
+import { useIncidentLookups } from './hooks/useIncidentLookups'
+import { useIncidentKpi } from './hooks/useIncidentKpi'
+import { exportIncidentsListExcel, printIncidentsList } from './exportHelpers'
+import {
+  EMPTY_FILTERS,
+  VALID_INCIDENT_STATUSES,
+  buildIncidentPayload,
+  buildYearOptions,
+  collectZonesFromTree,
+  formatDateTime,
+  getApiErrorMessage,
+  getEquipmentIds,
+} from './utils'
+import './incidents.css'
+
+const IncidentsPage = () => {
+  const { canCreate, canEdit, canDelete } = useModulePermission('incidents')
+  const [searchParams] = useSearchParams()
+  const [incidents, setIncidents] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [formOpen, setFormOpen] = useState(false)
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [transferOpen, setTransferOpen] = useState(false)
+  const [transferNotice, setTransferNotice] = useState(null)
+  const [selectedIncident, setSelectedIncident] = useState(null)
+  const [form] = Form.useForm()
+  const [transferForm] = Form.useForm()
+  const selectedBuildingInForm = Form.useWatch('building_id', form)
+  const selectedSystemTypeInForm = Form.useWatch('system_type_id', form)
+
+  const { buildingsTree } = useBuildingsTree()
+  const [selectedCategory, setSelectedCategory] = useState(null)
+  const [selectedZone, setSelectedZone] = useState(null)
+  const [pendingEditIncident, setPendingEditIncident] = useState(null)
+
+  const statusFromUrl = searchParams.get('status')
+  const [filters, setFilters] = useState({
+    ...EMPTY_FILTERS,
+    status:
+      statusFromUrl && VALID_INCIDENT_STATUSES.includes(statusFromUrl) ? statusFromUrl : null,
+  })
+  const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
+  const [totalCount, setTotalCount] = useState(0)
+  const incidentsFetchingRef = useRef(false)
+  const [filterVisible, setFilterVisible] = useState(false)
+
+  const getInitialOperatingYear = () => {
+    try {
+      const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
+      if (Number.isFinite(v)) return v
+    } catch (_) {}
+    return dayjs().year()
+  }
+  const [activeOperatingYear, setActiveOperatingYear] = useState(getInitialOperatingYear)
+  const { years: operatingYearsList } = useOperatingYears()
+
+  const {
+    buildings,
+    users,
+    buildingSystemTypes,
+    equipment,
+    setBuildingSystemTypes,
+    setEquipment,
+    fetchEquipment,
+    fetchBuildingSystemTypes,
+    clearFormLookups,
+  } = useIncidentLookups()
+
+  const { kpi, loading: kpiLoading, refresh: refreshKpi } = useIncidentKpi({
+    operatingYear: activeOperatingYear,
+  })
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(OPERATING_YEAR_STORAGE_KEY, String(activeOperatingYear))
+    } catch (_) {}
+  }, [activeOperatingYear])
+
+  const resolveBuildingIdsForFilters = () => {
+    if (filters.building && filters.building !== 'all') {
+      return [filters.building]
+    }
+    if (filters.zone && filters.zone !== 'all') {
+      return getBuildingsByZone(buildingsTree, filters.zone).map((b) => b.id)
+    }
+    if (filters.category && filters.category !== 'all') {
+      return getBuildingsByCategory(buildingsTree, filters.category).map((b) => b.id)
+    }
+    return []
+  }
+
+  const buildIncidentParams = (page, pageSize) => {
+    const params = {
+      page,
+      page_size: pageSize,
+      cache_ttl: 60,
+    }
+    if (activeOperatingYear) params.operating_year = activeOperatingYear
+    if (filters.status && filters.status !== 'all') params.status = filters.status
+    if (filters.priority && filters.priority !== 'all') params.priority = filters.priority
+    const buildingIds = resolveBuildingIdsForFilters()
+    if (buildingIds.length > 0) params.building_ids = buildingIds.join(',')
+    if (filters.dateRange && filters.dateRange.length === 2) {
+      params.start_date = filters.dateRange[0].format('YYYY-MM-DD')
+      params.end_date = filters.dateRange[1].format('YYYY-MM-DD')
+    }
+    return params
+  }
+
+  const fetchIncidents = async (showLoading = true, overridePage = null, overridePageSize = null) => {
+    if (incidentsFetchingRef.current) return
+    incidentsFetchingRef.current = true
+    try {
+      if (showLoading) setLoading(true)
+      const page = overridePage ?? pagination.current
+      const pageSize = overridePageSize ?? pagination.pageSize
+      const response = await api.get('/incidents', {
+        params: buildIncidentParams(page, pageSize),
+        timeout: 30000,
+      })
+      const { results, count } = parsePaginatedList(response)
+      setIncidents(results)
+      setTotalCount(count)
+    } catch (error) {
+      const status = error?.response?.status
+      if (status !== 504 && status !== 502 && error?.code !== 'ECONNABORTED') {
+        message.error('Lỗi khi tải danh sách sự cố')
+      }
+      console.error(error)
+      setIncidents([])
+      setTotalCount(0)
+    } finally {
+      incidentsFetchingRef.current = false
+      if (showLoading) setLoading(false)
+    }
+  }
+
+  const handlePageChange = (nextPage, nextPageSize = pagination.pageSize) => {
+    setPagination((p) => ({
+      ...p,
+      current: nextPage,
+      pageSize: nextPageSize,
+    }))
+    fetchIncidents(true, nextPage, nextPageSize)
+  }
+
+  useEffect(() => {
+    setPagination((p) => ({ ...p, current: 1 }))
+    fetchIncidents(true, 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters, activeOperatingYear])
+
+  useEffect(() => {
+    const statusParam = searchParams.get('status')
+    const buildingIdsParam = searchParams.get('building_ids')
+    const startDateParam = searchParams.get('start_date')
+    const endDateParam = searchParams.get('end_date')
+    const yearParam = searchParams.get('operating_year')
+
+    setFilters((prev) => {
+      const next = { ...prev }
+      if (statusParam && VALID_INCIDENT_STATUSES.includes(statusParam)) {
+        next.status = statusParam
+      }
+      if (buildingIdsParam) {
+        const firstId = parseInt(String(buildingIdsParam).split(',')[0], 10)
+        if (Number.isFinite(firstId)) next.building = firstId
+      }
+      if (startDateParam && endDateParam) {
+        const start = dayjs(startDateParam)
+        const end = dayjs(endDateParam)
+        if (start.isValid() && end.isValid()) next.dateRange = [start, end]
+      }
+      return next
+    })
+    if (yearParam) {
+      const y = parseInt(yearParam, 10)
+      if (Number.isFinite(y)) setActiveOperatingYear(y)
+    }
+  }, [searchParams])
+
+  const filteredZones = useMemo(() => {
+    if (!buildingsTree) return []
+    if (!filters.category || filters.category === 'all') {
+      return collectZonesFromTree(buildingsTree)
+    }
+    return getZonesByCategory(buildingsTree, filters.category)
+  }, [buildingsTree, filters.category])
+
+  const filteredBuildings = useMemo(() => {
+    if (!buildingsTree) return buildings
+    if (filters.zone && filters.zone !== 'all') {
+      return getBuildingsByZone(buildingsTree, filters.zone)
+    }
+    if (filters.category && filters.category !== 'all') {
+      return getBuildingsByCategory(buildingsTree, filters.category)
+    }
+    return buildings
+  }, [buildingsTree, filters.category, filters.zone, buildings])
+
+  const categories = useMemo(() => {
+    if (!buildingsTree) return []
+    return getCategories(buildingsTree)
+  }, [buildingsTree])
+
+  const formFilteredZones = useMemo(() => {
+    if (!buildingsTree || !selectedCategory) return []
+    return getZonesByCategory(buildingsTree, selectedCategory)
+  }, [buildingsTree, selectedCategory])
+
+  const formFilteredBuildings = useMemo(() => {
+    if (!buildingsTree || !selectedZone) return []
+    return getBuildingsByZone(buildingsTree, selectedZone)
+  }, [buildingsTree, selectedZone])
+
+  useEffect(() => {
+    if (!formOpen) return
+    if (selectedBuildingInForm) {
+      fetchBuildingSystemTypes(selectedBuildingInForm)
+    } else {
+      setBuildingSystemTypes([])
+    }
+  }, [formOpen, selectedBuildingInForm, fetchBuildingSystemTypes, setBuildingSystemTypes])
+
+  useEffect(() => {
+    if (!formOpen) return
+    if (selectedBuildingInForm && selectedSystemTypeInForm) {
+      fetchEquipment(selectedBuildingInForm, selectedSystemTypeInForm)
+    } else {
+      setEquipment([])
+    }
+  }, [
+    formOpen,
+    selectedBuildingInForm,
+    selectedSystemTypeInForm,
+    fetchEquipment,
+    setEquipment,
+  ])
+
+  const formSystemTypeOptions = useMemo(() => {
+    const options = [...buildingSystemTypes]
+    if (formOpen && selectedIncident) {
+      const systemTypeId = selectedIncident.system_type || selectedIncident.system_type_id
+      if (systemTypeId && !options.some((st) => st.id === systemTypeId)) {
+        options.push({
+          id: systemTypeId,
+          name: selectedIncident.system_type_name || `Hệ thống #${systemTypeId}`,
+          code: '',
+        })
+      }
+    }
+    return options
+  }, [buildingSystemTypes, selectedIncident, formOpen])
+
+  const equipmentOptions = useMemo(() => {
+    const map = new Map()
+    ;(equipment || []).forEach((eq) => {
+      if (eq?.id != null) map.set(eq.id, eq)
+    })
+    if (formOpen && selectedIncident?.equipment_list) {
+      selectedIncident.equipment_list.forEach((item) => {
+        const id = item.equipment ?? item.equipment_id
+        if (id != null && !map.has(id)) {
+          map.set(id, {
+            id,
+            name: item.equipment_name || `Thiết bị #${id}`,
+            model: item.equipment_model || null,
+          })
+        }
+      })
+    }
+    return Array.from(map.values())
+  }, [equipment, selectedIncident, formOpen])
+
+  const resetFormState = () => {
+    setSelectedIncident(null)
+    setSelectedCategory(null)
+    setSelectedZone(null)
+    setPendingEditIncident(null)
+    clearFormLookups()
+    form.resetFields()
+  }
+
+  const closeForm = () => {
+    setFormOpen(false)
+    resetFormState()
+  }
+
+  const handleCreate = () => {
+    resetFormState()
+    setFormOpen(true)
+  }
+
+  const handleViewDetail = async (incident) => {
+    setSelectedIncident(incident)
+    setDetailOpen(true)
+    setDetailLoading(true)
+    try {
+      const incidentId = incident?.id || incident
+      if (!incidentId) {
+        message.error('Không tìm thấy ID sự cố')
+        return
+      }
+      const response = await api.get(`/incidents/${incidentId}/`)
+      setSelectedIncident(response.data)
+    } catch (error) {
+      console.error('Error fetching incident details:', error)
+      message.error(getApiErrorMessage(error, 'Lỗi khi tải chi tiết sự cố'))
+    } finally {
+      setDetailLoading(false)
+    }
+  }
+
+  const handleTransfer = async (values) => {
+    const incidentId = selectedIncident?.id
+    if (!incidentId) {
+      message.error('Không tìm thấy sự cố để chuyển giao')
+      return
+    }
+    const toUser = users.find((u) => u.id === values.to_user_id)
+    const fallbackName = toUser?.full_name || toUser?.username || `User #${values.to_user_id}`
+    try {
+      // DRF action: POST /incidents/:id/transfer/
+      const res = await api.post(`/incidents/${incidentId}/transfer/`, {
+        to_user_id: values.to_user_id,
+        reason: values.reason || '',
+        work_progress: values.work_progress || '',
+        execution_date: values.execution_date
+          ? dayjs(values.execution_date).format('YYYY-MM-DDTHH:mm:ss')
+          : dayjs().format('YYYY-MM-DDTHH:mm:ss'),
+      })
+      const toUserName = res?.data?.to_user_name || fallbackName
+      setTransferOpen(false)
+      transferForm.resetFields()
+      setTransferNotice({ toUserName, incidentId })
+      message.success({
+        content: `Đã chuyển cho ${toUserName}. Xem tại Công việc sự cố (có Thời gian) và trang Sự cố.`,
+        duration: 6,
+      })
+      // Lọc "Đang xử lý" để thấy ngay trên danh sách (useEffect sẽ fetch lại)
+      setFilters((prev) => ({ ...prev, status: 'in_progress' }))
+      refreshKpi()
+      await handleViewDetail({ id: incidentId })
+    } catch (error) {
+      console.error('Error transferring incident:', error)
+      message.error(getApiErrorMessage(error, 'Lỗi khi chuyển giao'))
+      throw error
+    }
+  }
+
+  const openTransfer = (incident) => {
+    if (!incident?.id) {
+      message.error('Không tìm thấy sự cố để chuyển giao')
+      return
+    }
+    if (
+      ['resolved', 'closed'].includes(incident.status)
+      || incident.urgent_work_status === 'completed'
+    ) {
+      message.warning('Sự cố đã hoàn thành — không thể chuyển giao')
+      return
+    }
+    setSelectedIncident(incident)
+    // Đóng drawer trước để Modal không bị che bởi mask Drawer
+    setDetailOpen(false)
+    transferForm.resetFields()
+    transferForm.setFieldsValue({
+      execution_date: dayjs().hour(8).minute(0).second(0).millisecond(0),
+    })
+    setTransferOpen(true)
+  }
+
+  const handleEdit = async (incident) => {
+    const incidentId = incident?.id
+    if (!incidentId) {
+      message.error('Không tìm thấy ID sự cố')
+      return
+    }
+
+    let fullIncident = incident
+    try {
+      const response = await api.get(`/incidents/${incidentId}/`)
+      fullIncident = response.data
+    } catch (error) {
+      console.error('Error fetching incident for edit:', error)
+    }
+
+    setDetailOpen(false)
+    setSelectedIncident(fullIncident)
+    setPendingEditIncident(fullIncident)
+    const buildingId = fullIncident.building || fullIncident.building_id
+    const systemTypeId = fullIncident.system_type || fullIncident.system_type_id
+    const equipmentIds = getEquipmentIds(fullIncident)
+
+    let categoryId = null
+    let zoneId = null
+    if (buildingId && buildingsTree) {
+      const category = findCategoryForBuilding(buildingsTree, buildingId)
+      const zone = findZoneForBuilding(buildingsTree, buildingId)
+      categoryId = category?.id || null
+      zoneId = zone || null
+    }
+
+    setSelectedCategory(categoryId)
+    setSelectedZone(zoneId)
+    form.setFieldsValue({
+      category_id: categoryId,
+      zone_id: zoneId,
+      building_id: buildingId,
+      system_type_id: systemTypeId,
+      title: fullIncident.title,
+      error_description: fullIncident.error_description || null,
+      priority: fullIncident.priority || 'medium',
+      equipment_ids: equipmentIds,
+    })
+    setFormOpen(true)
+  }
+
+  useEffect(() => {
+    if (!formOpen) return
+    const incident = pendingEditIncident || selectedIncident
+    if (!incident || !buildingsTree) return
+
+    const buildingId = incident.building || incident.building_id
+    if (!buildingId) return
+
+    const category = findCategoryForBuilding(buildingsTree, buildingId)
+    const zoneId = findZoneForBuilding(buildingsTree, buildingId)
+    const categoryId = category?.id || null
+
+    const currentCategory = form.getFieldValue('category_id')
+    const currentZone = form.getFieldValue('zone_id')
+    const currentBuilding = form.getFieldValue('building_id')
+
+    const shouldUpdateCascade =
+      (currentCategory == null && categoryId != null)
+      || (currentZone == null && zoneId != null)
+      || (currentBuilding == null && buildingId != null)
+
+    if (!shouldUpdateCascade) return
+
+    setSelectedCategory(categoryId)
+    setSelectedZone(zoneId)
+    form.setFieldsValue({
+      category_id: categoryId,
+      zone_id: zoneId,
+      building_id: buildingId,
+    })
+  }, [formOpen, pendingEditIncident, selectedIncident, buildingsTree, form])
+
+  const handleDelete = async (incidentId) => {
+    try {
+      await api.delete(`/incidents/${incidentId}/`)
+      message.success('Xóa sự cố thành công')
+      fetchIncidents(true, pagination.current, pagination.pageSize)
+      refreshKpi()
+    } catch (error) {
+      console.error('Delete error:', error)
+      message.error(getApiErrorMessage(error, 'Lỗi khi xóa sự cố'))
+    }
+  }
+
+  const handleSubmit = async (values) => {
+    try {
+      const incidentData = buildIncidentPayload(values)
+
+      if (selectedIncident?.id) {
+        await api.put(`/incidents/${selectedIncident.id}/`, incidentData)
+        message.success('Cập nhật thành công')
+      } else {
+        await api.post('/incidents/', {
+          ...incidentData,
+          status: 'open',
+          is_chargeable: false,
+        })
+        message.success('Tạo sự cố thành công')
+      }
+
+      closeForm()
+      fetchIncidents(true, pagination.current, pagination.pageSize)
+      refreshKpi()
+    } catch (error) {
+      console.error('Submit error:', error)
+      message.error(getApiErrorMessage(error, 'Có lỗi xảy ra'))
+    }
+  }
+
+  const handleCategoryChange = (categoryId) => {
+    setSelectedCategory(categoryId)
+    setSelectedZone(null)
+    setBuildingSystemTypes([])
+    form.setFieldsValue({
+      zone_id: null,
+      building_id: null,
+      system_type_id: null,
+      equipment_ids: [],
+    })
+    setEquipment([])
+  }
+
+  const handleZoneChange = (zoneId) => {
+    setSelectedZone(zoneId)
+    setBuildingSystemTypes([])
+    form.setFieldsValue({
+      building_id: null,
+      system_type_id: null,
+      equipment_ids: [],
+    })
+    setEquipment([])
+  }
+
+  const handleBuildingChange = () => {
+    setBuildingSystemTypes([])
+    form.setFieldsValue({ system_type_id: null, equipment_ids: [] })
+    setEquipment([])
+  }
+
+  const handleSystemChange = () => {
+    form.setFieldsValue({ equipment_ids: [] })
+  }
+
+  const handleFilterChange = (key, value) => {
+    setFilters((prev) => {
+      const next = { ...prev, [key]: value }
+      if (key === 'category' && value !== 'all' && value !== null) {
+        next.zone = null
+        next.building = null
+      }
+      if (key === 'zone' && value !== 'all' && value !== null) {
+        next.building = null
+      }
+      return next
+    })
+  }
+
+  const handleResetFilters = () => {
+    setFilters({ ...EMPTY_FILTERS })
+  }
+
+  const handleSelectStatus = (status) => {
+    setFilters((prev) => ({
+      ...prev,
+      status: status || null,
+    }))
+  }
+
+  const yearOptions = useMemo(
+    () => buildYearOptions(operatingYearsList, activeOperatingYear),
+    [operatingYearsList, activeOperatingYear],
+  )
+
+  const columns = [
+    {
+      title: 'STT',
+      key: 'stt',
+      width: 56,
+      align: 'center',
+      render: (_value, _record, index) =>
+        (pagination.current - 1) * pagination.pageSize + index + 1,
+    },
+    {
+      title: 'Thời gian báo',
+      dataIndex: 'reported_at',
+      key: 'reported_at',
+      width: 140,
+      render: (date) => formatDateTime(date),
+    },
+    {
+      title: 'Tiêu đề',
+      key: 'title',
+      ellipsis: true,
+      render: (_, record) => (
+        <div className="incidents-title-cell">
+          <span className="incidents-title-main">{record.title || '-'}</span>
+          {record.error_description ? (
+            <span className="incidents-title-sub" title={record.error_description}>
+              {record.error_description}
+            </span>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      title: 'Công trình',
+      dataIndex: 'building_name',
+      key: 'building_name',
+      width: 150,
+      ellipsis: true,
+      render: (v) => v || '-',
+    },
+    {
+      title: 'Hệ thống',
+      dataIndex: 'system_type_name',
+      key: 'system_type_name',
+      width: 120,
+      ellipsis: true,
+      render: (v) => v || '-',
+    },
+    {
+      title: 'Người xử lý',
+      dataIndex: 'current_handler_name',
+      key: 'current_handler_name',
+      width: 140,
+      ellipsis: true,
+      render: (name) => name || <span style={{ color: '#8c8c8c' }}>—</span>,
+    },
+    {
+      title: 'Trạng thái',
+      dataIndex: 'status',
+      key: 'status',
+      width: 120,
+      render: (status) => (
+        <Tag color={colorIncidentStatus(status)}>{labelIncidentStatus(status)}</Tag>
+      ),
+    },
+    {
+      title: 'Mức độ',
+      dataIndex: 'priority',
+      key: 'priority',
+      width: 100,
+      render: (priority) => (
+        <Tag color={colorIncidentPriority(priority)}>{labelIncidentPriority(priority)}</Tag>
+      ),
+    },
+    {
+      title: '',
+      key: 'action',
+      width: 110,
+      align: 'center',
+      render: (_, record) => (
+        <Space size={0} onClick={(e) => e.stopPropagation()}>
+          <Tooltip title="Chi tiết">
+            <Button
+              type="link"
+              size="small"
+              icon={<EyeOutlined />}
+              onClick={() => handleViewDetail(record)}
+            />
+          </Tooltip>
+          {canEdit && (
+            <Tooltip title="Sửa">
+              <Button
+                type="link"
+                size="small"
+                icon={<EditOutlined />}
+                onClick={() => handleEdit(record)}
+              />
+            </Tooltip>
+          )}
+          {canDelete && (
+            <Popconfirm
+              title="Xóa sự cố"
+              description="Bạn có chắc chắn muốn xóa sự cố này?"
+              onConfirm={() => handleDelete(record.id)}
+              okText="Xóa"
+              cancelText="Hủy"
+              okButtonProps={{ danger: true }}
+            >
+              <Tooltip title="Xóa">
+                <Button type="link" size="small" danger icon={<DeleteOutlined />} />
+              </Tooltip>
+            </Popconfirm>
+          )}
+        </Space>
+      ),
+    },
+  ]
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
+  const activeStatus =
+    filters.status && filters.status !== 'all' ? filters.status : null
+
+  return (
+    <div className="incidents-page">
+      <Card className="fade-in glass incidents-page-card">
+        <IncidentStatusStrip
+          kpi={kpi}
+          loading={kpiLoading}
+          activeStatus={activeStatus}
+          onSelectStatus={handleSelectStatus}
+        />
+
+        <ModuleActionBar
+          left={(
+            <>
+              {canCreate && (
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={handleCreate}
+                  className="page-pill-btn page-pill-btn-add btn-ripple"
+                >
+                  Ghi nhận sự cố
+                </Button>
+              )}
+              <Button
+                icon={<FilterOutlined />}
+                onClick={() => setFilterVisible((v) => !v)}
+                className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+              >
+                Bộ lọc
+              </Button>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => {
+                  fetchIncidents(true, pagination.current, pagination.pageSize)
+                  refreshKpi()
+                }}
+                className="page-pill-btn page-pill-btn-reload btn-ripple"
+              >
+                Làm mới
+              </Button>
+            </>
+          )}
+          center={(
+            <>
+              <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+              <Select
+                value={activeOperatingYear}
+                onChange={setActiveOperatingYear}
+                style={{ minWidth: 130 }}
+                options={yearOptions}
+              />
+            </>
+          )}
+          right={(
+            <>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<PrinterOutlined />}
+                onClick={() => printIncidentsList(incidents)}
+              >
+                In
+              </Button>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<FileExcelOutlined />}
+                onClick={() => exportIncidentsListExcel(incidents)}
+              >
+                Xuất Excel
+              </Button>
+              <Button
+                className="page-pill-btn page-pill-btn-export btn-ripple"
+                icon={<FilePdfOutlined />}
+                onClick={() => printIncidentsList(incidents)}
+              >
+                Xuất PDF
+              </Button>
+            </>
+          )}
+        />
+
+        <IncidentFilters
+          visible={filterVisible}
+          filters={filters}
+          categories={categories}
+          zones={filteredZones}
+          buildings={filteredBuildings}
+          onFilterChange={handleFilterChange}
+          onReset={handleResetFilters}
+        />
+
+        <Table
+          className="incidents-page-table"
+          columns={columns}
+          dataSource={incidents}
+          rowKey="id"
+          loading={loading}
+          sticky={{ offsetHeader: 64 }}
+          pagination={false}
+          tableLayout="fixed"
+          scroll={{ x: 960 }}
+          onRow={(record) => ({
+            onClick: () => handleViewDetail(record),
+          })}
+          locale={{ emptyText: <Empty description="Không có dữ liệu sự cố" /> }}
+        />
+        <ListPaginationBar
+          totalCount={totalCount}
+          current={pagination.current}
+          pageSize={pagination.pageSize}
+          totalPages={totalPages}
+          noun="sự cố"
+          emptyLabel="Không có sự cố nào"
+          onPageSizeChange={(size) => handlePageChange(1, size)}
+          onPrev={() => handlePageChange(pagination.current - 1)}
+          onNext={() => handlePageChange(pagination.current + 1)}
+        />
+      </Card>
+
+      <IncidentFormDrawer
+        open={formOpen}
+        form={form}
+        selectedIncident={selectedIncident}
+        categories={categories}
+        formFilteredZones={formFilteredZones}
+        formFilteredBuildings={formFilteredBuildings}
+        formSystemTypeOptions={formSystemTypeOptions}
+        equipmentOptions={equipmentOptions}
+        selectedCategory={selectedCategory}
+        selectedZone={selectedZone}
+        selectedBuildingInForm={selectedBuildingInForm}
+        selectedSystemTypeInForm={selectedSystemTypeInForm}
+        onClose={closeForm}
+        onSubmit={handleSubmit}
+        onCategoryChange={handleCategoryChange}
+        onZoneChange={handleZoneChange}
+        onBuildingChange={handleBuildingChange}
+        onSystemChange={handleSystemChange}
+      />
+
+      <IncidentDetailDrawer
+        open={detailOpen}
+        incident={selectedIncident}
+        loading={detailLoading}
+        canEdit={canEdit}
+        transferNotice={
+          transferNotice && selectedIncident?.id === transferNotice.incidentId
+            ? transferNotice
+            : null
+        }
+        onClearTransferNotice={() => setTransferNotice(null)}
+        onClose={() => {
+          setDetailOpen(false)
+          setTransferNotice(null)
+          if (!transferOpen) setSelectedIncident(null)
+        }}
+        onEdit={handleEdit}
+        onTransfer={openTransfer}
+      />
+
+      <IncidentTransferModal
+        open={transferOpen}
+        users={users}
+        form={transferForm}
+        onCancel={() => {
+          const id = selectedIncident?.id
+          setTransferOpen(false)
+          transferForm.resetFields()
+          if (id) handleViewDetail({ id })
+          else setSelectedIncident(null)
+        }}
+        onSubmit={handleTransfer}
+      />
+    </div>
+  )
+}
+
+export default IncidentsPage

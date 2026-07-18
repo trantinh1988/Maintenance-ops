@@ -1,0 +1,214 @@
+.incidents-page {
+  --incidents-accent: #0958d9;
+  --incidents-surface: #fafafa;
+  --incidents-border: #f0f0f0;
+  --incidents-title: #141414;
+  --incidents-muted: #595959;
+  background: transparent;
+  min-height: 100%;
+}
+
+.incidents-page-card.ant-card {
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.incidents-page-card > .ant-card-body {
+  padding: 16px;
+}
+
+/* Status strip — đồng bộ màu/typography với Tổng quan */
+.incidents-status-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.incidents-status-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--incidents-border);
+  border-top: 2px solid var(--chip-color, var(--incidents-accent));
+  border-radius: 8px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--chip-color) 8%, #fff) 0%, #fff 100%);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.incidents-status-chip:hover:not(:disabled) {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  transform: translateY(-1px);
+}
+
+.incidents-status-chip.is-active {
+  border-color: var(--chip-color, var(--incidents-accent));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--chip-color) 35%, transparent);
+}
+
+.incidents-status-chip:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.incidents-status-chip-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--chip-color) 14%, transparent);
+  color: var(--chip-color);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.incidents-status-chip-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.incidents-status-chip-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: #666;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.incidents-status-chip-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--chip-color);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.incidents-filter-label {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #666;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.incidents-page-table .ant-table-row {
+  cursor: pointer;
+}
+
+.incidents-page-table .ant-table-tbody > tr:hover > td {
+  background: #f5f9ff !important;
+}
+
+.incidents-title-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.incidents-title-main {
+  font-weight: 600;
+  color: var(--incidents-title);
+  line-height: 1.35;
+}
+
+.incidents-title-sub {
+  font-size: 12px;
+  color: var(--incidents-muted);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.incident-drawer-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.incident-drawer-section-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--incidents-title, #141414);
+  margin-bottom: 12px;
+}
+
+.incident-detail-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.incident-detail-reported {
+  font-size: 12px;
+  color: var(--incidents-muted, #595959);
+  margin-left: auto;
+}
+
+.incident-detail-section {
+  margin-bottom: 16px;
+}
+
+.incident-status-tag {
+  font-weight: 600;
+}
+
+.incident-timeline-meta {
+  font-size: 12px;
+  color: #666;
+  margin-top: 4px;
+}
+
+.incident-transfer-notice {
+  margin-bottom: 14px;
+}
+
+.incident-transfer-arrow {
+  color: #d46b08;
+  font-weight: 600;
+}
+
+@media (max-width: 992px) {
+  .incidents-status-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 576px) {
+  .incidents-status-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .incidents-status-chip-value {
+    font-size: 16px;
+  }
+
+  .incident-detail-reported {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+/* Fallback when color-mix unsupported */
+@supports not (background: color-mix(in srgb, red 50%, white)) {
+  .incidents-status-chip {
+    background: #fff;
+  }
+
+  .incidents-status-chip-icon {
+    background: rgba(9, 88, 217, 0.1);
+  }
+}

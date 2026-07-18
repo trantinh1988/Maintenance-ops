@@ -56,6 +56,8 @@ const ROUTE_ENTRIES = [
   { path: '/maintenance/reports', title: 'Quản lý Biên Bản' },
   { path: '/maintenance/projects', title: 'Kế hoạch bảo trì' },
   { path: '/maintenance', title: 'Quản Lý Bảo Trì' },
+  { path: '/incidents-repairs/overview', title: 'Tổng quan Sự cố - Sửa chữa' },
+  { path: '/incidents-repairs', title: 'Tổng quan Sự cố - Sửa chữa' },
   { path: '/incidents/list', title: 'Sự cố' },
   { path: '/incidents', title: 'Sự cố' },
   { path: '/repairs/revenue', title: 'Doanh thu sửa chữa' },

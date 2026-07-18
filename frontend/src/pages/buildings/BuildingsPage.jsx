@@ -1,0 +1,684 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Button, Drawer, Form, message, Space, Spin, Tooltip } from 'antd'
+import { ClearOutlined, LinkOutlined } from '@ant-design/icons'
+import api, { getResponseData } from '../../utils/api'
+import { useModulePermission } from '../../hooks/useModulePermission'
+import BuildingsPageShell from './components/BuildingsPageShell'
+import StatsSummary from './components/StatsSummary'
+import QuickAddButtons from './components/QuickAddButtons'
+import CategoryColumn from './components/CategoryColumn'
+import ZoneColumn from './components/ZoneColumn'
+import BuildingMasterList from './components/BuildingMasterList'
+import BuildingDetailPanel from './components/BuildingDetailPanel'
+import BuildingsSplitPane from './components/BuildingsSplitPane'
+import BuildingFormModal from './components/BuildingFormModal'
+import useMediaQuery from './hooks/useMediaQuery'
+import useBuildingsSelectionSync from './hooks/useBuildingsSelectionSync'
+import {
+  flattenTreeNodes,
+  getBuildingsByZoneFromTree,
+  getCategoriesFromTree,
+  getZonesByCategoryFromTree,
+  sortTreeByIdAsc,
+} from './utils/treeHelpers'
+import { sanitizeFiltersAgainstTree } from './utils/selectionStorage'
+import {
+  buildBuildingsListLocation,
+  buildFromBuildingsNavState,
+  filtersEqual,
+} from './utils/urlSelection'
+import './buildings.css'
+
+const EMPTY_FILTERS = { category: null, zone: null, building: null }
+
+const BuildingsPage = () => {
+  const navigate = useNavigate()
+  const { canCreate, canEdit, canDelete } = useModulePermission('buildings')
+  const isMobile = useMediaQuery('(max-width: 900px)')
+  const { filters, setFilters, detailOpen, setDetailOpen } = useBuildingsSelectionSync()
+
+  const [buildings, setBuildings] = useState([])
+  const [buildingsTree, setBuildingsTree] = useState([])
+  const [organizations, setOrganizations] = useState([])
+  const [systemTypes, setSystemTypes] = useState([])
+  const [, setUsers] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [editingBuilding, setEditingBuilding] = useState(null)
+
+  const [modalVisible, setModalVisible] = useState(false)
+  const [formType, setFormType] = useState('category')
+  const [parentForForm, setParentForForm] = useState(null)
+  const [buildingForm] = Form.useForm()
+  const [selectedCategoryInModal, setSelectedCategoryInModal] = useState(null)
+
+  const [navDrawerOpen, setNavDrawerOpen] = useState(false)
+
+  useEffect(() => {
+    fetchBuildings()
+    fetchOrganizations()
+    fetchSystemTypes()
+    fetchUsers()
+  }, [])
+
+  // Validate selection once tree is available (URL / session may be stale)
+  useEffect(() => {
+    if (!buildingsTree.length) return
+    setFilters((prev) => {
+      const sanitized = sanitizeFiltersAgainstTree(prev, buildingsTree)
+      return filtersEqual(prev, sanitized) ? prev : sanitized
+    })
+  }, [buildingsTree, setFilters])
+
+  useEffect(() => {
+    if (filters.building == null) {
+      setDetailOpen(false)
+    }
+  }, [filters.building, setDetailOpen])
+
+  useEffect(() => {
+    if (!isMobile) setNavDrawerOpen(false)
+  }, [isMobile])
+
+  const fetchSystemTypes = async () => {
+    try {
+      const response = await api.get('/system-types')
+      const data = response?.data
+      const normalized = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.results)
+          ? data.results
+          : Array.isArray(data?.data)
+            ? data.data
+            : Array.isArray(data?.data?.results)
+              ? data.data.results
+              : getResponseData(response)
+      setSystemTypes(Array.isArray(normalized) ? normalized : [])
+    } catch (error) {
+      console.error('Error fetching system types:', error)
+      setSystemTypes([])
+    }
+  }
+
+  const fetchUsers = async () => {
+    try {
+      const response = await api.get('/users')
+      const allUsers = getResponseData(response)
+      const employeeUsers = allUsers.filter((user) => {
+        const role = user.role
+        return role && role !== 'admin' && role !== 'manager'
+      })
+      setUsers(employeeUsers)
+    } catch (error) {
+      console.error('Error fetching users:', error)
+      setUsers([])
+    }
+  }
+
+  const fetchBuildings = async () => {
+    try {
+      setLoading(true)
+      const treeResponse = await api.get('/buildings?tree=true')
+      const treeData = getResponseData(treeResponse)
+      const rawTree = Array.isArray(treeData) ? treeData : treeData?.results || []
+      setBuildingsTree(sortTreeByIdAsc(rawTree))
+
+      const allBuildingsList = flattenTreeNodes(rawTree).sort(
+        (a, b) => (a.id || 0) - (b.id || 0)
+      )
+      setBuildings(allBuildingsList)
+    } catch (error) {
+      console.error('Error fetching buildings:', error)
+      message.error('Lỗi khi tải danh sách công trình')
+      setBuildingsTree([])
+      setBuildings([])
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const fetchOrganizations = async () => {
+    try {
+      const response = await api.get('/organizations')
+      const data = response.data
+      setOrganizations(Array.isArray(data) ? data : data.results || [])
+    } catch (error) {
+      console.error('Error fetching organizations:', error)
+      setOrganizations([])
+    }
+  }
+
+  const handleShowModal = (type, parent = null, building = null) => {
+    setFormType(type)
+    setParentForForm(parent)
+    setEditingBuilding(building)
+    setSelectedCategoryInModal(null)
+    buildingForm.resetFields()
+
+    if (building) {
+      const systemTypeIds = (
+        Array.isArray(building.system_types)
+          ? building.system_types.map((st) => st?.id)
+          : Array.isArray(building.system_type_ids)
+            ? building.system_type_ids
+            : []
+      )
+        .filter((id) => id !== null && id !== undefined && id !== '')
+        .map((id) => String(id))
+
+      let categoryId = null
+      if (type === 'building' && building.parent) {
+        const zone = buildings.find((b) => b.id === building.parent && b.building_type === 'zone')
+        if (zone && zone.parent) {
+          const category = buildings.find(
+            (b) => b.id === zone.parent && b.building_type === 'category'
+          )
+          if (category) {
+            categoryId = category.id
+          }
+        }
+      }
+
+      buildingForm.setFieldsValue({
+        ...building,
+        organization: building.organization,
+        system_type_ids: systemTypeIds,
+        category: categoryId,
+        responsible_user: building.responsible_user || building.responsible_user_id || null,
+      })
+      setSelectedCategoryInModal(categoryId)
+    } else if (parent) {
+      let organizationId = parent.organization
+      if (!organizationId) {
+        const giaBaoOrg = organizations.find((org) => org.name === 'Công Ty Gia Bảo')
+        organizationId = giaBaoOrg
+          ? giaBaoOrg.id
+          : organizations.length > 0
+            ? organizations[0].id
+            : null
+      }
+
+      let categoryId = null
+      if (parent.building_type === 'zone' && parent.parent) {
+        const category = buildings.find(
+          (b) => b.id === parent.parent && b.building_type === 'category'
+        )
+        if (category) {
+          categoryId = category.id
+        }
+      }
+
+      buildingForm.setFieldsValue({
+        organization: organizationId,
+        parent: parent.id,
+        category: categoryId,
+      })
+      setSelectedCategoryInModal(categoryId)
+    }
+
+    setModalVisible(true)
+  }
+
+  const handleSaveBuilding = async () => {
+    let payload = null
+    try {
+      const values = await buildingForm.validateFields()
+      payload = {
+        name: values.name,
+        building_type: formType,
+        status: values.status || 'active',
+        region: values.region || null,
+        address: values.address || null,
+      }
+
+      if (editingBuilding) {
+        payload.code = values.code || editingBuilding.code
+        if (!payload.code) {
+          payload.code = values.name
+            ? values.name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().substring(0, 50) ||
+              `BLD-${Date.now()}`
+            : `BLD-${Date.now()}`
+        }
+      } else if (formType === 'building') {
+        if (values.code) {
+          payload.code = values.code
+        } else {
+          const generatedCode = values.name
+            ? values.name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().substring(0, 50) ||
+              `BLD-${Date.now()}`
+            : `BLD-${Date.now()}`
+          payload.code = generatedCode
+        }
+      } else {
+        payload.code = values.code
+      }
+
+      if (!payload.code) {
+        message.error(
+          'Mã công trình là bắt buộc. Vui lòng nhập mã hoặc đảm bảo tên công trình hợp lệ.'
+        )
+        return
+      }
+
+      if (formType === 'building') {
+        payload.responsible_user = values.responsible_user
+          ? values.responsible_user.trim()
+          : null
+      }
+
+      if (editingBuilding && editingBuilding.organization) {
+        payload.organization = editingBuilding.organization
+      } else if (parentForForm && parentForForm.organization) {
+        payload.organization = parentForForm.organization
+      } else if (values.organization) {
+        payload.organization = values.organization
+      } else {
+        const giaBaoOrg = organizations.find((org) => org.name === 'Công Ty Gia Bảo')
+        if (giaBaoOrg) {
+          payload.organization = giaBaoOrg.id
+        } else if (organizations.length > 0) {
+          payload.organization = organizations[0].id
+        }
+      }
+
+      if (!payload.organization) {
+        message.error(
+          'Vui lòng chọn tổ chức hoặc đảm bảo tổ chức "Công Ty Gia Bảo" đã được tạo trong hệ thống'
+        )
+        return
+      }
+
+      if (formType !== 'category') {
+        if (editingBuilding && editingBuilding.parent) {
+          payload.parent = editingBuilding.parent
+        } else if (parentForForm) {
+          payload.parent = parentForForm.id
+        } else if (values.parent) {
+          payload.parent = values.parent
+        }
+      }
+
+      if (formType === 'building') {
+        const systemTypeIdsRaw = Array.isArray(values.system_type_ids)
+          ? values.system_type_ids
+          : []
+        const systemTypeIds = systemTypeIdsRaw
+          .map((id) => Number(id))
+          .filter((id) => Number.isInteger(id))
+        if (systemTypeIds.length === 0) {
+          message.error('Vui lòng chọn ít nhất một hệ thống kỹ thuật')
+          return
+        }
+        payload.system_type_ids = systemTypeIds
+      }
+
+      if (editingBuilding) {
+        await api.put(`/buildings/${editingBuilding.id}/`, payload)
+        message.success('Cập nhật thành công!')
+      } else {
+        await api.post('/buildings/', payload)
+        message.success('Tạo mới thành công!')
+      }
+
+      setModalVisible(false)
+      setEditingBuilding(null)
+      setParentForForm(null)
+      setSelectedCategoryInModal(null)
+      buildingForm.resetFields()
+      fetchBuildings()
+    } catch (error) {
+      console.error('Error saving building:', error)
+      console.error('Error response:', error.response?.data)
+      if (payload) {
+        console.error('Payload sent:', payload)
+      }
+
+      if (error.errorFields) {
+        message.error('Vui lòng điền đầy đủ thông tin')
+      } else {
+        let errorMsg = 'Có lỗi xảy ra khi lưu'
+        if (error.response?.data) {
+          if (typeof error.response.data === 'string') {
+            errorMsg = error.response.data
+          } else if (error.response.data.detail) {
+            errorMsg = error.response.data.detail
+          } else if (error.response.data.message) {
+            errorMsg = error.response.data.message
+          } else if (error.response.data.organization) {
+            errorMsg = `Lỗi tổ chức: ${
+              Array.isArray(error.response.data.organization)
+                ? error.response.data.organization.join(', ')
+                : error.response.data.organization
+            }`
+          } else if (error.response.data.code) {
+            errorMsg = `Lỗi mã: ${
+              Array.isArray(error.response.data.code)
+                ? error.response.data.code.join(', ')
+                : error.response.data.code
+            }`
+          } else if (error.response.data.name) {
+            errorMsg = `Lỗi tên: ${
+              Array.isArray(error.response.data.name)
+                ? error.response.data.name.join(', ')
+                : error.response.data.name
+            }`
+          } else {
+            errorMsg = JSON.stringify(error.response.data)
+          }
+        }
+        message.error(errorMsg)
+      }
+    }
+  }
+
+  const handleCancelModal = () => {
+    setModalVisible(false)
+    setEditingBuilding(null)
+    setParentForForm(null)
+    setSelectedCategoryInModal(null)
+    buildingForm.resetFields()
+  }
+
+  const handleDelete = async (id) => {
+    try {
+      await api.delete(`/buildings/${id}/`)
+      message.success('Xóa thành công')
+      if (filters.building === id) {
+        setDetailOpen(false)
+        setFilters((prev) => ({ ...prev, building: null }))
+      }
+      fetchBuildings()
+    } catch (error) {
+      message.error('Lỗi khi xóa công trình')
+    }
+  }
+
+  const getCategories = () => getCategoriesFromTree(buildingsTree)
+  const getZonesByCategory = (categoryId) =>
+    getZonesByCategoryFromTree(buildingsTree, categoryId)
+  const getBuildingsByZone = (zoneId) => getBuildingsByZoneFromTree(buildingsTree, zoneId)
+
+  const getModalSystemTypeOptions = () => {
+    const fromMaster = Array.isArray(systemTypes) ? systemTypes : []
+    const fromBuilding = Array.isArray(editingBuilding?.system_types)
+      ? editingBuilding.system_types
+      : []
+    const mapById = new Map()
+
+    fromMaster.forEach((st) => {
+      if (!st || st.id === null || st.id === undefined) return
+      const id = String(st.id)
+      mapById.set(id, {
+        id,
+        name: st.name || '',
+        code: st.code || '',
+      })
+    })
+
+    fromBuilding.forEach((st) => {
+      if (!st || st.id === null || st.id === undefined) return
+      const id = String(st.id)
+      if (!mapById.has(id)) {
+        mapById.set(id, {
+          id,
+          name: st.name || '',
+          code: st.code || '',
+        })
+      }
+    })
+
+    return Array.from(mapById.values())
+  }
+
+  const handleFilterChange = (key, value) => {
+    setFilters((prev) => {
+      const newFilters = { ...prev, [key]: value }
+
+      if (key === 'category') {
+        newFilters.zone = null
+        newFilters.building = null
+      } else if (key === 'zone') {
+        newFilters.building = null
+      }
+
+      return newFilters
+    })
+
+    if (key === 'category' || key === 'zone') {
+      setDetailOpen(false)
+    }
+  }
+
+  const handleSelectCategory = (id) => {
+    // Toggle off when clicking the active category
+    handleFilterChange('category', filters.category === id ? null : id)
+  }
+
+  const handleSelectZone = (id) => {
+    handleFilterChange('zone', filters.zone === id ? null : id)
+    if (isMobile && filters.zone !== id) {
+      setNavDrawerOpen(false)
+    }
+  }
+
+  const handleClearSelection = () => {
+    setFilters(EMPTY_FILTERS)
+    setDetailOpen(false)
+  }
+
+  const handleBuildingRowClick = (building, e) => {
+    if (building.building_type !== 'building') return
+    if (
+      e?.target?.closest?.('button') ||
+      e?.target?.closest?.('a') ||
+      e?.target?.closest?.('.ant-popconfirm')
+    ) {
+      return
+    }
+    setFilters((prev) => ({ ...prev, building: building.id }))
+    setDetailOpen(true)
+  }
+
+  const handleOpenDashboard = (building) => {
+    navigate(`/buildings/${building.id}/dashboard`, {
+      state: buildFromBuildingsNavState({
+        filters: { ...filters, building: building.id },
+        detailOpen: true,
+      }),
+    })
+  }
+
+  const handleCloseDetail = () => {
+    setDetailOpen(false)
+  }
+
+  const handleCopyLink = async () => {
+    try {
+      const loc = buildBuildingsListLocation({ filters, detailOpen })
+      const url = `${window.location.origin}${loc.pathname}${loc.search}`
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url)
+      } else {
+        const input = document.createElement('input')
+        input.value = url
+        document.body.appendChild(input)
+        input.select()
+        document.execCommand('copy')
+        document.body.removeChild(input)
+      }
+      message.success('Đã sao chép liên kết lựa chọn hiện tại')
+    } catch (error) {
+      console.error('Copy link failed:', error)
+      message.error('Không sao chép được liên kết')
+    }
+  }
+
+  const categories = getCategories()
+  const zones = filters.category ? getZonesByCategory(filters.category) : []
+  const masterBuildings = filters.zone ? getBuildingsByZone(filters.zone) : []
+  const selectedCategoryNode =
+    filters.category != null
+      ? categories.find((c) => c.id === filters.category) ||
+        buildings.find((b) => b.id === filters.category && b.building_type === 'category')
+      : null
+  const selectedZoneNode =
+    filters.zone != null
+      ? buildings.find((b) => b.id === filters.zone && b.building_type === 'zone') ||
+        zones.find((z) => z.id === filters.zone)
+      : null
+  const selectedBuilding =
+    filters.building != null
+      ? masterBuildings.find((b) => b.id === filters.building) ||
+        buildings.find((b) => b.id === filters.building && b.building_type === 'building')
+      : null
+
+  const selectionLabel = [
+    selectedCategoryNode?.name,
+    selectedZoneNode?.name,
+  ]
+    .filter(Boolean)
+    .join(' / ')
+
+  const hasSelection = !!(filters.category || filters.zone || filters.building)
+
+  const navColumns = (
+    <>
+      <CategoryColumn
+        categories={categories}
+        selectedCategoryId={filters.category}
+        onSelect={handleSelectCategory}
+      />
+      <ZoneColumn
+        zones={zones}
+        selectedZoneId={filters.zone}
+        selectedCategoryId={filters.category}
+        onSelect={handleSelectZone}
+      />
+    </>
+  )
+
+  const masterList = (
+    <BuildingMasterList
+      buildings={masterBuildings}
+      selectedBuildingId={filters.building}
+      zoneId={filters.zone}
+      hasCategory={!!filters.category}
+      hasZone={!!filters.zone}
+      selectionLabel={selectionLabel}
+      onOpenNav={isMobile ? () => setNavDrawerOpen(true) : undefined}
+      onRowClick={handleBuildingRowClick}
+      onShowModal={handleShowModal}
+      onDelete={handleDelete}
+      onOpenDashboard={handleOpenDashboard}
+      onAddBuilding={() => handleShowModal('building', selectedZoneNode || undefined)}
+      canCreate={canCreate}
+      canEdit={canEdit}
+      canDelete={canDelete}
+    />
+  )
+
+  const detailPanelProps = {
+    open: detailOpen,
+    building: selectedBuilding,
+    onClose: handleCloseDetail,
+    onEdit: (building) =>
+      handleShowModal('building', building.parent ? { id: building.parent } : null, building),
+    onDelete: (building) => handleDelete(building.id),
+    onOpenDashboard: handleOpenDashboard,
+    canEdit,
+    canDelete,
+  }
+
+  return (
+    <BuildingsPageShell
+      extra={
+        <>
+          <Drawer
+            title="Danh mục / Khu vực"
+            placement="left"
+            width={Math.min(420, typeof window !== 'undefined' ? window.innerWidth - 24 : 420)}
+            open={isMobile && navDrawerOpen}
+            onClose={() => setNavDrawerOpen(false)}
+            className="buildings-nav-drawer"
+            destroyOnClose={false}
+          >
+            <div className="buildings-split__nav buildings-split__nav--drawer">{navColumns}</div>
+          </Drawer>
+
+          <Drawer
+            title={selectedBuilding?.name || 'Chi tiết công trình'}
+            placement="right"
+            width={Math.min(420, typeof window !== 'undefined' ? window.innerWidth - 24 : 420)}
+            open={isMobile && detailOpen}
+            onClose={handleCloseDetail}
+            className="buildings-detail-drawer"
+            destroyOnClose={false}
+          >
+            <BuildingDetailPanel {...detailPanelProps} showHeader={false} />
+          </Drawer>
+
+          <BuildingFormModal
+            open={modalVisible}
+            formType={formType}
+            editingBuilding={editingBuilding}
+            parentForForm={parentForForm}
+            buildingForm={buildingForm}
+            organizations={organizations}
+            buildings={buildings}
+            buildingsTree={buildingsTree}
+            selectedCategoryInModal={selectedCategoryInModal}
+            onSelectedCategoryChange={setSelectedCategoryInModal}
+            systemTypeOptions={getModalSystemTypeOptions()}
+            onCancel={handleCancelModal}
+            onOk={handleSaveBuilding}
+          />
+        </>
+      }
+    >
+      <div className="buildings-page__toolbar">
+        <StatsSummary buildings={buildings} />
+        <Space wrap size={8} className="buildings-tab-actions">
+          {hasSelection && (
+            <>
+              <Tooltip title="Sao chép URL kèm selection hiện tại">
+                <Button size="small" icon={<LinkOutlined />} onClick={handleCopyLink}>
+                  Copy link
+                </Button>
+              </Tooltip>
+              <Button
+                size="small"
+                icon={<ClearOutlined />}
+                onClick={handleClearSelection}
+              >
+                Xóa chọn
+              </Button>
+            </>
+          )}
+          <QuickAddButtons canCreate={canCreate} onShowModal={handleShowModal} />
+        </Space>
+      </div>
+
+      <div className="buildings-page__tab-body">
+        <Spin spinning={loading} className="buildings-split-spin">
+          <div className={`buildings-split${isMobile ? ' is-mobile' : ''}`}>
+            {!isMobile && <div className="buildings-split__nav">{navColumns}</div>}
+
+            <div className="buildings-split__main">
+              {isMobile ? (
+                masterList
+              ) : (
+                <BuildingsSplitPane
+                  showRight={detailOpen}
+                  left={masterList}
+                  right={<BuildingDetailPanel {...detailPanelProps} showHeader />}
+                />
+              )}
+            </div>
+          </div>
+        </Spin>
+      </div>
+    </BuildingsPageShell>
+  )
+}
+
+export default BuildingsPage

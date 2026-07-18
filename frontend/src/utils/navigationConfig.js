@@ -140,6 +140,15 @@ export const NAVIGATION_TREE = [
     menuKey: '/incidents-repairs',
     children: [
       {
+        key: 'incidents_repairs_overview',
+        label: 'Tổng quan',
+        path: '/incidents-repairs/overview',
+        iconName: 'BarChartOutlined',
+        module: 'incidents_repairs_overview',
+        actions: ['view'],
+        routes: ['/incidents-repairs', '/incidents-repairs/overview'],
+      },
+      {
         key: 'incidents',
         label: 'Sự cố',
         path: '/incidents',

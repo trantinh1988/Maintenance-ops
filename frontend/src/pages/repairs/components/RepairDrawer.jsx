@@ -1,0 +1,644 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Drawer,
+  Form,
+  Input,
+  InputNumber,
+  Select,
+  DatePicker,
+  Switch,
+  Button,
+  Space,
+  Steps,
+  Collapse,
+  Row,
+  Col,
+  Tag,
+  Typography,
+  message,
+  Spin,
+} from 'antd'
+import {
+  SaveOutlined,
+  ArrowRightOutlined,
+  StopOutlined,
+  PrinterOutlined,
+  FileExcelOutlined,
+} from '@ant-design/icons'
+import dayjs from 'dayjs'
+import SundayOvertimeFields from '../../../components/SundayOvertimeFields'
+import { canManageOvertime, normalizeDateList } from '../../../utils/sundayOvertimeUtils'
+import { useAuthStore } from '../../../store/authStore'
+import {
+  colorRepairStatus,
+  labelRepairStatus,
+} from '../../../constants/incidentRepairLabels'
+import NameSuggestField from './NameSuggestField'
+import RepairImagesSection from './RepairImagesSection'
+import { useRepairImages } from '../hooks/useRepairImages'
+import {
+  NEXT_STATUS,
+  NEXT_STATUS_LABEL,
+  REPAIR_LOCATION_OPTIONS,
+  STATUS_STEP,
+  WARRANTY_OPTIONS,
+  joinRepairDescription,
+  parseCost,
+  splitRepairDescription,
+} from '../utils'
+import {
+  exportRepairDetailExcel,
+  printRepairDetail,
+} from '../exportHelpers'
+
+const { TextArea } = Input
+const { Text } = Typography
+
+function statusToStep(status) {
+  return STATUS_STEP[status] ?? 0
+}
+
+export default function RepairDrawer({
+  open,
+  mode = 'create', // create | edit
+  repair,
+  loadingDetail = false,
+  buildingOptions = [],
+  systemOptions = [],
+  users = [],
+  canEdit = true,
+  onClose,
+  onSaved,
+  saveIntake,
+  saveExecution,
+}) {
+  const user = useAuthStore((s) => s.user)
+  const canEditOvertime = canManageOvertime(user)
+  const [form] = Form.useForm()
+  const isChargeable = Form.useWatch('is_chargeable', form)
+  const repairLocation = Form.useWatch('repair_location', form)
+  const [saving, setSaving] = useState(false)
+  const [activeStep, setActiveStep] = useState(0)
+  const [currentRepair, setCurrentRepair] = useState(null)
+  const beforeInputRef = useRef(null)
+  const afterInputRef = useRef(null)
+  const images = useRepairImages()
+
+  const isCreate = mode === 'create' || !currentRepair?.id
+  const status = currentRepair?.status || 'received'
+  const isCancelled = status === 'cancelled'
+  const isReturned = status === 'returned'
+  const readOnly = !canEdit || isCancelled
+  const workflowStep = isCreate ? 0 : statusToStep(status)
+
+  useEffect(() => {
+    if (!open) return
+    images.clearImages()
+    if (!repair) {
+      setCurrentRepair(null)
+      form.resetFields()
+      form.setFieldsValue({
+        warranty_status: 'unknown',
+        is_chargeable: false,
+        receive_date: dayjs(),
+      })
+      setActiveStep(0)
+      return
+    }
+    setCurrentRepair(repair)
+    const { title, details } = splitRepairDescription(repair.description || '')
+    form.setFieldsValue({
+      title,
+      description: details,
+      building_name: repair.building_name || repair.equipment?.building_name || '',
+      system_type_name: repair.system_type_name || repair.equipment?.system_type_name || '',
+      address: repair.address || '',
+      phone: repair.phone || '',
+      equipment_name: repair.equipment_name || repair.equipment?.name || '',
+      model: repair.model || '',
+      serial_number: repair.serial_number || '',
+      warranty_status: repair.warranty_status || 'unknown',
+      is_chargeable: Boolean(repair.is_chargeable),
+      repair_location: repair.repair_location || undefined,
+      estimated_cost:
+        repair.estimated_cost != null ? parseFloat(repair.estimated_cost) : null,
+      receive_date: repair.receive_date ? dayjs(repair.receive_date) : null,
+      expected_return_date: repair.expected_return_date
+        ? dayjs(repair.expected_return_date)
+        : null,
+      overtime_dates: normalizeDateList(repair.overtime_dates),
+      assigned_to_ids: Array.isArray(repair.assigned_to_ids) ? repair.assigned_to_ids : [],
+      technical_report: repair.technical_report || '',
+      actual_return_date: repair.actual_return_date
+        ? dayjs(repair.actual_return_date)
+        : null,
+      actual_cost: repair.actual_cost != null ? parseFloat(repair.actual_cost) : null,
+    })
+    setActiveStep(statusToStep(repair.status))
+    if (repair.id) images.loadServerImages(repair)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, repair])
+
+  const stepItems = useMemo(
+    () => [
+      { title: 'Tiếp nhận' },
+      { title: 'Đang sửa chữa' },
+      { title: 'Hoàn tất / Trả' },
+    ],
+    [],
+  )
+
+  const buildIntakePayload = (values) => {
+    const estimatedCost =
+      values.is_chargeable ? parseCost(values.estimated_cost) : null
+    const payload = {
+      equipment: null,
+      building_name: values.building_name || '',
+      address: values.address || '',
+      phone: values.phone || '',
+      system_type_name: values.system_type_name || '',
+      equipment_name: values.equipment_name || '',
+      model: values.model || '',
+      serial_number: values.serial_number || '',
+      warranty_status: values.warranty_status || 'unknown',
+      is_chargeable: Boolean(values.is_chargeable),
+      repair_location: values.repair_location || null,
+      estimated_cost: estimatedCost,
+      receive_date: values.receive_date
+        ? values.receive_date.format('YYYY-MM-DDTHH:mm:ss')
+        : null,
+      expected_return_date: values.expected_return_date
+        ? values.expected_return_date.format('YYYY-MM-DDTHH:mm:ss')
+        : null,
+      description: joinRepairDescription(values.title, values.description),
+    }
+    // Chỉ gửi estimated lúc tiếp nhận — không ghi đè actual_cost
+    if (
+      canEditOvertime &&
+      values.repair_location === 'at_site' &&
+      Array.isArray(values.overtime_dates)
+    ) {
+      payload.overtime_dates = normalizeDateList(values.overtime_dates)
+    }
+    return payload
+  }
+
+  const buildExecutionFormData = (values, nextStatus) => {
+    const formData = new FormData()
+    if (values.actual_return_date) {
+      formData.append(
+        'actual_return_date',
+        values.actual_return_date.format('YYYY-MM-DDTHH:mm:ss'),
+      )
+    }
+    const ids = values.assigned_to_ids || []
+    formData.append('assigned_to_ids', JSON.stringify(Array.isArray(ids) ? ids : []))
+    if (currentRepair?.is_chargeable || values.is_chargeable) {
+      const actualCost = parseCost(values.actual_cost)
+      if (actualCost != null) formData.append('actual_cost', String(actualCost))
+    }
+    if (values.technical_report !== undefined) {
+      formData.append('technical_report', values.technical_report || '')
+    }
+    if (nextStatus) formData.append('status', nextStatus)
+    else if (currentRepair?.status) formData.append('status', currentRepair.status)
+
+    const { beforeFilesToSend, afterFilesToSend } = images.appendImagesToFormData(
+      formData,
+      currentRepair,
+    )
+    return { formData, beforeFilesToSend, afterFilesToSend }
+  }
+
+  const runSave = async ({ advance = false, cancel = false } = {}) => {
+    try {
+      const values = await form.validateFields()
+      setSaving(true)
+
+      if (isCreate) {
+        const created = await saveIntake(null, buildIntakePayload(values))
+        message.success('Tạo phiếu sửa chữa thành công')
+        if (advance && created?.id) {
+          const formData = new FormData()
+          formData.append('status', 'in_progress')
+          const updated = await saveExecution(created.id, formData)
+          message.success('Đã bắt đầu sửa chữa')
+          setCurrentRepair(updated || { ...created, status: 'in_progress' })
+          setActiveStep(1)
+          onSaved?.(updated || created)
+          return
+        }
+        onSaved?.(created)
+        onClose?.()
+        return
+      }
+
+      // Luôn cập nhật thông tin tiếp nhận (master)
+      await saveIntake(currentRepair.id, buildIntakePayload(values))
+
+      let nextStatus = null
+      if (cancel) nextStatus = 'cancelled'
+      else if (advance) nextStatus = NEXT_STATUS[status] || null
+
+      if (status !== 'received' || nextStatus || activeStep >= 1) {
+        const { formData, beforeFilesToSend, afterFilesToSend } =
+          buildExecutionFormData(values, nextStatus)
+        const updated = await saveExecution(currentRepair.id, formData)
+        images.revokeLocalPreviews(beforeFilesToSend, afterFilesToSend)
+        setCurrentRepair(updated)
+        if (updated) await images.loadServerImages(updated)
+        if (nextStatus) {
+          message.success(
+            cancel
+              ? 'Đã hủy phiếu sửa chữa'
+              : `Đã chuyển sang: ${labelRepairStatus(nextStatus)}`,
+          )
+          setActiveStep(statusToStep(nextStatus))
+        } else {
+          message.success('Đã lưu thông tin')
+        }
+        onSaved?.(updated)
+        if (cancel || nextStatus === 'returned') {
+          onClose?.()
+        }
+        return
+      }
+
+      message.success('Đã cập nhật thông tin tiếp nhận')
+      if (advance && NEXT_STATUS[status]) {
+        const formData = new FormData()
+        formData.append('status', NEXT_STATUS[status])
+        const updated = await saveExecution(currentRepair.id, formData)
+        setCurrentRepair(updated)
+        setActiveStep(statusToStep(NEXT_STATUS[status]))
+        message.success(`Đã chuyển sang: ${labelRepairStatus(NEXT_STATUS[status])}`)
+        onSaved?.(updated)
+        return
+      }
+      onSaved?.(currentRepair)
+    } catch (error) {
+      if (error?.errorFields) return
+      console.error('[RepairDrawer] save:', error)
+      const errorMessage =
+        error.response?.data?.detail ||
+        error.response?.data?.message ||
+        (error.response?.data &&
+          Object.values(error.response.data).flat().join(', ')) ||
+        'Có lỗi xảy ra'
+      message.error(errorMessage)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const titleNode = (
+    <Space wrap>
+      <span>{isCreate ? 'Thêm sửa chữa' : `Sửa chữa #${currentRepair?.id}`}</span>
+      {!isCreate && (
+        <Tag color={colorRepairStatus(status)}>{labelRepairStatus(status)}</Tag>
+      )}
+    </Space>
+  )
+
+  const showStep1Fields = isCreate || activeStep >= 0
+  const showStep2Fields = !isCreate && (activeStep >= 1 || workflowStep >= 1)
+  const showStep3Fields = !isCreate && (activeStep >= 2 || workflowStep >= 2)
+
+  const footer = (
+    <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+      <Button onClick={onClose}>Đóng</Button>
+      {canEdit && !isCancelled && !isReturned && (
+        <>
+          <Button
+            icon={<SaveOutlined />}
+            loading={saving}
+            onClick={() => runSave({ advance: false })}
+          >
+            Lưu
+          </Button>
+          {(isCreate || NEXT_STATUS[status]) && (
+            <Button
+              type="primary"
+              icon={<ArrowRightOutlined />}
+              loading={saving}
+              onClick={() => runSave({ advance: true })}
+            >
+              {isCreate ? 'Lưu & bắt đầu SC' : NEXT_STATUS_LABEL[status]}
+            </Button>
+          )}
+          {!isCreate && (
+            <Button
+              danger
+              icon={<StopOutlined />}
+              loading={saving}
+              onClick={() => runSave({ cancel: true })}
+            >
+              Hủy phiếu
+            </Button>
+          )}
+        </>
+      )}
+    </Space>
+  )
+
+  return (
+    <Drawer
+      title={titleNode}
+      open={open}
+      onClose={onClose}
+      width="min(720px, 96vw)"
+      destroyOnClose
+      footer={footer}
+      extra={
+        !isCreate && currentRepair ? (
+          <Space>
+            <Button
+              size="small"
+              icon={<PrinterOutlined />}
+              onClick={() => printRepairDetail(currentRepair)}
+            >
+              In
+            </Button>
+            <Button
+              size="small"
+              icon={<FileExcelOutlined />}
+              onClick={() => exportRepairDetailExcel(currentRepair)}
+            >
+              Excel
+            </Button>
+          </Space>
+        ) : null
+      }
+    >
+      <Spin spinning={loadingDetail || saving}>
+        {!isCreate && (
+          <Steps
+            size="small"
+            current={Math.min(activeStep, 2)}
+            items={stepItems}
+            style={{ marginBottom: 20 }}
+            onChange={(step) => {
+              if (step <= workflowStep) setActiveStep(step)
+            }}
+          />
+        )}
+
+        <Form form={form} layout="vertical" disabled={readOnly}>
+          {showStep1Fields && (
+            <div className="repair-drawer-section">
+              {(isCreate || activeStep === 0) && (
+                <Text strong style={{ display: 'block', marginBottom: 12 }}>
+                  ① Thông tin tiếp nhận
+                </Text>
+              )}
+
+              <Form.Item
+                name="title"
+                label="Tiêu đề"
+                rules={[{ required: true, message: 'Nhập tiêu đề' }]}
+              >
+                <Input placeholder="VD: Sửa bơm tăng áp tầng hầm" />
+              </Form.Item>
+
+              <Row gutter={12}>
+                <Col span={12}>
+                  <Form.Item
+                    name="building_name"
+                    label="Công trình"
+                    rules={[{ required: true, message: 'Chọn hoặc nhập công trình' }]}
+                  >
+                    <NameSuggestField
+                      options={buildingOptions}
+                      placeholder="Tìm trong danh sách hoặc nhập mới"
+                      hint="Gõ để tìm công trình có sẵn; nếu chưa có thì nhập tên mới."
+                      disabled={readOnly}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name="system_type_name"
+                    label="Hệ thống"
+                    rules={[{ required: true, message: 'Chọn hoặc nhập hệ thống' }]}
+                  >
+                    <NameSuggestField
+                      options={systemOptions}
+                      placeholder="Tìm trong danh sách hoặc nhập mới"
+                      hint="Gõ để tìm hệ thống có sẵn; nếu chưa có thì nhập tên mới."
+                      disabled={readOnly}
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+
+              <Form.Item
+                name="equipment_name"
+                label="Thiết bị"
+                rules={[{ required: true, message: 'Nhập tên thiết bị' }]}
+              >
+                <Input placeholder="Tên thiết bị" />
+              </Form.Item>
+
+              <Row gutter={12}>
+                <Col span={12}>
+                  <Form.Item
+                    name="receive_date"
+                    label="Ngày nhận"
+                    rules={[{ required: true, message: 'Chọn ngày nhận' }]}
+                  >
+                    <DatePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item name="expected_return_date" label="Ngày dự kiến xong">
+                    <DatePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+                  </Form.Item>
+                </Col>
+              </Row>
+
+              <Row gutter={12}>
+                <Col span={12}>
+                  <Form.Item name="repair_location" label="Nơi sửa chữa">
+                    <Select allowClear options={REPAIR_LOCATION_OPTIONS} placeholder="Chọn nơi SC" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item name="warranty_status" label="Bảo hành" initialValue="unknown">
+                    <Select options={WARRANTY_OPTIONS} />
+                  </Form.Item>
+                </Col>
+              </Row>
+
+              {repairLocation === 'at_site' && (
+                <SundayOvertimeFields
+                  canEdit={canEditOvertime && !readOnly}
+                  startField="receive_date"
+                  endField="expected_return_date"
+                />
+              )}
+
+              <Row gutter={12} align="middle">
+                <Col span={8}>
+                  <Form.Item name="is_chargeable" label="Tính phí" valuePropName="checked">
+                    <Switch checkedChildren="Có" unCheckedChildren="Không" />
+                  </Form.Item>
+                </Col>
+                <Col span={16}>
+                  {isChargeable && (
+                    <Form.Item
+                      name="estimated_cost"
+                      label="Chi phí dự kiến"
+                      rules={[{ required: true, message: 'Nhập chi phí dự kiến' }]}
+                    >
+                      <InputNumber
+                        style={{ width: '100%' }}
+                        min={0}
+                        formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                        parser={(v) => v.replace(/,/g, '')}
+                        placeholder="VNĐ"
+                      />
+                    </Form.Item>
+                  )}
+                </Col>
+              </Row>
+
+              <Collapse
+                ghost
+                items={[
+                  {
+                    key: 'more',
+                    label: 'Thêm thông tin (tuỳ chọn)',
+                    children: (
+                      <>
+                        <Row gutter={12}>
+                          <Col span={12}>
+                            <Form.Item name="model" label="Model">
+                              <Input />
+                            </Form.Item>
+                          </Col>
+                          <Col span={12}>
+                            <Form.Item name="serial_number" label="Serial">
+                              <Input />
+                            </Form.Item>
+                          </Col>
+                        </Row>
+                        <Row gutter={12}>
+                          <Col span={12}>
+                            <Form.Item name="address" label="Địa chỉ">
+                              <Input />
+                            </Form.Item>
+                          </Col>
+                          <Col span={12}>
+                            <Form.Item name="phone" label="Số điện thoại">
+                              <Input />
+                            </Form.Item>
+                          </Col>
+                        </Row>
+                        <Form.Item name="description" label="Mô tả chi tiết">
+                          <TextArea rows={3} placeholder="Mô tả hư hỏng / yêu cầu" />
+                        </Form.Item>
+                      </>
+                    ),
+                  },
+                ]}
+              />
+            </div>
+          )}
+
+          {showStep2Fields && (
+            <div className="repair-drawer-section" style={{ marginTop: 16 }}>
+              <Text strong style={{ display: 'block', marginBottom: 12 }}>
+                ② Thực hiện sửa chữa
+              </Text>
+              <Form.Item name="assigned_to_ids" label="Người xử lý">
+                <Select
+                  mode="multiple"
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Chọn kỹ thuật viên"
+                  options={users.map((u) => ({
+                    value: u.id,
+                    label: u.full_name || u.username || `#${u.id}`,
+                  }))}
+                />
+              </Form.Item>
+              <Form.Item name="technical_report" label="Báo cáo kỹ thuật">
+                <TextArea rows={4} placeholder="Nguyên nhân / cách xử lý" />
+              </Form.Item>
+              <RepairImagesSection
+                loading={images.repairImagesLoading}
+                disabled={readOnly}
+                serverImageBlobUrls={images.serverImageBlobUrls}
+                beforeImageFiles={images.beforeImageFiles}
+                afterImageFiles={images.afterImageFiles}
+                beforeImageRemovedSlots={images.beforeImageRemovedSlots}
+                afterImageRemovedSlots={images.afterImageRemovedSlots}
+                beforeImageDeleted={images.beforeImageDeleted}
+                afterImageDeleted={images.afterImageDeleted}
+                beforeInputRef={beforeInputRef}
+                afterInputRef={afterInputRef}
+                onBeforeInputChange={images.handleBeforeImageInputChange}
+                onAfterInputChange={images.handleAfterImageInputChange}
+                onBeforeRemoveServer={(slot) => {
+                  const next = [...(images.beforeImageRemovedSlots || [])]
+                  next[slot] = true
+                  images.setBeforeImageRemovedSlots(next)
+                }}
+                onAfterRemoveServer={(slot) => {
+                  const next = [...(images.afterImageRemovedSlots || [])]
+                  next[slot] = true
+                  images.setAfterImageRemovedSlots(next)
+                }}
+                onBeforeRemoveLocal={(idx) => {
+                  const next = [...images.beforeImageFilesRef.current]
+                  const [removed] = next.splice(idx, 1)
+                  if (removed?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(removed.preview)
+                  images.beforeImageFilesRef.current = next
+                  images.setBeforeImageFiles(next)
+                }}
+                onAfterRemoveLocal={(idx) => {
+                  const next = [...images.afterImageFilesRef.current]
+                  const [removed] = next.splice(idx, 1)
+                  if (removed?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(removed.preview)
+                  images.afterImageFilesRef.current = next
+                  images.setAfterImageFiles(next)
+                }}
+                onBeforeClearAll={() => images.setBeforeImageDeleted(true)}
+                onAfterClearAll={() => images.setAfterImageDeleted(true)}
+              />
+            </div>
+          )}
+
+          {showStep3Fields && (
+            <div className="repair-drawer-section" style={{ marginTop: 16 }}>
+              <Text strong style={{ display: 'block', marginBottom: 12 }}>
+                ③ Hoàn tất / Trả thiết bị
+              </Text>
+              <Row gutter={12}>
+                <Col span={12}>
+                  <Form.Item name="actual_return_date" label="Ngày hoàn thành / trả">
+                    <DatePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  {(currentRepair?.is_chargeable || isChargeable) && (
+                    <Form.Item name="actual_cost" label="Chi phí thực tế">
+                      <InputNumber
+                        style={{ width: '100%' }}
+                        min={0}
+                        formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                        parser={(v) => v.replace(/,/g, '')}
+                        placeholder="VNĐ"
+                      />
+                    </Form.Item>
+                  )}
+                </Col>
+              </Row>
+            </div>
+          )}
+        </Form>
+      </Spin>
+    </Drawer>
+  )
+}

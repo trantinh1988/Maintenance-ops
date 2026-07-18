@@ -34,6 +34,7 @@ MODULE_ACTIONS = {
     'maintenance_reports': ['view', 'create', 'edit', 'delete'],
     'maintenance_history': ['view', 'create', 'edit', 'delete'],
     'maintenance_warranty': ['view', 'create', 'edit', 'delete'],
+    'incidents_repairs_overview': ['view'],
     'incidents': ['view', 'create', 'edit', 'delete'],
     'repairs': ['view', 'create', 'edit', 'delete'],
     'repairs_revenue': ['view', 'create', 'edit', 'delete'],
