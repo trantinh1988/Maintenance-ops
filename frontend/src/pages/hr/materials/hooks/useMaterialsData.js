@@ -38,6 +38,7 @@ export default function useMaterialsData() {
   const [projects, setProjects] = useState([])
   const [constructionWorks, setConstructionWorks] = useState([])
   const [repairs, setRepairs] = useState([])
+  const [incidents, setIncidents] = useState([])
   const lookupsLoadedRef = useRef(false)
 
   const [filters, setFilters] = useState(INITIAL_FILTERS)
@@ -131,11 +132,12 @@ export default function useMaterialsData() {
 
   const loadLookups = useCallback(async () => {
     try {
-      const [uRes, pRes, cRes, rRes] = await Promise.all([
+      const [uRes, pRes, cRes, rRes, iRes] = await Promise.all([
         api.get('/users/', { params: { page_size: 200 } }),
         api.get('/projects/', { params: { page_size: 200 } }),
         api.get('/construction-works/', { params: { page_size: 200 } }),
         api.get('/repairs/', { params: { page_size: 100, status: 'in_progress' } }),
+        api.get('/incidents/', { params: { page_size: 100 } }),
       ])
       const usersData = getResponseData(uRes)
       let projectsData = getResponseData(pRes)
@@ -159,10 +161,14 @@ export default function useMaterialsData() {
           ['received', 'in_progress'].includes(r.status)
         )
       }
+      let incidentData = getResponseData(iRes)
+      incidentData = Array.isArray(incidentData) ? incidentData : incidentData?.results || []
+      incidentData = incidentData.filter((i) => ['open', 'in_progress'].includes(i.status))
       setUsers(Array.isArray(usersData) ? usersData : usersData?.results || [])
       setProjects(projectsData)
       setConstructionWorks(cwData)
       setRepairs(repairData)
+      setIncidents(incidentData)
     } catch {
       /* ignore */
     }
@@ -253,6 +259,7 @@ export default function useMaterialsData() {
     projects,
     constructionWorks,
     repairs,
+    incidents,
     borrowerUsers,
   }
 }

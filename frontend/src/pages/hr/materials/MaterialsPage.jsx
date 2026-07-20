@@ -52,6 +52,7 @@ const MaterialsPage = () => {
     projects,
     constructionWorks,
     repairs,
+    incidents,
     borrowerUsers,
   } = useMaterialsData()
 
@@ -255,13 +256,70 @@ const MaterialsPage = () => {
   const handleCheckout = async () => {
     try {
       const values = await checkoutForm.validateFields()
+      const uiDest = values.destination_type
+      const siteRef = values.site_ref
+
+      let destinationType = uiDest
+      let projectId = values.project_id || undefined
+      let constructionWorkId = values.construction_work_id || undefined
+      let repairId = values.repair_id || undefined
+
+      if (uiDest === 'construction_site') {
+        if (typeof siteRef === 'string' && siteRef.startsWith('project:')) {
+          destinationType = 'project'
+          projectId = Number(siteRef.split(':')[1]) || projectId
+          constructionWorkId = undefined
+          repairId = undefined
+        } else if (typeof siteRef === 'string' && siteRef.startsWith('construction:')) {
+          destinationType = 'construction'
+          constructionWorkId = Number(siteRef.split(':')[1]) || constructionWorkId
+          projectId = undefined
+          repairId = undefined
+        } else if (projectId) {
+          destinationType = 'project'
+          constructionWorkId = undefined
+          repairId = undefined
+        } else if (constructionWorkId) {
+          destinationType = 'construction'
+          projectId = undefined
+          repairId = undefined
+        } else {
+          message.warning('Chọn công trình')
+          return
+        }
+      } else if (uiDest === 'incident_repair') {
+        if (typeof siteRef === 'string' && siteRef.startsWith('repair:')) {
+          destinationType = 'repair'
+          repairId = Number(siteRef.split(':')[1]) || repairId
+          projectId = undefined
+          constructionWorkId = undefined
+        } else if (typeof siteRef === 'string' && siteRef.startsWith('incident:')) {
+          destinationType = 'incident'
+          repairId = undefined
+          projectId = undefined
+          constructionWorkId = undefined
+        } else if (repairId) {
+          destinationType = 'repair'
+          projectId = undefined
+          constructionWorkId = undefined
+        } else {
+          message.warning('Chọn công trình')
+          return
+        }
+      } else if (uiDest === 'maintenance' || uiDest === 'personal') {
+        destinationType = uiDest
+        projectId = undefined
+        constructionWorkId = undefined
+        repairId = undefined
+      }
+
       const payload = {
         asset_id: checkoutModal.asset.id,
-        destination_type: values.destination_type,
+        destination_type: destinationType,
         borrower_id: values.borrower_id,
-        project_id: values.project_id || undefined,
-        construction_work_id: values.construction_work_id || undefined,
-        repair_id: values.repair_id || undefined,
+        project_id: projectId,
+        construction_work_id: constructionWorkId,
+        repair_id: repairId,
         checkout_at: values.checkout_at ? values.checkout_at.toISOString() : undefined,
         expected_return_at: values.expected_return_at ? values.expected_return_at.toISOString() : undefined,
         condition_out: values.condition_out || 'good',
@@ -430,7 +488,7 @@ const MaterialsPage = () => {
     checkoutForm.resetFields()
     setBorrowerHint(null)
     checkoutForm.setFieldsValue({
-      destination_type: 'project',
+      destination_type: 'construction_site',
       condition_out: 'good',
       checkout_at: dayjs(),
     })
@@ -632,6 +690,7 @@ const MaterialsPage = () => {
         projects={projects}
         constructionWorks={constructionWorks}
         repairs={repairs}
+        incidents={incidents}
         borrowerUsers={borrowerUsers}
         borrowerHint={borrowerHint}
         setBorrowerHint={setBorrowerHint}

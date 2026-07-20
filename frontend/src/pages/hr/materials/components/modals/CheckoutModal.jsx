@@ -1,7 +1,7 @@
 import { Alert, Button, DatePicker, Drawer, Form, Input, Select, Space, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { useIsMobile } from '../../../../../hooks/useIsMobile'
-import { DEST_OPTIONS, DEST_TYPE_COLORS } from '../../constants'
+import { CHECKOUT_DEST_COLORS, CHECKOUT_DEST_OPTIONS } from '../../constants'
 import {
   clampExpectedReturn,
   disableDateBeforeCheckout,
@@ -17,6 +17,7 @@ const CheckoutModal = ({
   projects,
   constructionWorks,
   repairs,
+  incidents = [],
   borrowerUsers,
   borrowerHint,
   setBorrowerHint,
@@ -25,6 +26,114 @@ const CheckoutModal = ({
   const isMobile = useIsMobile()
   const destType = Form.useWatch('destination_type', form)
   const checkoutAt = Form.useWatch('checkout_at', form)
+  const siteRef = Form.useWatch('site_ref', form)
+
+  const activeProjects = projects.filter((p) => ['in_progress', 'planning'].includes(p.status))
+  const activeConstructionWorks = constructionWorks.filter((w) =>
+    ['in_progress', 'pending'].includes(w.status),
+  )
+  const activeIncidents = incidents.filter((i) => ['open', 'in_progress'].includes(i.status))
+
+  const constructionSiteOptions = [
+    ...activeProjects.map((p) => ({
+      value: `project:${p.id}`,
+      label: `[Dự án] ${`${p.code || ''} ${p.name}`.trim()}`,
+    })),
+    ...activeConstructionWorks.map((w) => ({
+      value: `construction:${w.id}`,
+      label: `[Thi công] ${w.name}${w.building_name ? ` – ${w.building_name}` : ''}`,
+    })),
+  ]
+
+  const incidentRepairOptions = [
+    ...activeIncidents.map((i) => ({
+      value: `incident:${i.id}`,
+      label: `[Sự cố] ${i.title || `#${i.id}`}${
+        i.building_name || i.building?.name ? ` – ${i.building_name || i.building?.name}` : ''
+      }`,
+    })),
+    ...repairs.map((r) => ({
+      value: `repair:${r.id}`,
+      label: `[Sửa chữa] #${r.id} – ${r.equipment_name || r.building_name || 'Sửa chữa'} (${r.status})`,
+    })),
+  ]
+
+  const isIncidentSite = typeof siteRef === 'string' && siteRef.startsWith('incident:')
+
+  const applySiteSelection = (ref, all) => {
+    const clearIds = {
+      project_id: undefined,
+      construction_work_id: undefined,
+      repair_id: undefined,
+    }
+    if (!ref || typeof ref !== 'string') {
+      form.setFieldsValue({
+        ...clearIds,
+        expected_return_at: undefined,
+        purpose_label: undefined,
+      })
+      setBorrowerHint(null)
+      return
+    }
+    const [kind, idStr] = ref.split(':')
+    const id = Number(idStr)
+
+    if (kind === 'project') {
+      const p = projects.find((x) => x.id === id)
+      setBorrowerHint(null)
+      form.setFieldsValue({
+        ...clearIds,
+        project_id: id,
+        expected_return_at: p?.planned_end_date
+          ? clampExpectedReturn(dayjs(p.planned_end_date).hour(17).minute(0), all.checkout_at)
+          : undefined,
+        purpose_label: p ? `Dự án ${p.code || p.name}` : undefined,
+      })
+      return
+    }
+    if (kind === 'construction') {
+      const w = constructionWorks.find((x) => x.id === id)
+      setBorrowerHint(null)
+      form.setFieldsValue({
+        ...clearIds,
+        construction_work_id: id,
+        expected_return_at: w?.end_date
+          ? clampExpectedReturn(dayjs(w.end_date), all.checkout_at)
+          : undefined,
+        purpose_label: w ? `Thi công ${w.name}` : undefined,
+      })
+      return
+    }
+    if (kind === 'repair') {
+      const r = repairs.find((x) => x.id === id)
+      setBorrowerHint(null)
+      form.setFieldsValue({
+        ...clearIds,
+        repair_id: id,
+        expected_return_at: r?.expected_return_date
+          ? clampExpectedReturn(dayjs(r.expected_return_date), all.checkout_at)
+          : undefined,
+        purpose_label: r ? `Sửa chữa #${r.id}` : undefined,
+      })
+      return
+    }
+    if (kind === 'incident') {
+      const inc = incidents.find((x) => x.id === id)
+      form.setFieldsValue({
+        ...clearIds,
+        expected_return_at: undefined,
+        purpose_label: inc
+          ? `SC ${inc.title || `#${inc.id}`}${
+              inc.building_name || inc.building?.name
+                ? ` – ${inc.building_name || inc.building?.name}`
+                : ''
+            }`
+          : 'Sự cố',
+      })
+      if (all.borrower_id) onFetchBorrowerContext(all.borrower_id, 'incident')
+      else setBorrowerHint(null)
+    }
+  }
 
   return (
     <Drawer
@@ -47,21 +156,33 @@ const CheckoutModal = ({
         form={form}
         layout="vertical"
         onValuesChange={(changed, all) => {
-          if (changed.destination_type) {
+          if (changed.destination_type !== undefined) {
             setBorrowerHint(null)
             form.setFieldsValue({
               project_id: undefined,
               construction_work_id: undefined,
               repair_id: undefined,
+              site_ref: undefined,
               expected_return_at: undefined,
               purpose_label: changed.destination_type === 'personal' ? 'Cá nhân' : undefined,
             })
-            if (all.borrower_id && ['maintenance', 'incident'].includes(changed.destination_type)) {
-              onFetchBorrowerContext(all.borrower_id, changed.destination_type)
+            if (
+              all.borrower_id &&
+              changed.destination_type === 'maintenance'
+            ) {
+              onFetchBorrowerContext(all.borrower_id, 'maintenance')
             }
           }
-          if (changed.borrower_id && ['maintenance', 'incident'].includes(all.destination_type)) {
-            onFetchBorrowerContext(changed.borrower_id, all.destination_type)
+          if (changed.borrower_id) {
+            if (all.destination_type === 'maintenance') {
+              onFetchBorrowerContext(changed.borrower_id, 'maintenance')
+            } else if (
+              all.destination_type === 'incident_repair' &&
+              typeof all.site_ref === 'string' &&
+              all.site_ref.startsWith('incident:')
+            ) {
+              onFetchBorrowerContext(changed.borrower_id, 'incident')
+            }
           }
           if (changed.checkout_at) {
             const expected = all.expected_return_at
@@ -71,122 +192,74 @@ const CheckoutModal = ({
               form.validateFields(['expected_return_at']).catch(() => {})
             }
           }
-          if (changed.project_id) {
-            const p = projects.find((x) => x.id === changed.project_id)
-            if (p?.planned_end_date) {
-              form.setFieldsValue({
-                expected_return_at: clampExpectedReturn(
-                  dayjs(p.planned_end_date).hour(17).minute(0),
-                  all.checkout_at,
-                ),
-                purpose_label: `Dự án ${p.code || p.name}`,
-              })
-            }
-          }
-          if (changed.construction_work_id) {
-            const w = constructionWorks.find((x) => x.id === changed.construction_work_id)
-            if (w?.end_date) {
-              form.setFieldsValue({
-                expected_return_at: clampExpectedReturn(dayjs(w.end_date), all.checkout_at),
-                purpose_label: `Thi công ${w.name}`,
-              })
-            }
-          }
-          if (changed.repair_id) {
-            const r = repairs.find((x) => x.id === changed.repair_id)
-            if (r?.expected_return_date) {
-              form.setFieldsValue({
-                expected_return_at: clampExpectedReturn(
-                  dayjs(r.expected_return_date),
-                  all.checkout_at,
-                ),
-                purpose_label: `Sửa chữa #${r.id}`,
-              })
-            }
+          if (changed.site_ref !== undefined) {
+            applySiteSelection(changed.site_ref, all)
           }
         }}
       >
         <Form.Item name="destination_type" label="Xuất tới" rules={[{ required: true }]}>
           <Select
-            options={DEST_OPTIONS}
+            options={CHECKOUT_DEST_OPTIONS}
             optionRender={(option) => (
-              <Tag color={DEST_TYPE_COLORS[option.value] || 'default'} style={{ marginInlineEnd: 0 }}>
+              <Tag color={CHECKOUT_DEST_COLORS[option.value] || 'default'} style={{ marginInlineEnd: 0 }}>
                 {option.label}
               </Tag>
             )}
             labelRender={(props) => (
-              <Tag color={DEST_TYPE_COLORS[props.value] || 'default'} style={{ marginInlineEnd: 0 }}>
+              <Tag color={CHECKOUT_DEST_COLORS[props.value] || 'default'} style={{ marginInlineEnd: 0 }}>
                 {props.label}
               </Tag>
             )}
           />
         </Form.Item>
 
-        {destType === 'project' && (
+        {/* IDs thực tế — submit đọc các field này */}
+        <Form.Item name="project_id" hidden>
+          <Input />
+        </Form.Item>
+        <Form.Item name="construction_work_id" hidden>
+          <Input />
+        </Form.Item>
+        <Form.Item name="repair_id" hidden>
+          <Input />
+        </Form.Item>
+
+        {destType === 'construction_site' && (
           <Form.Item
-            name="project_id"
-            label="Công trình dự án"
-            rules={[{ required: true, message: 'Chọn công trình dự án' }]}
+            name="site_ref"
+            label="Công trình"
+            rules={[{ required: true, message: 'Chọn công trình' }]}
           >
             <Select
               showSearch
               optionFilterProp="label"
-              options={projects
-                .filter((p) => ['in_progress', 'planning'].includes(p.status))
-                .map((p) => ({
-                  value: p.id,
-                  label: `${p.code || ''} ${p.name}`.trim(),
-                }))}
+              placeholder="Dự án hoặc hạng mục thi công"
+              options={constructionSiteOptions}
             />
           </Form.Item>
         )}
 
-        {destType === 'construction' && (
+        {destType === 'incident_repair' && (
           <Form.Item
-            name="construction_work_id"
-            label="Hạng mục nhỏ"
-            rules={[{ required: true, message: 'Chọn hạng mục nhỏ' }]}
+            name="site_ref"
+            label="Công trình"
+            rules={[{ required: true, message: 'Chọn công trình' }]}
           >
             <Select
               showSearch
               optionFilterProp="label"
-              options={constructionWorks
-                .filter((w) => ['in_progress', 'pending'].includes(w.status))
-                .map((w) => ({
-                  value: w.id,
-                  label: `${w.name}${w.building_name ? ` – ${w.building_name}` : ''}`,
-                }))}
+              placeholder="Sự cố hoặc phiếu sửa chữa"
+              options={incidentRepairOptions}
             />
           </Form.Item>
         )}
 
-        {destType === 'repair' && (
-          <Form.Item
-            name="repair_id"
-            label="Phiếu sửa chữa"
-            rules={[{ required: true, message: 'Chọn phiếu đang thực hiện' }]}
-          >
-            <Select
-              showSearch
-              optionFilterProp="label"
-              options={repairs.map((r) => ({
-                value: r.id,
-                label: `#${r.id} – ${r.equipment_name || r.building_name || 'Sửa chữa'} (${r.status})`,
-              }))}
-            />
-          </Form.Item>
-        )}
-
-        {(destType === 'maintenance' || destType === 'incident') && borrowerHint && (
+        {destType === 'maintenance' && borrowerHint && (
           <Alert
             type="info"
             showIcon
             style={{ marginBottom: 12 }}
-            message={
-              destType === 'maintenance'
-                ? 'Công trình lấy tự động từ Điều phối / Công trình bảo trì'
-                : 'Công trình lấy tự động từ Điều phối / Công việc sự cố'
-            }
+            message="Công trình lấy tự động từ Điều phối / Công trình bảo trì"
             description={
               <div>
                 <div>
@@ -198,6 +271,21 @@ const CheckoutModal = ({
                     <strong>Đợt:</strong> {borrowerHint.maintenance_dot}
                   </div>
                 )}
+              </div>
+            }
+          />
+        )}
+
+        {destType === 'incident_repair' && isIncidentSite && borrowerHint && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="Công trình sự cố lấy tự động từ Điều phối theo người mượn"
+            description={
+              <div>
+                <strong>Đang tại:</strong> {borrowerHint.building_name || '—'}
+                {borrowerHint.region ? ` (${borrowerHint.region})` : ''}
               </div>
             }
           />
@@ -237,16 +325,15 @@ const CheckoutModal = ({
           />
         </Form.Item>
 
-        {destType &&
-          destType !== 'maintenance' &&
-          destType !== 'incident' &&
-          destType !== 'personal' && (
+        {destType && destType !== 'maintenance' && destType !== 'personal' && !(destType === 'incident_repair' && isIncidentSite) && (
           <Form.Item name="purpose_label" label="Mục đích / nhãn">
             <Input placeholder="Tự điền theo công việc đã chọn" />
           </Form.Item>
         )}
 
-        {(destType === 'maintenance' || destType === 'incident' || destType === 'personal') && (
+        {(destType === 'maintenance' ||
+          destType === 'personal' ||
+          (destType === 'incident_repair' && isIncidentSite)) && (
           <Form.Item name="purpose_label" label="Mục đích / nhãn" hidden>
             <Input />
           </Form.Item>

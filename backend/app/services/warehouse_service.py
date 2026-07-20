@@ -234,9 +234,12 @@ def _parse_dt(value):
 
 
 def _personnel_tasks_for_borrower(borrower_id, work_type):
+    """Task đang/sắp thực hiện: status active và chưa kết thúc theo end_date."""
+    now = timezone.now()
     return (
         PersonnelTask.objects
         .filter(work_type=work_type, status__in=ACTIVE_TASK_STATUSES)
+        .filter(Q(end_date__isnull=True) | Q(end_date__gte=now))
         .filter(Q(leader_id=borrower_id) | Q(assignments__user_id=borrower_id))
         .select_related('building')
         .distinct()
@@ -280,24 +283,21 @@ def resolve_borrower_assignment(borrower_id, destination_type):
             else 'incident'
         )
         qs = _personnel_tasks_for_borrower(borrower_id, work_type).order_by('execution_date', 'id')
-        if not qs.exists():
-            raise ValidationError({
-                'borrower_id': (
-                    'Người này chưa có công việc bảo trì đang thực hiện trên Điều phối.'
-                    if work_type == 'maintenance'
-                    else 'Người này chưa có công việc sự cố đang thực hiện trên Điều phối.'
-                ),
-            })
-
-        # Task hiện tại: đang overlapping hôm nay, hoặc task gần nhất sắp tới / đang mở
-        current = (
-            qs.filter(
-                Q(end_date__isnull=True) | Q(end_date__gte=now),
-                execution_date__lte=now,
-            ).order_by('-execution_date').first()
-            or qs.filter(execution_date__gte=now).order_by('execution_date').first()
-            or qs.first()
+        no_assignment_msg = (
+            'Người này chưa có công việc bảo trì đang thực hiện trên Điều phối.'
+            if work_type == 'maintenance'
+            else 'Người này chưa có công việc sự cố đang thực hiện trên Điều phối.'
         )
+        if not qs.exists():
+            raise ValidationError({'borrower_id': no_assignment_msg})
+
+        # Task hiện tại: đang overlapping hôm nay, hoặc task gần nhất sắp tới
+        current = (
+            qs.filter(execution_date__lte=now).order_by('-execution_date').first()
+            or qs.filter(execution_date__gte=now).order_by('execution_date').first()
+        )
+        if not current:
+            raise ValidationError({'borrower_id': no_assignment_msg})
         last = _last_task_by_end(qs)
 
         expected = (last.end_date or last.execution_date) if last else (current.end_date or current.execution_date)
@@ -341,10 +341,8 @@ def resolve_next_maintenance_task(borrower_id, after_task=None):
             return nxt
     now = timezone.now()
     return (
-        qs.filter(Q(end_date__isnull=True) | Q(end_date__gte=now), execution_date__lte=now)
-        .order_by('-execution_date').first()
+        qs.filter(execution_date__lte=now).order_by('-execution_date').first()
         or qs.filter(execution_date__gte=now).order_by('execution_date').first()
-        or qs.first()
     )
 
 

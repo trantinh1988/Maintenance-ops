@@ -796,7 +796,18 @@ const Assignments = () => {
 
   const handleStatusChange = async (id, newStatus) => {
     try {
-      await api.patch(`/personnel/tasks/${id}/`, { status: newStatus })
+      const record = assignments.find((a) => a.id === id)
+      const payload = { status: newStatus }
+      const incidentId =
+        record?.incident_id
+        || (typeof record?.incident === 'object' ? record?.incident?.id : record?.incident)
+      if (newStatus === 'completed' && incidentId) {
+        payload.incident_id = incidentId
+        if (!payload.end_date) {
+          payload.end_date = dayjs().format('YYYY-MM-DDTHH:mm:ss')
+        }
+      }
+      await api.patch(`/personnel/tasks/${id}/`, payload)
       message.success('Cập nhật trạng thái thành công')
       fetchAssignments()
     } catch (error) {
@@ -809,10 +820,14 @@ const Assignments = () => {
     if (!record?.id) return
     if (record.status !== 'in_progress' && record.status !== 'active') return
     try {
+      const incidentId =
+        record.incident_id
+        || (typeof record.incident === 'object' ? record.incident?.id : record.incident)
       const payload = {
         status: 'completed',
         end_date: dayjs().format('YYYY-MM-DDTHH:mm:ss'),
       }
+      if (incidentId) payload.incident_id = incidentId
       await api.patch(`/personnel/tasks/${record.id}/`, payload)
       message.success(
         isMaintenancePage

@@ -18,6 +18,21 @@ export const DEST_OPTIONS = [
   { value: 'personal', label: 'Cá nhân' },
 ]
 
+/** Dropdown Xuất kho — gom nhóm cho gọn */
+export const CHECKOUT_DEST_OPTIONS = [
+  { value: 'construction_site', label: 'Công trình thi công' },
+  { value: 'maintenance', label: 'Công trình bảo trì' },
+  { value: 'incident_repair', label: 'Sự cố sửa chữa' },
+  { value: 'personal', label: 'Cá nhân' },
+]
+
+export const CHECKOUT_DEST_COLORS = {
+  construction_site: 'geekblue',
+  maintenance: 'cyan',
+  incident_repair: 'purple',
+  personal: 'lime',
+}
+
 export const ALLOCATED_STATUSES = [
   'allocated_project',
   'allocated_maintenance',

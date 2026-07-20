@@ -57,6 +57,101 @@ def _cache_set_safe(key, value, timeout):
         return False
 
 
+def _cache_delete_safe(key):
+    try:
+        cache.delete(key)
+        return True
+    except Exception:
+        return False
+
+
+INCIDENTS_CACHE_VERSION_KEY = 'mo:incidents_cache_ver'
+
+
+def _bump_incidents_cache_version():
+    """Làm hết hạn cache list/dashboard sự cố sau khi đổi trạng thái."""
+    try:
+        try:
+            cache.incr(INCIDENTS_CACHE_VERSION_KEY)
+        except Exception:
+            cache.set(INCIDENTS_CACHE_VERSION_KEY, int(timezone.now().timestamp()), timeout=None)
+        return True
+    except Exception:
+        return False
+
+
+def _incidents_cache_version():
+    try:
+        return int(cache.get(INCIDENTS_CACHE_VERSION_KEY) or 0)
+    except Exception:
+        return 0
+
+
+def _mark_incident_resolved_from_personnel_task(task, preferred_incident_id=None, request_user=None):
+    """
+    Khi hoàn thành Công việc sự cố → cập nhật Sự cố = resolved.
+    Dashboard card Sự cố chỉ hiện unfinished nên sẽ ẩn sau khi resolve.
+    """
+    if not task or getattr(task, 'work_type', None) != 'incident':
+        return None
+
+    target_id = preferred_incident_id or getattr(task, 'incident_id', None)
+    if not target_id and getattr(task, 'building_id', None):
+        fallback = (
+            Incident.objects.filter(
+                building_id=task.building_id,
+                status__in=['open', 'in_progress', 'transferred'],
+            )
+            .order_by('-reported_at', '-id')
+            .first()
+        )
+        if fallback:
+            target_id = fallback.id
+
+    if not target_id:
+        return None
+
+    try:
+        incident = Incident.objects.get(id=target_id)
+    except Incident.DoesNotExist:
+        return None
+
+    now = timezone.now()
+    update_fields = []
+    if incident.status not in ('resolved', 'closed'):
+        incident.status = 'resolved'
+        update_fields.append('status')
+    if not incident.resolved_at:
+        incident.resolved_at = now
+        update_fields.append('resolved_at')
+    if update_fields:
+        update_fields.append('updated_at')
+        incident.save(update_fields=update_fields)
+
+    IncidentAssignment.objects.filter(
+        incident=incident,
+        status__in=['assigned', 'in_progress'],
+    ).update(status='completed', completed_at=now)
+
+    # Liên kết lại task nếu trước đó thiếu FK
+    if not task.incident_id:
+        task.incident = incident
+        task.save(update_fields=['incident'])
+
+    _bump_incidents_cache_version()
+
+    # Xóa cache Dashboard để card Sự cố cập nhật ngay
+    if request_user is not None:
+        uid = getattr(request_user, 'id', None)
+        role = getattr(request_user, 'role', '') or ''
+        if uid is not None:
+            year = timezone.now().year
+            for oy in ('all', str(year), str(year - 1), str(year + 1)):
+                _cache_delete_safe(f"mo:dashboard_home:{uid}:{role}:{oy}")
+
+    return incident
+
+
 class PersonnelTaskPagination(PageNumberPagination):
     """Phân trang cho Công việc đột xuất / định kỳ."""
     page_size = 50
@@ -2853,7 +2948,7 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 full_path = request.get_full_path()
             except Exception:
                 full_path = '/incidents/'
-            cache_key = f"mo:incidents:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
+            cache_key = f"mo:incidents:{request.user.id}:{getattr(request.user, 'role', '')}:v{_incidents_cache_version()}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
             cached = _cache_get_safe(cache_key)
             if cached is not None:
                 return Response(cached)
@@ -5675,15 +5770,13 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         task = serializer.save()
         
-        # Nếu là incident task và status là completed, update Incident status thành resolved
-        if task.work_type == 'incident' and task.status == 'completed' and incident_id:
-            try:
-                incident = Incident.objects.get(id=incident_id)
-                incident.status = 'resolved'
-                incident.resolved_at = timezone.now()
-                incident.save()
-            except Incident.DoesNotExist:
-                pass
+        # Hoàn thành Công việc sự cố → cập nhật trạng thái trang Sự cố
+        if task.work_type == 'incident' and task.status == 'completed':
+            _mark_incident_resolved_from_personnel_task(
+                task,
+                preferred_incident_id=incident_id or task.incident_id,
+                request_user=request.user,
+            )
         
         # Create assignments for each user
         if user_ids:
@@ -6097,27 +6190,13 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 task.refresh_from_db()
                 logger.info(f'[UPDATE] Task after save and refresh: id={task.id}, work_type={task.work_type}, building_id={task.building_id}, system_type_id={task.system_type_id}, status={task.status}, building={task.building}, system_type={task.system_type}')
                 
-                # Nếu là incident task và status chuyển sang completed, update Incident status thành resolved
+                # Hoàn thành Công việc sự cố → cập nhật trang Sự cố (resolved) + ẩn Dashboard
                 if task.work_type == 'incident' and task.status == 'completed' and old_status != 'completed':
-                    # Tìm incident_id từ request data hoặc tìm Incident dựa trên building
-                    target_incident_id = incident_id
-                    if not target_incident_id:
-                        # Fallback: Tìm Incident dựa trên building và execution_date gần nhất
-                        incident = Incident.objects.filter(
-                            building=task.building,
-                            status__in=['open', 'in_progress']
-                        ).order_by('-reported_at').first()
-                        if incident:
-                            target_incident_id = incident.id
-                    
-                    if target_incident_id:
-                        try:
-                            incident = Incident.objects.get(id=target_incident_id)
-                            incident.status = 'resolved'
-                            incident.resolved_at = timezone.now()
-                            incident.save()
-                        except Incident.DoesNotExist:
-                            pass
+                    _mark_incident_resolved_from_personnel_task(
+                        task,
+                        preferred_incident_id=incident_id or task.incident_id,
+                        request_user=request.user,
+                    )
 
                 # Đồng bộ vị trí vật tư kho khi hoàn thành task bảo trì / sự cố
                 if (
@@ -8703,7 +8782,7 @@ class DashboardView(viewsets.ViewSet):
         )
         cache_key = (
             f"mo:dashboard_home:{request.user.id}:{getattr(request.user, 'role', '')}:"
-            f"{operating_year or 'all'}"
+            f"{operating_year or 'all'}:v{_incidents_cache_version()}"
         )
         if cache_ttl > 0:
             cached = _cache_get_safe(cache_key)
