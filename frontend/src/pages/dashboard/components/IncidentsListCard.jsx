@@ -23,7 +23,7 @@ const IncidentsListCard = ({ items = [], loading, onItemClick }) => {
         </Space>
       }
       extra={
-        <Button type="link" onClick={() => navigate('/incidents/list?status=open')}>
+        <Button type="link" onClick={() => navigate('/incidents')}>
           Xem tất cả <RightOutlined />
         </Button>
       }
@@ -81,7 +81,7 @@ const IncidentsListCard = ({ items = [], loading, onItemClick }) => {
           }}
         />
       ) : (
-        <Empty description="Không có sự cố đang mở" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        <Empty description="Không có sự cố đang mở / đang xử lý" image={Empty.PRESENTED_IMAGE_SIMPLE} />
       )}
     </Card>
   )

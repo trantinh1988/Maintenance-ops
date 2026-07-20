@@ -390,10 +390,17 @@ const Assignments = () => {
     if (incidentsInflightRef.current) return incidentsInflightRef.current
 
     try {
-      const promise = api.get('/incidents', {
-        params: { page: 1, page_size: 20, cache_ttl: 60 },
-      }).then((response) => {
-        const normalized = getResponseData(response) || []
+      // Lấy đủ danh sách (không chỉ 20 dòng) — sự cố chưa hoàn thành phải hiện khi chọn tiêu đề
+      const promise = getAllPaginatedData('/incidents', {
+        cache_ttl: 60,
+      }, {
+        pageSize: 100,
+        maxPages: 50,
+        maxRetries: 2,
+      }).then((list) => {
+        const normalized = (Array.isArray(list) ? list : [])
+          .slice()
+          .sort((a, b) => (b.id || 0) - (a.id || 0))
         incidentsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
         setIncidents(normalized)
         return normalized
@@ -643,8 +650,10 @@ const Assignments = () => {
     return ids
   }, [assignments])
 
-  // Sự cố đã xử lý xong (resolved/closed) - không hiển thị khi thêm phân công mới
-  const completedIncidentStatuses = ['resolved', 'closed', 'transferred']
+  // Sự cố đã xử lý xong — không cho chọn khi tạo phân công mới
+  const completedIncidentStatuses = ['resolved', 'closed']
+  // Chưa hoàn thành: vẫn hiện trong danh sách chọn tiêu đề
+  const unfinishedIncidentStatuses = ['open', 'in_progress', 'transferred']
 
   // Danh sách Hệ thống: ưu tiên từ API, fallback từ incidents/assignments khi rỗng
   const effectiveSystemTypes = useMemo(() => {
@@ -2494,23 +2503,20 @@ const Assignments = () => {
                 const buildingId = getFieldValue('building') || selectedBuildingInModal
                 const currentIncidentId = editingAssignment?.incident_id || (editingAssignment?.incident && (typeof editingAssignment.incident === 'object' ? editingAssignment.incident.id : editingAssignment.incident))
                 // Lọc incidents theo building, loại trừ:
-                // - Sự cố đã được phân công (có task, kể cả Hoàn thành)
-                // - Sự cố đã xử lý xong (resolved/closed/transferred)
-                // Khi sửa: vẫn hiển thị sự cố đang được sửa
+                // - Sự cố đã được phân công (có task)
+                // - Sự cố đã hoàn thành (resolved/closed)
+                // Giữ lại sự cố chưa hoàn thành (open / in_progress / transferred)
                 const byBuilding = buildingId 
                   ? incidents.filter(incident => incident.building === buildingId || incident.building_id === buildingId)
                   : []
                 const filteredIncidents = byBuilding.filter(inc => {
                   // Khi sửa: vẫn hiển thị incident đang được sửa (bất kể status)
                   if (inc.id === currentIncidentId) return true
-                  // Chỉ hiển thị incidents có status = 'open' khi tạo mới
-                  if (!editingAssignment && inc.status !== 'open') return false
-                  // Khi sửa: chỉ hiển thị incidents có status = 'open' (ngoài incident đang sửa)
-                  if (editingAssignment && inc.status !== 'open') return false
+                  // Chỉ ẩn khi đã hoàn thành — chưa hoàn thành vẫn hiện
+                  if (completedIncidentStatuses.includes(inc.status)) return false
+                  if (!unfinishedIncidentStatuses.includes(inc.status)) return false
                   // Loại trừ incidents đã được phân công
                   if (assignedIncidentIds.has(inc.id)) return false
-                  // Loại trừ incidents đã hoàn thành
-                  if (completedIncidentStatuses.includes(inc.status)) return false
                   return true
                 })
                 

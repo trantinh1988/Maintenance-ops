@@ -2817,6 +2817,14 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             qs = super().get_queryset()
         qs = _apply_operating_year_filter(qs, self.request, 'reported_at')
 
+        # Nhiều trạng thái (tránh đụng django-filter ?status= exact):
+        # ?status_in=open,in_progress,transferred
+        status_in = self.request.query_params.get('status_in')
+        if status_in:
+            statuses = [s.strip() for s in str(status_in).split(',') if s.strip()]
+            if statuses:
+                qs = qs.filter(status__in=statuses)
+
         building_ids = self.request.query_params.get('building_ids')
         if building_ids:
             try:
@@ -8634,9 +8642,9 @@ class DashboardView(viewsets.ViewSet):
                 'status': schedule.status,
             })
 
-        # Recent incidents
+        # Recent incidents — giữ Đang xử lý đến khi hoàn thành
         recent_incidents = Incident.objects.filter(
-            status__in=['open', 'in_progress']
+            status__in=['open', 'in_progress', 'transferred']
         ).select_related('building', 'system_type').order_by('-reported_at')[:10]
 
         incidents_data = []
@@ -8706,10 +8714,13 @@ class DashboardView(viewsets.ViewSet):
         total_buildings = building_qs.count()
         active_buildings = building_qs.filter(status='active').count()
 
-        open_incidents_qs = Incident.objects.filter(status='open')
-        open_incidents_count = open_incidents_qs.count()
+        # Sự cố chưa hoàn thành (Mở + Đang xử lý + Chuyển) — chỉ mất khi resolved/closed
+        unfinished_incidents_qs = Incident.objects.filter(
+            status__in=['open', 'in_progress', 'transferred']
+        )
+        open_incidents_count = unfinished_incidents_qs.count()
         recent_incidents = []
-        for inc in open_incidents_qs.select_related('building', 'system_type').order_by(
+        for inc in unfinished_incidents_qs.select_related('building', 'system_type').order_by(
             '-created_at', '-reported_at'
         )[:5]:
             recent_incidents.append({

@@ -424,9 +424,14 @@ const IncidentsPage = () => {
         content: `Đã chuyển cho ${toUserName}. Xem tại Công việc sự cố (có Thời gian) và trang Sự cố.`,
         duration: 6,
       })
-      // Lọc "Đang xử lý" + bỏ cache để thấy ngay trên danh sách
+      // Giữ danh sách hiện mọi sự cố chưa hoàn thành (không khóa chip "Đang XL")
       bypassCacheOnceRef.current = true
-      setFilters((prev) => ({ ...prev, status: 'in_progress' }))
+      setFilters((prev) => (
+        prev.status && ['resolved', 'closed'].includes(prev.status)
+          ? { ...prev, status: null }
+          : prev
+      ))
+      await refreshIncidentsList(1)
       refreshKpi()
       await handleViewDetail({ id: incidentId })
     } catch (error) {

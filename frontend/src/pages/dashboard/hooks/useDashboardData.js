@@ -47,6 +47,7 @@ function getOperatingYear() {
 function normalizeIncidents(rawList) {
   let incidents = Array.isArray(rawList) ? rawList : []
   incidents = incidents.sort(sortByFieldsDesc(['created_at', 'reported_at']))
+  // Chỉ ẩn khi đã hoàn thành — giữ open / in_progress / transferred
   const completedStatuses = ['resolved', 'closed']
   return incidents
     .filter(
@@ -54,6 +55,9 @@ function normalizeIncidents(rawList) {
     )
     .slice(0, 5)
 }
+
+/** Fast path: sự cố chưa hoàn thành (kể cả Đang xử lý) */
+const UNFINISHED_INCIDENT_STATUSES = 'open,in_progress,transferred'
 
 function normalizeRepairs(rawList) {
   let repairsList = Array.isArray(rawList) ? rawList : []
@@ -120,12 +124,12 @@ export function useDashboardData() {
     }))
   }, [])
 
-  /** Fast path: list sự cố nhẹ, paint trước khi /dashboard/home/ xong */
+  /** Fast path: list sự cố chưa hoàn thành (open + đang xử lý), paint trước /dashboard/home/ */
   const fetchIncidentsFast = useCallback(async () => {
     try {
       const res = await api.get('/incidents/', {
         params: {
-          status: 'open',
+          status_in: UNFINISHED_INCIDENT_STATUSES,
           page: 1,
           page_size: 5,
           ordering: '-created_at',
