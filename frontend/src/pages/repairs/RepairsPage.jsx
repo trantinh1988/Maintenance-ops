@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Table,
   Tag,
@@ -49,8 +50,47 @@ import {
 } from './utils'
 import './repairs.css'
 
+const VALID_REPAIR_STATUSES = Object.keys(REPAIR_STATUS_LABELS)
+
+const getStoredOperatingYear = () => {
+  try {
+    const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
+    if (Number.isFinite(v)) return v
+  } catch (_) {}
+  return dayjs().year()
+}
+
+function parseRepairFiltersFromSearchParams(searchParams) {
+  const next = {}
+  const statusParam = searchParams.get('status')
+  if (statusParam && VALID_REPAIR_STATUSES.includes(statusParam)) {
+    next.status = statusParam
+  }
+  const startDateParam = searchParams.get('start_date')
+  const endDateParam = searchParams.get('end_date')
+  if (startDateParam && endDateParam) {
+    const start = dayjs(startDateParam)
+    const end = dayjs(endDateParam)
+    if (start.isValid() && end.isValid()) {
+      next.start_date = start.format('YYYY-MM-DD')
+      next.end_date = end.format('YYYY-MM-DD')
+    }
+  }
+  return next
+}
+
+function parseOperatingYearFromSearchParams(searchParams, fallback) {
+  const yearParam = searchParams.get('operating_year')
+  if (yearParam) {
+    const y = parseInt(yearParam, 10)
+    if (Number.isFinite(y)) return y
+  }
+  return fallback
+}
+
 const RepairsPage = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('repairs')
+  const [searchParams] = useSearchParams()
   const [repairs, setRepairs] = useState([])
   const [loading, setLoading] = useState(false)
   const [filterVisible, setFilterVisible] = useState(false)
@@ -61,20 +101,16 @@ const RepairsPage = () => {
   const [buildingNames, setBuildingNames] = useState([])
   const [systemNames, setSystemNames] = useState([])
   const [users, setUsers] = useState([])
-  const [filters, setFilters] = useState({})
+  const [filters, setFilters] = useState(() => parseRepairFiltersFromSearchParams(searchParams))
   const [titleInput, setTitleInput] = useState('')
   const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
   const [totalCount, setTotalCount] = useState(0)
   const fetchingRef = useRef(false)
+  const pendingFetchRef = useRef(null)
 
-  const getInitialOperatingYear = () => {
-    try {
-      const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
-      if (Number.isFinite(v)) return v
-    } catch (_) {}
-    return dayjs().year()
-  }
-  const [activeOperatingYear, setActiveOperatingYear] = useState(getInitialOperatingYear)
+  const [activeOperatingYear, setActiveOperatingYear] = useState(() =>
+    parseOperatingYearFromSearchParams(searchParams, getStoredOperatingYear()),
+  )
   const { years: operatingYearsList } = useOperatingYears()
 
   useEffect(() => {
@@ -122,33 +158,47 @@ const RepairsPage = () => {
     return () => clearTimeout(t)
   }, [titleInput])
 
-  const buildParams = useCallback(
-    (page, pageSize, bypassCache = false) => {
-      const params = {
-        page,
-        page_size: pageSize,
-        cache_ttl: bypassCache ? 0 : 60,
-      }
-      if (activeOperatingYear) params.operating_year = activeOperatingYear
-      if (filters.building_name) params.building_name = filters.building_name
-      if (filters.title) params.search = filters.title
-      if (filters.status) params.status = filters.status
-      if (filters.start_date) params.start_date = filters.start_date
-      if (filters.end_date) params.end_date = filters.end_date
-      if (filters.repair_location) params.repair_location = filters.repair_location
-      return params
-    },
-    [activeOperatingYear, filters],
-  )
+  const filtersRef = useRef(filters)
+  const yearRef = useRef(activeOperatingYear)
+  const paginationRef = useRef(pagination)
+  const fetchRepairsRef = useRef(null)
+  filtersRef.current = filters
+  yearRef.current = activeOperatingYear
+  paginationRef.current = pagination
+
+  const buildParams = useCallback((page, pageSize, bypassCache = false) => {
+    const f = filtersRef.current
+    const params = {
+      page,
+      page_size: pageSize,
+      cache_ttl: bypassCache ? 0 : 60,
+    }
+    if (yearRef.current) params.operating_year = yearRef.current
+    if (f.building_name) params.building_name = f.building_name
+    if (f.title) params.search = f.title
+    if (f.status) params.status = f.status
+    if (f.start_date) params.start_date = f.start_date
+    if (f.end_date) params.end_date = f.end_date
+    if (f.repair_location) params.repair_location = f.repair_location
+    return params
+  }, [])
 
   const fetchRepairs = useCallback(
     async (showLoading = true, overridePage = null, overridePageSize = null, bypassCache = false) => {
-      if (fetchingRef.current) return
+      if (fetchingRef.current) {
+        pendingFetchRef.current = {
+          showLoading,
+          overridePage,
+          overridePageSize,
+          bypassCache,
+        }
+        return
+      }
       fetchingRef.current = true
       try {
         if (showLoading) setLoading(true)
-        const page = overridePage ?? pagination.current
-        const pageSize = overridePageSize ?? pagination.pageSize
+        const page = overridePage ?? paginationRef.current.current
+        const pageSize = overridePageSize ?? paginationRef.current.pageSize
         const response = await api.get('/repairs', {
           params: buildParams(page, pageSize, bypassCache),
           timeout: 30000,
@@ -166,16 +216,49 @@ const RepairsPage = () => {
       } finally {
         fetchingRef.current = false
         if (showLoading) setLoading(false)
+        const pending = pendingFetchRef.current
+        if (pending) {
+          pendingFetchRef.current = null
+          fetchRepairsRef.current?.(
+            pending.showLoading,
+            pending.overridePage,
+            pending.overridePageSize,
+            pending.bypassCache,
+          )
+        }
       }
     },
-    [buildParams, pagination.current, pagination.pageSize],
+    [buildParams],
   )
+  fetchRepairsRef.current = fetchRepairs
 
   useEffect(() => {
     setPagination((p) => ({ ...p, current: 1 }))
     fetchRepairs(true, 1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, activeOperatingYear])
+
+  useEffect(() => {
+    const parsed = parseRepairFiltersFromSearchParams(searchParams)
+    setFilters((prev) => {
+      const hasStatus = searchParams.has('status')
+      const hasDates = searchParams.has('start_date') && searchParams.has('end_date')
+      let changed = false
+      const next = { ...prev }
+      if (hasStatus && next.status !== parsed.status) {
+        next.status = parsed.status
+        changed = true
+      }
+      if (hasDates && (next.start_date !== parsed.start_date || next.end_date !== parsed.end_date)) {
+        next.start_date = parsed.start_date
+        next.end_date = parsed.end_date
+        changed = true
+      }
+      return changed ? next : prev
+    })
+    const yearFromUrl = parseOperatingYearFromSearchParams(searchParams, null)
+    if (yearFromUrl != null) setActiveOperatingYear(yearFromUrl)
+  }, [searchParams])
 
   const handlePageChange = (nextPage, nextPageSize = pagination.pageSize) => {
     setPagination((p) => ({ ...p, current: nextPage, pageSize: nextPageSize }))
@@ -578,8 +661,13 @@ const RepairsPage = () => {
           setDrawerOpen(false)
           setSelectedRepair(null)
         }}
-        onSaved={() => {
+        onSaved={(updated) => {
           fetchRepairs(true, pagination.current, pagination.pageSize, true)
+          // Sau tạo phiếu: chuyển drawer sang edit để đi tiếp quy trình (Đã tiếp nhận → …)
+          if (updated?.id) {
+            setDrawerMode('edit')
+            setSelectedRepair(updated)
+          }
         }}
         saveIntake={saveIntake}
         saveExecution={saveExecution}

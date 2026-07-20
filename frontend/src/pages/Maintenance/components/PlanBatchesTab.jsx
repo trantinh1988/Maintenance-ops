@@ -624,6 +624,7 @@ export default function PlanBatchesTab() {
                             system_type: null,
                             dot: null,
                             trang_thai: null,
+                            month: null,
                             search: '',
                           })
                           clearAllDotsSearchParam()
@@ -640,7 +641,15 @@ export default function PlanBatchesTab() {
                     <Alert
                       type="info"
                       showIcon
-                      message={`Đang hiển thị công trình trạng thái "${planBatchStatusFilterLabel}" ở tất cả các đợt`}
+                      message={
+                        batchFilters.month
+                          ? `Đang lọc theo Ngày bắt đầu thuộc tháng ${batchFilters.month}${
+                              batchFilters.trang_thai && batchFilters.trang_thai !== 'all'
+                                ? ` · trạng thái "${planBatchStatusFilterLabel}"`
+                                : ''
+                            } (tất cả đợt)`
+                          : `Đang hiển thị công trình trạng thái "${planBatchStatusFilterLabel}" ở tất cả các đợt`
+                      }
                       style={{ marginBottom: 16 }}
                     />
                   )}

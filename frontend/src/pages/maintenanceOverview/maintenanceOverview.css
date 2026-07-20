@@ -1,0 +1,278 @@
+.mo-overview-page .mo-overview-spin,
+.mo-overview-page .mo-overview-spin .ant-spin-container {
+  height: 100%;
+  min-height: 0;
+}
+
+.mo-overview-page .construction-overview-panels.is-single {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+
+/* Công trình nhỏ phía trên — ưu tiên không gian cho tới hạn / kế hoạch */
+.mo-overview-panels.is-mo-priority {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 6px;
+}
+
+.mo-overview-panels.is-mo-priority.is-mobile {
+  grid-template-rows: auto auto;
+  overflow: auto;
+}
+
+.mo-buildings-panel.construction-overview-section {
+  height: auto !important;
+  min-height: 0;
+}
+
+.mo-buildings-panel > .ant-card-body {
+  padding: 8px 10px !important;
+}
+
+.mo-buildings-panel .construction-overview-panel-body.is-compact {
+  gap: 0;
+}
+
+.mo-overview-page .construction-overview-stats.is-row-5 {
+  display: grid;
+  gap: 6px;
+  align-items: stretch;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.mo-overview-page .construction-overview-stats.is-row-5 .construction-overview-stat-card.ant-card,
+.mo-overview-page .construction-overview-stats.is-row-7 .construction-overview-stat-card.ant-card {
+  min-width: 0;
+}
+
+.mo-overview-page .construction-overview-stats.is-row-5 .construction-overview-stat-card .ant-card-body,
+.mo-overview-page .construction-overview-stats.is-row-7 .construction-overview-stat-card .ant-card-body {
+  padding: 6px 8px !important;
+}
+
+/* 2 KPI ưu tiên (tới hạn / quá hạn) nổi hơn */
+.mo-plans-panel .construction-overview-stats.is-row-7 > .construction-overview-stat-card:nth-child(1),
+.mo-plans-panel .construction-overview-stats.is-row-7 > .construction-overview-stat-card:nth-child(2) {
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
+}
+
+.mo-plans-panel .construction-overview-stats.is-row-7 > .construction-overview-stat-card:nth-child(1) .construction-overview-stat-value,
+.mo-plans-panel .construction-overview-stats.is-row-7 > .construction-overview-stat-card:nth-child(2) .construction-overview-stat-value {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+@media (max-width: 1100px) {
+  .mo-overview-page .construction-overview-stats.is-row-5,
+  .mo-overview-page .construction-overview-stats.is-row-7 {
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  }
+}
+
+.mo-overview-page .construction-overview-panel-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 6px;
+}
+
+.mo-overview-page .construction-overview-charts {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mo-overview-chart-title {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 650;
+  color: #141414;
+  margin-bottom: 4px;
+  line-height: 1.3;
+}
+
+.construction-overview-chart-box.is-month {
+  flex: 1 1 auto;
+  min-height: 120px;
+  display: flex;
+  align-items: stretch;
+  padding: 4px 2px 0;
+}
+
+/* Danh sách tới hạn / quá hạn — đặt trước biểu đồ, chiếm chỗ rõ */
+.mo-overview-alerts {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  min-height: 0;
+}
+
+.mo-overview-alert-list .ant-list-pagination {
+  margin-block-start: 4px !important;
+  margin-bottom: 0 !important;
+}
+
+.mo-overview-alert-list .ant-pagination {
+  font-size: 12px;
+}
+
+.mo-overview-alerts.is-mobile {
+  grid-template-columns: 1fr;
+  max-height: none;
+}
+
+.mo-overview-alert-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: rgba(255, 255, 255, 0.55);
+  overflow: hidden;
+}
+
+.mo-overview-alert-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 2px;
+  flex-shrink: 0;
+}
+
+.mo-overview-alert-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mo-overview-alert-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.mo-overview-alert-list .ant-list-item {
+  padding: 4px 0;
+  border-block-end: 1px solid rgba(0, 0, 0, 0.04);
+}
+
+.mo-overview-alert-item {
+  cursor: pointer;
+  display: flex !important;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mo-overview-alert-item:hover {
+  opacity: 0.85;
+}
+
+.mo-overview-alert-item-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.mo-overview-alert-name {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.mo-overview-alert-sub {
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.mo-overview-alert-meta {
+  flex: 0 0 auto;
+  max-width: 46%;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+/* Biểu đồ cột theo tháng */
+.mo-month-bar-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  width: 100%;
+  height: 140px;
+  min-height: 120px;
+  padding: 0 2px;
+}
+
+.mo-month-bar-chart.is-fill-height {
+  height: 100%;
+  min-height: 140px;
+}
+
+.mo-month-bar-col {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.mo-month-bar-col.is-clickable {
+  cursor: pointer;
+}
+
+.mo-month-bar-col.is-clickable:hover .mo-month-bar-fill {
+  filter: brightness(1.08);
+}
+
+.mo-month-bar-col.is-active .mo-month-bar-label {
+  font-weight: 700;
+  color: #d46b08;
+}
+
+.mo-month-bar-value {
+  font-size: 10px;
+  font-weight: 600;
+  color: #434343;
+  line-height: 1;
+  min-height: 12px;
+}
+
+.mo-month-bar-track {
+  flex: 1 1 auto;
+  width: 70%;
+  max-width: 28px;
+  min-height: 24px;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(0, 0, 0, 0.04);
+  border-radius: 4px 4px 2px 2px;
+  overflow: hidden;
+}
+
+.mo-month-bar-fill {
+  width: 100%;
+  min-height: 2px;
+  border-radius: 4px 4px 2px 2px;
+  transition: height 0.2s ease;
+}
+
+.mo-month-bar-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #595959;
+  line-height: 1.1;
+}
+

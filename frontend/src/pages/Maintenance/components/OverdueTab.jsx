@@ -50,6 +50,7 @@ import {
   formatMaintenanceContractPeriod,
   getMaintenanceScheduleStatus,
   isMaintenanceContractExpired,
+  formatOverdueDaysLabel,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
 
@@ -611,7 +612,7 @@ export default function OverdueTab() {
                             const days = record.daysOverdue || 0
                             return (
                               <Tag color="error">
-                                {days} ngày
+                                {formatOverdueDaysLabel(days)}
                               </Tag>
                             )
                           },

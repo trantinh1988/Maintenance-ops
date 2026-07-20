@@ -78,6 +78,15 @@ export const NAVIGATION_TREE = [
     menuKey: '/maintenance',
     children: [
       {
+        key: 'maintenance_overview',
+        label: 'Tổng quan',
+        path: '/maintenance/overview',
+        iconName: 'BarChartOutlined',
+        module: 'maintenance_overview',
+        actions: ['view'],
+        routes: ['/maintenance/overview'],
+      },
+      {
         key: 'buildings',
         label: 'Công Trình Bảo Trì',
         path: '/buildings/list',

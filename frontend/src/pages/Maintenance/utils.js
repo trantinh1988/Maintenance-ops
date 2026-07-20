@@ -559,6 +559,27 @@ export const getOverdueDateSortValue = (record) => {
   return null
 }
 
+/**
+ * Nhãn tới hạn: "Còn X ngày tới hạn" | "Hôm nay tới hạn" (days = 0).
+ */
+export function formatDueDaysLabel(daysUntil) {
+  if (daysUntil == null || daysUntil === '') return '—'
+  const days = Number(daysUntil)
+  if (!Number.isFinite(days)) return '—'
+  if (days <= 0) return 'Hôm nay tới hạn'
+  return `Còn ${days} ngày tới hạn`
+}
+
+/**
+ * Nhãn quá hạn: "Quá hạn X ngày".
+ */
+export function formatOverdueDaysLabel(daysOverdue) {
+  if (daysOverdue == null || daysOverdue === '') return '—'
+  const days = Number(daysOverdue)
+  if (!Number.isFinite(days)) return '—'
+  return `Quá hạn ${Math.max(0, days)} ngày`
+}
+
 /** Sắp xếp danh sách quá hạn theo Ngày dự kiến tăng dần (dùng chung UI + export) */
 export const sortOverdueItemsByExpectedDate = (items) => {
   const list = Array.isArray(items) ? [...items] : []

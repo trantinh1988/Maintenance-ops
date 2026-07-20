@@ -31,7 +31,7 @@ export const STATUS_STEP = {
   cancelled: 2,
 }
 
-/** Tiếp nhận → Đang SC → Hoàn tất (completed) → Đã trả */
+/** Đã tiếp nhận → Đang SC → Hoàn tất (completed) → Đã trả */
 export const NEXT_STATUS = {
   received: 'in_progress',
   in_progress: 'completed',

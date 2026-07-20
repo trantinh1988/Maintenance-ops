@@ -28,6 +28,7 @@ MODULE_ACTIONS = {
     'dashboard': ['view'],
     'construction_overview': ['view'],
     'projects': ['view', 'create', 'edit', 'delete'],
+    'maintenance_overview': ['view'],
     'buildings': ['view', 'create', 'edit', 'delete'],
     'equipment': ['view', 'create', 'edit', 'delete'],
     'maintenance_plans': ['view', 'create', 'edit', 'delete'],

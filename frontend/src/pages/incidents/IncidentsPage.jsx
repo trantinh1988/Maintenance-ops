@@ -55,15 +55,25 @@ import { useIncidentKpi } from './hooks/useIncidentKpi'
 import { exportIncidentsListExcel, printIncidentsList } from './exportHelpers'
 import {
   EMPTY_FILTERS,
-  VALID_INCIDENT_STATUSES,
   buildIncidentPayload,
   buildYearOptions,
   collectZonesFromTree,
   formatDateTime,
   getApiErrorMessage,
   getEquipmentIds,
+  mergeIncidentFiltersFromSearchParams,
+  parseIncidentFiltersFromSearchParams,
+  parseOperatingYearFromSearchParams,
 } from './utils'
 import './incidents.css'
+
+const getStoredOperatingYear = () => {
+  try {
+    const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
+    if (Number.isFinite(v)) return v
+  } catch (_) {}
+  return dayjs().year()
+}
 
 const IncidentsPage = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('incidents')
@@ -86,25 +96,18 @@ const IncidentsPage = () => {
   const [selectedZone, setSelectedZone] = useState(null)
   const [pendingEditIncident, setPendingEditIncident] = useState(null)
 
-  const statusFromUrl = searchParams.get('status')
-  const [filters, setFilters] = useState({
-    ...EMPTY_FILTERS,
-    status:
-      statusFromUrl && VALID_INCIDENT_STATUSES.includes(statusFromUrl) ? statusFromUrl : null,
-  })
+  // Hydrate from URL on first render so the first fetch already applies month/status from Tổng quan
+  const [filters, setFilters] = useState(() => parseIncidentFiltersFromSearchParams(searchParams))
   const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
   const [totalCount, setTotalCount] = useState(0)
   const incidentsFetchingRef = useRef(false)
+  const pendingFetchRef = useRef(null)
+  const bypassCacheOnceRef = useRef(false)
   const [filterVisible, setFilterVisible] = useState(false)
 
-  const getInitialOperatingYear = () => {
-    try {
-      const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
-      if (Number.isFinite(v)) return v
-    } catch (_) {}
-    return dayjs().year()
-  }
-  const [activeOperatingYear, setActiveOperatingYear] = useState(getInitialOperatingYear)
+  const [activeOperatingYear, setActiveOperatingYear] = useState(() =>
+    parseOperatingYearFromSearchParams(searchParams, getStoredOperatingYear()),
+  )
   const { years: operatingYearsList } = useOperatingYears()
 
   const {
@@ -119,8 +122,16 @@ const IncidentsPage = () => {
     clearFormLookups,
   } = useIncidentLookups()
 
+  const kpiMonth = useMemo(() => {
+    if (!filters.dateRange || filters.dateRange.length !== 2) return null
+    const [start, end] = filters.dateRange
+    if (start.isSame(end, 'month')) return start.month() + 1
+    return null
+  }, [filters.dateRange])
+
   const { kpi, loading: kpiLoading, refresh: refreshKpi } = useIncidentKpi({
     operatingYear: activeOperatingYear,
+    month: kpiMonth,
   })
 
   useEffect(() => {
@@ -129,46 +140,75 @@ const IncidentsPage = () => {
     } catch (_) {}
   }, [activeOperatingYear])
 
-  const resolveBuildingIdsForFilters = () => {
-    if (filters.building && filters.building !== 'all') {
-      return [filters.building]
+  // Keep latest filter/year/tree in refs so a queued refetch after in-flight request
+  // still applies the month/status from Tổng quan (avoids stale closure).
+  const filtersRef = useRef(filters)
+  const yearRef = useRef(activeOperatingYear)
+  const buildingsTreeRef = useRef(buildingsTree)
+  const paginationRef = useRef(pagination)
+  filtersRef.current = filters
+  yearRef.current = activeOperatingYear
+  buildingsTreeRef.current = buildingsTree
+  paginationRef.current = pagination
+
+  const resolveBuildingIdsForFilters = (f = filtersRef.current, tree = buildingsTreeRef.current) => {
+    if (f.building && f.building !== 'all') {
+      return [f.building]
     }
-    if (filters.zone && filters.zone !== 'all') {
-      return getBuildingsByZone(buildingsTree, filters.zone).map((b) => b.id)
+    if (f.zone && f.zone !== 'all') {
+      return getBuildingsByZone(tree, f.zone).map((b) => b.id)
     }
-    if (filters.category && filters.category !== 'all') {
-      return getBuildingsByCategory(buildingsTree, filters.category).map((b) => b.id)
+    if (f.category && f.category !== 'all') {
+      return getBuildingsByCategory(tree, f.category).map((b) => b.id)
     }
     return []
   }
 
-  const buildIncidentParams = (page, pageSize) => {
+  const buildIncidentParams = (page, pageSize, bypassCache = false) => {
+    const f = filtersRef.current
     const params = {
       page,
       page_size: pageSize,
-      cache_ttl: 60,
+      cache_ttl: bypassCache ? 0 : 60,
     }
-    if (activeOperatingYear) params.operating_year = activeOperatingYear
-    if (filters.status && filters.status !== 'all') params.status = filters.status
-    if (filters.priority && filters.priority !== 'all') params.priority = filters.priority
+    if (yearRef.current) params.operating_year = yearRef.current
+    if (f.status && f.status !== 'all') params.status = f.status
+    if (f.priority && f.priority !== 'all') params.priority = f.priority
     const buildingIds = resolveBuildingIdsForFilters()
     if (buildingIds.length > 0) params.building_ids = buildingIds.join(',')
-    if (filters.dateRange && filters.dateRange.length === 2) {
-      params.start_date = filters.dateRange[0].format('YYYY-MM-DD')
-      params.end_date = filters.dateRange[1].format('YYYY-MM-DD')
+    if (f.dateRange && f.dateRange.length === 2) {
+      params.start_date = f.dateRange[0].format('YYYY-MM-DD')
+      params.end_date = f.dateRange[1].format('YYYY-MM-DD')
     }
     return params
   }
 
-  const fetchIncidents = async (showLoading = true, overridePage = null, overridePageSize = null) => {
-    if (incidentsFetchingRef.current) return
+  const fetchIncidents = async (
+    showLoading = true,
+    overridePage = null,
+    overridePageSize = null,
+    bypassCache = false,
+  ) => {
+    const shouldBypass = bypassCache || bypassCacheOnceRef.current
+    if (bypassCacheOnceRef.current) bypassCacheOnceRef.current = false
+    // Mutation refresh (bypass) không bị chặn bởi request đang chạy
+    if (incidentsFetchingRef.current && !shouldBypass) {
+      // Queue latest filter-driven request so month/status from URL is not dropped
+      pendingFetchRef.current = {
+        showLoading,
+        overridePage,
+        overridePageSize,
+        bypassCache: false,
+      }
+      return
+    }
     incidentsFetchingRef.current = true
     try {
       if (showLoading) setLoading(true)
-      const page = overridePage ?? pagination.current
-      const pageSize = overridePageSize ?? pagination.pageSize
+      const page = overridePage ?? paginationRef.current.current
+      const pageSize = overridePageSize ?? paginationRef.current.pageSize
       const response = await api.get('/incidents', {
-        params: buildIncidentParams(page, pageSize),
+        params: buildIncidentParams(page, pageSize, shouldBypass),
         timeout: 30000,
       })
       const { results, count } = parsePaginatedList(response)
@@ -185,7 +225,24 @@ const IncidentsPage = () => {
     } finally {
       incidentsFetchingRef.current = false
       if (showLoading) setLoading(false)
+      const pending = pendingFetchRef.current
+      if (pending) {
+        pendingFetchRef.current = null
+        fetchIncidents(
+          pending.showLoading,
+          pending.overridePage,
+          pending.overridePageSize,
+          pending.bypassCache,
+        )
+      }
     }
+  }
+
+  /** Làm mới danh sách ngay sau tạo/sửa/xóa/chuyển — bỏ cache server */
+  const refreshIncidentsList = (page = 1) => {
+    bypassCacheOnceRef.current = true
+    setPagination((p) => ({ ...p, current: page }))
+    return fetchIncidents(true, page, pagination.pageSize, true)
   }
 
   const handlePageChange = (nextPage, nextPageSize = pagination.pageSize) => {
@@ -204,32 +261,9 @@ const IncidentsPage = () => {
   }, [filters, activeOperatingYear])
 
   useEffect(() => {
-    const statusParam = searchParams.get('status')
-    const buildingIdsParam = searchParams.get('building_ids')
-    const startDateParam = searchParams.get('start_date')
-    const endDateParam = searchParams.get('end_date')
-    const yearParam = searchParams.get('operating_year')
-
-    setFilters((prev) => {
-      const next = { ...prev }
-      if (statusParam && VALID_INCIDENT_STATUSES.includes(statusParam)) {
-        next.status = statusParam
-      }
-      if (buildingIdsParam) {
-        const firstId = parseInt(String(buildingIdsParam).split(',')[0], 10)
-        if (Number.isFinite(firstId)) next.building = firstId
-      }
-      if (startDateParam && endDateParam) {
-        const start = dayjs(startDateParam)
-        const end = dayjs(endDateParam)
-        if (start.isValid() && end.isValid()) next.dateRange = [start, end]
-      }
-      return next
-    })
-    if (yearParam) {
-      const y = parseInt(yearParam, 10)
-      if (Number.isFinite(y)) setActiveOperatingYear(y)
-    }
+    setFilters((prev) => mergeIncidentFiltersFromSearchParams(prev, searchParams))
+    const yearFromUrl = parseOperatingYearFromSearchParams(searchParams, null)
+    if (yearFromUrl != null) setActiveOperatingYear(yearFromUrl)
   }, [searchParams])
 
   const filteredZones = useMemo(() => {
@@ -390,7 +424,8 @@ const IncidentsPage = () => {
         content: `Đã chuyển cho ${toUserName}. Xem tại Công việc sự cố (có Thời gian) và trang Sự cố.`,
         duration: 6,
       })
-      // Lọc "Đang xử lý" để thấy ngay trên danh sách (useEffect sẽ fetch lại)
+      // Lọc "Đang xử lý" + bỏ cache để thấy ngay trên danh sách
+      bypassCacheOnceRef.current = true
       setFilters((prev) => ({ ...prev, status: 'in_progress' }))
       refreshKpi()
       await handleViewDetail({ id: incidentId })
@@ -505,7 +540,7 @@ const IncidentsPage = () => {
     try {
       await api.delete(`/incidents/${incidentId}/`)
       message.success('Xóa sự cố thành công')
-      fetchIncidents(true, pagination.current, pagination.pageSize)
+      await refreshIncidentsList(pagination.current)
       refreshKpi()
     } catch (error) {
       console.error('Delete error:', error)
@@ -516,8 +551,9 @@ const IncidentsPage = () => {
   const handleSubmit = async (values) => {
     try {
       const incidentData = buildIncidentPayload(values)
+      const isEdit = !!selectedIncident?.id
 
-      if (selectedIncident?.id) {
+      if (isEdit) {
         await api.put(`/incidents/${selectedIncident.id}/`, incidentData)
         message.success('Cập nhật thành công')
       } else {
@@ -530,7 +566,19 @@ const IncidentsPage = () => {
       }
 
       closeForm()
-      fetchIncidents(true, pagination.current, pagination.pageSize)
+      // Tạo mới: về trang 1 + bỏ cache để thấy ngay; sửa: refresh trang hiện tại
+      if (!isEdit) {
+        // Bỏ lọc trạng thái khác "open" để bản ghi mới không bị ẩn
+        bypassCacheOnceRef.current = true
+        setFilters((prev) => (
+          prev.status && prev.status !== 'all' && prev.status !== 'open'
+            ? { ...prev, status: null }
+            : prev
+        ))
+        await refreshIncidentsList(1)
+      } else {
+        await refreshIncidentsList(pagination.current)
+      }
       refreshKpi()
     } catch (error) {
       console.error('Submit error:', error)
@@ -756,7 +804,7 @@ const IncidentsPage = () => {
               <Button
                 icon={<ReloadOutlined />}
                 onClick={() => {
-                  fetchIncidents(true, pagination.current, pagination.pageSize)
+                  fetchIncidents(true, pagination.current, pagination.pageSize, true)
                   refreshKpi()
                 }}
                 className="page-pill-btn page-pill-btn-reload btn-ripple"

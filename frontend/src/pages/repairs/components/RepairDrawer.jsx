@@ -84,7 +84,8 @@ export default function RepairDrawer({
   const afterInputRef = useRef(null)
   const images = useRepairImages()
 
-  const isCreate = mode === 'create' || !currentRepair?.id
+  // Sau khi tạo phiếu lần đầu, chuyển sang quy trình chỉnh sửa theo status
+  const isCreate = !currentRepair?.id
   const status = currentRepair?.status || 'received'
   const isCancelled = status === 'cancelled'
   const isReturned = status === 'returned'
@@ -141,14 +142,14 @@ export default function RepairDrawer({
 
   const stepItems = useMemo(
     () => [
-      { title: 'Tiếp nhận' },
+      { title: 'Đã tiếp nhận' },
       { title: 'Đang sửa chữa' },
       { title: 'Hoàn tất / Trả' },
     ],
     [],
   )
 
-  const buildIntakePayload = (values) => {
+  const buildIntakePayload = (values, { status: statusOverride } = {}) => {
     const estimatedCost =
       values.is_chargeable ? parseCost(values.estimated_cost) : null
     const payload = {
@@ -172,6 +173,7 @@ export default function RepairDrawer({
         : null,
       description: joinRepairDescription(values.title, values.description),
     }
+    if (statusOverride) payload.status = statusOverride
     // Chỉ gửi estimated lúc tiếp nhận — không ghi đè actual_cost
     if (
       canEditOvertime &&
@@ -216,20 +218,20 @@ export default function RepairDrawer({
       setSaving(true)
 
       if (isCreate) {
-        const created = await saveIntake(null, buildIntakePayload(values))
-        message.success('Tạo phiếu sửa chữa thành công')
-        if (advance && created?.id) {
-          const formData = new FormData()
-          formData.append('status', 'in_progress')
-          const updated = await saveExecution(created.id, formData)
-          message.success('Đã bắt đầu sửa chữa')
-          setCurrentRepair(updated || { ...created, status: 'in_progress' })
-          setActiveStep(1)
-          onSaved?.(updated || created)
-          return
-        }
-        onSaved?.(created)
-        onClose?.()
+        // Tạo phiếu ở bước Đã tiếp nhận — không nhảy thẳng sang Đang sửa chữa
+        const created = await saveIntake(
+          null,
+          buildIntakePayload(values, { status: 'received' }),
+        )
+        const ticket = created?.status
+          ? created
+          : { ...created, status: 'received' }
+        message.success('Đã tiếp nhận phiếu sửa chữa')
+        setCurrentRepair(ticket)
+        setActiveStep(0)
+        onSaved?.(ticket)
+        // Lưu thường: đóng drawer; Lưu & tiếp nhận: giữ mở để bắt đầu SC
+        if (!advance) onClose?.()
         return
       }
 
@@ -323,7 +325,7 @@ export default function RepairDrawer({
               loading={saving}
               onClick={() => runSave({ advance: true })}
             >
-              {isCreate ? 'Lưu & bắt đầu SC' : NEXT_STATUS_LABEL[status]}
+              {isCreate ? 'Lưu & tiếp nhận' : NEXT_STATUS_LABEL[status]}
             </Button>
           )}
           {!isCreate && (

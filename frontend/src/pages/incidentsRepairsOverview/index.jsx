@@ -151,8 +151,17 @@ const IncidentsRepairsOverviewPage = () => {
     navigate(qs ? `/incidents?${qs}` : '/incidents')
   }
 
-  const goRepairs = () => {
-    navigate('/repairs')
+  const goRepairs = ({ status } = {}) => {
+    const params = new URLSearchParams()
+    if (year) params.set('operating_year', String(year))
+    if (status) params.set('status', status)
+    const range = monthDateRange(year, month)
+    if (range) {
+      params.set('start_date', range.start_date)
+      params.set('end_date', range.end_date)
+    }
+    const qs = params.toString()
+    navigate(qs ? `/repairs?${qs}` : '/repairs')
   }
 
   const goRevenue = ({ buildingName } = {}) => {
@@ -290,8 +299,8 @@ const IncidentsRepairsOverviewPage = () => {
             centerLabel="Phiếu SC"
             centerValue={repairKpi?.total ?? 0}
             loading={loading}
-            onOpenList={goRepairs}
-            onCardClick={goRepairs}
+            onOpenList={() => goRepairs()}
+            onCardClick={(card) => goRepairs({ status: card.status })}
             statsCols={6}
             isMobile={isMobile}
           />

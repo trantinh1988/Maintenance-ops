@@ -3,9 +3,9 @@ import api, { getResponseObject } from '../../../utils/api'
 
 /**
  * Loads incident KPI summary for the status strip (same endpoint as Overview).
- * Scoped by operating year to stay aligned with the list year selector.
+ * Scoped by operating year (+ optional month) to stay aligned with list filters.
  */
-export function useIncidentKpi({ operatingYear, enabled = true }) {
+export function useIncidentKpi({ operatingYear, month = null, enabled = true }) {
   const [kpi, setKpi] = useState(null)
   const [loading, setLoading] = useState(false)
 
@@ -18,6 +18,7 @@ export function useIncidentKpi({ operatingYear, enabled = true }) {
     try {
       const params = {}
       if (operatingYear) params.operating_year = operatingYear
+      if (month >= 1 && month <= 12) params.month = month
       const res = await api.get('/incidents/kpi-summary/', { params })
       setKpi(getResponseObject(res))
     } catch (err) {
@@ -26,7 +27,7 @@ export function useIncidentKpi({ operatingYear, enabled = true }) {
     } finally {
       setLoading(false)
     }
-  }, [enabled, operatingYear])
+  }, [enabled, operatingYear, month])
 
   useEffect(() => {
     refresh()

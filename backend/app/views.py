@@ -1707,6 +1707,46 @@ class BuildingViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(roots, many=True, context=context)
         return Response(serializer.data)
 
+    @action(detail=False, methods=['get'], url_path='kpi-summary')
+    def kpi_summary(self, request):
+        """
+        KPI nhẹ Tổng quan Công trình bảo trì — chỉ COUNT, không serialize tree/list.
+        """
+        cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(
+            os.getenv('CACHE_BUILDINGS_KPI_TTL', '60')
+        )
+        cache_key = 'mo:buildings_kpi_summary'
+        if cache_ttl > 0:
+            cached = _cache_get_safe(cache_key)
+            if cached is not None:
+                return Response(cached)
+
+        type_rows = (
+            Building.objects.values('building_type')
+            .annotate(count=Count('id'))
+        )
+        type_counts = {row['building_type']: row['count'] for row in type_rows}
+
+        building_qs = Building.objects.filter(building_type='building')
+        status_rows = building_qs.values('status').annotate(count=Count('id'))
+        by_status = {row['status'] or 'unknown': row['count'] for row in status_rows}
+
+        total_buildings = sum(by_status.values())
+        active_buildings = by_status.get('active', 0)
+        inactive_buildings = total_buildings - active_buildings
+
+        payload = {
+            'total_categories': type_counts.get('category', 0),
+            'total_zones': type_counts.get('zone', 0),
+            'total_buildings': total_buildings,
+            'active_buildings': active_buildings,
+            'inactive_buildings': inactive_buildings,
+            'by_status': by_status,
+        }
+        if cache_ttl > 0:
+            _cache_set_safe(cache_key, payload, timeout=cache_ttl)
+        return Response(payload)
+
     @action(detail=True, methods=['get'])
     def dashboard(self, request, pk=None):
         """Building dashboard with system overview - only show selected systems"""
@@ -7102,7 +7142,8 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         operating_year = request.query_params.get('operating_year', '').strip()
         cache_ver = _get_from_schedules_cache_version()
         _year_slug = operating_year if operating_year else 'all'
-        summary_cache_key = f"mo:dash_summary:v{cache_ver}:{_year_slug}"
+        # g6: trạng thái CT theo tháng dựa Ngày bắt đầu (ngay_bat_dau)
+        summary_cache_key = f"mo:dash_summary:v{cache_ver}:g6:{_year_slug}"
 
         _cache_ttl_param = request.query_params.get('cache_ttl')
         if _cache_ttl_param is not None:
@@ -7340,72 +7381,126 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                             'cycle_months': _cy,
                         })
 
-        # --- Dedupe due: (building_id + system_type_id), giữ soonest ---
+        # --- Gom due: cùng TÊN công trình + ngày (+ đợt) → 1 dòng, gộp hệ thống ---
+        # Pass 1 theo tên|đợt|ngày, pass 2 gộp tiếp theo tên|ngày (đợt lệch giữa hệ thống).
         unique_due = {}
         for x in due_candidates:
-            bid = str(x.get('building_id') or '').strip()
-            sid = str(x.get('system_type_id') or '').strip()
-            if not bid or not sid:
+            bname = str(x.get('building_name') or '').strip()
+            name_key = bname.lower() if bname else ''
+            if not name_key and x.get('building_id') is not None:
+                name_key = f"id:{x.get('building_id')}"
+            ddate = str(x.get('dueDate') or '')[:10].strip()
+            dot = _safe_int(x.get('so_thu_tu_dot')) or 0
+            if not name_key or not ddate:
                 continue
-            ukey = f"{bid}-{sid}"
+            ukey = f"{name_key}|{dot}|{ddate}"
+            sys_name = str(x.get('system_type_name') or '').strip()
             ex = unique_due.get(ukey)
             if ex is None:
-                unique_due[ukey] = x
-            elif x['daysUntil'] < ex['daysUntil']:
-                unique_due[ukey] = x
-            elif x['daysUntil'] == ex['daysUntil'] and _safe_int(x.get('so_thu_tu_dot')) < _safe_int(ex.get('so_thu_tu_dot')):
-                unique_due[ukey] = x
+                row = dict(x)
+                row['dueDate'] = ddate
+                row['_systems'] = [sys_name] if sys_name else []
+                row['_dots'] = [dot] if dot else []
+                unique_due[ukey] = row
+            else:
+                if sys_name and sys_name not in ex['_systems']:
+                    ex['_systems'].append(sys_name)
+                if dot and dot not in ex['_dots']:
+                    ex['_dots'].append(dot)
+                if x.get('daysUntil', 0) < ex.get('daysUntil', 0):
+                    ex['daysUntil'] = x['daysUntil']
 
-        due_sorted = sorted(unique_due.values(), key=lambda x: (x['daysUntil'], x.get('building_name') or ''))
-
-        # due_count: nhóm theo (building_id + dueDate) — cùng logic Dashboard.jsx
-        due_stats = {}
-        for x in due_sorted:
-            bid = str(x.get('building_id') or '').strip()
-            bname = str(x.get('building_name') or '').strip()
-            ddate = str(x.get('dueDate') or '').strip()
-            if (not bid and not bname) or not ddate:
+        due_by_name_date = {}
+        for row in unique_due.values():
+            bname = str(row.get('building_name') or '').strip().lower()
+            ddate = str(row.get('dueDate') or '')[:10]
+            nkey = f"{bname}|{ddate}"
+            ex = due_by_name_date.get(nkey)
+            if ex is None:
+                due_by_name_date[nkey] = row
                 continue
-            gk = f"{bid}|{ddate}" if bid else f"{bname}|{ddate}"
-            if gk not in due_stats or x['daysUntil'] < due_stats[gk]:
-                due_stats[gk] = x['daysUntil']
-        due_count = len(due_stats)
+            for s in row.get('_systems') or []:
+                if s and s not in ex['_systems']:
+                    ex['_systems'].append(s)
+            for d in row.get('_dots') or []:
+                if d and d not in ex['_dots']:
+                    ex['_dots'].append(d)
+            if row.get('daysUntil', 0) < ex.get('daysUntil', 0):
+                ex['daysUntil'] = row['daysUntil']
 
-        # --- Dedupe overdue: (building_id + system_type_id), giữ most overdue ---
+        due_sorted = []
+        for row in sorted(
+            due_by_name_date.values(),
+            key=lambda x: (x.get('daysUntil', 0), x.get('building_name') or ''),
+        ):
+            systems = row.pop('_systems', [])
+            dots = sorted([d for d in row.pop('_dots', []) if d])
+            row['system_type_name'] = ' + '.join(systems) if systems else (row.get('system_type_name') or '')
+            row['system_type_names'] = systems
+            row['so_thu_tu_dot'] = dots[0] if dots else row.get('so_thu_tu_dot')
+            row['so_thu_tu_dot_list'] = dots
+            due_sorted.append(row)
+        due_count = len(due_sorted)
+
+        # --- Gom overdue: cùng TÊN công trình + ngày (+ đợt) → 1 dòng, gộp hệ thống ---
         unique_overdue = {}
         for x in overdue_candidates:
-            bid = str(x.get('building_id') or x.get('building_name') or '').strip()
-            sid = str(x.get('system_type_id') or x.get('system_type_name') or '').strip()
-            if not bid or not sid:
+            bname = str(x.get('building_name') or '').strip()
+            name_key = bname.lower() if bname else ''
+            if not name_key and x.get('building_id') is not None:
+                name_key = f"id:{x.get('building_id')}"
+            ddate = str(x.get('dueDate') or x.get('ngay_du_kien') or '')[:10].strip()
+            dot = _safe_int(x.get('so_thu_tu_dot')) or 0
+            if not name_key or not ddate:
                 continue
-            okey = f"{bid}|{sid}"
+            okey = f"{name_key}|{dot}|{ddate}"
+            sys_name = str(x.get('system_type_name') or '').strip()
             ex = unique_overdue.get(okey)
             if ex is None:
-                unique_overdue[okey] = x
-            elif x.get('daysOverdue', 0) > ex.get('daysOverdue', 0):
-                unique_overdue[okey] = x
-            elif x.get('daysOverdue', 0) == ex.get('daysOverdue', 0):
-                xd, ed = _safe_int(x.get('so_thu_tu_dot')), _safe_int(ex.get('so_thu_tu_dot'))
-                if xd > 0 and ed > 0 and xd < ed:
-                    unique_overdue[okey] = x
+                row = dict(x)
+                row['dueDate'] = ddate
+                row['_systems'] = [sys_name] if sys_name else []
+                row['_dots'] = [dot] if dot else []
+                unique_overdue[okey] = row
+            else:
+                if sys_name and sys_name not in ex['_systems']:
+                    ex['_systems'].append(sys_name)
+                if dot and dot not in ex['_dots']:
+                    ex['_dots'].append(dot)
+                if x.get('daysOverdue', 0) > ex.get('daysOverdue', 0):
+                    ex['daysOverdue'] = x['daysOverdue']
 
-        overdue_sorted = sorted(
-            unique_overdue.values(),
-            key=lambda x: (-x.get('daysOverdue', 0), x.get('building_name') or ''),
-        )
-
-        # overdue_count: nhóm theo (building_id + dueDate)
-        overdue_stats = {}
-        for x in overdue_sorted:
-            bid = str(x.get('building_id') or '').strip()
-            bname = str(x.get('building_name') or '').strip()
-            ddate = str(x.get('dueDate') or x.get('ngay_du_kien') or '').strip()
-            if (not bid and not bname) or not ddate:
+        overdue_by_name_date = {}
+        for row in unique_overdue.values():
+            bname = str(row.get('building_name') or '').strip().lower()
+            ddate = str(row.get('dueDate') or row.get('ngay_du_kien') or '')[:10]
+            nkey = f"{bname}|{ddate}"
+            ex = overdue_by_name_date.get(nkey)
+            if ex is None:
+                overdue_by_name_date[nkey] = row
                 continue
-            gk = f"{bid}|{ddate}" if bid else f"{bname}|{ddate}"
-            if gk not in overdue_stats or x.get('daysOverdue', 0) > overdue_stats[gk]:
-                overdue_stats[gk] = x.get('daysOverdue', 0)
-        overdue_count = len(overdue_stats)
+            for s in row.get('_systems') or []:
+                if s and s not in ex['_systems']:
+                    ex['_systems'].append(s)
+            for d in row.get('_dots') or []:
+                if d and d not in ex['_dots']:
+                    ex['_dots'].append(d)
+            if row.get('daysOverdue', 0) > ex.get('daysOverdue', 0):
+                ex['daysOverdue'] = row['daysOverdue']
+
+        overdue_sorted = []
+        for row in sorted(
+            overdue_by_name_date.values(),
+            key=lambda x: (-x.get('daysOverdue', 0), x.get('building_name') or ''),
+        ):
+            systems = row.pop('_systems', [])
+            dots = sorted([d for d in row.pop('_dots', []) if d])
+            row['system_type_name'] = ' + '.join(systems) if systems else (row.get('system_type_name') or '')
+            row['system_type_names'] = systems
+            row['so_thu_tu_dot'] = dots[0] if dots else row.get('so_thu_tu_dot')
+            row['so_thu_tu_dot_list'] = dots
+            overdue_sorted.append(row)
+        overdue_count = len(overdue_sorted)
 
         # 4) Notification overdue cho AppLayout: non-done batches với ngay_ket_thuc < today
         notif_overdue = []
@@ -7426,6 +7521,68 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 })
         notif_overdue.sort(key=lambda x: (-(x.get('daysOverdue') or 0), _safe_int(x.get('so_thu_tu_dot'))))
 
+        # 5) Trạng thái công trình — đếm theo THÁNG; trong tháng cùng tên CT = 1.
+        # Nếu trùng tên mà khác trạng thái: ưu tiên done > in_progress > planned.
+        def _norm_batch_status(raw):
+            s = str(raw or '').lower().strip()
+            if s in ('pending', 'planned', 'chua_lam', 'chưa làm'):
+                return 'planned'
+            if s in ('in_progress', 'doing', 'dang_lam', 'đang làm'):
+                return 'in_progress'
+            if s in ('done', 'completed', 'da_xong', 'đã xong'):
+                return 'done'
+            return 'planned'
+
+        def _batch_date(b):
+            # Tháng thống kê / lọc = tháng của "Ngày bắt đầu" đợt
+            return _pd(b.get('ngay_bat_dau'))
+
+        def _building_name_key(b):
+            name = str(b.get('building_name') or '').strip().lower()
+            if name:
+                return name
+            if b.get('building_id') is not None:
+                return f"id:{b.get('building_id')}"
+            return None
+
+        status_rank = {'planned': 0, 'in_progress': 1, 'done': 2}
+
+        # 6) Thống kê theo tháng — unique theo tên công trình trong từng tháng
+        by_month_maps = [{} for _ in range(12)]
+        for b in active_batches:
+            d = _batch_date(b)
+            if not d:
+                continue
+            key = _building_name_key(b)
+            if not key:
+                continue
+            st = _norm_batch_status(b.get('trang_thai'))
+            month_map = by_month_maps[d.month - 1]
+            prev = month_map.get(key)
+            if prev is None or status_rank[st] > status_rank.get(prev, -1):
+                month_map[key] = st
+
+        by_month = []
+        for m in range(1, 13):
+            month_map = by_month_maps[m - 1]
+            bucket = {'month': m, 'planned': 0, 'in_progress': 0, 'done': 0, 'total': len(month_map)}
+            for st in month_map.values():
+                bucket[st] += 1
+            by_month.append(bucket)
+
+        # by_status cả năm: unique theo tên CT (ưu tiên trạng thái cao nhất trong năm)
+        status_by_key = {}
+        for month_map in by_month_maps:
+            for key, st in month_map.items():
+                prev = status_by_key.get(key)
+                if prev is None or status_rank[st] > status_rank.get(prev, -1):
+                    status_by_key[key] = st
+
+        by_status = {'planned': 0, 'in_progress': 0, 'done': 0}
+        for st in status_by_key.values():
+            by_status[st] += 1
+        total_by_building = len(status_by_key)
+
         return {
             'in_progress_buildings': in_progress_buildings,
             'due_count': due_count,
@@ -7434,6 +7591,10 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             'overdue_items': overdue_sorted[:20],
             'notification_overdue_count': len(notif_overdue),
             'notification_overdue_items': notif_overdue[:5],
+            # total_batches giữ tên field cũ (Dashboard tương thích) nhưng là số CT unique
+            'total_batches': total_by_building,
+            'by_status': by_status,
+            'by_month': by_month,
         }
 
     def _from_schedules_impl(self, request):

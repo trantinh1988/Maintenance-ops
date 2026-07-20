@@ -33,6 +33,67 @@ export const EMPTY_FILTERS = {
   status: null,
 }
 
+/** Hydrate list filters from Tổng quan deep-link (?status=&start_date=&end_date=&building_ids=). */
+export function parseIncidentFiltersFromSearchParams(searchParams) {
+  const next = { ...EMPTY_FILTERS }
+  const statusParam = searchParams.get('status')
+  if (statusParam && VALID_INCIDENT_STATUSES.includes(statusParam)) {
+    next.status = statusParam
+  }
+  const buildingIdsParam = searchParams.get('building_ids')
+  if (buildingIdsParam) {
+    const firstId = parseInt(String(buildingIdsParam).split(',')[0], 10)
+    if (Number.isFinite(firstId)) next.building = firstId
+  }
+  const startDateParam = searchParams.get('start_date')
+  const endDateParam = searchParams.get('end_date')
+  if (startDateParam && endDateParam) {
+    const start = dayjs(startDateParam)
+    const end = dayjs(endDateParam)
+    if (start.isValid() && end.isValid()) next.dateRange = [start, end]
+  }
+  return next
+}
+
+export function parseOperatingYearFromSearchParams(searchParams, fallback) {
+  const yearParam = searchParams.get('operating_year')
+  if (yearParam) {
+    const y = parseInt(yearParam, 10)
+    if (Number.isFinite(y)) return y
+  }
+  return fallback
+}
+
+function sameDayRange(a, b) {
+  if (!a && !b) return true
+  if (!a || !b || a.length !== 2 || b.length !== 2) return false
+  return a[0].isSame(b[0], 'day') && a[1].isSame(b[1], 'day')
+}
+
+/** Merge URL deep-link into filters; return prev when unchanged to avoid extra fetches. */
+export function mergeIncidentFiltersFromSearchParams(prev, searchParams) {
+  const parsed = parseIncidentFiltersFromSearchParams(searchParams)
+  const hasStatus = searchParams.has('status')
+  const hasBuilding = searchParams.has('building_ids')
+  const hasDates = searchParams.has('start_date') && searchParams.has('end_date')
+
+  let changed = false
+  const next = { ...prev }
+  if (hasStatus && next.status !== parsed.status) {
+    next.status = parsed.status
+    changed = true
+  }
+  if (hasBuilding && next.building !== parsed.building) {
+    next.building = parsed.building
+    changed = true
+  }
+  if (hasDates && !sameDayRange(next.dateRange, parsed.dateRange)) {
+    next.dateRange = parsed.dateRange
+    changed = true
+  }
+  return changed ? next : prev
+}
+
 export function formatDateTime(value) {
   if (!value) return '-'
   return dayjs(value).format('DD/MM/YYYY HH:mm')

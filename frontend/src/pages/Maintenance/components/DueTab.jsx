@@ -50,6 +50,7 @@ import {
   formatMaintenanceContractPeriod,
   getMaintenanceScheduleStatus,
   isMaintenanceContractExpired,
+  formatDueDaysLabel,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
 
@@ -604,7 +605,7 @@ export default function DueTab() {
                                             <span>{dayjs(date).format('DD/MM/YYYY')}</span>
                                             {record.daysUntil !== undefined && (
                                               <Tag color={record.daysUntil <= 7 ? 'error' : record.daysUntil <= 15 ? 'warning' : 'default'}>
-                                                Còn {record.daysUntil} ngày
+                                                {formatDueDaysLabel(record.daysUntil)}
                               </Tag>
                                 )}
                               </Space>

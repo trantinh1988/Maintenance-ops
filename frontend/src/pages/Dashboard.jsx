@@ -32,6 +32,7 @@ import { expandTasksByCalendarDay } from '../utils/scheduleExpandUtils'
 import { loadProjectScheduleTasks } from '../utils/workSchedule/projectScheduleAdapter'
 import { useWorkScheduleSettings } from '../hooks/useWorkScheduleSettings'
 import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
+import { formatDueDaysLabel, formatOverdueDaysLabel } from './Maintenance/utils'
 
 // Cùng key với trang Lịch công tác (Reports) để cột Nhân viên đồng bộ
 const WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY = 'work_schedule_employee_overrides_v1'
@@ -1334,7 +1335,7 @@ const Dashboard = () => {
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                               <Tag color={isUrgent ? 'error' : 'warning'}>
-                                Còn {days} ngày tới hạn
+                                {formatDueDaysLabel(days)}
                               </Tag>
                               {dueDateStr && (
                                 <span style={{ fontSize: 12, color: '#999' }}>
@@ -1454,7 +1455,7 @@ const Dashboard = () => {
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                               <Tag color={isCritical ? 'error' : 'warning'}>
-                                Quá hạn {days} ngày
+                                {formatOverdueDaysLabel(days)}
                               </Tag>
                               {dueDateStr && (
                                 <span style={{ fontSize: 12, color: '#999' }}>

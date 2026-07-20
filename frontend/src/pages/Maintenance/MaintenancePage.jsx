@@ -68,6 +68,7 @@ import {
   sortOverdueItemsByExpectedDate,
   formatMaintenanceContractPeriod,
   computeRenewalContractDates,
+  formatDueDaysLabel,
 } from './utils'
 import {
   useSchedules,
@@ -252,27 +253,63 @@ const MaintenancePage = () => {
     system_type: [],
     dot: null,
     trang_thai: null,
+    month: null, // 1–12 — từ Tổng quan (?month=)
     search: '',
   })
+
+  // Áp dụng năm vận hành từ URL (Tổng quan -> ?operating_year=2026)
+  useEffect(() => {
+    const yearFromUrl = searchParams.get('operating_year')
+    if (!yearFromUrl) return
+    const y = parseInt(yearFromUrl, 10)
+    if (!Number.isFinite(y) || y < 2000 || y > 2100) return
+    setActiveOperatingYear((prev) => (prev === y ? prev : y))
+  }, [searchParams])
 
   // Áp dụng bộ lọc trạng thái đợt bảo trì từ URL (vd: Dashboard -> ?tab=plan&trang_thai=in_progress&all_dots=1)
   useEffect(() => {
     const statusFromUrl = searchParams.get('trang_thai') || searchParams.get('status')
-    if (!statusFromUrl) return
-    const normalized = String(statusFromUrl).toLowerCase()
-    if (!['planned', 'in_progress', 'done'].includes(normalized)) return
+    const monthFromUrl = searchParams.get('month')
+    const monthNum = monthFromUrl != null && monthFromUrl !== ''
+      ? parseInt(monthFromUrl, 10)
+      : null
+    const validMonth = Number.isFinite(monthNum) && monthNum >= 1 && monthNum <= 12 ? monthNum : null
+
     setBatchFilters((prev) => {
-      if (prev.trang_thai === normalized) return prev
-      return { ...prev, trang_thai: normalized }
+      let next = prev
+      if (statusFromUrl) {
+        const normalized = String(statusFromUrl).toLowerCase()
+        if (['planned', 'in_progress', 'done'].includes(normalized) && prev.trang_thai !== normalized) {
+          next = { ...next, trang_thai: normalized }
+        }
+      }
+      if (validMonth != null && prev.month !== validMonth) {
+        next = next === prev ? { ...prev, month: validMonth } : { ...next, month: validMonth }
+      }
+      return next
     })
   }, [searchParams])
 
   const clearAllDotsSearchParam = () => {
-    const allDots = searchParams.get('all_dots')
-    if (!allDots) return
     const next = new URLSearchParams(searchParams)
-    next.delete('all_dots')
-    setSearchParams(next, { replace: true })
+    let changed = false
+    if (next.has('all_dots')) {
+      next.delete('all_dots')
+      changed = true
+    }
+    if (next.has('month')) {
+      next.delete('month')
+      changed = true
+    }
+    if (next.has('trang_thai')) {
+      next.delete('trang_thai')
+      changed = true
+    }
+    if (next.has('status')) {
+      next.delete('status')
+      changed = true
+    }
+    if (changed) setSearchParams(next, { replace: true })
   }
 
   const [form] = Form.useForm()
@@ -1188,15 +1225,25 @@ const MaintenancePage = () => {
     }
   }, [cycles])
 
-  // Chế độ gộp tất cả đợt: chỉ khi vào từ Dashboard (?all_dots=1), không tự bật khi lọc trên tab Đợt (n)
+  // Chế độ gộp tất cả đợt: từ Dashboard/Tổng quan (?all_dots=1) khi lọc trạng thái hoặc tháng
   const isAllDotsBatchView = useMemo(() => {
     const allDotsParam = searchParams.get('all_dots')
     const enabled = allDotsParam === '1' || allDotsParam === 'true'
     if (!enabled || batchFilters.dot) return false
-    return !!(batchFilters.trang_thai && batchFilters.trang_thai !== 'all')
-  }, [searchParams, batchFilters.trang_thai, batchFilters.dot])
+    const hasStatus = !!(batchFilters.trang_thai && batchFilters.trang_thai !== 'all')
+    const hasMonth = !!(batchFilters.month && batchFilters.month >= 1 && batchFilters.month <= 12)
+    return hasStatus || hasMonth
+  }, [searchParams, batchFilters.trang_thai, batchFilters.dot, batchFilters.month])
 
-  const planBatchScopeLabel = isAllDotsBatchView ? 'tất cả đợt' : `đợt ${activeBatchTab}`
+  const planBatchScopeLabel = (() => {
+    const parts = []
+    if (isAllDotsBatchView) parts.push('tất cả đợt')
+    else parts.push(`đợt ${activeBatchTab}`)
+    if (batchFilters.month >= 1 && batchFilters.month <= 12) {
+      parts.push(`tháng ${batchFilters.month}`)
+    }
+    return parts.join(' · ')
+  })()
 
   // Lấy batches của đợt hiện tại (hoặc tất cả đợt khi lọc trạng thái) và áp dụng filter
   const filteredPlanBatches = useMemo(() => {
@@ -1226,6 +1273,20 @@ const MaintenancePage = () => {
     if (batchFilters.trang_thai && batchFilters.trang_thai !== 'all') {
       filtered = filtered.filter(b => b.trang_thai === batchFilters.trang_thai)
     }
+    // Lọc theo tháng của "Ngày bắt đầu" đợt (ngay_bat_dau)
+    if (batchFilters.month >= 1 && batchFilters.month <= 12) {
+      const m = batchFilters.month
+      const y = activeOperatingYear
+      filtered = filtered.filter((b) => {
+        const raw = b?.ngay_bat_dau
+        if (!raw) return false
+        const d = dayjs(raw)
+        if (!d.isValid()) return false
+        if (d.month() + 1 !== m) return false
+        if (y != null && d.year() !== y) return false
+        return true
+      })
+    }
     if (batchFilters.search) {
       const searchLower = batchFilters.search.toLowerCase()
       filtered = filtered.filter(b => 
@@ -1243,12 +1304,14 @@ const MaintenancePage = () => {
     activeBatchTab,
     batchesByDot,
     buildingsTree,
+    activeOperatingYear,
     batchFilters.category,
     batchFilters.zone,
     batchFilters.building,
     batchFilters.system_type,
     batchFilters.dot,
     batchFilters.trang_thai,
+    batchFilters.month,
     batchFilters.search,
   ])
 
@@ -1265,6 +1328,7 @@ const MaintenancePage = () => {
     batchFilters.building,
     batchFilters.dot,
     batchFilters.trang_thai,
+    batchFilters.month,
     batchFilters.search,
     batchFilters.system_type,
   ])
@@ -2313,7 +2377,7 @@ const MaintenancePage = () => {
     }
     if (dateStr === '-') return '-'
     if (record?.daysUntil !== undefined && record?.daysUntil !== null) {
-      return `${dateStr} - Còn ${record.daysUntil} ngày`
+      return `${dateStr} - ${formatDueDaysLabel(record.daysUntil)}`
     }
     return dateStr
   }
