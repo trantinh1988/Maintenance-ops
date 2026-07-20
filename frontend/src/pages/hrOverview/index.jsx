@@ -9,7 +9,6 @@ import {
   StopOutlined,
   CalendarOutlined,
   CheckCircleOutlined,
-  CloseCircleOutlined,
   EnvironmentOutlined,
   HomeOutlined,
   SyncOutlined,
@@ -62,9 +61,9 @@ const HrOverviewPage = () => {
     const suffix = mode === 'month' ? ' (TB/ngày)' : ''
     return [
       { key: 'present', title: `Đi làm${suffix}`, value: attendance.present ?? 0, color: '#52c41a', icon: CheckCircleOutlined, onClick: () => navigate('/hr/attendance') },
-      { key: 'leave', title: `Nghỉ phép${suffix}`, value: attendance.leave ?? 0, color: '#faad14', icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
-      { key: 'absent', title: `Vắng${suffix}`, value: attendance.absent ?? 0, color: '#ff4d4f', icon: CloseCircleOutlined, onClick: () => navigate('/hr/attendance') },
-      { key: 'holiday', title: `Ngày lễ${suffix}`, value: attendance.holiday ?? 0, color: '#eb2f96', icon: CalendarOutlined },
+      { key: 'leave_morning', title: `Nghỉ phép (S)${suffix}`, value: attendance.leave_morning ?? 0, color: '#faad14', icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
+      { key: 'leave_afternoon', title: `Nghỉ phép (C)${suffix}`, value: attendance.leave_afternoon ?? 0, color: '#fa8c16', icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
+      { key: 'leave', title: `Nghỉ phép${suffix}`, value: attendance.leave ?? 0, color: '#cf1322', icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
     ]
   }, [attendance, mode, navigate])
 
@@ -91,13 +90,19 @@ const HrOverviewPage = () => {
     }))
   }, [mode, dailySeries, data?.date])
 
+  const afterHours = Boolean(kyThuat.after_hours)
+  const businessHourEnd = kyThuat.business_hour_end || '17:00'
+
   const kySubtitle = useMemo(() => {
+    if (afterHours) {
+      return `Sau ${businessHourEnd}: Ngoài CT chỉ nhân sự gắn OT · Văn phòng = Hết giờ làm việc`
+    }
     if (mode === 'day') {
-      return 'Công thức: Văn phòng = Tổng − (Ngoài CT ∪ Nghỉ phép); cùng người nhiều việc trong ngày = 1'
+      return 'Ngoài CT = lịch còn đang làm trên Lịch công tác (không tính đã hoàn thành / tạm ngưng)'
     }
     const focus = kyThuat.focus_date ? dayjs(kyThuat.focus_date).format('DD/MM/YYYY') : ''
     return `TB theo ngày trong tháng · Danh sách nhanh theo ngày ${focus}`
-  }, [mode, kyThuat.focus_date])
+  }, [mode, kyThuat.focus_date, afterHours, businessHourEnd])
 
   if (!canView) {
     return (
@@ -226,6 +231,9 @@ const HrOverviewPage = () => {
                 atOfficeCount={kyThuat.focus?.at_office ?? kyThuat.at_office}
                 onOpenSchedule={() => navigate('/reports/employee')}
                 isMobile={isMobile}
+                afterHours={afterHours}
+                officeMessage={kyThuat.office_message}
+                onSiteEmptyText={kyThuat.on_site_empty_text}
               />
             )}
           />

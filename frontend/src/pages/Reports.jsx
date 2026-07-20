@@ -131,6 +131,96 @@ const CELL_NOWRAP = {
   maxWidth: '100%',
 }
 
+/** Ghi nhân viên dòng lịch xuống DB — đồng bộ Tổng quan / Ngoài công trình. */
+async function persistRowEmployeesToBackend(record, userIds) {
+  const normalizedIds = (Array.isArray(userIds) ? userIds : [])
+    .map((id) => Number(id))
+    .filter((id) => Number.isFinite(id))
+
+  const refs = Array.isArray(record?.task_refs) && record.task_refs.length
+    ? record.task_refs
+    : [{
+        source: record?.source,
+        task_id: record?.task_id ?? record?.personnel_task_id ?? record?.original_task_id,
+        source_id: record?.source_id,
+      }]
+
+  const dateStr = record?.execution_date
+    ? dayjs(record.execution_date).format('YYYY-MM-DD')
+    : null
+
+  const seen = new Set()
+  const patches = []
+  refs.forEach((tr) => {
+    const source = tr?.source
+    if (!source) return
+    if (source === 'personnel_task') {
+      const id = tr.task_id ?? tr.source_id
+      if (id == null || seen.has(`pt:${id}`)) return
+      seen.add(`pt:${id}`)
+      patches.push(api.patch(`/personnel/tasks/${id}/`, { user_ids: normalizedIds }))
+      return
+    }
+    if (source === 'construction_work') {
+      const id = tr.source_id ?? tr.task_id
+      if (id == null || seen.has(`cw:${id}`)) return
+      seen.add(`cw:${id}`)
+      patches.push(api.patch(`/construction-works/${id}/`, { employee_ids: normalizedIds }))
+      return
+    }
+    if (source === 'repair') {
+      const id = tr.source_id ?? tr.task_id
+      if (id == null || seen.has(`rp:${id}`)) return
+      seen.add(`rp:${id}`)
+      patches.push(api.patch(`/repairs/${id}/`, { assigned_to_ids: normalizedIds }))
+      return
+    }
+    if (source === 'project_task') {
+      const id = tr.task_id ?? tr.source_id
+      if (id == null || !dateStr || seen.has(`prj:${id}:${dateStr}`)) return
+      seen.add(`prj:${id}:${dateStr}`)
+      patches.push(api.put(`/project-tasks/${id}/daily-staffing/`, {
+        days: [{ work_date: dateStr, user_ids: normalizedIds }],
+        replace_range: false,
+        personnel_ids: normalizedIds,
+      }))
+    }
+  })
+
+  if (patches.length === 0) {
+    throw new Error('Không xác định được nguồn lịch để lưu nhân viên')
+  }
+  await Promise.all(patches)
+}
+
+/** Đẩy override localStorage cũ lên server (một lần), rồi xóa local. */
+async function flushLocalEmployeeOverrides(rows, overrides) {
+  if (!overrides || typeof overrides !== 'object') return {}
+  const remaining = { ...overrides }
+  const entries = Object.entries(overrides)
+  if (!entries.length) return remaining
+
+  await Promise.all(entries.map(async ([rowId, ov]) => {
+    const row = (Array.isArray(rows) ? rows : []).find((r) => r && String(r.id) === String(rowId))
+    if (!row) return
+    const userIds = Array.isArray(ov?.user_ids)
+      ? ov.user_ids
+      : (Array.isArray(ov?.user_names) ? ov.user_names.map((u) => u.user_id).filter(Boolean) : [])
+    if (!userIds.length) return
+    try {
+      await persistRowEmployeesToBackend(row, userIds)
+      delete remaining[rowId]
+    } catch (err) {
+      console.warn('[WorkSchedule] flush override failed', rowId, err)
+    }
+  }))
+
+  try {
+    localStorage.setItem(WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY, JSON.stringify(remaining))
+  } catch (_) {}
+  return remaining
+}
+
 const Reports = () => {
   const location = useLocation()
   const user = useAuthStore((state) => state.user)
@@ -1178,6 +1268,14 @@ const Reports = () => {
               user_name: user_names.length > 0 ? user_names.map((u) => u.user_name).filter(Boolean).join(', ') : null,
             }
           })
+
+          // Đồng bộ override local cũ lên DB (một lần) để Tổng quan đọc đúng
+          flushLocalEmployeeOverrides(data, overrides).then((remaining) => {
+            setEmployeeOverrides(remaining && typeof remaining === 'object' ? remaining : {})
+            if (Object.keys(overrides).length > Object.keys(remaining || {}).length) {
+              message.success('Đã đồng bộ chỉnh sửa nhân viên lên hệ thống')
+            }
+          }).catch(() => {})
         }
 
         // Debug duplicate: log số lượng group sau khi normalize key
@@ -2128,58 +2226,57 @@ const Reports = () => {
     setEditEmployeeModalVisible(true)
   }
 
-  // Lưu thay đổi nhân viên
+  // Lưu thay đổi nhân viên → ghi DB để đồng bộ Tổng quan Nhân sự
   const handleSaveEmployees = async (values) => {
     if (!editingRecord) return
 
     try {
       const userIds = values.user_ids || []
-
-      // Frontend-only: lưu override theo row id (groupKey) để KHÔNG ảnh hưởng trang khác
       const idToStore = editingRecord.id
       if (!idToStore) {
         message.error('Không thể lưu: thiếu ID dòng')
         return
       }
 
-      const userNameMap = new Map((users || []).map(u => [u.id, u.full_name || u.username || `User ${u.id}`]))
-      const overridePayload = {
-        user_ids: userIds,
-        user_names: userIds.map((id) => ({ user_id: id, user_name: userNameMap.get(id) || `User ${id}` })),
-        updated_at: new Date().toISOString(),
-      }
+      await persistRowEmployeesToBackend(editingRecord, userIds)
 
+      const userNameMap = new Map((users || []).map(u => [u.id, u.full_name || u.username || `User ${u.id}`]))
+      const nextUserNames = userIds.map((id) => ({
+        user_id: id,
+        user_name: userNameMap.get(id) || `User ${id}`,
+      }))
+
+      // Xóa override local (đã có trên server)
       setEmployeeOverrides((prev) => {
         const next = { ...(prev || {}) }
-        next[idToStore] = overridePayload
+        delete next[idToStore]
         try {
           localStorage.setItem(WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY, JSON.stringify(next))
         } catch (_) {}
         return next
       })
 
-      // Cập nhật ngay cột Nhân viên của dòng trong bảng (trước khi đóng modal)
       setReportData((prev) => {
         const arr = Array.isArray(prev) ? prev : []
         return arr.map((it) => {
           if (!it || it.id !== idToStore) return it
           return {
             ...it,
-            user_ids: overridePayload.user_ids,
-            user_names: [...(overridePayload.user_names || [])],
-            user_name: overridePayload.user_names.map(u => u.user_name).join(', '),
+            user_ids: userIds,
+            user_names: nextUserNames,
+            user_name: nextUserNames.map((u) => u.user_name).join(', '),
           }
         })
       })
 
-      message.success('Đã lưu chỉnh sửa (chỉ áp dụng tại trang Lịch công tác)')
+      message.success('Đã lưu nhân viên — đồng bộ Tổng quan Nhân sự')
 
       setEditEmployeeModalVisible(false)
       setEditingRecord(null)
       form.resetFields()
     } catch (error) {
       console.error('Error updating employees:', error)
-      const errorMsg = error.response?.data?.detail || error.response?.data?.error || 'Lỗi khi cập nhật nhân viên'
+      const errorMsg = error.response?.data?.detail || error.response?.data?.error || error.message || 'Lỗi khi cập nhật nhân viên'
       message.error(errorMsg)
     }
   }

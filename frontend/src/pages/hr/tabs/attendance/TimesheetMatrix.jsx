@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   Table, Button, Select, DatePicker, Space, Tag, message, Typography,
 } from 'antd'
@@ -14,6 +14,10 @@ import { buildMatrix, getDaysInMonth, isPostTerminationDay } from './helpers'
 const { Text } = Typography
 const { Option } = Select
 
+const EMP_COL_WIDTH = 180
+const DAY_COL_WIDTH = 58
+const TOTAL_COL_WIDTH = 80
+
 const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, onTimesheetChanged }) => {
   const [timesheets, setTimesheets] = useState([])
   const [holidayDays, setHolidayDays] = useState(new Set()) // day numbers (1–31)
@@ -21,8 +25,12 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
   const [loading, setLoading]       = useState(false)
   const [initLoading, setInitLoading] = useState(false)
   const [filterDept, setFilterDept] = useState('')
+  const tableWrapRef = useRef(null)
 
   const daysInMonth = getDaysInMonth(year, month)
+  const today = dayjs()
+  const isCurrentMonth = year === today.year() && month === today.month() + 1
+  const todayDay = isCurrentMonth ? today.date() : null
 
   const fetch = useCallback(async () => {
     setLoading(true)
@@ -104,6 +112,37 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
     () => buildMatrix(timesheets, filteredEmployees, daysInMonth),
     [timesheets, filteredEmployees, daysInMonth],
   )
+
+  /** Cuộn ngang để cột ngày hiện tại nằm trong khung chính (giữa 2 cột cố định) */
+  useEffect(() => {
+    if (!isCurrentMonth || todayDay == null || loading) return
+
+    const timer = window.setTimeout(() => {
+      const root = tableWrapRef.current
+      if (!root) return
+      const body =
+        root.querySelector('.ant-table-body') ||
+        root.querySelector('.ant-table-content')
+      if (!body) return
+
+      const mainWidth = Math.max(0, body.clientWidth - EMP_COL_WIDTH - TOTAL_COL_WIDTH)
+      if (mainWidth <= 0) return
+
+      const colStart = (todayDay - 1) * DAY_COL_WIDTH
+      const colEnd = colStart + DAY_COL_WIDTH
+      const viewStart = body.scrollLeft
+      const viewEnd = viewStart + mainWidth
+      const fullyVisible = colStart >= viewStart && colEnd <= viewEnd
+      if (fullyVisible) return
+
+      // Đưa cột hôm nay ra giữa khung chính
+      const target = colStart - (mainWidth - DAY_COL_WIDTH) / 2
+      const maxScroll = Math.max(0, body.scrollWidth - body.clientWidth)
+      body.scrollLeft = Math.max(0, Math.min(target, maxScroll))
+    }, 120)
+
+    return () => window.clearTimeout(timer)
+  }, [isCurrentMonth, todayDay, loading, daysInMonth, data.length, year, month])
 
   // ─── Helpers dùng chung cho export ────────────────────────────────────────
   const monthPad = String(month).padStart(2, '0')
@@ -361,31 +400,47 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
     const isSunday = weekday === 0
     const isHoliday = holidayDays.has(d)
     const isLocked = isSunday || isHoliday
+    const isToday = todayDay === d
     return {
       title: (
         <div style={{ textAlign: 'center', lineHeight: 1.2 }}>
-          <div style={{ fontSize: 12, fontWeight: 700 }}>{d}</div>
+          <div style={{
+            fontSize: 12,
+            fontWeight: 700,
+            color: isToday ? '#d46b08' : undefined,
+          }}>
+            {d}
+          </div>
           <div style={{
             fontSize: 10,
-            color: isHoliday ? '#eb2f96' : isSunday ? '#ff4d4f' : weekday === 6 ? '#1677ff' : '#888',
+            color: isToday
+              ? '#d46b08'
+              : isHoliday ? '#eb2f96' : isSunday ? '#ff4d4f' : weekday === 6 ? '#1677ff' : '#888',
+            fontWeight: isToday ? 600 : undefined,
           }}>
-            {isHoliday ? 'H' : WEEKDAY_VI[weekday]}
+            {isToday ? 'Nay' : (isHoliday ? 'H' : WEEKDAY_VI[weekday])}
           </div>
         </div>
       ),
       key: `day_${d}`,
-      width: 58,
+      width: DAY_COL_WIDTH,
       align: 'center',
       onHeaderCell: () => ({
+        className: isToday ? 'attendance-today-col' : undefined,
         style: {
-          background: isHoliday ? '#fff0f6' : isSunday ? '#fff1f0' : weekday === 6 ? '#e6f4ff' : undefined,
+          background: isToday
+            ? '#fff7e6'
+            : isHoliday ? '#fff0f6' : isSunday ? '#fff1f0' : weekday === 6 ? '#e6f4ff' : undefined,
           padding: '4px 2px',
         },
       }),
       onCell: () => ({
+        className: isToday ? 'attendance-today-col' : undefined,
         style: {
           padding: '2px',
-          background: isLocked ? '#fff8f8' : undefined,
+          background: isToday
+            ? (isLocked ? '#fff7e6' : '#fffbe6')
+            : isLocked ? '#fff8f8' : undefined,
         },
       }),
       render: (_, row) => {
@@ -440,14 +495,14 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
         )
       },
     }
-  }), [daysInMonth, year, month, holidayDays, holidayNames, handleCellChange])
+  }), [daysInMonth, year, month, holidayDays, holidayNames, handleCellChange, todayDay])
 
   const columns = useMemo(() => [
     {
       title: 'Nhân viên',
       key: 'employee',
       fixed: 'left',
-      width: 180,
+      width: EMP_COL_WIDTH,
       render: (_, row) => (
         <Space size={6}>
           <div
@@ -471,7 +526,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
       title: 'Tổng',
       key: 'total',
       fixed: 'right',
-      width: 80,
+      width: TOTAL_COL_WIDTH,
       align: 'center',
       render: (_, row) => {
         let full = 0, halfCount = 0, leave = 0
@@ -501,7 +556,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
   ], [dayColumns, daysInMonth, holidayDays, year, month])
 
   return (
-    <div>
+    <div ref={tableWrapRef}>
       {/* Legend */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
         {Object.entries(STATUS_CONFIG).map(([k, v]) => (
@@ -515,6 +570,11 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
         <Tag color="#ffccc7" style={{ borderColor: '#ffccc7', color: '#ff4d4f' }}>
           <b>CN</b> = Chủ nhật
         </Tag>
+        {isCurrentMonth && (
+          <Tag color="orange" style={{ borderColor: '#ffd591' }}>
+            <b>Nay</b> = Hôm nay
+          </Tag>
+        )}
         <div style={{ flex: 1 }} />
         <Select placeholder="Phòng ban" allowClear style={{ width: 150 }} value={filterDept || undefined} onChange={v => setFilterDept(v || '')}>
           {departments.map(d => <Option key={d.name} value={d.name}>{d.name}</Option>)}
@@ -552,7 +612,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
         columns={columns}
         loading={loading}
         pagination={false}
-        scroll={{ x: 180 + daysInMonth * 58 + 80 }}
+        scroll={{ x: EMP_COL_WIDTH + daysInMonth * DAY_COL_WIDTH + TOTAL_COL_WIDTH }}
         sticky={{ offsetHeader: 64 }}
         size="small"
         bordered
@@ -566,6 +626,15 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
         }
         .attendance-matrix .ant-table-tbody > tr > td { padding: 2px !important; }
         .attendance-matrix .ant-select-selector { padding: 0 4px !important; }
+        .attendance-matrix .ant-table-thead > tr > th.attendance-today-col {
+          background: #fff7e6 !important;
+          box-shadow: inset 0 -1px 0 rgba(250, 140, 22, 0.45);
+          color: #d46b08;
+        }
+        .attendance-matrix .ant-table-tbody > tr > td.attendance-today-col {
+          background: #fffbe6 !important;
+          box-shadow: inset 1px 0 0 rgba(250, 140, 22, 0.35), inset -1px 0 0 rgba(250, 140, 22, 0.35);
+        }
       `}</style>
     </div>
   )

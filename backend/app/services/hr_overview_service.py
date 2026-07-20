@@ -2,9 +2,10 @@
 HR Overview — tổng hợp KPI Nhân sự / Chấm công / phân bổ Phòng Kỹ thuật.
 
 Công thức Kỹ thuật (theo ngày):
-  OnSite   = distinct user_id có lịch công tác trong ngày
-  OnLeave  = distinct user_id nghỉ phép trong ngày
+  OnSite   = distinct NV có lịch công tác còn hiệu lực (chưa hoàn thành / không tạm ngưng)
+  OnLeave  = distinct NV nghỉ phép trong ngày
   AtOffice = |Total| − |OnSite ∪ OnLeave|
+             (lịch đã Hoàn thành trong ngày không còn tính Ngoài CT)
 """
 from __future__ import annotations
 
@@ -22,8 +23,18 @@ KY_THUAT_DEPT = 'kỹ thuật'
 EXTERNAL_DEPT = 'đội ngoài'
 EXCLUDED_TIMESHEET_DEPTS = frozenset({'đội ngoài', 'giám đốc'})
 
-HALF_LEAVE_TIMESHEET = frozenset({'MORNING', 'AFTERNOON'})
-PRESENT_TIMESHEET = frozenset({'FULL', 'MORNING', 'AFTERNOON'})
+LEAVE_TIMESHEET_STATUSES = frozenset({'LEAVE', 'MORNING', 'AFTERNOON'})
+PRESENT_TIMESHEET = frozenset({'FULL'})
+
+# Trạng thái còn đang ngoài công trình (khớp Lịch công tác)
+ACTIVE_SITE_STATUSES = frozenset({
+    'pending', 'active', 'in_progress', 'planning', 'approved',
+    'received', 'assigned', 'open',
+})
+# Đã xong trong ngày → không còn tính Ngoài CT (về Văn phòng chiều)
+COMPLETED_SITE_STATUSES = frozenset({
+    'completed', 'done', 'returned', 'closed', 'resolved',
+})
 
 
 def _normalize_dept(department: str | None) -> str:
@@ -173,6 +184,86 @@ def _repair_building_name(repair) -> str:
     return ''
 
 
+def _normalize_work_status(status: str | None) -> str:
+    return (status or '').strip().lower()
+
+
+def _is_active_site_status(status: str | None) -> bool:
+    s = _normalize_work_status(status)
+    if not s:
+        return True  # thiếu status → coi như còn việc
+    if s in COMPLETED_SITE_STATUSES or s in ('cancelled', 'deleted', 'inactive', 'paused'):
+        return False
+    if s in ACTIVE_SITE_STATUSES:
+        return True
+    # Trạng thái lạ: ưu tiên còn ngoài CT
+    return True
+
+
+def _day_marked_ot(day: date, overtime_dates, overtime_date_notes) -> bool:
+    """True nếu ngày được gắn OT trên Lịch công tác (overtime_dates / khoản ngoài giờ)."""
+    day_str = day.isoformat()
+    if day_str in _normalize_date_set(overtime_dates):
+        return True
+    notes = overtime_date_notes if isinstance(overtime_date_notes, dict) else {}
+    entry = None
+    for key, val in notes.items():
+        if str(key)[:10] == day_str:
+            entry = val
+            break
+    if not isinstance(entry, dict):
+        return False
+    if entry.get('cleared') or entry.get('ot_cleared'):
+        return False
+    t_from = entry.get('time_from') or entry.get('from')
+    t_to = entry.get('time_to') or entry.get('to')
+    return bool(t_from and t_to)
+
+
+def _add_assignment(
+    result: dict,
+    day: date,
+    user_id: int,
+    building_name: str,
+    status: str | None,
+    *,
+    is_ot: bool = False,
+):
+    building = (building_name or '').strip() or 'Công trình'
+    result[day][user_id].append({
+        'building': building,
+        'status': _normalize_work_status(status),
+        'is_ot': bool(is_ot),
+    })
+
+
+def _get_business_hour_end() -> time:
+    try:
+        from app.models import WorkScheduleSettings
+        settings = WorkScheduleSettings.objects.first()
+        if settings and settings.business_hour_end:
+            return settings.business_hour_end
+    except Exception:
+        pass
+    return time(17, 0)
+
+
+def _is_after_business_hours(day: date) -> bool:
+    """
+    Sau giờ HC (mặc định 17:00):
+      - ngày quá khứ: luôn after-hours
+      - hôm nay: now >= business_hour_end
+      - ngày tương lai: chưa after-hours
+    """
+    today = timezone.localdate()
+    if day < today:
+        return True
+    if day > today:
+        return False
+    now = timezone.localtime()
+    return now.time() >= _get_business_hour_end()
+
+
 class HROverviewService:
     """Tổng hợp dữ liệu trang Tổng quan Nhân sự."""
 
@@ -295,7 +386,7 @@ class HROverviewService:
             month_q |= Q(year=y, month=m)
 
         ts_qs = Timesheet.objects.filter(month_q).filter(
-            Q(status='LEAVE') | Q(status__in=list(HALF_LEAVE_TIMESHEET), source='LEAVE_SYNC')
+            status__in=list(LEAVE_TIMESHEET_STATUSES),
         )
         if ky_thuat_ids is not None:
             ts_qs = ts_qs.filter(employee_id__in=ky_thuat_ids)
@@ -323,39 +414,47 @@ class HROverviewService:
     # ── Attendance ────────────────────────────────────────────────────────────
 
     @classmethod
+    def _empty_attendance(cls) -> dict:
+        return {
+            'present': 0,
+            'leave_morning': 0,   # Nghỉ phép (S) — nửa sáng
+            'leave_afternoon': 0, # Nghỉ phép (C) — nửa chiều
+            'leave': 0,           # Nghỉ phép cả ngày
+        }
+
+    @classmethod
+    def _count_attendance_row(cls, status: str | None, source: str | None, bucket: dict) -> None:
+        """
+        Phân loại 1 dòng timesheet:
+          MORNING  → Nghỉ phép (S)
+          AFTERNOON → Nghỉ phép (C)
+          LEAVE    → Nghỉ phép (cả ngày)
+          FULL     → Đi làm
+        S/C trên bảng công = nghỉ nửa buổi (MANUAL hoặc LEAVE_SYNC đều tính).
+        """
+        if status == 'MORNING':
+            bucket['leave_morning'] += 1
+        elif status == 'AFTERNOON':
+            bucket['leave_afternoon'] += 1
+        elif status == 'LEAVE':
+            bucket['leave'] += 1
+        elif status in PRESENT_TIMESHEET:
+            bucket['present'] += 1
+
+    @classmethod
     def _attendance_for_day(cls, day: date, employee_ids: set[int]) -> dict:
         from app.models import Timesheet
 
+        counts = cls._empty_attendance()
         if not employee_ids:
-            return {'present': 0, 'leave': 0, 'absent': 0, 'holiday': 0}
+            return counts
 
-        counts = {'present': 0, 'leave': 0, 'absent': 0, 'holiday': 0}
         rows = Timesheet.objects.filter(
             year=day.year, month=day.month, day=day.day,
             employee_id__in=employee_ids,
-        ).values_list('status', flat=True)
-        for status in rows:
-            if status in PRESENT_TIMESHEET:
-                # Nửa ngày LEAVE_SYNC vẫn thuộc leave — tách bên dưới nếu cần
-                counts['present'] += 1
-            elif status == 'LEAVE':
-                counts['leave'] += 1
-            elif status == 'ABSENT':
-                counts['absent'] += 1
-            elif status == 'HOLIDAY':
-                counts['holiday'] += 1
-
-        # Điều chỉnh: ô MORNING/AFTERNOON source LEAVE_SYNC không tính present
-        half_leave = Timesheet.objects.filter(
-            year=day.year, month=day.month, day=day.day,
-            employee_id__in=employee_ids,
-            status__in=list(HALF_LEAVE_TIMESHEET),
-            source='LEAVE_SYNC',
-        ).count()
-        if half_leave:
-            counts['present'] = max(0, counts['present'] - half_leave)
-            counts['leave'] += half_leave
-
+        ).values_list('status', 'source')
+        for status, source in rows:
+            cls._count_attendance_row(status, source, counts)
         return counts
 
     @classmethod
@@ -363,7 +462,7 @@ class HROverviewService:
         from app.models import Timesheet
 
         month_start, month_end = _month_bounds(year, month)
-        series = {d: {'present': 0, 'leave': 0, 'absent': 0, 'holiday': 0} for d in _iter_days(month_start, month_end)}
+        series = {d: cls._empty_attendance() for d in _iter_days(month_start, month_end)}
         if not employee_ids:
             return series
 
@@ -378,16 +477,7 @@ class HROverviewService:
             bucket = series.get(d)
             if not bucket:
                 continue
-            status = row['status']
-            source = row['source']
-            if status == 'LEAVE' or (status in HALF_LEAVE_TIMESHEET and source == 'LEAVE_SYNC'):
-                bucket['leave'] += 1
-            elif status in PRESENT_TIMESHEET:
-                bucket['present'] += 1
-            elif status == 'ABSENT':
-                bucket['absent'] += 1
-            elif status == 'HOLIDAY':
-                bucket['holiday'] += 1
+            cls._count_attendance_row(row['status'], row['source'], bucket)
         return series
 
     # ── On-site (lịch công tác) ───────────────────────────────────────────────
@@ -398,10 +488,10 @@ class HROverviewService:
         day_start: date,
         day_end: date,
         ky_thuat_ids: set[int],
-    ) -> dict[date, dict[int, set[str]]]:
+    ) -> dict[date, dict[int, list[dict]]]:
         """
-        {day: {user_id: {building_name, ...}}}
-        Chỉ giữ user thuộc phòng Kỹ thuật.
+        {day: {user_id: [{building, status, is_office_location}, ...]}}
+        Nguồn khớp Lịch công tác; chỉ NV phòng Kỹ thuật.
         """
         from app.models import (
             PersonnelTask, UserBuildingAssignment,
@@ -409,11 +499,10 @@ class HROverviewService:
             Repair,
         )
 
-        result: dict[date, dict[int, set[str]]] = defaultdict(lambda: defaultdict(set))
+        result: dict[date, dict[int, list[dict]]] = defaultdict(lambda: defaultdict(list))
         if not ky_thuat_ids:
             return result
 
-        # Nới khoảng datetime để tránh lệch timezone; lọc chính xác theo ngày trong Python.
         pad_start = timezone.make_aware(
             datetime.combine(day_start - timedelta(days=1), time(0, 0)),
             timezone.get_current_timezone(),
@@ -424,7 +513,7 @@ class HROverviewService:
         )
 
         # 1) PersonnelTask
-        pt_qs = (
+        pt_list = list(
             PersonnelTask.objects
             .filter(from_execution_plan=False)
             .exclude(status__in=['cancelled', 'deleted', 'inactive', 'paused'])
@@ -435,11 +524,9 @@ class HROverviewService:
             )
             .select_related('building')
         )
-        pt_list = list(pt_qs)
         pt_ids = [t.id for t in pt_list]
         assign_map: dict[int, list[int]] = defaultdict(list)
         if pt_ids:
-            # Khớp serializer Lịch công tác: lấy mọi assignment (không lọc status).
             for task_id, user_id in UserBuildingAssignment.objects.filter(
                 personnel_task_id__in=pt_ids,
                 user_id__in=ky_thuat_ids,
@@ -450,20 +537,18 @@ class HROverviewService:
             building_name = ''
             if task.building_id and getattr(task, 'building', None):
                 building_name = (task.building.name or '').strip()
-            emp_ids = list(assign_map.get(task.id, []))
-            # Cột Nhân viên trên lịch chỉ lấy assignments — không cộng leader.
-            emp_ids = [uid for uid in emp_ids if uid in ky_thuat_ids]
+            emp_ids = [uid for uid in assign_map.get(task.id, []) if uid in ky_thuat_ids]
             if not emp_ids:
                 continue
             for day in _iter_days(day_start, day_end):
-                # Không đếm ngày Tạm ngưng (excluded_dates)
                 if not _date_in_span(
                     day, task.execution_date, task.end_date or task.execution_date,
                     task.excluded_dates, skip_excluded=True,
                 ):
                     continue
+                is_ot = _day_marked_ot(day, task.overtime_dates, task.overtime_date_notes)
                 for uid in emp_ids:
-                    result[day][uid].add(building_name or 'Công trình')
+                    _add_assignment(result, day, uid, building_name, task.status, is_ot=is_ot)
 
         # 2) ConstructionWork
         cw_list = list(
@@ -483,7 +568,6 @@ class HROverviewService:
                 cw_assign[cw_id].append(user_id)
 
         for cw in cw_list:
-            # Gộp employee_ids + bảng assignments + employee — khớp cột Nhân viên trên lịch
             emp_ids = _extract_user_ids(cw.employee_ids)
             for uid in cw_assign.get(cw.id, []):
                 if uid not in emp_ids:
@@ -500,8 +584,9 @@ class HROverviewService:
                     getattr(cw, 'excluded_dates', None), skip_excluded=True,
                 ):
                     continue
+                is_ot = _day_marked_ot(day, cw.overtime_dates, cw.overtime_date_notes)
                 for uid in emp_ids:
-                    result[day][uid].add(building_name)
+                    _add_assignment(result, day, uid, building_name, cw.status, is_ot=is_ot)
 
         # 3) Repair at_site
         repair_qs = Repair.objects.filter(repair_location='at_site').exclude(
@@ -525,10 +610,15 @@ class HROverviewService:
                     skip_excluded=True,
                 ):
                     continue
+                is_ot = _day_marked_ot(
+                    day,
+                    getattr(repair, 'overtime_dates', None),
+                    getattr(repair, 'overtime_date_notes', None),
+                )
                 for uid in emp_ids:
-                    result[day][uid].add(building_name)
+                    _add_assignment(result, day, uid, building_name, repair.status, is_ot=is_ot)
 
-        # 4) Project daily staffing — bỏ ngày Tạm ngưng (excluded_dates)
+        # 4) Project daily staffing
         try:
             from app.services.project_schema import project_daily_staffing_table_ready
             if project_daily_staffing_table_ready():
@@ -553,11 +643,86 @@ class HROverviewService:
                             building_name = (building.name or '').strip()
                         if not building_name:
                             building_name = (getattr(project, 'name', None) or '').strip()
-                    result[row.work_date][row.user_id].add(building_name or 'Dự án')
+                    is_ot = _day_marked_ot(
+                        row.work_date,
+                        getattr(task, 'overtime_dates', None),
+                        getattr(task, 'overtime_date_notes', None),
+                    )
+                    _add_assignment(
+                        result, row.work_date, row.user_id,
+                        building_name or 'Dự án', getattr(task, 'status', None),
+                        is_ot=is_ot,
+                    )
         except Exception:
             logger.exception('[HROverview] project staffing on-site failed')
 
         return result
+
+    @classmethod
+    def _classify_assignments(cls, assignments: list[dict]) -> dict:
+        """
+        Phân loại lịch trong ngày của 1 NV:
+          - active_buildings: còn ngoài CT (chưa hoàn thành)
+          - ot_buildings: gắn OT trong ngày
+        """
+        active_buildings: set[str] = set()
+        ot_buildings: set[str] = set()
+        for item in assignments or []:
+            building = (item.get('building') or '').strip() or 'Công trình'
+            if _is_active_site_status(item.get('status')):
+                active_buildings.add(building)
+            if item.get('is_ot'):
+                ot_buildings.add(building)
+        return {
+            'active_buildings': active_buildings,
+            'ot_buildings': ot_buildings,
+        }
+
+    @classmethod
+    def _load_ot_buildings_from_records(cls, day: date, ky_ids: set[int]) -> dict[int, set[str]]:
+        """OT đã sync vào OvertimeRecord."""
+        from app.models import OvertimeRecord
+
+        result: dict[int, set[str]] = defaultdict(set)
+        if not ky_ids:
+            return result
+        for row in OvertimeRecord.objects.filter(
+            work_date=day, employee_id__in=ky_ids,
+        ).values('employee_id', 'building_name'):
+            building = (row.get('building_name') or '').strip() or 'Công trình'
+            result[row['employee_id']].add(building)
+        return result
+
+    @classmethod
+    def _build_onsite_list(cls, roster: dict[int, dict], by_user_buildings: dict[int, set[str]]) -> list[dict]:
+        by_building: dict[str, list[tuple[int, str]]] = defaultdict(list)
+        for uid, buildings in by_user_buildings.items():
+            if uid not in roster:
+                continue
+            name = roster[uid]['full_name']
+            for building in sorted(buildings or ['Công trình'], key=lambda s: s.casefold()):
+                by_building[building].append((uid, name))
+
+        on_site_list = []
+        for building in sorted(by_building.keys(), key=lambda s: s.casefold()):
+            people = sorted(by_building[building], key=lambda x: x[1].casefold())
+            seen_uids: set[int] = set()
+            unique_people = []
+            for uid, name in people:
+                if uid in seen_uids:
+                    continue
+                seen_uids.add(uid)
+                unique_people.append((uid, name))
+            on_site_list.append({
+                'building': building,
+                'full_name': ', '.join(name for _, name in unique_people),
+                'user_ids': [uid for uid, _ in unique_people],
+                'employees': [
+                    {'user_id': uid, 'full_name': name}
+                    for uid, name in unique_people
+                ],
+            })
+        return on_site_list
 
     # ── Ky thuật block ────────────────────────────────────────────────────────
 
@@ -565,74 +730,81 @@ class HROverviewService:
     def _build_ky_thuat_day(
         cls,
         roster: dict[int, dict],
-        onsite_day: dict[int, set[str]],
+        onsite_day: dict[int, list[dict]],
         leave_day: dict[int, str],
         include_lists: bool = True,
+        *,
+        day: date | None = None,
+        after_hours: bool | None = None,
     ) -> dict:
         total_ids = set(roster.keys())
-        on_site_ids = set(onsite_day.keys()) & total_ids
         on_leave_ids = set(leave_day.keys()) & total_ids
-        away_ids = on_site_ids | on_leave_ids
-        at_office = len(total_ids) - len(away_ids)
+
+        if after_hours is None:
+            after_hours = bool(day and _is_after_business_hours(day))
+
+        on_site_ids: set[int] = set()
+        active_by_user: dict[int, set[str]] = {}
+        ot_by_user: dict[int, set[str]] = {}
+
+        for uid, assignments in (onsite_day or {}).items():
+            if uid not in total_ids:
+                continue
+            classified = cls._classify_assignments(assignments)
+            if classified['active_buildings']:
+                on_site_ids.add(uid)
+                active_by_user[uid] = classified['active_buildings']
+            if classified['ot_buildings']:
+                ot_by_user[uid] = set(classified['ot_buildings'])
+
+        # Bổ sung OT từ bảng OvertimeRecord (đã sync từ Lịch công tác)
+        if day is not None:
+            for uid, buildings in cls._load_ot_buildings_from_records(day, total_ids).items():
+                ot_by_user.setdefault(uid, set()).update(buildings)
+
+        if after_hours:
+            # Sau 17h: Ngoài CT chỉ còn NV gắn OT
+            on_site_ids = set(ot_by_user.keys()) & total_ids
+            active_by_user = {uid: buildings for uid, buildings in ot_by_user.items() if uid in on_site_ids}
+            at_office_ids: set[int] = set()
+            at_office_count = 0
+        else:
+            away_ids = on_site_ids | on_leave_ids
+            at_office_ids = total_ids - away_ids
+            at_office_count = len(at_office_ids)
 
         payload = {
             'total': len(total_ids),
             'on_site': len(on_site_ids),
             'on_leave': len(on_leave_ids),
-            'at_office': max(0, at_office),
+            'at_office': at_office_count,
+            'after_hours': after_hours,
+            'business_hour_end': _get_business_hour_end().strftime('%H:%M'),
         }
         if include_lists:
-            # Gộp theo công trình: nhiều NV cùng CT → 1 dòng
-            by_building: dict[str, list[tuple[int, str]]] = defaultdict(list)
-            for uid in on_site_ids:
-                name = roster[uid]['full_name']
-                buildings = [b for b in onsite_day.get(uid, set()) if b] or ['Công trình']
-                for building in buildings:
-                    by_building[building].append((uid, name))
-
-            on_site_list = []
-            for building in sorted(by_building.keys(), key=lambda s: s.casefold()):
-                people = sorted(by_building[building], key=lambda x: x[1].casefold())
-                # Một người có thể bị add trùng nếu dữ liệu lặp
-                seen_uids: set[int] = set()
-                unique_people = []
-                for uid, name in people:
-                    if uid in seen_uids:
-                        continue
-                    seen_uids.add(uid)
-                    unique_people.append((uid, name))
-                names = [name for _, name in unique_people]
-                on_site_list.append({
-                    'building': building,
-                    'full_name': ', '.join(names),
-                    'user_ids': [uid for uid, _ in unique_people],
-                    'employees': [
-                        {'user_id': uid, 'full_name': name}
-                        for uid, name in unique_people
-                    ],
-                })
-
-            on_leave_list = []
-            for uid in sorted(on_leave_ids, key=lambda i: roster[i]['full_name'].casefold()):
-                on_leave_list.append({
-                    'user_id': uid,
-                    'full_name': roster[uid]['full_name'],
-                    'leave_type': leave_day.get(uid) or 'FULL_DAY',
-                })
-
-            # Văn phòng = Tổng − (Ngoài CT ∪ Nghỉ phép)
-            at_office_ids = total_ids - away_ids
-            at_office_list = [
+            payload['on_site_list'] = cls._build_onsite_list(roster, active_by_user)
+            payload['on_leave_list'] = [
                 {
                     'user_id': uid,
                     'full_name': roster[uid]['full_name'],
+                    'leave_type': leave_day.get(uid) or 'FULL_DAY',
                 }
-                for uid in sorted(at_office_ids, key=lambda i: roster[i]['full_name'].casefold())
+                for uid in sorted(on_leave_ids, key=lambda i: roster[i]['full_name'].casefold())
             ]
-
-            payload['on_site_list'] = on_site_list
-            payload['on_leave_list'] = on_leave_list
-            payload['at_office_list'] = at_office_list
+            if after_hours:
+                payload['at_office_list'] = []
+                payload['office_message'] = 'Hết giờ làm việc'
+                payload['on_site_empty_text'] = 'Không có nhân sự thực hiện ngoài công trình'
+            else:
+                payload['at_office_list'] = [
+                    {
+                        'user_id': uid,
+                        'full_name': roster[uid]['full_name'],
+                    }
+                    for uid in sorted(at_office_ids, key=lambda i: roster[i]['full_name'].casefold())
+                ]
+                payload['office_message'] = None
+                payload['on_site_empty_text'] = None
         return payload
 
     # ── Public API ────────────────────────────────────────────────────────────
@@ -660,6 +832,7 @@ class HROverviewService:
                 onsite_map.get(day, {}),
                 leave_map.get(day, {}),
                 include_lists=True,
+                day=day,
             ),
             'averages': None,
             'daily_series': None,
@@ -679,7 +852,7 @@ class HROverviewService:
 
         daily_series = []
         sum_on_site = sum_on_leave = sum_at_office = 0
-        sum_present = sum_leave = sum_absent = sum_holiday = 0
+        sum_present = sum_leave_morning = sum_leave_afternoon = sum_leave = 0
         day_count = 0
 
         for day in _iter_days(month_start, month_end):
@@ -688,8 +861,9 @@ class HROverviewService:
                 onsite_map.get(day, {}),
                 leave_map.get(day, {}),
                 include_lists=False,
+                day=day,
             )
-            att = attendance_series.get(day) or {'present': 0, 'leave': 0, 'absent': 0, 'holiday': 0}
+            att = attendance_series.get(day) or cls._empty_attendance()
             daily_series.append({
                 'date': day.isoformat(),
                 'day': day.day,
@@ -700,9 +874,9 @@ class HROverviewService:
             sum_on_leave += kt['on_leave']
             sum_at_office += kt['at_office']
             sum_present += att['present']
+            sum_leave_morning += att['leave_morning']
+            sum_leave_afternoon += att['leave_afternoon']
             sum_leave += att['leave']
-            sum_absent += att['absent']
-            sum_holiday += att['holiday']
             day_count += 1
 
         n = max(day_count, 1)
@@ -715,9 +889,9 @@ class HROverviewService:
             },
             'attendance': {
                 'present': round(sum_present / n, 1),
+                'leave_morning': round(sum_leave_morning / n, 1),
+                'leave_afternoon': round(sum_leave_afternoon / n, 1),
                 'leave': round(sum_leave / n, 1),
-                'absent': round(sum_absent / n, 1),
-                'holiday': round(sum_holiday / n, 1),
             },
         }
 
@@ -732,6 +906,7 @@ class HROverviewService:
             onsite_map.get(focus, {}),
             leave_map.get(focus, {}),
             include_lists=True,
+            day=focus,
         )
 
         return {
@@ -746,6 +921,10 @@ class HROverviewService:
                 'on_site_list': focus_kt.get('on_site_list', []),
                 'on_leave_list': focus_kt.get('on_leave_list', []),
                 'at_office_list': focus_kt.get('at_office_list', []),
+                'after_hours': focus_kt.get('after_hours', False),
+                'office_message': focus_kt.get('office_message'),
+                'on_site_empty_text': focus_kt.get('on_site_empty_text'),
+                'business_hour_end': focus_kt.get('business_hour_end'),
                 'focus_date': focus.isoformat(),
                 'focus': {
                     'on_site': focus_kt['on_site'],

@@ -154,6 +154,18 @@
   font-size: 12px;
 }
 
+.hro-quick-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 88px;
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: #8c8c8c;
+}
+
 .hro-month-trend {
   display: flex;
   flex-direction: column;

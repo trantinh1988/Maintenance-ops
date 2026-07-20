@@ -18,6 +18,7 @@ function ListColumn({
   renderItem,
   isMobile,
   count,
+  messageOnly = null,
 }) {
   const total = count != null ? count : items.length
   return (
@@ -25,7 +26,7 @@ function ListColumn({
       <div className="hro-quick-head">
         <span className="hro-quick-title" style={{ color }}>
           <Icon /> {title}
-          <span className="hro-quick-count">{total}</span>
+          {!messageOnly ? <span className="hro-quick-count">{total}</span> : null}
         </span>
         {onViewAll ? (
           <Button type="link" size="small" onClick={onViewAll} icon={<ArrowRightOutlined />}>
@@ -33,7 +34,9 @@ function ListColumn({
           </Button>
         ) : null}
       </div>
-      {items.length === 0 ? (
+      {messageOnly ? (
+        <div className="hro-quick-message">{messageOnly}</div>
+      ) : items.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} />
       ) : (
         <List
@@ -65,6 +68,9 @@ function QuickLists({
   atOfficeCount,
   onOpenSchedule,
   isMobile = false,
+  afterHours = false,
+  officeMessage = null,
+  onSiteEmptyText = null,
 }) {
   return (
     <div className={`hro-quick-lists${isMobile ? ' is-mobile' : ''}`}>
@@ -74,7 +80,9 @@ function QuickLists({
         color="#d46b08"
         items={onSiteList}
         count={onSiteCount != null ? onSiteCount : onSiteList.reduce((n, row) => n + (row.user_ids?.length || row.employees?.length || 1), 0)}
-        emptyText="Không có nhân sự ngoài công trình"
+        emptyText={onSiteEmptyText || (afterHours
+          ? 'Không có nhân sự thực hiện ngoài công trình'
+          : 'Không có nhân sự ngoài công trình')}
         onViewAll={onOpenSchedule}
         isMobile={isMobile}
         renderItem={(item) => (
@@ -96,6 +104,7 @@ function QuickLists({
         items={atOfficeList}
         count={atOfficeCount != null ? atOfficeCount : atOfficeList.length}
         emptyText="Không có nhân sự tại văn phòng"
+        messageOnly={afterHours ? (officeMessage || 'Hết giờ làm việc') : null}
         isMobile={isMobile}
         renderItem={(item) => (
           <List.Item className="hro-quick-item">
