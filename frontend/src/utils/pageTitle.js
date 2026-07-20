@@ -74,6 +74,7 @@ const ROUTE_ENTRIES = [
   { path: '/reports/equipment', title: 'Lịch công tác' },
   { path: '/reports/employee', title: 'Lịch công tác' },
   { path: '/reports', title: 'Báo Cáo' },
+  { path: '/hr/overview', title: 'Tổng quan Nhân sự' },
   { path: '/hr/attendance', title: 'Chấm Công' },
   // Tạm ẩn KPI — chờ phát triển sau
   // { path: '/hr/kpi', title: 'KPI Nhân viên' },

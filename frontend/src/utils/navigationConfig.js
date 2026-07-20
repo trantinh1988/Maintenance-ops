@@ -220,6 +220,16 @@ export const NAVIGATION_TREE = [
     adminOnly: true,
     children: [
       {
+        key: 'hr_overview',
+        label: 'Tổng quan',
+        path: '/hr/overview',
+        iconName: 'FundProjectionScreenOutlined',
+        module: 'hr_overview',
+        actions: ['view'],
+        routes: ['/hr/overview'],
+        adminOnly: true,
+      },
+      {
         key: 'hr_employees',
         label: 'Nhân viên',
         path: '/hr?tab=employees',

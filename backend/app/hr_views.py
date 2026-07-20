@@ -19,6 +19,7 @@ Endpoints:
   GET    /api/hr/leave-balances/                  → Số dư phép
   GET    /api/hr/overtime/                        → Danh sách OT
   POST   /api/hr/overtime/sync/                   → Đồng bộ OT từ Lịch công tác
+  GET    /api/hr/overview/                        → Tổng quan Nhân sự (day/month)
 """
 import logging
 from datetime import date
@@ -29,6 +30,7 @@ from rest_framework import viewsets, status as http_status
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from .models import (
     User, Timesheet, LeaveRequest, EmployeeKPI, LeaveBalance, OvertimeRecord, PublicHoliday,
@@ -648,3 +650,73 @@ class OvertimeRecordViewSet(viewsets.ReadOnlyModelViewSet):
         from .services.hr_services import OTSyncService
         result = OTSyncService.sync_all(year, month)
         return Response(result, status=http_status.HTTP_200_OK)
+
+
+# ─── HR Overview ─────────────────────────────────────────────────────────────
+
+class IsHROverviewAccess(IsAuthenticated):
+    """admin/manager hoặc role có hr_overview.view / bất kỳ module HR view."""
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        user = request.user
+        if _is_admin_or_manager(user):
+            return True
+        if _user_has_module_action(user, 'hr_overview', 'view'):
+            return True
+        # Cho phép nếu đã có quyền xem một trong các trang HR nguồn
+        return (
+            _user_has_module_action(user, 'hr_employees', 'view')
+            or _user_has_module_action(user, 'hr_attendance', 'view')
+            or _user_has_module_action(user, 'hr_schedule', 'view')
+        )
+
+
+class HROverviewView(APIView):
+    """
+    GET /api/hr/overview/?mode=day&date=YYYY-MM-DD
+    GET /api/hr/overview/?mode=month&year=2026&month=7
+    """
+    permission_classes = [IsHROverviewAccess]
+
+    def get(self, request):
+        from .services.hr_overview_service import HROverviewService
+
+        mode = (request.query_params.get('mode') or 'day').strip().lower()
+        if mode not in ('day', 'month'):
+            return Response(
+                {'detail': 'mode must be day or month'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        if mode == 'day':
+            raw_date = request.query_params.get('date')
+            target = None
+            if raw_date:
+                try:
+                    target = date.fromisoformat(str(raw_date)[:10])
+                except ValueError:
+                    return Response(
+                        {'detail': 'date must be ISO YYYY-MM-DD'},
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
+            data = HROverviewService.build_day(target)
+            return Response(data)
+
+        today = timezone.localdate()
+        try:
+            year = int(request.query_params.get('year') or today.year)
+            month = int(request.query_params.get('month') or today.month)
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': 'year and month must be integers'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+        if month < 1 or month > 12:
+            return Response(
+                {'detail': 'month must be 1-12'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+        data = HROverviewService.build_month(year, month)
+        return Response(data)

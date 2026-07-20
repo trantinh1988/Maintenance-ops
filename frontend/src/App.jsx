@@ -40,6 +40,7 @@ const WarrantyProjects = lazy(() => import('./pages/WarrantyProjects'))
 const ConstructionOverview = lazy(() => import('./pages/constructionOverview'))
 const IncidentsRepairsOverview = lazy(() => import('./pages/incidentsRepairsOverview'))
 const MaintenanceOverview = lazy(() => import('./pages/maintenanceOverview'))
+const HrOverview = lazy(() => import('./pages/hrOverview'))
 
 const PageLoader = () => (
   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 240 }}>
@@ -149,6 +150,16 @@ function App() {
           <Route path="reports/equipment" element={<Reports />} />
           
           {/* HR Management Routes */}
+          <Route
+            path="hr/overview"
+            element={
+              <AdminRoute>
+                <Suspense fallback={<PageLoader />}>
+                  <HrOverview />
+                </Suspense>
+              </AdminRoute>
+            }
+          />
           <Route path="hr" element={<AdminRoute><HRManagement /></AdminRoute>} />
           <Route path="hr/employees"   element={<AdminRoute><HRManagement /></AdminRoute>} />
           <Route path="hr/departments" element={<AdminRoute><HRManagement /></AdminRoute>} />

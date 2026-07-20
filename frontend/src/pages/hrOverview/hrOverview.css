@@ -1,0 +1,239 @@
+.hro-overview-page {
+  overflow: auto;
+}
+
+.hro-overview-page .construction-overview-panels.is-hro {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto auto auto minmax(180px, 1fr);
+  overflow: auto;
+}
+
+.hro-overview-page .construction-overview-panels.is-hro.is-mobile {
+  grid-template-rows: auto;
+  overflow: auto;
+}
+
+.hro-overview-page .construction-overview-stats.is-row-4 {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.hro-overview-page .construction-overview-stats.is-row-5 {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 1100px) {
+  .hro-overview-page .construction-overview-stats.is-row-4,
+  .hro-overview-page .construction-overview-stats.is-row-5 {
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  }
+}
+
+.hro-panel-subtitle {
+  font-size: 12px;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.hro-dept-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.hro-dept-chip {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f5f5f5;
+  color: #434343;
+  border: 1px solid #f0f0f0;
+}
+
+.hro-dept-chip strong {
+  color: #1677ff;
+  margin-left: 4px;
+}
+
+.hro-ky-thuat-panel .construction-overview-stat-value {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.hro-quick-lists {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  min-height: 0;
+}
+
+.hro-quick-lists.is-mobile {
+  grid-template-columns: 1fr;
+}
+
+.hro-quick-col {
+  border: 1px solid #f0f0f0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: #fafafa;
+  min-height: 0;
+}
+
+.hro-quick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.hro-quick-title {
+  font-weight: 700;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hro-quick-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.06);
+  color: #595959;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.hro-quick-list .ant-list-item {
+  padding: 6px 0;
+}
+
+.hro-quick-item-main {
+  min-width: 0;
+  width: 100%;
+}
+
+.hro-quick-name {
+  display: block;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.hro-quick-onsite-line {
+  display: block;
+  white-space: normal;
+  line-height: 1.35;
+  font-weight: 500;
+}
+
+.hro-quick-names {
+  font-weight: 600;
+  color: #1f1f1f;
+}
+
+.hro-quick-sep {
+  color: #8c8c8c;
+  font-weight: 400;
+}
+
+.hro-quick-building {
+  color: #d46b08;
+  font-weight: 600;
+}
+
+.hro-quick-sub {
+  display: block;
+  font-size: 12px;
+}
+
+.hro-month-trend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 160px;
+}
+
+.hro-month-trend.is-fill-height {
+  flex: 1;
+  min-height: 200px;
+}
+
+.hro-month-trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: #595959;
+}
+
+.hro-month-trend-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+}
+
+.hro-month-trend-bars {
+  flex: 1;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 140px;
+  overflow-x: auto;
+}
+
+.hro-month-trend-col {
+  flex: 1 0 18px;
+  min-width: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.hro-month-trend-col.is-active .hro-month-trend-label {
+  color: #1677ff;
+  font-weight: 700;
+}
+
+.hro-month-trend-group {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 1px;
+  min-height: 100px;
+}
+
+.hro-month-trend-track {
+  flex: 1;
+  max-width: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: #f5f5f5;
+  border-radius: 2px 2px 0 0;
+  overflow: hidden;
+}
+
+.hro-month-trend-fill {
+  width: 100%;
+  min-height: 0;
+  transition: height 0.2s ease;
+}
+
+.hro-month-trend-label {
+  font-size: 10px;
+  color: #8c8c8c;
+  line-height: 1;
+}

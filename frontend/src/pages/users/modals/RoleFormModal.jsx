@@ -10,6 +10,7 @@ import {
   SolutionOutlined, IdcardOutlined, CalendarOutlined, TrophyOutlined,
   ScheduleOutlined, UserOutlined, DatabaseOutlined, HistoryOutlined,
   FileOutlined, UnorderedListOutlined, ApartmentOutlined, InboxOutlined, BuildOutlined,
+  FundProjectionScreenOutlined,
 } from '@ant-design/icons'
 import { PERMISSION_MATRIX_TREE, PERMISSION_MATRIX_MODULES } from '../../../utils/moduleConfig'
 
@@ -39,6 +40,7 @@ const ICON_COMPONENTS = {
   ApartmentOutlined: <ApartmentOutlined />,
   InboxOutlined: <InboxOutlined />,
   BuildOutlined: <BuildOutlined />,
+  FundProjectionScreenOutlined: <FundProjectionScreenOutlined />,
 }
 
 const ROLE_MODULES = PERMISSION_MATRIX_MODULES

@@ -14,6 +14,7 @@ THÊM MODULE MỚI (đồng bộ với frontend):
 
 # Modules bị chặn với office / sale (quản trị & HR)
 RESTRICTED_ADMIN_MODULES = frozenset({
+    'hr_overview',
     'hr_employees',
     'hr_attendance',
     'hr_schedule',
@@ -42,6 +43,7 @@ MODULE_ACTIONS = {
     'assignments_maintenance': ['view', 'create', 'edit', 'delete'],
     'assignments_incidents': ['view', 'create', 'edit', 'delete'],
     'assignments_construction': ['view', 'create', 'edit', 'delete'],
+    'hr_overview': ['view'],
     'hr_employees': ['view', 'create', 'edit', 'delete'],
     'hr_attendance': ['view', 'create', 'edit', 'delete'],
     'hr_schedule': ['view'],
