@@ -34,7 +34,6 @@ export const TAB_KEYS = {
   BUILDINGS: 'buildings',
   CYCLES: 'cycles',
   PLAN: 'plan',
-  EXECUTION: 'execution',
   DUE: 'due',
   OVERDUE: 'overdue',
 }

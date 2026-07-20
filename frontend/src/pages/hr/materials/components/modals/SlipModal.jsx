@@ -1,4 +1,4 @@
-import { Button, Modal, Table, Tag, Typography } from 'antd'
+import { Button, Drawer, Space, Table, Tag, Typography } from 'antd'
 import { FileExcelOutlined, FilePdfOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
@@ -12,8 +12,8 @@ import { exportSlipExcel, exportSlipPdf } from '../../utils/exportMaterials'
 const { Text } = Typography
 
 const SlipModal = ({ open, loading, data, onCancel }) => (
-  <Modal
-    rootClassName="materials-modal"
+  <Drawer
+    rootClassName="materials-drawer"
     title={
       data
         ? data.slip_type === 'return'
@@ -22,31 +22,29 @@ const SlipModal = ({ open, loading, data, onCancel }) => (
         : 'Phiếu vật tư'
     }
     open={open}
-    onCancel={onCancel}
-    width={820}
+    onClose={onCancel}
+    width="min(820px, 96vw)"
     destroyOnClose
-    footer={[
-      <Button key="close" onClick={onCancel}>
-        Đóng
-      </Button>,
-      <Button
-        key="excel"
-        icon={<FileExcelOutlined />}
-        disabled={!data?.items?.length}
-        onClick={() => exportSlipExcel(data)}
-      >
-        Xuất Excel
-      </Button>,
-      <Button
-        key="pdf"
-        type="primary"
-        icon={<FilePdfOutlined />}
-        disabled={!data?.items?.length}
-        onClick={() => exportSlipPdf(data)}
-      >
-        Xuất PDF
-      </Button>,
-    ]}
+    footer={
+      <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+        <Button onClick={onCancel}>Đóng</Button>
+        <Button
+          icon={<FileExcelOutlined />}
+          disabled={!data?.items?.length}
+          onClick={() => exportSlipExcel(data)}
+        >
+          Xuất Excel
+        </Button>
+        <Button
+          type="primary"
+          icon={<FilePdfOutlined />}
+          disabled={!data?.items?.length}
+          onClick={() => exportSlipPdf(data)}
+        >
+          Xuất PDF
+        </Button>
+      </Space>
+    }
   >
     {loading ? (
       <Text type="secondary">Đang tải phiếu…</Text>
@@ -184,7 +182,7 @@ const SlipModal = ({ open, loading, data, onCancel }) => (
         />
       </>
     ) : null}
-  </Modal>
+  </Drawer>
 )
 
 export default SlipModal

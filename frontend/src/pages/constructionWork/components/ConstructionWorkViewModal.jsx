@@ -1,4 +1,4 @@
-import { Modal, Button, Descriptions, Tag, Table, Space, message } from 'antd'
+import { Drawer, Button, Descriptions, Tag, Table, Space, message } from 'antd'
 import { LinkOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../utils/api'
@@ -27,26 +27,18 @@ const ConstructionWorkViewModal = ({
   const endText = formatDateTime(viewingWork?.end_date)
 
   return (
-    <Modal
-      className="construction-work-detail-modal"
+    <Drawer
+      className="construction-work-detail-drawer"
       title="Chi tiết Công việc Thi công"
       open={open}
-      onCancel={onClose}
-      centered
+      onClose={onClose}
       destroyOnClose
-      width={isMobile ? '100%' : 720}
-      styles={{
-        body: {
-          overflow: 'auto',
-          maxHeight: isMobile ? '75vh' : '70vh',
-          padding: isMobile ? '12px 14px 8px' : '12px 20px 8px',
-        },
-      }}
-      footer={[
-        <Button key="close" size="small" onClick={onClose}>
-          Đóng
-        </Button>,
-      ]}
+      width={isMobile ? '100%' : 'min(720px, 96vw)'}
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={onClose}>Đóng</Button>
+        </Space>
+      }
     >
       {viewingWork && (
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
@@ -129,7 +121,7 @@ const ConstructionWorkViewModal = ({
           </div>
         </Space>
       )}
-    </Modal>
+    </Drawer>
   )
 }
 

@@ -1,14 +1,21 @@
-import { Form, Input, Modal, Select } from 'antd'
+import { Button, Drawer, Form, Input, Select, Space } from 'antd'
 
 const AssetFormModal = ({ open, editing, categories, form, onOk, onCancel }) => (
-  <Modal
-    rootClassName="materials-modal"
+  <Drawer
+    rootClassName="materials-drawer"
     title={editing ? 'Sửa thiết bị' : 'Thêm thiết bị vào loại'}
     open={open}
-    onCancel={onCancel}
-    onOk={onOk}
-    okText="Lưu"
+    onClose={onCancel}
+    width="min(520px, 96vw)"
     destroyOnClose
+    footer={
+      <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+        <Button onClick={onCancel}>Đóng</Button>
+        <Button type="primary" onClick={onOk}>
+          Lưu
+        </Button>
+      </Space>
+    }
   >
     <Form form={form} layout="vertical">
       <Form.Item name="category" label="Loại vật tư" rules={[{ required: true, message: 'Chọn loại' }]}>
@@ -28,7 +35,7 @@ const AssetFormModal = ({ open, editing, categories, form, onOk, onCancel }) => 
         <Input.TextArea rows={2} />
       </Form.Item>
     </Form>
-  </Modal>
+  </Drawer>
 )
 
 export default AssetFormModal

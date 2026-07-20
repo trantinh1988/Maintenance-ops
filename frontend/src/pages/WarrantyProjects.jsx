@@ -4,7 +4,7 @@ import {
   Button,
   Space,
   Tag,
-  Modal,
+  Drawer,
   Form,
   Input,
   Select,
@@ -361,18 +361,32 @@ const WarrantyProjects = () => {
         />
       </Card>
 
-      <Modal
+      <Drawer
         title={editingProject ? 'Chỉnh sửa Công Trình Bảo Hành' : 'Thêm Công Trình Bảo Hành'}
         open={modalVisible}
-        onCancel={() => {
+        onClose={() => {
           setModalVisible(false)
           setEditingProject(null)
           form.resetFields()
         }}
-        onOk={() => form.submit()}
-        okText={editingProject ? 'Cập nhật' : 'Thêm mới'}
-        cancelText="Hủy"
+        width="min(720px, 96vw)"
         destroyOnClose
+        footer={
+          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button
+              onClick={() => {
+                setModalVisible(false)
+                setEditingProject(null)
+                form.resetFields()
+              }}
+            >
+              Đóng
+            </Button>
+            <Button type="primary" onClick={() => form.submit()}>
+              {editingProject ? 'Cập nhật' : 'Lưu'}
+            </Button>
+          </Space>
+        }
       >
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
           <Form.Item
@@ -426,28 +440,29 @@ const WarrantyProjects = () => {
             </Col>
           </Row>
         </Form>
-      </Modal>
+      </Drawer>
 
-      <Modal
+      <Drawer
         title="Chi tiết Công Trình Bảo Hành"
         open={viewModalVisible}
-        onCancel={() => {
+        onClose={() => {
           setViewModalVisible(false)
           setViewingProject(null)
         }}
-        footer={[
-          <Button
-            key="close"
-            onClick={() => {
-              setViewModalVisible(false)
-              setViewingProject(null)
-            }}
-          >
-            Đóng
-          </Button>,
-        ]}
-        width={720}
+        width="min(720px, 96vw)"
         destroyOnClose
+        footer={
+          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button
+              onClick={() => {
+                setViewModalVisible(false)
+                setViewingProject(null)
+              }}
+            >
+              Đóng
+            </Button>
+          </Space>
+        }
       >
         {viewingProject && (
           <>
@@ -487,7 +502,7 @@ const WarrantyProjects = () => {
             </Descriptions>
           </>
         )}
-      </Modal>
+      </Drawer>
     </div>
   )
 }

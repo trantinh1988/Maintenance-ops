@@ -6,7 +6,7 @@ import {
   Button,
   Space,
   Tag,
-  Modal,
+  Drawer,
   Form,
   Select,
   Input,
@@ -1381,7 +1381,33 @@ const Assignments = () => {
     }
   }
 
-  const handleSubmit = async (values) => {
+  const closeAssignmentDrawer = () => {
+    setModalVisible(false)
+    setEditingAssignment(null)
+    setSelectedWorkType(null)
+    setSelectedCategoryInModal(null)
+    setSelectedZoneInModal(null)
+    setSelectedBuildingInModal(null)
+    form.resetFields()
+  }
+
+  const resetFormForNextCreate = (values) => {
+    const keepValues = {
+      work_type: values.work_type,
+      category: values.category,
+      zone: values.zone,
+      building: values.building,
+      status: values.status || 'active',
+    }
+    form.resetFields()
+    form.setFieldsValue(keepValues)
+    setSelectedCategoryInModal(values.category || null)
+    setSelectedZoneInModal(values.zone || null)
+    setSelectedBuildingInModal(values.building || null)
+    setSelectedWorkType(values.work_type || null)
+  }
+
+  const handleSubmit = async (values, { keepOpen = false } = {}) => {
     const editingTaskId = getEditingTaskId(values, editingAssignment)
     const isEditing = editingTaskId != null
 
@@ -1526,15 +1552,7 @@ const Assignments = () => {
           message.warning(response.data.warning)
         }
         
-        // Đóng modal và reset form sau khi lưu thành công
-        setModalVisible(false)
-        setEditingAssignment(null)
-        setSelectedWorkType(null)
-        setSelectedCategoryInModal(null)
-        setSelectedZoneInModal(null)
-        setSelectedBuildingInModal(null)
-        form.resetFields()
-        
+        closeAssignmentDrawer()
         fetchAssignments()
         fetchTasks()
       } catch (error) {
@@ -1631,19 +1649,13 @@ const Assignments = () => {
         
         if (createdTasks.length > 0) {
           message.success(`Đã tạo ${createdTasks.length}/${systemTypeIdsArray.length} phân công thành công`)
-          
-          // Đóng modal và reset form sau khi lưu thành công
-          setModalVisible(false)
-          setEditingAssignment(null)
-          setSelectedWorkType(null)
-          setSelectedCategoryInModal(null)
-          setSelectedZoneInModal(null)
-          setSelectedBuildingInModal(null)
-          form.resetFields()
-          
-          // Refresh dữ liệu
           await fetchAssignments()
           await fetchTasks()
+          if (keepOpen) {
+            resetFormForNextCreate(values)
+          } else {
+            closeAssignmentDrawer()
+          }
         } else {
           message.error('Không thể tạo phân công nào')
         }
@@ -1700,18 +1712,13 @@ const Assignments = () => {
         message.warning(response.data.warning)
       }
       
-      // Đóng modal và reset form sau khi lưu thành công
-      setModalVisible(false)
-      setEditingAssignment(null)
-      setSelectedWorkType(null)
-      setSelectedCategoryInModal(null)
-      setSelectedZoneInModal(null)
-      setSelectedBuildingInModal(null)
-      form.resetFields()
-      
-      // Refresh dữ liệu
       fetchAssignments()
       fetchTasks()
+      if (keepOpen) {
+        resetFormForNextCreate(values)
+      } else {
+        closeAssignmentDrawer()
+      }
     } catch (error) {
       console.error('Error saving assignment:', error)
       console.error('Error response:', error.response?.data)
@@ -2168,9 +2175,9 @@ const Assignments = () => {
         </DispatchTableCard>
       )}
 
-      {/* Modal */}
-      <Modal
-        className="assignments-form-modal"
+      {/* Form Drawer */}
+      <Drawer
+        className="assignments-form-drawer"
         title={
           <Space>
             <TeamOutlined style={{ color: '#667eea' }} />
@@ -2178,33 +2185,32 @@ const Assignments = () => {
           </Space>
         }
         open={modalVisible}
-        onCancel={() => {
-          setModalVisible(false)
-          setEditingAssignment(null)
-          setSelectedWorkType(null)
-          setSelectedCategoryInModal(null)
-          setSelectedZoneInModal(null)
-          setSelectedBuildingInModal(null)
-          form.resetFields()
-        }}
-        onOk={() =>
-          form
-            .validateFields()
-            .then((values) => handleSubmit(values))
-            .catch(() => Promise.reject())
-        }
-        width={720}
-        centered
+        onClose={closeAssignmentDrawer}
+        width="min(720px, 96vw)"
         destroyOnClose
-        okText="Lưu"
-        cancelText="Hủy"
-        styles={{ body: { overflow: 'hidden' } }}
+        footer={
+          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button onClick={closeAssignmentDrawer}>Đóng</Button>
+            {!editingAssignment && (
+              <Button
+                onClick={() =>
+                  form.validateFields().then((values) => handleSubmit(values, { keepOpen: true }))
+                }
+              >
+                Thêm mới
+              </Button>
+            )}
+            <Button type="primary" onClick={() => form.submit()}>
+              Lưu
+            </Button>
+          </Space>
+        }
       >
         <Form
           form={form}
           layout="vertical"
           size="small"
-          onFinish={handleSubmit}
+          onFinish={(values) => handleSubmit(values)}
         >
           <Form.Item name="task_id" hidden>
             <Input />
@@ -2878,7 +2884,7 @@ const Assignments = () => {
             <TextArea rows={2} placeholder="Mô tả công việc..." />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
 
       <AssignmentDetailModal
         open={viewModalVisible}

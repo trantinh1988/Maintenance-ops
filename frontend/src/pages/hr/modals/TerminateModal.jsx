@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal, Form, DatePicker, Input, Alert, Space, Typography, Divider } from 'antd'
+import { Drawer, Form, DatePicker, Input, Alert, Space, Typography, Divider, Button } from 'antd'
 import { WarningOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 
@@ -7,12 +7,12 @@ const { Text } = Typography
 const { TextArea } = Input
 
 /**
- * Modal xác nhận nghỉ việc nhân viên.
+ * Drawer xác nhận nghỉ việc nhân viên.
  * Props:
  *   open        - boolean
  *   employee    - object { id, full_name, department, role }
  *   onConfirm(values) - fn async, gọi API terminate
- *   onCancel()  - đóng modal
+ *   onCancel()  - đóng drawer
  */
 const TerminateModal = ({ open, employee, onConfirm, onCancel }) => {
   const [form] = Form.useForm()
@@ -40,7 +40,7 @@ const TerminateModal = ({ open, employee, onConfirm, onCancel }) => {
   }
 
   return (
-    <Modal
+    <Drawer
       title={
         <Space>
           <WarningOutlined style={{ color: '#ff4d4f' }} />
@@ -48,13 +48,17 @@ const TerminateModal = ({ open, employee, onConfirm, onCancel }) => {
         </Space>
       }
       open={open}
-      onOk={handleOk}
-      onCancel={handleCancel}
-      okText="Xác nhận nghỉ việc"
-      cancelText="Hủy"
-      okButtonProps={{ danger: true, loading }}
-      width={480}
+      onClose={handleCancel}
+      width="min(480px, 96vw)"
       destroyOnClose
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={handleCancel}>Đóng</Button>
+          <Button danger type="primary" loading={loading} onClick={handleOk}>
+            Xác nhận nghỉ việc
+          </Button>
+        </Space>
+      }
     >
       {employee && (
         <>
@@ -107,7 +111,7 @@ const TerminateModal = ({ open, employee, onConfirm, onCancel }) => {
           />
         </Form.Item>
       </Form>
-    </Modal>
+    </Drawer>
   )
 }
 

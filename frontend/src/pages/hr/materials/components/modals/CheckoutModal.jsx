@@ -1,4 +1,4 @@
-import { Alert, DatePicker, Form, Input, Modal, Select, Tag } from 'antd'
+import { Alert, Button, DatePicker, Drawer, Form, Input, Select, Space, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { useIsMobile } from '../../../../../hooks/useIsMobile'
 import { DEST_OPTIONS, DEST_TYPE_COLORS } from '../../constants'
@@ -27,44 +27,20 @@ const CheckoutModal = ({
   const checkoutAt = Form.useWatch('checkout_at', form)
 
   return (
-    <Modal
-      rootClassName={`materials-modal materials-modal--checkout${isMobile ? ' materials-modal--mobile' : ''}`}
-      className={isMobile ? 'materials-modal-dialog--mobile' : undefined}
+    <Drawer
+      rootClassName={`materials-drawer materials-drawer--checkout${isMobile ? ' materials-drawer--mobile' : ''}`}
       title={`Xuất kho — ${asset?.name || ''}`}
       open={open}
-      onCancel={onCancel}
-      onOk={onOk}
-      okText="Xác nhận xuất"
-      width={isMobile ? '100%' : 560}
-      centered={!isMobile}
+      onClose={onCancel}
+      width={isMobile ? '100%' : 'min(560px, 96vw)'}
       destroyOnClose
-      styles={
-        isMobile
-          ? {
-              wrapper: { overflow: 'hidden' },
-              content: {
-                height: '100dvh',
-                maxHeight: '100dvh',
-                borderRadius: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-              },
-              body: {
-                flex: '1 1 auto',
-                minHeight: 0,
-                overflowY: 'auto',
-                WebkitOverflowScrolling: 'touch',
-                padding: '12px 14px',
-              },
-              header: { padding: '12px 14px', marginBottom: 0, flexShrink: 0 },
-              footer: {
-                padding: '10px 14px calc(10px + env(safe-area-inset-bottom, 0px))',
-                marginTop: 0,
-                flexShrink: 0,
-              },
-            }
-          : undefined
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={onCancel}>Đóng</Button>
+          <Button type="primary" onClick={onOk}>
+            Xác nhận xuất
+          </Button>
+        </Space>
       }
     >
       <Form
@@ -289,7 +265,7 @@ const CheckoutModal = ({
           <Input.TextArea rows={2} />
         </Form.Item>
       </Form>
-    </Modal>
+    </Drawer>
   )
 }
 

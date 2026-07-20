@@ -1,4 +1,4 @@
-import { Alert, DatePicker, Form, Input, Modal, Select, Tag } from 'antd'
+import { Alert, Button, DatePicker, Drawer, Form, Input, Select, Space, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { DEST_OPTIONS, DEST_TYPE_COLORS } from '../../constants'
 import {
@@ -24,15 +24,21 @@ const TransferModal = ({
   const checkoutAt = asset?.checkout_at ? dayjs(asset.checkout_at) : null
 
   return (
-    <Modal
-      rootClassName="materials-modal"
+    <Drawer
+      rootClassName="materials-drawer"
       title={`Chuyển — ${asset?.name || ''}`}
       open={open}
-      onCancel={onCancel}
-      onOk={onOk}
-      okText="Xác nhận chuyển"
-      width={560}
+      onClose={onCancel}
+      width="min(560px, 96vw)"
       destroyOnClose
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={onCancel}>Đóng</Button>
+          <Button type="primary" onClick={onOk}>
+            Xác nhận chuyển
+          </Button>
+        </Space>
+      }
     >
       <Form
         form={form}
@@ -169,7 +175,7 @@ const TransferModal = ({
           <Input.TextArea rows={2} />
         </Form.Item>
       </Form>
-    </Modal>
+    </Drawer>
   )
 }
 

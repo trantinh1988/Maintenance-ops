@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Modal, Form, Select, DatePicker, Input, Alert, Tag } from 'antd'
+import { Drawer, Form, Select, DatePicker, Input, Alert, Tag, Button, Space } from 'antd'
 import dayjs from 'dayjs'
 
 const { RangePicker } = DatePicker
@@ -27,7 +27,7 @@ const countWorkingLeaveDays = (start, end) => {
 }
 
 /**
- * Modal tạo / sửa đơn nghỉ phép.
+ * Drawer tạo / sửa đơn nghỉ phép.
  * Props:
  *   open            - boolean
  *   employees       - array [{ id, full_name, department }]
@@ -115,16 +115,20 @@ const LeaveRequestModal = ({
   const isSingleDay = !isMultiDay
 
   return (
-    <Modal
+    <Drawer
       title={isEdit ? 'Sửa đơn nghỉ phép' : 'Tạo đơn nghỉ phép'}
       open={open}
-      onOk={handleOk}
-      onCancel={() => { form.resetFields(); onCancel() }}
-      okText={isEdit ? 'Lưu' : 'Tạo đơn'}
-      cancelText="Hủy"
-      okButtonProps={{ loading }}
-      width={520}
+      onClose={() => { form.resetFields(); onCancel() }}
+      width="min(520px, 96vw)"
       destroyOnClose
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={() => { form.resetFields(); onCancel() }}>Đóng</Button>
+          <Button type="primary" loading={loading} onClick={handleOk}>
+            {isEdit ? 'Lưu' : 'Tạo đơn'}
+          </Button>
+        </Space>
+      }
     >
       <Form form={form} layout="vertical" initialValues={{ leave_type: 'FULL_DAY' }}>
         <Form.Item
@@ -207,7 +211,7 @@ const LeaveRequestModal = ({
       {leaveType === 'AFTERNOON' && (
         <Alert type="info" showIcon message="Nghỉ nửa buổi chiều sẽ ghi ký hiệu C trên bảng chấm công." style={{ marginTop: 8 }} />
       )}
-    </Modal>
+    </Drawer>
   )
 }
 

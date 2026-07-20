@@ -146,7 +146,7 @@ const HRManagement = () => {
     }
   }
 
-  const handleUserModalSubmit = async (values, meta) => {
+  const handleUserModalSubmit = async (values, meta = {}) => {
     try {
       if (editingUser) {
         await api.patch(`/users/${editingUser.id}/`, values)
@@ -155,10 +155,15 @@ const HRManagement = () => {
         await api.post('/users/', { ...values, role: values.role || 'technician' })
         message.success('Đã thêm nhân viên mới')
       }
-      setUserModalOpen(false)
       fetchUsers()
+      if (meta.keepOpen && !editingUser) {
+        return true
+      }
+      setUserModalOpen(false)
+      return true
     } catch (err) {
       message.error(err?.response?.data?.detail || Object.values(err?.response?.data || {})[0]?.[0] || 'Lỗi lưu dữ liệu')
+      return false
     }
   }
 

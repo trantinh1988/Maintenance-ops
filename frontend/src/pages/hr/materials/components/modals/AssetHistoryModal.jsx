@@ -1,4 +1,4 @@
-import { Badge, Empty, Modal, Space, Spin, Table, Tag, Typography } from 'antd'
+import { Badge, Button, Drawer, Empty, Space, Spin, Table, Tag, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useIsMobile } from '../../../../../hooks/useIsMobile'
 import { DEST_TYPE_COLORS, DEST_TYPE_LABELS, MOVEMENT_STATUS_LABELS } from '../../constants'
@@ -97,18 +97,17 @@ const AssetHistoryModal = ({ open, asset, rows, loading, onCancel }) => {
   const isMobile = useIsMobile()
 
   return (
-    <Modal
-      rootClassName="materials-modal"
+    <Drawer
+      rootClassName="materials-drawer"
       title={`Lịch sử — ${asset?.asset_code || ''} ${asset?.name || ''}`}
       open={open}
-      onCancel={onCancel}
-      footer={null}
-      width={isMobile ? '100%' : 720}
+      onClose={onCancel}
+      width={isMobile ? '100%' : 'min(720px, 96vw)'}
       destroyOnClose
-      styles={
-        isMobile
-          ? { body: { paddingTop: 12 } }
-          : { body: { overflowX: 'hidden' } }
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={onCancel}>Đóng</Button>
+        </Space>
       }
     >
       {isMobile ? (
@@ -127,7 +126,7 @@ const AssetHistoryModal = ({ open, asset, rows, loading, onCancel }) => {
           locale={{ emptyText: 'Chưa có lịch sử' }}
         />
       )}
-    </Modal>
+    </Drawer>
   )
 }
 

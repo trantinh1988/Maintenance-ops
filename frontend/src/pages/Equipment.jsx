@@ -4,7 +4,7 @@ import {
   Button, 
   Space, 
   Tag, 
-  Modal, 
+  Drawer,
   Form, 
   Input, 
   Select, 
@@ -448,7 +448,17 @@ const Equipment = () => {
     }
   }
 
-  const handleSubmit = async (values) => {
+  const closeEquipmentDrawer = () => {
+    setModalVisible(false)
+    setEditingEquipment(null)
+    setSelectedZoneInModal(null)
+    setSelectedCategoryInModal(null)
+    setSelectedBuildingInModal(null)
+    setBuildingSystemTypes([])
+    form.resetFields()
+  }
+
+  const handleSubmit = async (values, { keepOpen = false } = {}) => {
     try {
       const payload = {
         building: values.building,
@@ -469,13 +479,24 @@ const Equipment = () => {
         await api.post('/equipment/', payload)
         message.success('Tạo mới thành công')
       }
-      setModalVisible(false)
-      setEditingEquipment(null)
-      setSelectedZoneInModal(null)
-      setSelectedCategoryInModal(null)
-      setSelectedBuildingInModal(null)
-      setBuildingSystemTypes([])
-      form.resetFields()
+
+      if (keepOpen && !editingEquipment) {
+        // Giữ ngữ cảnh vị trí để nhập tiếp; xóa thông tin thiết bị vừa lưu
+        const keepValues = {
+          category: values.category,
+          zone: values.zone,
+          building: values.building,
+          system_type: values.system_type,
+          quantity: 1,
+          status: 'active',
+        }
+        form.resetFields()
+        form.setFieldsValue(keepValues)
+        fetchEquipment()
+        return
+      }
+
+      closeEquipmentDrawer()
       fetchEquipment()
     } catch (error) {
       console.error('Error saving equipment:', error)
@@ -1498,8 +1519,8 @@ const Equipment = () => {
         />
       </Card>
 
-      {/* Equipment Modal */}
-      <Modal
+      {/* Equipment Drawer */}
+      <Drawer
         title={
           <Space>
             <ToolOutlined style={{ color: '#667eea' }} />
@@ -1507,21 +1528,28 @@ const Equipment = () => {
           </Space>
         }
         open={modalVisible}
-        onCancel={() => {
-          setModalVisible(false)
-          setEditingEquipment(null)
-          setSelectedZoneInModal(null)
-          setSelectedCategoryInModal(null)
-          setSelectedBuildingInModal(null)
-          setBuildingSystemTypes([])
-          form.resetFields()
-        }}
-        onOk={() => form.submit()}
-        width={700}
-        okText="Lưu"
-        cancelText="Hủy"
+        onClose={closeEquipmentDrawer}
+        width="min(700px, 96vw)"
+        destroyOnClose
+        footer={
+          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button onClick={closeEquipmentDrawer}>Đóng</Button>
+            {!editingEquipment && (
+              <Button
+                onClick={() =>
+                  form.validateFields().then((values) => handleSubmit(values, { keepOpen: true }))
+                }
+              >
+                Thêm mới
+              </Button>
+            )}
+            <Button type="primary" onClick={() => form.submit()}>
+              Lưu
+            </Button>
+          </Space>
+        }
       >
-        <Form form={form} layout="vertical" onFinish={handleSubmit}>
+        <Form form={form} layout="vertical" onFinish={(values) => handleSubmit(values)}>
           <Form.Item
             name="category"
             label="Danh mục"
@@ -1673,10 +1701,10 @@ const Equipment = () => {
             <TextArea rows={3} placeholder="Ghi chú về thiết bị..." />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
 
-      {/* System Type Modal */}
-      <Modal
+      {/* System Type Drawer */}
+      <Drawer
         title={
           <Space>
             <ToolOutlined style={{ color: '#722ed1' }} />
@@ -1684,15 +1712,29 @@ const Equipment = () => {
           </Space>
         }
         open={systemTypeModalVisible}
-        onCancel={() => {
+        onClose={() => {
           setSystemTypeModalVisible(false)
           setEditingSystemType(null)
           systemTypeForm.resetFields()
         }}
-        onOk={handleSaveSystemType}
-        okText="Lưu"
-        cancelText="Hủy"
-        width={600}
+        width="min(600px, 96vw)"
+        destroyOnClose
+        footer={
+          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button
+              onClick={() => {
+                setSystemTypeModalVisible(false)
+                setEditingSystemType(null)
+                systemTypeForm.resetFields()
+              }}
+            >
+              Đóng
+            </Button>
+            <Button type="primary" onClick={handleSaveSystemType}>
+              Lưu
+            </Button>
+          </Space>
+        }
       >
         <Form form={systemTypeForm} layout="vertical">
           <Form.Item
@@ -1713,7 +1755,7 @@ const Equipment = () => {
             <TextArea rows={3} placeholder="Mô tả về hệ thống..." />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
     </div>
   )
 }

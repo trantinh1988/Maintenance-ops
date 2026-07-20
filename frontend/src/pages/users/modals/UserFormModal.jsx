@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
-import { Modal, Form, Input, Select, Space, AutoComplete } from 'antd'
+import { Drawer, Form, Input, Select, Space, AutoComplete, Button } from 'antd'
 import { UserOutlined } from '@ant-design/icons'
 
 /**
- * Modal tạo / sửa người dùng.
+ * Drawer tạo / sửa người dùng (đồng bộ kiểu thao tác với trang Sửa chữa).
  *
  * mode = 'admin'    → tạo quản trị viên (có username/password, chọn vai trò)
  * mode = 'employee' → tạo nhân viên từ module HR (không username/password;
@@ -16,7 +16,7 @@ import { UserOutlined } from '@ant-design/icons'
  *   roles         - array  (danh sách vai trò — chỉ dùng cho admin mode)
  *   departments   - array  (danh sách phòng ban active)
  *   employeeUsers - array  (danh sách nhân viên để gợi ý khi tạo admin)
- *   onSave(values, meta) - { mode, editingUser, employeeSource }
+ *   onSave(values, meta) - { mode, editingUser, employeeSource, keepOpen }
  *   onClose()
  */
 const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUsers, onSave, onClose }) => {
@@ -68,11 +68,15 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
     onClose()
   }
 
-  const handleFinish = (values) => {
+  const handleFinish = async (values, { keepOpen = false } = {}) => {
     const employeeSource = values.employee_source_id
       ? (employeeUsers || []).find((u) => u.id === values.employee_source_id)
       : null
-    onSave(values, { mode, editingUser, employeeSource })
+    const ok = await onSave(values, { mode, editingUser, employeeSource, keepOpen })
+    if (ok && keepOpen && isEmployeeCreate) {
+      form.resetFields()
+      form.setFieldsValue({ role: 'technician', status: 'active' })
+    }
   }
 
   // Danh sách gợi ý nhân viên cho trường "Họ và tên" khi tạo admin
@@ -117,7 +121,7 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
   }
 
   return (
-    <Modal
+    <Drawer
       title={
         <Space>
           <UserOutlined />
@@ -129,12 +133,28 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
         </Space>
       }
       open={open}
-      onCancel={handleCancel}
-      onOk={() => form.submit()}
-      width={600}
+      onClose={handleCancel}
+      width="min(600px, 96vw)"
       destroyOnClose
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={handleCancel}>Đóng</Button>
+          {isEmployeeCreate && (
+            <Button
+              onClick={() =>
+                form.validateFields().then((values) => handleFinish(values, { keepOpen: true }))
+              }
+            >
+              Thêm mới
+            </Button>
+          )}
+          <Button type="primary" onClick={() => form.submit()}>
+            Lưu
+          </Button>
+        </Space>
+      }
     >
-      <Form form={form} layout="vertical" onFinish={handleFinish}>
+      <Form form={form} layout="vertical" onFinish={(values) => handleFinish(values)}>
 
         {/* Trường ẩn lưu ID nhân viên được chọn (dùng khi tạo admin) */}
         {isAdminCreate && (
@@ -284,7 +304,7 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
           </Form.Item>
         )}
       </Form>
-    </Modal>
+    </Drawer>
   )
 }
 

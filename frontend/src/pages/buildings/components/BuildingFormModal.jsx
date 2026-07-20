@@ -1,4 +1,4 @@
-import { Form, Input, Modal, Select, Space } from 'antd'
+import { Button, Drawer, Form, Input, Select, Space } from 'antd'
 import {
   EnvironmentOutlined,
   FolderOutlined,
@@ -28,7 +28,7 @@ const BuildingFormModal = ({
   const categories = getCategoriesFromTree(buildingsTree)
 
   return (
-    <Modal
+    <Drawer
       title={
         <Space>
           {formType === 'category' && <FolderOutlined style={{ color: '#1890ff' }} />}
@@ -40,11 +40,17 @@ const BuildingFormModal = ({
         </Space>
       }
       open={open}
-      onCancel={onCancel}
-      onOk={onOk}
-      okText="Lưu"
-      cancelText="Hủy"
-      width={700}
+      onClose={onCancel}
+      width="min(700px, 96vw)"
+      destroyOnClose
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={onCancel}>Đóng</Button>
+          <Button type="primary" onClick={onOk}>
+            Lưu
+          </Button>
+        </Space>
+      }
     >
       <Form form={buildingForm} layout="vertical">
         {!parentForForm && (
@@ -209,7 +215,7 @@ const BuildingFormModal = ({
           </Form.Item>
         )}
       </Form>
-    </Modal>
+    </Drawer>
   )
 }
 

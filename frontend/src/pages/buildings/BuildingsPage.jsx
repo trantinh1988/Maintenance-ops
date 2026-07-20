@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Drawer, Form, message, Space, Spin, Tooltip } from 'antd'
 import { ClearOutlined, LinkOutlined } from '@ant-design/icons'
@@ -22,7 +22,10 @@ import {
   getZonesByCategoryFromTree,
   sortTreeByIdAsc,
 } from './utils/treeHelpers'
-import { sanitizeFiltersAgainstTree } from './utils/selectionStorage'
+import {
+  resolveDefaultSelection,
+  sanitizeFiltersAgainstTree,
+} from './utils/selectionStorage'
 import {
   buildBuildingsListLocation,
   buildFromBuildingsNavState,
@@ -53,6 +56,7 @@ const BuildingsPage = () => {
   const [selectedCategoryInModal, setSelectedCategoryInModal] = useState(null)
 
   const [navDrawerOpen, setNavDrawerOpen] = useState(false)
+  const defaultSelectionAppliedRef = useRef(false)
 
   useEffect(() => {
     fetchBuildings()
@@ -61,11 +65,49 @@ const BuildingsPage = () => {
     fetchUsers()
   }, [])
 
-  // Validate selection once tree is available (URL / session may be stale)
+  // Validate selection once tree is available; if empty, land on Coopmart / KV HCM
   useEffect(() => {
     if (!buildingsTree.length) return
+
     setFilters((prev) => {
       const sanitized = sanitizeFiltersAgainstTree(prev, buildingsTree)
+
+      // Keep a valid category+zone from URL / session
+      if (sanitized.category != null && sanitized.zone != null) {
+        defaultSelectionAppliedRef.current = true
+        return filtersEqual(prev, sanitized) ? prev : sanitized
+      }
+
+      // First empty load (or stale selection) → preferred defaults
+      if (!defaultSelectionAppliedRef.current && sanitized.category == null) {
+        defaultSelectionAppliedRef.current = true
+        const defaults = resolveDefaultSelection(buildingsTree)
+        if (defaults.category != null) {
+          return defaults
+        }
+        return filtersEqual(prev, sanitized) ? prev : sanitized
+      }
+
+      // Have category but missing zone → pick preferred / first zone once
+      if (
+        !defaultSelectionAppliedRef.current &&
+        sanitized.category != null &&
+        sanitized.zone == null
+      ) {
+        defaultSelectionAppliedRef.current = true
+        const defaults = resolveDefaultSelection(buildingsTree)
+        if (
+          defaults.category === sanitized.category &&
+          defaults.zone != null
+        ) {
+          return { ...sanitized, zone: defaults.zone, building: null }
+        }
+        const zones = getZonesByCategoryFromTree(buildingsTree, sanitized.category)
+        if (zones[0]) {
+          return { ...sanitized, zone: zones[0].id, building: null }
+        }
+      }
+
       return filtersEqual(prev, sanitized) ? prev : sanitized
     })
   }, [buildingsTree, setFilters])

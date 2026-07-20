@@ -6,7 +6,7 @@ import {
   Button,
   Space,
   Tag,
-  Modal,
+  Drawer,
   Form,
   Input,
   Select,
@@ -1418,20 +1418,37 @@ const Projects = () => {
         />
       )}
 
-      {/* Form Modal */}
-      <Modal
+      {/* Form Drawer — đồng bộ kiểu thao tác với trang Sửa chữa */}
+      <Drawer
         title={editingProject ? 'Cập nhật dự án' : 'Thêm dự án mới'}
         open={modalVisible}
-        onCancel={() => {
+        onClose={() => {
           setModalVisible(false)
           setEditingProject(null)
           form.resetFields()
           resetBuildingPicker()
           resetModalState()
         }}
-        onOk={() => form.submit()}
-        width={720}
+        width="min(720px, 96vw)"
         destroyOnClose
+        footer={
+          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button
+              onClick={() => {
+                setModalVisible(false)
+                setEditingProject(null)
+                form.resetFields()
+                resetBuildingPicker()
+                resetModalState()
+              }}
+            >
+              Đóng
+            </Button>
+            <Button type="primary" onClick={() => form.submit()}>
+              Lưu
+            </Button>
+          </Space>
+        }
       >
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
           <Row gutter={16}>
@@ -1582,43 +1599,43 @@ const Projects = () => {
             </Upload>
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
 
-      <Modal
+      <Drawer
         title={
           documentsModalProject
             ? `Tài liệu — ${documentsModalProject.name}`
             : 'Tài liệu dự án'
         }
         open={!!documentsModalProject}
-        onCancel={() => {
+        onClose={() => {
           setDocumentsModalProject(null)
           setProjectDocuments([])
         }}
-        footer={[
-          <Button
-            key="detail"
-            type="primary"
-            onClick={() => {
-              if (documentsModalProject?.id) {
-                navigate(`/projects/${documentsModalProject.id}`)
-              }
-            }}
-          >
-            Mở dự án
-          </Button>,
-          <Button
-            key="close"
-            onClick={() => {
-              setDocumentsModalProject(null)
-              setProjectDocuments([])
-            }}
-          >
-            Đóng
-          </Button>,
-        ]}
-        width={720}
+        width="min(720px, 96vw)"
         destroyOnClose
+        footer={
+          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button
+              onClick={() => {
+                setDocumentsModalProject(null)
+                setProjectDocuments([])
+              }}
+            >
+              Đóng
+            </Button>
+            <Button
+              type="primary"
+              onClick={() => {
+                if (documentsModalProject?.id) {
+                  navigate(`/projects/${documentsModalProject.id}`)
+                }
+              }}
+            >
+              Mở dự án
+            </Button>
+          </Space>
+        }
       >
         <Table
           size="small"
@@ -1655,7 +1672,7 @@ const Projects = () => {
             },
           ]}
         />
-      </Modal>
+      </Drawer>
 
       <ProjectReportExportModal
         open={!!reportProject}

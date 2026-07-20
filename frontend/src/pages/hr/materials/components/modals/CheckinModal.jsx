@@ -1,15 +1,21 @@
-import { Checkbox, Form, Input, Modal, Select } from 'antd'
+import { Button, Checkbox, Drawer, Form, Input, Select, Space } from 'antd'
 
 const CheckinModal = ({ open, asset, form, onCancel, onOk }) => (
-  <Modal
-    rootClassName="materials-modal"
+  <Drawer
+    rootClassName="materials-drawer"
     title={`Trả kho — ${asset?.name || ''}`}
     open={open}
-    onCancel={onCancel}
-    onOk={onOk}
-    okText="Xác nhận trả"
-    width={520}
+    onClose={onCancel}
+    width="min(520px, 96vw)"
     destroyOnClose
+    footer={
+      <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+        <Button onClick={onCancel}>Đóng</Button>
+        <Button type="primary" onClick={onOk}>
+          Xác nhận trả
+        </Button>
+      </Space>
+    }
   >
     <Form form={form} layout="vertical">
       <Form.Item name="condition_in" label="Tình trạng khi trả" initialValue="good">
@@ -31,7 +37,7 @@ const CheckinModal = ({ open, asset, form, onCancel, onOk }) => (
         <Input.TextArea rows={2} />
       </Form.Item>
     </Form>
-  </Modal>
+  </Drawer>
 )
 
 export default CheckinModal

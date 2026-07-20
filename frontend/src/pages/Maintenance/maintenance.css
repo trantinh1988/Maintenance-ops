@@ -1,0 +1,22 @@
+/* Page-scoped styles for Kế hoạch bảo trì */
+.maintenance-page {
+  background: transparent;
+  min-height: 100%;
+}
+
+.maintenance-page .maintenance-stat-card {
+  border-radius: 12px;
+}
+
+.maintenance-page .ant-card.glass {
+  border-radius: 16px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.maintenance-page .page-action-bar {
+  margin-bottom: 12px;
+}
+
+.maintenance-page .ant-table-wrapper {
+  background: transparent;
+}

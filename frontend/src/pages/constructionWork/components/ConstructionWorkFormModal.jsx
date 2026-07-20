@@ -1,4 +1,4 @@
-import { Modal, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography, Tag, Space } from 'antd'
+import { Drawer, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography, Tag, Space } from 'antd'
 import { PaperClipOutlined, CloseOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 
@@ -112,201 +112,198 @@ const ConstructionWorkFormModal = ({
   const colSpan = isMobile ? 24 : 12
 
   return (
-  <Modal
-    className="construction-work-form-modal"
-    title={editingWork ? 'Chỉnh sửa Công việc Thi công' : 'Thêm Công việc Thi công Mới'}
-    open={open}
-    onCancel={onCancel}
-    onOk={() => form.submit()}
-    width={isMobile ? '100%' : 720}
-    centered
-    destroyOnClose
-    okText="Lưu"
-    cancelText="Hủy"
-    styles={{
-      body: {
-        overflow: 'auto',
-        maxHeight: isMobile ? '75vh' : '70vh',
-        padding: isMobile ? '12px 14px 8px' : '12px 20px 8px',
-      },
-    }}
-  >
-    <Form form={form} layout="vertical" size="small" onFinish={onSubmit}>
-      <Row gutter={12}>
-        <Col span={colSpan}>
-          <Form.Item
-            name="name"
-            label="Mã Công Trình"
-            rules={[{ required: true, message: 'Vui lòng nhập mã công trình' }]}
-          >
-            <Input placeholder="Nhập mã công trình" />
-          </Form.Item>
-        </Col>
-        <Col span={colSpan}>
-          <Form.Item
-            name="building_name"
-            label="Công trình"
-            rules={[{ required: true, message: 'Vui lòng chọn hoặc nhập tên công trình' }]}
-          >
-            <AutoComplete
-              options={buildingOptions.map((name) => ({ value: name }))}
-              placeholder="Tìm hoặc nhập công trình"
-              filterOption={filterSuggestOption}
-              allowClear
-            />
-          </Form.Item>
-        </Col>
-      </Row>
-
-      <Row gutter={12}>
-        <Col span={colSpan}>
-          <Form.Item name="system" label="Hệ thống">
-            <AutoComplete
-              options={systemOptions.map((name) => ({ value: name }))}
-              placeholder="Tìm hoặc nhập hệ thống"
-              filterOption={filterSuggestOption}
-              allowClear
-            />
-          </Form.Item>
-        </Col>
-        <Col span={colSpan}>
-          <Form.Item name="status" label="Trạng thái" initialValue="pending">
-            <Select
-              options={[
-                { label: 'Chưa bắt đầu', value: 'pending' },
-                { label: 'Đang thực hiện', value: 'in_progress' },
-                { label: 'Hoàn thành', value: 'completed' },
-                { label: 'Đã hủy', value: 'cancelled' },
-              ]}
-            />
-          </Form.Item>
-        </Col>
-      </Row>
-
-      <Row gutter={12}>
-        <Col span={colSpan}>
-          <Form.Item name="leader" label="Người phụ trách">
-            <Select
-              allowClear={!isProjectManager}
-              disabled={isProjectManager}
-              placeholder="Tìm theo tên hoặc mã NV"
-              showSearch
-              optionFilterProp="label"
-              filterOption={(input, option) =>
-                (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
-              }
-              options={userSelectOptions(leaderUsers)}
-            />
-          </Form.Item>
-        </Col>
-        <Col span={colSpan}>
-          <Form.Item name="employee" label="Nhân viên">
-            <Select
-              mode="multiple"
-              allowClear
-              maxTagCount="responsive"
-              placeholder="Tìm theo tên hoặc mã NV"
-              showSearch
-              optionFilterProp="label"
-              filterOption={(input, option) =>
-                (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
-              }
-              options={userSelectOptions(users)}
-            />
-          </Form.Item>
-        </Col>
-      </Row>
-
-      <Row gutter={12}>
-        <Col span={colSpan}>
-          <Form.Item name="start_date" label="Ngày bắt đầu">
-            <DatePicker
-              style={{ width: '100%' }}
-              format="DD/MM/YYYY HH:mm"
-              showTime={{ format: 'HH:mm', minuteStep: 15 }}
-              needConfirm={false}
-              placeholder="DD/MM/YYYY HH:mm"
-            />
-          </Form.Item>
-        </Col>
-        <Col span={colSpan}>
-          <Form.Item name="end_date" label="Ngày kết thúc">
-            <DatePicker
-              style={{ width: '100%' }}
-              format="DD/MM/YYYY HH:mm"
-              showTime={{ format: 'HH:mm', minuteStep: 15 }}
-              needConfirm={false}
-              placeholder="DD/MM/YYYY HH:mm"
-            />
-          </Form.Item>
-        </Col>
-      </Row>
-
-      <Form.Item
-        noStyle
-        shouldUpdate={(prev, next) =>
-          prev.start_date !== next.start_date || prev.end_date !== next.end_date
-        }
-      >
-        {({ getFieldValue }) => (
-          <Form.Item
-            name="excluded_dates"
-            label="Ngày tạm ngưng"
-            style={{ marginBottom: 8 }}
-          >
-            <ExcludedDatesField
-              startDate={getFieldValue('start_date')}
-              endDate={getFieldValue('end_date')}
-            />
-          </Form.Item>
-        )}
-      </Form.Item>
-
-      <Form.Item name="description" label="Mô tả" style={{ marginBottom: 8 }}>
-        <TextArea rows={2} placeholder="Nhập mô tả công việc" />
-      </Form.Item>
-
-      <Form.Item label="Tài liệu đính kèm" style={{ marginBottom: 4 }}>
-        {editingWork && existingFiles.length > 0 && (
-          <div style={{ marginBottom: 8 }}>
-            {existingFiles
-              .filter((file) => !filesToDelete.includes(file.id))
-              .map((file) => (
-                <div
-                  key={file.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    marginBottom: 4,
-                    padding: '4px 8px',
-                    background: '#fafafa',
-                    borderRadius: 6,
-                  }}
-                >
-                  <Text ellipsis style={{ flex: 1, marginRight: 8 }}>
-                    {file.name}
-                  </Text>
-                  <Button type="link" danger size="small" onClick={() => onMarkFileDelete?.(file.id)}>
-                    Xóa
-                  </Button>
-                </div>
-              ))}
-          </div>
-        )}
-        <Upload
-          multiple
-          beforeUpload={() => false}
-          fileList={pendingFiles}
-          onChange={({ fileList }) => onPendingFilesChange?.(fileList)}
-        >
-          <Button icon={<PaperClipOutlined />} size="small">
-            {editingWork ? 'Thêm file' : 'Chọn file'}
+    <Drawer
+      className="construction-work-form-drawer"
+      title={editingWork ? 'Chỉnh sửa Công việc Thi công' : 'Thêm Công việc Thi công Mới'}
+      open={open}
+      onClose={onCancel}
+      width={isMobile ? '100%' : 'min(720px, 96vw)'}
+      destroyOnClose
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={onCancel}>Đóng</Button>
+          <Button type="primary" onClick={() => form.submit()}>
+            Lưu
           </Button>
-        </Upload>
-      </Form.Item>
-    </Form>
-  </Modal>
+        </Space>
+      }
+    >
+      <Form form={form} layout="vertical" size="small" onFinish={onSubmit}>
+        <Row gutter={12}>
+          <Col span={colSpan}>
+            <Form.Item
+              name="name"
+              label="Mã Công Trình"
+              rules={[{ required: true, message: 'Vui lòng nhập mã công trình' }]}
+            >
+              <Input placeholder="Nhập mã công trình" />
+            </Form.Item>
+          </Col>
+          <Col span={colSpan}>
+            <Form.Item
+              name="building_name"
+              label="Công trình"
+              rules={[{ required: true, message: 'Vui lòng chọn hoặc nhập tên công trình' }]}
+            >
+              <AutoComplete
+                options={buildingOptions.map((name) => ({ value: name }))}
+                placeholder="Tìm hoặc nhập công trình"
+                filterOption={filterSuggestOption}
+                allowClear
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Row gutter={12}>
+          <Col span={colSpan}>
+            <Form.Item name="system" label="Hệ thống">
+              <AutoComplete
+                options={systemOptions.map((name) => ({ value: name }))}
+                placeholder="Tìm hoặc nhập hệ thống"
+                filterOption={filterSuggestOption}
+                allowClear
+              />
+            </Form.Item>
+          </Col>
+          <Col span={colSpan}>
+            <Form.Item name="status" label="Trạng thái" initialValue="pending">
+              <Select
+                options={[
+                  { label: 'Chưa bắt đầu', value: 'pending' },
+                  { label: 'Đang thực hiện', value: 'in_progress' },
+                  { label: 'Hoàn thành', value: 'completed' },
+                  { label: 'Đã hủy', value: 'cancelled' },
+                ]}
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Row gutter={12}>
+          <Col span={colSpan}>
+            <Form.Item name="leader" label="Người phụ trách">
+              <Select
+                allowClear={!isProjectManager}
+                disabled={isProjectManager}
+                placeholder="Tìm theo tên hoặc mã NV"
+                showSearch
+                optionFilterProp="label"
+                filterOption={(input, option) =>
+                  (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
+                }
+                options={userSelectOptions(leaderUsers)}
+              />
+            </Form.Item>
+          </Col>
+          <Col span={colSpan}>
+            <Form.Item name="employee" label="Nhân viên">
+              <Select
+                mode="multiple"
+                allowClear
+                maxTagCount="responsive"
+                placeholder="Tìm theo tên hoặc mã NV"
+                showSearch
+                optionFilterProp="label"
+                filterOption={(input, option) =>
+                  (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
+                }
+                options={userSelectOptions(users)}
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Row gutter={12}>
+          <Col span={colSpan}>
+            <Form.Item name="start_date" label="Ngày bắt đầu">
+              <DatePicker
+                style={{ width: '100%' }}
+                format="DD/MM/YYYY HH:mm"
+                showTime={{ format: 'HH:mm', minuteStep: 15 }}
+                needConfirm={false}
+                placeholder="DD/MM/YYYY HH:mm"
+              />
+            </Form.Item>
+          </Col>
+          <Col span={colSpan}>
+            <Form.Item name="end_date" label="Ngày kết thúc">
+              <DatePicker
+                style={{ width: '100%' }}
+                format="DD/MM/YYYY HH:mm"
+                showTime={{ format: 'HH:mm', minuteStep: 15 }}
+                needConfirm={false}
+                placeholder="DD/MM/YYYY HH:mm"
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Form.Item
+          noStyle
+          shouldUpdate={(prev, next) =>
+            prev.start_date !== next.start_date || prev.end_date !== next.end_date
+          }
+        >
+          {({ getFieldValue }) => (
+            <Form.Item
+              name="excluded_dates"
+              label="Ngày tạm ngưng"
+              style={{ marginBottom: 8 }}
+            >
+              <ExcludedDatesField
+                startDate={getFieldValue('start_date')}
+                endDate={getFieldValue('end_date')}
+              />
+            </Form.Item>
+          )}
+        </Form.Item>
+
+        <Form.Item name="description" label="Mô tả" style={{ marginBottom: 8 }}>
+          <TextArea rows={2} placeholder="Nhập mô tả công việc" />
+        </Form.Item>
+
+        <Form.Item label="Tài liệu đính kèm" style={{ marginBottom: 4 }}>
+          {editingWork && existingFiles.length > 0 && (
+            <div style={{ marginBottom: 8 }}>
+              {existingFiles
+                .filter((file) => !filesToDelete.includes(file.id))
+                .map((file) => (
+                  <div
+                    key={file.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: 4,
+                      padding: '4px 8px',
+                      background: '#fafafa',
+                      borderRadius: 6,
+                    }}
+                  >
+                    <Text ellipsis style={{ flex: 1, marginRight: 8 }}>
+                      {file.name}
+                    </Text>
+                    <Button type="link" danger size="small" onClick={() => onMarkFileDelete?.(file.id)}>
+                      Xóa
+                    </Button>
+                  </div>
+                ))}
+            </div>
+          )}
+          <Upload
+            multiple
+            beforeUpload={() => false}
+            fileList={pendingFiles}
+            onChange={({ fileList }) => onPendingFilesChange?.(fileList)}
+          >
+            <Button icon={<PaperClipOutlined />} size="small">
+              {editingWork ? 'Thêm file' : 'Chọn file'}
+            </Button>
+          </Upload>
+        </Form.Item>
+      </Form>
+    </Drawer>
   )
 }
 

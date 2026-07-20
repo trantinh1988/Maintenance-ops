@@ -1,2 +1,2 @@
-/** Re-export — page implementation lives in ./buildings (Phase 1 split). */
-export { default } from './buildings'
+/** @deprecated Prefer import from './buildings' — kept for existing App.jsx route. */
+export { default } from './buildings/BuildingsPage'

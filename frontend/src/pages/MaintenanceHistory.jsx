@@ -19,7 +19,7 @@ import {
   Row,
   Col,
   Badge,
-  Modal,
+  Drawer,
   Form,
   Checkbox,
   Upload,
@@ -1261,14 +1261,18 @@ const MaintenanceHistory = () => {
         />
       </Card>
 
-      {/* Detail Modal */}
-      <Modal
+      {/* Detail Drawer — đồng bộ kiểu thao tác với trang Sửa chữa */}
+      <Drawer
         title="Chi tiết Lịch Sử Bảo Trì"
         open={detailModalVisible}
-        onCancel={handleCloseDetail}
-        footer={null}
-        width={1000}
-        destroyOnHidden
+        onClose={handleCloseDetail}
+        width="min(1000px, 96vw)"
+        destroyOnClose
+        footer={
+          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button onClick={handleCloseDetail}>Đóng</Button>
+          </Space>
+        }
       >
         {loading && !historyDetail ? (
           <div style={{ textAlign: 'center', padding: '40px' }}>
@@ -1517,7 +1521,7 @@ const MaintenanceHistory = () => {
         ) : (
           <Spin />
         )}
-      </Modal>
+      </Drawer>
     </div>
   )
 }

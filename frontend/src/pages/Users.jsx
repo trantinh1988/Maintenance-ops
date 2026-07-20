@@ -121,7 +121,7 @@ const Users = () => {
 
         if (!values.password?.trim()) {
           message.error('Vui lòng nhập mật khẩu')
-          return
+          return false
         }
 
         await api.post('/users/', submitData)
@@ -131,6 +131,7 @@ const Users = () => {
       setUserModalOpen(false)
       setEditingUser(null)
       fetchUsers()
+      return true
     } catch (err) {
       const data = err.response?.data
       const errMsg =
@@ -146,6 +147,7 @@ const Users = () => {
           : 'Có lỗi xảy ra')
       message.error(errMsg)
       console.error('Error saving user:', err.response?.data)
+      return false
     }
   }
 

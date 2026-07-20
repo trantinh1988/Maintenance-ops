@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import {
-  Modal, Form, Input, Select, Space, Row, Col, Divider, Button, Checkbox, Tag,
+  Drawer, Form, Input, Select, Space, Row, Col, Divider, Button, Checkbox, Tag,
 } from 'antd'
 import {
   LockOutlined, CheckCircleOutlined, CloseCircleOutlined,
@@ -290,7 +290,7 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
     })
 
   return (
-    <Modal
+    <Drawer
       title={
         <Space>
           <LockOutlined style={{ color: '#722ed1' }} />
@@ -298,13 +298,17 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
         </Space>
       }
       open={open}
-      onCancel={handleCancel}
-      onOk={() => form.submit()}
-      width={920}
-      style={{ top: 20 }}
-      okText="Lưu"
-      cancelText="Hủy"
+      onClose={handleCancel}
+      width="min(920px, 96vw)"
       destroyOnClose
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={handleCancel}>Đóng</Button>
+          <Button type="primary" onClick={() => form.submit()}>
+            Lưu
+          </Button>
+        </Space>
+      }
     >
       <Form form={form} layout="vertical" onFinish={handleFinish}>
         <Row gutter={16}>
@@ -413,7 +417,7 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
           </CheckboxGroup>
         </Form.Item>
       </Form>
-    </Modal>
+    </Drawer>
   )
 }
 

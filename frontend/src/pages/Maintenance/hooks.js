@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { message } from 'antd'
 import api, { getAllPaginatedData, getResponseData } from '../../utils/api'
 import { useAuthStore } from '../../store/authStore'
@@ -16,10 +16,13 @@ const useMaintenanceAuthReady = () =>
   useAuthStore((s) => Boolean(s._hasHydrated && s.isAuthenticated && s.token))
 
 /**
- * Hook for fetching schedules
+ * Hook for fetching schedules.
+ * @param {object} filters
+ * @param {boolean} [filters.enabled=true] — khi false không auto-fetch (vẫn cho phép refetch thủ công)
  */
-export const useSchedules = (filters) => {
+export const useSchedules = (filters = {}) => {
   const authReady = useMaintenanceAuthReady()
+  const enabled = filters.enabled !== false
   const [schedules, setSchedules] = useState([])
   const [loading, setLoading] = useState(false)
   const cacheRef = useRef({ key: null, fetchedAt: 0, data: [] })
@@ -95,27 +98,30 @@ export const useSchedules = (filters) => {
   }, [filters.building, filters.system_type, filters.operating_year])
 
   useEffect(() => {
-    if (!authReady) return
+    if (!authReady || !enabled) return
     // silent để UI lên nhanh hơn nếu có cache
     fetchSchedules({ silent: true })
-  }, [fetchSchedules, authReady])
+  }, [fetchSchedules, authReady, enabled])
 
   return { schedules, loading, refetch: fetchSchedules }
 }
 
 /**
- * Hook for fetching plan items
+ * Hook for fetching plan items.
+ * Mặc định không auto-fetch (list ít khi dùng trên UI) — gọi refetch khi cần (vd. nút refresh).
+ * @param {{ autoFetch?: boolean }} [opts]
  */
-export const usePlanItems = () => {
+export const usePlanItems = (opts = {}) => {
+  const autoFetch = opts.autoFetch === true
   const [planItems, setPlanItems] = useState([])
   const [loading, setLoading] = useState(false)
   const cacheRef = useRef({ fetchedAt: 0, data: [], operatingYear: null })
   const inflightRef = useRef(null)
 
-  const fetchPlanItems = useCallback(async (opts = {}) => {
+  const fetchPlanItems = useCallback(async (fetchOpts = {}) => {
     if (!isMaintenanceApiAllowed()) return
 
-    const { silent = false, force = false } = opts || {}
+    const { silent = false, force = false } = fetchOpts || {}
     try {
       // Lọc theo năm vận hành — không fallback năm hiện tại khi chưa chọn
       const operating_year = getStoredOperatingYear(false)
@@ -173,26 +179,28 @@ export const usePlanItems = () => {
   }, [])
 
   useEffect(() => {
-    if (!isMaintenanceApiAllowed()) return
+    if (!autoFetch || !isMaintenanceApiAllowed()) return
     fetchPlanItems({ silent: true })
-  }, [fetchPlanItems])
+  }, [fetchPlanItems, autoFetch])
 
   return { planItems, loading, refetch: fetchPlanItems }
 }
 
 /**
- * Hook for fetching cycles
+ * Hook for fetching cycles.
+ * @param {{ enabled?: boolean }} [opts] — khi false không auto-fetch
  */
-export const useCycles = () => {
+export const useCycles = (opts = {}) => {
+  const enabled = opts.enabled !== false
   const [cycles, setCycles] = useState([])
   const [loading, setLoading] = useState(false)
   const cacheRef = useRef({ fetchedAt: 0, data: [] })
   const inflightRef = useRef(null)
 
-  const fetchCycles = useCallback(async (opts = {}) => {
+  const fetchCycles = useCallback(async (fetchOpts = {}) => {
     if (!isMaintenanceApiAllowed()) return
 
-    const { silent = false, force = false } = opts || {}
+    const { silent = false, force = false } = fetchOpts || {}
     try {
       const nowMs = Date.now()
       const ttlMs = 5 * 60 * 1000 // 5 minutes cache (cycles ít thay đổi)
@@ -239,9 +247,9 @@ export const useCycles = () => {
   }, [])
 
   useEffect(() => {
-    if (!isMaintenanceApiAllowed()) return
+    if (!enabled || !isMaintenanceApiAllowed()) return
     fetchCycles({ silent: true })
-  }, [fetchCycles])
+  }, [fetchCycles, enabled])
 
   return { cycles, loading, refetch: fetchCycles }
 }
@@ -338,69 +346,27 @@ const flattenTreeNodes = (nodes) => {
       if (children?.length) walk(children)
     })
   }
-  walk(nodes)
+  walk(nodes || [])
   return result
 }
 
+/** Derive danh sách công trình phẳng từ buildings tree (không gọi API). */
+export const flattenBuildingsFromTree = (buildingsTree) =>
+  flattenTreeNodes(buildingsTree)
+    .filter((b) => b && b.building_type === 'building')
+    .sort((a, b) => (a.id || 0) - (b.id || 0))
+
 /**
  * Hook for fetching all buildings (building_type === 'building').
- * Dùng tree endpoint một lần duy nhất thay vì sequential pagination với page_size lớn.
+ * Dùng chung useBuildingsTree — một request tree, derive flatten (tránh gọi tree 2 lần).
  */
 export const useAllBuildings = () => {
-  const [allBuildings, setAllBuildings] = useState([])
-  const [loading, setLoading] = useState(false)
-  const cacheRef = useRef({ fetchedAt: 0, data: [] })
-
-  const fetchAllBuildings = useCallback(async (opts = {}) => {
-    if (!isMaintenanceApiAllowed()) return
-
-    const { silent = false, force = false } = opts || {}
-    try {
-      const nowMs = Date.now()
-      const ttlMs = 10 * 60 * 1000 // 10 minutes cache
-      const cached = cacheRef.current
-      const canUseCache =
-        !force &&
-        cached &&
-        Array.isArray(cached.data) &&
-        cached.data.length > 0 &&
-        nowMs - (cached.fetchedAt || 0) < ttlMs
-
-      if (canUseCache) {
-        setAllBuildings(cached.data)
-        if (silent) return
-      }
-
-      if (!silent) setLoading(true)
-
-      // Một request duy nhất tới tree endpoint — backend trả về toàn bộ cây không phân trang.
-      const response = await api.get(API_ENDPOINTS.BUILDINGS_TREE, {
-        params: { cache_ttl: 120 },
-        timeout: 30000,
-      })
-      const rawData = getResponseData(response) || []
-
-      // Flatten cây → lọc lấy building_type === 'building' → sort theo id
-      const buildings = flattenTreeNodes(rawData)
-        .filter(b => b && b.building_type === 'building')
-        .sort((a, b) => (a.id || 0) - (b.id || 0))
-
-      setAllBuildings(buildings)
-      cacheRef.current = { fetchedAt: nowMs, data: buildings }
-    } catch (error) {
-      console.error('Error fetching buildings:', error)
-      setAllBuildings([])
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!isMaintenanceApiAllowed()) return
-    fetchAllBuildings({ silent: true })
-  }, [fetchAllBuildings])
-
-  return { allBuildings, loading, refetch: fetchAllBuildings }
+  const { buildingsTree, loading, refetch } = useBuildingsTree()
+  const allBuildings = useMemo(
+    () => flattenBuildingsFromTree(buildingsTree),
+    [buildingsTree]
+  )
+  return { allBuildings, loading, refetch }
 }
 
 /**

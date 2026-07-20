@@ -1,4 +1,4 @@
-import { Modal, Button, Table, message } from 'antd'
+import { Drawer, Button, Table, message, Space } from 'antd'
 import { LinkOutlined } from '@ant-design/icons'
 import api from '../../../utils/api'
 import { canOpenProjectDocument, openProjectDocument } from '../../../utils/documentUrl'
@@ -9,17 +9,17 @@ const ConstructionWorkDocumentsModal = ({
   loading = false,
   onClose,
 }) => (
-  <Modal
+  <Drawer
     title={work ? `Tài liệu — ${work.name || work.building_name || 'Hạng mục nhỏ'}` : 'Tài liệu'}
     open={!!work}
-    onCancel={onClose}
-    footer={[
-      <Button key="close" onClick={onClose}>
-        Đóng
-      </Button>,
-    ]}
-    width={720}
+    onClose={onClose}
+    width="min(720px, 96vw)"
     destroyOnClose
+    footer={
+      <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+        <Button onClick={onClose}>Đóng</Button>
+      </Space>
+    }
   >
     <Table
       size="small"
@@ -57,7 +57,7 @@ const ConstructionWorkDocumentsModal = ({
         },
       ]}
     />
-  </Modal>
+  </Drawer>
 )
 
 export default ConstructionWorkDocumentsModal

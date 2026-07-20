@@ -61,27 +61,16 @@ export const getBuildingsByZone = (buildingsTree, zoneId) => {
   }
   const zone = findZone(buildingsTree)
   if (!zone) {
-    console.warn('[getBuildingsByZone] Zone not found:', { zoneId, buildingsTreeAvailable: !!buildingsTree })
     return []
   }
   if (!zone.children || !Array.isArray(zone.children) || zone.children.length === 0) {
-    console.warn('[getBuildingsByZone] Zone has no children:', { zoneId, zoneName: zone.name, zone })
     return []
   }
   // Filter để chỉ lấy các buildings (building_type === 'building')
   // Giống như logic trong Buildings.jsx
-  const buildings = zone.children.filter(child => 
+  return zone.children.filter(child =>
     child && child.building_type === 'building'
   )
-  console.log('[getBuildingsByZone] Found buildings:', { 
-    zoneId, 
-    zoneName: zone.name, 
-    totalChildren: zone.children.length,
-    buildingsCount: buildings.length, 
-    childrenTypes: zone.children.map(c => c.building_type),
-    buildings: buildings.map(b => ({ id: b.id, name: b.name, type: b.building_type }))
-  })
-  return buildings
 }
 
 /**

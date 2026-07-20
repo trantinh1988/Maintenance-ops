@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
-import { Modal, Form, Input, Select, Space } from 'antd'
+import { Drawer, Form, Input, Select, Space, Button } from 'antd'
 import { TeamOutlined } from '@ant-design/icons'
 
 /**
- * Modal tạo / sửa Phòng ban.
+ * Drawer tạo / sửa Phòng ban.
  * Tự quản lý form state; gọi onSave(values) khi submit,
  * gọi onClose() khi huỷ hoặc đóng.
  */
@@ -30,13 +30,13 @@ const DepartmentFormModal = ({ open, editingDept, onSave, onClose }) => {
   }
 
   const handleFinish = (values) => {
-    // Không reset form ở đây — parent đóng modal khi API thành công,
+    // Không reset form ở đây — parent đóng drawer khi API thành công,
     // destroyOnClose sẽ tự reset. Nếu API lỗi, form giữ nguyên để user sửa.
     onSave(values)
   }
 
   return (
-    <Modal
+    <Drawer
       title={
         <Space>
           <TeamOutlined style={{ color: '#13c2c2' }} />
@@ -44,12 +44,17 @@ const DepartmentFormModal = ({ open, editingDept, onSave, onClose }) => {
         </Space>
       }
       open={open}
-      onCancel={handleCancel}
-      onOk={() => form.submit()}
-      width={500}
-      okText="Lưu"
-      cancelText="Hủy"
+      onClose={handleCancel}
+      width="min(500px, 96vw)"
       destroyOnClose
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={handleCancel}>Đóng</Button>
+          <Button type="primary" onClick={() => form.submit()}>
+            Lưu
+          </Button>
+        </Space>
+      }
     >
       <Form form={form} layout="vertical" onFinish={handleFinish}>
         <Form.Item
@@ -69,7 +74,7 @@ const DepartmentFormModal = ({ open, editingDept, onSave, onClose }) => {
           </Select>
         </Form.Item>
       </Form>
-    </Modal>
+    </Drawer>
   )
 }
 

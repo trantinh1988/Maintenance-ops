@@ -90,27 +90,21 @@
   font-size: 12px;
 }
 
-/* Modal thêm/sửa & chi tiết — gọn, 2 cột, không cuộn */
-.construction-work-form-modal .ant-modal-body,
-.construction-work-detail-modal .ant-modal-body {
-  padding: 12px 20px 8px;
-  overflow: hidden;
-}
-
-.construction-work-form-modal .ant-form-item {
+/* Drawer thêm/sửa & chi tiết — gọn, 2 cột */
+.construction-work-form-drawer .ant-form-item {
   margin-bottom: 10px;
 }
 
-.construction-work-form-modal .ant-form-item-label {
+.construction-work-form-drawer .ant-form-item-label {
   padding-bottom: 2px;
 }
 
-.construction-work-form-modal .ant-form-item-label > label {
+.construction-work-form-drawer .ant-form-item-label > label {
   height: auto;
   font-size: 13px;
 }
 
-.construction-work-form-modal .ant-select-selection-overflow {
+.construction-work-form-drawer .ant-select-selection-overflow {
   max-height: 56px;
   overflow-y: auto;
 }

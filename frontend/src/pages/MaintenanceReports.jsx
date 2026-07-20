@@ -10,7 +10,7 @@ import {
   Table,
   message,
   Upload,
-  Modal,
+  Drawer,
   Form,
   Space,
   Tag,
@@ -494,7 +494,14 @@ const MaintenanceReports = () => {
     return false
   }
 
-  const handleUploadSubmit = async () => {
+  const closeUploadDrawer = () => {
+    setUploadModalVisible(false)
+    setSelectedFiles([])
+    setImportStep({ category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
+    uploadForm.resetFields()
+  }
+
+  const handleUploadSubmit = async ({ keepOpen = false } = {}) => {
     try {
       console.log('[MaintenanceReports] Import - Starting upload submit')
       console.log('[MaintenanceReports] Import - importStep:', importStep)
@@ -872,10 +879,12 @@ const MaintenanceReports = () => {
       console.log('[MaintenanceReports] Import - Upload completed. Success:', successCount, 'Failed:', failCount)
       if (successCount > 0) {
         message.success(`Đã import ${successCount} file${failCount > 0 ? `, ${failCount} lỗi` : ''}`)
-        setUploadModalVisible(false)
-        uploadForm.resetFields()
-        setSelectedFiles([])
-        setImportStep({ category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
+        if (keepOpen) {
+          setSelectedFiles([])
+          uploadForm.setFieldsValue({ so_thu_tu_dot: undefined })
+        } else {
+          closeUploadDrawer()
+        }
         
         // Set flag trước khi reset filters để tránh useEffect trigger
         setIsRefreshingAfterUpload(true)
@@ -1249,19 +1258,23 @@ const MaintenanceReports = () => {
         />
       </Card>
 
-      <Modal
+      <Drawer
         title="Thêm biên bản"
         open={uploadModalVisible}
-        onCancel={() => {
-          setUploadModalVisible(false)
-          setSelectedFiles([])
-          setImportStep({ category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
-          uploadForm.resetFields()
-        }}
-        onOk={handleUploadSubmit}
-        confirmLoading={uploading}
-        okText="Tải lên"
-        width={560}
+        onClose={closeUploadDrawer}
+        width="min(560px, 96vw)"
+        destroyOnClose
+        footer={
+          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button onClick={closeUploadDrawer}>Đóng</Button>
+            <Button loading={uploading} onClick={() => handleUploadSubmit({ keepOpen: true })}>
+              Thêm mới
+            </Button>
+            <Button type="primary" loading={uploading} onClick={() => handleUploadSubmit()}>
+              Tải lên
+            </Button>
+          </Space>
+        }
       >
         <Form form={uploadForm} layout="vertical">
           <Form.Item label="1. Danh mục" required>
@@ -1376,22 +1389,38 @@ const MaintenanceReports = () => {
             </Upload>
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
 
-      <Modal
+      <Drawer
         title="Sửa biên bản"
         open={editModalVisible}
-        onCancel={() => {
+        onClose={() => {
           setEditModalVisible(false)
           setEditingReport(null)
           setEditReplaceFiles([])
           setEditStep({ category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
           editForm.resetFields()
         }}
-        onOk={handleEditSubmit}
-        confirmLoading={editSubmitting}
-        okText="Cập nhật"
-        width={560}
+        width="min(560px, 96vw)"
+        destroyOnClose
+        footer={
+          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button
+              onClick={() => {
+                setEditModalVisible(false)
+                setEditingReport(null)
+                setEditReplaceFiles([])
+                setEditStep({ category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
+                editForm.resetFields()
+              }}
+            >
+              Đóng
+            </Button>
+            <Button type="primary" loading={editSubmitting} onClick={handleEditSubmit}>
+              Cập nhật
+            </Button>
+          </Space>
+        }
       >
         {editingReport && (
           <Form form={editForm} layout="vertical">
@@ -1509,7 +1538,7 @@ const MaintenanceReports = () => {
             </Form.Item>
           </Form>
         )}
-      </Modal>
+      </Drawer>
     </div>
   )
 }

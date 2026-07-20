@@ -1,4 +1,4 @@
-import { Modal, Form, Input, Select, DatePicker, Row, Col } from 'antd'
+import { Drawer, Form, Input, Select, DatePicker, Row, Col, Button, Space } from 'antd'
 import { WARRANTY_OPTIONS } from '../../warranty/constants'
 
 const { TextArea } = Input
@@ -11,19 +11,21 @@ const ConstructionWorkWarrantyModal = ({
   onSubmit,
   confirming = false,
 }) => (
-  <Modal
-    className="construction-work-form-modal"
+  <Drawer
+    className="construction-work-form-drawer"
     title="Chuyển sang công trình bảo hành"
     open={open}
-    onCancel={onCancel}
-    onOk={() => form.submit()}
-    okText="Chuyển bảo hành"
-    cancelText="Hủy"
-    confirmLoading={confirming}
+    onClose={onCancel}
     destroyOnClose
-    centered
-    width={720}
-    styles={{ body: { overflow: 'hidden', padding: '12px 20px 8px' } }}
+    width="min(720px, 96vw)"
+    footer={
+      <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+        <Button onClick={onCancel}>Đóng</Button>
+        <Button type="primary" loading={confirming} onClick={() => form.submit()}>
+          Chuyển bảo hành
+        </Button>
+      </Space>
+    }
   >
     <Form form={form} layout="vertical" size="small" onFinish={onSubmit}>
       <Row gutter={12}>
@@ -77,7 +79,7 @@ const ConstructionWorkWarrantyModal = ({
         <TextArea rows={2} placeholder="Phạm vi / nội dung bảo hành" />
       </Form.Item>
     </Form>
-  </Modal>
+  </Drawer>
 )
 
 export default ConstructionWorkWarrantyModal

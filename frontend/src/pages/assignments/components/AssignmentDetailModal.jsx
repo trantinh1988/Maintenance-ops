@@ -1,4 +1,4 @@
-import { Button, Descriptions, Form, Image, Input, Modal, Space, Tag } from 'antd'
+import { Button, Descriptions, Drawer, Form, Image, Input, Space, Tag } from 'antd'
 import { EyeOutlined, FileExcelOutlined, FilePdfOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 
@@ -62,8 +62,8 @@ const AssignmentDetailModal = ({
   const isMaintenance = viewingAssignment?.work_type === 'maintenance'
 
   return (
-    <Modal
-      className="assignments-detail-modal"
+    <Drawer
+      className="assignments-detail-drawer"
       title={
         <Space>
           <EyeOutlined style={{ color: '#667eea' }} />
@@ -71,25 +71,26 @@ const AssignmentDetailModal = ({
         </Space>
       }
       open={open}
-      onCancel={onClose}
-      centered
+      onClose={onClose}
       destroyOnClose
-      width={720}
-      styles={{ body: { overflow: 'hidden', padding: '12px 20px 8px' } }}
-      footer={[
-        <Button key="save" type="primary" size="small" onClick={onSave}>
-          Lưu
-        </Button>,
-        <Button key="print" size="small" className="export-button-hover" icon={<PrinterOutlined />} onClick={onPrint}>
-          In
-        </Button>,
-        <Button key="excel" size="small" className="export-button-hover" icon={<FileExcelOutlined />} onClick={onExportExcel}>
-          Xuất Excel
-        </Button>,
-        <Button key="pdf" size="small" className="export-button-hover" icon={<FilePdfOutlined />} onClick={onExportPDF}>
-          Xuất PDF
-        </Button>,
-      ]}
+      width="min(720px, 96vw)"
+      footer={
+        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={onClose}>Đóng</Button>
+          <Button type="primary" onClick={onSave}>
+            Lưu
+          </Button>
+          <Button className="export-button-hover" icon={<PrinterOutlined />} onClick={onPrint}>
+            In
+          </Button>
+          <Button className="export-button-hover" icon={<FileExcelOutlined />} onClick={onExportExcel}>
+            Xuất Excel
+          </Button>
+          <Button className="export-button-hover" icon={<FilePdfOutlined />} onClick={onExportPDF}>
+            Xuất PDF
+          </Button>
+        </Space>
+      }
     >
       {viewingAssignment && (
         <Form form={viewForm} layout="vertical" size="small">
@@ -309,7 +310,7 @@ const AssignmentDetailModal = ({
           )}
         </Form>
       )}
-    </Modal>
+    </Drawer>
   )
 }
 

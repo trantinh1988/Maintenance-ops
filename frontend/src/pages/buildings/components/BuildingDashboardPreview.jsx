@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Empty, Progress, Space, Spin, Tag, Tooltip } from 'antd'
 import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   DashboardOutlined,
+  RightOutlined,
   ToolOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
 import api from '../../../utils/api'
 import { OPERATING_YEAR_STORAGE_KEY } from '../../Maintenance/hooks'
+import {
+  buildFromBuildingsNavState,
+  parseBuildingsSearchParams,
+} from '../utils/urlSelection'
 
 const statusMeta = {
   green: { color: '#52c41a', label: 'OK', icon: <CheckCircleOutlined /> },
@@ -16,11 +22,21 @@ const statusMeta = {
   red: { color: '#ff4d4f', label: 'Lỗi', icon: <CloseCircleOutlined /> },
 }
 
+const getSystemDisplayName = (system) =>
+  system?.system_name || system?.name || system?.code || system?.system_code || 'Hệ thống'
+
+const getSystemEquipmentCount = (system) => {
+  const n = Number(system?.total_equipment)
+  return Number.isFinite(n) ? n : 0
+}
+
 /**
  * Lightweight dashboard summary for the detail panel.
  * Uses the same API as BuildingDashboard; full page remains via CTA.
  */
 const BuildingDashboardPreview = ({ buildingId, onOpenDashboard }) => {
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [loading, setLoading] = useState(false)
   const [dashboard, setDashboard] = useState(null)
   const [error, setError] = useState(null)
@@ -71,6 +87,17 @@ const BuildingDashboardPreview = ({ buildingId, onOpenDashboard }) => {
       cancelled = true
     }
   }, [buildingId])
+
+  const handleOpenSystem = (systemTypeId) => {
+    if (!buildingId || systemTypeId == null) return
+    const parsed = parseBuildingsSearchParams(searchParams)
+    navigate(`/buildings/${buildingId}/systems/${systemTypeId}`, {
+      state: buildFromBuildingsNavState({
+        filters: { ...parsed.filters, building: Number(buildingId) || buildingId },
+        detailOpen: true,
+      }),
+    })
+  }
 
   if (loading) {
     return (
@@ -151,19 +178,45 @@ const BuildingDashboardPreview = ({ buildingId, onOpenDashboard }) => {
         <ul className="buildings-dash-preview__systems">
           {systems.slice(0, 6).map((system) => {
             const meta = statusMeta[system.status_color] || statusMeta.green
+            const name = getSystemDisplayName(system)
+            const equipmentCount = getSystemEquipmentCount(system)
+            const systemTypeId = system.system_type_id ?? system.id
+            const canOpen = systemTypeId != null
+
             return (
-              <li key={system.system_type_id || system.code || system.name}>
-                <Tooltip title={meta.label}>
-                  <span className="buildings-dash-preview__sys-icon" style={{ color: meta.color }}>
-                    {meta.icon}
-                  </span>
-                </Tooltip>
-                <span className="buildings-dash-preview__sys-name" title={system.name}>
-                  {system.name || system.code || 'Hệ thống'}
-                </span>
-                <Tag color={system.status_color === 'green' ? 'success' : system.status_color === 'yellow' ? 'warning' : 'error'}>
-                  {meta.label}
-                </Tag>
+              <li key={systemTypeId || system.system_code || name}>
+                <button
+                  type="button"
+                  className="buildings-dash-preview__sys-link"
+                  disabled={!canOpen}
+                  onClick={() => handleOpenSystem(systemTypeId)}
+                  title={canOpen ? `Mở dashboard hệ thống ${name}` : name}
+                >
+                  <Tooltip title={meta.label}>
+                    <span
+                      className="buildings-dash-preview__sys-icon"
+                      style={{ color: meta.color }}
+                    >
+                      {meta.icon}
+                    </span>
+                  </Tooltip>
+                  <span className="buildings-dash-preview__sys-name">{name}</span>
+                  <Tag
+                    color={
+                      system.status_color === 'green'
+                        ? 'success'
+                        : system.status_color === 'yellow'
+                          ? 'warning'
+                          : 'error'
+                    }
+                    className="buildings-dash-preview__sys-count"
+                  >
+                    {equipmentCount} TB
+                  </Tag>
+                  {canOpen && (
+                    <RightOutlined className="buildings-dash-preview__sys-arrow" />
+                  )}
+                </button>
               </li>
             )
           })}
