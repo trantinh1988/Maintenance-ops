@@ -77,7 +77,8 @@ const getStoredOperatingYear = () => {
 
 const IncidentsPage = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('incidents')
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const deepLinkHandledRef = useRef(null)
   const [incidents, setIncidents] = useState([])
   const [loading, setLoading] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
@@ -264,6 +265,24 @@ const IncidentsPage = () => {
     setFilters((prev) => mergeIncidentFiltersFromSearchParams(prev, searchParams))
     const yearFromUrl = parseOperatingYearFromSearchParams(searchParams, null)
     if (yearFromUrl != null) setActiveOperatingYear(yearFromUrl)
+  }, [searchParams])
+
+  // Deep-link: /incidents?id=123 → mở drawer chi tiết
+  useEffect(() => {
+    const raw = searchParams.get('id')
+    if (!raw) {
+      deepLinkHandledRef.current = null
+      return
+    }
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0) return
+    if (deepLinkHandledRef.current === id) return
+    deepLinkHandledRef.current = id
+    handleViewDetail({ id })
+    const next = new URLSearchParams(searchParams)
+    next.delete('id')
+    setSearchParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
   const filteredZones = useMemo(() => {

@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import {
   Card,
   Table,
@@ -55,6 +55,8 @@ const buildDefaultFiltersByRoute = ({ isMaintenancePage, isIncidentPage }) => ({
 
 const Assignments = () => {
   const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const deepLinkHandledRef = useRef(null)
   const isMaintenancePage = location.pathname === '/assignments/add'
   const isIncidentPage = location.pathname === '/assignments/list'
   const permissionModule = isMaintenancePage
@@ -856,6 +858,43 @@ const Assignments = () => {
     setInspectionImageRemovedSlots([])
     setViewModalVisible(true)
   }
+
+  // Deep-link: /assignments/add|list?id=123 → mở drawer chi tiết
+  useEffect(() => {
+    if (!isMaintenancePage && !isIncidentPage) return
+    const raw = searchParams.get('id')
+    if (!raw) {
+      deepLinkHandledRef.current = null
+      return
+    }
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0) return
+    if (deepLinkHandledRef.current === id) return
+    deepLinkHandledRef.current = id
+
+    let cancelled = false
+    ;(async () => {
+      try {
+        const { data } = await api.get(`/personnel/tasks/${id}/`)
+        if (cancelled || !data) return
+        handleView(data)
+      } catch (err) {
+        console.warn('[Assignments] deep-link task failed:', err)
+        message.error('Không tải được chi tiết công việc')
+      } finally {
+        if (!cancelled) {
+          const next = new URLSearchParams(searchParams)
+          next.delete('id')
+          setSearchParams(next, { replace: true })
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMaintenancePage, isIncidentPage, searchParams])
 
   const handleInspectionImageInputChange = (e) => {
     const files = e.target.files

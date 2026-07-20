@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { 
   Card, 
   Button, 
@@ -48,6 +49,8 @@ const { TextArea } = Input
 
 const Equipment = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('equipment')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const deepLinkHandledRef = useRef(null)
   const [equipment, setEquipment] = useState([])
   const [buildingsTree, setBuildingsTree] = useState([])
   const [allBuildings, setAllBuildings] = useState([])
@@ -397,6 +400,38 @@ const Equipment = () => {
     // Mở modal - useEffect sẽ tự động set form values khi modal đã mở và state đã sẵn sàng
     setModalVisible(true)
   }
+
+  // Deep-link: /equipment?id=
+  useEffect(() => {
+    const raw = searchParams.get('id')
+    if (!raw) {
+      deepLinkHandledRef.current = null
+      return
+    }
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0) return
+    if (deepLinkHandledRef.current === id) return
+    deepLinkHandledRef.current = id
+
+    let cancelled = false
+    ;(async () => {
+      try {
+        const { data } = await api.get(`/equipment/${id}/`)
+        if (cancelled || !data) return
+        await handleEdit(data)
+      } catch {
+        message.error('Không tải được thiết bị')
+      } finally {
+        if (!cancelled) {
+          const next = new URLSearchParams(searchParams)
+          next.delete('id')
+          setSearchParams(next, { replace: true })
+        }
+      }
+    })()
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
 
   const handleDelete = async (id) => {
     try {

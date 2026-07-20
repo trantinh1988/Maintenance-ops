@@ -90,7 +90,8 @@ function parseOperatingYearFromSearchParams(searchParams, fallback) {
 
 const RepairsPage = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('repairs')
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const deepLinkHandledRef = useRef(null)
   const [repairs, setRepairs] = useState([])
   const [loading, setLoading] = useState(false)
   const [filterVisible, setFilterVisible] = useState(false)
@@ -286,6 +287,24 @@ const RepairsPage = () => {
       setDetailLoading(false)
     }
   }
+
+  // Deep-link: /repairs?id=123 → mở drawer
+  useEffect(() => {
+    const raw = searchParams.get('id')
+    if (!raw) {
+      deepLinkHandledRef.current = null
+      return
+    }
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0) return
+    if (deepLinkHandledRef.current === id) return
+    deepLinkHandledRef.current = id
+    openRepair({ id })
+    const next = new URLSearchParams(searchParams)
+    next.delete('id')
+    setSearchParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
 
   const handleDelete = async (id) => {
     try {

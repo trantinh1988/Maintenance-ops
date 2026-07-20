@@ -2,6 +2,9 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
+// Docker Desktop / CI: giảm peak RAM (tránh SIGTRAP exit 133 khi vite/esbuild minify vendor chunk lớn)
+const isLowMemBuild = process.env.CI === 'true' || process.env.VITE_LOW_MEM === '1'
+
 export default defineConfig({
   plugins: [react()],
   server: {
@@ -23,9 +26,12 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    sourcemap: false,
+    reportCompressedSize: !isLowMemBuild,
     // Cảnh báo khi chunk > 1MB
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
+      maxParallelFileOps: isLowMemBuild ? 1 : undefined,
       output: {
         // Gộp toàn bộ node_modules vào 1 vendor chunk để tránh lỗi thứ tự load
         // (antd/icons phụ thuộc React.createContext; nếu tách chunk riêng dễ bị race condition)

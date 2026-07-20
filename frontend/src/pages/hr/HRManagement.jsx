@@ -136,6 +136,25 @@ const HRManagement = () => {
     setUserModalOpen(true)
   }
 
+  // Deep-link: /hr?tab=employees&id=123 → mở form nhân viên
+  useEffect(() => {
+    if (activeTab !== 'employees') return
+    const raw = searchParams.get('id')
+    if (!raw) return
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0) return
+    if (!users.length) return
+
+    const found = users.find((u) => Number(u.id) === id)
+    if (found) {
+      handleEditUser(found)
+    }
+    const next = new URLSearchParams(searchParams)
+    next.delete('id')
+    setSearchParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, searchParams, users])
+
   const handleDeleteUser = async (userId) => {
     try {
       await api.delete(`/users/${userId}/`)

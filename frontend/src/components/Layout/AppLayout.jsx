@@ -69,6 +69,7 @@ import useDocumentTitle from '../../hooks/useDocumentTitle'
 import useAdminActivityFeed from '../../hooks/useAdminActivityFeed'
 import { APP_TITLE, APP_BRAND_SHORT, resolvePageHeading } from '../../utils/pageTitle'
 import ProfileModal from '../ProfileModal'
+import BotSearchWidget from '../../features/botSearch/BotSearchWidget'
 
 const MENU_ICON_MAP = {
   DashboardOutlined: <DashboardOutlined />,
@@ -1282,6 +1283,7 @@ const AppLayout = () => {
         </Content>
       </Layout>
       <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
+      <BotSearchWidget />
     </Layout>
   )
 }

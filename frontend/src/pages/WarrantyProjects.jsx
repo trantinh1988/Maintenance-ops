@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Card,
   Button,
@@ -53,6 +54,8 @@ const EMPTY_FILTERS = {
 
 const WarrantyProjects = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('maintenance_warranty')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const deepLinkHandledRef = useRef(null)
   const [loading, setLoading] = useState(false)
   const [projects, setProjects] = useState([])
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
@@ -119,12 +122,60 @@ const WarrantyProjects = () => {
   const handleEdit = (record) => {
     setEditingProject(record)
     form.setFieldsValue({
-      ...record,
+      code: record.code,
+      name: record.name,
+      address: record.address,
+      content: record.content,
+      system: record.system,
+      warranty_months: record.warranty_months,
       start_date: record.start_date ? dayjs(record.start_date) : null,
       end_date: record.end_date ? dayjs(record.end_date) : null,
     })
     setModalVisible(true)
   }
+
+  // Deep-link: /maintenance/warranty-projects?id=
+  useEffect(() => {
+    const raw = searchParams.get('id')
+    if (!raw) {
+      deepLinkHandledRef.current = null
+      return
+    }
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0) return
+    if (deepLinkHandledRef.current === id) return
+    deepLinkHandledRef.current = id
+
+    const found = projects.find((p) => Number(p.id) === id)
+    if (found) {
+      handleEdit(found)
+      const next = new URLSearchParams(searchParams)
+      next.delete('id')
+      setSearchParams(next, { replace: true })
+      return
+    }
+    if (!loading && projects.length >= 0) {
+      let cancelled = false
+      ;(async () => {
+        try {
+          const { data } = await api.get(`/warranty-projects/${id}/`)
+          if (cancelled || !data) return
+          handleEdit(data)
+        } catch {
+          message.error('Không tải được công trình bảo hành')
+        } finally {
+          if (!cancelled) {
+            const next = new URLSearchParams(searchParams)
+            next.delete('id')
+            setSearchParams(next, { replace: true })
+          }
+        }
+      })()
+      return () => { cancelled = true }
+    }
+    return undefined
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, projects, loading])
 
   const handleView = (record) => {
     setViewingProject(record)

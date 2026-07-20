@@ -1,5 +1,6 @@
-import { useEffect, useState, useMemo, useCallback } from 'react'
+import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { Form, message } from 'antd'
+import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../../../utils/api'
 import { filterTechnicianUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
@@ -129,6 +130,8 @@ function normalizeDateForForm(dateValue, defaultHour) {
 export function useConstructionWork() {
   const user = useAuthStore((s) => s.user)
   const isProjectManager = isProjectManagerRole(user)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const deepLinkHandledRef = useRef(null)
   const [loading, setLoading] = useState(false)
   const [constructionWorks, setConstructionWorks] = useState([])
   const [users, setUsers] = useState([])
@@ -516,6 +519,24 @@ export function useConstructionWork() {
       setViewFilesLoading(false)
     }
   }
+
+  // Deep-link: /assignments/construction?id=123 → mở view modal
+  useEffect(() => {
+    const raw = searchParams.get('id')
+    if (!raw) {
+      deepLinkHandledRef.current = null
+      return
+    }
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0) return
+    if (deepLinkHandledRef.current === id) return
+    deepLinkHandledRef.current = id
+    handleView({ id })
+    const next = new URLSearchParams(searchParams)
+    next.delete('id')
+    setSearchParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
 
   const closeViewModal = () => {
     setViewModalVisible(false)

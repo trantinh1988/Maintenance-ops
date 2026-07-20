@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Card,
   Row,
@@ -50,6 +51,8 @@ const MAX_FILE_SIZE_MB = 20
 
 const MaintenanceReports = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('maintenance_reports')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const deepLinkHandledRef = useRef(null)
   const { buildingsTree, loading: treeLoading, refetch: refetchTree } = useBuildingsTree()
   const { systemTypes, loading: systemTypesLoading, refetch: refetchSystemTypes } = useSystemTypes()
   const [batches, setBatches] = useState([])
@@ -98,6 +101,44 @@ const MaintenanceReports = () => {
   const [editReplaceFiles, setEditReplaceFiles] = useState([])
   const [editSubmitting, setEditSubmitting] = useState(false)
   const [selectedRowKeys, setSelectedRowKeys] = useState([])
+
+  // Deep-link: /maintenance/reports?id=123 → mở drawer sửa biên bản
+  useEffect(() => {
+    const raw = searchParams.get('id')
+    if (!raw) {
+      deepLinkHandledRef.current = null
+      return
+    }
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0) return
+    if (deepLinkHandledRef.current === id) return
+    deepLinkHandledRef.current = id
+
+    let cancelled = false
+    ;(async () => {
+      try {
+        const { data } = await api.get(`/maintenance/reports/${id}/`)
+        if (cancelled || !data) return
+        setEditingReport(data)
+        setEditReplaceFiles([])
+        setEditModalVisible(true)
+      } catch (err) {
+        console.warn('[MaintenanceReports] deep-link failed:', err)
+        message.error('Không tải được biên bản')
+      } finally {
+        if (!cancelled) {
+          const next = new URLSearchParams(searchParams)
+          next.delete('id')
+          setSearchParams(next, { replace: true })
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
   const [deletingSelected, setDeletingSelected] = useState(false)
   const [filterVisible, setFilterVisible] = useState(false)
   // Hệ thống cho filter section (theo logic Maintenance.jsx)

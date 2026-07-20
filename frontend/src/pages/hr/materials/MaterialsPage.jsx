@@ -429,6 +429,34 @@ const MaterialsPage = () => {
     setAssetModal({ open: true, categoryId: asset.category, editing: asset })
   }
 
+  // Deep-link: /materials?id=
+  useEffect(() => {
+    const raw = searchParams.get('id')
+    if (!raw) return
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0) return
+
+    let cancelled = false
+    ;(async () => {
+      try {
+        const { data } = await api.get(`/equipment-assets/${id}/`)
+        if (cancelled || !data) return
+        setActiveTab('assets')
+        openEditAsset(data)
+      } catch {
+        message.error('Không tải được vật tư')
+      } finally {
+        if (!cancelled) {
+          const next = new URLSearchParams(searchParams)
+          next.delete('id')
+          setSearchParams(next, { replace: true })
+        }
+      }
+    })()
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
+
   const handleUpdateNotes = async (asset, notes) => {
     const next = (notes || '').trim()
     const normalized = next === '—' ? '' : next
