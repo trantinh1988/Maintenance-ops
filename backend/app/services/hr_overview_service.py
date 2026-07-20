@@ -250,18 +250,28 @@ def _get_business_hour_end() -> time:
 
 def _is_after_business_hours(day: date) -> bool:
     """
-    Sau giờ HC (mặc định 17:00):
-      - ngày quá khứ: luôn after-hours
-      - hôm nay: now >= business_hour_end
-      - ngày tương lai: chưa after-hours
+    Chỉ áp dụng cho *hôm nay* sau giờ HC (mặc định 17:00).
+    Ngày quá khứ / tương lai xem theo lịch trong ngày (không lọc OT).
     """
     today = timezone.localdate()
-    if day < today:
-        return True
-    if day > today:
+    if day != today:
         return False
     now = timezone.localtime()
     return now.time() >= _get_business_hour_end()
+
+
+def _is_historical_site_status(status: str | None) -> bool:
+    """Ngày quá khứ: đếm mọi lịch đã gắn trong ngày (kể cả đã hoàn thành), trừ hủy/tạm ngưng."""
+    s = _normalize_work_status(status)
+    if not s:
+        return True
+    if s in ('cancelled', 'deleted', 'inactive', 'paused'):
+        return False
+    return True
+
+
+def _is_past_overview_day(day: date | None) -> bool:
+    return bool(day and day < timezone.localdate())
 
 
 class HROverviewService:
@@ -659,17 +669,22 @@ class HROverviewService:
         return result
 
     @classmethod
-    def _classify_assignments(cls, assignments: list[dict]) -> dict:
+    def _classify_assignments(cls, assignments: list[dict], *, include_completed: bool = False) -> dict:
         """
         Phân loại lịch trong ngày của 1 NV:
-          - active_buildings: còn ngoài CT (chưa hoàn thành)
+          - active_buildings: còn ngoài CT (chưa hoàn thành) — hoặc cả đã xong nếu include_completed
           - ot_buildings: gắn OT trong ngày
         """
         active_buildings: set[str] = set()
         ot_buildings: set[str] = set()
         for item in assignments or []:
             building = (item.get('building') or '').strip() or 'Công trình'
-            if _is_active_site_status(item.get('status')):
+            status = item.get('status')
+            if include_completed:
+                countable = _is_historical_site_status(status)
+            else:
+                countable = _is_active_site_status(status)
+            if countable:
                 active_buildings.add(building)
             if item.get('is_ot'):
                 ot_buildings.add(building)
@@ -743,6 +758,9 @@ class HROverviewService:
         if after_hours is None:
             after_hours = bool(day and _is_after_business_hours(day))
 
+        # Ngày quá khứ: đếm theo lịch đã gắn (kể cả đã hoàn thành) — khớp Lịch công tác
+        include_completed = _is_past_overview_day(day)
+
         on_site_ids: set[int] = set()
         active_by_user: dict[int, set[str]] = {}
         ot_by_user: dict[int, set[str]] = {}
@@ -750,7 +768,9 @@ class HROverviewService:
         for uid, assignments in (onsite_day or {}).items():
             if uid not in total_ids:
                 continue
-            classified = cls._classify_assignments(assignments)
+            classified = cls._classify_assignments(
+                assignments, include_completed=include_completed,
+            )
             if classified['active_buildings']:
                 on_site_ids.add(uid)
                 active_by_user[uid] = classified['active_buildings']
