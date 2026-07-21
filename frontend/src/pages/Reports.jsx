@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Card,
   DatePicker,
@@ -113,6 +113,8 @@ import {
   countByStatus,
 } from '../utils/constructionWorkDisplayUtils'
 import ConstructionWorkStatsBar from './constructionWork/components/ConstructionWorkStatsBar'
+import ScheduleTaskDetailDrawer from './workSchedule/components/ScheduleTaskDetailDrawer'
+import { fetchScheduleTaskDetail } from './workSchedule/utils/fetchScheduleTaskDetail'
 import './constructionWork/constructionWork.css'
 import './workSchedule/workSchedule.css'
 
@@ -223,6 +225,7 @@ async function flushLocalEmployeeOverrides(rows, overrides) {
 
 const Reports = () => {
   const location = useLocation()
+  const navigate = useNavigate()
   const user = useAuthStore((state) => state.user)
   const canEditOvertime = canManageOvertime(user)
   const { config: scheduleConfig, loading: scheduleSettingsLoading, saveSettings: saveScheduleSettings } = useWorkScheduleSettings()
@@ -232,6 +235,10 @@ const Reports = () => {
   const [overtimeNoteForm] = Form.useForm()
   const [savingOvertimeSettings, setSavingOvertimeSettings] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [scheduleDetailOpen, setScheduleDetailOpen] = useState(false)
+  const [scheduleDetailLoading, setScheduleDetailLoading] = useState(false)
+  const [scheduleDetailRecord, setScheduleDetailRecord] = useState(null)
+  const scheduleDeepLinkRef = useRef(null)
   
   // Pre-load logo khi component mount
   useEffect(() => {
@@ -392,6 +399,45 @@ const Reports = () => {
       setDateRange([d.startOf('day'), d.endOf('day')])
     }
   }, [location.pathname, location.search])
+
+  const openScheduleTaskDetail = useCallback(async (workType, taskId) => {
+    setScheduleDetailOpen(true)
+    setScheduleDetailLoading(true)
+    setScheduleDetailRecord(null)
+    try {
+      const record = await fetchScheduleTaskDetail(workType, taskId)
+      setScheduleDetailRecord(record)
+    } catch (err) {
+      console.warn('[Reports] schedule detail failed', err)
+      message.error('Không tải được chi tiết lịch công tác')
+      setScheduleDetailRecord(null)
+    } finally {
+      setScheduleDetailLoading(false)
+    }
+  }, [])
+
+  // FAB: ?task_id=&work_type= → mở Drawer Chi tiết (gom thông tin theo loại nguồn)
+  useEffect(() => {
+    const sp = new URLSearchParams(location.search)
+    const raw = sp.get('task_id')
+    if (!raw) {
+      scheduleDeepLinkRef.current = null
+      return
+    }
+    const taskId = Number(raw)
+    if (!Number.isFinite(taskId) || taskId <= 0) return
+    const workType = sp.get('work_type') || 'incident'
+    const key = `${workType}:${taskId}`
+    if (scheduleDeepLinkRef.current === key) return
+    scheduleDeepLinkRef.current = key
+    openScheduleTaskDetail(workType, taskId)
+    sp.delete('task_id')
+    const qs = sp.toString()
+    navigate(
+      { pathname: location.pathname, search: qs ? `?${qs}` : '' },
+      { replace: true },
+    )
+  }, [location.search, location.pathname, navigate, openScheduleTaskDetail])
 
   // Cập nhật thời gian hiện tại mỗi phút (chỉ để render — KHÔNG trigger fetchReportData)
   useEffect(() => {
@@ -3614,6 +3660,16 @@ const Reports = () => {
           </Form.Item>
         </Form>
       </Modal>
+
+      <ScheduleTaskDetailDrawer
+        open={scheduleDetailOpen}
+        record={scheduleDetailRecord}
+        loading={scheduleDetailLoading}
+        onClose={() => {
+          setScheduleDetailOpen(false)
+          setScheduleDetailRecord(null)
+        }}
+      />
     </div>
   )
 }

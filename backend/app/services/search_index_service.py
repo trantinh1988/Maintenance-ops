@@ -96,7 +96,7 @@ STATUS_LABELS = {
 MAX_PER_TYPE = 45
 MAX_DUE_OVERDUE = 25
 MAX_HR = 35
-MAX_SCHEDULE = 25
+MAX_SCHEDULE = 80
 MAX_HISTORY = 30
 MAX_REPORTS = 30
 MAX_BUILDINGS = 40
@@ -185,9 +185,13 @@ def _item(
     so_thu_tu_dot: Optional[int] = None,
     user_id: Optional[int] = None,
     project_id: Optional[int] = None,
+    id_suffix: Optional[str] = None,
 ) -> dict[str, Any]:
+    row_id = f'{type_key}:{entity_id}'
+    if id_suffix:
+        row_id = f'{row_id}:{id_suffix}'
     row = {
-        'id': f'{type_key}:{entity_id}',
+        'id': row_id,
         'entity_id': entity_id,
         'type': type_label,
         'title': (title or '').strip() or f'#{entity_id}',
@@ -605,11 +609,12 @@ def _collect_work_schedule(user, since: Optional[datetime]) -> list[dict]:
     """
     Lịch công tác (/reports/employee) — PersonnelTask hiển thị trên lịch
     (exclude_from_execution_plan=False), gồm bảo trì + sự cố.
+    Một dòng / nhân viên (leader + assignee) để tìm theo tên NV.
     """
     qs = PersonnelTask.objects.filter(
         from_execution_plan=False,
         work_type__in=['maintenance', 'incident'],
-    ).select_related('building', 'system_type', 'leader')
+    ).select_related('building', 'system_type', 'leader').prefetch_related('assignments__user')
     qs = _filter_updated(qs, since)
     qs = qs.annotate(
         _prio=Case(
@@ -624,25 +629,52 @@ def _collect_work_schedule(user, since: Optional[datetime]) -> list[dict]:
     rows = []
     for task in qs:
         building = getattr(task.building, 'name', None)
-        leader = getattr(task.leader, 'full_name', None) if task.leader_id else None
         wlabel = work_labels.get(task.work_type, task.work_type)
         parts = [wlabel]
         if task.so_thu_tu_dot:
             parts.append(f'Đợt {task.so_thu_tu_dot}')
         if building:
             parts.append(building)
-        title = ' — '.join(parts)
-        if leader:
-            title = f'{leader}: {title}'
-        rows.append(_item(
-            'schedule', task.id, TYPE_SCHEDULE, title, task.status,
-            start_date=task.execution_date,
-            end_date=task.end_date or task.execution_date,
-            keywords=_keywords(leader, building, wlabel, task.description),
-            updated_at=task.updated_at,
-            task_id=task.id,
-            tab=task.work_type,
-        ))
+        base = ' — '.join(parts)
+
+        people: list[tuple[int, str]] = []
+        seen_uids: set[int] = set()
+        if task.leader_id:
+            lname = (getattr(task.leader, 'full_name', None) or '').strip()
+            people.append((task.leader_id, lname or f'#{task.leader_id}'))
+            seen_uids.add(task.leader_id)
+        for a in task.assignments.all():
+            uid = a.user_id
+            if not uid or uid in seen_uids:
+                continue
+            uname = (getattr(a.user, 'full_name', None) or '').strip() or f'#{uid}'
+            people.append((uid, uname))
+            seen_uids.add(uid)
+        if not people:
+            rows.append(_item(
+                'schedule', task.id, TYPE_SCHEDULE, base, task.status,
+                start_date=task.execution_date,
+                end_date=task.end_date or task.execution_date,
+                keywords=_keywords(building, wlabel, task.description),
+                updated_at=task.updated_at,
+                task_id=task.id,
+                tab=task.work_type,
+            ))
+            continue
+
+        for uid, pname in people:
+            title = f'{pname}: {base}' if pname else base
+            rows.append(_item(
+                'schedule', task.id, TYPE_SCHEDULE, title, task.status,
+                start_date=task.execution_date,
+                end_date=task.end_date or task.execution_date,
+                keywords=_keywords(pname, building, wlabel, task.description),
+                updated_at=task.updated_at,
+                task_id=task.id,
+                tab=task.work_type,
+                user_id=uid,
+                id_suffix=f'u{uid}',
+            ))
     return rows
 
 

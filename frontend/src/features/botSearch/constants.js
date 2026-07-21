@@ -8,8 +8,8 @@ export const LIVE_DEBOUNCE_MS = 280
 export const MAX_RESULTS = 25
 export const IDB_NAME = 'mo_bot_search'
 /** Bump khi thêm type entity — buộc full re-sync, bỏ cache IndexedDB cũ. */
-export const IDB_VERSION = 3
-export const INDEX_SCHEMA = 3
+export const IDB_VERSION = 4
+export const INDEX_SCHEMA = 4
 export const IDB_STORE = 'index'
 
 export const TYPE_BADGE_COLORS = {

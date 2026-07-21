@@ -42,7 +42,7 @@ export function getEntityPath(item) {
       : `/assignments/construction?id=${id}`
   }
 
-  // Lịch công tác → luôn mở trang Lịch công tác (không nhảy Dự án / Sửa chữa…)
+  // Lịch công tác → trang Lịch công tác + mở Drawer Chi tiết (?task_id=)
   if (type === 'Lịch công tác') {
     const params = new URLSearchParams()
     const workType = tab || null
@@ -53,6 +53,8 @@ export function getEntityPath(item) {
     if (uid != null) params.set('user_id', String(uid))
     const day = (item?.start_date || item?.end_date || '').toString().slice(0, 10)
     if (day) params.set('date', day)
+    const tid = taskId ?? id
+    if (tid != null) params.set('task_id', String(tid))
     const qs = params.toString()
     return qs ? `/reports/employee?${qs}` : '/reports/employee'
   }

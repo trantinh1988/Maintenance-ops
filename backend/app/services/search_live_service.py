@@ -503,35 +503,38 @@ def _search_schedule_by_employee(raw: str, tokens: list[str], needle: str) -> li
     emp_name = _emp_display_name(emp_ids)
     rows: list[dict] = []
 
-    # --- 1) PersonnelTask: bảo trì + sự cố (leader) ---
+    # --- 1) PersonnelTask: bảo trì + sự cố (leader hoặc người được giao) ---
     for work_type, wlabel in (('maintenance', 'Bảo trì'), ('incident', 'Sự cố')):
         qs = (
             PersonnelTask.objects.filter(
                 from_execution_plan=False,
                 work_type=work_type,
-                leader_id__in=emp_ids,
             )
+            .filter(
+                Q(leader_id__in=emp_ids) | Q(assignments__user_id__in=emp_ids)
+            )
+            .distinct()
             .select_related('building', 'system_type', 'leader')
             .order_by('-execution_date', '-updated_at')[:SCHEDULE_PER_SOURCE]
         )
         for task in qs:
             building = getattr(task.building, 'name', None)
-            leader = getattr(task.leader, 'full_name', None) if task.leader_id else emp_name
             parts = [wlabel]
             if task.so_thu_tu_dot:
                 parts.append(f'Đợt {task.so_thu_tu_dot}')
             if building:
                 parts.append(building)
-            title = f"{leader or emp_name}: {' — '.join(parts)}"
+            # Title theo NV đang tìm (có thể là assignee, không phải leader)
+            title = f"{emp_name}: {' — '.join(parts)}"
             rows.append(_item(
                 'schedule', task.id, TYPE_SCHEDULE, title, task.status,
                 start_date=task.execution_date,
                 end_date=task.end_date or task.execution_date,
-                keywords=_keywords(leader, building, wlabel),
+                keywords=_keywords(emp_name, building, wlabel),
                 updated_at=task.updated_at,
                 task_id=task.id,
                 tab=work_type,
-                user_id=task.leader_id or emp_ids[0],
+                user_id=emp_ids[0],
             ))
 
     # --- 2) Thi công (ConstructionWork) ---
