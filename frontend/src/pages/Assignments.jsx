@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useRef } from 'react'
+import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import {
   Card,
@@ -25,7 +25,6 @@ import {
   TeamOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
-import { filterTechnicianUsers, filterTechDepartmentUsers } from '../utils/rolePermissions'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
@@ -44,8 +43,28 @@ import {
   pruneCheckedToDates,
   hasAnyDailyAssignment,
 } from './assignments/staffingUtils'
+import {
+  getCategories as collectCategories,
+  getZones as collectZones,
+  getZonesByCategory as collectZonesByCategory,
+  getBuildingsByZone as collectBuildingsByZone,
+  getBuildingsByCategory as collectBuildingsByCategory,
+  getCategoryAndZoneForBuilding as resolveCategoryAndZone,
+  getZoneForBuilding as resolveZoneForBuilding,
+} from './assignments/buildingTreeUtils'
+import {
+  mergeTasksForDuplicateCheck,
+  findDuplicateMaintenanceTasks,
+} from './assignments/assignmentDuplicateUtils'
+import {
+  calculateMaintenanceDot,
+  getDotMismatchError,
+} from './assignments/maintenanceDotUtils'
+import { useAssignmentLookups } from './assignments/hooks/useAssignmentLookups'
+import { useDuplicateTasksCache } from './assignments/hooks/useDuplicateTasksCache'
 import DispatchTableCard from '../components/workDispatch/DispatchTableCard'
 import { useModulePermission } from '../hooks/useModulePermission'
+import './assignments/assignmentsPage.css'
 
 const { TextArea } = Input
 
@@ -77,16 +96,22 @@ const Assignments = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission(permissionModule)
   const [loading, setLoading] = useState(false)
   const [assignments, setAssignments] = useState([])
-  const [buildings, setBuildings] = useState([])
-  const [buildingsTree, setBuildingsTree] = useState([])
-  const [users, setUsers] = useState([])
-  const [incidents, setIncidents] = useState([])
-  const [systemTypes, setSystemTypes] = useState([])
-  const [allBuildings, setAllBuildings] = useState([])
+  const {
+    buildings,
+    buildingsTree,
+    users,
+    incidents,
+    systemTypes,
+    allBuildings,
+    setAllBuildings,
+  } = useAssignmentLookups({ isIncidentPage })
+  const duplicateWorkType = isMaintenancePage ? 'maintenance' : null
+  const { tasks, fetchTasks, upsertTasks, removeTask } = useDuplicateTasksCache({
+    workType: duplicateWorkType,
+  })
   const [maintenanceSchedules, setMaintenanceSchedules] = useState([])
   const [maintenancePlans, setMaintenancePlans] = useState([])
   const [maintenancePlanItems, setMaintenancePlanItems] = useState([])
-  const [tasks, setTasks] = useState([])
   const [modalVisible, setModalVisible] = useState(false)
   const [editingAssignment, setEditingAssignment] = useState(null)
   const [selectedWorkType, setSelectedWorkType] = useState(null)
@@ -97,6 +122,10 @@ const Assignments = () => {
   const [form] = Form.useForm()
   const watchedExecutionDate = Form.useWatch('execution_date', form)
   const watchedEndDate = Form.useWatch('end_date', form)
+  const watchedBuilding = Form.useWatch('building', form)
+  const watchedSystemTypeIds = Form.useWatch('system_type_ids', form)
+  const watchedSystemTypeId = Form.useWatch('system_type_id', form)
+  const watchedDot = Form.useWatch('so_thu_tu_dot', form)
   const [filters, setFilters] = useState(() => buildDefaultFiltersByRoute({ isMaintenancePage, isIncidentPage }))
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [viewingAssignment, setViewingAssignment] = useState(null)
@@ -132,31 +161,7 @@ const Assignments = () => {
   const inspectionImageFilesRef = useRef([])
   const inspectionImageInputRef = useRef(null)
   const assignmentsFetchIdRef = useRef(0)
-  const buildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
-  const buildingsTreeCacheRef = useRef({ fetchedAt: 0, data: [] })
-  const usersCacheRef = useRef({ fetchedAt: 0, data: [] })
-  const incidentsCacheRef = useRef({ fetchedAt: 0, data: [] })
-  const allBuildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
-  const systemTypesCacheRef = useRef({ fetchedAt: 0, data: [] })
-  const buildingsInflightRef = useRef(null)
-  const buildingsTreeInflightRef = useRef(null)
-  const usersInflightRef = useRef(null)
-  const incidentsInflightRef = useRef(null)
-  const allBuildingsInflightRef = useRef(null)
-  const systemTypesInflightRef = useRef(null)
-
-  // Ưu tiên tải danh sách phân công; dữ liệu phụ (dropdown/filter) defer để tránh nghẽn queue API
-  useEffect(() => {
-    const deferTimer = setTimeout(() => {
-      fetchBuildings()
-      fetchBuildingsTree()
-      fetchAllBuildings()
-      fetchUsers()
-      fetchIncidents()
-      fetchSystemTypes()
-    }, 150)
-    return () => clearTimeout(deferTimer)
-  }, [])
+  const editStaffingFetchIdRef = useRef(0)
 
   useEffect(() => {
     // Đồng bộ filter theo route để tránh "lọc sót" do giữ lại filter của trang trước.
@@ -258,32 +263,7 @@ const Assignments = () => {
           item.description?.toLowerCase().includes(searchLower)
         )
       }
-      
-      // Sắp xếp mặc định: Ngày thực hiện (execution_date) mới nhất -> cũ nhất
-      // Fallback: Ngày phân công (created_at)
-      data = (Array.isArray(data) ? data : []).slice().sort((a, b) => {
-        const aExec = a?.execution_date ? dayjs(a.execution_date) : null
-        const bExec = b?.execution_date ? dayjs(b.execution_date) : null
-        const aCreated = a?.created_at ? dayjs(a.created_at) : null
-        const bCreated = b?.created_at ? dayjs(b.created_at) : null
-
-        const aExecVal = aExec && aExec.isValid() ? aExec.valueOf() : null
-        const bExecVal = bExec && bExec.isValid() ? bExec.valueOf() : null
-        if (aExecVal !== null || bExecVal !== null) {
-          if (aExecVal === null) return 1
-          if (bExecVal === null) return -1
-          if (bExecVal !== aExecVal) return bExecVal - aExecVal
-        }
-
-        const aCreatedVal = aCreated && aCreated.isValid() ? aCreated.valueOf() : null
-        const bCreatedVal = bCreated && bCreated.isValid() ? bCreated.valueOf() : null
-        if (aCreatedVal !== null || bCreatedVal !== null) {
-          if (aCreatedVal === null) return 1
-          if (bCreatedVal === null) return -1
-          return bCreatedVal - aCreatedVal
-        }
-        return 0
-      })
+      // Sort hiển thị do sortedAssignments (useMemo) — tránh sort kép tại đây
 
       if (isStale()) return
 
@@ -296,196 +276,6 @@ const Assignments = () => {
       if (!isStale()) {
         setLoading(false)
       }
-    }
-  }
-
-  const fetchBuildings = async () => {
-    const nowMs = Date.now()
-    const ttlMs = 10 * 60 * 1000
-    const cached = buildingsCacheRef.current
-    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
-      setBuildings(cached.data)
-      return cached.data
-    }
-    if (buildingsInflightRef.current) return buildingsInflightRef.current
-
-    try {
-      const promise = api.get('/buildings?building_type=building', { params: { cache_ttl: 300 } }).then((response) => {
-        const list = getResponseData(response) || []
-        const normalized = (Array.isArray(list) ? list : []).slice().sort((a, b) => (a.id || 0) - (b.id || 0))
-        buildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
-        setBuildings(normalized)
-        return normalized
-      })
-      buildingsInflightRef.current = promise
-      return await promise
-    } catch (error) {
-      console.error('Error fetching buildings:', error)
-      setBuildings([])
-      return []
-    } finally {
-      buildingsInflightRef.current = null
-    }
-  }
-
-  const sortTreeByIdAsc = (nodes) => {
-    if (!Array.isArray(nodes)) return []
-    return nodes.slice().sort((a, b) => (a.id || 0) - (b.id || 0)).map(node => ({
-      ...node,
-      children: node.children ? sortTreeByIdAsc(node.children) : node.children,
-    }))
-  }
-
-  const fetchBuildingsTree = async () => {
-    const nowMs = Date.now()
-    const ttlMs = 10 * 60 * 1000
-    const cached = buildingsTreeCacheRef.current
-    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
-      setBuildingsTree(cached.data)
-      return cached.data
-    }
-    if (buildingsTreeInflightRef.current) return buildingsTreeInflightRef.current
-
-    try {
-      const promise = api.get('/buildings?tree=true', { params: { cache_ttl: 300 } }).then((response) => {
-        const normalized = sortTreeByIdAsc(getResponseData(response) || [])
-        buildingsTreeCacheRef.current = { fetchedAt: Date.now(), data: normalized }
-        setBuildingsTree(normalized)
-        return normalized
-      })
-      buildingsTreeInflightRef.current = promise
-      return await promise
-    } catch (error) {
-      console.error('Error fetching buildings tree:', error)
-      setBuildingsTree([])
-      return []
-    } finally {
-      buildingsTreeInflightRef.current = null
-    }
-  }
-
-  const fetchUsers = async () => {
-    const nowMs = Date.now()
-    const ttlMs = 5 * 60 * 1000
-    const cached = usersCacheRef.current
-    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
-      setUsers(cached.data)
-      return cached.data
-    }
-    if (usersInflightRef.current) return usersInflightRef.current
-
-    try {
-      const promise = api.get('/users', {
-        params: { status: 'active', cache_ttl: 300 },
-      }).then((response) => {
-        const normalized = filterTechDepartmentUsers(getResponseData(response) || [])
-        usersCacheRef.current = { fetchedAt: Date.now(), data: normalized }
-        setUsers(normalized)
-        return normalized
-      })
-      usersInflightRef.current = promise
-      return await promise
-    } catch (error) {
-      console.error('Error fetching users:', error)
-      setUsers([])
-      return []
-    } finally {
-      usersInflightRef.current = null
-    }
-  }
-
-  const fetchIncidents = async () => {
-    const nowMs = Date.now()
-    const ttlMs = 5 * 60 * 1000
-    const cached = incidentsCacheRef.current
-    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
-      setIncidents(cached.data)
-      return cached.data
-    }
-    if (incidentsInflightRef.current) return incidentsInflightRef.current
-
-    try {
-      // Lấy đủ danh sách (không chỉ 20 dòng) — sự cố chưa hoàn thành phải hiện khi chọn tiêu đề
-      const promise = getAllPaginatedData('/incidents', {
-        cache_ttl: 60,
-      }, {
-        pageSize: 100,
-        maxPages: 50,
-        maxRetries: 2,
-      }).then((list) => {
-        const normalized = (Array.isArray(list) ? list : [])
-          .slice()
-          .sort((a, b) => (b.id || 0) - (a.id || 0))
-        incidentsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
-        setIncidents(normalized)
-        return normalized
-      })
-      incidentsInflightRef.current = promise
-      return await promise
-    } catch (error) {
-      console.error('Error fetching incidents:', error)
-      setIncidents([])
-      return []
-    } finally {
-      incidentsInflightRef.current = null
-    }
-  }
-
-  const fetchAllBuildings = async () => {
-    const nowMs = Date.now()
-    const ttlMs = 10 * 60 * 1000
-    const cached = allBuildingsCacheRef.current
-    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
-      setAllBuildings(cached.data)
-      return cached.data
-    }
-    if (allBuildingsInflightRef.current) return allBuildingsInflightRef.current
-
-    try {
-      const promise = api.get('/buildings', { params: { cache_ttl: 300 } }).then((response) => {
-        const data = getResponseData(response)
-        const normalized = Array.isArray(data) ? data : []
-        allBuildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
-        setAllBuildings(normalized)
-        return normalized
-      })
-      allBuildingsInflightRef.current = promise
-      return await promise
-    } catch (error) {
-      console.error('Error fetching all buildings:', error)
-      setAllBuildings([])
-      return []
-    } finally {
-      allBuildingsInflightRef.current = null
-    }
-  }
-
-  const fetchSystemTypes = async () => {
-    const nowMs = Date.now()
-    const ttlMs = 15 * 60 * 1000
-    const cached = systemTypesCacheRef.current
-    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
-      setSystemTypes(cached.data)
-      return cached.data
-    }
-    if (systemTypesInflightRef.current) return systemTypesInflightRef.current
-
-    try {
-      const promise = api.get('/system-types/', { params: { cache_ttl: 300 } }).then((response) => {
-        const data = getResponseData(response)
-        const list = Array.isArray(data) ? data : []
-        systemTypesCacheRef.current = { fetchedAt: Date.now(), data: list }
-        setSystemTypes(list)
-        return list
-      })
-      systemTypesInflightRef.current = promise
-      return await promise
-    } catch (error) {
-      console.error('Error fetching system types:', error)
-      setSystemTypes([])
-      return []
-    } finally {
-      systemTypesInflightRef.current = null
     }
   }
 
@@ -522,125 +312,78 @@ const Assignments = () => {
     }
   }
 
-  // Lazy-load: chỉ gọi khi mở modal Add/Edit, không gọi khi trang mount
-  // Chạy song song để không chặn UI (không await)
+  // Lazy-load: chỉ khi mở modal Add/Edit trên trang bảo trì (đợt / duplicate check)
   const fetchModalData = () => {
+    if (!isMaintenancePage) return
     fetchTasks()
     fetchMaintenanceSchedules()
     fetchMaintenancePlans()
     fetchMaintenancePlanItems()
   }
 
-  const fetchTasks = async () => {
-    try {
-      const data = await getAllPaginatedData('/personnel/tasks/', {
-        // Không lấy dữ liệu được tạo từ trang "Kế hoạch thực hiện"
-        exclude_from_execution_plan: 1,
-      })
-      const tasksList = Array.isArray(data) ? data : []
-      // Lọc lại trên client để đảm bảo không có dữ liệu từ "Kế hoạch thực hiện"
-      setTasks(tasksList.filter(task => !task.from_execution_plan))
-    } catch (error) {
-      console.error('Error fetching tasks:', error)
-      setTasks([])
-    }
-  }
+  const getCategories = useCallback(() => collectCategories(buildingsTree), [buildingsTree])
+  const getZones = useCallback(() => collectZones(buildingsTree), [buildingsTree])
+  const getZonesByCategory = useCallback(
+    (categoryId) => collectZonesByCategory(buildingsTree, categoryId),
+    [buildingsTree],
+  )
+  const getBuildingsByZone = useCallback(
+    (zoneId) => collectBuildingsByZone(buildingsTree, zoneId),
+    [buildingsTree],
+  )
+  const getCategoryAndZoneForBuilding = useCallback(
+    (buildingId) => resolveCategoryAndZone(buildingsTree, buildingId),
+    [buildingsTree],
+  )
+  const getZoneForBuilding = useCallback(
+    (buildingId) => resolveZoneForBuilding(buildingsTree, buildingId),
+    [buildingsTree],
+  )
+  const getBuildingsByCategory = useCallback(
+    (categoryId) => collectBuildingsByCategory(buildingsTree, categoryId),
+    [buildingsTree],
+  )
 
-  // Helper functions for tree
-  const getCategories = () => {
-    const categories = []
-    const collectCategories = (nodes) => {
-      nodes.forEach(node => {
-        if (node.building_type === 'category') categories.push(node)
-        if (node.children) collectCategories(node.children)
-      })
-    }
-    collectCategories(buildingsTree)
-    return categories
-  }
+  const tasksForDuplicateCheck = useMemo(
+    () => mergeTasksForDuplicateCheck(assignments, tasks),
+    [assignments, tasks],
+  )
 
-  const getZones = () => {
-    const zones = []
-    const collectZones = (nodes) => {
-      nodes.forEach(node => {
-        if (node.building_type === 'zone') zones.push(node)
-        if (node.children) collectZones(node.children)
-      })
-    }
-    collectZones(buildingsTree)
-    return zones
-  }
+  // Tự động điền đợt khi form bảo trì đủ building + hệ thống + ngày (tránh setFieldsValue trong render)
+  useEffect(() => {
+    if (!modalVisible || !isMaintenancePage) return
+    const systemTypeId =
+      (Array.isArray(watchedSystemTypeIds) && watchedSystemTypeIds.length > 0
+        ? watchedSystemTypeIds[0]
+        : null) || watchedSystemTypeId
+    if (!watchedBuilding || !systemTypeId || !watchedExecutionDate || watchedDot) return
 
-  const getZonesByCategory = (categoryId) => {
-    const findCategory = (nodes) => {
-      for (const node of nodes) {
-        if (node.id === categoryId && node.building_type === 'category') return node
-        if (node.children) {
-          const found = findCategory(node.children)
-          if (found) return found
-        }
-      }
-      return null
-    }
-    const category = findCategory(buildingsTree)
-    return category?.children || []
-  }
-
-  const getBuildingsByZone = (zoneId) => {
-    const findZone = (nodes) => {
-      for (const node of nodes) {
-        if (node.id === zoneId && node.building_type === 'zone') return node
-        if (node.children) {
-          const found = findZone(node.children)
-          if (found) return found
-        }
-      }
-      return null
-    }
-    const zone = findZone(buildingsTree)
-    return zone?.children || []
-  }
-
-  // Helper function để tìm zone của một building
-  const getZoneForBuilding = (buildingId) => {
-    const result = getCategoryAndZoneForBuilding(buildingId)
-    return result?.zoneId ?? null
-  }
-
-  // Helper: tìm category và zone của một building từ cây (chỉ cần buildingId, không cần building trong danh sách phẳng)
-  const getCategoryAndZoneForBuilding = (buildingId) => {
-    if (!buildingId || !buildingsTree || buildingsTree.length === 0) return null
-    const findCategoryAndZone = (nodes, parentCategory = null) => {
-      for (const node of nodes) {
-        let currentCategory = parentCategory
-        if (node.building_type === 'category') {
-          currentCategory = node.id
-        }
-        if (node.building_type === 'zone' && node.children) {
-          if (node.children.some(child => child.id === buildingId)) {
-            return { categoryId: currentCategory, zoneId: node.id }
-          }
-        }
-        if (node.children) {
-          const found = findCategoryAndZone(node.children, currentCategory)
-          if (found) return found
-        }
-      }
-      return null
-    }
-    return findCategoryAndZone(buildingsTree)
-  }
-
-  const getBuildingsByCategory = (categoryId) => {
-    const zones = getZonesByCategory(categoryId)
-    const buildings = []
-    zones.forEach(zone => {
-      if (zone.children) {
-        buildings.push(...zone.children)
-      }
+    const { calculatedDot } = calculateMaintenanceDot({
+      buildingId: watchedBuilding,
+      systemTypeId,
+      executionDate: watchedExecutionDate,
+      endDate: watchedEndDate,
+      maintenanceSchedules,
+      maintenancePlans,
+      maintenancePlanItems,
     })
-    return buildings
-  }
+    if (calculatedDot) {
+      form.setFieldsValue({ so_thu_tu_dot: calculatedDot })
+    }
+  }, [
+    modalVisible,
+    isMaintenancePage,
+    watchedBuilding,
+    watchedSystemTypeIds,
+    watchedSystemTypeId,
+    watchedExecutionDate,
+    watchedEndDate,
+    watchedDot,
+    maintenanceSchedules,
+    maintenancePlans,
+    maintenancePlanItems,
+    form,
+  ])
 
   // Tính toán danh sách đợt từ assignments
   const availableDots = useMemo(() => {
@@ -710,6 +453,7 @@ const Assignments = () => {
   }
 
   const handleCreate = () => {
+    editStaffingFetchIdRef.current += 1
     setEditingAssignment(null)
     setDailyStaffingChecked(new Map())
     // Cố định work_type dựa trên trang hiện tại
@@ -796,23 +540,36 @@ const Assignments = () => {
     })
 
     const dateCols = enumerateTaskDates(normExecDate, normEndDate || normExecDate)
-    const dailyDays = record.daily_staffing?.days
-    const hasDaily = Array.isArray(dailyDays) && dailyDays.some((d) => (d.user_ids || []).length > 0)
-    if (hasDaily) {
-      setDailyStaffingChecked(daysToCheckedMap(dailyDays))
-    } else {
-      setDailyStaffingChecked(seedCheckedForRange(assignedUserIds, dateCols))
-    }
+    // List API không còn embed daily_staffing — seed tạm từ assignments, rồi hydrate từ endpoint riêng
+    setDailyStaffingChecked(seedCheckedForRange(assignedUserIds, dateCols))
 
     setSelectedBuildingInModal(record.building)
     setModalVisible(true)
     fetchModalData()
+
+    if (record.id) {
+      const staffingFetchId = editStaffingFetchIdRef.current + 1
+      editStaffingFetchIdRef.current = staffingFetchId
+      api.get(`/personnel/tasks/${record.id}/daily-staffing/`)
+        .then((response) => {
+          if (staffingFetchId !== editStaffingFetchIdRef.current) return
+          const dailyDays = response?.data?.days
+          const hasDaily = Array.isArray(dailyDays) && dailyDays.some((d) => (d.user_ids || []).length > 0)
+          if (hasDaily) {
+            setDailyStaffingChecked(daysToCheckedMap(dailyDays))
+          }
+        })
+        .catch(() => {
+          // Giữ seed từ assignments nếu endpoint lỗi
+        })
+    }
   }
 
   const handleDelete = async (id) => {
     try {
       await api.delete(`/personnel/tasks/${id}/`)
       message.success('Xóa phân công thành công')
+      removeTask(id)
       fetchAssignments()
     } catch (error) {
       message.error('Lỗi khi xóa phân công')
@@ -1468,6 +1225,7 @@ const Assignments = () => {
   }
 
   const closeAssignmentDrawer = () => {
+    editStaffingFetchIdRef.current += 1
     setModalVisible(false)
     setEditingAssignment(null)
     setSelectedWorkType(null)
@@ -1537,62 +1295,22 @@ const Assignments = () => {
       if (!zoneToCheck) {
         console.warn('Không thể xác định zone để kiểm tra duplicate')
       } else {
-        // Kiểm tra từng system type được chọn
-        // Sử dụng cả assignments và tasks để đảm bảo kiểm tra đầy đủ (loại bỏ duplicate theo id)
-        const tasksMap = new Map()
-        assignments.forEach(t => { if (t.id) tasksMap.set(t.id, t) })
-        tasks.forEach(t => { if (t.id) tasksMap.set(t.id, t) })
-        const allTasksToCheck = Array.from(tasksMap.values())
+        // Kiểm tra từng system type — gộp assignments + cache tasks (đủ khi filter list hẹp)
+        const allTasksToCheck = tasksForDuplicateCheck
         for (const systemTypeId of systemTypeIdsForValidation) {
-          const existingTasks = allTasksToCheck.filter(t => {
-            // Loại trừ task đang chỉnh sửa trước
-            if (isEditing && Number(t.id) === Number(editingTaskId)) return false
-            
-            // Kiểm tra work_type
-            if (t.work_type !== 'maintenance') return false
-            
-            // Kiểm tra building
-            const taskBuildingId = t.building || t.building_id
-            if (taskBuildingId !== buildingId) return false
-            
-            // Kiểm tra system_type
-            const taskSystemTypeId = t.system_type || t.system_type_id
-            if (taskSystemTypeId !== systemTypeId) return false
-            
-            // Kiểm tra đợt
-            if (t.so_thu_tu_dot !== dot) return false
-            
-            // Kiểm tra zone của task (từ building của task)
-            const taskZone = getZoneForBuilding(taskBuildingId)
-            // So sánh zone: phải khớp với zone đã chọn
-            if (taskZone !== zoneToCheck) return false
-            
-            // Kiểm tra status (chỉ kiểm tra active hoặc không có status hoặc in_progress)
-            if (t.status && t.status !== 'active' && t.status !== 'in_progress') return false
-            
-            return true
+          const existingTasks = findDuplicateMaintenanceTasks({
+            tasks: allTasksToCheck,
+            buildingId,
+            systemTypeId,
+            dot,
+            zoneToCheck,
+            excludeTaskId: isEditing ? editingTaskId : null,
+            getZoneForBuilding,
           })
           
           if (existingTasks.length > 0) {
             const systemTypeName = systemTypes.find(st => st.id === systemTypeId)?.name || systemTypeId
             message.error(`Công việc bảo trì đã tồn tại với cùng Khu vực -> Công trình -> Hệ thống "${systemTypeName}" -> Đợt ${dot}`)
-            console.log('Duplicate check in handleSubmit - Found existing tasks:', {
-              buildingId,
-              systemTypeId,
-              systemTypeName,
-              dot,
-              zoneToCheck,
-              existingTasks: existingTasks.map(t => ({
-                id: t.id,
-                building: t.building || t.building_id,
-                system_type: t.system_type || t.system_type_id,
-                so_thu_tu_dot: t.so_thu_tu_dot,
-                zone: getZoneForBuilding(t.building || t.building_id),
-                status: t.status
-              })),
-              allTasks: allTasksToCheck.length,
-              maintenanceTasks: allTasksToCheck.filter(t => t.work_type === 'maintenance').length
-            })
             return
           }
         }
@@ -1664,8 +1382,8 @@ const Assignments = () => {
         }
         
         closeAssignmentDrawer()
+        if (response.data) upsertTasks(response.data)
         fetchAssignments()
-        fetchTasks()
       } catch (error) {
         console.error('Error updating assignment:', error)
         console.error('Error response:', error.response?.data)
@@ -1761,8 +1479,8 @@ const Assignments = () => {
         
         if (createdTasks.length > 0) {
           message.success(`Đã tạo ${createdTasks.length}/${systemTypeIdsArray.length} phân công thành công`)
+          upsertTasks(createdTasks)
           await fetchAssignments()
-          await fetchTasks()
           if (keepOpen) {
             resetFormForNextCreate(values)
           } else {
@@ -1825,8 +1543,8 @@ const Assignments = () => {
         message.warning(response.data.warning)
       }
       
+      if (response.data) upsertTasks(response.data)
       fetchAssignments()
-      fetchTasks()
       if (keepOpen) {
         resetFormForNextCreate(values)
       } else {
@@ -2006,107 +1724,6 @@ const Assignments = () => {
       className={usePlainTableCard ? 'assignments-table-page' : undefined}
       style={{ background: 'transparent', minHeight: '100%' }}
     >
-      <style>
-        {`
-          .status-select.status-completed .ant-select-selector {
-            background-color: #52c41a !important;
-            border-color: #52c41a !important;
-          }
-          .status-select.status-completed .ant-select-selection-item {
-            color: #ffffff !important;
-          }
-          .status-select.status-in_progress .ant-select-selector {
-            background-color: #ffffff !important;
-            border-color: #d9d9d9 !important;
-          }
-          .status-select.status-in_progress .ant-select-selection-item {
-            color: #000000 !important;
-          }
-          /* Sticky header + Thời gian 2 dòng (bảo trì / sự cố) */
-          .assignments-table-page .dispatch-modern-table .ant-table,
-          .assignments-table-page .assignments-table-card .ant-card-body,
-          .assignments-table-page .assignments-table-card {
-            overflow: visible !important;
-          }
-          .assignments-table-page .assignments-table .ant-table-sticky-holder {
-            z-index: 6 !important;
-            background: linear-gradient(180deg, #eef6fb 0%, #e6f1f8 100%) !important;
-          }
-          .assignments-table-page .assignments-table .ant-table-sticky-holder .ant-table-thead > tr > th {
-            background: linear-gradient(180deg, #eef6fb 0%, #e6f1f8 100%) !important;
-          }
-          .assignments-table-page .assignments-table .ant-table-sticky-scroll {
-            z-index: 7 !important;
-          }
-          .assignments-date-range {
-            display: flex;
-            flex-direction: column;
-            line-height: 1.35;
-            font-size: 12px;
-            white-space: normal;
-            color: rgba(0, 0, 0, 0.88);
-          }
-          .assignments-table-page .assignments-table .ant-table-tbody > tr > td {
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-          }
-          .assignments-table .assignments-col-date {
-            white-space: normal;
-            overflow: visible;
-            text-overflow: unset;
-          }
-          /* Modal thêm/sửa phân công: gọn, không cuộn */
-          .assignments-form-modal .ant-modal-body {
-            padding: 12px 20px 8px;
-            overflow: hidden;
-          }
-          .assignments-form-modal .ant-form-item {
-            margin-bottom: 10px;
-          }
-          .assignments-form-modal .ant-form-item-label {
-            padding-bottom: 2px;
-          }
-          .assignments-form-modal .ant-form-item-label > label {
-            height: auto;
-            font-size: 13px;
-          }
-          .assignments-form-modal .ant-form-item-explain,
-          .assignments-form-modal .ant-form-item-extra {
-            font-size: 12px;
-            min-height: 0;
-          }
-          .assignments-form-modal .ant-select-selection-overflow {
-            max-height: 56px;
-            overflow-y: auto;
-          }
-          /* Modal chi tiết phân công — đồng bộ với form thêm/sửa */
-          .assignments-detail-modal .ant-modal-body {
-            padding: 12px 20px 8px;
-            overflow: hidden;
-          }
-          .assignments-detail-modal .ant-form-item {
-            margin-bottom: 10px;
-          }
-          .assignments-detail-modal .ant-form-item-label {
-            padding-bottom: 2px;
-          }
-          .assignments-detail-modal .ant-form-item-label > label {
-            height: auto;
-            font-size: 13px;
-          }
-          .assignments-detail-descriptions .ant-descriptions-item-label {
-            width: 120px;
-            font-size: 13px;
-            padding: 8px 12px !important;
-          }
-          .assignments-detail-descriptions .ant-descriptions-item-content {
-            font-size: 13px;
-            padding: 8px 12px !important;
-          }
-        `}
-      </style>
-
       {/* Bộ lọc + Actions - Card chung */}
       <Card
         className="fade-in glass"
@@ -2770,75 +2387,23 @@ const Assignments = () => {
                 const executionDate = getFieldValue('execution_date')
                 const endDate = getFieldValue('end_date')
                 const currentDot = getFieldValue('so_thu_tu_dot')
-                
-                // Tìm maintenance schedule và plan cho building + system_type (lấy hệ thống đầu tiên để tính đợt)
-                const schedule = systemTypeId ? maintenanceSchedules.find(s => 
-                  s.building === buildingId && s.system_type === systemTypeId
-                ) : null
-                const plan = systemTypeId ? maintenancePlans.find(p => 
-                  p.schedule && (p.schedule === schedule?.id || (p.building_id === buildingId && p.system_type_id === systemTypeId))
-                ) : null
-                
-                // Lấy các plan items của plan này
-                const planItems = plan ? maintenancePlanItems.filter(item => 
-                  item.plan === plan.id || item.plan_id === plan.id
-                ).sort((a, b) => a.so_thu_tu_dot - b.so_thu_tu_dot) : []
-                
-                // Tìm đợt phù hợp dựa trên ngày bắt đầu và ngày kết thúc
-                let calculatedDot = null
-                let dotValidationError = null
-                
-                if (buildingId && systemTypeId && executionDate && plan && schedule && planItems.length > 0) {
-                  const execDate = dayjs(executionDate)
-                  const endDateObj = endDate ? dayjs(endDate) : null
-                  
-                  // Kiểm tra execDate và endDateObj có hợp lệ không
-                  if (!execDate.isValid()) {
-                    dotValidationError = 'Ngày bắt đầu không hợp lệ'
-                  } else if (endDateObj && !endDateObj.isValid()) {
-                    dotValidationError = 'Ngày kết thúc không hợp lệ'
-                  } else {
-                    // Tìm đợt có khoảng thời gian chứa execution_date và end_date
-                    for (const item of planItems) {
-                      if (!item.ngay_du_kien) continue
-                      
-                      const itemStartDate = dayjs(item.ngay_du_kien)
-                      const itemEndDate = itemStartDate.add(item.chu_ky_thang || schedule.cycle_months, 'month')
-                      
-                      // Kiểm tra xem execution_date và end_date có nằm trong khoảng thời gian của đợt này không
-                      // Sử dụng isAfter hoặc isSame thay vì isSameOrAfter
-                      const execDateValue = execDate.startOf('day').valueOf()
-                      const endDateValue = endDateObj ? endDateObj.startOf('day').valueOf() : null
-                      const itemStartValue = itemStartDate.startOf('day').valueOf()
-                      const itemEndValue = itemEndDate.startOf('day').valueOf()
-                      
-                      const isExecutionDateInRange = execDateValue >= itemStartValue && execDateValue < itemEndValue
-                      const isEndDateInRange = !endDateValue || (endDateValue >= itemStartValue && endDateValue < itemEndValue)
-                      
-                      if (isExecutionDateInRange && isEndDateInRange) {
-                        calculatedDot = item.so_thu_tu_dot
-                        break
-                      }
-                    }
-                  }
-                  
-                  // Nếu không tìm thấy đợt phù hợp, cảnh báo
-                  if (executionDate && !calculatedDot && planItems.length > 0) {
-                    dotValidationError = 'Ngày không khớp với đợt nào trong kế hoạch bảo trì'
-                  }
-                  
-                  // Validate đợt nếu người dùng nhập thủ công
-                  if (currentDot && calculatedDot && currentDot !== calculatedDot) {
-                    dotValidationError = `Đợt ${currentDot} không khớp. Đợt phù hợp: ${calculatedDot}`
-                  }
-                  
-                  // Tự động set đợt nếu chưa có
-                  if (!currentDot && calculatedDot) {
-                    setTimeout(() => {
-                      form.setFieldsValue({ so_thu_tu_dot: calculatedDot })
-                    }, 100)
-                  }
-                }
+
+                const {
+                  calculatedDot,
+                  schedule,
+                  dotValidationError: baseDotError,
+                } = calculateMaintenanceDot({
+                  buildingId,
+                  systemTypeId,
+                  executionDate,
+                  endDate,
+                  maintenanceSchedules,
+                  maintenancePlans,
+                  maintenancePlanItems,
+                })
+                const mismatchError = getDotMismatchError(currentDot, calculatedDot)
+                const dotValidationError = mismatchError || baseDotError
+                // Auto-set đợt: useEffect trên watched fields (không setState trong render)
                 
                 // Kiểm tra công việc đã tồn tại chưa (Khu vực -> Công trình -> Hệ thống -> Đợt)
                 let duplicateWarning = null
@@ -2851,35 +2416,15 @@ const Assignments = () => {
                   const zoneToCheck = selectedZone || buildingZone
                   
                   if (dotToCheck && zoneToCheck) {
-                    // Kiểm tra các tasks hiện có
                     const editingTaskIdInForm = getFieldValue('task_id')
-                    const existingTasks = tasks.filter(t => {
-                      // Loại trừ task đang chỉnh sửa trước
-                      if (editingTaskIdInForm != null && Number(t.id) === Number(editingTaskIdInForm)) return false
-                      
-                      // Kiểm tra work_type
-                      if (t.work_type !== 'maintenance') return false
-                      
-                      // Kiểm tra building
-                      const taskBuildingId = t.building || t.building_id
-                      if (taskBuildingId !== buildingId) return false
-                      
-                      // Kiểm tra system_type
-                      const taskSystemTypeId = t.system_type || t.system_type_id
-                      if (taskSystemTypeId !== systemTypeId) return false
-                      
-                      // Kiểm tra đợt
-                      if (t.so_thu_tu_dot !== dotToCheck) return false
-                      
-                      // Kiểm tra zone của task (từ building của task)
-                      const taskZone = getZoneForBuilding(taskBuildingId)
-                      // So sánh zone: phải khớp với zone đã chọn
-                      if (taskZone !== zoneToCheck) return false
-                      
-                      // Kiểm tra status (chỉ kiểm tra active hoặc không có status hoặc in_progress)
-                      if (t.status && t.status !== 'active' && t.status !== 'in_progress') return false
-                      
-                      return true
+                    const existingTasks = findDuplicateMaintenanceTasks({
+                      tasks: tasksForDuplicateCheck,
+                      buildingId,
+                      systemTypeId,
+                      dot: dotToCheck,
+                      zoneToCheck,
+                      excludeTaskId: editingTaskIdInForm,
+                      getZoneForBuilding,
                     })
                     
                     if (existingTasks.length > 0) {

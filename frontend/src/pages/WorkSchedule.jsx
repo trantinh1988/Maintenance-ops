@@ -169,6 +169,7 @@ const WorkSchedule = () => {
       try {
         const params = {
           page_size: 1000, // Lấy nhiều dòng để hiển thị đầy đủ
+          full: 1, // Cần daily_staffing để expand NV theo ngày
         }
         
         if (activeOperatingYear) {

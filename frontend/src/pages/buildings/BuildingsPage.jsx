@@ -425,14 +425,39 @@ const BuildingsPage = () => {
     try {
       await api.delete(`/buildings/${id}/`)
       message.success('Xóa thành công')
-      if (filters.building === id) {
+      const clearingSelection =
+        filters.building === id || filters.zone === id || filters.category === id
+      if (clearingSelection) {
         setDetailOpen(false)
-        setFilters((prev) => ({ ...prev, building: null }))
+        setFilters((prev) => {
+          if (prev.building === id) return { ...prev, building: null }
+          if (prev.zone === id) return { ...prev, zone: null, building: null }
+          if (prev.category === id) {
+            return { ...prev, category: null, zone: null, building: null }
+          }
+          return prev
+        })
       }
       fetchBuildings()
     } catch (error) {
-      message.error('Lỗi khi xóa công trình')
+      message.error('Lỗi khi xóa')
     }
+  }
+
+  const handleEditCategory = (category) => {
+    handleShowModal('category', null, category)
+  }
+
+  const handleEditZone = (zone) => {
+    const parent =
+      zone.parent != null
+        ? buildings.find((b) => b.id === zone.parent && b.building_type === 'category') || {
+            id: zone.parent,
+          }
+        : filters.category != null
+          ? { id: filters.category }
+          : null
+    handleShowModal('zone', parent, zone)
   }
 
   const getCategories = () => getCategoriesFromTree(buildingsTree)
@@ -589,12 +614,20 @@ const BuildingsPage = () => {
         categories={categories}
         selectedCategoryId={filters.category}
         onSelect={handleSelectCategory}
+        onEdit={handleEditCategory}
+        onDelete={handleDelete}
+        canEdit={canEdit}
+        canDelete={canDelete}
       />
       <ZoneColumn
         zones={zones}
         selectedZoneId={filters.zone}
         selectedCategoryId={filters.category}
         onSelect={handleSelectZone}
+        onEdit={handleEditZone}
+        onDelete={handleDelete}
+        canEdit={canEdit}
+        canDelete={canDelete}
       />
     </>
   )

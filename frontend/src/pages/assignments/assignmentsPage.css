@@ -1,0 +1,99 @@
+.status-select.status-completed .ant-select-selector {
+  background-color: #52c41a !important;
+  border-color: #52c41a !important;
+}
+.status-select.status-completed .ant-select-selection-item {
+  color: #ffffff !important;
+}
+.status-select.status-in_progress .ant-select-selector {
+  background-color: #ffffff !important;
+  border-color: #d9d9d9 !important;
+}
+.status-select.status-in_progress .ant-select-selection-item {
+  color: #000000 !important;
+}
+
+/* Sticky header + Thời gian 2 dòng (bảo trì / sự cố) */
+.assignments-table-page .dispatch-modern-table .ant-table,
+.assignments-table-page .assignments-table-card .ant-card-body,
+.assignments-table-page .assignments-table-card {
+  overflow: visible !important;
+}
+.assignments-table-page .assignments-table .ant-table-sticky-holder {
+  z-index: 6 !important;
+  background: linear-gradient(180deg, #eef6fb 0%, #e6f1f8 100%) !important;
+}
+.assignments-table-page .assignments-table .ant-table-sticky-holder .ant-table-thead > tr > th {
+  background: linear-gradient(180deg, #eef6fb 0%, #e6f1f8 100%) !important;
+}
+.assignments-table-page .assignments-table .ant-table-sticky-scroll {
+  z-index: 7 !important;
+}
+.assignments-date-range {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+  font-size: 12px;
+  white-space: normal;
+  color: rgba(0, 0, 0, 0.88);
+}
+.assignments-table-page .assignments-table .ant-table-tbody > tr > td {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.assignments-table .assignments-col-date {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+}
+
+/* Modal thêm/sửa phân công: gọn, không cuộn */
+.assignments-form-modal .ant-modal-body {
+  padding: 12px 20px 8px;
+  overflow: hidden;
+}
+.assignments-form-modal .ant-form-item {
+  margin-bottom: 10px;
+}
+.assignments-form-modal .ant-form-item-label {
+  padding-bottom: 2px;
+}
+.assignments-form-modal .ant-form-item-label > label {
+  height: auto;
+  font-size: 13px;
+}
+.assignments-form-modal .ant-form-item-explain,
+.assignments-form-modal .ant-form-item-extra {
+  font-size: 12px;
+  min-height: 0;
+}
+.assignments-form-modal .ant-select-selection-overflow {
+  max-height: 56px;
+  overflow-y: auto;
+}
+
+/* Modal chi tiết phân công — đồng bộ với form thêm/sửa */
+.assignments-detail-modal .ant-modal-body {
+  padding: 12px 20px 8px;
+  overflow: hidden;
+}
+.assignments-detail-modal .ant-form-item {
+  margin-bottom: 10px;
+}
+.assignments-detail-modal .ant-form-item-label {
+  padding-bottom: 2px;
+}
+.assignments-detail-modal .ant-form-item-label > label {
+  height: auto;
+  font-size: 13px;
+}
+.assignments-detail-descriptions .ant-descriptions-item-label {
+  width: 120px;
+  font-size: 13px;
+  padding: 8px 12px !important;
+}
+.assignments-detail-descriptions .ant-descriptions-item-content {
+  font-size: 13px;
+  padding: 8px 12px !important;
+}

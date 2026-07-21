@@ -1186,6 +1186,19 @@ class PersonnelTaskSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
+class PersonnelTaskListSerializer(PersonnelTaskSerializer):
+    """List nhẹ cho Điều phối — giữ assignments (cột NV), bỏ daily_staffing.
+
+    Staffing theo ngày load qua retrieve hoặc GET .../daily-staffing/.
+    Client cần days trên list (Lịch công tác / Dashboard) gửi ?full=1.
+    """
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields.pop('daily_staffing', None)
+        return fields
+
+
 class WorkLogSerializer(serializers.ModelSerializer):
     user_name = serializers.CharField(source='user.full_name', read_only=True)
     task_building_name = serializers.CharField(source='personnel_task.building.name', read_only=True)

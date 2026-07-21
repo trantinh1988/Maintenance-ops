@@ -1379,7 +1379,7 @@ from .serializers import (
     DailyStaffingBulkSerializer,
     ProjectScheduleDependencySerializer, ProjectScheduleLogSerializer,
     UserBuildingAssignmentSerializer, IncidentAssignmentSerializer,
-    PersonnelTaskSerializer, WorkLogSerializer, MaintenanceCycleSerializer,
+    PersonnelTaskSerializer, PersonnelTaskListSerializer, WorkLogSerializer, MaintenanceCycleSerializer,
     MaintenancePlanSerializer, MaintenancePlanItemSerializer, MaintenanceHistorySerializer, MaintenanceReportSerializer,
     RepairSerializer, RepairListSerializer,
     ConstructionWorkSerializer, ConstructionWorkListSerializer, ConstructionWorkFileSerializer, WarrantyProjectSerializer,
@@ -5325,6 +5325,11 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     filterset_fields = ['building', 'work_type', 'status', 'leader', 'system_type', 'so_thu_tu_dot']
     search_fields = ['description', 'building__name', 'building__code']
 
+    def get_serializer_class(self):
+        if self.action == 'list' and not _wants_full_payload(self.request):
+            return PersonnelTaskListSerializer
+        return PersonnelTaskSerializer
+
     def list(self, request, *args, **kwargs):
         """
         Optional cache (read-only GET) when client sends cache_ttl.
@@ -5352,9 +5357,13 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         if self.action == 'list':
+            list_prefetch = ['assignments__user']
+            # Chỉ prefetch daily_staffing khi client xin payload đầy đủ (?full=1)
+            if _wants_full_payload(self.request):
+                list_prefetch.append('daily_staffing__user')
             queryset = PersonnelTask.objects.select_related(
                 'building', 'building__parent', 'building__parent__parent', 'leader', 'system_type', 'incident'
-            ).prefetch_related('assignments__user', 'daily_staffing__user')
+            ).prefetch_related(*list_prefetch)
         else:
             queryset = super().get_queryset()
         # Lịch công tác không hiển thị task tạo từ Kế hoạch thực hiện (khi client gửi exclude_from_execution_plan=1)

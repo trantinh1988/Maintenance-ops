@@ -22,6 +22,7 @@ export async function fetchPersonnelTasks(params, signal) {
   const apiParams = {
     page_size: 100,
     exclude_from_execution_plan: 1,
+    full: 1, // Lịch công tác cần daily_staffing trên list
     ...params,
     // GIAI ĐOẠN 1: Server-side date filtering
     ...(params.dateRange?.[0] && { date_from: params.dateRange[0].format('YYYY-MM-DD') }),

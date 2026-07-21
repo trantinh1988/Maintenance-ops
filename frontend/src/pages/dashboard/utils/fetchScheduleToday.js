@@ -39,6 +39,7 @@ export async function fetchScheduleToday({ backoffUntilRef } = {}) {
       page_size: 100,
       cache_ttl: 120,
       active_on: todayStr,
+      full: 1, // Cần daily_staffing để expand NV theo ngày
     }
     const paginationOpts = { pageSize: 100, maxPages: 10 }
 

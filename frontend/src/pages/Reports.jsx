@@ -597,6 +597,8 @@ const Reports = () => {
         params.page_size = 100 // Khớp backend max_page_size=100
         // Không lấy dữ liệu được tạo từ trang "Kế hoạch thực hiện"
         params.exclude_from_execution_plan = 1
+        // Cần daily_staffing để expand NV theo ngày (list mặc định đã bỏ field này)
+        params.full = 1
         // GIAI ĐOẠN 1: Add server-side date filtering
         if (dateRange && dateRange.length === 2) {
           params.date_from = dateRange[0].format('YYYY-MM-DD')

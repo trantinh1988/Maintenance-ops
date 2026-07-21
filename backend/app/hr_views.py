@@ -72,19 +72,18 @@ def _can_access_hr_attendance(user, *, write=False):
     """
     Quyền tab Chấm công / Ngoài giờ OT.
     - admin / manager: đầy đủ
-    - role HR (hoặc role tùy chỉnh) có hr_attendance.view|edit|create
-    Sync OT cần quyền view (tab tự sync khi mở).
+    - đọc: hr_attendance.view
+    - ghi (sửa ô / init / bulk): hr_attendance.edit hoặc create
+    Sync OT chỉ cần view (tab tự sync khi mở).
     """
     if _is_admin_or_manager(user):
-        return True
-    if _user_has_module_action(user, 'hr_attendance', 'view'):
         return True
     if write:
         return (
             _user_has_module_action(user, 'hr_attendance', 'edit')
             or _user_has_module_action(user, 'hr_attendance', 'create')
         )
-    return False
+    return _user_has_module_action(user, 'hr_attendance', 'view')
 
 
 class IsAdminOrManager(IsAuthenticated):
@@ -194,9 +193,11 @@ class TimesheetViewSet(viewsets.ModelViewSet):
     Bảng chấm công.
     GET ?year=2026&month=7             → toàn bộ tháng (tất cả nhân viên)
     GET ?year=2026&month=7&employee=5  → 1 nhân viên
+
+    Quyền: admin/manager hoặc role có hr_attendance (vd. HR).
     """
     serializer_class = TimesheetSerializer
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [IsHRAttendanceAccess]
     pagination_class = None   # Matrix cần toàn bộ records trong tháng
     filter_backends = []      # Tự filter thủ công trong get_queryset()
 
@@ -261,7 +262,7 @@ class TimesheetViewSet(viewsets.ModelViewSet):
         Khởi tạo bảng công cho tháng. Chỉ tạo các ô chưa tồn tại.
         Trả thêm timesheets (matrix gọn) để FE không cần GET lại.
         """
-        if not _is_admin_or_manager(request.user):
+        if not _can_access_hr_attendance(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         year = request.data.get('year')
@@ -290,7 +291,7 @@ class TimesheetViewSet(viewsets.ModelViewSet):
         Body: { "updates": [{"id": 1, "status": "LEAVE", "note": "..."}, ...] }
         Cập nhật nhiều ô một lần (cho UX click nhanh trên bảng).
         """
-        if not _is_admin_or_manager(request.user):
+        if not _can_access_hr_attendance(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         updates = request.data.get('updates', [])
@@ -329,9 +330,11 @@ class PublicHolidayViewSet(viewsets.ModelViewSet):
     GET  ?year=2026&month=7  → danh sách ngày lễ trong tháng
     POST { "date": "2026-09-02", "name": "Quốc khánh" }
     DELETE /api/hr/holidays/{id}/
+
+    Quyền: admin/manager hoặc role có hr_attendance.
     """
     serializer_class = PublicHolidaySerializer
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [IsHRAttendanceAccess]
     pagination_class = None
     filter_backends = []
     http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
@@ -377,9 +380,11 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
     """
     Đơn nghỉ phép.
     GET ?year=2026&month=7&status=APPROVED
+
+    Quyền: admin/manager hoặc role có hr_attendance.
     """
     serializer_class = LeaveRequestSerializer
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [IsHRAttendanceAccess]
     pagination_class = None
     filter_backends = []
 
@@ -427,7 +432,7 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
         POST /api/hr/leave-requests/{id}/approve/
         Duyệt đơn nghỉ phép → signal tự động cập nhật Timesheet.
         """
-        if not _is_admin_or_manager(request.user):
+        if not _can_access_hr_attendance(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         leave = self.get_object()
@@ -445,7 +450,7 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='reject')
     def reject(self, request, pk=None):
         """POST /api/hr/leave-requests/{id}/reject/ + Body: {"reason": "..."}"""
-        if not _is_admin_or_manager(request.user):
+        if not _can_access_hr_attendance(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         leave = self.get_object()
@@ -637,7 +642,8 @@ class OvertimeRecordViewSet(viewsets.ReadOnlyModelViewSet):
         Body: { "year": 2026, "month": 7 }   (optional)
         Quét Lịch công tác → cập nhật bảng OT.
         """
-        if not _can_access_hr_attendance(request.user, write=True):
+        # Auto-sync khi mở tab — chỉ cần quyền xem
+        if not _can_access_hr_attendance(request.user, write=False):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         year = request.data.get('year')
