@@ -24,7 +24,7 @@ import {
   PrinterOutlined,
   TeamOutlined,
 } from '@ant-design/icons'
-import api, { getResponseData, getAllPaginatedData } from '../utils/api'
+import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
@@ -53,15 +53,18 @@ import {
   getZoneForBuilding as resolveZoneForBuilding,
 } from './assignments/buildingTreeUtils'
 import {
-  mergeTasksForDuplicateCheck,
-  findDuplicateMaintenanceTasks,
-} from './assignments/assignmentDuplicateUtils'
-import {
   calculateMaintenanceDot,
   getDotMismatchError,
 } from './assignments/maintenanceDotUtils'
+import {
+  buildPersonnelTaskListParams,
+  fetchPersonnelTasksPage,
+  fetchPersonnelTasksFilterMeta,
+  fetchPersonnelTasksForExport,
+  checkMaintenanceDuplicate,
+} from './assignments/assignmentListApi'
 import { useAssignmentLookups } from './assignments/hooks/useAssignmentLookups'
-import { useDuplicateTasksCache } from './assignments/hooks/useDuplicateTasksCache'
+import { useMaintenanceDuplicateWarning } from './assignments/hooks/useMaintenanceDuplicateWarning'
 import DispatchTableCard from '../components/workDispatch/DispatchTableCard'
 import { useModulePermission } from '../hooks/useModulePermission'
 import './assignments/assignmentsPage.css'
@@ -105,10 +108,8 @@ const Assignments = () => {
     allBuildings,
     setAllBuildings,
   } = useAssignmentLookups({ isIncidentPage })
-  const duplicateWorkType = isMaintenancePage ? 'maintenance' : null
-  const { tasks, fetchTasks, upsertTasks, removeTask } = useDuplicateTasksCache({
-    workType: duplicateWorkType,
-  })
+  const [listTotal, setListTotal] = useState(0)
+  const [availableDots, setAvailableDots] = useState([])
   const [maintenanceSchedules, setMaintenanceSchedules] = useState([])
   const [maintenancePlans, setMaintenancePlans] = useState([])
   const [maintenancePlanItems, setMaintenancePlanItems] = useState([])
@@ -126,6 +127,19 @@ const Assignments = () => {
   const watchedSystemTypeIds = Form.useWatch('system_type_ids', form)
   const watchedSystemTypeId = Form.useWatch('system_type_id', form)
   const watchedDot = Form.useWatch('so_thu_tu_dot', form)
+  const watchedTaskId = Form.useWatch('task_id', form)
+  const formSystemTypeId =
+    (Array.isArray(watchedSystemTypeIds) && watchedSystemTypeIds.length > 0
+      ? watchedSystemTypeIds[0]
+      : null) || watchedSystemTypeId
+  const { duplicateWarning: formDuplicateWarning } =
+    useMaintenanceDuplicateWarning({
+      enabled: modalVisible && isMaintenancePage,
+      buildingId: watchedBuilding || selectedBuildingInModal,
+      systemTypeId: formSystemTypeId,
+      soThuTuDot: watchedDot,
+      excludeTaskId: watchedTaskId || editingAssignment?.id,
+    })
   const [filters, setFilters] = useState(() => buildDefaultFiltersByRoute({ isMaintenancePage, isIncidentPage }))
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [viewingAssignment, setViewingAssignment] = useState(null)
@@ -162,6 +176,7 @@ const Assignments = () => {
   const inspectionImageInputRef = useRef(null)
   const assignmentsFetchIdRef = useRef(0)
   const editStaffingFetchIdRef = useRef(0)
+  const filtersKeyRef = useRef('')
 
   useEffect(() => {
     // Đồng bộ filter theo route để tránh "lọc sót" do giữ lại filter của trang trước.
@@ -173,14 +188,62 @@ const Assignments = () => {
     })
   }, [location.pathname, isMaintenancePage, isIncidentPage])
 
-  useEffect(() => {
-    // Reset pagination về trang 1 khi filter thay đổi
-    setPagination(prev => ({ current: 1, pageSize: prev.pageSize }))
-  }, [filters.category, filters.zone, filters.building, filters.system_type, filters.leader, filters.user, filters.status, filters.search, filters.date_range, filters.work_type])
+  const filtersKey = useMemo(() => JSON.stringify({
+    work_type: filters.work_type,
+    category: filters.category,
+    zone: filters.zone,
+    building: filters.building,
+    system_type: filters.system_type,
+    dot: filters.dot,
+    leader: filters.leader,
+    user: filters.user,
+    status: filters.status,
+    search: filters.search,
+    date_range: filters.date_range
+      ? [
+          filters.date_range[0]?.format?.('YYYY-MM-DD'),
+          filters.date_range[1]?.format?.('YYYY-MM-DD'),
+        ]
+      : null,
+    year: activeOperatingYear,
+  }), [filters, activeOperatingYear])
 
   useEffect(() => {
-    fetchAssignments()
-  }, [filters, activeOperatingYear])
+    const filtersChanged = filtersKeyRef.current !== filtersKey
+    filtersKeyRef.current = filtersKey
+    if (filtersChanged && pagination.current !== 1) {
+      setPagination((prev) => ({ ...prev, current: 1 }))
+      return
+    }
+    fetchAssignments({
+      page: filtersChanged ? 1 : pagination.current,
+      pageSize: pagination.pageSize,
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchAssignments closes over latest filters/sort
+  }, [filtersKey, pagination.current, pagination.pageSize, sortState.field, sortState.order])
+
+  useEffect(() => {
+    if (!isMaintenancePage) {
+      setAvailableDots([])
+      return undefined
+    }
+    const params = buildPersonnelTaskListParams({
+      filters,
+      activeOperatingYear,
+      pagination: { current: 1, pageSize: 10 },
+      sortState,
+    })
+    let cancelled = false
+    fetchPersonnelTasksFilterMeta(params)
+      .then((dots) => {
+        if (!cancelled) setAvailableDots(dots)
+      })
+      .catch(() => {
+        if (!cancelled) setAvailableDots([])
+      })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtersKey, isMaintenancePage])
 
   // Khi mở modal "Sửa phân công" (bảo trì), đảm bảo công trình có system_types trong allBuildings để dropdown "Hệ thống" hiển thị
   useEffect(() => {
@@ -206,7 +269,7 @@ const Assignments = () => {
       .catch(() => {})
   }, [modalVisible, editingAssignment?.id, editingAssignment?.building, isMaintenancePage])
 
-  const fetchAssignments = async () => {
+  const fetchAssignments = async ({ page, pageSize } = {}) => {
     const fetchId = assignmentsFetchIdRef.current + 1
     assignmentsFetchIdRef.current = fetchId
 
@@ -214,64 +277,25 @@ const Assignments = () => {
 
     try {
       setLoading(true)
-
-      const params = {
-        work_type: filters.work_type,
-        building: filters.building,
-        status: filters.status,
-        system_type: filters.system_type,
-        leader: filters.leader,
-        // Không lấy dữ liệu được tạo từ trang "Kế hoạch thực hiện"
-        exclude_from_execution_plan: 1,
-      }
-      if (activeOperatingYear) params.operating_year = activeOperatingYear
-
-      // Add date range if selected
-      if (filters.date_range && filters.date_range.length === 2) {
-        params.execution_date_after = filters.date_range[0].format('YYYY-MM-DD')
-        params.execution_date_before = filters.date_range[1].format('YYYY-MM-DD')
-      }
-
-      // Server-side filters (đã migrate từ client-side):
-      // - category → building__parent__parent_id
-      // - zone    → building__parent_id
-      // - dot     → so_thu_tu_dot (exact match)
-      // - user    → assignments__user_id (với .distinct() phía server)
-      if (filters.category) params.category = filters.category
-      if (filters.zone) params.zone = filters.zone
-      if (filters.dot) params.so_thu_tu_dot = filters.dot
-      if (filters.user) params.user = filters.user
-      
-      let data = await getAllPaginatedData('/personnel/tasks/', params, {
-        pageSize: 50,
-        maxPages: 200,
-        maxRetries: 2,
-        skipConcurrencyQueue: true,
+      const params = buildPersonnelTaskListParams({
+        filters,
+        activeOperatingYear,
+        pagination,
+        sortState,
+        page,
+        pageSize,
       })
-
-      if (isStale()) return
-      
-      // Safety net: loại bỏ bản ghi từ "Kế hoạch thực hiện" (backend đã lọc, đây là double-check)
-      data = (Array.isArray(data) ? data : []).filter(item => !item.from_execution_plan)
-
-      // Client-side search
-      if (filters.search) {
-        const searchLower = filters.search.toLowerCase()
-        data = data.filter(item =>
-          item.building_name?.toLowerCase().includes(searchLower) ||
-          item.leader_name?.toLowerCase().includes(searchLower) ||
-          item.description?.toLowerCase().includes(searchLower)
-        )
-      }
-      // Sort hiển thị do sortedAssignments (useMemo) — tránh sort kép tại đây
+      const { results, total } = await fetchPersonnelTasksPage(params)
 
       if (isStale()) return
 
-      setAssignments(data)
+      setAssignments(results)
+      setListTotal(total)
     } catch (error) {
       if (isStale()) return
       message.error('Lỗi khi tải danh sách phân công')
       setAssignments([])
+      setListTotal(0)
     } finally {
       if (!isStale()) {
         setLoading(false)
@@ -312,10 +336,9 @@ const Assignments = () => {
     }
   }
 
-  // Lazy-load: chỉ khi mở modal Add/Edit trên trang bảo trì (đợt / duplicate check)
+  // Lazy-load: chỉ khi mở modal Add/Edit trên trang bảo trì (đợt / validate kế hoạch)
   const fetchModalData = () => {
     if (!isMaintenancePage) return
-    fetchTasks()
     fetchMaintenanceSchedules()
     fetchMaintenancePlans()
     fetchMaintenancePlanItems()
@@ -342,11 +365,6 @@ const Assignments = () => {
   const getBuildingsByCategory = useCallback(
     (categoryId) => collectBuildingsByCategory(buildingsTree, categoryId),
     [buildingsTree],
-  )
-
-  const tasksForDuplicateCheck = useMemo(
-    () => mergeTasksForDuplicateCheck(assignments, tasks),
-    [assignments, tasks],
   )
 
   // Tự động điền đợt khi form bảo trì đủ building + hệ thống + ngày (tránh setFieldsValue trong render)
@@ -385,19 +403,11 @@ const Assignments = () => {
     form,
   ])
 
-  // Tính toán danh sách đợt từ assignments
-  const availableDots = useMemo(() => {
-    const dots = [...new Set(assignments.map(a => a.so_thu_tu_dot).filter(Boolean))]
-    return dots.sort((a, b) => a - b)
-  }, [assignments])
-
   // Các sự cố đã được phân công hoặc đã hoàn thành - ẩn khỏi dropdown khi tạo mới
   // Gồm: (1) có personnel task, (2) task trạng thái Hoàn thành, (3) incident đã resolved/closed
   // Khi sửa: vẫn hiển thị sự cố đang được sửa (editingAssignment.incident_id)
   const assignedIncidentIds = useMemo(() => {
-    // Dùng assignments (không dùng tasks) vì:
-    // - Trang sự cố (/assignments/list): assignments đã lấy toàn bộ incident tasks (không lọc date)
-    // - Trang bảo trì (/assignments/add): dropdown sự cố không hiển thị (gated bởi isIncidentPage)
+    // Dùng assignments trang hiện tại + meta trên incidents (list) để ẩn sự cố đã phân công
     const ids = new Set()
     assignments.forEach(t => {
       if (t.work_type === 'incident') {
@@ -405,8 +415,13 @@ const Assignments = () => {
         if (incId) ids.add(incId)
       }
     })
+    ;(incidents || []).forEach((inc) => {
+      if (inc?.urgent_work_status || (inc?.urgent_work_employees && inc.urgent_work_employees.length > 0)) {
+        if (inc.id) ids.add(inc.id)
+      }
+    })
     return ids
-  }, [assignments])
+  }, [assignments, incidents])
 
   // Sự cố đã xử lý xong — không cho chọn khi tạo phân công mới
   const completedIncidentStatuses = ['resolved', 'closed']
@@ -569,7 +584,6 @@ const Assignments = () => {
     try {
       await api.delete(`/personnel/tasks/${id}/`)
       message.success('Xóa phân công thành công')
-      removeTask(id)
       fetchAssignments()
     } catch (error) {
       message.error('Lỗi khi xóa phân công')
@@ -967,15 +981,40 @@ const Assignments = () => {
     ]
   }
 
-  const handleExportExcel = () => {
-    if (sortedAssignments.length === 0) {
-      message.warning('Không có dữ liệu để xuất')
-      return
+  const loadExportAssignments = async () => {
+    const hide = message.loading('Đang tải dữ liệu xuất...', 0)
+    try {
+      const params = buildPersonnelTaskListParams({
+        filters,
+        activeOperatingYear,
+        pagination: { current: 1, pageSize: 100 },
+        sortState,
+      })
+      const data = await fetchPersonnelTasksForExport(params, { pageSize: 100, maxPages: 100 })
+      if (!data.length) {
+        message.warning('Không có dữ liệu để xuất')
+        return null
+      }
+      if (data.length >= 100 * 100) {
+        message.warning('Đã xuất tối đa 10.000 bản ghi theo bộ lọc hiện tại')
+      }
+      return data
+    } catch (error) {
+      console.error(error)
+      message.error('Lỗi khi tải dữ liệu xuất')
+      return null
+    } finally {
+      hide()
     }
+  }
+
+  const handleExportExcel = async () => {
+    const exportData = await loadExportAssignments()
+    if (!exportData) return
 
     try {
       const headers = getListExportHeaders()
-      const rows = buildListExportRows(sortedAssignments)
+      const rows = buildListExportRows(exportData)
       const { title, filename } = getListExportMeta()
 
       const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
@@ -1023,10 +1062,8 @@ const Assignments = () => {
   }
 
   const handleExportPDF = async () => {
-    if (sortedAssignments.length === 0) {
-      message.warning('Không có dữ liệu để xuất')
-      return
-    }
+    const exportData = await loadExportAssignments()
+    if (!exportData) return
 
     try {
       const printWindow = window.open('', '_blank')
@@ -1062,9 +1099,9 @@ const Assignments = () => {
         </head>
         <body>
           ${headerHtml}
-          ${buildListExportTableHtml(sortedAssignments)}
+          ${buildListExportTableHtml(exportData)}
           <div class="footer">
-            <p>Trang 1 | Tổng số bản ghi: ${sortedAssignments.length}</p>
+            <p>Trang 1 | Tổng số bản ghi: ${exportData.length}</p>
           </div>
         </body>
         </html>
@@ -1286,33 +1323,21 @@ const Assignments = () => {
     if (isMaintenancePage && values.building && systemTypeIdsForValidation.length > 0 && values.so_thu_tu_dot) {
       const buildingId = values.building
       const dot = values.so_thu_tu_dot
-      const selectedZone = values.zone || selectedZoneInModal
-      
-      // Nếu không có zone, lấy từ building
-      const buildingZone = getZoneForBuilding(buildingId)
-      const zoneToCheck = selectedZone || buildingZone
-      
-      if (!zoneToCheck) {
-        console.warn('Không thể xác định zone để kiểm tra duplicate')
-      } else {
-        // Kiểm tra từng system type — gộp assignments + cache tasks (đủ khi filter list hẹp)
-        const allTasksToCheck = tasksForDuplicateCheck
-        for (const systemTypeId of systemTypeIdsForValidation) {
-          const existingTasks = findDuplicateMaintenanceTasks({
-            tasks: allTasksToCheck,
-            buildingId,
-            systemTypeId,
-            dot,
-            zoneToCheck,
-            excludeTaskId: isEditing ? editingTaskId : null,
-            getZoneForBuilding,
+      for (const systemTypeId of systemTypeIdsForValidation) {
+        try {
+          const result = await checkMaintenanceDuplicate({
+            building: buildingId,
+            systemType: systemTypeId,
+            soThuTuDot: dot,
+            excludeId: isEditing ? editingTaskId : null,
           })
-          
-          if (existingTasks.length > 0) {
+          if (result?.exists) {
             const systemTypeName = systemTypes.find(st => st.id === systemTypeId)?.name || systemTypeId
             message.error(`Công việc bảo trì đã tồn tại với cùng Khu vực -> Công trình -> Hệ thống "${systemTypeName}" -> Đợt ${dot}`)
             return
           }
+        } catch (_) {
+          // Nếu API check lỗi, để backend chặn khi create/update
         }
       }
     }
@@ -1382,7 +1407,6 @@ const Assignments = () => {
         }
         
         closeAssignmentDrawer()
-        if (response.data) upsertTasks(response.data)
         fetchAssignments()
       } catch (error) {
         console.error('Error updating assignment:', error)
@@ -1479,7 +1503,6 @@ const Assignments = () => {
         
         if (createdTasks.length > 0) {
           message.success(`Đã tạo ${createdTasks.length}/${systemTypeIdsArray.length} phân công thành công`)
-          upsertTasks(createdTasks)
           await fetchAssignments()
           if (keepOpen) {
             resetFormForNextCreate(values)
@@ -1543,7 +1566,6 @@ const Assignments = () => {
         message.warning(response.data.warning)
       }
       
-      if (response.data) upsertTasks(response.data)
       fetchAssignments()
       if (keepOpen) {
         resetFormForNextCreate(values)
@@ -1640,42 +1662,8 @@ const Assignments = () => {
     return colors[status] || 'default'
   }
 
-  // Phân trang thủ công: slice data và dùng thanh phân trang tùy chỉnh (tránh bug dropdown của Table)
-  const sortedAssignments = useMemo(() => {
-    const list = Array.isArray(assignments) ? assignments.slice() : []
-
-    const getTime = (obj, field) => {
-      const v = obj?.[field]
-      if (!v) return null
-      const t = dayjs(v)
-      return t.isValid() ? t.valueOf() : null
-    }
-
-    const compare = (a, b, field, order) => {
-      const sortField = field === 'date_range' ? 'execution_date' : field
-      const aVal = getTime(a, sortField)
-      const bVal = getTime(b, sortField)
-      if (aVal === null && bVal === null) return 0
-      if (aVal === null) return 1
-      if (bVal === null) return -1
-      return order === 'ascend' ? aVal - bVal : bVal - aVal
-    }
-
-    list.sort((a, b) => {
-      // Khi user chọn sort theo cột thì dùng sortState; không thì mặc định giảm dần theo Ngày thực hiện
-      const primary =
-        sortState.field && sortState.order
-          ? compare(a, b, sortState.field, sortState.order)
-          : 0
-      if (primary !== 0) return primary
-      // Mặc định: Ngày thực hiện giảm dần (mới nhất trước)
-      const execFallback = compare(a, b, 'execution_date', 'descend')
-      if (execFallback !== 0) return execFallback
-      return compare(a, b, 'created_at', 'descend')
-    })
-
-    return list
-  }, [assignments, sortState.field, sortState.order])
+  // Server đã sắp xếp; giữ reference ổn định cho Table
+  const sortedAssignments = assignments
 
   const tablePageSize = Number(pagination.pageSize) || 10
   const tableCurrent = Number(pagination.current) || 1
@@ -1823,14 +1811,14 @@ const Assignments = () => {
                 if (field && order) {
                   setSortState({ field, order })
                 } else if (field && !order) {
-                  setSortState({ field: 'execution_date', order: 'descend' })
+                  setSortState({ field: null, order: null })
                 }
               }
             }}
             pagination={{
               current: tableCurrent,
               pageSize: tablePageSize,
-              total: sortedAssignments.length,
+              total: listTotal,
               showSizeChanger: true,
               pageSizeOptions: [10, 20, 50, 100],
               showTotal: (total, range) =>
@@ -1882,14 +1870,14 @@ const Assignments = () => {
                 if (field && order) {
                   setSortState({ field, order })
                 } else if (field && !order) {
-                  setSortState({ field: 'execution_date', order: 'descend' })
+                  setSortState({ field: null, order: null })
                 }
               }
             }}
             pagination={{
               current: tableCurrent,
               pageSize: tablePageSize,
-              total: sortedAssignments.length,
+              total: listTotal,
               showSizeChanger: true,
               pageSizeOptions: [10, 20, 50, 100],
               showTotal: (total, range) =>
@@ -2404,34 +2392,8 @@ const Assignments = () => {
                 const mismatchError = getDotMismatchError(currentDot, calculatedDot)
                 const dotValidationError = mismatchError || baseDotError
                 // Auto-set đợt: useEffect trên watched fields (không setState trong render)
-                
-                // Kiểm tra công việc đã tồn tại chưa (Khu vực -> Công trình -> Hệ thống -> Đợt)
-                let duplicateWarning = null
-                if (buildingId && systemTypeId) {
-                  const dotToCheck = currentDot || calculatedDot
-                  const selectedZone = getFieldValue('zone') || selectedZoneInModal
-                  
-                  // Lấy zone của building đã chọn (fallback nếu không có selectedZone)
-                  const buildingZone = getZoneForBuilding(buildingId)
-                  const zoneToCheck = selectedZone || buildingZone
-                  
-                  if (dotToCheck && zoneToCheck) {
-                    const editingTaskIdInForm = getFieldValue('task_id')
-                    const existingTasks = findDuplicateMaintenanceTasks({
-                      tasks: tasksForDuplicateCheck,
-                      buildingId,
-                      systemTypeId,
-                      dot: dotToCheck,
-                      zoneToCheck,
-                      excludeTaskId: editingTaskIdInForm,
-                      getZoneForBuilding,
-                    })
-                    
-                    if (existingTasks.length > 0) {
-                      duplicateWarning = 'Đã tồn tại công việc cùng Khu vực → Công trình → Hệ thống → Đợt'
-                    }
-                  }
-                }
+                // Cảnh báo trùng: hook useMaintenanceDuplicateWarning (API check-duplicate)
+                const duplicateWarning = formDuplicateWarning
                 
                 return (
                   <Form.Item

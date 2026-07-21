@@ -94,3 +94,29 @@ class PersonnelTaskListSerializerTests(TestCase):
         view.action = 'retrieve'
         view.request = slim_request
         self.assertIs(view.get_serializer_class(), PersonnelTaskSerializer)
+
+    def test_check_duplicate_helper_finds_existing_task(self):
+        from app.models import SystemType
+
+        st = SystemType.objects.create(name=f'ST-{self.task.id}', code=f'st-{self.task.id}')
+        self.task.system_type = st
+        self.task.so_thu_tu_dot = 2
+        self.task.status = 'active'
+        self.task.save(update_fields=['system_type', 'so_thu_tu_dot', 'status'])
+
+        view = PersonnelTaskViewSet()
+        found = view._find_duplicate_maintenance_task(
+            self.building.id, st.id, 2, exclude_id=None,
+        )
+        self.assertIsNotNone(found)
+        self.assertEqual(found.id, self.task.id)
+
+        missing = view._find_duplicate_maintenance_task(
+            self.building.id, st.id, 99, exclude_id=None,
+        )
+        self.assertIsNone(missing)
+
+        excluded = view._find_duplicate_maintenance_task(
+            self.building.id, st.id, 2, exclude_id=self.task.id,
+        )
+        self.assertIsNone(excluded)

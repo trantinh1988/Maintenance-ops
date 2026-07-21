@@ -5323,7 +5323,9 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     parser_classes = (JSONParser, MultiPartParser, FormParser)
     pagination_class = PersonnelTaskPagination
     filterset_fields = ['building', 'work_type', 'status', 'leader', 'system_type', 'so_thu_tu_dot']
-    search_fields = ['description', 'building__name', 'building__code']
+    search_fields = ['description', 'building__name', 'building__code', 'leader__full_name']
+    ordering_fields = ['execution_date', 'end_date', 'created_at', 'so_thu_tu_dot', 'status', 'id']
+    ordering = ['-execution_date', '-created_at']
 
     def get_serializer_class(self):
         if self.action == 'list' and not _wants_full_payload(self.request):
@@ -5364,6 +5366,10 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             queryset = PersonnelTask.objects.select_related(
                 'building', 'building__parent', 'building__parent__parent', 'leader', 'system_type', 'incident'
             ).prefetch_related(*list_prefetch)
+        elif self.action in ('filter_meta', 'check_duplicate'):
+            queryset = PersonnelTask.objects.select_related(
+                'building', 'building__parent', 'building__parent__parent', 'leader', 'system_type', 'incident'
+            )
         else:
             queryset = super().get_queryset()
         # Lịch công tác không hiển thị task tạo từ Kế hoạch thực hiện (khi client gửi exclude_from_execution_plan=1)
@@ -5577,6 +5583,56 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         if cache_ttl > 0:
             _cache_set_safe(cache_key, payload, timeout=cache_ttl)
         return Response(payload)
+
+    @action(detail=False, methods=['get'], url_path='filter-meta')
+    def filter_meta(self, request):
+        """Meta nhẹ cho bộ lọc (distinct đợt) — không trả danh sách task."""
+        qs = self.filter_queryset(self.get_queryset())
+        dots = list(
+            qs.exclude(so_thu_tu_dot__isnull=True)
+            .order_by('so_thu_tu_dot')
+            .values_list('so_thu_tu_dot', flat=True)
+            .distinct()
+        )
+        return Response({'dots': dots})
+
+    @action(detail=False, methods=['get'], url_path='check-duplicate')
+    def check_duplicate(self, request):
+        """Kiểm tra trùng phân công bảo trì: công trình + hệ thống + đợt."""
+        building_id = request.query_params.get('building')
+        system_type_id = request.query_params.get('system_type')
+        so_thu_tu_dot = request.query_params.get('so_thu_tu_dot')
+        exclude_id = request.query_params.get('exclude_id')
+        try:
+            building_id = int(building_id) if building_id not in (None, '') else None
+            system_type_id = int(system_type_id) if system_type_id not in (None, '') else None
+            so_thu_tu_dot = int(so_thu_tu_dot) if so_thu_tu_dot not in (None, '') else None
+            exclude_id = int(exclude_id) if exclude_id not in (None, '') else None
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': 'building, system_type, so_thu_tu_dot must be integers'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not (building_id and system_type_id and so_thu_tu_dot):
+            return Response({'exists': False})
+
+        task = self._find_duplicate_maintenance_task(
+            building_id,
+            system_type_id,
+            so_thu_tu_dot,
+            exclude_id=exclude_id,
+        )
+        if not task:
+            return Response({'exists': False})
+        return Response({
+            'exists': True,
+            'id': task.id,
+            'building': task.building_id,
+            'system_type': task.system_type_id,
+            'so_thu_tu_dot': task.so_thu_tu_dot,
+            'status': task.status,
+        })
 
     @action(detail=True, methods=['get', 'put'], url_path='daily-staffing')
     def daily_staffing(self, request, pk=None):

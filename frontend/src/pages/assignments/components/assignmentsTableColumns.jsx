@@ -69,12 +69,7 @@ export const buildAssignmentsColumns = ({
     key: 'created_at',
     render: (date) => (date ? dayjs(date).format('DD/MM/YYYY') : '-'),
     width: '8%',
-    sorter: (a, b) => {
-      if (!a.created_at && !b.created_at) return 0
-      if (!a.created_at) return 1
-      if (!b.created_at) return -1
-      return dayjs(b.created_at).valueOf() - dayjs(a.created_at).valueOf()
-    },
+    sorter: true,
     sortOrder: sortState.field === 'created_at' ? sortState.order : null,
   }
 
@@ -116,12 +111,7 @@ export const buildAssignmentsColumns = ({
     key: 'execution_date',
     render: (date) => (date ? dayjs(date).format(DATE_TIME_FMT) : '-'),
     width: '10%',
-    sorter: (a, b) => {
-      if (!a.execution_date && !b.execution_date) return 0
-      if (!a.execution_date) return 1
-      if (!b.execution_date) return -1
-      return dayjs(b.execution_date).valueOf() - dayjs(a.execution_date).valueOf()
-    },
+    sorter: true,
     sortOrder: sortState.field === 'execution_date' ? sortState.order : null,
   }
 
@@ -131,12 +121,8 @@ export const buildAssignmentsColumns = ({
     key: 'end_date',
     render: (date) => (date ? dayjs(date).format(DATE_TIME_FMT) : '-'),
     width: '10%',
-    sorter: (a, b) => {
-      if (!a.end_date && !b.end_date) return 0
-      if (!a.end_date) return 1
-      if (!b.end_date) return -1
-      return dayjs(b.end_date).valueOf() - dayjs(a.end_date).valueOf()
-    },
+    sorter: true,
+    sortOrder: sortState.field === 'end_date' ? sortState.order : null,
   }
 
   const leaderColumn = {
@@ -316,12 +302,7 @@ export const buildAssignmentsColumns = ({
       key: 'date_range',
       width: 132,
       className: 'assignments-col-date',
-      sorter: (a, b) => {
-        if (!a.execution_date && !b.execution_date) return 0
-        if (!a.execution_date) return 1
-        if (!b.execution_date) return -1
-        return dayjs(b.execution_date).valueOf() - dayjs(a.execution_date).valueOf()
-      },
+      sorter: true,
       sortOrder: sortState.field === 'date_range' || sortState.field === 'execution_date' ? sortState.order : null,
       render: renderDateRangeCell,
     },
@@ -424,12 +405,7 @@ export const buildAssignmentsColumns = ({
       key: 'date_range',
       width: 130,
       className: 'assignments-col-date',
-      sorter: (a, b) => {
-        if (!a.execution_date && !b.execution_date) return 0
-        if (!a.execution_date) return 1
-        if (!b.execution_date) return -1
-        return dayjs(b.execution_date).valueOf() - dayjs(a.execution_date).valueOf()
-      },
+      sorter: true,
       sortOrder: sortState.field === 'date_range' || sortState.field === 'execution_date' ? sortState.order : null,
       render: renderDateRangeCell,
     },
