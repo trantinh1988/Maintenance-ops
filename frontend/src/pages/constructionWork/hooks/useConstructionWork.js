@@ -24,7 +24,6 @@ import {
   daysToCheckedMap,
   seedCheckedForRange,
   pruneCheckedToDates,
-  hasAnyDailyAssignment,
 } from '../../assignments/staffingUtils'
 
 /** Vai trò được chọn làm Người phụ trách (Hạng mục nhỏ) */
@@ -597,10 +596,8 @@ export function useConstructionWork() {
 
   const handleSubmit = async (values) => {
     try {
-      if (!hasAnyDailyAssignment(dailyStaffingChecked)) {
-        message.error('Vui lòng phân công ít nhất một nhân viên theo ngày')
-        return
-      }
+      // Cho phép tạo/cập nhật chỉ với Mã công trình + Công trình;
+      // phân công NV theo ngày có thể bổ sung sau.
       const dateCols = enumerateTaskDates(values.start_date, values.end_date || values.start_date)
       const staffingUserIds = unionUserIdsFromChecked(dailyStaffingChecked)
       const staffingDays = gridToDaysPayload(dateCols, staffingUserIds, dailyStaffingChecked)

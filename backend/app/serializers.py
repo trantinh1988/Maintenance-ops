@@ -21,7 +21,7 @@ from .models import (
     ProjectTaskDocument, ProjectFile, ProjectScheduleDependency, ProjectScheduleLog,
     ProjectBaseline, ProjectBaselineItem,
     MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, ConstructionWorkFile, WarrantyProject,
-    Backup, BackupSchedule, LoginHistory, SystemLog, AdminActivityEvent,
+    Backup, BackupSchedule, LoginHistory, SystemLog, AdminActivityEvent, BellEvent,
     WorkScheduleSettings,
     Timesheet, LeaveRequest, EmployeeKPI, LeaveBalance, OvertimeRecord, PublicHoliday,
 )
@@ -2219,6 +2219,18 @@ class AdminActivityEventSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'event_type', 'actor_id', 'actor_name', 'entity_type', 'entity_id',
             'entity_label', 'project_id', 'metadata', 'created_at',
+        ]
+        read_only_fields = fields
+
+
+class BellEventSerializer(serializers.ModelSerializer):
+    actor_id = serializers.IntegerField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = BellEvent
+        fields = [
+            'id', 'event_type', 'actor_id', 'actor_name', 'entity_type', 'entity_id',
+            'entity_label', 'metadata', 'created_at',
         ]
         read_only_fields = fields
 

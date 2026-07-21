@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Card,
   Table,
@@ -87,6 +87,7 @@ const buildDefaultFiltersByRoute = ({ isMaintenancePage, isIncidentPage }) => ({
 
 const Assignments = () => {
   const location = useLocation()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const isMaintenancePage = location.pathname === '/assignments/add'
@@ -653,10 +654,18 @@ const Assignments = () => {
     setViewModalVisible(true)
   }
 
-  // Deep-link: /assignments/add|list?id=123 → mở drawer chi tiết
+  // Deep-link nhẹ: /assignments/add|list?id=123&search=... → lọc list + mở drawer chi tiết
+  // Không nhảy page number / không tải full list — chỉ 1 GET theo id + search server-side.
   useEffect(() => {
     if (!isMaintenancePage && !isIncidentPage) return
+
+    const searchQ = searchParams.get('search')
     const raw = searchParams.get('id')
+
+    if (searchQ && !raw) {
+      setFilters((prev) => (prev.search === searchQ ? prev : { ...prev, search: searchQ }))
+    }
+
     if (!raw) {
       deepLinkHandledRef.current = null
       return
@@ -671,6 +680,31 @@ const Assignments = () => {
       try {
         const { data } = await api.get(`/personnel/tasks/${id}/`)
         if (cancelled || !data) return
+
+        // Đúng trang theo work_type (tránh mở nhầm /add vs /list)
+        const wantMaintenance = data.work_type === 'maintenance'
+        const wantIncident = data.work_type === 'incident'
+        if (wantMaintenance && !isMaintenancePage) {
+          const q = new URLSearchParams({ id: String(id) })
+          if (data.building_name) q.set('search', data.building_name)
+          else if (searchQ) q.set('search', searchQ)
+          navigate(`/assignments/add?${q.toString()}`, { replace: true })
+          return
+        }
+        if (wantIncident && !isIncidentPage) {
+          const q = new URLSearchParams({ id: String(id) })
+          if (data.building_name) q.set('search', data.building_name)
+          else if (searchQ) q.set('search', searchQ)
+          navigate(`/assignments/list?${q.toString()}`, { replace: true })
+          return
+        }
+
+        // Lọc nhẹ theo tên công trình để dòng xuất hiện trên trang 1 (server search)
+        const hint = data.building_name || data.description || searchQ
+        if (hint) {
+          setFilters((prev) => (prev.search === hint ? prev : { ...prev, search: hint }))
+        }
+        setActiveOperatingYear(null)
         handleView(data)
       } catch (err) {
         console.warn('[Assignments] deep-link task failed:', err)
@@ -679,6 +713,7 @@ const Assignments = () => {
         if (!cancelled) {
           const next = new URLSearchParams(searchParams)
           next.delete('id')
+          next.delete('search')
           setSearchParams(next, { replace: true })
         }
       }

@@ -10,6 +10,7 @@ from rest_framework.response import Response
 
 from .auth_views import CustomTokenObtainPairView
 from .admin_activity_views import AdminActivityFeedView
+from .bell_views import BellFeedView
 from .search_index_views import SearchIndexView, SearchLiveView
 from .views import (
     UserViewSet, RoleViewSet, DepartmentViewSet, OrganizationViewSet, BuildingViewSet, SystemTypeViewSet,
@@ -203,6 +204,7 @@ urlpatterns = [
     path('auth/login/', CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('admin-activity-feed/', AdminActivityFeedView.as_view(), name='admin-activity-feed'),
+    path('bell-feed/', BellFeedView.as_view(), name='bell-feed'),
     path('search-index/', SearchIndexView.as_view(), name='search-index'),
     path('search/', SearchLiveView.as_view(), name='search-live'),
     path('dashboard/home/', DashboardView.as_view({'get': 'home'}), name='dashboard-home'),

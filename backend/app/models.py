@@ -2595,6 +2595,44 @@ class AdminActivityEvent(models.Model):
 
 
 # =====================================================
+# BELL EVENT – Chuông thông báo tạo task mới (mọi user)
+# =====================================================
+BELL_EVENT_RETENTION_DAYS = 7
+BELL_EVENT_MAX_ROWS = 2000
+
+
+class BellEvent(models.Model):
+    EVENT_TYPE_CHOICES = [
+        ('incident_created', 'Tạo sự cố'),
+        ('repair_created', 'Tạo sửa chữa'),
+        ('project_created', 'Tạo dự án'),
+        ('construction_work_created', 'Tạo hạng mục nhỏ'),
+    ]
+
+    event_type = models.CharField(max_length=64, db_index=True, choices=EVENT_TYPE_CHOICES)
+    actor = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='bell_events',
+    )
+    actor_name = models.CharField(max_length=255, blank=True, default='')
+    entity_type = models.CharField(max_length=64, blank=True, default='')
+    entity_id = models.IntegerField(null=True, blank=True, db_index=True)
+    entity_label = models.CharField(max_length=512, blank=True, default='')
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'bell_events'
+        ordering = ['id']
+        indexes = [
+            models.Index(fields=['created_at'], name='bell_events_created_idx'),
+            models.Index(fields=['event_type', 'created_at'], name='bell_events_type_created_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.event_type} #{self.id} by {self.actor_name or "?"}'
+
+
+# =====================================================
 # SYSTEM LOG – Ghi nhận log hệ thống (thao tác trên Task)
 # =====================================================
 class SystemLog(models.Model):
