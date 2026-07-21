@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Empty, FloatButton, Input, Modal, Spin, Typography } from 'antd'
-import { RobotOutlined, SearchOutlined } from '@ant-design/icons'
+import { SearchOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { useSearchIndex } from './hooks/useSearchIndex'
 import { useFuseSearch } from './hooks/useFuseSearch'
 import SearchResultItem from './components/SearchResultItem'
 import { getEntityPath } from './lib/navigateToEntity'
+import './botSearch.css'
 
 const { Text } = Typography
 
 /**
  * Global FAB + Ctrl/Cmd+K offline search modal.
  * Mount once inside AppLayout (authenticated shell).
+ * FAB portal → document.body để không bị layout mobile cắt / đè.
  */
 export default function BotSearchWidget() {
   const navigate = useNavigate()
@@ -66,15 +69,22 @@ export default function BotSearchWidget() {
 
   if (!isAuthenticated) return null
 
+  const fab = !open ? (
+    <FloatButton
+      className="bot-search-fab"
+      icon={<SearchOutlined />}
+      type="primary"
+      tooltip={{ title: 'Tìm kiếm nhanh (Ctrl+K)', placement: 'left' }}
+      onClick={openModal}
+      aria-label="Tìm kiếm nhanh"
+    />
+  ) : null
+
   return (
     <>
-      <FloatButton
-        icon={<RobotOutlined />}
-        type="primary"
-        tooltip="Tìm kiếm nhanh (Ctrl+K)"
-        onClick={openModal}
-        style={{ right: 24, bottom: 24, zIndex: 1050 }}
-      />
+      {typeof document !== 'undefined' && fab
+        ? createPortal(fab, document.body)
+        : null}
 
       <Modal
         open={open}

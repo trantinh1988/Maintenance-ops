@@ -28,9 +28,10 @@ export function getEntityPath(item) {
     return q ? `/repairs?search=${q}&id=${id}` : `/repairs?id=${id}`
   }
 
-  // Dự án → trang chi tiết (mã trên title/search)
+  // Dự án → danh sách + lọc mã + mở modal chi tiết
   if (type === 'Dự án' && id != null) {
-    return `/projects/${id}`
+    const q = enc(search)
+    return q ? `/projects?search=${q}&id=${id}` : `/projects?id=${id}`
   }
 
   // Hạng mục nhỏ → modal + lọc mã công trình

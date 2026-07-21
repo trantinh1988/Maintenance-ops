@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Card,
   Table,
@@ -61,6 +61,7 @@ import {
   findBuildingPath,
 } from './projects/buildingHelpers'
 import { ProjectReportExportModal } from './projects/ProjectReportExport'
+import ProjectDetailModal from './projects/ProjectDetailModal'
 import { useAuthStore } from '../store/authStore'
 import { hasPermission } from '../utils/permissions'
 import { resolveProjectAccess } from './projects/permissions'
@@ -88,6 +89,8 @@ const STATUS_BORDER_COLORS = {
 
 const Projects = () => {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const deepLinkHandledRef = useRef(null)
   const user = useAuthStore((state) => state.user)
   const canCreateProject = hasPermission(user, 'projects', 'create')
   const projectAccessFor = (record) => resolveProjectAccess(user, [], record)
@@ -98,6 +101,9 @@ const Projects = () => {
   const [modalVisible, setModalVisible] = useState(false)
   const [editingProject, setEditingProject] = useState(null)
   const [form] = Form.useForm()
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailProject, setDetailProject] = useState(null)
   const [buildingsTree, setBuildingsTree] = useState([])
   const [users, setUsers] = useState([])
   const [selectedCategoryId, setSelectedCategoryId] = useState(null)
@@ -127,8 +133,9 @@ const Projects = () => {
       const behind = params.get('behind_schedule')
       const yearRaw = parseInt(params.get('year'), 10)
       const monthRaw = parseInt(params.get('month'), 10)
+      const search = params.get('search') || ''
       return {
-        search: '',
+        search,
         status: status || null,
         behind_schedule: behind === 'true' || behind === '1',
         year: Number.isFinite(yearRaw) ? yearRaw : null,
@@ -384,11 +391,50 @@ const Projects = () => {
         setExistingFiles([])
         message.warning('Không tải được danh sách tài liệu đính kèm')
       }
+      setDetailOpen(false)
       setModalVisible(true)
     } catch (error) {
       message.error('Không tải được thông tin dự án')
     }
   }
+
+  const openProjectDetail = useCallback(async (recordOrId) => {
+    const id = typeof recordOrId === 'object' ? recordOrId?.id : recordOrId
+    if (!id) return
+    setDetailOpen(true)
+    setDetailLoading(true)
+    try {
+      const response = await api.get(`/projects/${id}/`)
+      setDetailProject(getResponseObject(response) || (typeof recordOrId === 'object' ? recordOrId : null))
+    } catch {
+      message.error('Không tải được chi tiết dự án')
+      setDetailProject(typeof recordOrId === 'object' ? recordOrId : null)
+    } finally {
+      setDetailLoading(false)
+    }
+  }, [])
+
+  // FAB / deep-link: /projects?search=DH26/0890&id=18 → lọc list + mở modal chi tiết
+  useEffect(() => {
+    const searchQ = searchParams.get('search')
+    if (searchQ != null && searchQ !== '') {
+      setFilters((prev) => (prev.search === searchQ ? prev : { ...prev, search: searchQ }))
+      setPagination((p) => (p.current === 1 ? p : { ...p, current: 1 }))
+    }
+    const raw = searchParams.get('id')
+    if (!raw) {
+      deepLinkHandledRef.current = null
+      return
+    }
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0) return
+    if (deepLinkHandledRef.current === id) return
+    deepLinkHandledRef.current = id
+    openProjectDetail(id)
+    const next = new URLSearchParams(searchParams)
+    next.delete('id')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, openProjectDetail, setSearchParams])
 
   const handleDelete = async (id) => {
     try {
@@ -687,7 +733,7 @@ const Projects = () => {
         {/* Name */}
         <div
           style={{ fontWeight: 600, fontSize: 14, lineHeight: '1.4', cursor: 'pointer', color: '#1677ff' }}
-          onClick={() => navigate(`/projects/${project.id}`)}
+          onClick={() => openProjectDetail(project)}
         >
           {project.name}
         </div>
@@ -778,7 +824,7 @@ const Projects = () => {
         {/* project name */}
         <div
           style={{ fontSize: 15, fontWeight: 700, color: '#1677ff', lineHeight: 1.4, cursor: 'pointer' }}
-          onClick={() => navigate(`/projects/${proj.id}`)}
+          onClick={() => openProjectDetail(proj)}
         >
           {proj.name}
         </div>
@@ -851,7 +897,7 @@ const Projects = () => {
             type="text"
             size="small"
             icon={<EyeOutlined />}
-            onClick={() => navigate(`/projects/${proj.id}`)}
+            onClick={() => openProjectDetail(proj)}
           >
             Chi tiết
           </Button>
@@ -923,7 +969,7 @@ const Projects = () => {
           </div>
           <div
             style={{ fontSize: 13, fontWeight: 700, color: '#1677ff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', marginBottom: 5 }}
-            onClick={() => navigate(`/projects/${proj.id}`)}
+            onClick={() => openProjectDetail(proj)}
           >
             {proj.name}
           </div>
@@ -949,7 +995,7 @@ const Projects = () => {
               onClick={() => handleTogglePin(proj)}
             />
           </Tooltip>
-          <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => navigate(`/projects/${proj.id}`)} />
+          <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => openProjectDetail(proj)} />
           {access.canEditProject && <Button type="text" size="small" icon={<EditOutlined />} onClick={() => handleEdit(proj)} />}
         </div>
       </div>
@@ -983,7 +1029,7 @@ const Projects = () => {
       width: 180,
       ellipsis: true,
       render: (text, record) => (
-        <Button type="link" style={{ padding: 0 }} onClick={() => navigate(`/projects/${record.id}`)}>
+        <Button type="link" style={{ padding: 0 }} onClick={() => openProjectDetail(record)}>
           {text}
         </Button>
       ),
@@ -1600,6 +1646,21 @@ const Projects = () => {
           </Form.Item>
         </Form>
       </Drawer>
+
+      <ProjectDetailModal
+        open={detailOpen}
+        project={detailProject}
+        loading={detailLoading}
+        onClose={() => {
+          setDetailOpen(false)
+          setDetailProject(null)
+        }}
+        canEdit={detailProject ? !!projectAccessFor(detailProject).canEditProject : false}
+        onEdit={(p) => handleEdit(p)}
+        onOpenWorkspace={(p) => {
+          if (p?.id) navigate(`/projects/${p.id}`)
+        }}
+      />
 
       <Drawer
         title={
