@@ -7,9 +7,9 @@ from .models import (
     MaintenanceSchedule, MaintenanceLog, Incident, IncidentAssignment,
     Project, ProjectPhase, ProjectItem, ProjectTask, ProjectTaskAssignment, ProjectTaskDailyStaffing,
     ProjectAssignment, ProjectAcceptance,
-    UserBuildingAssignment, Alert, PersonnelTask, WorkLog,
+    UserBuildingAssignment, Alert, PersonnelTask, PersonnelTaskDailyStaffing, WorkLog,
     MaintenanceCycle, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory,
-    Repair
+    Repair, ConstructionWork, ConstructionWorkDailyStaffing,
 )
 
 
@@ -185,6 +185,28 @@ class PersonnelTaskAdmin(admin.ModelAdmin):
     raw_id_fields = ['building', 'leader']
     show_full_result_count = False
     list_select_related = ['building', 'leader', 'system_type']
+
+
+@admin.register(PersonnelTaskDailyStaffing)
+class PersonnelTaskDailyStaffingAdmin(admin.ModelAdmin):
+    list_display = ['personnel_task', 'user', 'work_date', 'created_at']
+    search_fields = ['user__full_name', 'personnel_task__description']
+    list_filter = ['work_date']
+    raw_id_fields = ['personnel_task', 'user', 'created_by']
+    readonly_fields = ['created_at', 'updated_at']
+    show_full_result_count = False
+    list_select_related = ['personnel_task', 'user']
+
+
+@admin.register(ConstructionWorkDailyStaffing)
+class ConstructionWorkDailyStaffingAdmin(admin.ModelAdmin):
+    list_display = ['construction_work', 'user', 'work_date', 'created_at']
+    search_fields = ['user__full_name', 'construction_work__name', 'construction_work__building_name']
+    list_filter = ['work_date']
+    raw_id_fields = ['construction_work', 'user', 'created_by']
+    readonly_fields = ['created_at', 'updated_at']
+    show_full_result_count = False
+    list_select_related = ['construction_work', 'user']
 
 
 @admin.register(WorkLog)

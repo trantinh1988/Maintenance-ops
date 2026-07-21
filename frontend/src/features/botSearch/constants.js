@@ -8,29 +8,19 @@ export const LIVE_DEBOUNCE_MS = 280
 export const MAX_RESULTS = 25
 export const IDB_NAME = 'mo_bot_search'
 /** Bump khi thêm type entity — buộc full re-sync, bỏ cache IndexedDB cũ. */
-export const IDB_VERSION = 2
-export const INDEX_SCHEMA = 2
+export const IDB_VERSION = 3
+export const INDEX_SCHEMA = 3
 export const IDB_STORE = 'index'
 
 export const TYPE_BADGE_COLORS = {
   'Dự án': 'blue',
   'Hạng mục nhỏ': 'cyan',
-  'Bảo trì': 'green',
-  'Bảo trì tới hạn': 'gold',
-  'Bảo trì quá hạn': 'volcano',
   'Sự cố': 'red',
   'Sửa chữa': 'orange',
-  'Nhân viên': 'purple',
-  'Nghỉ phép': 'magenta',
   'Lịch công tác': 'geekblue',
   'Lịch sử bảo trì': 'lime',
-  'Quản lý biên bản': 'processing',
-  'Công trình bảo trì': 'blue',
-  'Thiết bị': 'cyan',
-  'Công trình bảo hành': 'gold',
-  'Công việc sự cố': 'red',
-  'Vật tư': 'purple',
 }
+
 
 /** Status codes treated as completed → 100% */
 export const COMPLETED_STATUSES = new Set([
@@ -77,17 +67,7 @@ export const TYPE_TO_PATH = {
   'Sự cố': '/incidents',
   'Sửa chữa': '/repairs',
   'Hạng mục nhỏ': '/assignments/construction',
-  'Bảo trì': '/assignments/add',
-  'Bảo trì tới hạn': '/maintenance/projects',
-  'Bảo trì quá hạn': '/maintenance/projects',
-  'Nhân viên': '/hr',
-  'Nghỉ phép': '/hr/attendance',
   'Lịch công tác': '/reports/employee',
   'Lịch sử bảo trì': '/maintenance/history',
-  'Quản lý biên bản': '/maintenance/reports',
-  'Công trình bảo trì': '/buildings/list',
-  'Thiết bị': '/equipment',
-  'Công trình bảo hành': '/maintenance/warranty-projects',
-  'Công việc sự cố': '/assignments/list',
-  'Vật tư': '/materials',
 }
+

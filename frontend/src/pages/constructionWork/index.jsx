@@ -74,6 +74,8 @@ const ConstructionWorkPage = () => {
     openWorkDocuments,
     closeWorkDocuments,
     handleSubmit,
+    dailyStaffingChecked,
+    setDailyStaffingChecked,
     handleFilterChange,
     handleReset,
     handlePrint,
@@ -178,6 +180,8 @@ const ConstructionWorkPage = () => {
         onCancel={closeFormModal}
         onSubmit={handleSubmit}
         isMobile={isMobile}
+        dailyStaffingChecked={dailyStaffingChecked}
+        onDailyStaffingChange={setDailyStaffingChecked}
       />
 
       <ConstructionWorkViewModal

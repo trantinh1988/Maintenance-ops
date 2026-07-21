@@ -285,6 +285,8 @@ def _daily_staffing_locs(holder_id, d):
 
 
 def _personnel_locs(holder_id, d):
+    from app.models import PersonnelTaskDailyStaffing
+
     tasks = (
         PersonnelTask.objects
         .filter(status__in=ACTIVE_TASK_STATUSES)
@@ -296,6 +298,19 @@ def _personnel_locs(holder_id, d):
     for task in tasks:
         if not _personnel_overlaps(task, d):
             continue
+        # Leader luôn hiện trong khoảng ngày; NV chỉ khi được tick ngày đó (nếu có daily).
+        is_leader = task.leader_id == holder_id
+        has_daily = PersonnelTaskDailyStaffing.objects.filter(
+            personnel_task_id=task.id
+        ).exists()
+        if has_daily and not is_leader:
+            on_day = PersonnelTaskDailyStaffing.objects.filter(
+                personnel_task_id=task.id,
+                user_id=holder_id,
+                work_date=d,
+            ).exists()
+            if not on_day:
+                continue
         b = task.building
         locs.append(_loc(
             building_id=b.id if b else None,
@@ -342,6 +357,19 @@ def _construction_locs(holder_id, d):
     for work in works:
         if not _construction_overlaps(work, d):
             continue
+        from app.models import ConstructionWorkDailyStaffing
+        is_leader = work.leader_id == holder_id
+        has_daily = ConstructionWorkDailyStaffing.objects.filter(
+            construction_work_id=work.id
+        ).exists()
+        if has_daily and not is_leader:
+            on_day = ConstructionWorkDailyStaffing.objects.filter(
+                construction_work_id=work.id,
+                user_id=holder_id,
+                work_date=d,
+            ).exists()
+            if not on_day:
+                continue
         locs.append(_loc(
             building_name=work.building_name,
             source_label='Công việc thi công',

@@ -93,7 +93,7 @@ export default function BotSearchWidget() {
           ref={inputRef}
           size="large"
           prefix={<SearchOutlined style={{ color: '#8c8c8c' }} />}
-          placeholder="VD: bảo trì đợt 2 coopmart bình tân 1…"
+          placeholder="Mã SC / SC / DA / HM · tên NV · siêu thị…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           allowClear

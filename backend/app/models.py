@@ -1704,6 +1704,46 @@ class UserBuildingAssignment(models.Model):
 
 
 # =====================================================
+# PERSONNEL TASK DAILY STAFFING – Phân công NV theo ngày (Điều phối)
+# =====================================================
+class PersonnelTaskDailyStaffing(models.Model):
+    personnel_task = models.ForeignKey(
+        PersonnelTask,
+        on_delete=models.CASCADE,
+        related_name='daily_staffing',
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='personnel_task_daily_staffing',
+    )
+    work_date = models.DateField(db_index=True, help_text='Ngày làm việc trên công việc Điều phối')
+    notes = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_personnel_task_daily_staffing',
+    )
+
+    class Meta:
+        db_table = 'personnel_task_daily_staffing'
+        unique_together = [['personnel_task', 'user', 'work_date']]
+        indexes = [
+            models.Index(fields=['personnel_task_id', 'work_date'], name='pt_daily_task_date_idx'),
+            models.Index(fields=['user_id', 'work_date'], name='pt_daily_user_date_idx'),
+            models.Index(fields=['personnel_task_id', 'user_id'], name='pt_daily_task_user_idx'),
+        ]
+        ordering = ['work_date', 'user_id']
+
+    def __str__(self):
+        return f"PT#{self.personnel_task_id} - {self.user.full_name} @ {self.work_date}"
+
+
+# =====================================================
 # MAINTENANCE CYCLE – Chu kỳ bảo trì
 # =====================================================
 class MaintenanceCycle(models.Model):
@@ -2373,6 +2413,46 @@ class ConstructionWorkAssignment(models.Model):
 
     def __str__(self):
         return f"{self.construction_work.name} - {self.user.full_name}"
+
+
+# =====================================================
+# CONSTRUCTION WORK DAILY STAFFING – Phân công NV theo ngày (Hạng mục nhỏ)
+# =====================================================
+class ConstructionWorkDailyStaffing(models.Model):
+    construction_work = models.ForeignKey(
+        ConstructionWork,
+        on_delete=models.CASCADE,
+        related_name='daily_staffing',
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='construction_work_daily_staffing',
+    )
+    work_date = models.DateField(db_index=True, help_text='Ngày làm việc trên hạng mục nhỏ')
+    notes = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_construction_work_daily_staffing',
+    )
+
+    class Meta:
+        db_table = 'construction_work_daily_staffing'
+        unique_together = [['construction_work', 'user', 'work_date']]
+        indexes = [
+            models.Index(fields=['construction_work_id', 'work_date'], name='cw_daily_work_date_idx'),
+            models.Index(fields=['user_id', 'work_date'], name='cw_daily_user_date_idx'),
+            models.Index(fields=['construction_work_id', 'user_id'], name='cw_daily_work_user_idx'),
+        ]
+        ordering = ['work_date', 'user_id']
+
+    def __str__(self):
+        return f"CW#{self.construction_work_id} - {self.user.full_name} @ {self.work_date}"
 
 
 # =====================================================

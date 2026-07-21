@@ -155,10 +155,19 @@ export default function IncidentFormDrawer({
           <div className="incident-drawer-section-title">Thông tin sự cố</div>
           <Form.Item
             name="title"
-            label="Tiêu đề"
-            rules={[{ required: true, message: 'Vui lòng nhập tiêu đề' }]}
+            label="Mã Sự Cố"
+            rules={[{ required: true, message: 'Vui lòng chọn công trình để tạo mã sự cố' }]}
+            extra={
+              isEdit
+                ? 'Mã sự cố đã được tạo khi ghi nhận.'
+                : 'Mã tự động theo công trình: [Viết tắt]-[Năm]-[STT].'
+            }
           >
-            <Input placeholder="Mô tả ngắn gọn sự cố" />
+            <Input
+              placeholder="Chọn công trình để tự tạo mã"
+              readOnly
+              disabled={!isEdit && !selectedBuildingInForm}
+            />
           </Form.Item>
           <Form.Item
             name="error_description"

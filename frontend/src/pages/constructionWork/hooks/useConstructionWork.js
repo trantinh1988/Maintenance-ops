@@ -17,6 +17,15 @@ import {
   exportConstructionWorkExcel,
   exportConstructionWorkPDF,
 } from '../utils/exportUtils'
+import {
+  enumerateTaskDates,
+  gridToDaysPayload,
+  unionUserIdsFromChecked,
+  daysToCheckedMap,
+  seedCheckedForRange,
+  pruneCheckedToDates,
+  hasAnyDailyAssignment,
+} from '../../assignments/staffingUtils'
 
 /** Vai trò được chọn làm Người phụ trách (Hạng mục nhỏ) */
 export const CONSTRUCTION_LEADER_ROLES = ['admin', 'manager', 'project_full', 'project_manager']
@@ -64,7 +73,13 @@ const getInitialFilters = () => {
     const monthRaw = parseInt(params.get('month'), 10)
     const overviewMonth =
       Number.isFinite(monthRaw) && monthRaw >= 1 && monthRaw <= 12 ? monthRaw : null
-    return { ...INITIAL_FILTERS, status: status || null, overviewMonth }
+    const search = params.get('search')
+    return {
+      ...INITIAL_FILTERS,
+      status: status || null,
+      overviewMonth,
+      keyword: search || null,
+    }
   } catch (_) {
     return { ...INITIAL_FILTERS, overviewMonth: null }
   }
@@ -142,6 +157,9 @@ export function useConstructionWork() {
   const [viewingWork, setViewingWork] = useState(null)
   const [exportLoading] = useState(false)
   const [form] = Form.useForm()
+  const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
+  const watchedStartDate = Form.useWatch('start_date', form)
+  const watchedEndDate = Form.useWatch('end_date', form)
   const [warrantyForm] = Form.useForm()
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10 })
   const [warrantyModalOpen, setWarrantyModalOpen] = useState(false)
@@ -374,6 +392,7 @@ export function useConstructionWork() {
 
   const handleAdd = () => {
     setEditingWork(null)
+    setDailyStaffingChecked(new Map())
     form.resetFields()
     resetFileState()
     if (isProjectManager && user?.id) {
@@ -382,13 +401,24 @@ export function useConstructionWork() {
     setModalVisible(true)
   }
 
+  const hydrateDailyStaffing = (record) => {
+    const start = normalizeDateForForm(record.start_date, 8)
+    const end = normalizeDateForForm(record.end_date, 17)
+    const dateCols = enumerateTaskDates(start, end || start)
+    const dailyDays = record.daily_staffing?.days
+    const hasDaily = Array.isArray(dailyDays) && dailyDays.some((d) => (d.user_ids || []).length > 0)
+    if (hasDaily) {
+      setDailyStaffingChecked(daysToCheckedMap(dailyDays))
+    } else {
+      setDailyStaffingChecked(seedCheckedForRange(resolveEmployeeIds(record), dateCols))
+    }
+  }
+
   const fillConstructionWorkForm = (record) => {
-    const employeeValue = resolveEmployeeIds(record)
     form.setFieldsValue({
       ...record,
       building_name: record.building_name || '',
       description: record.description || '',
-      employee: employeeValue,
       leader: isProjectManager && user?.id ? user.id : record.leader || record.leader_id || null,
       start_date: normalizeDateForForm(record.start_date, 8),
       end_date: normalizeDateForForm(record.end_date, 17),
@@ -396,6 +426,7 @@ export function useConstructionWork() {
         .map((d) => dayjs(d))
         .filter((d) => d.isValid()),
     })
+    hydrateDailyStaffing(record)
   }
 
   const handleEdit = async (record) => {
@@ -520,8 +551,12 @@ export function useConstructionWork() {
     }
   }
 
-  // Deep-link: /assignments/construction?id=123 → mở view modal
+  // Deep-link: /assignments/construction?id=123 → mở view modal (+ search lọc mã)
   useEffect(() => {
+    const searchQ = searchParams.get('search')
+    if (searchQ) {
+      setFilters((prev) => (prev.keyword === searchQ ? prev : { ...prev, keyword: searchQ }))
+    }
     const raw = searchParams.get('id')
     if (!raw) {
       deepLinkHandledRef.current = null
@@ -547,17 +582,29 @@ export function useConstructionWork() {
   const closeFormModal = () => {
     setModalVisible(false)
     setEditingWork(null)
+    setDailyStaffingChecked(new Map())
     form.resetFields()
     resetFileState()
   }
 
+  // Khi đổi khoảng ngày: giữ tick trong giao khoảng mới
+  useEffect(() => {
+    if (!modalVisible) return
+    const cols = enumerateTaskDates(watchedStartDate, watchedEndDate || watchedStartDate)
+    if (!cols.length) return
+    setDailyStaffingChecked((prev) => pruneCheckedToDates(prev, cols))
+  }, [modalVisible, watchedStartDate, watchedEndDate])
+
   const handleSubmit = async (values) => {
     try {
-      const employeeIds = Array.isArray(values.employee)
-        ? values.employee
-        : values.employee
-          ? [values.employee]
-          : []
+      if (!hasAnyDailyAssignment(dailyStaffingChecked)) {
+        message.error('Vui lòng phân công ít nhất một nhân viên theo ngày')
+        return
+      }
+      const dateCols = enumerateTaskDates(values.start_date, values.end_date || values.start_date)
+      const staffingUserIds = unionUserIdsFromChecked(dailyStaffingChecked)
+      const staffingDays = gridToDaysPayload(dateCols, staffingUserIds, dailyStaffingChecked)
+        .filter((day) => (day.user_ids || []).length > 0)
 
       const { employee, ...restValues } = values
       const startKey = values.start_date?.isValid?.()
@@ -581,14 +628,13 @@ export function useConstructionWork() {
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DDTHH:mm:ss') : null,
         end_date: values.end_date ? values.end_date.format('YYYY-MM-DDTHH:mm:ss') : null,
         excluded_dates: uniqueExcluded,
+        employee: staffingUserIds[0] || null,
+        employee_ids: staffingUserIds,
+        days: staffingDays,
       }
 
       if (editingWork) {
-        const updateData = {
-          ...baseData,
-          employee: employeeIds[0] || null,
-          employee_ids: employeeIds,
-        }
+        const updateData = { ...baseData }
 
         try {
           await api.put(`/construction-works/${editingWork.id}/`, updateData)
@@ -624,11 +670,7 @@ export function useConstructionWork() {
       }
 
       if (!editingWork) {
-        const data = {
-          ...baseData,
-          employee: employeeIds[0] || null,
-          employee_ids: employeeIds,
-        }
+        const data = { ...baseData }
 
         try {
           const res = await api.post('/construction-works/', data)
@@ -742,6 +784,8 @@ export function useConstructionWork() {
     openWorkDocuments,
     closeWorkDocuments,
     handleSubmit,
+    dailyStaffingChecked,
+    setDailyStaffingChecked,
     handleFilterChange,
     handleReset,
     handlePrint,

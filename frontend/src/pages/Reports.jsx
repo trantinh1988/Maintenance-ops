@@ -245,24 +245,39 @@ const Reports = () => {
     return 'employee' // Only employee tab (Lịch công tác) is available
   }
   
-  // Get default work_type from URL search params (for construction work)
+  // Get default work_type from URL search params (FAB Lịch công tác deep-link)
   const getDefaultWorkType = () => {
     const searchParams = new URLSearchParams(location.search)
     const workTypeParam = searchParams.get('work_type')
-    // If work_type=construction in URL, default to construction
-    if (workTypeParam === 'construction') {
-      return 'construction'
+    const allowed = ['maintenance', 'incident', 'construction', 'repair', 'project']
+    if (workTypeParam && allowed.includes(workTypeParam)) {
+      return workTypeParam
     }
     return null
   }
+
+  const getDefaultUserId = () => {
+    const raw = new URLSearchParams(location.search).get('user_id')
+    const id = parseInt(raw, 10)
+    return Number.isFinite(id) && id > 0 ? id : null
+  }
+
+  const getDefaultDateRange = () => {
+    const day = new URLSearchParams(location.search).get('date')
+    if (day && dayjs(day).isValid()) {
+      const d = dayjs(day)
+      return [d.startOf('day'), d.endOf('day')]
+    }
+    return getTodayDateRange()
+  }
   
   const [activeTab, setActiveTab] = useState(getActiveTabFromRoute())
-  // Mặc định lọc "Hôm nay" khi mở trang
-  const [dateRange, setDateRange] = useState(getTodayDateRange)
+  // Mặc định lọc "Hôm nay" khi mở trang; FAB có thể truyền ?date=
+  const [dateRange, setDateRange] = useState(getDefaultDateRange)
   const [selectedCategory, setSelectedCategory] = useState(null)
   const [selectedZone, setSelectedZone] = useState(null)
   const [selectedBuilding, setSelectedBuilding] = useState(null)
-  const [selectedUser, setSelectedUser] = useState(null)
+  const [selectedUser, setSelectedUser] = useState(getDefaultUserId)
   const [selectedSystem, setSelectedSystem] = useState(null)
   const [selectedWorkType, setSelectedWorkType] = useState(getDefaultWorkType())
   const [selectedOvertimeFilter, setSelectedOvertimeFilter] = useState('all')
@@ -362,10 +377,19 @@ const Reports = () => {
   useEffect(() => {
     const tab = getActiveTabFromRoute()
     setActiveTab(tab)
-    // Update work_type filter if URL param changes
+    // FAB deep-link: ?work_type=&user_id=&date=
     const defaultWorkType = getDefaultWorkType()
     if (defaultWorkType !== null) {
       setSelectedWorkType(defaultWorkType)
+    }
+    const defaultUser = getDefaultUserId()
+    if (defaultUser != null) {
+      setSelectedUser(defaultUser)
+    }
+    const day = new URLSearchParams(location.search).get('date')
+    if (day && dayjs(day).isValid()) {
+      const d = dayjs(day)
+      setDateRange([d.startOf('day'), d.endOf('day')])
     }
   }, [location.pathname, location.search])
 

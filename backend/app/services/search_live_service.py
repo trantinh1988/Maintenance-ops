@@ -1,332 +1,160 @@
 """
-Live Bot Search — query toàn bộ DB nhưng load nhẹ.
+Live Bot Search — chỉ 6 loại, theo mã / tên nhân viên / công trình.
 
-Không dump 5–10 năm: mỗi loại chỉ quét ứng viên có LIMIT,
-lọc không dấu trong Python, trả tối đa vài kết quả / loại.
+1. Sự cố          → mã sự cố (Incident.title), VD MLP-26-013
+2. Sửa chữa       → mã sửa chữa (dòng đầu description), VD SC26-T7-82
+3. Dự án          → Project.code
+4. Hạng mục nhỏ   → ConstructionWork.name (mã công trình)
+5. Lịch công tác  → tên nhân viên → bảo trì + sự cố + thi công + sửa chữa + dự án
+6. Lịch sử BT     → tên siêu thị (+ đợt nếu có)
 """
 from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date
 from typing import Any, Optional
 
 from django.db.models import Q
 from django.utils import timezone
 
-from app.models import (
-    Building,
-    ConstructionWork,
-    Equipment,
-    EquipmentAsset,
-    Incident,
-    LeaveRequest,
-    MaintenanceReport,
-    PersonnelTask,
-    Project,
-    Repair,
-    User,
-    WarrantyProject,
-)
+from app.models import ConstructionWork, Incident, PersonnelTask, Project, ProjectTaskDailyStaffing, Repair, User
 from app.services.construction_work_access import filter_construction_works_queryset_for_user
 from app.services.project_access import filter_projects_queryset_for_user
 from app.services.search_index_service import (
     TYPE_CONSTRUCTION,
-    TYPE_EMPLOYEE,
-    TYPE_EQUIPMENT,
     TYPE_INCIDENT,
-    TYPE_INCIDENT_TASK,
-    TYPE_LEAVE,
-    TYPE_MAINT_BUILDING,
     TYPE_MAINT_HISTORY,
-    TYPE_MAINT_REPORT,
-    TYPE_MAINTENANCE,
-    TYPE_MATERIAL,
     TYPE_PROJECT,
     TYPE_REPAIR,
     TYPE_SCHEDULE,
-    TYPE_WARRANTY,
     _item,
     _keywords,
-    _warranty_status,
 )
 
-# Ứng viên DB tối đa / loại trước khi lọc không dấu
-CANDIDATE_CAP = 120
-# Kết quả tối đa / loại sau lọc
-RESULT_PER_TYPE = 8
-# Tổng kết quả trả về
-MAX_TOTAL = 30
+MAX_TOTAL = 40
 MIN_QUERY_LEN = 2
+SCHEDULE_LIMIT = 15
+SCHEDULE_PER_SOURCE = 6
+HISTORY_LIMIT = 40
+CODE_LIMIT = 30
 
-# Từ loại nghiệp vụ — dùng xếp hạng, không dùng làm điều kiện DB chính
-_TYPE_STOPWORDS = frozenset({
-    'bao', 'tri', 'baotri', 'maintenance',
-    'su', 'co', 'suco', 'incident',
-    'sua', 'chua', 'suachua', 'repair',
-    'du', 'an', 'duan', 'project',
-    'nhan', 'vien', 'nhanvien',
-    'vat', 'tu', 'vattu',
-    'thiet', 'bi', 'thietbi',
-    'cong', 'viec', 'lich', 'su', 'tac',
-    'hang', 'muc', 'nho',
-    'quan', 'ly', 'bien', 'ban',
+_PLACE_BRANDS = frozenset({
+    'coopmart', 'coop', 'opmart', 'melinh', 'point', 'tops', 'market',
+    'sieu', 'thi', 'benh', 'vien', 'bv', 'cm', 'cop', 'kho', 'mart',
+    'go', 'aeon', 'bigc', 'winmart', 'bach', 'hoa', 'xanh',
 })
-
-# Biến thể tên hay gặp (coopmart ↔ Co.opmart)
-_TOKEN_VARIANTS = {
-    'coopmart': ['coopmart', 'co.opmart', 'co-opmart', 'co opmart'],
-    'coop': ['coop', 'co.op', 'co-op'],
-}
 
 
 def _remove_diacritics(text: str) -> str:
     if not text:
         return ''
-    # đ/Đ không phải tổ hợp NFD — map thủ công
     t = str(text).replace('đ', 'd').replace('Đ', 'D').replace('Ð', 'D')
     nk = unicodedata.normalize('NFD', t)
     return ''.join(c for c in nk if unicodedata.category(c) != 'Mn').lower()
 
 
-def _normalize_for_match(text: str) -> str:
-    """Không dấu, thường, bỏ dấu câu (. ' -) để Co.opmart ≈ coopmart."""
+def _normalize(text: str) -> str:
     t = _remove_diacritics(text)
     t = re.sub(r"[.'ʼ’`]", '', t)
-    t = re.sub(r'[^\w\s]+', ' ', t, flags=re.UNICODE)
+    t = re.sub(r'[^\w\s/\-]+', ' ', t, flags=re.UNICODE)
     return re.sub(r'\s+', ' ', t).strip()
 
 
-def _matches(haystack: str, needle_norm: str) -> bool:
-    return needle_norm in _normalize_for_match(haystack)
-
-
 def _tokenize(q: str) -> list[str]:
-    return [t for t in _normalize_for_match(q).split() if t]
+    return [t for t in _normalize(q).split() if t]
 
 
-def _parse_query(raw_q: str) -> dict[str, Any]:
-    """
-    Tách query thông minh:
-    - đợt/dot + số → batch_num
-    - số còn lại (thường cuối tên công trình) → place_num (Bình Tân 1 vs 2)
-    - bỏ stopword loại nghiệp vụ khỏi content_tokens
-    """
-    tokens = _tokenize(raw_q)
-    batch_num: Optional[str] = None
+def _repair_code(description: Optional[str]) -> str:
+    """Mã sửa chữa = dòng đầu description (VD SC26-T7-82)."""
+    if not description:
+        return ''
+    first = str(description).strip().split('\n')[0].strip()
+    if not first:
+        return ''
+    # Ưu tiên token dạng mã
+    m = re.match(r'^([A-Za-z][A-Za-z0-9_.\-/]{2,})', first)
+    if m:
+        return m.group(1)
+    return first[:48]
+
+
+def _parse_batch(tokens: list[str]) -> tuple[Optional[str], list[str]]:
+    """Tách đợt N khỏi token nội dung."""
     used = set()
-
+    batch = None
     for i, t in enumerate(tokens):
         if t in ('dot', 'dotth') and i + 1 < len(tokens) and tokens[i + 1].isdigit():
-            batch_num = tokens[i + 1]
-            used.add(i)
-            used.add(i + 1)
+            batch = tokens[i + 1]
+            used.update({i, i + 1})
             break
-        # "dot2" dính liền
         m = re.fullmatch(r'dot(\d+)', t)
         if m:
-            batch_num = m.group(1)
+            batch = m.group(1)
             used.add(i)
             break
-
-    place_num: Optional[str] = None
-    # Số còn lại — ưu tiên token số cuối (vd. "... binh tan 1")
-    for i in range(len(tokens) - 1, -1, -1):
-        if i in used:
-            continue
-        if tokens[i].isdigit():
-            place_num = tokens[i]
-            used.add(i)
-            break
-
     content = [t for i, t in enumerate(tokens) if i not in used]
-    content_sig = [t for t in content if t not in _TYPE_STOPWORDS and not t.isdigit()]
-    # Token DB: ưu tiên nội dung có nghĩa; vẫn giữ số đợt/place để filter
-    db_tokens = list(content_sig)
-    if batch_num:
-        db_tokens.append(batch_num)
-    if place_num:
-        db_tokens.append(place_num)
-    if not db_tokens:
-        db_tokens = [t for t in tokens if t not in _TYPE_STOPWORDS] or tokens[:6]
-
-    return {
-        'tokens': tokens,
-        'needle': _normalize_for_match(raw_q),
-        'batch_num': batch_num,
-        'place_num': place_num,
-        'content_tokens': content_sig,
-        'db_tokens': db_tokens[:10],
-        'rank_tokens': [t for t in tokens if t not in _TYPE_STOPWORDS] or tokens,
-    }
+    return batch, content
 
 
-def _db_token_variants(token: str) -> list[str]:
-    """Sinh biến thể để icontains bắt Co.opmart khi user gõ coopmart."""
-    t = (token or '').strip()
-    if not t:
+def _looks_like_code(q: str) -> bool:
+    n = _normalize(q)
+    if not n:
+        return False
+    compact = n.replace(' ', '')
+    # MLP-26-013 | DH26/0946 | SC26-T7-82 | mlp-26
+    if re.search(r'[a-z]+[-_/]\d|\d[-_/][a-z0-9]|[a-z]{2,}\d{2}[-_/]?\d*', compact):
+        return True
+    # Mã liền không khoảng trắng nhưng phải có chữ + số
+    if ' ' not in n and re.search(r'[a-z]', compact) and re.search(r'\d', compact):
+        if re.fullmatch(r'[a-z0-9][a-z0-9_./\-]{2,}', compact):
+            return True
+    return False
+
+
+def _looks_like_person_name(q: str) -> bool:
+    tokens = _tokenize(q)
+    if len(tokens) < 2:
+        return False
+    if any(t.isdigit() for t in tokens):
+        return False
+    if any(t in ('dot', 'dotth', 'bao', 'tri') for t in tokens):
+        return False
+    if _looks_like_code(q):
+        return False
+    if any(t in _PLACE_BRANDS or t.startswith('coop') for t in tokens):
+        return False
+    alpha = [t for t in tokens if re.search(r'[a-z]', t) and len(t) >= 2]
+    if len(alpha) < 2:
+        return False
+    # Phải khớp ≥1 nhân viên trong hệ thống — tránh nhầm tên siêu thị
+    uq = Q()
+    for t in alpha:
+        uq &= Q(full_name__icontains=t) | Q(username__icontains=t)
+    return User.objects.filter(uq).exists()
+
+
+def _code_variants(raw: str) -> list[str]:
+    """Biến thể mã để icontains (có/không dấu, / vs -)."""
+    q = (raw or '').strip()
+    if not q:
         return []
-    out = [t]
-    # Bản có dấu chấm xen giữa nếu token dài (coopmart → co.opmart đã map sẵn)
-    for v in _TOKEN_VARIANTS.get(t, []):
-        if v not in out:
-            out.append(v)
-    # Token đã normalize (không dấu chấm) — thử chèn lại dấu chấm phổ biến
-    if t.startswith('co') and 'opmart' in t and 'co.opmart' not in out:
-        out.append('co.opmart')
-    return out
-
-
-def _or_icontains(fields: list[str], tokens: list[str]) -> Q:
-    q = Q()
-    for tok in tokens:
-        for variant in _db_token_variants(tok):
-            if len(variant) < 1:
-                continue
-            part = Q()
-            for f in fields:
-                part |= Q(**{f'{f}__icontains': variant})
-            q |= part
-    return q
-
-
-def _and_icontains(fields: list[str], tokens: list[str]) -> Q:
-    """Mỗi token phải khớp ≥1 field (AND giữa các token) — dùng khi có tên công trình cụ thể."""
-    if not tokens:
-        return Q()
-    q = Q()
-    first = True
-    for tok in tokens:
-        part = Q()
-        for variant in _db_token_variants(tok):
-            if len(variant) < 1:
-                continue
-            for f in fields:
-                part |= Q(**{f'{f}__icontains': variant})
-        if not part:
+    out = []
+    seeds = {q, q.upper(), q.lower(), _normalize(q), _normalize(q).upper()}
+    for v in seeds:
+        if not v:
             continue
-        if first:
-            q = part
-            first = False
-        else:
-            q &= part
-    return q
-
-
-def _relevance(row: dict, parsed: dict[str, Any]) -> int:
-    """Điểm xếp hạng — ưu tiên đợt đúng + công trình đúng + phủ token."""
-    title = _normalize_for_match(row.get('title') or '')
-    blob = _normalize_for_match(' '.join(filter(None, [
-        row.get('title'), row.get('keywords'), row.get('status_label'), row.get('type'),
-    ])))
-    needle = parsed['needle']
-    tokens = parsed['rank_tokens']
-    content = parsed['content_tokens']
-    batch_num = parsed.get('batch_num')
-    place_num = parsed.get('place_num')
-
-    score = 0
-    if title == needle:
-        score += 100
-    elif title.startswith(needle):
-        score += 85
-    elif f' {title} '.find(f' {needle} ') >= 0:
-        score += 75
-    elif needle in title:
-        score += 50
-
-    # Đợt N khớp chính xác trong title ("dot 2 — ...")
-    if batch_num:
-        if re.search(rf'(?:^|\s)dot\s*{re.escape(batch_num)}(?:\s|$)', title):
-            score += 55
-        elif batch_num in title:
-            score += 15
-        else:
-            score -= 25  # sai đợt → hạ mạnh
-
-    # Công trình: cụm từ content phải có trong title/blob
-    if content:
-        hit = sum(1 for t in content if t in blob)
-        ratio = hit / len(content)
-        score += int(ratio * 50)
-        if hit == len(content) and all(t in title for t in content):
-            score += 30
-        elif ratio < 0.6:
-            score -= 20
-
-    # Bình Tân 1 vs Bình Tân 2
-    if place_num and content:
-        place_phrase = ' '.join(content)
-        exact_place = f'{place_phrase} {place_num}'
-        if exact_place in title or exact_place in blob:
-            score += 40
-        elif place_num == '1':
-            # "Bình Tân" (không có số) ≈ Bình Tân 1
-            if place_phrase in title and not re.search(
-                rf'{re.escape(place_phrase)}\s+[2-9]\d*', title,
-            ):
-                score += 35
-            elif re.search(rf'{re.escape(place_phrase)}\s+[2-9]\d*', title):
-                score -= 30
-        else:
-            if re.search(rf'{re.escape(place_phrase)}\s*{re.escape(place_num)}', title):
-                score += 40
-            else:
-                score -= 20
-
-    if len(tokens) > 1:
-        if all(t in title for t in tokens):
-            score += 25
-        elif all(t in blob for t in tokens):
-            score += 12
-    elif tokens and tokens[0] in blob:
-        score += 15
-
-    typ = _normalize_for_match(row.get('type') or '')
-    raw_tokens = parsed['tokens']
-    # User gõ "bảo trì …" → ưu tiên đúng loại Bảo trì / Lịch sử bảo trì
-    if 'bao' in raw_tokens and 'tri' in raw_tokens:
-        if typ == _normalize_for_match(TYPE_MAINTENANCE):
-            score += 45
-        elif typ == _normalize_for_match(TYPE_MAINT_HISTORY):
-            score += 28
-        elif 'bao' in typ and 'tri' in typ:
-            score += 12
-    elif typ and any(t in typ for t in raw_tokens if t in _TYPE_STOPWORDS):
-        score += 10
-    elif typ and any(t in typ for t in tokens):
-        score += 6
-
-    return score
-
-
-def _pick(rows: list[dict], parsed: dict[str, Any], limit: int = RESULT_PER_TYPE) -> list[dict]:
-    content = parsed['content_tokens']
-    rank_tokens = parsed['rank_tokens']
-    scored = []
-    for row in rows:
-        blob = _normalize_for_match(' '.join(filter(None, [
-            row.get('title'),
-            row.get('keywords'),
-            row.get('status_label'),
-            row.get('type'),
-        ])))
-        # Query có tên công trình (≥2 token): bắt buộc AND đủ token nội dung
-        if len(content) >= 2:
-            if not all(t in blob for t in content):
-                continue
-        elif content:
-            if content[0] not in blob:
-                continue
-        elif rank_tokens:
-            hit = sum(1 for t in rank_tokens if t in blob)
-            if hit < max(1, (len(rank_tokens) + 1) // 2):
-                continue
-        elif not _matches(blob, parsed['needle']):
-            continue
-        scored.append((_relevance(row, parsed), row))
-    scored.sort(key=lambda x: (-x[0], x[1].get('title') or ''))
-    return [r for _, r in scored[:limit]]
+        for alt in {
+            v,
+            v.replace('-', '/'),
+            v.replace('/', '-'),
+            v.replace(' ', ''),
+            v.replace('-', '/').replace(' ', ''),
+            v.replace('/', '-').replace(' ', ''),
+        }:
+            if alt and alt not in out:
+                out.append(alt)
+    return out[:12]
 
 
 def live_search(user, raw_q: str, limit: int = MAX_TOTAL) -> dict[str, Any]:
@@ -334,77 +162,528 @@ def live_search(user, raw_q: str, limit: int = MAX_TOTAL) -> dict[str, Any]:
     if len(q) < MIN_QUERY_LEN:
         return {'query': q, 'results': [], 'mode': 'live'}
 
-    parsed = _parse_query(q)
-    needle = parsed['needle']
-    tokens = parsed['db_tokens']
-    if not tokens:
-        tokens = [q[:32]]
-
+    tokens = _tokenize(q)
+    needle = _normalize(q)
+    batch_num, place_tokens = _parse_batch(tokens)
     results: list[dict] = []
 
-    def add(chunk: list[dict]):
-        nonlocal results
-        for row in chunk:
-            if len(results) >= limit * 2:  # gom dư rồi rank lại
+    def add(rows: list[dict]):
+        for row in rows:
+            if len(results) >= limit:
                 return
             if any(r.get('id') == row.get('id') for r in results):
                 continue
             results.append(row)
 
-    # --- Dự án ---
-    pq = _or_icontains(['name', 'code', 'description'], tokens)
-    projects = filter_projects_queryset_for_user(Project.objects.filter(pq), user).order_by('-updated_at')[:CANDIDATE_CAP]
-    add(_pick([
-        _item('project', p.id, TYPE_PROJECT, p.name, p.status,
-              start_date=p.start_date, end_date=p.planned_end_date,
-              keywords=_keywords(p.code), updated_at=p.updated_at)
-        for p in projects
-    ], parsed))
+    # --- Nhánh 1: tên nhân viên → chỉ Lịch công tác (10 gần nhất) ---
+    if _looks_like_person_name(q):
+        add(_search_schedule_by_employee(q, tokens, needle))
+        return _payload(q, _sort_by_date_desc(results)[:limit])
 
-    # --- Hạng mục nhỏ ---
-    cq = _or_icontains(['name', 'building_name', 'system', 'description'], tokens)
-    works = filter_construction_works_queryset_for_user(
-        ConstructionWork.objects.filter(cq), user,
-    ).order_by('-updated_at')[:CANDIDATE_CAP]
-    add(_pick([
-        _item('construction', w.id, TYPE_CONSTRUCTION, w.name, w.status,
-              start_date=w.start_date, end_date=w.end_date,
-              keywords=_keywords(w.building_name, w.system), updated_at=w.updated_at)
-        for w in works
-    ], parsed))
+    # --- Nhánh 2: mã (sự cố / sửa chữa / dự án / hạng mục) ---
+    if _looks_like_code(q) or _has_code_chars(q):
+        add(_search_incidents_by_code(q, needle))
+        add(_search_repairs_by_code(q, needle))
+        add(_search_projects_by_code(user, q, needle))
+        add(_search_construction_by_code(user, q, needle))
+        exact_only = [r for r in results if _is_exact_code_row(r, needle, q)]
+        if exact_only:
+            return _payload(q, _sort_by_date_desc(exact_only)[:limit])
+        if results:
+            return _payload(q, _sort_by_date_desc(results)[:limit])
 
-    # --- Công việc bảo trì + Lịch sử + Lịch công tác (PersonnelTask) ---
-    tq = Q(work_type='maintenance')
-    content_tokens = parsed.get('content_tokens') or []
-    # Có tên công trình cụ thể → AND trên building (tránh trượt khỏi CANDIDATE_CAP)
-    if len(content_tokens) >= 2:
-        name_q = _and_icontains(['building__name'], content_tokens)
-        # fallback nhẹ: token cũng có thể nằm ở mô tả/hệ thống
-        name_q |= _and_icontains(
-            ['description', 'building__name', 'system_type__name'],
-            content_tokens,
-        )
-    else:
-        name_q = _or_icontains(
-            ['description', 'building__name', 'system_type__name', 'leader__full_name'],
-            tokens,
-        )
-    batch_num = parsed.get('batch_num')
-    task_qs = PersonnelTask.objects.filter(tq).filter(name_q)
-    if batch_num and batch_num.isdigit():
-        task_qs = task_qs.filter(so_thu_tu_dot=int(batch_num))
-    tasks = (
-        task_qs
-        .select_related('building', 'system_type', 'leader')
-        .order_by('-updated_at')[:CANDIDATE_CAP]
+    # --- Nhánh 3: lịch sử bảo trì theo siêu thị (+ đợt) ---
+    if place_tokens or batch_num:
+        add(_search_maint_history(place_tokens or tokens, batch_num, needle))
+        # Siêu thị / đợt → chỉ lịch sử, không lẫn sự cố/mã
+        if results and not _looks_like_code(q):
+            return _payload(q, _sort_by_date_desc(results)[:limit])
+
+    # Bổ sung mã nếu chưa có kết quả
+    if not results or _looks_like_code(q):
+        add(_search_incidents_by_code(q, needle))
+        add(_search_repairs_by_code(q, needle))
+        add(_search_projects_by_code(user, q, needle))
+        add(_search_construction_by_code(user, q, needle))
+
+    if len(results) < 3 and not batch_num:
+        add(_search_schedule_by_employee(q, tokens, needle))
+
+    return _payload(q, _sort_by_date_desc(results)[:limit])
+
+
+def _payload(q: str, results: list[dict]) -> dict[str, Any]:
+    return {
+        'query': q,
+        'results': results,
+        'mode': 'live',
+        'server_time': timezone.now().isoformat(),
+    }
+
+
+def _has_code_chars(q: str) -> bool:
+    return bool(re.search(r'[-_/]', q)) or bool(re.search(r'[A-Za-z]+\d|\d+[A-Za-z]', q))
+
+
+def _norm_code(text: str) -> str:
+    return _normalize(text).replace(' ', '').replace('-', '/')
+
+
+def _codes_equal(a: str, b: str) -> bool:
+    ca, cb = _norm_code(a), _norm_code(b)
+    return bool(ca and cb and ca == cb)
+
+
+def _code_prefix_of(code: str, query: str) -> bool:
+    """query là prefix của code (sau khi thống nhất -/)."""
+    c, q = _norm_code(code), _norm_code(query)
+    return bool(c and q and (c.startswith(q) or q in c))
+
+
+def _is_exact_code_row(row: dict, needle: str, raw: str) -> bool:
+    q = raw or needle
+    if not q:
+        return False
+    if _codes_equal(row.get('search') or '', q):
+        return True
+    title = row.get('title') or ''
+    head = title.split('—')[0].strip() if '—' in title else title.strip()
+    return _codes_equal(head, q) or _codes_equal(title, q)
+
+
+def _search_incidents_by_code(raw: str, needle: str) -> list[dict]:
+    variants = _code_variants(raw)
+    cq = Q()
+    for v in variants:
+        cq |= Q(title__icontains=v)
+    # Prefix không dấu: lấy ứng viên rồi lọc Python
+    qs = (
+        Incident.objects.filter(cq)
+        .select_related('building', 'system_type')
+        .order_by('-updated_at')[:120]
     )
-    maint_rows = []
-    hist_rows = []
-    sched_rows = []
-    for task in tasks:
+    rows = []
+    exact = []
+    prefix = []
+    building_ids = set()
+
+    for inc in qs:
+        title_n = _normalize(inc.title or '')
+        code = (inc.title or '').strip()
+        building = getattr(inc.building, 'name', None)
+        system = getattr(inc.system_type, 'name', None)
+        row = _item(
+            'incident', inc.id, TYPE_INCIDENT, code, inc.status,
+            start_date=inc.reported_at,
+            end_date=inc.resolved_at or inc.reported_at,
+            keywords=_keywords(building, system, code),
+            updated_at=inc.updated_at,
+            search=code,
+        )
+        if _codes_equal(inc.title or '', raw) or _codes_equal(inc.title or '', needle):
+            exact.append(row)
+        elif _code_prefix_of(inc.title or '', raw) or _code_prefix_of(inc.title or '', needle):
+            prefix.append(row)
+            if inc.building_id:
+                building_ids.add(inc.building_id)
+        else:
+            continue
+
+    # Đúng mã → chỉ trả đúng 1 (hoặc vài exact)
+    if exact:
+        return exact[:CODE_LIMIT]
+
+    # Prefix (MLP-26) → mọi mã cùng prefix; nếu ít thì bổ sung cùng công trình
+    out = list(prefix)
+    if building_ids and len(out) < CODE_LIMIT:
+        extra = (
+            Incident.objects.filter(building_id__in=building_ids)
+            .exclude(id__in=[r['entity_id'] for r in out])
+            .select_related('building', 'system_type')
+            .order_by('-updated_at')[:CODE_LIMIT]
+        )
+        # Chỉ thêm nếu title cùng prefix viết tắt (phần trước năm) hoặc cùng needle
+        prefix_key = needle.rstrip('-/')
+        for inc in extra:
+            title_n = _normalize(inc.title or '')
+            if not (title_n.startswith(prefix_key) or prefix_key in title_n):
+                # Cùng công trình khi user gõ prefix mã ngắn (MLP-26)
+                if len(prefix_key) >= 3 and title_n.split('-')[0] == prefix_key.split('-')[0]:
+                    pass
+                else:
+                    continue
+            code = (inc.title or '').strip()
+            out.append(_item(
+                'incident', inc.id, TYPE_INCIDENT, code, inc.status,
+                start_date=inc.reported_at,
+                end_date=inc.resolved_at or inc.reported_at,
+                keywords=_keywords(getattr(inc.building, 'name', None), code),
+                updated_at=inc.updated_at,
+                search=code,
+            ))
+            if len(out) >= CODE_LIMIT:
+                break
+
+    # Sắp: khớp prefix dài hơn trước
+    out.sort(key=lambda r: (
+        0 if _normalize(r['title']).startswith(needle) else 1,
+        r['title'] or '',
+    ))
+    return out[:CODE_LIMIT]
+
+
+def _search_repairs_by_code(raw: str, needle: str) -> list[dict]:
+    variants = _code_variants(raw)
+    cq = Q()
+    for v in variants:
+        cq |= Q(description__icontains=v)
+    qs = Repair.objects.filter(cq).order_by('-updated_at')[:150]
+    exact, prefix = [], []
+    for r in qs:
+        code = _repair_code(r.description)
+        code_n = _normalize(code)
+        desc_n = _normalize(r.description or '')
+        if not code_n and needle not in desc_n:
+            continue
+        title = code or (r.equipment_name or f'Sửa chữa #{r.id}')
+        row = _item(
+            'repair', r.id, TYPE_REPAIR, title, r.status,
+            start_date=r.receive_date,
+            end_date=r.expected_return_date or r.actual_return_date,
+            keywords=_keywords(r.building_name, r.equipment_name, code),
+            updated_at=r.updated_at,
+            search=code or title,
+        )
+        if _codes_equal(code, raw) or _codes_equal(code, needle):
+            exact.append(row)
+        elif (
+            _code_prefix_of(code, raw)
+            or _code_prefix_of(code, needle)
+            or _norm_code(needle) in _norm_code(r.description or '')
+        ):
+            prefix.append(row)
+
+    if exact:
+        return exact[:CODE_LIMIT]
+    prefix.sort(key=lambda r: (0 if _normalize(r['title']).startswith(needle) else 1, r['title'] or ''))
+    return prefix[:CODE_LIMIT]
+
+
+def _search_projects_by_code(user, raw: str, needle: str) -> list[dict]:
+    variants = _code_variants(raw)
+    cq = Q()
+    for v in variants:
+        cq |= Q(code__icontains=v)
+    qs = filter_projects_queryset_for_user(
+        Project.objects.filter(cq), user,
+    ).order_by('-updated_at')[:80]
+    exact, prefix = [], []
+    for p in qs:
+        code_n = _normalize(p.code or '')
+        row = _item(
+            'project', p.id, TYPE_PROJECT,
+            f'{p.code} — {p.name}' if p.code and p.name else (p.code or p.name),
+            p.status,
+            start_date=p.start_date, end_date=p.planned_end_date,
+            keywords=_keywords(p.code, p.name),
+            updated_at=p.updated_at,
+            search=p.code or '',
+        )
+        if _codes_equal(p.code or '', raw) or _codes_equal(p.code or '', needle):
+            exact.append(row)
+        elif _code_prefix_of(p.code or '', raw) or _code_prefix_of(p.code or '', needle):
+            prefix.append(row)
+    if exact:
+        return exact[:CODE_LIMIT]
+    return prefix[:CODE_LIMIT]
+
+
+def _search_construction_by_code(user, raw: str, needle: str) -> list[dict]:
+    variants = _code_variants(raw)
+    cq = Q()
+    for v in variants:
+        cq |= Q(name__icontains=v)
+    qs = filter_construction_works_queryset_for_user(
+        ConstructionWork.objects.filter(cq), user,
+    ).order_by('-updated_at')[:80]
+    exact, prefix = [], []
+    for w in qs:
+        name_n = _normalize(w.name or '')
+        row = _item(
+            'construction', w.id, TYPE_CONSTRUCTION, w.name, w.status,
+            start_date=w.start_date, end_date=w.end_date,
+            keywords=_keywords(w.building_name, w.system, w.name),
+            updated_at=w.updated_at,
+            search=w.name or '',
+        )
+        if _codes_equal(w.name or '', raw) or _codes_equal(w.name or '', needle):
+            exact.append(row)
+        elif _code_prefix_of(w.name or '', raw) or _code_prefix_of(w.name or '', needle):
+            prefix.append(row)
+    if exact:
+        return exact[:CODE_LIMIT]
+    return prefix[:CODE_LIMIT]
+
+
+def _person_name_matches(full_name: Optional[str], tokens: list[str]) -> bool:
+    """Tất cả token phải nằm trong ĐÚNG một họ tên (không ghép nhiều người)."""
+    significant = [t for t in tokens if len(t) >= 2]
+    if not significant:
+        return False
+    name_n = _normalize(full_name or '')
+    if not name_n:
+        return False
+    return all(t in name_n for t in significant)
+
+
+def _find_matching_employee_ids(tokens: list[str]) -> list[int]:
+    significant = [t for t in tokens if len(t) >= 2]
+    if not significant:
+        return []
+    uq = Q()
+    for t in significant:
+        uq &= Q(full_name__icontains=t) | Q(username__icontains=t)
+    ids = []
+    for u in User.objects.filter(uq).only('id', 'full_name', 'username')[:30]:
+        if _person_name_matches(u.full_name, significant) or _person_name_matches(u.username, significant):
+            ids.append(u.id)
+    return ids
+
+
+def _row_date_key(row: dict) -> str:
+    """Ngày để sắp xếp (ISO) — mới nhất trước."""
+    return (
+        row.get('start_date')
+        or row.get('end_date')
+        or (str(row.get('updated_at') or '')[:10])
+        or ''
+    )
+
+
+def _sort_by_date_desc(rows: list[dict]) -> list[dict]:
+    return sorted(rows, key=lambda r: _row_date_key(r) or '', reverse=True)
+
+
+def _emp_display_name(emp_ids: list[int]) -> str:
+    u = User.objects.filter(id__in=emp_ids).only('full_name', 'username').first()
+    if not u:
+        return ''
+    return (u.full_name or u.username or '').strip()
+
+
+def _uid_in_json_list(raw_ids, emp_id_set: set) -> bool:
+    if not raw_ids:
+        return False
+    for x in raw_ids:
+        try:
+            if int(x) in emp_id_set:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
+def _search_schedule_by_employee(raw: str, tokens: list[str], needle: str) -> list[dict]:
+    """
+    Lịch công tác theo tên NV — đủ nguồn như /reports/employee:
+    Bảo trì, Sự cố (PersonnelTask), Thi công, Sửa chữa (at_site), Dự án (staffing).
+    """
+    emp_ids = _find_matching_employee_ids(tokens)
+    if not emp_ids and raw:
+        significant = [t for t in tokens if len(t) >= 2]
+        for u in User.objects.filter(
+            Q(full_name__icontains=raw) | Q(username__icontains=raw),
+        ).only('id', 'full_name', 'username')[:20]:
+            if not significant or _person_name_matches(u.full_name, significant) or _person_name_matches(u.username, significant):
+                emp_ids.append(u.id)
+    if not emp_ids:
+        return []
+
+    emp_id_set = set(emp_ids)
+    emp_name = _emp_display_name(emp_ids)
+    rows: list[dict] = []
+
+    # --- 1) PersonnelTask: bảo trì + sự cố (leader) ---
+    for work_type, wlabel in (('maintenance', 'Bảo trì'), ('incident', 'Sự cố')):
+        qs = (
+            PersonnelTask.objects.filter(
+                from_execution_plan=False,
+                work_type=work_type,
+                leader_id__in=emp_ids,
+            )
+            .select_related('building', 'system_type', 'leader')
+            .order_by('-execution_date', '-updated_at')[:SCHEDULE_PER_SOURCE]
+        )
+        for task in qs:
+            building = getattr(task.building, 'name', None)
+            leader = getattr(task.leader, 'full_name', None) if task.leader_id else emp_name
+            parts = [wlabel]
+            if task.so_thu_tu_dot:
+                parts.append(f'Đợt {task.so_thu_tu_dot}')
+            if building:
+                parts.append(building)
+            title = f"{leader or emp_name}: {' — '.join(parts)}"
+            rows.append(_item(
+                'schedule', task.id, TYPE_SCHEDULE, title, task.status,
+                start_date=task.execution_date,
+                end_date=task.end_date or task.execution_date,
+                keywords=_keywords(leader, building, wlabel),
+                updated_at=task.updated_at,
+                task_id=task.id,
+                tab=work_type,
+                user_id=task.leader_id or emp_ids[0],
+            ))
+
+    # --- 2) Thi công (ConstructionWork) ---
+    seen_cw: set = set()
+    cw_added = 0
+    cw_qs = (
+        ConstructionWork.objects.filter(
+            Q(leader_id__in=emp_ids)
+            | Q(employee_id__in=emp_ids)
+            | Q(assignments__user_id__in=emp_ids)
+        )
+        .distinct()
+        .order_by('-start_date', '-updated_at')[:SCHEDULE_PER_SOURCE * 2]
+    )
+    candidates = list(cw_qs)
+    # Bổ sung khớp employee_ids (JSON)
+    for cw in ConstructionWork.objects.order_by('-start_date')[:100]:
+        if cw.id in seen_cw:
+            continue
+        if _uid_in_json_list(cw.employee_ids, emp_id_set):
+            candidates.append(cw)
+    for cw in candidates:
+        if cw.id in seen_cw:
+            continue
+        seen_cw.add(cw.id)
+        place = cw.building_name or cw.name or f'#{cw.id}'
+        title = f"{emp_name}: Thi công — {place}"
+        rows.append(_item(
+            'schedule', cw.id, TYPE_SCHEDULE, title, cw.status or 'in_progress',
+            start_date=cw.start_date,
+            end_date=cw.end_date or cw.start_date,
+            keywords=_keywords(emp_name, place, 'Thi công', cw.name),
+            updated_at=cw.updated_at,
+            task_id=cw.id,
+            tab='construction',
+            search=cw.name or '',
+            user_id=emp_ids[0],
+        ))
+        cw_added += 1
+        if cw_added >= SCHEDULE_PER_SOURCE:
+            break
+
+    # --- 3) Sửa chữa tại công trình ---
+    repair_added = 0
+    for r in Repair.objects.filter(repair_location='at_site').order_by('-receive_date')[:120]:
+        if not _uid_in_json_list(r.assigned_to_ids, emp_id_set):
+            continue
+        code = _repair_code(r.description) or r.equipment_name or f'#{r.id}'
+        place = r.building_name or ''
+        title = f"{emp_name}: Sửa chữa — {code}" + (f" — {place}" if place else '')
+        rows.append(_item(
+            'schedule', r.id, TYPE_SCHEDULE, title, r.status,
+            start_date=r.receive_date,
+            end_date=r.actual_return_date or r.expected_return_date or r.receive_date,
+            keywords=_keywords(emp_name, code, place, 'Sửa chữa'),
+            updated_at=r.updated_at,
+            task_id=r.id,
+            tab='repair',
+            search=code,
+            user_id=emp_ids[0],
+        ))
+        repair_added += 1
+        if repair_added >= SCHEDULE_PER_SOURCE:
+            break
+
+    # --- 4) Dự án (ProjectTaskDailyStaffing) ---
+    try:
+        staffing = (
+            ProjectTaskDailyStaffing.objects.filter(user_id__in=emp_ids)
+            .select_related('task', 'task__project', 'user')
+            .order_by('-work_date')[:40]
+        )
+        seen_tasks: set[int] = set()
+        proj_added = 0
+        for row in staffing:
+            task = row.task
+            if not task or task.id in seen_tasks:
+                continue
+            seen_tasks.add(task.id)
+            project = task.project
+            pname = (getattr(project, 'name', None) or getattr(project, 'code', None) or f'#{task.id}')
+            tname = task.name or 'Hạng mục'
+            title = f"{emp_name}: Dự án — {pname} — {tname}"
+            rows.append(_item(
+                'schedule', task.id, TYPE_SCHEDULE, title, getattr(project, 'status', None) or 'in_progress',
+                start_date=row.work_date,
+                end_date=row.work_date,
+                keywords=_keywords(emp_name, pname, tname, 'Dự án', getattr(project, 'code', None)),
+                updated_at=getattr(row, 'updated_at', None) or row.work_date,
+                task_id=task.id,
+                tab='project',
+                search=getattr(project, 'code', None) or '',
+                user_id=row.user_id or emp_ids[0],
+                project_id=project.id if project else None,
+            ))
+            proj_added += 1
+            if proj_added >= SCHEDULE_PER_SOURCE:
+                break
+    except Exception:
+        # Bảng staffing chưa sẵn sàng trên một số môi trường
+        pass
+
+    return _sort_by_date_desc(rows)[:SCHEDULE_LIMIT]
+
+
+def _search_maint_history(
+    place_tokens: list[str],
+    batch_num: Optional[str],
+    needle: str,
+) -> list[dict]:
+    """Theo tên siêu thị; có 'đợt N' thì chỉ đợt đó."""
+    # Bỏ stopword nhẹ
+    stop = {'bao', 'tri', 'lich', 'su', 'cong', 'viec'}
+    content = [t for t in place_tokens if t not in stop and not t.isdigit()]
+    if not content and not batch_num:
+        return []
+
+    qs = PersonnelTask.objects.filter(
+        work_type='maintenance',
+        from_execution_plan=False,
+    ).select_related('building', 'system_type', 'leader')
+
+    if batch_num and batch_num.isdigit():
+        qs = qs.filter(so_thu_tu_dot=int(batch_num))
+
+    if content:
+        bq = Q()
+        first = True
+        for tok in content:
+            variants = {tok, tok.replace('coopmart', 'co.opmart')}
+            if tok == 'coopmart':
+                variants.update({'co.opmart', 'coopmart', 'co-opmart'})
+            part = Q()
+            for v in variants:
+                part |= Q(building__name__icontains=v)
+            if first:
+                bq = part
+                first = False
+            else:
+                bq &= part
+        qs = qs.filter(bq)
+
+    qs = qs.order_by('-execution_date', '-updated_at')[:200]
+
+    rows = []
+    for task in qs:
         building = getattr(task.building, 'name', None)
         system = getattr(task.system_type, 'name', None) if task.system_type_id else None
         leader = getattr(task.leader, 'full_name', None) if task.leader_id else None
+        b_norm = _normalize(building or '')
+        if content and not all(t in b_norm for t in content):
+            continue
         parts = []
         if task.so_thu_tu_dot:
             parts.append(f'Đợt {task.so_thu_tu_dot}')
@@ -413,214 +692,17 @@ def live_search(user, raw_q: str, limit: int = MAX_TOTAL) -> dict[str, Any]:
         if system:
             parts.append(system)
         title = ' — '.join(parts) if parts else (task.description or f'#{task.id}')
-        base_kw = _keywords(building, system, leader, task.description)
-        maint_rows.append(_item(
-            'maintenance', task.id, TYPE_MAINTENANCE, title, task.status,
-            start_date=task.execution_date, end_date=task.end_date or task.execution_date,
-            keywords=base_kw, updated_at=task.updated_at, task_id=task.id,
+        rows.append(_item(
+            'maint_history', task.id, TYPE_MAINT_HISTORY, title, task.status,
+            start_date=task.execution_date,
+            end_date=task.end_date or task.execution_date,
+            keywords=_keywords(building, system, leader),
+            updated_at=task.updated_at,
+            task_id=task.id,
+            search=building or '',
+            building_id=task.building_id,
+            so_thu_tu_dot=task.so_thu_tu_dot,
         ))
-        if not task.from_execution_plan:
-            hist_rows.append(_item(
-                'maint_history', task.id, TYPE_MAINT_HISTORY, title, task.status,
-                start_date=task.execution_date, end_date=task.end_date or task.execution_date,
-                keywords=base_kw, updated_at=task.updated_at, task_id=task.id,
-            ))
-            sched_title = f'{leader}: {title}' if leader else title
-            sched_rows.append(_item(
-                'schedule', task.id, TYPE_SCHEDULE, sched_title, task.status,
-                start_date=task.execution_date, end_date=task.end_date or task.execution_date,
-                keywords=base_kw, updated_at=task.updated_at, task_id=task.id, tab='maintenance',
-            ))
-    add(_pick(maint_rows, parsed))
-    add(_pick(hist_rows, parsed))
-    add(_pick(sched_rows, parsed))
-
-    # --- Sự cố ---
-    iq = _or_icontains(['title', 'description', 'building__name'], tokens)
-    incidents = Incident.objects.filter(iq).select_related('building', 'system_type').order_by('-updated_at')[:CANDIDATE_CAP]
-    add(_pick([
-        _item('incident', i.id, TYPE_INCIDENT, i.title, i.status,
-              start_date=i.reported_at, end_date=i.resolved_at or i.reported_at,
-              keywords=_keywords(getattr(i.building, 'name', None), getattr(i.system_type, 'name', None)),
-              updated_at=i.updated_at)
-        for i in incidents
-    ], parsed))
-
-    # --- Incident tasks on schedule ---
-    iname = _or_icontains(['description', 'building__name', 'leader__full_name'], tokens)
-    for task in PersonnelTask.objects.filter(
-        work_type='incident', from_execution_plan=False,
-    ).filter(iname).select_related('building', 'leader').order_by('-updated_at')[:CANDIDATE_CAP]:
-        building = getattr(task.building, 'name', None)
-        leader = getattr(task.leader, 'full_name', None) if task.leader_id else None
-        title = f"{leader + ': ' if leader else ''}Sự cố — {building or task.id}"
-        add(_pick([_item(
-            'schedule', task.id, TYPE_SCHEDULE, title, task.status,
-            start_date=task.execution_date, end_date=task.end_date or task.execution_date,
-            keywords=_keywords(leader, building, task.description),
-            updated_at=task.updated_at, task_id=task.id, tab='incident',
-        )], parsed, limit=2))
-
-    # --- Sửa chữa ---
-    rq = _or_icontains(['equipment_name', 'model', 'serial_number', 'building_name'], tokens)
-    repairs = Repair.objects.filter(rq).order_by('-updated_at')[:CANDIDATE_CAP]
-    add(_pick([
-        _item('repair', r.id, TYPE_REPAIR,
-              r.equipment_name or r.model or r.serial_number or f'#{r.id}', r.status,
-              start_date=r.receive_date, end_date=r.expected_return_date or r.actual_return_date,
-              keywords=_keywords(r.building_name, r.model, r.serial_number), updated_at=r.updated_at)
-        for r in repairs
-    ], parsed))
-
-    # --- Nhân viên ---
-    uq = _or_icontains(['full_name', 'username', 'employee_code', 'department', 'phone'], tokens)
-    employees = User.objects.filter(uq).order_by('full_name')[:CANDIDATE_CAP]
-    add(_pick([
-        _item('employee', e.id, TYPE_EMPLOYEE, e.full_name or e.username,
-              'terminated' if e.is_terminated else (e.status or 'active'),
-              start_date=e.contract_start_date,
-              end_date=e.termination_date if e.is_terminated else e.contract_end_date,
-              keywords=_keywords(e.employee_code, e.username, e.department, e.phone),
-              updated_at=e.updated_at)
-        for e in employees
-    ], parsed))
-
-    # --- Nghỉ phép ---
-    lq = _or_icontains(['reason', 'employee__full_name', 'employee__employee_code'], tokens)
-    leaves = LeaveRequest.objects.filter(lq).select_related('employee').order_by('-updated_at')[:CANDIDATE_CAP]
-    add(_pick([
-        _item('leave', lr.id, TYPE_LEAVE,
-              f"{getattr(lr.employee, 'full_name', '')} — {lr.get_leave_type_display()}",
-              lr.status, start_date=lr.start_date, end_date=lr.end_date,
-              keywords=_keywords(getattr(lr.employee, 'full_name', None), lr.reason),
-              updated_at=lr.updated_at)
-        for lr in leaves
-    ], parsed))
-
-    # --- Biên bản ---
-    mq = _or_icontains(['original_name', 'plan_item__plan__schedule__building__name'], tokens)
-    reports = MaintenanceReport.objects.filter(mq).select_related(
-        'plan_item__plan__schedule__building',
-    ).order_by('-uploaded_at')[:CANDIDATE_CAP]
-    add(_pick([
-        _item(
-            'maint_report', rep.id, TYPE_MAINT_REPORT,
-            (rep.original_name or f'#{rep.id}') + (
-                f" — {rep.plan_item.plan.schedule.building.name}"
-                if getattr(getattr(getattr(rep.plan_item, 'plan', None), 'schedule', None), 'building', None)
-                else ''
-            ),
-            rep.file_type or 'pdf',
-            start_date=rep.uploaded_at, end_date=rep.uploaded_at,
-            keywords=_keywords(rep.original_name), updated_at=rep.uploaded_at,
-        )
-        for rep in reports
-    ], parsed))
-
-    # --- Công trình bảo trì ---
-    bq = Q(building_type='building')
-    name_b = _or_icontains(['name', 'code', 'address', 'region'], tokens)
-    buildings = Building.objects.filter(bq).filter(name_b).select_related('parent', 'parent__parent').order_by('name')[:CANDIDATE_CAP]
-    b_rows = []
-    for b in buildings:
-        zone = b.parent
-        cat_id = zone_id = None
-        if zone and zone.building_type == 'zone':
-            zone_id = zone.id
-            cat_id = getattr(zone.parent, 'id', None)
-        elif zone and zone.building_type == 'category':
-            cat_id = zone.id
-        b_rows.append(_item(
-            'maint_building', b.id, TYPE_MAINT_BUILDING, b.name, b.status or 'active',
-            keywords=_keywords(b.code, b.address, b.region, b.responsible_user),
-            updated_at=b.updated_at, category_id=cat_id, zone_id=zone_id,
-        ))
-    add(_pick(b_rows, parsed))
-
-    # --- Thiết bị ---
-    eq = _or_icontains(
-        ['name', 'model', 'serial_number', 'building__name', 'system_type__name'], tokens,
-    )
-    equipment = Equipment.objects.filter(eq).select_related('building', 'system_type').order_by('-updated_at')[:CANDIDATE_CAP]
-    add(_pick([
-        _item(
-            'equipment', e.id, TYPE_EQUIPMENT,
-            e.name + (f" — {e.building.name}" if e.building_id else ''),
-            e.status or 'active',
-            keywords=_keywords(e.model, e.serial_number, getattr(e.building, 'name', None),
-                               getattr(e.system_type, 'name', None)),
-            updated_at=e.updated_at,
-        )
-        for e in equipment
-    ], parsed))
-
-    # --- Công trình bảo hành ---
-    wq = _or_icontains(['name', 'code', 'address', 'content', 'system'], tokens)
-    today = date.today()
-    warranties = WarrantyProject.objects.filter(wq).order_by('-start_date')[:CANDIDATE_CAP]
-    add(_pick([
-        _item(
-            'warranty', wp.id, TYPE_WARRANTY, wp.name or wp.code,
-            _warranty_status(wp, today),
-            start_date=wp.start_date, end_date=wp.end_date,
-            keywords=_keywords(wp.code, wp.address, wp.system, wp.content),
-            updated_at=wp.updated_at,
-        )
-        for wp in warranties
-    ], parsed))
-
-    # --- Công việc sự cố ---
-    itq = Q(work_type='incident')
-    iname2 = _or_icontains(
-        ['description', 'building__name', 'leader__full_name', 'incident__title'], tokens,
-    )
-    for task in PersonnelTask.objects.filter(itq).filter(iname2).select_related(
-        'building', 'leader', 'incident',
-    ).order_by('-updated_at')[:CANDIDATE_CAP]:
-        building = getattr(task.building, 'name', None)
-        leader = getattr(task.leader, 'full_name', None) if task.leader_id else None
-        inc_title = getattr(task.incident, 'title', None) if task.incident_id else None
-        title = inc_title or task.description or f'Sự cố — {building or task.id}'
-        if building and inc_title:
-            title = f'{inc_title} — {building}'
-        add(_pick([_item(
-            'incident_task', task.id, TYPE_INCIDENT_TASK, title, task.status,
-            start_date=task.execution_date, end_date=task.end_date or task.execution_date,
-            keywords=_keywords(building, leader, task.description, inc_title),
-            updated_at=task.updated_at, task_id=task.id,
-        )], parsed, limit=3))
-
-    # --- Vật tư ---
-    aq = _or_icontains(
-        ['name', 'asset_code', 'model', 'serial_number', 'category__name'], tokens,
-    )
-    assets = EquipmentAsset.objects.filter(aq).select_related(
-        'category', 'current_building', 'current_holder',
-    ).order_by('-updated_at')[:CANDIDATE_CAP]
-    add(_pick([
-        _item(
-            'material', a.id, TYPE_MATERIAL,
-            f'{a.asset_code} — {a.name}' if a.asset_code and a.name else (a.name or a.asset_code),
-            a.lifecycle_status or a.status or 'active',
-            start_date=a.purchase_date, end_date=a.warranty_expiry,
-            keywords=_keywords(
-                a.asset_code, a.model, a.serial_number,
-                getattr(a.category, 'name', None),
-                getattr(a.current_building, 'name', None) if a.current_building_id else None,
-            ),
-            updated_at=a.updated_at,
-        )
-        for a in assets
-    ], parsed))
-
-    ranked = sorted(
-        results,
-        key=lambda row: (-_relevance(row, parsed), row.get('title') or ''),
-    )
-
-    return {
-        'query': q,
-        'results': ranked[:limit],
-        'mode': 'live',
-        'server_time': timezone.now().isoformat(),
-    }
+        if len(rows) >= HISTORY_LIMIT:
+            break
+    return _sort_by_date_desc(rows)

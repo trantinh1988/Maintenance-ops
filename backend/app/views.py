@@ -343,7 +343,7 @@ def _filter_projects_by_month(qs, month):
 def _construction_work_list_queryset():
     qs = ConstructionWork.objects.select_related(
         'leader', 'employee',
-    ).order_by(*_construction_work_order_by())
+    ).prefetch_related('daily_staffing__user').order_by(*_construction_work_order_by())
     # Chỉ annotate khi bảng file đã migrate — tránh 500 nếu chưa chạy migrate
     try:
         from django.db import connection
@@ -5316,7 +5316,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     queryset = PersonnelTask.objects.select_related(
         'building', 'building__parent', 'building__parent__parent', 'leader', 'system_type', 'incident'
     ).prefetch_related(
-        'assignments__user', 'work_logs'
+        'assignments__user', 'work_logs', 'daily_staffing__user'
     )
     serializer_class = PersonnelTaskSerializer
     permission_classes = [IsAuthenticated]
@@ -5354,7 +5354,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         if self.action == 'list':
             queryset = PersonnelTask.objects.select_related(
                 'building', 'building__parent', 'building__parent__parent', 'leader', 'system_type', 'incident'
-            ).prefetch_related('assignments__user')
+            ).prefetch_related('assignments__user', 'daily_staffing__user')
         else:
             queryset = super().get_queryset()
         # Lịch công tác không hiển thị task tạo từ Kế hoạch thực hiện (khi client gửi exclude_from_execution_plan=1)
@@ -5569,12 +5569,59 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             _cache_set_safe(cache_key, payload, timeout=cache_ttl)
         return Response(payload)
 
+    @action(detail=True, methods=['get', 'put'], url_path='daily-staffing')
+    def daily_staffing(self, request, pk=None):
+        """Lịch phân công nhân sự theo ngày cho công việc Điều phối."""
+        from app.services.personnel_task_daily_staffing import (
+            bulk_set_task_daily_staffing,
+            get_task_daily_staffing,
+        )
+
+        task = self.get_object()
+
+        if request.method == 'GET':
+            date_from = request.query_params.get('from')
+            date_to = request.query_params.get('to')
+            parsed_from = parsed_to = None
+            if date_from:
+                try:
+                    parsed_from = date.fromisoformat(date_from)
+                except ValueError:
+                    return Response(
+                        {'detail': 'from must be ISO date YYYY-MM-DD'},
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
+            if date_to:
+                try:
+                    parsed_to = date.fromisoformat(date_to)
+                except ValueError:
+                    return Response(
+                        {'detail': 'to must be ISO date YYYY-MM-DD'},
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
+            return Response(get_task_daily_staffing(task, date_from=parsed_from, date_to=parsed_to))
+
+        ser = DailyStaffingBulkSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+        payload = bulk_set_task_daily_staffing(
+            task,
+            days=data.get('days') or [],
+            date_from=data.get('from_date'),
+            date_to=data.get('to_date'),
+            replace_range=data.get('replace_range', True),
+            personnel_ids=data.get('personnel_ids'),
+            created_by=request.user if request.user.is_authenticated else None,
+        )
+        return Response(payload)
+
     def create(self, request, *args, **kwargs):
         """Create task with multiple user assignments"""
         if request_updates_overtime_fields(request.data):
             assert_can_manage_overtime(request.user)
         data = dict(request.data)
         user_ids = data.pop('user_ids', [])
+        days_payload = data.pop('days', None)
         role = data.pop('role', None)
         
         # Validation cho phân công bảo trì - chỉ cảnh báo, không block
@@ -5778,16 +5825,15 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 request_user=request.user,
             )
         
-        # Create assignments for each user
-        if user_ids:
-            for user_id in user_ids:
-                UserBuildingAssignment.objects.create(
-                    personnel_task=task,
-                    user_id=user_id,
-                    building=task.building,
-                    role=role,
-                    status='active'
-                )
+        # Create assignments + daily staffing
+        from app.services.personnel_task_daily_staffing import apply_days_or_seed_from_user_ids
+        apply_days_or_seed_from_user_ids(
+            task,
+            days=days_payload if isinstance(days_payload, list) else None,
+            user_ids=user_ids if user_ids is not None else None,
+            created_by=request.user if getattr(request.user, 'is_authenticated', False) else None,
+            role=role or '',
+        )
         
         # Nếu là phân công bảo trì, cập nhật MaintenancePlanItem (kể cả task từ trang Kế hoạch thực hiện)
         import logging
@@ -6071,6 +6117,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             for k, v in request.FILES.items():
                 data[k] = v
         user_ids = data.pop('user_ids', None)
+        days_payload = data.pop('days', None)
         role = data.pop('role', None)
         
         logger.info(f'[UPDATE] Data to update: {data}')
@@ -6210,21 +6257,16 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                     except Exception as wh_exc:
                         logger.warning('[UPDATE] warehouse advance skipped: %s', wh_exc)
                 
-                # Update assignments if user_ids provided
-                if user_ids is not None:
-                    # Delete existing assignments for this task
-                    UserBuildingAssignment.objects.filter(personnel_task=task).delete()
-                    
-                    # Create new assignments
-                    if user_ids:
-                        for user_id in user_ids:
-                            UserBuildingAssignment.objects.create(
-                                personnel_task=task,
-                                user_id=user_id,
-                                building=task.building,
-                                role=role,
-                                status='active'
-                            )
+                # Update assignments / daily staffing if provided
+                if user_ids is not None or days_payload is not None:
+                    from app.services.personnel_task_daily_staffing import apply_days_or_seed_from_user_ids
+                    apply_days_or_seed_from_user_ids(
+                        task,
+                        days=days_payload if isinstance(days_payload, list) else None,
+                        user_ids=user_ids if user_ids is not None else None,
+                        created_by=request.user if getattr(request.user, 'is_authenticated', False) else None,
+                        role=role or '',
+                    )
                 
                 # Nếu là phân công bảo trì, cập nhật MaintenancePlanItem (kể cả task từ Kế hoạch thực hiện)
                 logger.info(f'[UPDATE] Checking sync condition: work_type={task.work_type}, building={task.building}, system_type={task.system_type}, building_id={task.building_id}, system_type_id={task.system_type_id}')
@@ -9881,7 +9923,9 @@ class ReportsViewSet(viewsets.ViewSet):
 
 
 class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
-    queryset = ConstructionWork.objects.select_related('leader', 'employee').order_by(
+    queryset = ConstructionWork.objects.select_related('leader', 'employee').prefetch_related(
+        'daily_staffing__user'
+    ).order_by(
         *_construction_work_order_by()
     )
     serializer_class = ConstructionWorkSerializer
@@ -9908,7 +9952,9 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             queryset = _construction_work_list_queryset()
         else:
             queryset = super().get_queryset()
-            queryset = queryset.prefetch_related('assignments__user').order_by(*_construction_work_order_by())
+            queryset = queryset.prefetch_related(
+                'assignments__user', 'daily_staffing__user'
+            ).order_by(*_construction_work_order_by())
 
         queryset = filter_construction_works_queryset_for_user(queryset, self.request.user)
 
@@ -10024,6 +10070,7 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             assert_can_manage_overtime(request.user)
         data = dict(request.data)
         employee_ids = data.pop('employee_ids', [])
+        days_payload = data.pop('days', None)
         
         if isinstance(employee_ids, str):
             try:
@@ -10053,20 +10100,25 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
         
-        if employee_ids:
-            instance.employee_ids = employee_ids
-            instance.save(update_fields=['employee_ids'])
-        
-        if employee_ids and employee_ids[0]:
-            instance.employee_id = employee_ids[0]
-            instance.save(update_fields=['employee'])
+        from app.services.construction_work_daily_staffing import apply_days_or_seed_from_employee_ids
+        apply_days_or_seed_from_employee_ids(
+            instance,
+            days=days_payload if isinstance(days_payload, list) else None,
+            employee_ids=employee_ids if employee_ids is not None else None,
+            created_by=request.user if getattr(request.user, 'is_authenticated', False) else None,
+        )
+        instance.refresh_from_db()
         
         if 'system' in data:
             instance.system = data['system']
             instance.save(update_fields=['system'])
         
         headers = self.get_success_headers(serializer.data)
-        return Response(serializer.data, status=http_status.HTTP_201_CREATED, headers=headers)
+        return Response(
+            self.get_serializer(instance).data,
+            status=http_status.HTTP_201_CREATED,
+            headers=headers,
+        )
 
     def update(self, request, *args, **kwargs):
         """Update construction work with multiple employee assignments"""
@@ -10079,6 +10131,7 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         ensure_can_edit_construction_work(request.user, instance)
         data = dict(request.data)
         employee_ids = data.pop('employee_ids', None)
+        days_payload = data.pop('days', None)
         
         if employee_ids is not None:
             if isinstance(employee_ids, str):
@@ -10101,19 +10154,69 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
         
-        if employee_ids is not None:
-            instance.employee_ids = employee_ids
-            instance.save(update_fields=['employee_ids'])
-        
-        if employee_ids and employee_ids[0]:
-            instance.employee_id = employee_ids[0]
-            instance.save(update_fields=['employee'])
+        if employee_ids is not None or days_payload is not None:
+            from app.services.construction_work_daily_staffing import apply_days_or_seed_from_employee_ids
+            apply_days_or_seed_from_employee_ids(
+                instance,
+                days=days_payload if isinstance(days_payload, list) else None,
+                employee_ids=employee_ids if employee_ids is not None else None,
+                created_by=request.user if getattr(request.user, 'is_authenticated', False) else None,
+            )
+            instance.refresh_from_db()
         
         if 'system' in data:
             instance.system = data['system']
             instance.save(update_fields=['system'])
         
-        return Response(serializer.data)
+        return Response(self.get_serializer(instance).data)
+
+    @action(detail=True, methods=['get', 'put'], url_path='daily-staffing')
+    def daily_staffing(self, request, pk=None):
+        """Lịch phân công nhân sự theo ngày cho hạng mục nhỏ."""
+        from app.services.construction_work_access import ensure_can_edit_construction_work
+        from app.services.construction_work_daily_staffing import (
+            bulk_set_work_daily_staffing,
+            get_work_daily_staffing,
+        )
+
+        work = self.get_object()
+
+        if request.method == 'GET':
+            date_from = request.query_params.get('from')
+            date_to = request.query_params.get('to')
+            parsed_from = parsed_to = None
+            if date_from:
+                try:
+                    parsed_from = date.fromisoformat(date_from)
+                except ValueError:
+                    return Response(
+                        {'detail': 'from must be ISO date YYYY-MM-DD'},
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
+            if date_to:
+                try:
+                    parsed_to = date.fromisoformat(date_to)
+                except ValueError:
+                    return Response(
+                        {'detail': 'to must be ISO date YYYY-MM-DD'},
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
+            return Response(get_work_daily_staffing(work, date_from=parsed_from, date_to=parsed_to))
+
+        ensure_can_edit_construction_work(request.user, work)
+        ser = DailyStaffingBulkSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+        payload = bulk_set_work_daily_staffing(
+            work,
+            days=data.get('days') or [],
+            date_from=data.get('from_date'),
+            date_to=data.get('to_date'),
+            replace_range=data.get('replace_range', True),
+            personnel_ids=data.get('personnel_ids'),
+            created_by=request.user if request.user.is_authenticated else None,
+        )
+        return Response(payload)
 
     def destroy(self, request, *args, **kwargs):
         from app.services.construction_work_access import ensure_can_delete_construction_work

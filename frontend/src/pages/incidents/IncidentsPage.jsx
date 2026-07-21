@@ -53,6 +53,7 @@ import IncidentTransferModal from './components/IncidentTransferModal'
 import { useIncidentLookups } from './hooks/useIncidentLookups'
 import { useIncidentKpi } from './hooks/useIncidentKpi'
 import { exportIncidentsListExcel, printIncidentsList } from './exportHelpers'
+import { generateIncidentCode } from './incidentCode'
 import {
   EMPTY_FILTERS,
   buildIncidentPayload,
@@ -181,6 +182,7 @@ const IncidentsPage = () => {
       params.start_date = f.dateRange[0].format('YYYY-MM-DD')
       params.end_date = f.dateRange[1].format('YYYY-MM-DD')
     }
+    if (f.search?.trim()) params.search = f.search.trim()
     return params
   }
 
@@ -619,6 +621,7 @@ const IncidentsPage = () => {
       building_id: null,
       system_type_id: null,
       equipment_ids: [],
+      title: selectedIncident?.id ? form.getFieldValue('title') : undefined,
     })
     setEquipment([])
   }
@@ -630,14 +633,38 @@ const IncidentsPage = () => {
       building_id: null,
       system_type_id: null,
       equipment_ids: [],
+      title: selectedIncident?.id ? form.getFieldValue('title') : undefined,
     })
     setEquipment([])
   }
 
-  const handleBuildingChange = () => {
+  const handleBuildingChange = async (buildingId) => {
     setBuildingSystemTypes([])
     form.setFieldsValue({ system_type_id: null, equipment_ids: [] })
     setEquipment([])
+
+    // Chỉ tự tạo mã khi ghi nhận mới — giữ nguyên mã khi sửa
+    if (selectedIncident?.id) return
+
+    if (!buildingId) {
+      form.setFieldsValue({ title: undefined })
+      return
+    }
+
+    const building = formFilteredBuildings.find((b) => b.id === buildingId)
+    const buildingName = building?.name
+    if (!buildingName) {
+      form.setFieldsValue({ title: undefined })
+      return
+    }
+
+    try {
+      const code = await generateIncidentCode(buildingName, dayjs().year())
+      form.setFieldsValue({ title: code })
+    } catch (err) {
+      console.warn('[handleBuildingChange] generateIncidentCode', err)
+      message.warning('Không tạo được mã sự cố tự động. Vui lòng thử chọn lại công trình.')
+    }
   }
 
   const handleSystemChange = () => {
@@ -691,7 +718,7 @@ const IncidentsPage = () => {
       render: (date) => formatDateTime(date),
     },
     {
-      title: 'Tiêu đề',
+      title: 'Mã Sự Cố',
       key: 'title',
       ellipsis: true,
       render: (_, record) => (

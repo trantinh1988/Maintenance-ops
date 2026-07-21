@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Card,
   Tabs,
@@ -61,6 +61,7 @@ const { RangePicker } = DatePicker
 const MaintenanceHistory = () => {
   const navigate = useNavigate()
   const { id } = useParams()
+  const [searchParams] = useSearchParams()
   const user = useAuthStore((state) => state.user)
   const { canDelete } = useModulePermission('maintenance_history')
   
@@ -100,17 +101,22 @@ const MaintenanceHistory = () => {
   const buildingsInflightRef = useRef(null)
   const systemTypesInflightRef = useRef(null)
   const usersInflightRef = useRef(null)
-  const [filters, setFilters] = useState({
-    category_id: null,
-    zone_id: null,
-    building_id: null,
-    system_type_id: null,
-    trang_thai: null,
-    so_thu_tu_dot: null,
-    leader_id: null,
-    start_date: null,
-    end_date: null,
-    search: '',
+  const [filters, setFilters] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    const buildingRaw = parseInt(params.get('building_id'), 10)
+    const dotRaw = parseInt(params.get('so_thu_tu_dot'), 10)
+    return {
+      category_id: null,
+      zone_id: null,
+      building_id: Number.isFinite(buildingRaw) ? buildingRaw : null,
+      system_type_id: null,
+      trang_thai: null,
+      so_thu_tu_dot: Number.isFinite(dotRaw) ? dotRaw : null,
+      leader_id: null,
+      start_date: null,
+      end_date: null,
+      search: params.get('search') || '',
+    }
   })
   
   // Fetch buildings tree for category/zone/building filtering
@@ -160,6 +166,36 @@ const MaintenanceHistory = () => {
       }
     }
   }, [id])
+
+  // Deep-link FAB: ?building_id=&so_thu_tu_dot= → lọc danh sách
+  useEffect(() => {
+    const buildingRaw = parseInt(searchParams.get('building_id'), 10)
+    const dotRaw = parseInt(searchParams.get('so_thu_tu_dot'), 10)
+    const searchQ = searchParams.get('search') || ''
+    setFilters((prev) => {
+      const next = { ...prev }
+      let changed = false
+      if (searchParams.has('building_id')) {
+        const v = Number.isFinite(buildingRaw) ? buildingRaw : null
+        if (next.building_id !== v) {
+          next.building_id = v
+          changed = true
+        }
+      }
+      if (searchParams.has('so_thu_tu_dot')) {
+        const v = Number.isFinite(dotRaw) ? dotRaw : null
+        if (next.so_thu_tu_dot !== v) {
+          next.so_thu_tu_dot = v
+          changed = true
+        }
+      }
+      if (searchParams.has('search') && next.search !== searchQ) {
+        next.search = searchQ
+        changed = true
+      }
+      return changed ? next : prev
+    })
+  }, [searchParams])
 
   // Build filter params shared between fetchHistory and fetchAllForExport
   const buildHistoryParams = () => {

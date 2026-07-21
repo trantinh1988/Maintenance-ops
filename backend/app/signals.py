@@ -54,6 +54,34 @@ def project_task_post_save(sender, instance, created, **kwargs):
         _schedule_recalculate(instance.project_id)
 
 
+@receiver(post_save, sender='app.PersonnelTask')
+def personnel_task_post_save(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    try:
+        from app.services.personnel_task_daily_staffing import prune_task_daily_staffing_out_of_window
+
+        prune_task_daily_staffing_out_of_window(instance)
+    except Exception:
+        logger.exception(
+            '[personnel signals] prune daily staffing failed task=%s', instance.id
+        )
+
+
+@receiver(post_save, sender='app.ConstructionWork')
+def construction_work_post_save(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    try:
+        from app.services.construction_work_daily_staffing import prune_work_daily_staffing_out_of_window
+
+        prune_work_daily_staffing_out_of_window(instance)
+    except Exception:
+        logger.exception(
+            '[construction signals] prune daily staffing failed work=%s', instance.id
+        )
+
+
 @receiver(post_delete, sender='app.ProjectTask')
 def project_task_post_delete(sender, instance, **kwargs):
     if getattr(instance, '_skip_recalculate', False):

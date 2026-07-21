@@ -31,6 +31,140 @@ export const EMPTY_FILTERS = {
   building: null,
   priority: null,
   status: null,
+  search: '',
+}
+
+/** Bỏ dấu tiếng Việt để lấy chữ cái viết tắt. */
+export function removeDiacritics(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+}
+
+/**
+ * Tách âm tiết đơn giản (VD: Melinh → me + linh) để lấy chữ cái đầu.
+ * Tách trước phụ âm đứng giữa hai nguyên âm để tránh Mel+inh → MIP.
+ */
+export function splitSyllables(word) {
+  const w = removeDiacritics(word).replace(/[^a-zA-Z0-9]/g, '')
+  if (!w) return []
+  const parts = w.split(/(?<=[aeiouyAEIOUY])(?=[bcdfghjklmnpqrstvwxyzBCDFGHJKLMNPQRSTVWXYZ]+[aeiouyAEIOUY])/)
+  return parts.filter(Boolean).length ? parts.filter(Boolean) : [w]
+}
+
+/**
+ * Viết tắt token có dấu chấm/ký tự đặc biệt.
+ * "Co.opmart" → COP (brand cố định).
+ */
+function abbreviateSpecialToken(token) {
+  const raw = removeDiacritics(token)
+  if (/^(co[.,\s_-]*opmart|coopmart)\b/i.test(raw)) return 'COP'
+
+  const dotParts = raw.split(/[^a-zA-Z0-9]+/).filter(Boolean)
+  if (!dotParts.length) return 'XX'
+
+  const chunks = []
+  dotParts.forEach((part, idx) => {
+    if (idx === 0) {
+      chunks.push(part)
+      return
+    }
+    // Phần sau dấu chấm: "opmart" → "op" + "mart"
+    if (part.length > 2) {
+      chunks.push(part.slice(0, 2), part.slice(2))
+    } else {
+      chunks.push(part)
+    }
+  })
+
+  // Chữ đầu chunk 1 + cả chunk 2 (≤2 ký tự) → COP từ Co + op
+  if (chunks.length >= 2) {
+    const first = chunks[0].charAt(0).toUpperCase()
+    const second = chunks[1].toUpperCase()
+    return `${first}${second}`
+  }
+  return chunks.map((c) => c.charAt(0).toUpperCase()).join('') || 'XX'
+}
+
+function locationInitials(words) {
+  return words
+    .map((w) => {
+      const clean = removeDiacritics(w).replace(/[^a-zA-Z0-9]/g, '')
+      return clean.charAt(0).toUpperCase()
+    })
+    .filter(Boolean)
+    .join('')
+}
+
+/**
+ * Viết tắt tên công trình / địa điểm.
+ * - "Melinh Point" → "MLP"
+ * - "Co.opmart Phan Văn Hớn" / "Coopmart Huế" → "COP_PVH" / "COP_H"
+ */
+export function abbreviateLocationName(name) {
+  const trimmed = String(name || '').trim().replace(/\s+/g, ' ')
+  if (!trimmed) return 'XX'
+
+  const normalized = removeDiacritics(trimmed)
+  const coopMatch = normalized.match(/^(co[.,\s_-]*opmart|coopmart)\b/i)
+  if (coopMatch) {
+    const rest = trimmed.slice(coopMatch[0].length).replace(/^[\s\-–,]+/, '')
+    const location = rest ? locationInitials(rest.split(' ').filter(Boolean)) : ''
+    return location ? `COP_${location}` : 'COP'
+  }
+
+  const words = trimmed.split(' ').filter(Boolean)
+  const hasSpecial = words.some((w) => /[^a-zA-ZÀ-ỹà-ỹ0-9]/.test(w) || /\./.test(w))
+
+  if (hasSpecial) {
+    const brand = abbreviateSpecialToken(words[0])
+    const location = locationInitials(words.slice(1))
+    return location ? `${brand}_${location}` : brand
+  }
+
+  const letters = []
+  for (const word of words) {
+    const clean = removeDiacritics(word).replace(/[^a-zA-Z0-9]/g, '')
+    for (const syl of splitSyllables(clean)) {
+      if (syl.charAt(0)) letters.push(syl.charAt(0).toUpperCase())
+    }
+  }
+  return letters.join('') || 'XX'
+}
+
+/**
+ * Tạo mã theo quy tắc: [Viết tắt]-[2 số năm]-[STT 3 chữ số]
+ * @example generateProjectCode("Melinh Point", 2026, 1) → "MLP-26-001"
+ * @example generateProjectCode("Co.opmart Phan Văn Hớn", 2026, 2) → "COP_PVH-26-002"
+ */
+export function generateProjectCode(name, year = dayjs().year(), sequence = 1) {
+  const abbrev = abbreviateLocationName(name)
+  const yy = String(year).slice(-2).padStart(2, '0')
+  const stt = String(Math.max(1, Number(sequence) || 1)).padStart(3, '0')
+  return `${abbrev}-${yy}-${stt}`
+}
+
+/** Prefix mã sự cố theo năm (không gồm STT): "MLP-26-" */
+export function buildIncidentCodePrefix(name, year = dayjs().year()) {
+  const abbrev = abbreviateLocationName(name)
+  const yy = String(year).slice(-2).padStart(2, '0')
+  return `${abbrev}-${yy}-`
+}
+
+/** Lấy STT lớn nhất từ danh sách mã đã có cùng prefix. */
+export function getNextSequenceFromCodes(codes = [], prefix) {
+  let max = 0
+  const escaped = String(prefix).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const re = new RegExp(`^${escaped}(\\d{1,})$`, 'i')
+  for (const code of codes) {
+    const m = String(code || '').trim().match(re)
+    if (!m) continue
+    const n = parseInt(m[1], 10)
+    if (Number.isFinite(n) && n > max) max = n
+  }
+  return max + 1
 }
 
 /** Hydrate list filters from Tổng quan deep-link (?status=&start_date=&end_date=&building_ids=). */
@@ -52,6 +186,8 @@ export function parseIncidentFiltersFromSearchParams(searchParams) {
     const end = dayjs(endDateParam)
     if (start.isValid() && end.isValid()) next.dateRange = [start, end]
   }
+  const searchParam = searchParams.get('search')
+  if (searchParam) next.search = searchParam
   return next
 }
 
@@ -76,6 +212,7 @@ export function mergeIncidentFiltersFromSearchParams(prev, searchParams) {
   const hasStatus = searchParams.has('status')
   const hasBuilding = searchParams.has('building_ids')
   const hasDates = searchParams.has('start_date') && searchParams.has('end_date')
+  const hasSearch = searchParams.has('search')
 
   let changed = false
   const next = { ...prev }
@@ -89,6 +226,10 @@ export function mergeIncidentFiltersFromSearchParams(prev, searchParams) {
   }
   if (hasDates && !sameDayRange(next.dateRange, parsed.dateRange)) {
     next.dateRange = parsed.dateRange
+    changed = true
+  }
+  if (hasSearch && next.search !== parsed.search) {
+    next.search = parsed.search
     changed = true
   }
   return changed ? next : prev

@@ -15,7 +15,8 @@ from .models import (
     MaintenanceSchedule, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory, MaintenanceLog,
     MaintenanceReport,
     Equipment, EquipmentAsset, EquipmentAssetCategory, EquipmentMovement,
-    Incident, IncidentEquipment, IncidentAssignment, UserBuildingAssignment, PersonnelTask, WorkLog,
+    Incident, IncidentEquipment, IncidentAssignment, UserBuildingAssignment, PersonnelTask,
+    PersonnelTaskDailyStaffing, WorkLog,
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
     ProjectTaskDocument, ProjectFile, ProjectScheduleDependency, ProjectScheduleLog,
     ProjectBaseline, ProjectBaselineItem,
@@ -1059,6 +1060,7 @@ class PersonnelTaskSerializer(serializers.ModelSerializer):
     leader_id = serializers.IntegerField(source='leader.id', read_only=True)
     zone_name = serializers.SerializerMethodField()
     assignments = serializers.SerializerMethodField()
+    daily_staffing = serializers.SerializerMethodField()
     # Đảm bảo excluded_dates / excluded_date_notes luôn có trong response (cho Lịch công tác - trạng thái Đang tạm ngừng)
     excluded_dates = serializers.JSONField(required=False, allow_null=True, default=list)
     excluded_date_notes = serializers.JSONField(required=False, allow_null=True, default=dict)
@@ -1091,6 +1093,20 @@ class PersonnelTaskSerializer(serializers.ModelSerializer):
             }
             for assignment in assignments
         ]
+
+    def get_daily_staffing(self, obj):
+        """Lịch phân công theo ngày (embed cho Lịch công tác / form edit)."""
+        from app.services.personnel_task_daily_staffing import serialize_daily_staffing_compact
+
+        rows = None
+        if hasattr(obj, '_prefetched_objects_cache') and 'daily_staffing' in obj._prefetched_objects_cache:
+            rows = list(obj.daily_staffing.all())
+        elif hasattr(obj, 'daily_staffing'):
+            try:
+                rows = list(obj.daily_staffing.all())
+            except Exception:
+                rows = None
+        return serialize_daily_staffing_compact(obj, rows=rows)
 
     def to_representation(self, instance):
         """Override để đảm bảo excluded_dates luôn là array"""
@@ -1798,6 +1814,7 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
     leader_id = serializers.SerializerMethodField()
     employee_id = serializers.SerializerMethodField()
     assignments = serializers.SerializerMethodField()
+    daily_staffing = serializers.SerializerMethodField()
     file_count = serializers.SerializerMethodField()
 
     class Meta:
@@ -1811,6 +1828,7 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
             'file_count',
             'created_at', 'updated_at',
             'leader_name', 'employee_name', 'leader_id', 'employee_id', 'assignments',
+            'daily_staffing',
         ]
         read_only_fields = fields
 
@@ -1828,6 +1846,14 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
 
     def get_employee_id(self, obj):
         return obj.employee.id if obj.employee else None
+
+    def get_daily_staffing(self, obj):
+        from app.services.construction_work_daily_staffing import serialize_daily_staffing_compact
+
+        rows = None
+        if hasattr(obj, '_prefetched_objects_cache') and 'daily_staffing' in obj._prefetched_objects_cache:
+            rows = list(obj.daily_staffing.all())
+        return serialize_daily_staffing_compact(obj, rows=rows)
 
     def get_assignments(self, obj):
         users_map = self.context.get('users_map') or {}
@@ -1875,6 +1901,7 @@ class ConstructionWorkSerializer(serializers.ModelSerializer):
     employee_id = serializers.SerializerMethodField()
     # Danh sách nhân viên từ employee_ids (JSONField)
     assignments = serializers.SerializerMethodField()
+    daily_staffing = serializers.SerializerMethodField()
     employee_ids = serializers.ListField(
         child=serializers.IntegerField(),
         required=False,
@@ -1897,6 +1924,14 @@ class ConstructionWorkSerializer(serializers.ModelSerializer):
     def get_employee_id(self, obj):
         """Lấy ID nhân viên, xử lý trường hợp None"""
         return obj.employee.id if obj.employee else None
+
+    def get_daily_staffing(self, obj):
+        from app.services.construction_work_daily_staffing import serialize_daily_staffing_compact
+
+        rows = None
+        if hasattr(obj, '_prefetched_objects_cache') and 'daily_staffing' in obj._prefetched_objects_cache:
+            rows = list(obj.daily_staffing.all())
+        return serialize_daily_staffing_compact(obj, rows=rows)
 
     def get_assignments(self, obj):
         """Lấy danh sách nhân viên từ employee_ids (JSONField) hoặc assignments (bảng trung gian)"""

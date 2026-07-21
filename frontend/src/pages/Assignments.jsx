@@ -34,6 +34,16 @@ import PeriodicFiltersCard from './assignments/components/PeriodicFiltersCard'
 import IncidentFiltersCard from './assignments/components/IncidentFiltersCard'
 import { buildAssignmentsColumns } from './assignments/components/assignmentsTableColumns'
 import AssignmentDetailModal from './assignments/components/AssignmentDetailModal'
+import AssignmentDailyStaffingGrid from './assignments/components/AssignmentDailyStaffingGrid'
+import {
+  enumerateTaskDates,
+  gridToDaysPayload,
+  unionUserIdsFromChecked,
+  daysToCheckedMap,
+  seedCheckedForRange,
+  pruneCheckedToDates,
+  hasAnyDailyAssignment,
+} from './assignments/staffingUtils'
 import DispatchTableCard from '../components/workDispatch/DispatchTableCard'
 import { useModulePermission } from '../hooks/useModulePermission'
 
@@ -83,7 +93,10 @@ const Assignments = () => {
   const [selectedCategoryInModal, setSelectedCategoryInModal] = useState(null)
   const [selectedZoneInModal, setSelectedZoneInModal] = useState(null)
   const [selectedBuildingInModal, setSelectedBuildingInModal] = useState(null)
+  const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
   const [form] = Form.useForm()
+  const watchedExecutionDate = Form.useWatch('execution_date', form)
+  const watchedEndDate = Form.useWatch('end_date', form)
   const [filters, setFilters] = useState(() => buildDefaultFiltersByRoute({ isMaintenancePage, isIncidentPage }))
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [viewingAssignment, setViewingAssignment] = useState(null)
@@ -698,6 +711,7 @@ const Assignments = () => {
 
   const handleCreate = () => {
     setEditingAssignment(null)
+    setDailyStaffingChecked(new Map())
     // Cố định work_type dựa trên trang hiện tại
     let defaultWorkType = null
     if (isMaintenancePage) {
@@ -771,7 +785,6 @@ const Assignments = () => {
       zone: zoneId,
       building: record.building,
       leader: record.leader,
-      user_ids: assignedUserIds,
       execution_date: normExecDate,
       end_date: normEndDate,
       so_thu_tu_dot: record.so_thu_tu_dot,
@@ -781,6 +794,16 @@ const Assignments = () => {
       status: record.status,
       incident_id: incidentId,
     })
+
+    const dateCols = enumerateTaskDates(normExecDate, normEndDate || normExecDate)
+    const dailyDays = record.daily_staffing?.days
+    const hasDaily = Array.isArray(dailyDays) && dailyDays.some((d) => (d.user_ids || []).length > 0)
+    if (hasDaily) {
+      setDailyStaffingChecked(daysToCheckedMap(dailyDays))
+    } else {
+      setDailyStaffingChecked(seedCheckedForRange(assignedUserIds, dateCols))
+    }
+
     setSelectedBuildingInModal(record.building)
     setModalVisible(true)
     fetchModalData()
@@ -1451,6 +1474,7 @@ const Assignments = () => {
     setSelectedCategoryInModal(null)
     setSelectedZoneInModal(null)
     setSelectedBuildingInModal(null)
+    setDailyStaffingChecked(new Map())
     form.resetFields()
   }
 
@@ -1468,11 +1492,34 @@ const Assignments = () => {
     setSelectedZoneInModal(values.zone || null)
     setSelectedBuildingInModal(values.building || null)
     setSelectedWorkType(values.work_type || null)
+    setDailyStaffingChecked(new Map())
+  }
+
+  // Khi đổi khoảng ngày: giữ tick trong giao khoảng mới
+  useEffect(() => {
+    if (!modalVisible) return
+    const cols = enumerateTaskDates(watchedExecutionDate, watchedEndDate || watchedExecutionDate)
+    if (!cols.length) return
+    setDailyStaffingChecked((prev) => pruneCheckedToDates(prev, cols))
+  }, [modalVisible, watchedExecutionDate, watchedEndDate])
+
+  const buildStaffingPayload = () => {
+    const dateCols = enumerateTaskDates(watchedExecutionDate, watchedEndDate || watchedExecutionDate)
+    const rowIds = unionUserIdsFromChecked(dailyStaffingChecked)
+    const days = gridToDaysPayload(dateCols, rowIds, dailyStaffingChecked)
+      .filter((day) => (day.user_ids || []).length > 0)
+    return { user_ids: rowIds, days }
   }
 
   const handleSubmit = async (values, { keepOpen = false } = {}) => {
     const editingTaskId = getEditingTaskId(values, editingAssignment)
     const isEditing = editingTaskId != null
+
+    if (!hasAnyDailyAssignment(dailyStaffingChecked)) {
+      message.error('Vui lòng phân công ít nhất một nhân viên theo ngày')
+      return
+    }
+    const { user_ids: staffingUserIds, days: staffingDays } = buildStaffingPayload()
 
     // Kiểm tra công việc đã tồn tại cho bảo trì (Khu vực -> Công trình -> Hệ thống -> Đợt)
     // Hỗ trợ cả system_type_id (single) và system_type_ids (multiple)
@@ -1589,7 +1636,8 @@ const Assignments = () => {
         work_type: workType,
         building: values.building,
         leader: values.leader,
-        user_ids: values.user_ids || [],
+        user_ids: staffingUserIds,
+        days: staffingDays,
         execution_date: values.execution_date
           ? (isIncidentPage || isMaintenancePage ? dayjs(values.execution_date).format('YYYY-MM-DDTHH:mm:ss') : dayjs(values.execution_date).format('YYYY-MM-DD'))
           : null,
@@ -1677,7 +1725,8 @@ const Assignments = () => {
             work_type: workType,
             building: values.building,
             leader: values.leader,
-            user_ids: values.user_ids || [],
+            user_ids: staffingUserIds,
+            days: staffingDays,
             execution_date: values.execution_date
               ? (isIncidentPage || isMaintenancePage ? dayjs(values.execution_date).format('YYYY-MM-DDTHH:mm:ss') : dayjs(values.execution_date).format('YYYY-MM-DD'))
               : null,
@@ -1751,7 +1800,8 @@ const Assignments = () => {
       work_type: workType,
       building: values.building,
       leader: values.leader,
-      user_ids: values.user_ids || [],
+      user_ids: staffingUserIds,
+      days: staffingDays,
       execution_date: values.execution_date
         ? (isIncidentPage || isMaintenancePage ? dayjs(values.execution_date).format('YYYY-MM-DDTHH:mm:ss') : dayjs(values.execution_date).format('YYYY-MM-DD'))
         : null,
@@ -2621,7 +2671,7 @@ const Assignments = () => {
           )}
 
           <Row gutter={12}>
-            <Col span={12}>
+            <Col span={24}>
               <Form.Item
                 name="leader"
                 label="Người phụ trách"
@@ -2645,39 +2695,6 @@ const Assignments = () => {
                     return (
                       <Select.Option key={user.id} value={user.id}>
                         {`${user.full_name || user.username || ''}${codePart}${deptPart}`.trim()}
-                      </Select.Option>
-                    )
-                  })}
-                </Select>
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="user_ids"
-                label="Nhân viên"
-                rules={[{ required: true, message: 'Vui lòng chọn ít nhất một nhân viên' }]}
-              >
-                <Select
-                  mode="multiple"
-                  maxTagCount="responsive"
-                  placeholder="Tìm theo tên hoặc mã NV"
-                  showSearch
-                  filterOption={(input, option) => {
-                    const s = input.toLowerCase().trim()
-                    const user = users.find(u => u.id === option?.value)
-                    if (!user) return false
-                    const name = (user.full_name || user.username || '').toLowerCase()
-                    const code = (user.employee_code || '').toLowerCase()
-                    return `${name} ${code}`.includes(s)
-                  }}
-                  style={{ width: '100%' }}
-                >
-                  {users.map(user => {
-                    const codePart = user.employee_code ? ` [${user.employee_code}]` : ''
-                    const deptPart = user.department ? ` (${user.department})` : ''
-                    return (
-                      <Select.Option key={user.id} value={user.id}>
-                        {`${user.full_name || user.username || `User ${user.id}`}${codePart}${deptPart}`.trim()}
                       </Select.Option>
                     )
                   })}
@@ -2943,6 +2960,16 @@ const Assignments = () => {
           >
             <TextArea rows={2} placeholder="Mô tả công việc..." />
           </Form.Item>
+
+          <AssignmentDailyStaffingGrid
+            key={editingAssignment?.id ? `edit-${editingAssignment.id}` : `new-${modalVisible}`}
+            startDate={watchedExecutionDate}
+            endDate={watchedEndDate || watchedExecutionDate}
+            users={users}
+            checked={dailyStaffingChecked}
+            onChange={setDailyStaffingChecked}
+            canEdit={canCreate || canEdit}
+          />
         </Form>
       </Drawer>
 

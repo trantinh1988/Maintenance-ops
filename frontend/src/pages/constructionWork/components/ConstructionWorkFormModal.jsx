@@ -1,6 +1,7 @@
 import { Drawer, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography, Tag, Space } from 'antd'
 import { PaperClipOutlined, CloseOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -108,8 +109,12 @@ const ConstructionWorkFormModal = ({
   onCancel,
   onSubmit,
   isMobile = false,
+  dailyStaffingChecked,
+  onDailyStaffingChange,
 }) => {
   const colSpan = isMobile ? 24 : 12
+  const watchedStartDate = Form.useWatch('start_date', form)
+  const watchedEndDate = Form.useWatch('end_date', form)
 
   return (
     <Drawer
@@ -181,7 +186,7 @@ const ConstructionWorkFormModal = ({
         </Row>
 
         <Row gutter={12}>
-          <Col span={colSpan}>
+          <Col span={24}>
             <Form.Item name="leader" label="Người phụ trách">
               <Select
                 allowClear={!isProjectManager}
@@ -193,22 +198,6 @@ const ConstructionWorkFormModal = ({
                   (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
                 }
                 options={userSelectOptions(leaderUsers)}
-              />
-            </Form.Item>
-          </Col>
-          <Col span={colSpan}>
-            <Form.Item name="employee" label="Nhân viên">
-              <Select
-                mode="multiple"
-                allowClear
-                maxTagCount="responsive"
-                placeholder="Tìm theo tên hoặc mã NV"
-                showSearch
-                optionFilterProp="label"
-                filterOption={(input, option) =>
-                  (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
-                }
-                options={userSelectOptions(users)}
               />
             </Form.Item>
           </Col>
@@ -263,7 +252,17 @@ const ConstructionWorkFormModal = ({
           <TextArea rows={2} placeholder="Nhập mô tả công việc" />
         </Form.Item>
 
-        <Form.Item label="Tài liệu đính kèm" style={{ marginBottom: 4 }}>
+        <AssignmentDailyStaffingGrid
+          key={editingWork?.id ? `edit-${editingWork.id}` : `new-${open}`}
+          startDate={watchedStartDate}
+          endDate={watchedEndDate || watchedStartDate}
+          users={users}
+          checked={dailyStaffingChecked}
+          onChange={onDailyStaffingChange}
+          canEdit
+        />
+
+        <Form.Item label="Tài liệu đính kèm" style={{ marginBottom: 4, marginTop: 12 }}>
           {editingWork && existingFiles.length > 0 && (
             <div style={{ marginBottom: 8 }}>
               {existingFiles

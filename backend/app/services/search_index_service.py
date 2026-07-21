@@ -1,6 +1,7 @@
 """Flat search-index payload for offline Bot Search FAB (<200KB target)."""
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any, Optional
@@ -179,6 +180,11 @@ def _item(
     tab: Optional[str] = None,
     category_id: Optional[int] = None,
     zone_id: Optional[int] = None,
+    search: Optional[str] = None,
+    building_id: Optional[int] = None,
+    so_thu_tu_dot: Optional[int] = None,
+    user_id: Optional[int] = None,
+    project_id: Optional[int] = None,
 ) -> dict[str, Any]:
     row = {
         'id': f'{type_key}:{entity_id}',
@@ -200,6 +206,16 @@ def _item(
         row['category_id'] = category_id
     if zone_id is not None:
         row['zone_id'] = zone_id
+    if search:
+        row['search'] = search
+    if building_id is not None:
+        row['building_id'] = building_id
+    if so_thu_tu_dot is not None:
+        row['so_thu_tu_dot'] = so_thu_tu_dot
+    if user_id is not None:
+        row['user_id'] = user_id
+    if project_id is not None:
+        row['project_id'] = project_id
     return row
 
 
@@ -253,11 +269,14 @@ def _collect_projects(user, since: Optional[datetime]) -> list[dict]:
         'id', 'code', 'name', 'status', 'start_date', 'planned_end_date', 'updated_at',
     ):
         rows.append(_item(
-            'project', p.id, TYPE_PROJECT, p.name, p.status,
+            'project', p.id, TYPE_PROJECT,
+            f'{p.code} — {p.name}' if p.code and p.name else (p.code or p.name),
+            p.status,
             start_date=p.start_date,
             end_date=p.planned_end_date,
-            keywords=_keywords(p.code),
+            keywords=_keywords(p.code, p.name),
             updated_at=p.updated_at,
+            search=p.code or '',
         ))
     return rows
 
@@ -273,8 +292,9 @@ def _collect_construction(user, since: Optional[datetime]) -> list[dict]:
             'construction', w.id, TYPE_CONSTRUCTION, w.name, w.status,
             start_date=w.start_date,
             end_date=w.end_date,
-            keywords=_keywords(w.building_name, w.system),
+            keywords=_keywords(w.building_name, w.system, w.name),
             updated_at=w.updated_at,
+            search=w.name or '',
         ))
     return rows
 
@@ -479,14 +499,26 @@ def _collect_incidents(user, since: Optional[datetime]) -> list[dict]:
     for inc in qs:
         building = getattr(inc.building, 'name', None)
         system = getattr(inc.system_type, 'name', None)
+        code = (inc.title or '').strip()
         rows.append(_item(
-            'incident', inc.id, TYPE_INCIDENT, inc.title, inc.status,
+            'incident', inc.id, TYPE_INCIDENT, code, inc.status,
             start_date=inc.reported_at,
             end_date=inc.resolved_at or inc.reported_at,
-            keywords=_keywords(building, system),
+            keywords=_keywords(building, system, code),
             updated_at=inc.updated_at,
+            search=code,
         ))
     return rows
+
+
+def _repair_code_from_desc(description: Optional[str]) -> str:
+    if not description:
+        return ''
+    first = str(description).strip().split('\n')[0].strip()
+    if not first:
+        return ''
+    m = re.match(r'^([A-Za-z][A-Za-z0-9_.\-/]{2,})', first)
+    return m.group(1) if m else first[:48]
 
 
 def _collect_repairs(user, since: Optional[datetime]) -> list[dict]:
@@ -496,15 +528,17 @@ def _collect_repairs(user, since: Optional[datetime]) -> list[dict]:
     for r in qs.only(
         'id', 'equipment_name', 'model', 'serial_number', 'building_name',
         'system_type_name', 'status', 'receive_date', 'expected_return_date',
-        'actual_return_date', 'updated_at',
+        'actual_return_date', 'updated_at', 'description',
     ):
-        title = r.equipment_name or r.model or r.serial_number or f'Sửa chữa #{r.id}'
+        code = _repair_code_from_desc(r.description)
+        title = code or r.equipment_name or r.model or r.serial_number or f'Sửa chữa #{r.id}'
         rows.append(_item(
             'repair', r.id, TYPE_REPAIR, title, r.status,
             start_date=r.receive_date,
             end_date=r.expected_return_date or r.actual_return_date,
-            keywords=_keywords(r.building_name, r.system_type_name, r.model, r.serial_number),
+            keywords=_keywords(r.building_name, r.system_type_name, code, r.equipment_name),
             updated_at=r.updated_at,
+            search=code or title,
         ))
     return rows
 
@@ -649,6 +683,9 @@ def _collect_maint_history(user, since: Optional[datetime]) -> list[dict]:
             keywords=_keywords(building, system, leader, task.description),
             updated_at=task.updated_at,
             task_id=task.id,
+            search=building or '',
+            building_id=task.building_id,
+            so_thu_tu_dot=task.so_thu_tu_dot,
         ))
     return rows
 
@@ -859,22 +896,13 @@ def build_search_index(user, since_raw: Optional[str] = None) -> dict[str, Any]:
     delta_since = since if mode == 'delta' else None
 
     upserts: list[dict] = []
+    # FAB chỉ index 6 loại: mã SC / SC / DA / HM + lịch NV + lịch sử BT
     upserts.extend(_collect_projects(user, delta_since))
     upserts.extend(_collect_construction(user, delta_since))
-    upserts.extend(_collect_maintenance_tasks(user, delta_since))
-    upserts.extend(_collect_maintenance_due_overdue(user, delta_since))
     upserts.extend(_collect_incidents(user, delta_since))
     upserts.extend(_collect_repairs(user, delta_since))
-    upserts.extend(_collect_employees(user, delta_since))
-    upserts.extend(_collect_leave_requests(user, delta_since))
     upserts.extend(_collect_work_schedule(user, delta_since))
     upserts.extend(_collect_maint_history(user, delta_since))
-    upserts.extend(_collect_maint_reports(user, delta_since))
-    upserts.extend(_collect_maint_buildings(user, delta_since))
-    upserts.extend(_collect_equipment(user, delta_since))
-    upserts.extend(_collect_warranty(user, delta_since))
-    upserts.extend(_collect_incident_tasks(user, delta_since))
-    upserts.extend(_collect_materials(user, delta_since))
 
     return {
         'server_time': now.isoformat(),

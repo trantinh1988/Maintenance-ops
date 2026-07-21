@@ -1,0 +1,486 @@
+"""Daily staffing for PersonnelTask (Điều phối bảo trì / sự cố)."""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, datetime
+from typing import Dict, Iterable, List, Optional, Sequence
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+
+from app.models import PersonnelTask, PersonnelTaskDailyStaffing, User, UserBuildingAssignment
+
+
+def _to_date(value) -> Optional[date]:
+    if value is None:
+        return None
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    if isinstance(value, datetime):
+        if timezone.is_aware(value):
+            return timezone.localtime(value).date()
+        return value.date()
+    if isinstance(value, str):
+        raw = value.strip()
+        if 'T' in raw:
+            try:
+                dt = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+                if timezone.is_aware(dt):
+                    return timezone.localtime(dt).date()
+                return dt.date()
+            except ValueError:
+                return date.fromisoformat(raw[:10])
+        return date.fromisoformat(raw[:10])
+    return None
+
+
+def _task_start_date(task: PersonnelTask) -> Optional[date]:
+    return _to_date(task.execution_date)
+
+
+def _task_end_date(task: PersonnelTask) -> Optional[date]:
+    end = _to_date(task.end_date)
+    start = _task_start_date(task)
+    if end is None:
+        return start
+    return end
+
+
+def _empty_staffing_summary() -> dict:
+    return {
+        'staffing_mode': 'assignment_only',
+        'min_headcount': None,
+        'max_headcount': None,
+        'total_person_days': 0,
+        'by_date': {},
+    }
+
+
+def _assigned_user_ids(task_id: int) -> set:
+    return set(
+        UserBuildingAssignment.objects.filter(personnel_task_id=task_id)
+        .values_list('user_id', flat=True)
+    )
+
+
+def _filter_rows_to_assigned_pool(
+    task_id: int,
+    rows: Sequence[PersonnelTaskDailyStaffing],
+    assigned_ids: Optional[set] = None,
+    *,
+    prune_orphans: bool = True,
+) -> List[PersonnelTaskDailyStaffing]:
+    assigned = assigned_ids if assigned_ids is not None else _assigned_user_ids(task_id)
+    if not assigned:
+        orphan_ids = {r.user_id for r in rows}
+        if prune_orphans and orphan_ids:
+            PersonnelTaskDailyStaffing.objects.filter(
+                personnel_task_id=task_id,
+                user_id__in=orphan_ids,
+            ).delete()
+        return []
+
+    valid = [r for r in rows if r.user_id in assigned]
+    orphan_ids = {r.user_id for r in rows if r.user_id not in assigned}
+    if prune_orphans and orphan_ids:
+        PersonnelTaskDailyStaffing.objects.filter(
+            personnel_task_id=task_id,
+            user_id__in=orphan_ids,
+        ).delete()
+    return valid
+
+
+def compute_task_staffing_summary(
+    task_id: int,
+    rows: Optional[Sequence[PersonnelTaskDailyStaffing]] = None,
+) -> dict:
+    if rows is None:
+        rows = list(
+            PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task_id).only(
+                'work_date', 'user_id'
+            )
+        )
+    if not rows:
+        return _empty_staffing_summary()
+
+    by_date: Dict[str, set] = defaultdict(set)
+    for row in rows:
+        by_date[row.work_date.isoformat()].add(row.user_id)
+
+    headcounts = {day: len(users) for day, users in by_date.items()}
+    counts = list(headcounts.values())
+    return {
+        'staffing_mode': 'daily',
+        'min_headcount': min(counts),
+        'max_headcount': max(counts),
+        'total_person_days': sum(counts),
+        'by_date': dict(sorted(headcounts.items())),
+    }
+
+
+def _is_work_date_within_task_window(task: PersonnelTask, work_date: date) -> bool:
+    start = _task_start_date(task)
+    end = _task_end_date(task)
+    if start and work_date < start:
+        return False
+    if end and work_date > end:
+        return False
+    return True
+
+
+def _validate_work_date_for_task(task: PersonnelTask, work_date: date) -> None:
+    start = _task_start_date(task)
+    end = _task_end_date(task)
+    if start and work_date < start:
+        raise ValidationError(
+            {
+                'work_date': (
+                    f'Ngày {work_date.isoformat()} trước ngày bắt đầu '
+                    f'({start.isoformat()}).'
+                )
+            }
+        )
+    if end and work_date > end:
+        raise ValidationError(
+            {
+                'work_date': (
+                    f'Ngày {work_date.isoformat()} sau ngày kết thúc '
+                    f'({end.isoformat()}).'
+                )
+            }
+        )
+
+
+def _filter_rows_to_task_window(
+    task: PersonnelTask,
+    rows: Sequence[PersonnelTaskDailyStaffing],
+    *,
+    prune_out_of_window: bool = False,
+) -> List[PersonnelTaskDailyStaffing]:
+    valid_rows = [r for r in rows if _is_work_date_within_task_window(task, r.work_date)]
+    if not prune_out_of_window:
+        return valid_rows
+
+    stale_dates = sorted(
+        {r.work_date for r in rows if not _is_work_date_within_task_window(task, r.work_date)}
+    )
+    if stale_dates:
+        PersonnelTaskDailyStaffing.objects.filter(
+            personnel_task_id=task.id,
+            work_date__in=stale_dates,
+        ).delete()
+    return valid_rows
+
+
+def prune_task_daily_staffing_out_of_window(task: PersonnelTask) -> int:
+    """Dọn lịch ngày cũ khi khoảng ngày task thay đổi."""
+    qs = PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task.id)
+    start = _task_start_date(task)
+    end = _task_end_date(task)
+    if start and end:
+        stale_qs = qs.filter(Q(work_date__lt=start) | Q(work_date__gt=end))
+    elif start:
+        stale_qs = qs.filter(work_date__lt=start)
+    elif end:
+        stale_qs = qs.filter(work_date__gt=end)
+    else:
+        return 0
+    deleted, _ = stale_qs.delete()
+    return int(deleted or 0)
+
+
+def _serialize_day_rows(rows: Iterable[PersonnelTaskDailyStaffing]) -> List[dict]:
+    by_date: Dict[str, List[PersonnelTaskDailyStaffing]] = defaultdict(list)
+    for row in rows:
+        by_date[row.work_date.isoformat()].append(row)
+
+    days = []
+    for work_date in sorted(by_date.keys()):
+        day_rows = by_date[work_date]
+        users = [
+            {
+                'id': r.user_id,
+                'name': (r.user.full_name or r.user.username) if r.user else '',
+            }
+            for r in day_rows
+        ]
+        user_ids = sorted({r.user_id for r in day_rows})
+        days.append({
+            'work_date': work_date,
+            'user_ids': user_ids,
+            'headcount': len(user_ids),
+            'users': users,
+        })
+    return days
+
+
+def get_task_daily_staffing(
+    task: PersonnelTask,
+    *,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+) -> dict:
+    qs = PersonnelTaskDailyStaffing.objects.filter(personnel_task=task).select_related('user')
+    if date_from:
+        qs = qs.filter(work_date__gte=date_from)
+    if date_to:
+        qs = qs.filter(work_date__lte=date_to)
+    rows = list(qs.order_by('work_date', 'user_id'))
+    rows = _filter_rows_to_task_window(task, rows, prune_out_of_window=True)
+    rows = _filter_rows_to_assigned_pool(task.id, rows)
+    start = _task_start_date(task)
+    end = _task_end_date(task)
+    return {
+        'task_id': task.id,
+        'start_date': start.isoformat() if start else None,
+        'due_date': end.isoformat() if end else None,
+        'staffing_summary': compute_task_staffing_summary(task.id, rows),
+        'days': _serialize_day_rows(rows),
+    }
+
+
+def _iter_task_dates(task: PersonnelTask) -> List[date]:
+    start = _task_start_date(task)
+    end = _task_end_date(task)
+    if not start or not end:
+        return []
+    if end < start:
+        return []
+    cursor = start
+    dates: List[date] = []
+    while cursor <= end:
+        dates.append(cursor)
+        cursor = cursor.fromordinal(cursor.toordinal() + 1)
+    return dates
+
+
+def sync_task_personnel_pool(
+    task: PersonnelTask,
+    user_ids: Iterable[int],
+    *,
+    auto_seed_daily: bool = False,
+    role: str = '',
+) -> None:
+    """
+    Đồng bộ pool UserBuildingAssignment và xóa lịch ngày của user bị loại.
+
+    auto_seed_daily=True: nếu chưa có lịch ngày, seed toàn khoảng bằng pool.
+    """
+    pool = {int(uid) for uid in user_ids if uid is not None}
+    task_id = task.id
+
+    existing = set(
+        UserBuildingAssignment.objects.filter(personnel_task_id=task_id)
+        .values_list('user_id', flat=True)
+    )
+    to_create = pool - existing
+    to_remove = existing - pool
+    if to_remove:
+        UserBuildingAssignment.objects.filter(
+            personnel_task_id=task_id, user_id__in=to_remove
+        ).delete()
+    if to_create and task.building_id:
+        UserBuildingAssignment.objects.bulk_create([
+            UserBuildingAssignment(
+                personnel_task_id=task_id,
+                user_id=uid,
+                building_id=task.building_id,
+                role=role or '',
+                status='active',
+            )
+            for uid in to_create
+        ])
+
+    if pool:
+        PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task_id).exclude(
+            user_id__in=pool,
+        ).delete()
+    else:
+        PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task_id).delete()
+
+    if not auto_seed_daily or not pool:
+        return
+
+    has_daily_rows = PersonnelTaskDailyStaffing.objects.filter(
+        personnel_task_id=task_id
+    ).exists()
+    if has_daily_rows:
+        return
+
+    task_dates = _iter_task_dates(task)
+    if not task_dates:
+        return
+
+    PersonnelTaskDailyStaffing.objects.bulk_create(
+        [
+            PersonnelTaskDailyStaffing(
+                personnel_task_id=task_id, user_id=uid, work_date=work_date
+            )
+            for work_date in task_dates
+            for uid in sorted(pool)
+        ],
+        ignore_conflicts=True,
+    )
+
+
+def sync_assignments_from_daily_staffing(task: PersonnelTask, *, role: str = '') -> None:
+    user_ids = set(
+        PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task.id)
+        .values_list('user_id', flat=True)
+        .distinct()
+    )
+    sync_task_personnel_pool(task, user_ids, role=role)
+
+
+@transaction.atomic
+def bulk_set_task_daily_staffing(
+    task: PersonnelTask,
+    *,
+    days: List[dict],
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+    replace_range: bool = True,
+    personnel_ids: Optional[Sequence[int]] = None,
+    created_by=None,
+    role: str = '',
+) -> dict:
+    """
+    Cập nhật lịch nhân sự theo ngày.
+
+    days: [{ "work_date": "YYYY-MM-DD", "user_ids": [1, 2] }, ...]
+    """
+    parsed_days: List[tuple] = []
+    all_user_ids: set = set()
+
+    for entry in days:
+        work_date = _to_date(entry.get('work_date'))
+        if not work_date:
+            raise ValidationError({'days': 'Mỗi phần tử cần work_date (YYYY-MM-DD).'})
+        _validate_work_date_for_task(task, work_date)
+
+        user_ids = entry.get('user_ids') or []
+        if not isinstance(user_ids, list):
+            raise ValidationError({'user_ids': 'Phải là danh sách user id.'})
+
+        unique_ids = sorted({int(uid) for uid in user_ids if uid is not None})
+        parsed_days.append((work_date, unique_ids))
+        all_user_ids.update(unique_ids)
+
+    if all_user_ids:
+        found = set(User.objects.filter(id__in=all_user_ids).values_list('id', flat=True))
+        missing = all_user_ids - found
+        if missing:
+            raise ValidationError({'user_ids': f'Không tìm thấy user: {sorted(missing)}'})
+
+    dates_in_payload = {wd for wd, _ in parsed_days}
+
+    if replace_range and date_from and date_to:
+        PersonnelTaskDailyStaffing.objects.filter(
+            personnel_task=task,
+            work_date__gte=date_from,
+            work_date__lte=date_to,
+        ).delete()
+    elif replace_range:
+        PersonnelTaskDailyStaffing.objects.filter(personnel_task=task).delete()
+    elif dates_in_payload:
+        PersonnelTaskDailyStaffing.objects.filter(
+            personnel_task=task,
+            work_date__in=dates_in_payload,
+        ).delete()
+
+    to_create = [
+        PersonnelTaskDailyStaffing(
+            personnel_task=task,
+            user_id=uid,
+            work_date=wd,
+            created_by=created_by,
+        )
+        for wd, user_ids in parsed_days
+        for uid in user_ids
+    ]
+    if to_create:
+        PersonnelTaskDailyStaffing.objects.bulk_create(to_create, ignore_conflicts=True)
+
+    if personnel_ids is not None:
+        sync_task_personnel_pool(task, personnel_ids, role=role)
+    else:
+        sync_assignments_from_daily_staffing(task, role=role)
+    return get_task_daily_staffing(task, date_from=date_from, date_to=date_to)
+
+
+def apply_days_or_seed_from_user_ids(
+    task: PersonnelTask,
+    *,
+    days: Optional[List[dict]] = None,
+    user_ids: Optional[Sequence[int]] = None,
+    created_by=None,
+    role: str = '',
+) -> None:
+    """
+    Sau create/update PersonnelTask:
+    - Nếu có days → bulk_set (replace toàn bộ).
+    - Nếu không có days nhưng có user_ids → sync pool + auto-seed khi chưa có daily.
+    """
+    if days is not None:
+        pool = list(user_ids) if user_ids is not None else None
+        if pool is None:
+            pool = sorted({
+                int(uid)
+                for entry in days
+                for uid in (entry.get('user_ids') or [])
+                if uid is not None
+            })
+        bulk_set_task_daily_staffing(
+            task,
+            days=days,
+            replace_range=True,
+            personnel_ids=pool,
+            created_by=created_by,
+            role=role,
+        )
+        return
+
+    if user_ids is not None:
+        sync_task_personnel_pool(
+            task,
+            user_ids,
+            auto_seed_daily=True,
+            role=role,
+        )
+
+
+def serialize_daily_staffing_compact(task: PersonnelTask, rows=None) -> dict:
+    """Payload gọn để nhúng vào PersonnelTaskSerializer."""
+    if rows is None:
+        rows = list(
+            PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task.id)
+            .select_related('user')
+            .order_by('work_date', 'user_id')
+        )
+    rows = _filter_rows_to_task_window(task, rows, prune_out_of_window=False)
+    rows = _filter_rows_to_assigned_pool(task.id, rows, prune_orphans=False)
+    return {
+        'staffing_summary': compute_task_staffing_summary(task.id, rows),
+        'days': _serialize_day_rows(rows),
+    }
+
+
+def load_daily_user_ids_by_task_date(
+    task_ids: Iterable[int],
+) -> Dict[int, Dict[str, set]]:
+    """{task_id: {YYYY-MM-DD: set(user_id)}} — dùng cho HR / schedule."""
+    result: Dict[int, Dict[str, set]] = defaultdict(lambda: defaultdict(set))
+    ids = list(task_ids)
+    if not ids:
+        return result
+    for task_id, user_id, work_date in PersonnelTaskDailyStaffing.objects.filter(
+        personnel_task_id__in=ids,
+    ).values_list('personnel_task_id', 'user_id', 'work_date'):
+        result[task_id][work_date.isoformat()].add(user_id)
+    return result
+
+
+def task_has_daily_staffing(task_id: int) -> bool:
+    return PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task_id).exists()

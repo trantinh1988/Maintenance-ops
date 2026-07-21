@@ -105,6 +105,7 @@ export async function fetchScheduleToday({ backoffUntilRef } = {}) {
         system_type_name: cw.system || null,
         so_thu_tu_dot: null,
         assignments,
+        daily_staffing: cw.daily_staffing || null,
         status: cw.status,
         work_type: 'construction',
         building: null,

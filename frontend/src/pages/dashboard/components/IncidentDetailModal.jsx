@@ -57,7 +57,7 @@ const IncidentDetailModal = ({ open, incidentId, onClose }) => {
       ) : data ? (
         <div>
           <Descriptions bordered column={1} size="small" style={{ marginBottom: 16 }}>
-            <Descriptions.Item label="Tiêu đề">{data.title || '-'}</Descriptions.Item>
+            <Descriptions.Item label="Mã Sự Cố">{data.title || '-'}</Descriptions.Item>
             <Descriptions.Item label="Công trình">{data.building_name || '-'}</Descriptions.Item>
             <Descriptions.Item label="Hệ thống">{data.system_type_name || '-'}</Descriptions.Item>
             <Descriptions.Item label="Mức độ">

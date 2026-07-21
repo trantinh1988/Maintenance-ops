@@ -38,13 +38,152 @@ export function removeDiacritics(text) {
     .toLowerCase()
 }
 
-/** Không dấu + bỏ . ' để Co.opmart ≈ coopmart */
+/** Không dấu + bỏ . ' ; giữ / - để khớp mã DH26/0890 */
 export function normalizeForMatch(text) {
   if (!text) return ''
   let t = removeDiacritics(text)
   t = t.replace(/[.'ʼ’`]/g, '')
-  t = t.replace(/[^\w\s]+/g, ' ')
+  t = t.replace(/[^\w\s/\-]+/g, ' ')
   return t.replace(/\s+/g, ' ').trim()
+}
+
+/** Chuẩn hóa mã để so khớp: bỏ khoảng trắng, thống nhất - và / */
+export function normalizeCode(text) {
+  if (!text) return ''
+  return normalizeForMatch(text).replace(/\s+/g, '').replace(/-/g, '/').toLowerCase()
+}
+
+/** Query dạng mã: MLP-26-013, DH26/0890, SC26-T7-82 */
+export function looksLikeCode(query) {
+  const n = normalizeForMatch(query)
+  if (!n) return false
+  const compact = n.replace(/\s+/g, '')
+  if (/[a-z]+[-/]\d|\d[-/][a-z0-9]|[a-z]{2,}\d{2}[-/]?\d*/i.test(compact)) return true
+  if (!/\s/.test(n) && /[a-z]/i.test(compact) && /\d/.test(compact)) return true
+  return false
+}
+
+/** Mã trên item: search field hoặc phần trước " — " trên title */
+export function getItemCode(item) {
+  if (!item) return ''
+  if (item.search) return String(item.search).trim()
+  const title = String(item.title || '').trim()
+  if (!title) return ''
+  const beforeDash = title.split(/\s+[—–\-]\s+/)[0]?.trim()
+  return beforeDash || title
+}
+
+export function isExactCodeMatch(item, query) {
+  const q = normalizeCode(query)
+  if (!q) return false
+  const code = normalizeCode(getItemCode(item))
+  if (code && code === q) return true
+  // Title "DH26/0890 — MINI GO…"
+  const titleHead = normalizeCode(String(item?.title || '').split(/\s+[—–\-]\s+/)[0] || '')
+  if (titleHead && titleHead === q) return true
+  // keywords / search chứa đúng mã
+  const hay = [item?.search, item?.keywords, item?.title].filter(Boolean).join(' ')
+  const parts = normalizeForMatch(hay).split(/[\s]+/).filter(Boolean)
+  return parts.some((p) => normalizeCode(p) === q)
+}
+
+export function isPrefixCodeMatch(item, query) {
+  const q = normalizeCode(query)
+  if (!q || q.length < 3) return false
+  const code = normalizeCode(getItemCode(item))
+  return Boolean(code && (code.startsWith(q) || code.includes(q)))
+}
+
+/**
+ * Nếu có khớp mã đúng 100% → chỉ giữ các bản ghi exact.
+ * Prefix (MLP-26) → chỉ giữ prefix, không fuzzy.
+ */
+export function narrowCodeResults(items, query) {
+  const list = items || []
+  if (!looksLikeCode(query) || !list.length) return list
+  const exact = list.filter((item) => isExactCodeMatch(item, query))
+  if (exact.length > 0) return exact
+  const prefix = list.filter((item) => isPrefixCodeMatch(item, query))
+  return prefix.length > 0 ? prefix : list
+}
+
+const PLACE_BRANDS = new Set([
+  'coopmart', 'coop', 'opmart', 'melinh', 'point', 'tops', 'market',
+  'sieu', 'thi', 'benh', 'vien', 'bv', 'cm', 'cop', 'kho', 'mart',
+])
+
+/** Query tên người: ≥3 từ (họ + đệm + tên), tránh nhầm "binh tan". */
+export function looksLikePersonQuery(query) {
+  const tokens = tokenizeQuery(query)
+  if (tokens.length < 3) return false
+  if (tokens.some((t) => /^\d+$/.test(t))) return false
+  if (tokens.some((t) => t === 'dot' || t === 'dotth')) return false
+  if (looksLikeCode(query)) return false
+  if (tokens.some((t) => PLACE_BRANDS.has(t) || t.startsWith('coop'))) return false
+  return tokens.filter((t) => /[a-z]/.test(t) && t.length >= 2).length >= 3
+}
+
+/** Query lịch sử siêu thị (+ đợt). */
+export function looksLikeHistoryQuery(query) {
+  const parsed = parseSearchQuery(query)
+  if (parsed.batchNum) return true
+  const tokens = parsed.tokens || tokenizeQuery(query)
+  if (tokens.some((t) => PLACE_BRANDS.has(t) || t.startsWith('coop'))) return true
+  // "binh tan" kiểu địa danh ≥2 từ, không phải tên người đã confirm
+  if (!looksLikeCode(query) && tokens.length >= 2 && !looksLikePersonQuery(query)) {
+    return tokens.every((t) => !/^\d+$/.test(t) || t.length <= 2)
+  }
+  return false
+}
+
+/**
+ * Thu hẹp theo ý định query — tránh Fuse local lẫn loại.
+ */
+export function narrowByQueryIntent(items, query) {
+  let list = items || []
+  if (!list.length) return list
+  if (looksLikePersonQuery(query)) {
+    const tokens = tokenizeQuery(query).filter((t) => t.length >= 2)
+    list = list.filter((i) => {
+      if (i.type !== 'Lịch công tác') return false
+      // Khớp đủ token trên ĐÚNG một họ tên (phần trước dấu :)
+      const namePart = String(i.title || '').split(':')[0]
+      const nameN = normalizeForMatch(namePart)
+      return tokens.every((t) => nameN.includes(t))
+    })
+  } else if (looksLikeHistoryQuery(query) && !looksLikeCode(query)) {
+    list = list.filter((i) => i.type === 'Lịch sử bảo trì')
+  }
+  list = narrowCodeResults(list, query)
+  return list
+}
+
+/** Ngày task (ISO) để sort / hiển thị */
+export function itemDateIso(item) {
+  if (!item) return ''
+  return (
+    item.start_date
+    || item.end_date
+    || (item.updated_at ? String(item.updated_at).slice(0, 10) : '')
+    || ''
+  )
+}
+
+export function formatItemDate(item) {
+  const iso = itemDateIso(item)
+  if (!iso || iso.length < 10) return ''
+  const [y, m, d] = iso.slice(0, 10).split('-')
+  if (!y || !m || !d) return ''
+  return `${d}/${m}/${y}`
+}
+
+export function sortByDateDesc(items) {
+  return [...(items || [])].sort((a, b) => {
+    const da = itemDateIso(a)
+    const db = itemDateIso(b)
+    if (da !== db) return db.localeCompare(da)
+    return (a.title || '').localeCompare(b.title || '', 'vi')
+  })
 }
 
 /** Tách từ khóa — giữ cả số (đợt 2, bình tân 1) */
@@ -229,23 +368,29 @@ export function relevanceScore(item, queryOrParsed, tokensArg = null, fuseScore 
 
 /**
  * Chạy Fuse + lọc token nội dung + sắp xếp theo relevance.
+ * Mã chính xác → chỉ trả exact; mã prefix → chỉ prefix (không fuzzy lan).
  */
 export function searchLocal(fuse, query, limit = 25) {
   const parsed = parseSearchQuery(query)
   if (!parsed.needle) return []
 
   const { contentTokens, rankTokens, needle } = parsed
-  const hits = fuse.search(needle, { limit: Math.max(limit * 4, 40) })
 
-  // Fuse với cả cụm nội dung (không gồm "bao tri") để bắt công trình tốt hơn
+  // Tra cứu mã: Fuse rộng rồi narrow exact/prefix (không để fuzzy lan)
+  const hits = fuse.search(needle, { limit: Math.max(limit * 8, 80) })
+  const codeNeedle = normalizeCode(query)
+  const codeHits = codeNeedle && codeNeedle !== needle
+    ? fuse.search(codeNeedle, { limit: Math.max(limit * 4, 40) })
+    : []
+
   const contentNeedle = contentTokens.join(' ')
-  const extra = contentNeedle && contentNeedle !== needle
+  const extra = contentNeedle && contentNeedle !== needle && !looksLikeCode(query)
     ? fuse.search(contentNeedle, { limit: Math.max(limit * 2, 20) })
     : []
 
   const seen = new Set()
   const mergedHits = []
-  for (const hit of [...hits, ...extra]) {
+  for (const hit of [...hits, ...codeHits, ...extra]) {
     const id = hit.item?.id
     if (id && seen.has(id)) continue
     if (id) seen.add(id)
@@ -257,7 +402,9 @@ export function searchLocal(fuse, query, limit = 25) {
     const item = hit.item
     const blob = item._blobNorm || ''
 
-    if (contentTokens.length >= 2) {
+    if (looksLikeCode(query)) {
+      if (!isExactCodeMatch(item, query) && !isPrefixCodeMatch(item, query)) continue
+    } else if (contentTokens.length >= 2) {
       if (!contentTokens.every((t) => blob.includes(t))) continue
     } else if (contentTokens.length === 1) {
       if (!blob.includes(contentTokens[0])) continue
@@ -271,5 +418,6 @@ export function searchLocal(fuse, query, limit = 25) {
   }
 
   scored.sort((a, b) => b.score - a.score || (a.item.title || '').localeCompare(b.item.title || '', 'vi'))
-  return scored.slice(0, limit).map((s) => s.item)
+  const ranked = scored.slice(0, limit).map((s) => s.item)
+  return narrowCodeResults(ranked, query)
 }

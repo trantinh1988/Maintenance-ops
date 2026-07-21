@@ -76,6 +76,8 @@ function parseRepairFiltersFromSearchParams(searchParams) {
       next.end_date = end.format('YYYY-MM-DD')
     }
   }
+  const searchParam = searchParams.get('search')
+  if (searchParam) next.title = searchParam
   return next
 }
 
@@ -244,6 +246,7 @@ const RepairsPage = () => {
     setFilters((prev) => {
       const hasStatus = searchParams.has('status')
       const hasDates = searchParams.has('start_date') && searchParams.has('end_date')
+      const hasSearch = searchParams.has('search')
       let changed = false
       const next = { ...prev }
       if (hasStatus && next.status !== parsed.status) {
@@ -255,8 +258,15 @@ const RepairsPage = () => {
         next.end_date = parsed.end_date
         changed = true
       }
+      if (hasSearch && next.title !== parsed.title) {
+        next.title = parsed.title
+        changed = true
+      }
       return changed ? next : prev
     })
+    if (searchParams.has('search')) {
+      setTitleInput(searchParams.get('search') || '')
+    }
     const yearFromUrl = parseOperatingYearFromSearchParams(searchParams, null)
     if (yearFromUrl != null) setActiveOperatingYear(yearFromUrl)
   }, [searchParams])

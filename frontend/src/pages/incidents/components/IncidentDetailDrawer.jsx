@@ -117,6 +117,9 @@ export default function IncidentDetailDrawer({
               column={1}
               className="incident-detail-section"
             >
+              <Descriptions.Item label="Mã Sự Cố">
+                {incident.title || '-'}
+              </Descriptions.Item>
               <Descriptions.Item label="Người đang xử lý">
                 {handlerName || '— (chưa có người nhận)'}
               </Descriptions.Item>

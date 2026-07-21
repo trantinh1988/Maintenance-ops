@@ -543,18 +543,32 @@ class HROverviewService:
             ).values_list('personnel_task_id', 'user_id'):
                 assign_map[task_id].append(user_id)
 
+        from app.services.personnel_task_daily_staffing import load_daily_user_ids_by_task_date
+        daily_by_task = load_daily_user_ids_by_task_date(pt_ids)
+
         for task in pt_list:
             building_name = ''
             if task.building_id and getattr(task, 'building', None):
                 building_name = (task.building.name or '').strip()
-            emp_ids = [uid for uid in assign_map.get(task.id, []) if uid in ky_thuat_ids]
-            if not emp_ids:
+            pool_ids = [uid for uid in assign_map.get(task.id, []) if uid in ky_thuat_ids]
+            day_map = daily_by_task.get(task.id) or {}
+            has_daily = bool(day_map)
+            if not pool_ids and not has_daily:
                 continue
             for day in _iter_days(day_start, day_end):
                 if not _date_in_span(
                     day, task.execution_date, task.end_date or task.execution_date,
                     task.excluded_dates, skip_excluded=True,
                 ):
+                    continue
+                if has_daily:
+                    emp_ids = [
+                        uid for uid in day_map.get(day.isoformat(), set())
+                        if uid in ky_thuat_ids
+                    ]
+                else:
+                    emp_ids = pool_ids
+                if not emp_ids:
                     continue
                 is_ot = _day_marked_ot(day, task.overtime_dates, task.overtime_date_notes)
                 for uid in emp_ids:
@@ -577,6 +591,9 @@ class HROverviewService:
             ).values_list('construction_work_id', 'user_id'):
                 cw_assign[cw_id].append(user_id)
 
+        from app.services.construction_work_daily_staffing import load_daily_user_ids_by_work_date
+        daily_by_cw = load_daily_user_ids_by_work_date(cw_ids)
+
         for cw in cw_list:
             emp_ids = _extract_user_ids(cw.employee_ids)
             for uid in cw_assign.get(cw.id, []):
@@ -585,7 +602,9 @@ class HROverviewService:
             if cw.employee_id and cw.employee_id not in emp_ids:
                 emp_ids.append(cw.employee_id)
             emp_ids = [uid for uid in emp_ids if uid in ky_thuat_ids]
-            if not emp_ids:
+            day_map = daily_by_cw.get(cw.id) or {}
+            has_daily = bool(day_map)
+            if not emp_ids and not has_daily:
                 continue
             building_name = (cw.building_name or '').strip() or 'Công trình'
             for day in _iter_days(day_start, day_end):
@@ -594,8 +613,17 @@ class HROverviewService:
                     getattr(cw, 'excluded_dates', None), skip_excluded=True,
                 ):
                     continue
+                if has_daily:
+                    day_emps = [
+                        uid for uid in day_map.get(day.isoformat(), set())
+                        if uid in ky_thuat_ids
+                    ]
+                else:
+                    day_emps = emp_ids
+                if not day_emps:
+                    continue
                 is_ot = _day_marked_ot(day, cw.overtime_dates, cw.overtime_date_notes)
-                for uid in emp_ids:
+                for uid in day_emps:
                     _add_assignment(result, day, uid, building_name, cw.status, is_ot=is_ot)
 
         # 3) Repair at_site

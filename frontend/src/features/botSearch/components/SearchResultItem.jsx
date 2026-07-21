@@ -2,6 +2,7 @@ import { Button, Progress, Space, Typography } from 'antd'
 import { CheckCircleFilled, RightOutlined } from '@ant-design/icons'
 import { TYPE_BADGE_COLORS } from '../constants'
 import { calcProgress } from '../lib/progress'
+import { formatItemDate } from '../lib/fuseSearch'
 
 const { Text } = Typography
 
@@ -24,6 +25,7 @@ export default function SearchResultItem({ item, onGo }) {
   const progress = calcProgress(item)
   const color = TYPE_BADGE_COLORS[item.type] || 'default'
   const badge = BADGE_STYLES[color] || { bg: '#f5f5f5', fg: '#595959' }
+  const dateLabel = formatItemDate(item)
 
   return (
     <div
@@ -54,6 +56,11 @@ export default function SearchResultItem({ item, onGo }) {
           <Text type="secondary" style={{ fontSize: 12 }}>
             {item.status_label || item.status}
           </Text>
+          {dateLabel ? (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              · Ngày {dateLabel}
+            </Text>
+          ) : null}
           {progress.completed && (
             <CheckCircleFilled style={{ color: '#52c41a', fontSize: 14 }} />
           )}

@@ -33,7 +33,7 @@ export function exportIncidentsListExcel(incidents = []) {
     const headers = [
       'STT',
       'Thời gian báo',
-      'Tiêu đề',
+      'Mã Sự Cố',
       'Công trình',
       'Hệ thống',
       'Trạng thái',
@@ -109,7 +109,7 @@ export async function printIncidentsList(incidents = []) {
             <tr>
               <th style="width: 5%;">STT</th>
               <th style="width: 12%;">Thời gian báo</th>
-              <th style="width: 15%;">Tiêu đề</th>
+              <th style="width: 15%;">Mã Sự Cố</th>
               <th style="width: 12%;">Công trình</th>
               <th style="width: 10%;">Hệ thống</th>
               <th style="width: 10%;">Trạng thái</th>

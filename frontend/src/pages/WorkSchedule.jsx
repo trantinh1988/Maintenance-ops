@@ -112,11 +112,28 @@ const WorkSchedule = () => {
       if (rangeEnd && startDay.isAfter(rangeEnd, 'day')) return
 
       const calendarDays = Math.max(1, endDay.diff(startDay, 'day') + 1)
+      const dailyDays = item?.daily_staffing?.days
+      const hasDaily = Array.isArray(dailyDays) && dailyDays.some((d) => (d.user_ids || []).length > 0)
+      const usersByDate = {}
+      if (hasDaily) {
+        dailyDays.forEach((day) => {
+          if (!day?.work_date) return
+          const namesById = {}
+          ;(day.users || []).forEach((u) => {
+            if (u?.id != null) namesById[u.id] = u.name
+          })
+          usersByDate[day.work_date] = (day.user_ids || []).map((uid) => ({
+            user_id: uid,
+            user_name: namesById[uid] || null,
+          }))
+        })
+      }
 
       for (let i = 0; i < calendarDays; i += 1) {
         const dayDate = startDay.add(i, 'day')
         const dayStart = dayDate.startOf('day')
         const dayEnd = dayDate.endOf('day')
+        const dayStr = dayDate.format('YYYY-MM-DD')
 
         if (rangeStart && dayEnd.isBefore(rangeStart)) continue
         if (rangeEnd && dayStart.isAfter(rangeEnd)) continue
@@ -124,12 +141,18 @@ const WorkSchedule = () => {
         const rowStart = startDt.isAfter(dayStart) ? startDt : dayStart
         const rowEnd = normalizedEnd.isBefore(dayEnd) ? normalizedEnd : dayEnd
 
+        let dayAssignments = item.assignments
+        if (hasDaily) {
+          dayAssignments = usersByDate[dayStr] || []
+        }
+
         expanded.push({
           ...item,
-          id: `${item.id}_day_${dayDate.format('YYYY-MM-DD')}`,
+          id: `${item.id}_day_${dayStr}`,
           original_id: item.original_id || item.id,
           execution_date: rowStart.format('YYYY-MM-DDTHH:mm:ss'),
           end_date: rowEnd.format('YYYY-MM-DDTHH:mm:ss'),
+          assignments: dayAssignments,
         })
       }
     })
@@ -237,6 +260,7 @@ const WorkSchedule = () => {
             system_type_name: cw.system || null,
             so_thu_tu_dot: null, // ConstructionWork doesn't have đợt
             assignments,
+            daily_staffing: cw.daily_staffing || null,
             status: cw.status,
             work_type: 'construction',
             source: 'construction_work',

@@ -1,0 +1,45 @@
+.assignment-daily-staffing {
+  margin-top: 8px;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  padding: 10px 12px 12px;
+  background: #fafafa;
+}
+
+.assignment-daily-staffing-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.assignment-daily-staffing-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: #1f1f1f;
+}
+
+.assignment-daily-staffing-meta {
+  font-size: 12px;
+  color: #8c8c8c;
+  flex: 1;
+}
+
+.assignment-daily-staffing-table .ant-table {
+  background: #fff;
+}
+
+.assignment-daily-staffing-table .ant-table-thead > tr > th {
+  padding: 4px 6px !important;
+  font-size: 12px;
+  text-align: center;
+}
+
+.assignment-daily-staffing-table .ant-table-tbody > tr > td {
+  padding: 4px 6px !important;
+}
+
+.assignment-daily-staffing-add {
+  margin-top: 8px;
+}

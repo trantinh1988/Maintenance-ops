@@ -15,9 +15,9 @@ import {
 } from '../constants'
 import {
   createFuse,
-  parseSearchQuery,
-  relevanceScore,
+  narrowByQueryIntent,
   searchLocal,
+  sortByDateDesc,
 } from '../lib/fuseSearch'
 
 function stripFuseFields(item) {
@@ -27,9 +27,19 @@ function stripFuseFields(item) {
   return clean
 }
 
+const ALLOWED_FAB_TYPES = new Set([
+  'Dự án',
+  'Hạng mục nhỏ',
+  'Sự cố',
+  'Sửa chữa',
+  'Lịch công tác',
+  'Lịch sử bảo trì',
+])
+
 function filterByPermission(items, user) {
   const out = []
   for (const item of items) {
+    if (!ALLOWED_FAB_TYPES.has(item.type)) continue
     const pathHint = TYPE_TO_PATH[item.type]
     if (pathHint && user && !canAccessPath(user, pathHint)) continue
     out.push(item)
@@ -37,24 +47,20 @@ function filterByPermission(items, user) {
   return out
 }
 
-/** Gộp local + remote, xếp hạng lại theo cùng công thức relevance. */
+/** Gộp local + remote; thu hẹp theo ý định; sắp xếp ngày mới → cũ. */
 function mergeAndRank(local, remote, query, limit) {
-  const parsed = parseSearchQuery(query)
   const map = new Map()
 
   for (const item of local || []) {
     if (item?.id) map.set(item.id, item)
   }
   for (const item of remote || []) {
-    if (item?.id && !map.has(item.id)) map.set(item.id, item)
+    if (item?.id) map.set(item.id, item) // live ưu tiên ghi đè
   }
 
-  const scored = Array.from(map.values()).map((item) => ({
-    item,
-    score: relevanceScore(item, parsed, null, null),
-  }))
-  scored.sort((a, b) => b.score - a.score || (a.item.title || '').localeCompare(b.item.title || '', 'vi'))
-  return scored.slice(0, limit).map((s) => stripFuseFields(s.item))
+  let pooled = narrowByQueryIntent(Array.from(map.values()), query)
+  pooled = sortByDateDesc(pooled)
+  return pooled.slice(0, limit).map((s) => stripFuseFields(s))
 }
 
 /**
@@ -80,7 +86,10 @@ export function useFuseSearch(items, query, user, enabled = true) {
   const localResults = useMemo(() => {
     if (!debounced) return []
     const hits = searchLocal(fuse, debounced, MAX_RESULTS * 2)
-    return filterByPermission(hits.map(stripFuseFields), user).slice(0, MAX_RESULTS)
+    return narrowByQueryIntent(
+      filterByPermission(hits.map(stripFuseFields), user),
+      debounced,
+    ).slice(0, MAX_RESULTS)
   }, [fuse, debounced, user])
 
   useEffect(() => {
@@ -100,7 +109,10 @@ export function useFuseSearch(items, query, user, enabled = true) {
           skipConcurrencyQueue: true,
         })
         if (liveSeq.current !== seq) return
-        const remote = filterByPermission(data?.results || [], user)
+        const remote = narrowByQueryIntent(
+          filterByPermission(data?.results || [], user),
+          debounced,
+        )
         setLiveResults(remote)
       } catch (err) {
         if (liveSeq.current === seq) {

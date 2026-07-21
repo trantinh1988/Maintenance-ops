@@ -53,6 +53,7 @@ function buildDayRowTimes(dayDate, i, calendarDays, task) {
  * - Ngày nghỉ (mặc định CN): luôn hiển thị, tự gắn ngoài giờ
  * - Ngày hành chính (T2–T7): tự gắn ngoài giờ nếu giờ thực hiện ngoài khung HC
  * - excluded_dates / status paused: đánh dấu tạm ngưng — không gắn icon OT
+ * - daily_staffing.days: gán assignments đúng theo ngày (Điều phối)
  */
 export function expandTasksByCalendarDay(tasks) {
   const expandedData = []
@@ -76,6 +77,28 @@ export function expandTasksByCalendarDay(tasks) {
     const endDay = endDt && endDt.isValid() ? endDt.startOf('day').clone() : startDay.clone()
     const calendarDays = endDay.diff(startDay, 'day') + 1
 
+    const dailyDays = task?.daily_staffing?.days
+    const hasDaily = Array.isArray(dailyDays) && dailyDays.some((d) => (d.user_ids || []).length > 0)
+    const usersByDate = {}
+    if (hasDaily) {
+      dailyDays.forEach((day) => {
+        if (!day?.work_date) return
+        const namesById = {}
+        ;(day.users || []).forEach((u) => {
+          if (u?.id != null) namesById[u.id] = u.name
+        })
+        usersByDate[day.work_date] = (day.user_ids || []).map((uid) => ({
+          user_id: uid,
+          user_name: namesById[uid] || null,
+        }))
+      })
+    }
+
+    const assignmentsForDay = (dayStr) => {
+      if (!hasDaily) return undefined
+      return usersByDate[dayStr] || []
+    }
+
     const pushExpandedRow = (dayDate, dayStr, rowStart, rowEnd, extra = {}) => {
       const isPaused = extra.status === 'paused' || excludedSet.has(dayStr)
       const ot = computeRowOvertime({
@@ -88,6 +111,7 @@ export function expandTasksByCalendarDay(tasks) {
         otEligible: !isPaused,
       })
 
+      const dayAssignments = assignmentsForDay(dayStr)
       expandedData.push({
         ...task,
         id: extra.id || `${task.id}_day_${dayStr}`,
@@ -99,6 +123,7 @@ export function expandTasksByCalendarDay(tasks) {
         is_overtime: ot.is_overtime,
         overtime_reason: ot.overtime_reason,
         overtime_note: isPaused ? null : getOvertimeNoteForDay(notesMap, dayStr),
+        ...(dayAssignments !== undefined ? { assignments: dayAssignments } : {}),
         ...extra,
       })
     }
@@ -118,6 +143,8 @@ export function expandTasksByCalendarDay(tasks) {
         otEligible: !isPaused,
       })
 
+      const dayAssignments = assignmentsForDay(dayStr)
+
       if (isPaused) {
         expandedData.push({
           ...task,
@@ -126,6 +153,7 @@ export function expandTasksByCalendarDay(tasks) {
           is_overtime: false,
           overtime_reason: null,
           overtime_note: null,
+          ...(dayAssignments !== undefined ? { assignments: dayAssignments } : {}),
         })
         return
       }
@@ -136,6 +164,7 @@ export function expandTasksByCalendarDay(tasks) {
         is_overtime: ot.is_overtime,
         overtime_reason: ot.overtime_reason,
         overtime_note: getOvertimeNoteForDay(notesMap, dayStr),
+        ...(dayAssignments !== undefined ? { assignments: dayAssignments } : {}),
       })
       return
     }

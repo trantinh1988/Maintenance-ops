@@ -1,4 +1,9 @@
-/** Map search hit → app route. */
+/** Map search hit → app route (kèm search để lọc danh sách đúng mã). */
+
+function enc(v) {
+  if (v == null || v === '') return ''
+  return encodeURIComponent(String(v))
+}
 
 /**
  * @param {object} item
@@ -9,99 +14,59 @@ export function getEntityPath(item) {
   const id = item?.entity_id
   const taskId = item?.task_id != null ? item.task_id : null
   const tab = item?.tab
+  const search = item?.search || item?.title || ''
 
+  // Sự cố → mở modal + lọc đúng mã
+  if (type === 'Sự cố' && id != null) {
+    const q = enc(search)
+    return q ? `/incidents?search=${q}&id=${id}` : `/incidents?id=${id}`
+  }
+
+  // Sửa chữa → mở modal + lọc đúng mã
+  if (type === 'Sửa chữa' && id != null) {
+    const q = enc(search)
+    return q ? `/repairs?search=${q}&id=${id}` : `/repairs?id=${id}`
+  }
+
+  // Dự án → trang chi tiết (mã trên title/search)
   if (type === 'Dự án' && id != null) {
     return `/projects/${id}`
   }
-  if (type === 'Sự cố' && id != null) {
-    return `/incidents?id=${id}`
-  }
-  if (type === 'Sửa chữa' && id != null) {
-    return `/repairs?id=${id}`
-  }
+
+  // Hạng mục nhỏ → modal + lọc mã công trình
   if (type === 'Hạng mục nhỏ' && id != null) {
-    return `/assignments/construction?id=${id}`
+    const q = enc(search)
+    return q
+      ? `/assignments/construction?search=${q}&id=${id}`
+      : `/assignments/construction?id=${id}`
   }
 
-  // Công việc bảo trì (PersonnelTask) → mở drawer chi tiết
-  if (type === 'Bảo trì') {
-    const tid = taskId ?? id
-    if (tid != null) return `/assignments/add?id=${tid}`
-    return '/assignments/add'
-  }
-
-  // Tới hạn / quá hạn: ưu tiên mở task nếu đã có; không thì tab tương ứng
-  if (type === 'Bảo trì tới hạn') {
-    if (taskId != null) return `/assignments/add?id=${taskId}`
-    return '/maintenance/projects?tab=due'
-  }
-  if (type === 'Bảo trì quá hạn') {
-    if (taskId != null) return `/assignments/add?id=${taskId}`
-    return '/maintenance/projects?tab=overdue'
-  }
-
-  // Quản lý nhân sự
-  if (type === 'Nhân viên' && id != null) {
-    return `/hr?tab=employees&id=${id}`
-  }
-  if (type === 'Nghỉ phép') {
-    return '/hr/attendance'
-  }
-
-  // Lịch công tác → mở đúng loại công việc khi có task
+  // Lịch công tác → luôn mở trang Lịch công tác (không nhảy Dự án / Sửa chữa…)
   if (type === 'Lịch công tác') {
-    const tid = taskId ?? id
-    if (tid != null && tab === 'incident') {
-      return `/assignments/list?id=${tid}`
+    const params = new URLSearchParams()
+    const workType = tab || null
+    if (workType && ['maintenance', 'incident', 'construction', 'repair', 'project'].includes(workType)) {
+      params.set('work_type', workType)
     }
-    if (tid != null) {
-      return `/assignments/add?id=${tid}`
-    }
-    return '/reports/employee'
+    const uid = item?.user_id
+    if (uid != null) params.set('user_id', String(uid))
+    const day = (item?.start_date || item?.end_date || '').toString().slice(0, 10)
+    if (day) params.set('date', day)
+    const qs = params.toString()
+    return qs ? `/reports/employee?${qs}` : '/reports/employee'
   }
 
-  // Lịch sử bảo trì → drawer /maintenance/history/:id
+  // Lịch sử bảo trì → chi tiết + lọc công trình / đợt trên list
   if (type === 'Lịch sử bảo trì') {
     const tid = taskId ?? id
-    if (tid != null) return `/maintenance/history/${tid}`
-    return '/maintenance/history'
-  }
-
-  // Quản lý biên bản
-  if (type === 'Quản lý biên bản') {
-    if (id != null) return `/maintenance/reports?id=${id}`
-    return '/maintenance/reports'
-  }
-
-  // Công trình bảo trì → list + detail drawer (cần category/zone)
-  if (type === 'Công trình bảo trì' && id != null) {
-    const cat = item?.category_id
-    const zone = item?.zone_id
-    if (cat != null && zone != null) {
-      return `/buildings/list?category=${cat}&zone=${zone}&building=${id}&detail=1`
+    const params = new URLSearchParams()
+    if (item?.building_id != null) params.set('building_id', String(item.building_id))
+    if (item?.so_thu_tu_dot != null) params.set('so_thu_tu_dot', String(item.so_thu_tu_dot))
+    const qs = params.toString()
+    if (tid != null) {
+      return qs ? `/maintenance/history/${tid}?${qs}` : `/maintenance/history/${tid}`
     }
-    return `/buildings/${id}/dashboard`
-  }
-
-  if (type === 'Thiết bị') {
-    if (id != null) return `/equipment?id=${id}`
-    return '/equipment'
-  }
-
-  if (type === 'Công trình bảo hành') {
-    if (id != null) return `/maintenance/warranty-projects?id=${id}`
-    return '/maintenance/warranty-projects'
-  }
-
-  if (type === 'Công việc sự cố') {
-    const tid = taskId ?? id
-    if (tid != null) return `/assignments/list?id=${tid}`
-    return '/assignments/list'
-  }
-
-  if (type === 'Vật tư') {
-    if (id != null) return `/materials?id=${id}`
-    return '/materials'
+    return qs ? `/maintenance/history?${qs}` : '/maintenance/history'
   }
 
   return '/'
