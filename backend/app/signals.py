@@ -45,9 +45,10 @@ def project_task_post_save(sender, instance, created, **kwargs):
     if kwargs.get('raw'):
         return
     try:
-        from app.services.project_task_daily_staffing import prune_task_daily_staffing_out_of_window
+        with transaction.atomic():
+            from app.services.project_task_daily_staffing import prune_task_daily_staffing_out_of_window
 
-        prune_task_daily_staffing_out_of_window(instance)
+            prune_task_daily_staffing_out_of_window(instance)
     except Exception:
         logger.exception('[project signals] prune daily staffing failed task=%s', instance.id)
     if instance.project_id:
@@ -59,9 +60,11 @@ def personnel_task_post_save(sender, instance, created, **kwargs):
     if kwargs.get('raw'):
         return
     try:
-        from app.services.personnel_task_daily_staffing import prune_task_daily_staffing_out_of_window
+        # Savepoint: lỗi SQL (bảng chưa migrate) không phá transaction ngoài (vd. migrate RunPython).
+        with transaction.atomic():
+            from app.services.personnel_task_daily_staffing import prune_task_daily_staffing_out_of_window
 
-        prune_task_daily_staffing_out_of_window(instance)
+            prune_task_daily_staffing_out_of_window(instance)
     except Exception:
         logger.exception(
             '[personnel signals] prune daily staffing failed task=%s', instance.id
@@ -73,9 +76,10 @@ def construction_work_post_save(sender, instance, created, **kwargs):
     if kwargs.get('raw'):
         return
     try:
-        from app.services.construction_work_daily_staffing import prune_work_daily_staffing_out_of_window
+        with transaction.atomic():
+            from app.services.construction_work_daily_staffing import prune_work_daily_staffing_out_of_window
 
-        prune_work_daily_staffing_out_of_window(instance)
+            prune_work_daily_staffing_out_of_window(instance)
     except Exception:
         logger.exception(
             '[construction signals] prune daily staffing failed work=%s', instance.id

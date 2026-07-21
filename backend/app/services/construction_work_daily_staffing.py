@@ -184,6 +184,11 @@ def _filter_rows_to_pool(
 
 
 def prune_work_daily_staffing_out_of_window(work: ConstructionWork) -> int:
+    from django.db import connection
+
+    if 'construction_work_daily_staffing' not in connection.introspection.table_names():
+        return 0
+
     qs = ConstructionWorkDailyStaffing.objects.filter(construction_work_id=work.id)
     start = _work_start_date(work)
     end = _work_end_date(work)

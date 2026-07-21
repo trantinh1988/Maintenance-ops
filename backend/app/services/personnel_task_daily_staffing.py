@@ -176,6 +176,12 @@ def _filter_rows_to_task_window(
 
 def prune_task_daily_staffing_out_of_window(task: PersonnelTask) -> int:
     """Dọn lịch ngày cũ khi khoảng ngày task thay đổi."""
+    from django.db import connection
+
+    # Tránh lỗi khi migration chưa tạo bảng (vd. chạy 0132_backfill trước 0133).
+    if 'personnel_task_daily_staffing' not in connection.introspection.table_names():
+        return 0
+
     qs = PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task.id)
     start = _task_start_date(task)
     end = _task_end_date(task)

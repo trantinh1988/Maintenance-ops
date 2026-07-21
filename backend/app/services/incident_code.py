@@ -208,8 +208,12 @@ def backfill_incident_codes(*, dry_run: bool = False) -> dict:
             for task in tasks_by_incident.get(incident.id, []):
                 new_desc = _replace_title_in_description(task.description, old_title, new_title)
                 if new_desc != task.description:
-                    task.description = new_desc
-                    task.save(update_fields=['description', 'updated_at'])
+                    # Dùng QuerySet.update để không kích hoạt post_save (prune daily staffing, activity log…)
+                    # — an toàn khi chạy trong migration trước khi bảng daily staffing tồn tại.
+                    PersonnelTask.objects.filter(pk=task.id).update(
+                        description=new_desc,
+                        updated_at=timezone.now(),
+                    )
                     task_updated += 1
 
         _bump_incidents_cache()

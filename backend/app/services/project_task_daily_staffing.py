@@ -181,6 +181,8 @@ def _filter_rows_to_task_window(
 
 def prune_task_daily_staffing_out_of_window(task: ProjectTask) -> int:
     """Dọn lịch ngày cũ khi khoảng ngày task thay đổi."""
+    if not project_daily_staffing_table_ready():
+        return 0
     qs = ProjectTaskDailyStaffing.objects.filter(task_id=task.id)
     if task.start_date and task.due_date:
         stale_qs = qs.filter(Q(work_date__lt=task.start_date) | Q(work_date__gt=task.due_date))

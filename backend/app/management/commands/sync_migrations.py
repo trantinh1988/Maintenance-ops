@@ -93,6 +93,31 @@ class Command(BaseCommand):
                 call_command('migrate', '--noinput', verbosity=1)
                 return
             raise
+        except Exception as exc:
+            # TransactionManagementError / ProgrammingError từ signal khi bảng chưa sẵn sàng
+            message = self._format_migration_error(exc)
+            if self._is_migration_signal_poison(message):
+                self.stdout.write(self.style.WARNING(
+                    'Migrate bị signal/transaction lỗi — thử merge (nếu cần) rồi migrate lại...'
+                ))
+                try:
+                    call_command('makemigrations', '--merge', '--noinput', verbosity=1)
+                except Exception:
+                    pass
+                call_command('migrate', '--noinput', verbosity=1)
+                self.stdout.write(self.style.SUCCESS('Đã migrate lại sau lỗi signal.'))
+                return
+            raise
+
+    @staticmethod
+    def _is_migration_signal_poison(message: str) -> bool:
+        markers = (
+            'TransactionManagementError',
+            "You can't execute queries until the end of the 'atomic' block",
+            'personnel_task_daily_staffing',
+            'construction_work_daily_staffing',
+        )
+        return any(m in message for m in markers)
 
     @staticmethod
     def _format_migration_error(exc: BaseException) -> str:
