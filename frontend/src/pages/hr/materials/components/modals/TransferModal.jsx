@@ -76,7 +76,7 @@ const TransferModal = ({
             if (w?.end_date) {
               form.setFieldsValue({
                 expected_return_at: clampExpectedReturn(dayjs(w.end_date), checkoutAt),
-                purpose_label: `Chuyển → Thi công ${w.name}`,
+                purpose_label: `Chuyển → Thi công ${w.building_name || w.name}`,
               })
             }
           }

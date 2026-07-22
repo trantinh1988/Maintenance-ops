@@ -408,7 +408,6 @@ def _search_projects_by_code(user, raw: str, needle: str) -> list[dict]:
     ).order_by('-updated_at')[:80]
     exact, prefix = [], []
     for p in qs:
-        code_n = _normalize(p.code or '')
         row = _item(
             'project', p.id, TYPE_PROJECT,
             f'{p.code} — {p.name}' if p.code and p.name else (p.code or p.name),
@@ -417,6 +416,7 @@ def _search_projects_by_code(user, raw: str, needle: str) -> list[dict]:
             keywords=_keywords(p.code, p.name),
             updated_at=p.updated_at,
             search=p.code or '',
+            progress=getattr(p, 'overall_progress', None),
         )
         if _codes_equal(p.code or '', raw) or _codes_equal(p.code or '', needle):
             exact.append(row)

@@ -114,9 +114,9 @@ export default function IncidentFormDrawer({
                 rules={[{ required: true, message: 'Vui lòng chọn hệ thống' }]}
               >
                 <Select
-                  placeholder={selectedBuildingInForm ? 'Chọn hệ thống' : 'Chọn công trình trước'}
+                  placeholder="Chọn hệ thống"
                   onChange={onSystemChange}
-                  disabled={!selectedBuildingInForm || formSystemTypeOptions.length === 0}
+                  disabled={formSystemTypeOptions.length === 0}
                   showSearch
                   optionFilterProp="label"
                   options={formSystemTypeOptions.map((s) => ({ value: s.id, label: s.name }))}

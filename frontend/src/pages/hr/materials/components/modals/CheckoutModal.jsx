@@ -100,7 +100,7 @@ const CheckoutModal = ({
         expected_return_at: w?.end_date
           ? clampExpectedReturn(dayjs(w.end_date), all.checkout_at)
           : undefined,
-        purpose_label: w ? `Thi công ${w.name}` : undefined,
+        purpose_label: w ? `Thi công ${w.building_name || w.name}` : undefined,
       })
       return
     }

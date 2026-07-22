@@ -2596,7 +2596,7 @@ class EquipmentMovementListSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source='asset.category.name', read_only=True, default=None)
     borrower_name = serializers.CharField(source='borrower.full_name', read_only=True, default=None)
     project_name = serializers.CharField(source='project.name', read_only=True, default=None)
-    building_name = serializers.CharField(source='building.name', read_only=True, default=None)
+    building_name = serializers.SerializerMethodField()
     is_overdue = serializers.SerializerMethodField()
 
     class Meta:
@@ -2614,6 +2614,10 @@ class EquipmentMovementListSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def get_building_name(self, obj):
+        from app.services.warehouse_service import resolve_movement_building_name
+        return resolve_movement_building_name(obj)
+
     def get_is_overdue(self, obj):
         return obj.is_overdue
 
@@ -2627,7 +2631,7 @@ class EquipmentMovementSerializer(serializers.ModelSerializer):
     issued_by_name = serializers.CharField(source='issued_by.full_name', read_only=True, default=None)
     received_by_name = serializers.CharField(source='received_by.full_name', read_only=True, default=None)
     project_name = serializers.CharField(source='project.name', read_only=True, default=None)
-    building_name = serializers.CharField(source='building.name', read_only=True, default=None)
+    building_name = serializers.SerializerMethodField()
     is_overdue = serializers.SerializerMethodField()
 
     class Meta:
@@ -2637,6 +2641,10 @@ class EquipmentMovementSerializer(serializers.ModelSerializer):
             'id', 'code', 'slip_code', 'return_slip_code', 'status', 'linked_repair',
             'issued_by', 'received_by', 'created_at', 'updated_at',
         ]
+
+    def get_building_name(self, obj):
+        from app.services.warehouse_service import resolve_movement_building_name
+        return resolve_movement_building_name(obj)
 
     def get_is_overdue(self, obj):
         return obj.is_overdue

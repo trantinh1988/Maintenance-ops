@@ -186,6 +186,7 @@ def _item(
     user_id: Optional[int] = None,
     project_id: Optional[int] = None,
     id_suffix: Optional[str] = None,
+    progress: Optional[int] = None,
 ) -> dict[str, Any]:
     row_id = f'{type_key}:{entity_id}'
     if id_suffix:
@@ -220,6 +221,11 @@ def _item(
         row['user_id'] = user_id
     if project_id is not None:
         row['project_id'] = project_id
+    if progress is not None:
+        try:
+            row['progress'] = max(0, min(100, int(progress)))
+        except (TypeError, ValueError):
+            pass
     return row
 
 
@@ -271,6 +277,7 @@ def _collect_projects(user, since: Optional[datetime]) -> list[dict]:
     rows = []
     for p in qs.only(
         'id', 'code', 'name', 'status', 'start_date', 'planned_end_date', 'updated_at',
+        'overall_progress',
     ):
         rows.append(_item(
             'project', p.id, TYPE_PROJECT,
@@ -281,6 +288,7 @@ def _collect_projects(user, since: Optional[datetime]) -> list[dict]:
             keywords=_keywords(p.code, p.name),
             updated_at=p.updated_at,
             search=p.code or '',
+            progress=getattr(p, 'overall_progress', None),
         ))
     return rows
 

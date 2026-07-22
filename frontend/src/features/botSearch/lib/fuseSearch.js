@@ -169,8 +169,23 @@ export function itemDateIso(item) {
   )
 }
 
+/** Dự án / Hạng mục: ẩn ngày khi chưa bắt đầu / lập kế hoạch */
+const PROJECT_LIKE_TYPES = new Set(['Dự án', 'Hạng mục nhỏ'])
+const HIDE_DATE_STATUSES = new Set(['pending', 'planning'])
+
 export function formatItemDate(item) {
-  const iso = itemDateIso(item)
+  if (!item) return ''
+
+  let iso = ''
+  if (PROJECT_LIKE_TYPES.has(item.type)) {
+    const st = String(item.status || '').toLowerCase()
+    if (HIDE_DATE_STATUSES.has(st)) return ''
+    // Chỉ hiển thị khi có Ngày bắt đầu (không fallback end/updated)
+    iso = item.start_date ? String(item.start_date).slice(0, 10) : ''
+  } else {
+    iso = itemDateIso(item)
+  }
+
   if (!iso || iso.length < 10) return ''
   const [y, m, d] = iso.slice(0, 10).split('-')
   if (!y || !m || !d) return ''

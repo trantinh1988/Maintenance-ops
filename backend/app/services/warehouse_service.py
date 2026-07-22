@@ -23,6 +23,30 @@ ACTIVE_TASK_STATUSES = ('active', 'in_progress')
 COMPLETED_TASK_STATUSES = ('completed', 'done')
 
 
+def resolve_movement_building_name(movement):
+    """
+    Tên công trình / nơi hiển thị trên phiếu xuất–trả.
+    Thi công gắn ConstructionWork (không có Building FK) → lấy building_name của hạng mục.
+    """
+    if movement is None:
+        return None
+    if getattr(movement, 'building_id', None):
+        building = getattr(movement, 'building', None)
+        if building and building.name:
+            return building.name
+    cw = getattr(movement, 'construction_work', None)
+    if cw:
+        name = (cw.building_name or '').strip()
+        if name:
+            return name
+    repair = getattr(movement, 'target_repair', None)
+    if repair:
+        name = (repair.building_name or '').strip()
+        if name:
+            return name
+    return None
+
+
 def _next_asset_code():
     year = timezone.now().year
     prefix = f'TB-{year}-'
@@ -510,7 +534,7 @@ def checkout_asset(*, asset_id, actor, data):
         if not data.get('expected_return_at') and cw.end_date:
             data = {**data, 'expected_return_at': cw.end_date}
         if not purpose_label:
-            purpose_label = f'Thi công {cw.name}'
+            purpose_label = f'Thi công {cw.building_name or cw.name}'
         lifecycle = EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION
 
     elif destination_type == EquipmentMovement.DEST_REPAIR:
@@ -652,6 +676,8 @@ def checkin_asset(*, movement_id, actor, data):
         building_name = ''
         if movement.building_id and movement.building:
             building_name = movement.building.name
+        elif movement.construction_work_id and movement.construction_work:
+            building_name = movement.construction_work.building_name or ''
         elif movement.project_id and movement.project:
             building_name = movement.project.name
         repair = Repair.objects.create(
@@ -1167,7 +1193,7 @@ def transfer_asset(*, movement_id, actor, data):
             raise ValidationError({'construction_work_id': 'Không tìm thấy công việc thi công.'})
         if not data.get('expected_return_at') and cw.end_date:
             data = {**data, 'expected_return_at': cw.end_date}
-        purpose_label = purpose_label or f'Điều động → Thi công {cw.name}'
+        purpose_label = purpose_label or f'Điều động → Thi công {cw.building_name or cw.name}'
         lifecycle = EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION
 
     elif destination_type == EquipmentMovement.DEST_PERSONAL:

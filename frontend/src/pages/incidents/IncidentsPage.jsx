@@ -115,12 +115,10 @@ const IncidentsPage = () => {
   const {
     buildings,
     users,
-    buildingSystemTypes,
+    systemTypes,
     equipment,
-    setBuildingSystemTypes,
     setEquipment,
     fetchEquipment,
-    fetchBuildingSystemTypes,
     clearFormLookups,
   } = useIncidentLookups()
 
@@ -323,15 +321,6 @@ const IncidentsPage = () => {
 
   useEffect(() => {
     if (!formOpen) return
-    if (selectedBuildingInForm) {
-      fetchBuildingSystemTypes(selectedBuildingInForm)
-    } else {
-      setBuildingSystemTypes([])
-    }
-  }, [formOpen, selectedBuildingInForm, fetchBuildingSystemTypes, setBuildingSystemTypes])
-
-  useEffect(() => {
-    if (!formOpen) return
     if (selectedBuildingInForm && selectedSystemTypeInForm) {
       fetchEquipment(selectedBuildingInForm, selectedSystemTypeInForm)
     } else {
@@ -346,7 +335,7 @@ const IncidentsPage = () => {
   ])
 
   const formSystemTypeOptions = useMemo(() => {
-    const options = [...buildingSystemTypes]
+    const options = [...systemTypes]
     if (formOpen && selectedIncident) {
       const systemTypeId = selectedIncident.system_type || selectedIncident.system_type_id
       if (systemTypeId && !options.some((st) => st.id === systemTypeId)) {
@@ -358,7 +347,7 @@ const IncidentsPage = () => {
       }
     }
     return options
-  }, [buildingSystemTypes, selectedIncident, formOpen])
+  }, [systemTypes, selectedIncident, formOpen])
 
   const equipmentOptions = useMemo(() => {
     const map = new Map()
@@ -615,11 +604,9 @@ const IncidentsPage = () => {
   const handleCategoryChange = (categoryId) => {
     setSelectedCategory(categoryId)
     setSelectedZone(null)
-    setBuildingSystemTypes([])
     form.setFieldsValue({
       zone_id: null,
       building_id: null,
-      system_type_id: null,
       equipment_ids: [],
       title: selectedIncident?.id ? form.getFieldValue('title') : undefined,
     })
@@ -628,10 +615,8 @@ const IncidentsPage = () => {
 
   const handleZoneChange = (zoneId) => {
     setSelectedZone(zoneId)
-    setBuildingSystemTypes([])
     form.setFieldsValue({
       building_id: null,
-      system_type_id: null,
       equipment_ids: [],
       title: selectedIncident?.id ? form.getFieldValue('title') : undefined,
     })
@@ -639,8 +624,7 @@ const IncidentsPage = () => {
   }
 
   const handleBuildingChange = async (buildingId) => {
-    setBuildingSystemTypes([])
-    form.setFieldsValue({ system_type_id: null, equipment_ids: [] })
+    form.setFieldsValue({ equipment_ids: [] })
     setEquipment([])
 
     // Chỉ tự tạo mã khi ghi nhận mới — giữ nguyên mã khi sửa

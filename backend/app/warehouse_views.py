@@ -24,6 +24,7 @@ from .services.warehouse_service import (
     delete_slip_task,
     _next_asset_code,
     resolve_borrower_assignment,
+    resolve_movement_building_name,
     transfer_asset,
     apply_lifecycle_action,
     LIFECYCLE_ACTIONS,
@@ -489,7 +490,7 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
         first = items[0]
         borrower_name = getattr(first.borrower, 'full_name', None) if first.borrower_id else None
-        building_name = first.building.name if first.building_id else None
+        building_name = resolve_movement_building_name(first)
         project_name = first.project.name if first.project_id else None
 
         if slip_type == 'return':

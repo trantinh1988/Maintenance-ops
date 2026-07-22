@@ -4,6 +4,7 @@ import { filterTechnicianUsers } from '../../../utils/rolePermissions'
 
 const BUILDINGS_TTL_MS = 10 * 60 * 1000
 const USERS_TTL_MS = 5 * 60 * 1000
+const SYSTEM_TYPES_TTL_MS = 15 * 60 * 1000
 
 /**
  * Cached lookups for buildings, technicians, system types, and equipment.
@@ -12,16 +13,16 @@ const USERS_TTL_MS = 5 * 60 * 1000
 export function useIncidentLookups({ deferMs = 150 } = {}) {
   const [buildings, setBuildings] = useState([])
   const [users, setUsers] = useState([])
-  const [buildingSystemTypes, setBuildingSystemTypes] = useState([])
+  const [systemTypes, setSystemTypes] = useState([])
   const [equipment, setEquipment] = useState([])
 
   const buildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
   const usersCacheRef = useRef({ fetchedAt: 0, data: [] })
-  const buildingSystemTypesCacheRef = useRef({})
+  const systemTypesCacheRef = useRef({ fetchedAt: 0, data: [] })
   const equipmentCacheRef = useRef({})
   const buildingsInflightRef = useRef(null)
   const usersInflightRef = useRef(null)
-  const buildingSystemTypesInflightRef = useRef({})
+  const systemTypesInflightRef = useRef(null)
   const equipmentInflightRef = useRef({})
 
   const fetchBuildings = useCallback(async () => {
@@ -120,47 +121,41 @@ export function useIncidentLookups({ deferMs = 150 } = {}) {
     }
   }, [])
 
-  const fetchBuildingSystemTypes = useCallback(async (buildingId) => {
-    if (!buildingId) {
-      setBuildingSystemTypes([])
-      return []
+  const fetchSystemTypes = useCallback(async () => {
+    const nowMs = Date.now()
+    const cached = systemTypesCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < SYSTEM_TYPES_TTL_MS) {
+      setSystemTypes(cached.data)
+      return cached.data
     }
-    const cached = buildingSystemTypesCacheRef.current[buildingId]
-    if (cached) {
-      setBuildingSystemTypes(cached)
-      return cached
-    }
-    if (buildingSystemTypesInflightRef.current[buildingId]) {
-      return buildingSystemTypesInflightRef.current[buildingId]
-    }
+    if (systemTypesInflightRef.current) return systemTypesInflightRef.current
 
     try {
       const promise = api
-        .get(`/buildings/${buildingId}/`, { params: { cache_ttl: 300 } })
+        .get('/system-types/', { params: { cache_ttl: 300 } })
         .then((response) => {
-          const types = response.data?.system_types || []
-          const normalized = types.map((st) => ({
+          const data = getResponseData(response)
+          const list = (Array.isArray(data) ? data : []).map((st) => ({
             id: st.id,
             name: st.name || st.code || 'Unknown',
             code: st.code || '',
           }))
-          buildingSystemTypesCacheRef.current[buildingId] = normalized
-          setBuildingSystemTypes(normalized)
-          return normalized
+          systemTypesCacheRef.current = { fetchedAt: Date.now(), data: list }
+          setSystemTypes(list)
+          return list
         })
-      buildingSystemTypesInflightRef.current[buildingId] = promise
+      systemTypesInflightRef.current = promise
       return await promise
     } catch (error) {
-      console.error('Error fetching building system types:', error)
-      setBuildingSystemTypes([])
+      console.error('Error fetching system types:', error)
+      setSystemTypes([])
       return []
     } finally {
-      delete buildingSystemTypesInflightRef.current[buildingId]
+      systemTypesInflightRef.current = null
     }
   }, [])
 
   const clearFormLookups = useCallback(() => {
-    setBuildingSystemTypes([])
     setEquipment([])
   }, [])
 
@@ -168,21 +163,21 @@ export function useIncidentLookups({ deferMs = 150 } = {}) {
     const timer = setTimeout(() => {
       fetchBuildings()
       fetchUsers()
+      fetchSystemTypes()
     }, deferMs)
     return () => clearTimeout(timer)
-  }, [deferMs, fetchBuildings, fetchUsers])
+  }, [deferMs, fetchBuildings, fetchUsers, fetchSystemTypes])
 
   return {
     buildings,
     users,
-    buildingSystemTypes,
+    systemTypes,
     equipment,
-    setBuildingSystemTypes,
     setEquipment,
     fetchBuildings,
     fetchUsers,
     fetchEquipment,
-    fetchBuildingSystemTypes,
+    fetchSystemTypes,
     clearFormLookups,
   }
 }
