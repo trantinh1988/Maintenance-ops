@@ -25,7 +25,7 @@ import {
   FilePdfOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import api from '../../utils/api'
+import api, { getAllPaginatedData } from '../../utils/api'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
 import ModuleActionBar from '../../components/incidentsRepairs/ModuleActionBar'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
@@ -52,7 +52,12 @@ import IncidentDetailDrawer from './components/IncidentDetailDrawer'
 import IncidentTransferModal from './components/IncidentTransferModal'
 import { useIncidentLookups } from './hooks/useIncidentLookups'
 import { useIncidentKpi } from './hooks/useIncidentKpi'
-import { exportIncidentsListExcel, printIncidentsList } from './exportHelpers'
+import {
+  exportIncidentsListExcel,
+  exportIncidentsListPdf,
+  printIncidentsList,
+  resolveIncidentFilterLabels,
+} from './exportHelpers'
 import { generateIncidentCode } from './incidentCode'
 import {
   EMPTY_FILTERS,
@@ -106,6 +111,7 @@ const IncidentsPage = () => {
   const pendingFetchRef = useRef(null)
   const bypassCacheOnceRef = useRef(false)
   const [filterVisible, setFilterVisible] = useState(false)
+  const [exportLoading, setExportLoading] = useState(false)
 
   const [activeOperatingYear, setActiveOperatingYear] = useState(() =>
     parseOperatingYearFromSearchParams(searchParams, getStoredOperatingYear()),
@@ -680,6 +686,55 @@ const IncidentsPage = () => {
     }))
   }
 
+  const buildIncidentFilterLabels = () => {
+    const categoryName =
+      filters.category && filters.category !== 'all'
+        ? categories.find((c) => String(c.id) === String(filters.category))?.name
+        : null
+    const zoneName =
+      filters.zone && filters.zone !== 'all'
+        ? filteredZones.find((z) => String(z.id) === String(filters.zone))?.name
+        : null
+    const buildingNames =
+      filters.building && filters.building !== 'all'
+        ? [filteredBuildings.find((b) => String(b.id) === String(filters.building))?.name].filter(Boolean)
+        : []
+    return resolveIncidentFilterLabels({
+      filters,
+      operatingYear: activeOperatingYear,
+      categoryName,
+      zoneName,
+      buildingNames,
+    })
+  }
+
+  const fetchAllIncidentsForExport = async () => {
+    const base = buildIncidentParams(1, 100, true)
+    delete base.page
+    delete base.page_size
+    return getAllPaginatedData('/incidents', base)
+  }
+
+  const handleExportIncidents = async (type) => {
+    try {
+      setExportLoading(true)
+      const rows = await fetchAllIncidentsForExport()
+      if (!rows.length) {
+        message.warning('Không có dữ liệu để xuất')
+        return
+      }
+      const filterLabels = buildIncidentFilterLabels()
+      if (type === 'excel') await exportIncidentsListExcel(rows, { filterLabels })
+      else if (type === 'pdf') await exportIncidentsListPdf(rows, { filterLabels })
+      else await printIncidentsList(rows, { filterLabels, mode: 'print' })
+    } catch (error) {
+      console.error(error)
+      message.error('Lỗi khi xuất dữ liệu')
+    } finally {
+      setExportLoading(false)
+    }
+  }
+
   const yearOptions = useMemo(
     () => buildYearOptions(operatingYearsList, activeOperatingYear),
     [operatingYearsList, activeOperatingYear],
@@ -864,21 +919,24 @@ const IncidentsPage = () => {
               <Button
                 className="page-pill-btn page-pill-btn-export btn-ripple"
                 icon={<PrinterOutlined />}
-                onClick={() => printIncidentsList(incidents)}
+                loading={exportLoading}
+                onClick={() => handleExportIncidents('print')}
               >
                 In
               </Button>
               <Button
                 className="page-pill-btn page-pill-btn-export btn-ripple"
                 icon={<FileExcelOutlined />}
-                onClick={() => exportIncidentsListExcel(incidents)}
+                loading={exportLoading}
+                onClick={() => handleExportIncidents('excel')}
               >
                 Xuất Excel
               </Button>
               <Button
                 className="page-pill-btn page-pill-btn-export btn-ripple"
                 icon={<FilePdfOutlined />}
-                onClick={() => printIncidentsList(incidents)}
+                loading={exportLoading}
+                onClick={() => handleExportIncidents('pdf')}
               >
                 Xuất PDF
               </Button>

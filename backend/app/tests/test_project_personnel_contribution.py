@@ -110,23 +110,24 @@ class PersonnelContributionTests(TestCase):
         data = compute_personnel_contribution(self.project.id)
         worker = next(p for p in data['personnel'] if p['user_id'] == self.worker.id)
         ws = next(p for p in data['personnel'] if p['user_id'] == self.workspace_only.id)
-        # Tham gia đủ 1 CV, dự án 100% → chuẩn hóa 100
+        # Ngày HT = 05/01→14/01 = 10; không có staffing → dùng khoảng tham gia = 10 → 100%
         self.assertEqual(worker['weighted_contribution'], 100)
         self.assertEqual(ws['weighted_contribution'], 100)
         self.assertIsInstance(worker['weighted_contribution'], int)
         manager = next(p for p in data['personnel'] if p['user_id'] == self.manager.id)
         self.assertEqual(manager['weighted_contribution'], 0)
         self.assertEqual(data['summary']['total_tasks_assigned'], 1)
+        self.assertEqual(data['summary']['total_actual_days'], 10)
 
     def test_weighted_contribution_scaled_by_overall_progress(self):
-        """% tham gia nhân với tiến độ tổng dự án — dự án 80% thì tối đa ~80."""
+        """% tham gia theo ngày tham gia / Ngày HT — không phụ thuộc overall_progress."""
         self.project.overall_progress = 80
         self.project.save(update_fields=['overall_progress'])
         data = compute_personnel_contribution(self.project.id)
         worker = next(p for p in data['personnel'] if p['user_id'] == self.worker.id)
         ws = next(p for p in data['personnel'] if p['user_id'] == self.workspace_only.id)
-        self.assertEqual(worker['weighted_contribution'], 80)
-        self.assertEqual(ws['weighted_contribution'], 80)
+        self.assertEqual(worker['weighted_contribution'], 100)
+        self.assertEqual(ws['weighted_contribution'], 100)
 
     def test_planned_days_prefers_dates_over_stale_duration_cache(self):
         """Khớp cột Số ngày Workspace — tính từ ngày, không dùng duration_days cache cũ."""
@@ -140,10 +141,13 @@ class PersonnelContributionTests(TestCase):
         self.assertEqual(task_row['planned_days'], 6)
 
     def test_summary_uses_project_calendar_days_not_person_sum(self):
-        """Tổng Ngày KH/TH khớp dự án & CV — không cộng trùng theo từng NS."""
+        """Ngày HT dự án = khoảng bắt đầu sớm nhất → kết thúc muộn nhất (không cộng từng CV)."""
         self.project.start_date = date(2026, 6, 29)
         self.project.planned_end_date = date(2026, 6, 30)
         self.project.save(update_fields=['start_date', 'planned_end_date'])
+        # Loại CV setUp (01/2026) để span chỉ tính 2 CV tháng 6
+        ProjectTaskAssignment.objects.filter(task=self.task).delete()
+        self.task.delete()
 
         task_a = ProjectTask.objects.create(
             project=self.project,
@@ -175,10 +179,11 @@ class PersonnelContributionTests(TestCase):
         summary = data['summary']
         # Dòng dự án Workspace: 29/06→30/06 = 2 ngày
         self.assertEqual(summary['total_planned_days'], 2)
-        # Chỉ CV A hoàn thành, 1 ngày — không cộng theo NS
-        self.assertEqual(summary['total_actual_days'], 1)
+        # Span CV: sớm nhất 29/06 → muộn nhất 30/06 = 2 ngày (không cộng 1+1)
+        self.assertEqual(summary['total_actual_days'], 2)
+        # Mỗi CV 1 ngày → tổng ngày KH theo NS = Ngày KH dự án (không nhân đôi)
         person_planned_sum = sum(p['planned_days'] for p in data['personnel'])
-        self.assertGreater(person_planned_sum, summary['total_planned_days'])
+        self.assertEqual(person_planned_sum, summary['total_planned_days'])
 
     def test_participation_dates_from_workspace_not_stale_team_dates(self):
         """Tham gia từ/đến lấy từ ngày CV Workspace — không bị ghi đè bởi ngày team cũ."""
@@ -245,3 +250,25 @@ class PersonnelContributionTests(TestCase):
         self.assertEqual(len(task_row['work_dates']), 3)
         self.assertEqual(data['summary']['total_person_days'], 5)
         self.assertEqual(data['summary']['tasks_with_daily_staffing'], 1)
+
+    def test_participation_percent_uses_person_days_over_project_span(self):
+        """% Tham Gia = Ngày công / Ngày HT dự án."""
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.worker, work_date=date(2026, 1, 5),
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.worker, work_date=date(2026, 1, 6),
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=self.task, user=self.workspace_only, work_date=date(2026, 1, 5),
+        )
+
+        data = compute_personnel_contribution(self.project.id)
+        # Ngày HT = 05/01→14/01 = 10
+        self.assertEqual(data['summary']['total_actual_days'], 10)
+        worker = next(p for p in data['personnel'] if p['user_id'] == self.worker.id)
+        ws = next(p for p in data['personnel'] if p['user_id'] == self.workspace_only.id)
+        self.assertEqual(worker['person_days'], 2)
+        self.assertEqual(ws['person_days'], 1)
+        self.assertEqual(worker['weighted_contribution'], 20)  # 2/10
+        self.assertEqual(ws['weighted_contribution'], 10)  # 1/10

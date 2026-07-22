@@ -50,7 +50,6 @@ import {
   DUE_DAYS_THRESHOLD, 
   TAB_KEYS, 
   API_ENDPOINTS,
-  EXPORT_FILENAMES,
   OPERATING_YEAR_ALL,
 } from './constants'
 import { 
@@ -71,6 +70,15 @@ import {
   computeRenewalContractDates,
   formatDueDaysLabel,
 } from './utils'
+import { DUE_EXPORT_HEADERS } from './export/dueExportHeaders'
+import {
+  countUniqueBuildings,
+  sortDueItems,
+  sortPlanBatches,
+  PLAN_BATCH_STATUS_LABELS,
+} from './export/maintenanceReportData'
+import { openMaintenanceReportPrint } from './export/maintenanceReportHtml'
+import { exportMaintenanceExcel } from './export/maintenanceReportExcel'
 import {
   useSchedules,
   usePlanItems,
@@ -92,12 +100,7 @@ import EditBatchDrawer from './components/EditBatchDrawer'
 import CycleDrawer from './components/CycleDrawer'
 import { createBuildingColumns } from './components/columns/buildingColumns'
 import { createPlanBatchColumns } from './components/columns/planBatchColumns'
-import { DUE_EXPORT_HEADERS } from './export/dueExportHeaders'
 import './maintenance.css'
-
-async function loadReportLogo() {
-  return import('../../utils/reportLogo')
-}
 
 const MaintenancePage = () => {
   const navigate = useNavigate()
@@ -1264,6 +1267,13 @@ const MaintenancePage = () => {
     let filtered = isAllDotsBatchView
       ? (Array.isArray(batchesFilteredByYear) ? [...batchesFilteredByYear] : [])
       : (batchesByDot[activeBatchTab] || [])
+
+    // Bổ sung Danh mục / Khu vực từ cây công trình (API đợt thường thiếu category_name)
+    filtered = filtered.map((batch) => ({
+      ...batch,
+      category_name: batch?.category_name || getCategoryNameByBuildingId(batch?.building_id),
+      zone_name: batch?.zone_name || getZoneNameByBuildingId(batch?.building_id),
+    }))
     
     // Áp dụng các filter (chỉ filter nếu không phải "all")
     if (batchFilters.category) {
@@ -2221,64 +2231,123 @@ const MaintenancePage = () => {
     }
   }
 
-  // Export functions
-  const handleExportExcel = () => {
-    if (schedules.length === 0) {
+  // ─── Export helpers (In / Excel / PDF) ─────────────────────────────────────
+
+  const resolveNameById = (list, id) => {
+    if (id == null || id === '' || id === 'all') return null
+    const found = (list || []).find((x) => String(x.id) === String(id))
+    return found?.name || null
+  }
+
+  const resolveSystemNames = (ids) => {
+    const arr = Array.isArray(ids) ? ids.filter(Boolean) : ids ? [ids] : []
+    return arr
+      .map((id) => systemTypes.find((st) => String(st.id) === String(id))?.name)
+      .filter(Boolean)
+  }
+
+  const resolveBuildingNames = (ids) => {
+    const arr = Array.isArray(ids) ? ids.filter(Boolean) : ids ? [ids] : []
+    return arr
+      .map((id) => {
+        const fromFlat = (allBuildings || []).find((b) => String(b.id) === String(id))
+        return fromFlat?.name || null
+      })
+      .filter(Boolean)
+  }
+
+  const scheduleStatusFilterLabel = (status) =>
+    ({
+      active: 'Đang hoạt động',
+      inactive: 'Ngừng',
+      expired: 'Hết hạn HĐ',
+      renewed: 'Đã gia hạn',
+    }[status] || status || null)
+
+  const overdueBucketLabel = (bucket) =>
+    ({
+      under7: 'Quá hạn < 7 ngày',
+      between7and30: 'Quá hạn 7–30 ngày',
+      over30: 'Quá hạn > 30 ngày',
+      all: null,
+    }[bucket] || null)
+
+  const buildBuildingsFilterLabels = () => ({
+    operatingYear: activeOperatingYear,
+    category: resolveNameById(getCategories(buildingsTree), filters.category),
+    zone: resolveNameById(
+      filters.category ? getZonesByCategory(buildingsTree, filters.category) : getZones(buildingsTree),
+      filters.zone,
+    ),
+    buildings: resolveBuildingNames(filters.building),
+    systems: resolveSystemNames(filters.system_type),
+    status: scheduleStatusFilterLabel(filters.status),
+    cycle: filters.cycle_months != null ? `${filters.cycle_months} tháng` : null,
+    search: filters.search?.trim() || null,
+  })
+
+  const buildPlanFilterLabels = () => ({
+    operatingYear: activeOperatingYear,
+    scope: isAllDotsBatchView ? 'Tất cả đợt' : `Đợt ${activeBatchTab}`,
+    batchTab: isAllDotsBatchView ? 'Tất cả đợt' : `Đợt ${activeBatchTab}`,
+    month: batchFilters.month || null,
+    category: resolveNameById(getCategories(buildingsTree), batchFilters.category),
+    zone: resolveNameById(
+      batchFilters.category
+        ? getZonesByCategory(buildingsTree, batchFilters.category)
+        : getZones(buildingsTree),
+      batchFilters.zone,
+    ),
+    buildings: resolveBuildingNames(batchFilters.building),
+    systems: resolveSystemNames(batchFilters.system_type),
+    status: PLAN_BATCH_STATUS_LABELS[batchFilters.trang_thai] || batchFilters.trang_thai || null,
+    search: batchFilters.search?.trim() || null,
+  })
+
+  const buildDueFilterLabels = () => ({
+    operatingYear: activeOperatingYear,
+    category: resolveNameById(getCategories(buildingsTree), dueFilters.category),
+    zone: resolveNameById(
+      dueFilters.category
+        ? getZonesByCategory(buildingsTree, dueFilters.category)
+        : getZones(buildingsTree),
+      dueFilters.zone,
+    ),
+    buildings: resolveBuildingNames(dueFilters.building),
+    systems: resolveSystemNames(dueFilters.system_type),
+    search: dueFilters.search?.trim() || null,
+  })
+
+  const buildOverdueFilterLabels = () => ({
+    operatingYear: activeOperatingYear,
+    overdueBucket: overdueBucketLabel(overdueStatsFilter),
+    category: resolveNameById(getCategories(buildingsTree), overdueFilters.category),
+    zone: resolveNameById(
+      overdueFilters.category
+        ? getZonesByCategory(buildingsTree, overdueFilters.category)
+        : getZones(buildingsTree),
+      overdueFilters.zone,
+    ),
+    buildings: resolveBuildingNames(overdueFilters.building),
+    systems: resolveSystemNames(overdueFilters.system_type),
+    search: overdueFilters.search?.trim() || null,
+  })
+
+  const runMaintenanceExcel = async (kind, items, extra = {}) => {
+    if (!items?.length) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
-
     try {
       setExportLoading(true)
-      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-      const hotline = '028 6264 8569'
-
-      const sorted = [...schedules].sort((a, b) => {
-        const nameA = (a.building_name || '').toLowerCase()
-        const nameB = (b.building_name || '').toLowerCase()
-        return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-      })
-
-      const headers = [
-        'STT',
-        'Tên công trình',
-        'Hệ thống',
-        'Chu kỳ',
-        'Ngày bắt đầu HĐ',
-        'Ngày hết hạn HĐ',
-        'Trạng thái',
-      ]
-
-      const rows = sorted.map((item, index) => [
-        index + 1,
-        item.building_name || '',
-        item.system_type_name || '',
-        `${item.cycle_months} tháng`,
-        item.last_maintenance_date ? dayjs(item.last_maintenance_date).format('DD/MM/YYYY') : 'Chưa có',
-        item.next_maintenance_date ? dayjs(item.next_maintenance_date).format('DD/MM/YYYY') : '-',
-        getMaintenanceScheduleStatus(item, activeContractKeys).label,
-      ])
-
-      const csvContent = [
-        `"${companyName}"`,
-        `"Hotline: ${hotline}"`,
-        '"BÁO CÁO DANH SÁCH CÔNG TRÌNH BẢO TRÌ"',
-        `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
-        '',
-        headers.join(','),
-        ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      ].join('\n')
-
-      const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' })
-      const link = document.createElement('a')
-      const url = URL.createObjectURL(blob)
-      link.setAttribute('href', url)
-      link.setAttribute('download', `${EXPORT_FILENAMES.BUILDINGS}_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
-      link.style.visibility = 'hidden'
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      message.success('Xuất file Excel thành công!')
+      const result = await exportMaintenanceExcel({ kind, items, ...extra })
+      if (!result.ok) {
+        message.warning('Không có dữ liệu để xuất')
+        return
+      }
+      message.success(
+        `Đã xuất Excel ${result.count} dòng (${result.uniqueBuildings} công trình)`,
+      )
     } catch (error) {
       message.error('Lỗi khi xuất file Excel')
       console.error(error)
@@ -2287,94 +2356,36 @@ const MaintenancePage = () => {
     }
   }
 
-  const handleExportPDF = async () => {
-    if (schedules.length === 0) {
-      message.warning('Không có dữ liệu để xuất')
+  const runMaintenancePrint = async (kind, items, mode, extra = {}) => {
+    if (!items?.length) {
+      message.warning(mode === 'print' ? 'Không có dữ liệu để in' : 'Không có dữ liệu để xuất')
       return
     }
-
-    const sorted = [...schedules].sort((a, b) => {
-      const nameA = (a.building_name || '').toLowerCase()
-      const nameB = (b.building_name || '').toLowerCase()
-      return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-    })
-
-    const printWindow = window.open('', '_blank')
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
-    
-    // Load logo và generate header
-    const { loadLogoHTML, getHeaderCSS, generateHeaderHTML } = await loadReportLogo()
-    const logoHtml = await loadLogoHTML()
-    const headerHtml = await generateHeaderHTML({
-      companyName,
-      hotline,
-      title: 'BÁO CÁO DANH SÁCH CÔNG TRÌNH BẢO TRÌ',
-      exportDate: dayjs().format('DD/MM/YYYY HH:mm')
-    })
-    
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Báo cáo Bảo trì</title>
-        <style>
-          @page { margin: 20mm; }
-          body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
-          ${getHeaderCSS(!!logoHtml)}
-          .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
-          table { width: 100%; border-collapse: collapse; margin-top: 0; font-size: 12px; table-layout: auto; }
-          th, td { border: 1px solid #ddd; padding: 8px; text-align: left; white-space: nowrap; }
-          th { background-color: #667eea; color: white; }
-          td { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
-          tr:nth-child(even) { background-color: #f9f9f9; }
-          .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 12px; padding: 10px 20px; }
-        </style>
-      </head>
-      <body>
-        ${headerHtml}
-        <table>
-          <thead>
-            <tr>
-              <th>STT</th>
-              <th>Tên công trình</th>
-              <th>Hệ thống</th>
-              <th>Chu kỳ</th>
-              <th>Ngày bắt đầu HĐ</th>
-              <th>Ngày hết hạn HĐ</th>
-              <th>Trạng thái</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${sorted.map((item, index) => `
-              <tr>
-                <td>${index + 1}</td>
-                <td>${item.building_name || '-'}</td>
-                <td>${item.system_type_name || '-'}</td>
-                <td>${item.cycle_months || '-'} tháng</td>
-                <td>${item.last_maintenance_date ? dayjs(item.last_maintenance_date).format('DD/MM/YYYY') : 'Chưa có'}</td>
-                <td>${item.next_maintenance_date ? dayjs(item.next_maintenance_date).format('DD/MM/YYYY') : '-'}</td>
-                <td>${getMaintenanceScheduleStatus(item, activeContractKeys).label}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-        <div class="footer">
-        </div>
-      </body>
-      </html>
-    `)
-    
-    printWindow.document.close()
-    setTimeout(() => {
-      printWindow.print()
-    }, 250)
+    try {
+      setExportLoading(true)
+      const result = await openMaintenanceReportPrint({ kind, items, mode, ...extra })
+      if (!result.ok) {
+        if (result.reason === 'popup_blocked') {
+          message.error('Trình duyệt đang chặn cửa sổ in. Vui lòng cho phép pop-up rồi thử lại.')
+        } else {
+          message.warning('Không có dữ liệu để xuất')
+        }
+        return
+      }
+      if (mode === 'pdf') {
+        message.success('Đã mở hộp thoại in — chọn “Lưu dưới dạng PDF” để xuất file PDF')
+      } else {
+        message.success(`Đang in ${result.count} dòng (${result.uniqueBuildings} công trình)`)
+      }
+    } catch (error) {
+      message.error(mode === 'pdf' ? 'Lỗi khi xuất PDF' : 'Lỗi khi in báo cáo')
+      console.error(error)
+    } finally {
+      setExportLoading(false)
+    }
   }
 
-  const handlePrint = () => {
-    handleExportPDF()
-  }
-
+  // Context-compatible helpers (tab components may destructure these)
   const formatDueExportDate = (dateStr) => {
     if (!dateStr) return '-'
     const d = dayjs(dateStr)
@@ -2417,687 +2428,75 @@ const MaintenancePage = () => {
     item.system_type_name || '-',
   ]
 
-  const getSortedDueReportItems = () => {
-    const list = Array.isArray(dueItemsFiltered) ? [...dueItemsFiltered] : []
-    list.sort((a, b) => {
-      const dA = getDueDateSortValue(a)
-      const dB = getDueDateSortValue(b)
-      const validA = dA && dA.isValid()
-      const validB = dB && dB.isValid()
-      if (validA && validB) {
-        const dateDiff = dA.valueOf() - dB.valueOf()
-        if (dateDiff !== 0) return dateDiff
-      } else if (validA && !validB) return -1
-      else if (!validA && validB) return 1
+  const getSortedDueReportItems = () => sortDueItems(dueItemsFiltered)
+  const getSortedOverdueReportItems = () => sortOverdueItemsByExpectedDate(overdueItemsFiltered)
+  const getSortedPlanBatchesForExport = () =>
+    sortPlanBatches(currentBatches, { isAllDotsBatchView })
+  const getUniqueBuildingsCount = (batches) => countUniqueBuildings(batches)
 
-      const nameA = String(a?.building_name || '').toLowerCase()
-      const nameB = String(b?.building_name || '').toLowerCase()
-      return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
+  // Buildings tab
+  const handleExportExcel = () =>
+    runMaintenanceExcel('buildings', schedules, {
+      filterLabels: buildBuildingsFilterLabels(),
+      activeContractKeys,
     })
-    return list
-  }
-
-  const getSortedOverdueReportItems = () => {
-    return sortOverdueItemsByExpectedDate(overdueItemsFiltered)
-  }
-
-  // Export functions for due/overdue items
-  const handleExportDueExcel = () => {
-    if (dueItemsFiltered.length === 0) {
-      message.warning('Không có dữ liệu để xuất')
-      return
-    }
-
-    try {
-      setExportLoading(true)
-
-      const reportItems = getSortedDueReportItems()
-      const rows = reportItems.map(mapDueItemToExportRow)
-
-      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-      const hotline = '028 6264 8569'
-      
-      const csvContent = [
-        `"${companyName}"`,
-        `"Hotline: ${hotline}"`,
-        '"BÁO CÁO DANH SÁCH BẢO TRÌ TỚI HẠN"',
-        `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
-        '',
-        DUE_EXPORT_HEADERS.join(','),
-        ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      ].join('\n')
-
-      const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' })
-      const link = document.createElement('a')
-      const url = URL.createObjectURL(blob)
-      link.setAttribute('href', url)
-      link.setAttribute('download', `${EXPORT_FILENAMES.DUE}_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
-      link.style.visibility = 'hidden'
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      message.success('Xuất file Excel thành công!')
-    } catch (error) {
-      message.error('Lỗi khi xuất file Excel')
-      console.error(error)
-    } finally {
-      setExportLoading(false)
-    }
-  }
-
-  const handleExportOverdueExcel = () => {
-    // Xuất theo đúng bộ lọc hiện tại (card thống kê + bộ lọc nâng cao)
-    const exportItems = getSortedOverdueReportItems()
-    if (exportItems.length === 0) {
-      message.warning('Không có dữ liệu để xuất')
-      return
-    }
-
-    try {
-      setExportLoading(true)
-      
-      const headers = [
-        'Tên công trình',
-        'Hệ thống',
-        'Đợt',
-        'Chu kỳ',
-        'Ngày dự kiến',
-        'Quá hạn (ngày)',
-        'Trạng thái',
-      ]
-
-      const rows = exportItems.map(item => [
-        item.building_name || '',
-        item.system_type_name || '',
-        `Đợt ${item.so_thu_tu_dot}`,
-        `${item.chu_ky_thang || item.cycle_months} tháng`,
-        item.ngay_du_kien ? dayjs(item.ngay_du_kien).format('DD/MM/YYYY') : '-',
-        item.daysOverdue || 0,
-        'Quá hạn',
-      ])
-
-      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-      const hotline = '028 6264 8569'
-      
-      // Tính số công trình unique theo logic mới
-      const uniqueBuildingsSet = new Set()
-      exportItems.forEach(item => {
-        const name = String(item?.building_name || '').trim()
-        if (name) uniqueBuildingsSet.add(name)
-      })
-      const uniqueBuildingsCount = uniqueBuildingsSet.size
-      
-      const csvContent = [
-        `"${companyName}"`,
-        `"Hotline: ${hotline}"`,
-        '"BÁO CÁO DANH SÁCH BẢO TRÌ QUÁ HẠN"',
-        `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
-        `"Tổng số công trình: ${uniqueBuildingsCount}"`,
-        '',
-        headers.join(','),
-        ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      ].join('\n')
-
-      const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' })
-      const link = document.createElement('a')
-      const url = URL.createObjectURL(blob)
-      link.setAttribute('href', url)
-      link.setAttribute('download', `${EXPORT_FILENAMES.OVERDUE}_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
-      link.style.visibility = 'hidden'
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      message.success('Xuất file Excel thành công!')
-    } catch (error) {
-      message.error('Lỗi khi xuất file Excel')
-      console.error(error)
-    } finally {
-      setExportLoading(false)
-    }
-  }
-
-  const handlePrintDue = async () => {
-    if (dueItemsFiltered.length === 0) {
-      message.warning('Không có dữ liệu để in')
-      return
-    }
-
-    const reportItems = getSortedDueReportItems()
-    const printWindow = window.open('', '_blank')
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
-    
-    // Load logo và generate header
-    const { loadLogoHTML, getHeaderCSS, generateHeaderHTML } = await loadReportLogo()
-    const logoHtml = await loadLogoHTML()
-    const headerHtml = await generateHeaderHTML({
-      companyName,
-      hotline,
-      title: 'BÁO CÁO DANH SÁCH BẢO TRÌ TỚI HẠN',
-      exportDate: dayjs().format('DD/MM/YYYY HH:mm')
+  const handleExportPDF = () =>
+    runMaintenancePrint('buildings', schedules, 'pdf', {
+      filterLabels: buildBuildingsFilterLabels(),
+      activeContractKeys,
     })
-    
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Báo cáo Bảo trì Tới hạn</title>
-        <style>
-          @page { margin: 20mm; }
-          body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
-          ${getHeaderCSS(!!logoHtml)}
-          .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
-          .header h1 { color: #faad14; }
-          table { width: 100%; border-collapse: collapse; margin-top: 0; font-size: 12px; }
-          th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-          th { background-color: #faad14; color: white; }
-          tr:nth-child(even) { background-color: #f9f9f9; }
-          .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 12px; padding: 10px 20px; }
-        </style>
-      </head>
-      <body>
-        ${headerHtml}
-        <table>
-          <thead>
-            <tr>
-              ${DUE_EXPORT_HEADERS.map((h) => `<th>${h}</th>`).join('')}
-            </tr>
-          </thead>
-          <tbody>
-            ${reportItems.map((item, index) => {
-              const row = mapDueItemToExportRow(item, index)
-              return `
-              <tr>
-                ${row.map((cell) => `<td>${cell}</td>`).join('')}
-              </tr>
-            `
-            }).join('')}
-          </tbody>
-        </table>
-        <div class="footer">
-        </div>
-      </body>
-      </html>
-    `)
-    
-    printWindow.document.close()
-    setTimeout(() => {
-      printWindow.print()
-    }, 250)
-    message.success('Đang mở cửa sổ in...')
-  }
-
-  const handleExportDuePDF = async () => {
-    if (dueItemsFiltered.length === 0) {
-      message.warning('Không có dữ liệu để xuất')
-      return
-    }
-
-    const reportItems = getSortedDueReportItems()
-    const printWindow = window.open('', '_blank')
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
-    
-    // Load logo và generate header
-    const { loadLogoHTML, getHeaderCSS, generateHeaderHTML } = await loadReportLogo()
-    const logoHtml = await loadLogoHTML()
-    const headerHtml = await generateHeaderHTML({
-      companyName,
-      hotline,
-      title: 'BÁO CÁO DANH SÁCH BẢO TRÌ TỚI HẠN',
-      exportDate: dayjs().format('DD/MM/YYYY HH:mm')
+  const handlePrint = () =>
+    runMaintenancePrint('buildings', schedules, 'print', {
+      filterLabels: buildBuildingsFilterLabels(),
+      activeContractKeys,
     })
-    
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Báo cáo Bảo trì Tới hạn</title>
-        <style>
-          @page { margin: 20mm; }
-          body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
-          ${getHeaderCSS(!!logoHtml)}
-          .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
-          .header h1 { color: #faad14; }
-          table { width: 100%; border-collapse: collapse; margin-top: 0; font-size: 12px; }
-          th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-          th { background-color: #faad14; color: white; }
-          tr:nth-child(even) { background-color: #f9f9f9; }
-          .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 12px; padding: 10px 20px; }
-        </style>
-      </head>
-      <body>
-        ${headerHtml}
-        <table>
-          <thead>
-            <tr>
-              ${DUE_EXPORT_HEADERS.map((h) => `<th>${h}</th>`).join('')}
-            </tr>
-          </thead>
-          <tbody>
-            ${reportItems.map((item, index) => {
-              const row = mapDueItemToExportRow(item, index)
-              return `
-              <tr>
-                ${row.map((cell) => `<td>${cell}</td>`).join('')}
-              </tr>
-            `
-            }).join('')}
-          </tbody>
-        </table>
-        <div class="footer">
-        </div>
-      </body>
-      </html>
-    `)
-    
-    printWindow.document.close()
-    setTimeout(() => {
-      printWindow.print()
-    }, 250)
-    message.success('Đang mở cửa sổ in PDF...')
-  }
 
-  const handleExportOverduePDF = async () => {
-    // Xuất theo đúng bộ lọc hiện tại (card thống kê + bộ lọc nâng cao)
-    const exportItems = getSortedOverdueReportItems()
-    if (exportItems.length === 0) {
-      message.warning('Không có dữ liệu để xuất')
-      return
-    }
+  // Due tab
+  const handleExportDueExcel = () =>
+    runMaintenanceExcel('due', dueItemsFiltered, { filterLabels: buildDueFilterLabels() })
+  const handleExportDuePDF = () =>
+    runMaintenancePrint('due', dueItemsFiltered, 'pdf', { filterLabels: buildDueFilterLabels() })
+  const handlePrintDue = () =>
+    runMaintenancePrint('due', dueItemsFiltered, 'print', { filterLabels: buildDueFilterLabels() })
 
-    const printWindow = window.open('', '_blank')
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
-    
-    // Load logo và generate header
-    const { loadLogoHTML, getHeaderCSS, generateHeaderHTML } = await loadReportLogo()
-    const logoHtml = await loadLogoHTML()
-    const overdueFilterLabel =
-      overdueStatsFilter === 'under7'
-        ? 'Quá hạn < 7 ngày'
-        : overdueStatsFilter === 'between7and30'
-        ? 'Quá hạn 7–30 ngày'
-        : overdueStatsFilter === 'over30'
-        ? 'Quá hạn > 30 ngày'
-        : 'Tổng quá hạn'
-
-    const headerHtml = await generateHeaderHTML({
-      companyName,
-      hotline,
-      title: 'BÁO CÁO DANH SÁCH BẢO TRÌ QUÁ HẠN',
-      subtitle: `Bộ lọc: ${overdueFilterLabel} • Tổng: ${exportItems.length}`,
-      exportDate: dayjs().format('DD/MM/YYYY HH:mm')
+  // Overdue tab
+  const handleExportOverdueExcel = () =>
+    runMaintenanceExcel('overdue', overdueItemsFiltered, {
+      filterLabels: buildOverdueFilterLabels(),
     })
-    
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Báo cáo Bảo trì Quá hạn</title>
-        <style>
-          @page { margin: 20mm; }
-          body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
-          ${getHeaderCSS(!!logoHtml)}
-          .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
-          .header h1 { color: #ff4d4f; }
-          table { width: 100%; border-collapse: collapse; margin-top: 0; font-size: 12px; }
-          th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-          th { background-color: #ff4d4f; color: white; }
-          tr:nth-child(even) { background-color: #f9f9f9; }
-          .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 12px; padding: 10px 20px; }
-        </style>
-      </head>
-      <body>
-        ${headerHtml}
-        <div class="filter-info" style="margin-bottom: 20px; padding: 15px; background: #f5f5f5; border-radius: 8px;">
-          <p style="margin: 5px 0;"><strong>Tổng số công trình:</strong> ${(() => {
-            const uniqueSet = new Set()
-            exportItems.forEach(item => {
-              const name = String(item?.building_name || '').trim()
-              if (name) uniqueSet.add(name)
-            })
-            return uniqueSet.size
-          })()}</p>
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>STT</th>
-              <th>Tên công trình</th>
-              <th>Hệ thống</th>
-              <th>Đợt</th>
-              <th>Ngày dự kiến</th>
-              <th>Quá hạn (ngày)</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${exportItems.map((item, index) => `
-              <tr>
-                <td>${index + 1}</td>
-                <td>${item.building_name || '-'}</td>
-                <td>${item.system_type_name || '-'}</td>
-                <td>Đợt ${item.so_thu_tu_dot}</td>
-                <td>${item.ngay_du_kien ? dayjs(item.ngay_du_kien).format('DD/MM/YYYY') : '-'}</td>
-                <td>${item.daysOverdue || 0}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-        <div class="footer">
-        </div>
-      </body>
-      </html>
-    `)
-    
-    printWindow.document.close()
-    setTimeout(() => {
-      printWindow.print()
-    }, 250)
-    message.success('Đang mở cửa sổ in PDF...')
-  }
-
-  // Helper: sắp xếp dữ liệu ĐỢT BẢO TRÌ dùng chung cho In / Xuất Excel / Xuất PDF
-  const getSortedPlanBatchesForExport = () => {
-    const arr = Array.isArray(currentBatches) ? [...currentBatches] : []
-    arr.sort((a, b) => {
-      if (isAllDotsBatchView) {
-        const dA = a.ngay_bat_dau ? dayjs(a.ngay_bat_dau) : null
-        const dB = b.ngay_bat_dau ? dayjs(b.ngay_bat_dau) : null
-        const validA = dA && dA.isValid()
-        const validB = dB && dB.isValid()
-        if (validA && validB) {
-          const dateDiff = dA.valueOf() - dB.valueOf()
-          if (dateDiff !== 0) return dateDiff
-        } else if (validA && !validB) return -1
-        else if (!validA && validB) return 1
-      } else {
-        const nameA = (a.building_name || '').toLowerCase()
-        const nameB = (b.building_name || '').toLowerCase()
-        const cmpName = nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
-        if (cmpName !== 0) return cmpName
-
-        const dA = a.ngay_bat_dau ? dayjs(a.ngay_bat_dau) : null
-        const dB = b.ngay_bat_dau ? dayjs(b.ngay_bat_dau) : null
-        const validA = dA && dA.isValid()
-        const validB = dB && dB.isValid()
-        if (validA && validB) return dA.valueOf() - dB.valueOf()
-        if (validA && !validB) return -1
-        if (!validA && validB) return 1
-        return 0
-      }
-
-      const nameA = (a.building_name || '').toLowerCase()
-      const nameB = (b.building_name || '').toLowerCase()
-      return nameA.localeCompare(nameB, 'vi', { sensitivity: 'base' })
+  const handleExportOverduePDF = () =>
+    runMaintenancePrint('overdue', overdueItemsFiltered, 'pdf', {
+      filterLabels: buildOverdueFilterLabels(),
     })
-    return arr
-  }
-
-  // Helper: tính số công trình UNIQUE từ danh sách batches (đếm unique theo Tên công trình)
-  const getUniqueBuildingsCount = (batches) => {
-    const set = new Set()
-    ;(Array.isArray(batches) ? batches : []).forEach((item) => {
-      const name = String(item?.building_name || '').trim()
-      if (name) set.add(name)
+  const handlePrintOverdue = () =>
+    runMaintenancePrint('overdue', overdueItemsFiltered, 'print', {
+      filterLabels: buildOverdueFilterLabels(),
     })
-    return set.size
-  }
 
-  // Export functions for Plan tab
-  const handleExportPlanExcel = () => {
-    const sortedBatches = getSortedPlanBatchesForExport()
-    if (sortedBatches.length === 0) {
-      message.warning('Không có dữ liệu để xuất')
-      return
-    }
-
-    try {
-      setExportLoading(true)
-      
-      const headers = [
-        'STT',
-        'Khu vực',
-        'Công trình',
-        'Hệ thống',
-        'Đợt',
-        'Ngày bắt đầu',
-        'Ngày kết thúc',
-        'Trạng thái',
-      ]
-
-      const rows = sortedBatches.map((item, index) => [
-        index + 1,
-        item.zone_name || '',
-        item.building_name || '',
-        item.system_type_name || '',
-        `Đợt ${item.so_thu_tu_dot}`,
-        item.ngay_bat_dau ? dayjs(item.ngay_bat_dau).format('DD/MM/YYYY') : '-',
-        item.ngay_ket_thuc ? dayjs(item.ngay_ket_thuc).format('DD/MM/YYYY') : '-',
-        item.trang_thai === 'done' ? 'Đã xong' : item.trang_thai === 'in_progress' ? 'Đang làm' : 'Chưa làm',
-      ])
-
-      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-      const hotline = '028 6264 8569'
-      
-      const csvContent = [
-        `"${companyName}"`,
-        `"Hotline: ${hotline}"`,
-        '"THỐNG KÊ BẢO TRÌ THEO ĐỢT"',
-        `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
-        `"Đợt: ${activeBatchTab}"`,
-        '',
-        headers.join(','),
-        ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      ].join('\n')
-
-      const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' })
-      const link = document.createElement('a')
-      const url = URL.createObjectURL(blob)
-      link.setAttribute('href', url)
-      link.setAttribute('download', `${EXPORT_FILENAMES.PLAN}_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
-      link.style.visibility = 'hidden'
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      message.success('Xuất file Excel thành công!')
-    } catch (error) {
-      message.error('Lỗi khi xuất file Excel')
-      console.error(error)
-    } finally {
-      setExportLoading(false)
-    }
-  }
-
-  const handleExportPlanPDF = async () => {
-    const sortedBatches = getSortedPlanBatchesForExport()
-    if (sortedBatches.length === 0) {
-      message.warning('Không có dữ liệu để xuất')
-      return
-    }
-
-    const printWindow = window.open('', '_blank')
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
-    
-    // Load logo và generate header
-    const { loadLogoHTML, getHeaderCSS, generateHeaderHTML } = await loadReportLogo()
-    const logoHtml = await loadLogoHTML()
-    const headerHtml = await generateHeaderHTML({
-      companyName,
-      hotline,
-      title: 'THỐNG KÊ BẢO TRÌ THEO ĐỢT',
-      subtitle: `Đợt: ${activeBatchTab}`,
-      exportDate: dayjs().format('DD/MM/YYYY HH:mm')
+  // Plan tab
+  const handleExportPlanExcel = () =>
+    runMaintenanceExcel('plan', currentBatches, {
+      filterLabels: buildPlanFilterLabels(),
+      isAllDotsBatchView,
+      resolveCategoryName: getCategoryNameByBuildingId,
+      resolveZoneName: getZoneNameByBuildingId,
     })
-    
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Thống kê Bảo trì theo đợt</title>
-        <style>
-          @page { margin: 20mm; }
-          body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
-          ${getHeaderCSS(!!logoHtml)}
-          .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
-          .header h1 { color: #52c41a; }
-          .filter-info { margin-bottom: 20px; padding: 15px; background: #f5f5f5; border-radius: 8px; }
-          .filter-info p { margin: 5px 0; }
-          table { width: 100%; border-collapse: collapse; margin-top: 0; font-size: 11px; }
-          th, td { border: 1px solid #ddd; padding: 6px; text-align: left; }
-          th { background-color: #52c41a; color: white; }
-          tr:nth-child(even) { background-color: #f9f9f9; }
-          .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 12px; padding: 10px 20px; }
-        </style>
-      </head>
-      <body>
-        ${headerHtml}
-        <div class="filter-info">
-          <p><strong>Tổng số công trình:</strong> ${(() => {
-            const uniqueSet = new Set()
-            sortedBatches.forEach(item => {
-              const name = String(item?.building_name || '').trim()
-              if (name) uniqueSet.add(name)
-            })
-            return uniqueSet.size
-          })()}</p>
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>STT</th>
-              <th>Khu vực</th>
-              <th>Công trình</th>
-              <th>Hệ thống</th>
-              <th>Đợt</th>
-              <th>Ngày bắt đầu</th>
-              <th>Ngày kết thúc</th>
-              <th>Trạng thái</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${sortedBatches.map((item, index) => `
-              <tr>
-                <td>${index + 1}</td>
-                <td>${item.zone_name || '-'}</td>
-                <td>${item.building_name || '-'}</td>
-                <td>${item.system_type_name || '-'}</td>
-                <td>Đợt ${item.so_thu_tu_dot}</td>
-                <td>${item.ngay_bat_dau ? dayjs(item.ngay_bat_dau).format('DD/MM/YYYY') : '-'}</td>
-                <td>${item.ngay_ket_thuc ? dayjs(item.ngay_ket_thuc).format('DD/MM/YYYY') : '-'}</td>
-                <td>${item.trang_thai === 'done' ? 'Đã xong' : item.trang_thai === 'in_progress' ? 'Đang làm' : 'Chưa làm'}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-        <div class="footer">
-        </div>
-      </body>
-      </html>
-    `)
-    
-    printWindow.document.close()
-    setTimeout(() => {
-      printWindow.print()
-    }, 250)
-    message.success('Đang mở cửa sổ in PDF...')
-  }
-
-  const handlePrintPlan = async () => {
-    const sortedBatches = getSortedPlanBatchesForExport()
-    if (sortedBatches.length === 0) {
-      message.warning('Không có dữ liệu để in')
-      return
-    }
-
-    const printWindow = window.open('', '_blank')
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
-    
-    // Load logo và generate header
-    const { loadLogoHTML, getHeaderCSS, generateHeaderHTML } = await loadReportLogo()
-    const logoHtml = await loadLogoHTML()
-    const headerHtml = await generateHeaderHTML({
-      companyName,
-      hotline,
-      title: 'THỐNG KÊ BẢO TRÌ THEO ĐỢT',
-      subtitle: `Đợt: ${activeBatchTab}`,
-      exportDate: dayjs().format('DD/MM/YYYY HH:mm')
+  const handleExportPlanPDF = () =>
+    runMaintenancePrint('plan', currentBatches, 'pdf', {
+      filterLabels: buildPlanFilterLabels(),
+      isAllDotsBatchView,
+      resolveCategoryName: getCategoryNameByBuildingId,
+      resolveZoneName: getZoneNameByBuildingId,
     })
-    
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Thống kê Bảo trì theo đợt</title>
-        <style>
-          @page { margin: 20mm; }
-          body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
-          ${getHeaderCSS(!!logoHtml)}
-          .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
-          .header h1 { color: #52c41a; }
-          .filter-info { margin-bottom: 20px; padding: 15px; background: #f5f5f5; border-radius: 8px; }
-          .filter-info p { margin: 5px 0; }
-          table { width: 100%; border-collapse: collapse; margin-top: 0; font-size: 11px; }
-          th, td { border: 1px solid #ddd; padding: 6px; text-align: left; }
-          th { background-color: #52c41a; color: white; }
-          tr:nth-child(even) { background-color: #f9f9f9; }
-          .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 12px; padding: 10px 20px; }
-        </style>
-      </head>
-      <body>
-        ${headerHtml}
-        <div class="filter-info">
-          <p><strong>Tổng số công trình:</strong> ${(() => {
-            const uniqueSet = new Set()
-            sortedBatches.forEach(item => {
-              const name = String(item?.building_name || '').trim()
-              if (name) uniqueSet.add(name)
-            })
-            return uniqueSet.size
-          })()}</p>
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>STT</th>
-              <th>Khu vực</th>
-              <th>Công trình</th>
-              <th>Hệ thống</th>
-              <th>Đợt</th>
-              <th>Ngày bắt đầu</th>
-              <th>Ngày kết thúc</th>
-              <th>Trạng thái</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${sortedBatches.map((item, index) => `
-              <tr>
-                <td>${index + 1}</td>
-                <td>${item.zone_name || '-'}</td>
-                <td>${item.building_name || '-'}</td>
-                <td>${item.system_type_name || '-'}</td>
-                <td>Đợt ${item.so_thu_tu_dot}</td>
-                <td>${item.ngay_bat_dau ? dayjs(item.ngay_bat_dau).format('DD/MM/YYYY') : '-'}</td>
-                <td>${item.ngay_ket_thuc ? dayjs(item.ngay_ket_thuc).format('DD/MM/YYYY') : '-'}</td>
-                <td>${item.trang_thai === 'done' ? 'Đã xong' : item.trang_thai === 'in_progress' ? 'Đang làm' : 'Chưa làm'}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-        <div class="footer">
-        </div>
-      </body>
-      </html>
-    `)
-    
-    printWindow.document.close()
-    setTimeout(() => {
-      printWindow.print()
-    }, 250)
-    message.success('Đang mở cửa sổ in...')
-  }
+  const handlePrintPlan = () =>
+    runMaintenancePrint('plan', currentBatches, 'print', {
+      filterLabels: buildPlanFilterLabels(),
+      isAllDotsBatchView,
+      resolveCategoryName: getCategoryNameByBuildingId,
+      resolveZoneName: getZoneNameByBuildingId,
+    })
+
+
 
   // Calculate phases for a cycle
   const calculatePhases = (cycleMonths, startDate, completedPhases = []) => {
@@ -3196,8 +2595,8 @@ const MaintenancePage = () => {
     [TAB_KEYS.BUILDINGS]: { print: handlePrint, excel: handleExportExcel, pdf: handleExportPDF },
     [TAB_KEYS.PLAN]: { print: handlePrintPlan, excel: handleExportPlanExcel, pdf: handleExportPlanPDF },
     [TAB_KEYS.DUE]: { print: handlePrintDue, excel: handleExportDueExcel, pdf: handleExportDuePDF },
-    [TAB_KEYS.OVERDUE]: { print: handleExportOverduePDF, excel: handleExportOverdueExcel, pdf: handleExportOverduePDF },
-  }[activeTab]), [activeTab, handlePrint, handleExportExcel, handleExportPDF, handlePrintPlan, handleExportPlanExcel, handleExportPlanPDF, handlePrintDue, handleExportDueExcel, handleExportDuePDF, handleExportOverduePDF, handleExportOverdueExcel])
+    [TAB_KEYS.OVERDUE]: { print: handlePrintOverdue, excel: handleExportOverdueExcel, pdf: handleExportOverduePDF },
+  }[activeTab]), [activeTab, handlePrint, handleExportExcel, handleExportPDF, handlePrintPlan, handleExportPlanExcel, handleExportPlanPDF, handlePrintDue, handleExportDueExcel, handleExportDuePDF, handlePrintOverdue, handleExportOverduePDF, handleExportOverdueExcel])
 
   const planBatchStatusFilterLabel = useMemo(() => ({
     planned: 'Chưa làm',
@@ -3420,6 +2819,7 @@ const MaintenancePage = () => {
     handleExportExcel,
     handleExportOverdueExcel,
     handleExportOverduePDF,
+    handlePrintOverdue,
     handleExportPDF,
     handleExportPlanExcel,
     handleExportPlanPDF,

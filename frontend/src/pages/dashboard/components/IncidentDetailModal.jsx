@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Modal, Descriptions, Spin, Tag, Timeline } from 'antd'
-import dayjs from 'dayjs'
+import { Tag, Space, Timeline } from 'antd'
+import { AlertOutlined, UserOutlined } from '@ant-design/icons'
 import api from '../../../utils/api'
 import {
   INCIDENT_STATUS_COLORS,
@@ -8,8 +8,15 @@ import {
   getIncidentStatusLabel,
   getIncidentPriorityLabel,
 } from '../utils/statusLabels'
+import DashboardDetailModalShell from './detailModal/DashboardDetailModalShell'
+import DetailFields, { DetailSection, DetailNote } from './detailModal/DetailFields'
+import { formatDateTime } from './detailModal/formatters'
 
-const formatDateTime = (dateStr) => (dateStr ? dayjs(dateStr).format('DD/MM/YYYY HH:mm') : '-')
+const assignmentStatusMeta = (status) => {
+  if (status === 'completed') return { label: 'Hoàn thành', color: 'green', timeline: 'green' }
+  if (status === 'in_progress') return { label: 'Đang xử lý', color: 'blue', timeline: 'blue' }
+  return { label: 'Đã phân công', color: 'default', timeline: 'gray' }
+}
 
 const IncidentDetailModal = ({ open, incidentId, onClose }) => {
   const [data, setData] = useState(null)
@@ -40,87 +47,98 @@ const IncidentDetailModal = ({ open, incidentId, onClose }) => {
     }
   }, [open, incidentId])
 
+  const handlerName =
+    data?.current_handler_name ||
+    data?.assignments?.find((a) => a.status === 'assigned' || a.status === 'in_progress')?.user_name ||
+    null
+
+  const fields = data
+    ? [
+        { key: 'code', label: 'Mã sự cố', value: data.title || '-', span: 2 },
+        { key: 'building', label: 'Công trình', value: data.building_name || '-' },
+        { key: 'system', label: 'Hệ thống', value: data.system_type_name || '-' },
+        {
+          key: 'handler',
+          label: 'Người đang xử lý',
+          value: handlerName ? (
+            <span className="dashboard-detail-inline">
+              <UserOutlined />
+              {handlerName}
+            </span>
+          ) : (
+            <span className="dashboard-detail-muted">Chưa phân công</span>
+          ),
+        },
+        { key: 'reported', label: 'Thời gian báo', value: formatDateTime(data.reported_at) },
+      ]
+    : []
+
   return (
-    <Modal
-      title="Chi tiết sự cố"
+    <DashboardDetailModalShell
       open={open}
-      onCancel={onClose}
-      footer={null}
-      width={700}
-      destroyOnClose
+      onClose={onClose}
+      title={
+        <Space size={8}>
+          <AlertOutlined />
+          <span>Chi tiết sự cố</span>
+        </Space>
+      }
+      subtitle={data?.title || undefined}
+      headerExtra={
+        data ? (
+          <Space size={6} wrap>
+            <Tag color={INCIDENT_STATUS_COLORS[data.status] || 'default'} style={{ margin: 0 }}>
+              {getIncidentStatusLabel(data.status)}
+            </Tag>
+            <Tag color={INCIDENT_PRIORITY_COLORS[data.priority] || 'default'} style={{ margin: 0 }}>
+              {getIncidentPriorityLabel(data.priority)}
+            </Tag>
+          </Space>
+        ) : null
+      }
+      loading={loading && !data}
+      empty={!loading && !data && open && !!incidentId}
+      emptyDescription="Không tải được chi tiết sự cố"
     >
-      {loading && !data ? (
-        <div style={{ textAlign: 'center', padding: 40 }}>
-          <Spin size="large" />
-          <div style={{ marginTop: 16 }}>Đang tải dữ liệu...</div>
-        </div>
-      ) : data ? (
-        <div>
-          <Descriptions bordered column={1} size="small" style={{ marginBottom: 16 }}>
-            <Descriptions.Item label="Mã Sự Cố">{data.title || '-'}</Descriptions.Item>
-            <Descriptions.Item label="Công trình">{data.building_name || '-'}</Descriptions.Item>
-            <Descriptions.Item label="Hệ thống">{data.system_type_name || '-'}</Descriptions.Item>
-            <Descriptions.Item label="Mức độ">
-              <Tag color={INCIDENT_PRIORITY_COLORS[data.priority] || 'default'}>
-                {getIncidentPriorityLabel(data.priority)}
-              </Tag>
-            </Descriptions.Item>
-            <Descriptions.Item label="Trạng thái">
-              <Tag color={INCIDENT_STATUS_COLORS[data.status] || 'default'}>
-                {getIncidentStatusLabel(data.status)}
-              </Tag>
-            </Descriptions.Item>
-            <Descriptions.Item label="Thời gian báo">{formatDateTime(data.reported_at) || '-'}</Descriptions.Item>
-            <Descriptions.Item label="Mô tả lỗi">
-              {data.error_description ? (
-                <div
-                  style={{
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
-                    padding: 8,
-                    background: '#f5f5f5',
-                    borderRadius: 4,
-                    maxHeight: 120,
-                    overflowY: 'auto',
-                  }}
-                >
-                  {data.error_description}
-                </div>
-              ) : (
-                '-'
-              )}
-            </Descriptions.Item>
-          </Descriptions>
-          {data.assignments?.length > 0 && (
-            <div style={{ marginTop: 16 }}>
-              <div style={{ marginBottom: 8, fontWeight: 600 }}>Lịch sử phân công</div>
+      {data ? (
+        <>
+          <DetailFields items={fields} />
+
+          <DetailSection title="Mô tả lỗi">
+            <DetailNote>{data.error_description}</DetailNote>
+          </DetailSection>
+
+          {data.assignments?.length > 0 ? (
+            <DetailSection title="Lịch sử phân công">
               <Timeline
-                items={data.assignments.map((a) => ({
-                  color: a.status === 'completed' ? 'green' : a.status === 'in_progress' ? 'blue' : 'gray',
-                  children: (
-                    <div>
-                      <strong>{a.user_name || 'N/A'}</strong>
-                      <Tag color={a.status === 'completed' ? 'green' : 'blue'} style={{ marginLeft: 8 }}>
-                        {a.status === 'completed'
-                          ? 'Hoàn thành'
-                          : a.status === 'in_progress'
-                            ? 'Đang xử lý'
-                            : 'Đã phân công'}
-                      </Tag>
-                      <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>
-                        Phân công: {formatDateTime(a.assigned_at)}
-                        {a.started_at && ` | Bắt đầu: ${formatDateTime(a.started_at)}`}
-                        {a.completed_at && ` | Hoàn thành: ${formatDateTime(a.completed_at)}`}
+                className="dashboard-detail-timeline"
+                items={data.assignments.map((a) => {
+                  const meta = assignmentStatusMeta(a.status)
+                  return {
+                    color: meta.timeline,
+                    children: (
+                      <div className="dashboard-detail-timeline-item">
+                        <div className="dashboard-detail-timeline-item__head">
+                          <strong>{a.user_name || 'N/A'}</strong>
+                          <Tag color={meta.color} style={{ margin: 0 }}>
+                            {meta.label}
+                          </Tag>
+                        </div>
+                        <div className="dashboard-detail-timeline-item__meta">
+                          Phân công: {formatDateTime(a.assigned_at)}
+                          {a.started_at ? ` · Bắt đầu: ${formatDateTime(a.started_at)}` : ''}
+                          {a.completed_at ? ` · Hoàn thành: ${formatDateTime(a.completed_at)}` : ''}
+                        </div>
                       </div>
-                    </div>
-                  ),
-                }))}
+                    ),
+                  }
+                })}
               />
-            </div>
-          )}
-        </div>
+            </DetailSection>
+          ) : null}
+        </>
       ) : null}
-    </Modal>
+    </DashboardDetailModalShell>
   )
 }
 

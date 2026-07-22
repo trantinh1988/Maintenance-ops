@@ -13,8 +13,11 @@ export const PERSONNEL_DAY_TOOLTIPS = {
   taskWorkDays:
     'Tổng ngày phân công trên các CV đã hoàn thành — cộng theo từng CV. Cùng một ngày làm nhiều CV có thể lớn hơn Ngày công.',
   projectActualDays:
-    'Tổng ngày thực tế các CV đã hoàn thành trên Workspace (mỗi CV tính một lần, không cộng theo NS).',
+    'Tổng số ngày lịch từ ngày bắt đầu sớm nhất đến ngày kết thúc muộn nhất của các công việc trên Workspace.',
 }
+
+export const PARTICIPATION_PERCENT_TOOLTIP =
+  '% Tham Gia = (ngày tham gia NS / Ngày HT dự án) × 100. Ưu tiên Ngày công; không có thì dùng khoảng Tham gia từ → Đến.'
 
 export const formatPlannedDays = (days) => {
   const d = parseInt(days, 10)
@@ -83,47 +86,39 @@ export const sortPersonnelByRole = (personnel) => {
   })
 }
 
-/**
- * Chuẩn hóa điểm weight theo thang 1–100.
- * Nhân sự tham gia đủ tất cả CV (có người giao) → 100; còn lại tỷ lệ theo điểm thô (trọng số × tiến độ).
- */
-export const scalePersonnelWeightedScores = (personnel, totalAssignedTasks) => {
-  if (!personnel?.length || totalAssignedTasks <= 0) return personnel
+const calcDurationDays = (start, end) => {
+  if (!start || !end) return null
+  const s = new Date(start)
+  const e = new Date(end)
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return null
+  return Math.max(Math.round((e - s) / 86400000) + 1, 1)
+}
 
-  const withTasks = personnel.filter((p) => p.tasks_count > 0)
-  if (!withTasks.length) return personnel
-
-  const fullParticipants = withTasks.filter((p) => p.tasks_count >= totalAssignedTasks)
-  const referenceRaw = fullParticipants.length
-    ? Math.max(...fullParticipants.map((p) => p.weighted_contribution))
-    : Math.max(...withTasks.map((p) => p.weighted_contribution))
-
-  if (referenceRaw <= 0) {
-    return personnel.map((p) => ({ ...p, weighted_contribution: 0 }))
-  }
-
-  return personnel.map((p) => {
-    if (p.tasks_count <= 0) return { ...p, weighted_contribution: 0 }
-    const scaled = Math.round((100 * p.weighted_contribution) / referenceRaw)
-    return {
-      ...p,
-      weighted_contribution: Math.max(1, Math.min(100, scaled)),
-    }
-  })
+/** Số ngày tham gia dùng cho %: ưu tiên Ngày công → khoảng Tham gia từ/đến → Ngày làm CV. */
+export const getPersonParticipationDays = (person) => {
+  const personDays = parseInt(person?.person_days, 10)
+  if (!Number.isNaN(personDays) && personDays > 0) return personDays
+  const span = calcDurationDays(person?.participation_from, person?.participation_to)
+  if (span) return span
+  return Math.max(parseInt(person?.actual_days, 10) || 0, 0)
 }
 
 /**
- * Nhân % tham gia với tiến độ tổng dự án — không đạt 100% khi dự án chưa hoàn thành.
+ * % Tham Gia = (ngày tham gia NS / Ngày HT dự án) × 100, tối đa 100.
  */
-export const applyProjectProgressToParticipation = (personnel, overallProgress) => {
-  const progress = Math.max(0, Math.min(100, parseInt(overallProgress, 10) || 0))
-  if (progress >= 100) return personnel
-  const factor = progress / 100
+export const applyParticipationPercentFromProjectDays = (personnel, projectHtDays) => {
+  const ht = parseInt(projectHtDays, 10) || 0
+  if (!personnel?.length) return personnel
+
   return personnel.map((p) => {
-    if ((p.weighted_contribution || 0) <= 0) return p
+    if (ht <= 0 || (p.tasks_count || 0) <= 0) {
+      return { ...p, weighted_contribution: 0 }
+    }
+    const days = getPersonParticipationDays(p)
+    if (days <= 0) return { ...p, weighted_contribution: 0 }
     return {
       ...p,
-      weighted_contribution: Math.round(p.weighted_contribution * factor),
+      weighted_contribution: Math.min(100, Math.round((100 * days) / ht)),
     }
   })
 }

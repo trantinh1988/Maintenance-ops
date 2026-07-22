@@ -27,7 +27,7 @@ import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationB
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
 import RevenueKpiCards from './components/RevenueKpiCards'
 import RevenueTopBuildings from './components/RevenueTopBuildings'
-import { exportRevenueExcel, printRevenueReport } from './exportHelpers'
+import { exportRevenueExcel, exportRevenuePdf, printRevenueReport, resolveRevenueFilterLabels } from './exportHelpers'
 import { formatReturnDate, formatVnd, getRevenueTitle } from './utils'
 import './repairRevenue.css'
 
@@ -175,17 +175,32 @@ const RepairRevenuePage = () => {
       .map((y) => ({ label: String(y), value: y }))
   }, [operatingYearsList, activeOperatingYear])
 
+  const [exportLoading, setExportLoading] = useState(false)
+
   const getExportDataset = async () =>
     getAllPaginatedData('/repairs', buildRevenueParams({ includePagination: false }))
 
   const handleExport = async (type) => {
     try {
+      setExportLoading(true)
       const rows = await getExportDataset()
-      if (type === 'excel') exportRevenueExcel(rows, totalCost)
-      else await printRevenueReport(rows, { totalCost, year: activeOperatingYear })
+      if (!rows.length) {
+        message.warning('Không có dữ liệu để xuất')
+        return
+      }
+      const filterLabels = resolveRevenueFilterLabels({
+        filters,
+        operatingYear: activeOperatingYear,
+        totalCost,
+      })
+      if (type === 'excel') await exportRevenueExcel(rows, totalCost, { filterLabels })
+      else if (type === 'pdf') await exportRevenuePdf(rows, { totalCost, filterLabels, year: activeOperatingYear })
+      else await printRevenueReport(rows, { totalCost, filterLabels, year: activeOperatingYear, mode: 'print' })
     } catch (error) {
       console.error(error)
       message.error('Lỗi khi xuất dữ liệu')
+    } finally {
+      setExportLoading(false)
     }
   }
 
@@ -289,6 +304,7 @@ const RepairRevenuePage = () => {
               <Button
                 className="page-pill-btn page-pill-btn-export btn-ripple"
                 icon={<PrinterOutlined />}
+                loading={exportLoading}
                 onClick={() => handleExport('print')}
               >
                 In
@@ -296,6 +312,7 @@ const RepairRevenuePage = () => {
               <Button
                 className="page-pill-btn page-pill-btn-export btn-ripple"
                 icon={<FileExcelOutlined />}
+                loading={exportLoading}
                 onClick={() => handleExport('excel')}
               >
                 Xuất Excel
@@ -303,7 +320,8 @@ const RepairRevenuePage = () => {
               <Button
                 className="page-pill-btn page-pill-btn-export btn-ripple"
                 icon={<FilePdfOutlined />}
-                onClick={() => handleExport('print')}
+                loading={exportLoading}
+                onClick={() => handleExport('pdf')}
               >
                 Xuất PDF
               </Button>

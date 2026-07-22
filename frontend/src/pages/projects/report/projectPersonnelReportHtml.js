@@ -148,8 +148,9 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
   <div class="note-box">
     ${PERSONNEL_DAY_TOOLTIPS.staffingPersonDays}
     ${PERSONNEL_DAY_TOOLTIPS.taskWorkDays}
-    % Tham gia (thang 1–100): tính theo trọng số × tiến độ CV và mức tham gia (ngày công),
-    chuẩn hóa so với người tham gia đủ CV, rồi nhân với % tiến độ tổng dự án.
+    ${PERSONNEL_DAY_TOOLTIPS.projectActualDays}
+    % Tham gia = (ngày tham gia NS / Ngày HT dự án) × 100.
+    Ưu tiên Ngày công; không có thì dùng khoảng Tham gia từ → Đến.
   </div>
 
   ${detailSections ? `<div style="margin-top:16px;font-weight:bold;font-size:11px">Chi tiết theo nhân sự</div>${detailSections}` : ''}

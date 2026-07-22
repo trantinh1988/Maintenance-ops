@@ -42,7 +42,9 @@ import { useModulePermission } from '../../hooks/useModulePermission'
 import RepairDrawer from './components/RepairDrawer'
 import {
   exportRepairsListExcel,
+  exportRepairsListPdf,
   printRepairsList,
+  resolveRepairFilterLabels,
 } from './exportHelpers'
 import {
   REPAIR_LOCATION_OPTIONS,
@@ -97,6 +99,7 @@ const RepairsPage = () => {
   const [repairs, setRepairs] = useState([])
   const [loading, setLoading] = useState(false)
   const [filterVisible, setFilterVisible] = useState(false)
+  const [exportLoading, setExportLoading] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerMode, setDrawerMode] = useState('create')
   const [selectedRepair, setSelectedRepair] = useState(null)
@@ -199,6 +202,36 @@ const RepairsPage = () => {
     if (f.repair_location) params.repair_location = f.repair_location
     return params
   }, [])
+
+  const fetchAllRepairsForExport = async () => {
+    const base = buildParams(1, 100, true)
+    delete base.page
+    delete base.page_size
+    return getAllPaginatedData('/repairs', base)
+  }
+
+  const handleExportRepairs = async (type) => {
+    try {
+      setExportLoading(true)
+      const rows = await fetchAllRepairsForExport()
+      if (!rows.length) {
+        message.warning('Không có dữ liệu để xuất')
+        return
+      }
+      const filterLabels = resolveRepairFilterLabels({
+        filters,
+        operatingYear: activeOperatingYear,
+      })
+      if (type === 'excel') await exportRepairsListExcel(rows, { filterLabels })
+      else if (type === 'pdf') await exportRepairsListPdf(rows, { filterLabels })
+      else await printRepairsList(rows, { filterLabels, mode: 'print' })
+    } catch (error) {
+      console.error(error)
+      message.error('Lỗi khi xuất dữ liệu')
+    } finally {
+      setExportLoading(false)
+    }
+  }
 
   const fetchRepairs = useCallback(
     async (showLoading = true, overridePage = null, overridePageSize = null, bypassCache = false) => {
@@ -568,26 +601,24 @@ const RepairsPage = () => {
               <Button
                 className="page-pill-btn page-pill-btn-export btn-ripple"
                 icon={<PrinterOutlined />}
-                onClick={() => printRepairsList(repairs)}
+                loading={exportLoading}
+                onClick={() => handleExportRepairs('print')}
               >
                 In
               </Button>
               <Button
                 className="page-pill-btn page-pill-btn-export btn-ripple"
                 icon={<FileExcelOutlined />}
-                onClick={() =>
-                  exportRepairsListExcel({
-                    ...filters,
-                    operating_year: activeOperatingYear,
-                  }).catch(() => message.error('Lỗi khi xuất Excel'))
-                }
+                loading={exportLoading}
+                onClick={() => handleExportRepairs('excel')}
               >
                 Xuất Excel
               </Button>
               <Button
                 className="page-pill-btn page-pill-btn-export btn-ripple"
                 icon={<FilePdfOutlined />}
-                onClick={() => printRepairsList(repairs)}
+                loading={exportLoading}
+                onClick={() => handleExportRepairs('pdf')}
               >
                 Xuất PDF
               </Button>

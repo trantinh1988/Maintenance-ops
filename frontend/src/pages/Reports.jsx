@@ -88,8 +88,7 @@ import {
 import { useWorkScheduleSettings } from '../hooks/useWorkScheduleSettings'
 import { useAuthStore } from '../store/authStore'
 import dayjs from 'dayjs'
-import { loadLogoHTML, getHeaderCSS, generateHeaderHTML, LOGO_CONFIG, preloadLogo } from '../utils/reportLogo'
-import { APP_TITLE } from '../utils/pageTitle'
+import { preloadLogo } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 import {
   WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY,
@@ -98,7 +97,6 @@ import {
   WORK_TYPE_LABELS,
   WORK_TYPE_COLORS,
   OVERTIME_FILTER_OPTIONS,
-  EMPLOYEE_EXPORT_COLUMNS,
   EMPLOYEE_COLUMN_WIDTH_KEY,
   EMPLOYEE_COLUMN_DEFAULT_WIDTH,
   EMPLOYEE_COLUMN_MIN_WIDTH,
@@ -106,7 +104,12 @@ import {
 } from './workSchedule/constants'
 import { matchesOvertimeFilter } from './workSchedule/filters'
 import { createColumnResizeHandler, ResizableColumnTitle } from './workSchedule/resizableColumn'
-import { getExportColumnTitle, formatEmployeeNamesForExport, getExportCellClass } from './workSchedule/exportUtils'
+import {
+  exportWorkScheduleExcel,
+  exportWorkSchedulePdf,
+  printWorkScheduleReport,
+  resolveScheduleFilterLabels,
+} from './workSchedule/workScheduleReportExport'
 import { loadProjectScheduleTasks } from '../utils/workSchedule/projectScheduleAdapter'
 import {
   formatDateRange,
@@ -437,8 +440,15 @@ const Reports = () => {
     }
     const day = sp.get('date')
     if (hasUser) {
-      // Giữ khoảng sắp tới cho NV; không xóa focusTaskId (FAB pin task)
-      setDateRange(getUpcomingDateRange(30, day))
+      // FAB đang pin 1 task → giữ đúng ngày task, không bung 30 ngày (tránh loạt dòng Bảo trì)
+      const fab = fabScheduleFocusRef.current
+      const focusDay = fab?.taskId ? (fab.date || day) : day
+      if (fab?.taskId && focusDay && dayjs(focusDay).isValid()) {
+        const d = dayjs(focusDay)
+        setDateRange([d.startOf('day'), d.endOf('day')])
+      } else {
+        setDateRange(getUpcomingDateRange(30, day))
+      }
     } else if (day && dayjs(day).isValid()) {
       const d = dayjs(day)
       setDateRange([d.startOf('day'), d.endOf('day')])
@@ -1723,174 +1733,88 @@ const Reports = () => {
   }
 
   // ========== EXPORT FUNCTIONS ==========
-  const getExportColumns = () => {
-    if (activeTab === 'employee') return EMPLOYEE_EXPORT_COLUMNS
-    return getReportColumns()
-  }
-
-  const formatExportCell = (col, item, rowIndex) => {
-    if (col.key === 'stt') return rowIndex + 1
-    if (col.key === 'overtime_reason_label' || col.key === 'overtime_time_period' || col.key === 'overtime_note_text') {
-      return mapRowToOvertimeExportCells(item, col, rowIndex)
-    }
-    if (col.dataIndex === 'is_overtime' || col.key === 'is_overtime') {
-      return getOvertimeExportFields(item).overtime_flag
-    }
-    const value = item[col.dataIndex] || item[col.key]
-    if (col.dataIndex === 'status' || col.key === 'status') {
-      return STATUS_LABELS[value] || value || '-'
-    }
-    if (col.dataIndex === 'work_type' || col.key === 'work_type') {
-      return WORK_TYPE_LABELS[value] || value || '-'
-    }
-    if (col.dataIndex === 'start_date' || col.key === 'start_date' || col.dataIndex === 'execution_date' || col.key === 'execution_date') {
-      const showTime = item.work_type === 'incident' || item.work_type === 'repair' || item.work_type === 'maintenance' || item.work_type === 'construction' || item.work_type === 'project'
-      const startDt = item.incident_execution_datetime || (showTime ? item.execution_date : null)
-      const endDt = item.incident_end_datetime || (showTime ? item.end_date : null)
-      const hasTime = showTime && (startDt || endDt) && (String(startDt || '').includes('T') || String(endDt || '').includes('T'))
-      if (hasTime) {
-        return formatDateRange(startDt || value, endDt)
-      }
-      return value ? dayjs(value).format('DD/MM/YYYY') : '-'
-    }
-    if (col.dataIndex === 'user_names' || col.key === 'user_names') {
-      return formatEmployeeNamesForExport(item)
-    }
-    if (col.dataIndex === 'system_type_names' || col.key === 'system_type_names') {
-      const systems = Array.isArray(item.system_type_names) && item.system_type_names.length
-        ? item.system_type_names
-        : (item.system_type_name ? [item.system_type_name] : [])
-      return systems.length ? systems.join(', ') : '-'
-    }
-    if (col.dataIndex === 'so_thu_tu_dot' || col.key === 'so_thu_tu_dot') {
-      const dots = Array.isArray(item.so_thu_tu_dot_list) && item.so_thu_tu_dot_list.length > 0
-        ? item.so_thu_tu_dot_list
-        : (item.so_thu_tu_dot != null ? [item.so_thu_tu_dot] : [])
-      if (!dots.length) return '-'
-      if (dots.length === 1) return `Đợt ${dots[0]}`
-      return `Đợt ${dots.join(', ')}`
-    }
-    if (value !== null && typeof value === 'object') {
-      return '-'
-    }
-    return value ?? '-'
-  }
-
-  const exportToExcel = async (data, filename, columns = null) => {
-    if (!data || data.length === 0) {
-      message.warning('Không có dữ liệu để xuất')
-      return false
-    }
-
-    const XLSX = (await import('xlsx-js-style')).default
-    const reportTitle = columns ? 'Báo cáo khoản thời gian ngoài giờ' : getReportTitle()
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
-    const exportColumns = columns || getExportColumns()
-    const colCount = exportColumns.length
-
-    const border = {
-      top: { style: 'thin', color: { rgb: 'FFD9D9D9' } },
-      bottom: { style: 'thin', color: { rgb: 'FFD9D9D9' } },
-      left: { style: 'thin', color: { rgb: 'FFD9D9D9' } },
-      right: { style: 'thin', color: { rgb: 'FFD9D9D9' } },
-    }
-    const metaCell = (value, opts = {}) => ({
-      v: value ?? '',
-      t: 's',
-      s: {
-        font: { sz: opts.sz || 11, bold: !!opts.bold, color: opts.color ? { rgb: opts.color } : undefined },
-        alignment: { horizontal: 'left', vertical: 'center' },
-      },
-    })
-    const headerCell = (value) => ({
-      v: value ?? '',
-      t: 's',
-      s: {
-        font: { sz: 10, bold: true, color: { rgb: 'FFFFFFFF' } },
-        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
-        fill: { patternType: 'solid', fgColor: { rgb: 'FF667EEA' } },
-        border,
-      },
-    })
-    const dataCell = (value, rowIndex) => ({
-      v: value ?? '',
-      t: typeof value === 'number' ? 'n' : 's',
-      s: {
-        font: { sz: 10 },
-        alignment: { horizontal: 'left', vertical: 'center', wrapText: true },
-        fill: {
-          patternType: 'solid',
-          fgColor: { rgb: rowIndex % 2 === 0 ? 'FFFAFAFA' : 'FFFFFFFF' },
-        },
-        border,
-      },
-    })
-
-    const sheetData = [
-      [metaCell(companyName, { bold: true, sz: 13, color: 'FF1677FF' })],
-      [metaCell(`Hotline: ${hotline}`)],
-      [metaCell(reportTitle, { bold: true, sz: 12 })],
-      [metaCell(`Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}`)],
-      [],
-      exportColumns.map((col) => headerCell(getExportColumnTitle(col))),
-      ...data.map((item, rowIndex) =>
-        exportColumns.map((col) => dataCell(formatExportCell(col, item, rowIndex), rowIndex)),
-      ),
-    ]
-
-    const wb = XLSX.utils.book_new()
-    const ws = XLSX.utils.aoa_to_sheet(sheetData)
-    ws['!merges'] = [
-      { s: { r: 0, c: 0 }, e: { r: 0, c: colCount - 1 } },
-      { s: { r: 1, c: 0 }, e: { r: 1, c: colCount - 1 } },
-      { s: { r: 2, c: 0 }, e: { r: 2, c: colCount - 1 } },
-      { s: { r: 3, c: 0 }, e: { r: 3, c: colCount - 1 } },
-    ]
-    ws['!cols'] = exportColumns.map((col) => {
-      const titleLen = String(getExportColumnTitle(col) || '').length
-      if (col.key === 'stt' || col.exportClass === 'td-stt') return { wch: 5 }
-      if (col.key === 'execution_date' || col.exportClass === 'td-date') return { wch: 22 }
-      if (col.key === 'user_names' || col.exportClass === 'td-employee') return { wch: 24 }
-      if (col.key === 'building_name' || col.exportClass === 'td-building') return { wch: 20 }
-      if (col.key === 'system_type_names' || col.exportClass === 'td-system') return { wch: 18 }
-      if (col.exportClass === 'td-ot-note') return { wch: 28 }
-      return { wch: Math.max(12, Math.min(28, titleLen + 4)) }
-    })
-    ws['!rows'] = [
-      { hpt: 24 },
-      { hpt: 18 },
-      { hpt: 20 },
-      { hpt: 18 },
-      { hpt: 8 },
-      { hpt: 22 },
-      ...data.map(() => ({ hpt: 20 })),
-    ]
-
-    XLSX.utils.book_append_sheet(wb, ws, 'BaoCao'.substring(0, 31))
-    XLSX.writeFile(wb, `${filename}_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`)
-    return true
-  }
-
-  /** Dữ liệu bảng: khi FAB chọn 1 task thì chỉ hiện đúng dòng đó */
+  /** Dữ liệu bảng: khi FAB chọn 1 task thì chỉ hiện đúng 1 dòng (không bung loạt ngày) */
   const displayReportData = useMemo(() => {
-    if (focusTaskId == null) return Array.isArray(reportData) ? reportData : []
-    return (Array.isArray(reportData) ? reportData : []).filter((r) =>
-      rowMatchesFocusTask(r, focusTaskId),
-    )
+    const all = Array.isArray(reportData) ? reportData : []
+    if (focusTaskId == null) return all
+    const matched = all.filter((r) => rowMatchesFocusTask(r, focusTaskId))
+    if (matched.length <= 1) return matched
+
+    const focusDate = (fabScheduleFocusRef.current?.date || '').toString().slice(0, 10)
+    let base = matched[0]
+    if (focusDate) {
+      const onDay = matched.find((r) => {
+        const d = (r.execution_date || '').toString().slice(0, 10)
+        return d === focusDate
+      })
+      if (onDay) base = onDay
+    }
+
+    // Gộp khoảng thời gian đầy đủ của task (giống drawer chi tiết)
+    let minStart = base.incident_execution_datetime || base.execution_date
+    let maxEnd = base.incident_end_datetime || base.end_date
+    matched.forEach((r) => {
+      const s = r.incident_execution_datetime || r.execution_date
+      const e = r.incident_end_datetime || r.end_date
+      if (s && (!minStart || dayjs(s).isBefore(dayjs(minStart)))) minStart = s
+      if (e && (!maxEnd || dayjs(e).isAfter(dayjs(maxEnd)))) maxEnd = e
+    })
+
+    return [{
+      ...base,
+      incident_execution_datetime: minStart,
+      incident_end_datetime: maxEnd,
+      end_date: maxEnd || base.end_date,
+      execution_date: focusDate || (minStart ? dayjs(minStart).format('YYYY-MM-DD') : base.execution_date),
+    }]
   }, [reportData, focusTaskId])
 
   const getEmployeeExportData = () => (
     Array.isArray(displayReportData) ? displayReportData.filter((r) => r && r.status !== 'paused') : []
   )
 
+  const buildScheduleExportFilterLabels = () => {
+    const categoryName = selectedCategory
+      ? getCategories().find((c) => c.id === selectedCategory)?.name
+      : null
+    const zoneName = selectedZone
+      ? (selectedCategory ? getZonesByCategory(selectedCategory) : getZones()).find((z) => z.id === selectedZone)?.name
+      : null
+    const buildingName = selectedBuilding
+      ? getBuildingsForFilter().find((b) => b.id === selectedBuilding)?.name
+      : null
+    const userName = selectedUser
+      ? (users.find((u) => u.id === selectedUser)?.full_name || users.find((u) => u.id === selectedUser)?.username)
+      : null
+    const systemName = selectedSystem
+      ? systemTypes.find((s) => s.id === selectedSystem)?.name
+      : null
+    return resolveScheduleFilterLabels({
+      operatingYear: activeOperatingYear,
+      dateRange,
+      categoryName,
+      zoneName,
+      buildingName,
+      userName,
+      systemName,
+      workType: selectedWorkType,
+      overtimeFilter: selectedOvertimeFilter,
+    })
+  }
+
   const handleExportExcel = async () => {
     try {
       setExportLoading(true)
-      const dataToExport = activeTab === 'employee' ? getEmployeeExportData() : reportData
-      const otSuffix = activeTab === 'employee' && selectedOvertimeFilter !== 'all' ? `_${selectedOvertimeFilter}` : ''
-      const ok = await exportToExcel(dataToExport, `BaoCao_${activeTab}${otSuffix}`)
-      if (ok) message.success('Xuất file Excel thành công!')
+      const dataToExport = getEmployeeExportData()
+      if (!dataToExport.length) {
+        message.warning('Không có dữ liệu để xuất')
+        return
+      }
+      const otSuffix = selectedOvertimeFilter !== 'all' ? `_${selectedOvertimeFilter}` : ''
+      await exportWorkScheduleExcel(dataToExport, {
+        filterLabels: buildScheduleExportFilterLabels(),
+        filenameSuffix: otSuffix,
+      })
     } catch (error) {
       message.error('Lỗi khi xuất file Excel')
       console.error(error)
@@ -1899,105 +1823,29 @@ const Reports = () => {
     }
   }
 
-  const handleExportPDF = async () => {
+  const handleExportPDF = async (mode = 'pdf') => {
     try {
       setExportLoading(true)
-      const printWindow = window.open('', '_blank')
-      const reportTitle = getReportTitle()
-      const dataForPrint = activeTab === 'employee' ? getEmployeeExportData() : (Array.isArray(reportData) ? reportData : [])
-      if (dataForPrint.length === 0) {
+      const dataForPrint = getEmployeeExportData()
+      if (!dataForPrint.length) {
         message.warning('Không có dữ liệu để xuất')
-        setExportLoading(false)
         return
       }
-      const exportColumns = getExportColumns()
-      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-      const hotline = '028 6264 8569'
-      
-      const logoHtml = await loadLogoHTML()
-      const headerHtml = await generateHeaderHTML({
-        companyName,
-        hotline,
-        title: reportTitle,
-        subtitle: APP_TITLE,
-        exportDate: dayjs().format('DD/MM/YYYY HH:mm')
-      })
-      
-      printWindow.document.write(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <title>${reportTitle}</title>
-          <style>
-            @page { margin: 20mm; }
-            body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
-            ${getHeaderCSS(!!logoHtml)}
-            .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
-            .filters { margin-bottom: 20px; padding: 15px; background: #f5f5f5; border-radius: 8px; }
-            .filters h3 { margin-top: 0; color: #333; }
-            table { width: 100%; border-collapse: collapse; margin-top: 0; table-layout: fixed; }
-            th, td { border: 1px solid #ddd; padding: 6px 8px; text-align: left; font-size: 11px; vertical-align: top; }
-            th { background-color: #667eea; color: white; font-weight: 600; }
-            td { word-wrap: break-word; overflow-wrap: break-word; }
-            .td-stt { width: 4%; text-align: center; white-space: nowrap; }
-            .td-date { width: 11%; }
-            .td-employee { width: 20%; min-width: 160px; }
-            .td-building { width: 14%; }
-            .td-system { width: 13%; }
-            .td-dot { width: 5%; text-align: center; white-space: nowrap; }
-            .td-status { width: 9%; }
-            .td-worktype { width: 8%; white-space: nowrap; }
-            .td-overtime { width: 7%; text-align: center; white-space: nowrap; }
-            .td-ot-period { width: 10%; }
-            .td-ot-note { width: 14%; }
-            tr:nth-child(even) { background-color: #f9f9f9; }
-            .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 12px; padding: 10px 20px; }
-          </style>
-        </head>
-        <body>
-          ${headerHtml}
-          
-          <table>
-            <thead>
-              <tr>
-                ${exportColumns.map(col => {
-                  const cls = getExportCellClass(col)
-                  return `<th${cls ? ` class="${cls}"` : ''}>${getExportColumnTitle(col)}</th>`
-                }).join('')}
-              </tr>
-            </thead>
-            <tbody>
-              ${dataForPrint.map((item, rowIndex) => `
-                <tr>
-                  ${exportColumns.map(col => {
-                    const value = formatExportCell(col, item, rowIndex)
-                    const cellClass = getExportCellClass(col)
-                    return `<td${cellClass ? ` class="${cellClass}"` : ''}>${String(value).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</td>`
-                  }).join('')}
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-          
-          <div class="footer">
-            <p>Trang 1 | Tổng số bản ghi: ${dataForPrint.length}</p>
-          </div>
-        </body>
-        </html>
-      `)
-      
-      printWindow.document.close()
-      setTimeout(() => {
-        printWindow.print()
-      }, 250)
-      message.success('Đang mở cửa sổ in PDF...')
+      const filterLabels = buildScheduleExportFilterLabels()
+      if (mode === 'print') {
+        await printWorkScheduleReport(dataForPrint, { filterLabels, mode: 'print' })
+      } else {
+        await exportWorkSchedulePdf(dataForPrint, { filterLabels })
+      }
     } catch (error) {
-      message.error('Lỗi khi xuất file PDF')
+      message.error(mode === 'print' ? 'Lỗi khi in báo cáo' : 'Lỗi khi xuất file PDF')
       console.error(error)
     } finally {
       setExportLoading(false)
     }
   }
+
+  const handlePrint = () => handleExportPDF('print')
 
   // ========== STATISTICS ==========
   const getStatistics = () => {
@@ -3110,7 +2958,8 @@ const Reports = () => {
             <Button
               className="page-pill-btn page-pill-btn-export btn-ripple"
               icon={<PrinterOutlined />}
-              onClick={handleExportPDF}
+              onClick={handlePrint}
+              loading={exportLoading}
             >
               In
             </Button>
@@ -3125,7 +2974,7 @@ const Reports = () => {
             <Button
               className="page-pill-btn page-pill-btn-export btn-ripple"
               icon={<FilePdfOutlined />}
-              onClick={handleExportPDF}
+              onClick={() => handleExportPDF('pdf')}
               loading={exportLoading}
             >
               Xuất PDF

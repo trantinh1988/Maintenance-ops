@@ -39,6 +39,7 @@ import {
   exportWarrantyProjectsCsv,
   exportWarrantyProjectsPdf,
   printWarrantyProjects,
+  resolveWarrantyFilterLabels,
 } from './warranty/exportReports'
 import { useModulePermission } from '../hooks/useModulePermission'
 
@@ -287,25 +288,33 @@ const WarrantyProjects = () => {
       return
     }
     try {
-      await printWarrantyProjects(displayProjects)
+      setExportLoading(true)
+      const result = await printWarrantyProjects(displayProjects, {
+        filterLabels: resolveWarrantyFilterLabels({ filters, kpiFilter }),
+      })
+      message.success(`Đang in ${result.count} công trình bảo hành`)
     } catch (error) {
       if (error.message === 'POPUP_BLOCKED') {
         message.error('Trình duyệt chặn cửa sổ in. Vui lòng cho phép popup.')
       } else {
         message.error('Lỗi khi in danh sách')
       }
+    } finally {
+      setExportLoading(false)
     }
   }
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (!displayProjects.length) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
     try {
       setExportLoading(true)
-      exportWarrantyProjectsCsv(displayProjects)
-      message.success('Xuất file Excel thành công!')
+      const result = await exportWarrantyProjectsCsv(displayProjects, {
+        filterLabels: resolveWarrantyFilterLabels({ filters, kpiFilter }),
+      })
+      message.success(`Đã xuất Excel ${result.count} công trình bảo hành`)
     } catch (error) {
       console.error('[WarrantyProjects] Error exporting Excel:', error)
       message.error('Lỗi khi xuất file Excel')
@@ -321,7 +330,10 @@ const WarrantyProjects = () => {
     }
     try {
       setExportLoading(true)
-      await exportWarrantyProjectsPdf(displayProjects)
+      await exportWarrantyProjectsPdf(displayProjects, {
+        filterLabels: resolveWarrantyFilterLabels({ filters, kpiFilter }),
+      })
+      message.success('Đã mở hộp thoại in — chọn “Lưu dưới dạng PDF” để xuất file PDF')
     } catch (error) {
       if (error.message === 'POPUP_BLOCKED') {
         message.error('Trình duyệt chặn cửa sổ in. Vui lòng cho phép popup.')

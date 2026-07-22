@@ -9,100 +9,121 @@ import {
 } from '../../constants/incidentRepairLabels'
 import { getRepairTitle, labelRepairLocation } from './utils'
 import { REPAIR_PRINT_BASE_CSS, escapeHtml } from './printStyles'
+import {
+  openStyledListReportPrint,
+  exportStyledListExcel,
+  buildSummaryTablesHtml,
+} from '../../utils/listReportKit'
+import {
+  buildRepairReportPayload,
+  resolveRepairFilterLabels,
+} from './repairReportData'
+
+export { resolveRepairFilterLabels }
 
 function formatVnd(value) {
   if (value == null || value === '') return '-'
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(value))
 }
 
-export async function exportRepairsListExcel(filters = {}) {
-  const response = await api.get('/repairs/export', {
-    params: filters,
-    responseType: 'blob',
+async function runRepairsListPrint(repairs = [], { filterLabels = {}, mode = 'print' } = {}) {
+  const payload = buildRepairReportPayload({ items: repairs, filterLabels })
+  if (!payload.rows.length) {
+    message.warning('Không có dữ liệu để xuất')
+    return { ok: false }
+  }
+  const result = await openStyledListReportPrint({
+    title: payload.title,
+    metaItems: payload.metaItems,
+    kpis: payload.kpis,
+    columns: payload.printColumns,
+    rows: payload.rows,
+    extraHtml: buildSummaryTablesHtml(payload.summarySections),
+    mode,
   })
-  const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' })
-  const link = document.createElement('a')
-  const url = URL.createObjectURL(blob)
-  link.setAttribute('href', url)
-  link.setAttribute('download', `Danh_sach_sua_chua_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
-  link.style.visibility = 'hidden'
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  message.success('Xuất file Excel thành công!')
+  if (!result.ok) {
+    if (result.reason === 'popup_blocked') {
+      message.error('Trình duyệt đang chặn cửa sổ in. Vui lòng cho phép pop-up.')
+    } else {
+      message.warning('Không có dữ liệu để xuất')
+    }
+    return result
+  }
+  if (mode === 'pdf') {
+    message.success('Đã mở hộp thoại in — chọn “Lưu dưới dạng PDF” để xuất file PDF')
+  } else {
+    message.success(`Đang in ${result.count} phiếu sửa chữa`)
+  }
+  return result
 }
 
-export async function printRepairsList(repairs = []) {
-  if (!repairs.length) {
-    message.warning('Không có dữ liệu để xuất')
-    return
+/** Xuất Excel thật (.xlsx) từ danh sách phiếu đã tải (full filter). */
+export async function exportRepairsListExcel(repairsOrFilters = {}, options = {}) {
+  // Backward compatible: cũ truyền filters object; mới truyền mảng repairs
+  if (!Array.isArray(repairsOrFilters)) {
+    // Legacy server CSV path — vẫn hỗ trợ nếu gọi với object filters
+    try {
+      const filters = { ...repairsOrFilters }
+      if (filters.title && !filters.search) {
+        filters.search = filters.title
+        delete filters.title
+      }
+      const response = await api.get('/repairs/export', {
+        params: filters,
+        responseType: 'blob',
+      })
+      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' })
+      const link = document.createElement('a')
+      const url = URL.createObjectURL(blob)
+      link.setAttribute('href', url)
+      link.setAttribute('download', `Danh_sach_sua_chua_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
+      link.style.visibility = 'hidden'
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      message.success('Xuất file Excel thành công!')
+      return { ok: true, legacy: true }
+    } catch (error) {
+      message.error('Lỗi khi xuất Excel')
+      throw error
+    }
   }
-  const printWindow = window.open('', '_blank')
-  const logoHtml = await loadLogoHTML()
-  const headerHtml = await generateHeaderHTML({
-    companyName: 'Công Ty TNHH TV TM DV Gia Bảo',
-    hotline: '028 6264 8569',
-    title: 'DANH SÁCH SỬA CHỮA',
-    exportDate: dayjs().format('DD/MM/YYYY HH:mm'),
-  })
-  const rows = repairs
-    .map((repair, index) => {
-      const title = escapeHtml(getRepairTitle(repair))
-      const building = escapeHtml(repair.building_name || '-')
-      const equipment = escapeHtml(repair.equipment_name || repair.equipment?.name || '-')
-      return `
-        <tr>
-          <td class="center">${index + 1}</td>
-          <td class="center">${repair.receive_date ? dayjs(repair.receive_date).format('DD/MM/YYYY') : '-'}</td>
-          <td>${title}</td>
-          <td>${building}</td>
-          <td>${equipment}</td>
-          <td>${escapeHtml(labelRepairLocation(repair.repair_location))}</td>
-          <td>${escapeHtml(labelRepairStatus(repair.status))}</td>
-        </tr>`
-    })
-    .join('')
 
-  printWindow.document.write(`
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title>Danh sách Sửa chữa</title>
-        <meta charset="UTF-8">
-        <style>
-          ${getHeaderCSS(!!logoHtml)}
-          ${REPAIR_PRINT_BASE_CSS}
-          @page { size: A4 landscape; margin: 10mm; }
-        </style>
-      </head>
-      <body>
-        <div class="sheet" style="max-width:100%">
-          ${headerHtml}
-          <div class="meta-bar">
-            <div class="meta-chip"><strong>Số phiếu:</strong> ${repairs.length}</div>
-            <div class="meta-chip"><strong>Ngày in:</strong> ${dayjs().format('DD/MM/YYYY HH:mm')}</div>
-          </div>
-          <table class="list-table">
-            <thead>
-              <tr>
-                <th class="center" style="width:40px">STT</th>
-                <th class="center" style="width:90px">Ngày nhận</th>
-                <th>Tiêu đề</th>
-                <th style="width:18%">Công trình</th>
-                <th style="width:16%">Thiết bị</th>
-                <th style="width:12%">Nơi SC</th>
-                <th style="width:12%">Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody>${rows}</tbody>
-          </table>
-          <div class="footnote">Tài liệu in từ hệ thống Maintenance Ops — ${dayjs().format('DD/MM/YYYY HH:mm')}</div>
-        </div>
-      </body>
-    </html>`)
-  printWindow.document.close()
-  printWindow.print()
-  message.success('Đang mở cửa sổ in')
+  const payload = buildRepairReportPayload({
+    items: repairsOrFilters,
+    filterLabels: options.filterLabels || {},
+  })
+  if (!payload.rows.length) {
+    message.warning('Không có dữ liệu để xuất')
+    return { ok: false }
+  }
+  const result = await exportStyledListExcel({
+    title: payload.title,
+    filenamePrefix: payload.filenamePrefix,
+    metaItems: payload.metaItems,
+    columns: payload.excelColumns,
+    rows: payload.rows,
+    summarySheets: payload.summarySheets,
+    boldKeys: ['title'],
+    getCellFill: (row, col) => {
+      if (col.key !== 'statusLabel') return null
+      if (row.status === 'in_progress') return 'FFE6F4FF'
+      if (row.status === 'completed' || row.status === 'returned') return 'FFF6FFED'
+      if (row.status === 'cancelled') return 'FFFFF1F0'
+      return null
+    },
+    sumLabel: `Tổng cộng (${payload.rows.length} phiếu)`,
+  })
+  message.success(`Đã xuất Excel ${result.count} phiếu sửa chữa`)
+  return result
+}
+
+export async function printRepairsList(repairs = [], options = {}) {
+  return runRepairsListPrint(repairs, { ...options, mode: options.mode || 'print' })
+}
+
+export async function exportRepairsListPdf(repairs = [], options = {}) {
+  return runRepairsListPrint(repairs, { ...options, mode: 'pdf' })
 }
 
 export async function printRepairDetail(selectedRepair) {

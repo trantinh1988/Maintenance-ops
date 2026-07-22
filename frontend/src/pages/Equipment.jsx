@@ -40,10 +40,11 @@ import {
   DownOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
-import dayjs from 'dayjs'
-import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { findCategoryForBuilding, findZoneForBuilding, getCategories, getZones, getZonesByCategory, getBuildingsByZone, getBuildingsByCategory } from './Maintenance/utils'
 import { useModulePermission } from '../hooks/useModulePermission'
+import { getEquipmentStatusLabel } from './equipment/equipmentReportData'
+import { openEquipmentReportPrint } from './equipment/equipmentReportHtml'
+import { exportEquipmentExcel } from './equipment/equipmentReportExcel'
 
 const { TextArea } = Input
 
@@ -640,73 +641,107 @@ const Equipment = () => {
     return walk(buildingsTree) || { zoneName: '-', categoryName: '-' }
   }
 
+  /** Resolve nhãn bộ lọc hiện tại để ghi vào báo cáo. */
+  const resolveExportFilterLabels = () => {
+    const categories = getCategories(buildingsTree)
+    const categoryName =
+      filters.category && filters.category !== 'all'
+        ? categories.find((c) => String(c.id) === String(filters.category))?.name
+        : null
+
+    const zones =
+      filters.category && filters.category !== 'all'
+        ? getZonesByCategory(buildingsTree, filters.category)
+        : getZones(buildingsTree)
+    const zoneName =
+      filters.zone && filters.zone !== 'all'
+        ? zones.find((z) => String(z.id) === String(filters.zone))?.name
+        : null
+
+    const buildingIds = Array.isArray(filters.building)
+      ? filters.building.filter(Boolean)
+      : filters.building
+        ? [filters.building]
+        : []
+    const buildingNames = buildingIds
+      .map((id) => {
+        const fromFlat = (allBuildings || []).find((b) => String(b.id) === String(id))
+        if (fromFlat?.name) return fromFlat.name
+        const fromTree = getBuildingsForFilter().find((b) => String(b.id) === String(id))
+        return fromTree?.name || null
+      })
+      .filter(Boolean)
+
+    const systemIds = Array.isArray(filters.system_type)
+      ? filters.system_type.filter(Boolean)
+      : filters.system_type
+        ? [filters.system_type]
+        : []
+    const systemNames = systemIds
+      .map((id) => systemTypes.find((st) => String(st.id) === String(id))?.name)
+      .filter(Boolean)
+
+    return {
+      category: categoryName || null,
+      zone: zoneName || null,
+      buildings: buildingNames,
+      systems: systemNames,
+      status: filters.status ? getEquipmentStatusLabel(filters.status) : null,
+      search: filters.search?.trim() || null,
+    }
+  }
+
+  /**
+   * Lấy dữ liệu xuất: ưu tiên các dòng đã chọn (nếu có),
+   * không thì lấy toàn bộ theo bộ lọc hiện tại.
+   */
+  const prepareExportItems = async () => {
+    if (selectedRowKeys.length > 0) {
+      const selectedSet = new Set(selectedRowKeys.map(String))
+      const fromPage = (equipment || []).filter((item) => selectedSet.has(String(item.id)))
+      const missingIds = selectedRowKeys.filter(
+        (id) => !fromPage.some((item) => String(item.id) === String(id)),
+      )
+      if (missingIds.length === 0) {
+        return { items: fromPage, scope: 'selected' }
+      }
+      // Có chọn ngoài trang hiện tại → tải full theo filter rồi cắt theo selection
+      const allFiltered = await fetchAllForExport()
+      const items = allFiltered.filter((item) => selectedSet.has(String(item.id)))
+      return { items, scope: 'selected' }
+    }
+    const items = await fetchAllForExport()
+    return { items, scope: 'filtered' }
+  }
+
   const handleExportExcel = async () => {
-    if (totalCount === 0) {
+    if (totalCount === 0 && selectedRowKeys.length === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
     try {
       setExportLoading(true)
-      const exportData = await fetchAllForExport()
-      
-      const headers = [
-        'STT',
-        'Khu vực',
-        'Công trình',
-        'Hệ thống',
-        'Tên thiết bị',
-        'Model',
-        'Số lượng',
-        'Kích thước',
-        'Đường kính',
-        'Tình trạng',
-      ]
-
-      const rows = exportData.map((item, index) => {
-        const { zoneName } = getZoneAndCategoryByBuilding(item.building)
-
-        return [
-          index + 1,
-          zoneName,
-          item.building_name || '',
-          item.system_type_name || '',
-          item.name || '',
-          item.model || '',
-          item.quantity || 1,
-          item.size || '',
-          item.diameter || '',
-          getStatusLabel(item.status),
-        ]
+      const { items, scope } = await prepareExportItems()
+      if (!items.length) {
+        message.warning('Không có dữ liệu để xuất')
+        return
+      }
+      const result = await exportEquipmentExcel({
+        items,
+        resolveZoneCategory: getZoneAndCategoryByBuilding,
+        filterLabels: resolveExportFilterLabels(),
+        scope,
       })
-
-      const totalQuantity = exportData.reduce((sum, item) => sum + (item.quantity || 1), 0)
-      const sumRow = ['Tổng số thiết bị', '', '', '', '', '', totalQuantity, '', '', '']
-
-      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-      const hotline = '028 6264 8569'
-      
-      const csvContent = [
-        `"${companyName}"`,
-        `"Hotline: ${hotline}"`,
-        '"BÁO CÁO DANH SÁCH THIẾT BỊ"',
-        `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
-        '',
-        headers.join(','),
-        ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')),
-        sumRow.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')
-      ].join('\n')
-
-      const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' })
-      const link = document.createElement('a')
-      const url = URL.createObjectURL(blob)
-      link.setAttribute('href', url)
-      link.setAttribute('download', `DanhSachThietBi_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
-      link.style.visibility = 'hidden'
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      message.success('Xuất file Excel thành công!')
+      if (!result.ok) {
+        message.warning('Không có dữ liệu để xuất')
+        return
+      }
+      message.success(
+        scope === 'selected'
+          ? `Đã xuất Excel ${result.count} thiết bị đã chọn (${result.quantity} SL)`
+          : `Đã xuất Excel ${result.count} thiết bị (${result.quantity} SL)`,
+      )
     } catch (error) {
       message.error('Lỗi khi xuất file Excel')
       console.error(error)
@@ -715,103 +750,53 @@ const Equipment = () => {
     }
   }
 
-  const handleExportPDF = async () => {
-    if (totalCount === 0) {
+  const runPrintOrPdf = async (mode) => {
+    if (totalCount === 0 && selectedRowKeys.length === 0) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
-    setExportLoading(true)
-    const exportData = await fetchAllForExport()
-    const printWindow = window.open('', '_blank')
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
-    
-    // Load logo và generate header
-    const logoHtml = await loadLogoHTML()
-    const headerHtml = await generateHeaderHTML({
-      companyName,
-      hotline,
-      title: 'BÁO CÁO DANH SÁCH THIẾT BỊ',
-      exportDate: dayjs().format('DD/MM/YYYY HH:mm')
-    })
-    
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Báo cáo Danh sách Thiết bị</title>
-        <style>
-          @page { margin: 20mm; }
-          body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
-          ${getHeaderCSS(!!logoHtml)}
-          .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
-          table { width: 100%; border-collapse: collapse; margin-top: 0; font-size: 11px; table-layout: auto; }
-          th, td { border: 1px solid #ddd; padding: 6px; text-align: left; }
-          th { background-color: #667eea; color: white; font-weight: bold; }
-          td { max-width: 200px; word-wrap: break-word; }
-          tr:nth-child(even) { background-color: #f9f9f9; }
-          .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 12px; padding: 10px 20px; }
-        </style>
-      </head>
-      <body>
-        ${headerHtml}
-        <table>
-          <thead>
-            <tr>
-              <th>STT</th>
-              <th>Khu vực</th>
-              <th>Công trình</th>
-              <th>Hệ thống</th>
-              <th>Tên thiết bị</th>
-              <th>Model</th>
-              <th>Số lượng</th>
-              <th>Kích thước</th>
-              <th>Đường kính</th>
-              <th>Trạng thái</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${exportData.map((item, index) => {
-              const { zoneName } = getZoneAndCategoryByBuilding(item.building)
-              return `
-              <tr>
-                <td>${index + 1}</td>
-                <td>${zoneName}</td>
-                <td>${item.building_name || ''}</td>
-                <td>${item.system_type_name || ''}</td>
-                <td>${item.name || ''}</td>
-                <td>${item.model || ''}</td>
-                <td>${item.quantity || 1}</td>
-                <td>${item.size || ''}</td>
-                <td>${item.diameter || ''}</td>
-                <td>${getStatusLabel(item.status)}</td>
-              </tr>
-            `
-            }).join('')}
-            <tr style="background-color: #f0f0f0; font-weight: bold;">
-              <td colspan="6" style="text-align: center;">Tổng số thiết bị</td>
-              <td style="text-align: center;">${exportData.reduce((sum, item) => sum + (item.quantity || 1), 0)}</td>
-              <td colspan="3"></td>
-            </tr>
-          </tbody>
-        </table>
-        <div class="footer">
-        </div>
-      </body>
-      </html>
-    `)
-    
-    printWindow.document.close()
-    setTimeout(() => {
-      printWindow.print()
-    }, 250)
-    setExportLoading(false)
+    try {
+      setExportLoading(true)
+      const { items, scope } = await prepareExportItems()
+      if (!items.length) {
+        message.warning('Không có dữ liệu để xuất')
+        return
+      }
+      const result = await openEquipmentReportPrint({
+        items,
+        resolveZoneCategory: getZoneAndCategoryByBuilding,
+        filterLabels: resolveExportFilterLabels(),
+        scope,
+        mode,
+      })
+      if (!result.ok) {
+        if (result.reason === 'popup_blocked') {
+          message.error('Trình duyệt đang chặn cửa sổ in. Vui lòng cho phép pop-up rồi thử lại.')
+        } else {
+          message.warning('Không có dữ liệu để xuất')
+        }
+        return
+      }
+      if (mode === 'pdf') {
+        message.success('Đã mở hộp thoại in — chọn “Lưu dưới dạng PDF” để xuất file PDF')
+      } else {
+        message.success(
+          scope === 'selected'
+            ? `Đang in ${result.count} thiết bị đã chọn`
+            : `Đang in ${result.count} thiết bị`,
+        )
+      }
+    } catch (error) {
+      message.error(mode === 'pdf' ? 'Lỗi khi xuất PDF' : 'Lỗi khi in báo cáo')
+      console.error(error)
+    } finally {
+      setExportLoading(false)
+    }
   }
 
-  const handlePrint = () => {
-    handleExportPDF()
-  }
+  const handleExportPDF = () => runPrintOrPdf('pdf')
+  const handlePrint = () => runPrintOrPdf('print')
 
   // Status helpers
   const getStatusIcon = (status) => {
@@ -827,16 +812,7 @@ const Equipment = () => {
     }
   }
 
-  const getStatusLabel = (status) => {
-    const labels = {
-      active: 'Hoạt động',
-      inactive: 'Ngừng',
-      error: 'Lỗi',
-      maintenance: 'Bảo trì',
-      warranty: 'Còn bảo hành',
-    }
-    return labels[status] || status
-  }
+  const getStatusLabel = (status) => getEquipmentStatusLabel(status)
 
   const getStatusColor = (status) => {
     const colors = {
@@ -1079,9 +1055,33 @@ const Equipment = () => {
         />
         {activeTab === 'category' && (
           <>
-            <Button icon={<PrinterOutlined />} onClick={handlePrint} loading={exportLoading} className="page-pill-btn page-pill-btn-export btn-ripple">In</Button>
-            <Button icon={<FileExcelOutlined />} onClick={handleExportExcel} loading={exportLoading} className="page-pill-btn page-pill-btn-export btn-ripple">Xuất Excel</Button>
-            <Button icon={<FilePdfOutlined />} onClick={handleExportPDF} loading={exportLoading} className="page-pill-btn page-pill-btn-export btn-ripple">Xuất PDF</Button>
+            <Button
+              icon={<PrinterOutlined />}
+              onClick={handlePrint}
+              loading={exportLoading}
+              title={selectedRowKeys.length > 0 ? `In ${selectedRowKeys.length} thiết bị đã chọn` : 'In theo bộ lọc hiện tại'}
+              className="page-pill-btn page-pill-btn-export btn-ripple"
+            >
+              In
+            </Button>
+            <Button
+              icon={<FileExcelOutlined />}
+              onClick={handleExportExcel}
+              loading={exportLoading}
+              title={selectedRowKeys.length > 0 ? `Xuất Excel ${selectedRowKeys.length} thiết bị đã chọn` : 'Xuất Excel theo bộ lọc hiện tại'}
+              className="page-pill-btn page-pill-btn-export btn-ripple"
+            >
+              Xuất Excel
+            </Button>
+            <Button
+              icon={<FilePdfOutlined />}
+              onClick={handleExportPDF}
+              loading={exportLoading}
+              title={selectedRowKeys.length > 0 ? `Xuất PDF ${selectedRowKeys.length} thiết bị đã chọn` : 'Xuất PDF theo bộ lọc hiện tại (Lưu dưới dạng PDF)'}
+              className="page-pill-btn page-pill-btn-export btn-ripple"
+            >
+              Xuất PDF
+            </Button>
           </>
         )}
       </Space>

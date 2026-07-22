@@ -66,6 +66,27 @@ def _task_actual_days(task: ProjectTask) -> int:
     return duration if duration > 0 else 0
 
 
+def _task_end_date(task: ProjectTask) -> Optional[date]:
+    """Ngày kết thúc CV: ưu tiên completed_date, không có thì due_date."""
+    return _to_date(task.completed_date) or _to_date(task.due_date)
+
+
+def _project_work_span_days(tasks: List[ProjectTask]) -> int:
+    """Ngày HT dự án = khoảng lịch từ ngày bắt đầu sớm nhất → ngày kết thúc muộn nhất."""
+    starts: List[date] = []
+    ends: List[date] = []
+    for task in tasks:
+        start = _to_date(task.start_date)
+        end = _task_end_date(task)
+        if start:
+            starts.append(start)
+        if end:
+            ends.append(end)
+    if not starts or not ends:
+        return 0
+    return calc_duration_days(min(starts), max(ends)) or 0
+
+
 def _split_days(total_days: int, assignee_count: int, assignee_index: int) -> int:
     """Chia số ngày nguyên cho nhiều người — phần dư +1 cho người đầu danh sách."""
     count = max(assignee_count, 1)
@@ -260,6 +281,7 @@ class PersonnelContribution:
     tasks_completed: int = 0
     planned_days: int = 0
     actual_days: int = 0
+    person_days: int = 0
     weighted_contribution: float = 0.0
     tasks: List[TaskContribution] = field(default_factory=list)
     phases: List[PhaseContribution] = field(default_factory=list)
@@ -283,6 +305,7 @@ class PersonnelContribution:
             'tasks_completed': self.tasks_completed,
             'planned_days': self.planned_days,
             'actual_days': self.actual_days,
+            'person_days': self.person_days,
             'weighted_contribution': round(self.weighted_contribution),
             'workspace_only': self.workspace_only,
             'tasks': [t.to_dict() for t in self.tasks],
@@ -306,49 +329,29 @@ def _extend_date_range(
     return new_from, new_to
 
 
-def _scale_weighted_scores(
+def _person_participation_days(person: 'PersonnelContribution') -> int:
+    """Số ngày tham gia dùng cho %: ưu tiên ngày công → khoảng Tham gia từ/đến → ngày làm CV."""
+    if person.person_days > 0:
+        return person.person_days
+    if person.participation_from and person.participation_to:
+        return calc_duration_days(person.participation_from, person.participation_to) or 0
+    return max(int(person.actual_days or 0), 0)
+
+
+def _apply_participation_percent(
     personnel: List['PersonnelContribution'],
-    total_assigned_tasks: int,
+    project_ht_days: int,
 ) -> None:
-    """Chuẩn hóa điểm weight 1–100: tham gia đủ CV → 100, còn lại theo tỷ lệ điểm thô."""
-    if not personnel or total_assigned_tasks <= 0:
-        return
-
-    with_tasks = [p for p in personnel if p.tasks_count > 0]
-    if not with_tasks:
-        return
-
-    full_participants = [p for p in with_tasks if p.tasks_count >= total_assigned_tasks]
-    if full_participants:
-        reference_raw = max(p.weighted_contribution for p in full_participants)
-    else:
-        reference_raw = max(p.weighted_contribution for p in with_tasks)
-
-    if reference_raw <= 0:
-        for person in personnel:
-            person.weighted_contribution = 0
-        return
-
+    """% Tham Gia = (ngày tham gia NS / Ngày HT dự án) × 100, tối đa 100."""
     for person in personnel:
-        if person.tasks_count <= 0:
+        if project_ht_days <= 0 or person.tasks_count <= 0:
+            person.weighted_contribution = 0
+            continue
+        days = _person_participation_days(person)
+        if days <= 0:
             person.weighted_contribution = 0
         else:
-            scaled = round(100 * person.weighted_contribution / reference_raw)
-            person.weighted_contribution = max(1, min(100, scaled))
-
-
-def _apply_project_progress_factor(
-    personnel: List['PersonnelContribution'],
-    overall_progress: int,
-) -> None:
-    """Nhân % tham gia với tiến độ tổng dự án — không đạt 100% khi dự án chưa hoàn thành."""
-    progress = max(0, min(100, overall_progress or 0))
-    if progress >= 100:
-        return
-    factor = progress / 100.0
-    for person in personnel:
-        if person.weighted_contribution > 0:
-            person.weighted_contribution = round(person.weighted_contribution * factor)
+            person.weighted_contribution = min(100, round(100 * days / project_ht_days))
 
 
 def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = None) -> dict:
@@ -567,6 +570,11 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
         )
         person.tasks.sort(key=lambda t: (t.phase_name, t.item_name, t.task_name))
 
+        unique_work_dates: Set[date] = set()
+        for task_row in person.tasks:
+            unique_work_dates.update(task_row.work_dates)
+        person.person_days = len(unique_work_dates)
+
         if not person.workspace_only and person.tasks_count <= 0:
             pa = project_assignments.get(person.user_id)
             if pa:
@@ -579,19 +587,18 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
 
         result_list.append(person)
 
-    _scale_weighted_scores(result_list, total_assigned_tasks)
-    _apply_project_progress_factor(result_list, project.overall_progress)
+    summary_planned = calc_duration_days(project.start_date, project.planned_end_date) or 0
+    if not summary_planned and assigned_tasks:
+        summary_planned = sum(_task_planned_days(t) for t in assigned_tasks)
+    summary_actual = _project_work_span_days(assigned_tasks)
+
+    _apply_participation_percent(result_list, summary_actual)
 
     result_list.sort(key=lambda p: (
         0 if p.project_role == 'manager' else 1,
         p.project_role or 'z',
         p.name,
     ))
-
-    summary_planned = calc_duration_days(project.start_date, project.planned_end_date) or 0
-    if not summary_planned and assigned_tasks:
-        summary_planned = sum(_task_planned_days(t) for t in assigned_tasks)
-    summary_actual = sum(_task_actual_days(t) for t in assigned_tasks)
 
     from app.services.project_task_daily_staffing import build_project_staffing_plan
     resource = build_project_staffing_plan(project_id)

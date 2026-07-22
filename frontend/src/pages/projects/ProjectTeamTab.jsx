@@ -31,6 +31,7 @@ import {
   readActualDays,
   readSummaryActualDays,
   formatWeightedContribution,
+  PARTICIPATION_PERCENT_TOOLTIP,
   PERSONNEL_DAY_LABELS,
   PERSONNEL_DAY_TOOLTIPS,
 } from './personnelEffort'
@@ -321,7 +322,7 @@ const ProjectTeamTab = ({
     },
     {
       title: (
-        <Tooltip title="Thang 1–100: tham gia đủ CV và theo trọng số × tiến độ, sau đó nhân với % tiến độ tổng dự án (Workspace). Dự án 80% → tối đa ~80%.">
+        <Tooltip title={PARTICIPATION_PERCENT_TOOLTIP}>
           % Tham Gia
         </Tooltip>
       ),
