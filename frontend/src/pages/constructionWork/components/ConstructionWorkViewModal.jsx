@@ -1,5 +1,10 @@
-import { Drawer, Button, Descriptions, Tag, Table, Space, message } from 'antd'
-import { LinkOutlined } from '@ant-design/icons'
+import { Drawer, Button, Descriptions, Tag, Table, Space, Typography, message } from 'antd'
+import {
+  LinkOutlined,
+  PrinterOutlined,
+  FileExcelOutlined,
+  FilePdfOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../utils/api'
 import {
@@ -8,6 +13,10 @@ import {
   getConstructionStatusLabel,
 } from '../../../utils/constructionWorkDisplayUtils'
 import { canOpenProjectDocument, openProjectDocument } from '../../../utils/documentUrl'
+import { formatStaffingLaborStats } from '../../assignments/staffingUtils'
+import DailyLaborDetailPanel from '../../assignments/components/DailyLaborDetailPanel'
+
+const { Text } = Typography
 
 const DATE_TIME_FMT = 'DD/MM/YYYY HH:mm'
 
@@ -21,10 +30,28 @@ const ConstructionWorkViewModal = ({
   files = [],
   filesLoading = false,
   onClose,
+  onPrint,
+  onExportExcel,
+  onExportPDF,
   isMobile = false,
 }) => {
   const startText = formatDateTime(viewingWork?.start_date)
   const endText = formatDateTime(viewingWork?.end_date)
+
+  const poolFromIds = Array.isArray(viewingWork?.employee_ids)
+    ? viewingWork.employee_ids.filter(Boolean).length
+    : 0
+  const poolFromAssignments = Array.isArray(viewingWork?.assignments)
+    ? viewingWork.assignments.length
+    : 0
+  const poolSize = poolFromAssignments || poolFromIds || (viewingWork?.employee ? 1 : 0)
+  const labor = viewingWork
+    ? formatStaffingLaborStats(viewingWork.daily_staffing, {
+        startDate: viewingWork.start_date,
+        endDate: viewingWork.end_date,
+        poolSize,
+      })
+    : null
 
   return (
     <Drawer
@@ -37,6 +64,15 @@ const ConstructionWorkViewModal = ({
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
           <Button onClick={onClose}>Đóng</Button>
+          <Button className="export-button-hover" icon={<PrinterOutlined />} onClick={onPrint}>
+            In
+          </Button>
+          <Button className="export-button-hover" icon={<FileExcelOutlined />} onClick={onExportExcel}>
+            Xuất Excel
+          </Button>
+          <Button className="export-button-hover" icon={<FilePdfOutlined />} onClick={onExportPDF}>
+            Xuất PDF
+          </Button>
         </Space>
       }
     >
@@ -74,18 +110,30 @@ const ConstructionWorkViewModal = ({
               )}
             </Descriptions.Item>
 
-            <Descriptions.Item label="Ngày tạm ngưng" span={2}>
-              {Array.isArray(viewingWork.excluded_dates) && viewingWork.excluded_dates.length > 0
-                ? viewingWork.excluded_dates
-                    .map((d) => (dayjs(d).isValid() ? dayjs(d).format('DD/MM/YYYY') : d))
-                    .join(', ')
-                : '-'}
-            </Descriptions.Item>
+            {labor && (
+              <>
+                <Descriptions.Item label="Tổng ngày công">
+                  <div>
+                    {labor.totalLabel}
+                    {labor.note ? (
+                      <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                        {labor.note}
+                      </Text>
+                    ) : null}
+                  </div>
+                </Descriptions.Item>
+                <Descriptions.Item label="Nhân sự/ngày">
+                  {labor.headcountDisplay}
+                </Descriptions.Item>
+              </>
+            )}
 
             <Descriptions.Item label="Mô tả" span={2}>
               {viewingWork.description || '-'}
             </Descriptions.Item>
           </Descriptions>
+
+          <DailyLaborDetailPanel record={viewingWork} users={users} />
 
           <div>
             <div style={{ fontWeight: 600, marginBottom: 8 }}>Tài liệu đính kèm</div>

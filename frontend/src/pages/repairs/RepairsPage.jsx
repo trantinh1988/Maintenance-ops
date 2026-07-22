@@ -156,7 +156,12 @@ const RepairsPage = () => {
 
   useEffect(() => {
     const t = setTimeout(() => {
-      setFilters((prev) => ({ ...prev, title: titleInput?.trim() || null }))
+      setFilters((prev) => {
+        const nextTitle = titleInput?.trim() || null
+        if (nextTitle === prev.title) return prev
+        // Đổi ô tìm → bỏ pin FAB
+        return { ...prev, title: nextTitle, focus_id: null }
+      })
     }, 400)
     return () => clearTimeout(t)
   }, [titleInput])
@@ -171,6 +176,15 @@ const RepairsPage = () => {
 
   const buildParams = useCallback((page, pageSize, bypassCache = false) => {
     const f = filtersRef.current
+    // FAB: pin đúng 1 phiếu
+    if (f.focus_id != null && f.focus_id !== '') {
+      return {
+        page: 1,
+        page_size: pageSize,
+        id: f.focus_id,
+        cache_ttl: bypassCache ? 0 : 60,
+      }
+    }
     const params = {
       page,
       page_size: pageSize,
@@ -298,7 +312,7 @@ const RepairsPage = () => {
     }
   }
 
-  // Deep-link: /repairs?id=123 → mở drawer
+  // Deep-link: /repairs?id=123 → mở drawer + lọc đúng 1 phiếu
   useEffect(() => {
     const raw = searchParams.get('id')
     if (!raw) {
@@ -309,6 +323,16 @@ const RepairsPage = () => {
     if (!Number.isFinite(id) || id <= 0) return
     if (deepLinkHandledRef.current === id) return
     deepLinkHandledRef.current = id
+    const searchQ = searchParams.get('search') || ''
+    setFilters((prev) => ({
+      ...prev,
+      focus_id: id,
+      title: searchQ || prev.title,
+      start_date: null,
+      end_date: null,
+      status: null,
+    }))
+    if (searchQ) setTitleInput(searchQ)
     openRepair({ id })
     const next = new URLSearchParams(searchParams)
     next.delete('id')
@@ -588,9 +612,10 @@ const RepairsPage = () => {
                       ...prev,
                       start_date: dates[0].format('YYYY-MM-DD'),
                       end_date: dates[1].format('YYYY-MM-DD'),
+                      focus_id: null,
                     }))
                   } else {
-                    setFilters((prev) => ({ ...prev, start_date: null, end_date: null }))
+                    setFilters((prev) => ({ ...prev, start_date: null, end_date: null, focus_id: null }))
                   }
                 }}
               />
@@ -601,7 +626,7 @@ const RepairsPage = () => {
                 allowClear
                 style={{ width: '100%' }}
                 value={filters.status}
-                onChange={(v) => setFilters((prev) => ({ ...prev, status: v || null }))}
+                onChange={(v) => setFilters((prev) => ({ ...prev, status: v || null, focus_id: null }))}
                 options={statusFilterOptions}
               />
             </Col>
@@ -612,7 +637,7 @@ const RepairsPage = () => {
                 showSearch
                 style={{ width: '100%' }}
                 value={filters.building_name}
-                onChange={(v) => setFilters((prev) => ({ ...prev, building_name: v || null }))}
+                onChange={(v) => setFilters((prev) => ({ ...prev, building_name: v || null, focus_id: null }))}
                 options={buildingNames.map((name) => ({ label: name, value: name }))}
                 filterOption={(input, option) =>
                   (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
@@ -633,7 +658,7 @@ const RepairsPage = () => {
                 allowClear
                 style={{ width: '100%' }}
                 value={filters.repair_location}
-                onChange={(v) => setFilters((prev) => ({ ...prev, repair_location: v || null }))}
+                onChange={(v) => setFilters((prev) => ({ ...prev, repair_location: v || null, focus_id: null }))}
                 options={REPAIR_LOCATION_OPTIONS}
               />
             </Col>

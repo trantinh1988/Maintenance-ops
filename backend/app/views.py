@@ -3323,6 +3323,14 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             queryset = _repair_list_queryset()
         else:
             queryset = super().get_queryset()
+
+        # FAB / deep-link: lọc đúng 1 phiếu sửa chữa
+        focus_id = self.request.query_params.get('id') or self.request.query_params.get('task_id')
+        if focus_id not in (None, ''):
+            try:
+                queryset = queryset.filter(pk=int(focus_id))
+            except (TypeError, ValueError):
+                queryset = queryset.none()
         
         # Filter by receive_date range if provided
         # Hỗ trợ alias param ngày cho FE cũ/mới
@@ -3692,6 +3700,13 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         queryset = apply_model_schema_hints(
             filter_projects_queryset_for_user(super().get_queryset(), self.request.user),
         )
+        # FAB / deep-link: lọc đúng 1 dự án
+        focus_id = self.request.query_params.get('id') or self.request.query_params.get('task_id')
+        if focus_id not in (None, ''):
+            try:
+                queryset = queryset.filter(pk=int(focus_id))
+            except (TypeError, ValueError):
+                queryset = queryset.none()
         if self.action == 'list':
             today = date.today()
             user_pins = UserProjectPin.objects.filter(
@@ -5322,7 +5337,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     parser_classes = (JSONParser, MultiPartParser, FormParser)
     pagination_class = PersonnelTaskPagination
-    filterset_fields = ['building', 'work_type', 'status', 'leader', 'system_type', 'so_thu_tu_dot']
+    filterset_fields = ['building', 'work_type', 'status', 'leader', 'system_type', 'so_thu_tu_dot', 'incident']
     search_fields = ['description', 'building__name', 'building__code', 'leader__full_name']
     ordering_fields = ['execution_date', 'end_date', 'created_at', 'so_thu_tu_dot', 'status', 'id']
     ordering = ['-execution_date', '-created_at']
@@ -5372,6 +5387,17 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             )
         else:
             queryset = super().get_queryset()
+        # FAB / deep-link: lọc đúng 1 PersonnelTask theo id
+        focus_id = (
+            self.request.query_params.get('id')
+            or self.request.query_params.get('task_id')
+        )
+        if focus_id not in (None, ''):
+            try:
+                queryset = queryset.filter(pk=int(focus_id))
+            except (TypeError, ValueError):
+                queryset = queryset.none()
+
         # Lịch công tác không hiển thị task tạo từ Kế hoạch thực hiện (khi client gửi exclude_from_execution_plan=1)
         if self.request.query_params.get('exclude_from_execution_plan') in ('1', 'true', 'yes'):
             queryset = queryset.filter(from_execution_plan=False)
@@ -10022,6 +10048,14 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             ).order_by(*_construction_work_order_by())
 
         queryset = filter_construction_works_queryset_for_user(queryset, self.request.user)
+
+        # FAB / deep-link: lọc đúng 1 hạng mục
+        focus_id = self.request.query_params.get('id') or self.request.query_params.get('task_id')
+        if focus_id not in (None, ''):
+            try:
+                queryset = queryset.filter(pk=int(focus_id))
+            except (TypeError, ValueError):
+                queryset = queryset.none()
 
         # Filter logic
         # Giữ tương thích filter riêng (nếu client cũ còn gửi)

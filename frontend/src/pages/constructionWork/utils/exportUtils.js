@@ -1,11 +1,27 @@
 import dayjs from 'dayjs'
 import { message } from 'antd'
-import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../../../utils/reportLogo'
+import { loadLogoHTML, generateHeaderHTML } from '../../../utils/reportLogo'
 import {
   getEmployeeNamesText,
   getConstructionStatusLabel,
   getConstructionTimelineProgress,
 } from '../../../utils/constructionWorkDisplayUtils'
+import {
+  COMPANY_NAME,
+  COMPANY_HOTLINE,
+  getLaborExportValues,
+  summarizeLaborExports,
+  buildReportCsv,
+  buildDetailCsv,
+  downloadCsvFile,
+  buildListReportHtml,
+  buildDetailReportHtml,
+  openPrintHtml,
+  escapeHtml,
+  appendDailyDetailCsvLines,
+  buildDailyDetailListHtml,
+  getDailyStaffingDetailRows,
+} from '../../assignments/exportReportUtils'
 
 const DATE_FMT = 'DD/MM/YYYY HH:mm'
 
@@ -29,18 +45,36 @@ function formatTimelineLabel(item) {
   )}%`
 }
 
+function laborForWork(item) {
+  return getLaborExportValues(item, {
+    startDate: item.start_date,
+    endDate: item.end_date,
+  })
+}
+
+function getWorkDailyTitle(item, index) {
+  const name = item.name || '—'
+  const building = item.building_name ? ` — ${item.building_name}` : ''
+  return `#${index + 1} ${name}${building}`
+}
+
 function buildExportRows(constructionWorks, users, dateSeparator = '\n') {
-  return constructionWorks.map((item, index) => [
-    index + 1,
-    item.name || '-',
-    item.building_name || '-',
-    item.system || '-',
-    formatDateLines(item.start_date, item.end_date, dateSeparator),
-    formatTimelineLabel(item),
-    item.leader_name || '-',
-    getEmployeeNamesText(item, users),
-    getConstructionStatusLabel(item.status),
-  ])
+  return constructionWorks.map((item, index) => {
+    const labor = laborForWork(item)
+    return [
+      index + 1,
+      item.name || '-',
+      item.building_name || '-',
+      item.system || '-',
+      formatDateLines(item.start_date, item.end_date, dateSeparator),
+      formatTimelineLabel(item),
+      item.leader_name || '-',
+      getEmployeeNamesText(item, users),
+      labor.personDaysCell,
+      labor.headcountCell,
+      getConstructionStatusLabel(item.status),
+    ]
+  })
 }
 
 const EXPORT_HEADERS = [
@@ -52,10 +86,15 @@ const EXPORT_HEADERS = [
   'Timeline',
   'Người phụ trách',
   'Nhân viên',
+  'Tổng ngày công',
+  'Nhân sự/ngày',
   'Trạng thái',
 ]
 
-export function exportConstructionWorkExcel(constructionWorks, users) {
+const EXPORT_FOOTNOTE =
+  'Tổng ngày công = tổng số lần phân công NV theo từng ngày được chọn (không tính ngày trống). Dấu * = ước tính (chưa lập lịch theo ngày).'
+
+export function exportConstructionWorkExcel(constructionWorks, users, { includeDailyDetail = false } = {}) {
   if (constructionWorks.length === 0) {
     message.warning('Không có dữ liệu để xuất')
     return
@@ -63,28 +102,35 @@ export function exportConstructionWorkExcel(constructionWorks, users) {
 
   try {
     const rows = buildExportRows(constructionWorks, users, ' | ')
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
+    const summary = summarizeLaborExports(constructionWorks, laborForWork)
+    const exportDate = dayjs().format('DD/MM/YYYY HH:mm')
 
-    const csvContent = [
-      `"${companyName}"`,
-      `"Hotline: ${hotline}"`,
-      '"DANH SÁCH CÔNG VIỆC THI CÔNG"',
-      `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
-      '',
-      EXPORT_HEADERS.join(','),
-      ...rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')),
-    ].join('\n')
+    const extraLines = []
+    if (includeDailyDetail) {
+      appendDailyDetailCsvLines(extraLines, constructionWorks, {
+        users,
+        getTitle: getWorkDailyTitle,
+      })
+    }
 
-    const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' })
-    const link = document.createElement('a')
-    const url = URL.createObjectURL(blob)
-    link.setAttribute('href', url)
-    link.setAttribute('download', `DanhSachCongViecThiCong_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
-    link.style.visibility = 'hidden'
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    const csvContent = buildReportCsv({
+      title: 'DANH SÁCH CÔNG VIỆC THI CÔNG (HẠNG MỤC NHỎ)',
+      exportDate,
+      summaryLines: [
+        `Số bản ghi: ${summary.recordCount}`,
+        `Tổng ngày công: ${summary.totalPersonDays}`,
+        includeDailyDetail ? 'Có kèm chi tiết ngày công' : null,
+      ].filter(Boolean),
+      headers: EXPORT_HEADERS,
+      rows,
+      extraLines,
+      footnote: EXPORT_FOOTNOTE,
+    })
+
+    downloadCsvFile(
+      `DanhSachCongViecThiCong_${dayjs().format('YYYYMMDD_HHmmss')}.csv`,
+      csvContent,
+    )
     message.success('Xuất file Excel thành công!')
   } catch (error) {
     message.error('Lỗi khi xuất file Excel')
@@ -92,94 +138,183 @@ export function exportConstructionWorkExcel(constructionWorks, users) {
   }
 }
 
-export async function exportConstructionWorkPDF(constructionWorks, users) {
+export async function exportConstructionWorkPDF(constructionWorks, users, { includeDailyDetail = false } = {}) {
   if (constructionWorks.length === 0) {
     message.warning('Không có dữ liệu để xuất')
     return
   }
 
   try {
-    const printWindow = window.open('', '_blank')
-    const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-    const hotline = '028 6264 8569'
+    const title = 'DANH SÁCH CÔNG VIỆC THI CÔNG (HẠNG MỤC NHỎ)'
+    const exportDate = dayjs().format('DD/MM/YYYY HH:mm')
+    const summary = summarizeLaborExports(constructionWorks, laborForWork)
 
-    const logoHtml = await loadLogoHTML()
+    await loadLogoHTML()
     const headerHtml = await generateHeaderHTML({
-      companyName,
-      hotline,
-      title: 'DANH SÁCH CÔNG VIỆC THI CÔNG',
-      exportDate: dayjs().format('DD/MM/YYYY HH:mm'),
+      companyName: COMPANY_NAME,
+      hotline: COMPANY_HOTLINE,
+      title,
+      exportDate,
     })
 
     const rowsHtml = constructionWorks
       .map((item, index) => {
-        const timeHtml = formatDateLines(item.start_date, item.end_date, '<br/>')
+        const labor = laborForWork(item)
+        const timeHtml = escapeHtml(formatDateLines(item.start_date, item.end_date, ' | '))
         return `
           <tr>
-            <td>${index + 1}</td>
-            <td>${item.name || '-'}</td>
-            <td>${item.building_name || '-'}</td>
-            <td>${item.system || '-'}</td>
-            <td class="date-cell">${timeHtml}</td>
-            <td>${formatTimelineLabel(item)}</td>
-            <td>${item.leader_name || '-'}</td>
-            <td>${getEmployeeNamesText(item, users)}</td>
-            <td>${getConstructionStatusLabel(item.status)}</td>
+            <td class="stt num">${index + 1}</td>
+            <td>${escapeHtml(item.name || '-')}</td>
+            <td>${escapeHtml(item.building_name || '-')}</td>
+            <td>${escapeHtml(item.system || '-')}</td>
+            <td class="num">${timeHtml}</td>
+            <td class="num">${escapeHtml(formatTimelineLabel(item))}</td>
+            <td>${escapeHtml(item.leader_name || '-')}</td>
+            <td>${escapeHtml(getEmployeeNamesText(item, users))}</td>
+            <td class="num">${escapeHtml(labor.personDaysCell)}</td>
+            <td class="num">${escapeHtml(labor.headcountCell)}</td>
+            <td>${escapeHtml(getConstructionStatusLabel(item.status))}</td>
           </tr>
         `
       })
       .join('')
 
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Danh sách công việc thi công</title>
-        <style>
-          @page { margin: 15mm; size: landscape; }
-          body { font-family: Arial, sans-serif; margin: 0; padding: 0; font-size: 11px; }
-          ${getHeaderCSS(!!logoHtml)}
-          .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
-          table { width: 100%; border-collapse: collapse; margin-top: 0; table-layout: fixed; }
-          th, td { border: 1px solid #ddd; padding: 5px 4px; text-align: left; font-size: 9px; vertical-align: top; }
-          th { background-color: #667eea; color: white; font-weight: bold; white-space: nowrap; }
-          td { overflow: hidden; text-overflow: ellipsis; word-break: break-word; white-space: normal; }
-          .date-cell { white-space: nowrap; line-height: 1.35; }
-          tr:nth-child(even) { background-color: #f9f9f9; }
-          .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 10px; padding: 10px 20px; }
-        </style>
-      </head>
-      <body>
-        ${headerHtml}
-        <table>
-          <thead>
-            <tr>
-              <th style="width: 4%;">STT</th>
-              <th style="width: 10%;">Mã Công Trình</th>
-              <th style="width: 14%;">Công trình</th>
-              <th style="width: 10%;">Hệ thống</th>
-              <th style="width: 14%;">Thời gian</th>
-              <th style="width: 7%;">Timeline</th>
-              <th style="width: 12%;">Người phụ trách</th>
-              <th style="width: 16%;">Nhân viên</th>
-              <th style="width: 10%;">Trạng thái</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml}
-          </tbody>
-        </table>
-        <div class="footer">
-          <p>Trang 1 | Tổng số bản ghi: ${constructionWorks.length}</p>
-        </div>
-      </body>
-      </html>
-    `)
+    const extraHtml = includeDailyDetail
+      ? buildDailyDetailListHtml(constructionWorks, { users, getTitle: getWorkDailyTitle })
+      : ''
 
-    printWindow.document.close()
-    setTimeout(() => {
-      printWindow.print()
-    }, 250)
+    const html = buildListReportHtml({
+      title,
+      headerHtml,
+      metaItems: [
+        { label: 'Loại báo cáo', value: 'Hạng mục nhỏ' },
+        { label: 'Ngày xuất', value: exportDate },
+        ...(includeDailyDetail ? [{ label: 'Tùy chọn', value: 'Kèm chi tiết ngày công' }] : []),
+      ],
+      kpis: [
+        { label: 'Số bản ghi', value: String(summary.recordCount) },
+        { label: 'Tổng ngày công', value: String(summary.totalPersonDays) },
+      ],
+      tableHeaders: EXPORT_HEADERS,
+      tableRowsHtml: rowsHtml,
+      extraHtml,
+      footnote: EXPORT_FOOTNOTE,
+      landscape: true,
+    })
+
+    openPrintHtml(html)
+    message.success('Đang mở cửa sổ in PDF...')
+  } catch (error) {
+    message.error('Lỗi khi xuất file PDF')
+    console.error(error)
+  }
+}
+
+function buildSingleWorkSections(work, users, { includeDailyDetail = false } = {}) {
+  const labor = laborForWork(work)
+  const sections = [
+    {
+      title: 'Thông tin công việc',
+      fields: [
+        ['Mã Công Trình', work.name || '-'],
+        ['Công trình', work.building_name || '-'],
+        ['Hệ thống', work.system || '-'],
+        ['Thời gian', formatDateLines(work.start_date, work.end_date, ' → ')],
+        ['Người phụ trách', work.leader_name || '-'],
+        ['Trạng thái', getConstructionStatusLabel(work.status)],
+      ],
+    },
+    {
+      title: 'Nhân sự & ngày công',
+      fields: [
+        ['Nhân viên', getEmployeeNamesText(work, users)],
+        ['Tổng ngày công', labor.personDaysDisplay],
+        ['Nhân sự/ngày', labor.headcountDisplay],
+      ],
+    },
+    {
+      title: 'Nội dung',
+      fields: [['Mô tả', work.description || '-']],
+    },
+  ]
+
+  if (includeDailyDetail) {
+    const dailyRows = getDailyStaffingDetailRows(work, { users })
+    sections.push({
+      title: 'Chi tiết ngày công',
+      fields: dailyRows.length
+        ? dailyRows.map((r) => [`Ngày ${r.shortLabel}`, r.names])
+        : [['Chi tiết', 'Chưa có lịch phân công theo ngày']],
+    })
+  }
+
+  return { sections, labor }
+}
+
+export async function exportConstructionWorkDetailExcel(work, users, { includeDailyDetail = false } = {}) {
+  if (!work) {
+    message.warning('Không có dữ liệu để xuất')
+    return
+  }
+  try {
+    const { sections, labor } = buildSingleWorkSections(work, users, { includeDailyDetail })
+    const exportDate = dayjs().format('DD/MM/YYYY HH:mm')
+    const csvContent = buildDetailCsv({
+      title: 'CHI TIẾT CÔNG VIỆC THI CÔNG (HẠNG MỤC NHỎ)',
+      exportDate,
+      sections,
+      footnote: labor.isEstimate
+        ? 'Tổng ngày công đang ở dạng ước tính (chưa lập lịch theo ngày).'
+        : 'Tổng ngày công chỉ tính các ngày đã được phân công nhân viên.',
+    })
+    downloadCsvFile(
+      `ChiTietCongViecThiCong_${dayjs().format('YYYYMMDD_HHmmss')}.csv`,
+      csvContent,
+    )
+    message.success('Xuất file Excel thành công!')
+  } catch (error) {
+    message.error('Lỗi khi xuất file Excel')
+    console.error(error)
+  }
+}
+
+export async function exportConstructionWorkDetailPDF(work, users, { includeDailyDetail = false } = {}) {
+  if (!work) {
+    message.warning('Không có dữ liệu để xuất')
+    return
+  }
+  try {
+    const title = 'CHI TIẾT CÔNG VIỆC THI CÔNG (HẠNG MỤC NHỎ)'
+    const exportDate = dayjs().format('DD/MM/YYYY HH:mm')
+    const { sections, labor } = buildSingleWorkSections(work, users, { includeDailyDetail })
+
+    await loadLogoHTML()
+    const headerHtml = await generateHeaderHTML({
+      companyName: COMPANY_NAME,
+      hotline: COMPANY_HOTLINE,
+      title,
+      exportDate,
+    })
+
+    const html = buildDetailReportHtml({
+      title,
+      headerHtml,
+      metaItems: [
+        { label: 'Mã Công Trình', value: work.name || '-' },
+        { label: 'Công trình', value: work.building_name || '-' },
+        { label: 'Ngày xuất', value: exportDate },
+      ],
+      kpis: [
+        { label: 'Tổng ngày công', value: String(labor.totalPersonDays) },
+        { label: 'Nhân sự/ngày', value: labor.headcountDisplay },
+      ],
+      sections,
+      footnote: labor.isEstimate
+        ? 'Tổng ngày công đang ở dạng ước tính (chưa lập lịch theo ngày).'
+        : 'Tổng ngày công chỉ tính các ngày đã được phân công nhân viên.',
+    })
+
+    openPrintHtml(html)
     message.success('Đang mở cửa sổ in PDF...')
   } catch (error) {
     message.error('Lỗi khi xuất file PDF')

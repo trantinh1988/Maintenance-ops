@@ -13,6 +13,7 @@ import ConstructionWorkFormModal from './components/ConstructionWorkFormModal'
 import ConstructionWorkViewModal from './components/ConstructionWorkViewModal'
 import ConstructionWorkWarrantyModal from './components/ConstructionWorkWarrantyModal'
 import ConstructionWorkDocumentsModal from './components/ConstructionWorkDocumentsModal'
+import ExportOptionsModal from '../assignments/components/ExportOptionsModal'
 import { useModulePermission } from '../../hooks/useModulePermission'
 
 const cardStyle = {
@@ -49,6 +50,10 @@ const ConstructionWorkPage = () => {
     documentsLoading,
     viewFiles,
     viewFilesLoading,
+    exportOptions,
+    exportOptionsLoading,
+    closeExportOptions,
+    handleConfirmExportOptions,
     activeOperatingYear,
     operatingYearsList,
     filters,
@@ -81,6 +86,7 @@ const ConstructionWorkPage = () => {
     handlePrint,
     handleExportExcel,
     handleExportPDF,
+    openSingleExport,
   } = useConstructionWork()
 
   const listProps = {
@@ -191,6 +197,9 @@ const ConstructionWorkPage = () => {
         files={viewFiles}
         filesLoading={viewFilesLoading}
         onClose={closeViewModal}
+        onPrint={() => openSingleExport('print')}
+        onExportExcel={() => openSingleExport('excel')}
+        onExportPDF={() => openSingleExport('pdf')}
         isMobile={isMobile}
       />
 
@@ -208,6 +217,14 @@ const ConstructionWorkPage = () => {
         documents={workDocuments}
         loading={documentsLoading}
         onClose={closeWorkDocuments}
+      />
+
+      <ExportOptionsModal
+        open={exportOptions.open}
+        mode={exportOptions.mode}
+        confirmLoading={exportOptionsLoading}
+        onCancel={closeExportOptions}
+        onConfirm={handleConfirmExportOptions}
       />
     </div>
   )

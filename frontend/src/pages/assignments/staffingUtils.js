@@ -75,3 +75,74 @@ export const hasAnyDailyAssignment = (checkedMap) => {
   }
   return false
 }
+
+/** Headcount từng ngày có phân công (bỏ ngày không tick). */
+export const headcountsFromStaffingDays = (days = []) =>
+  (days || [])
+    .map((day) => {
+      if (typeof day?.headcount === 'number' && day.headcount > 0) return day.headcount
+      return (day?.user_ids || []).filter(Boolean).length
+    })
+    .filter((n) => n > 0)
+
+/**
+ * Thống kê ngày công từ daily_staffing API (hoặc ước tính legacy).
+ * Chỉ đếm ngày có NV được tick — không tính ngày trống trong khoảng.
+ *
+ * @param {object|null} dailyStaffing - { staffing_summary, days }
+ * @param {object} [opts]
+ * @param {string|Date} [opts.startDate]
+ * @param {string|Date} [opts.endDate]
+ * @param {number} [opts.poolSize] - số NV trong pool (assignments / employee_ids)
+ * @returns {{
+ *   totalPersonDays: number,
+ *   headcountLabel: string,
+ *   isEstimate: boolean,
+ *   totalLabel: string,
+ *   headcountDisplay: string,
+ *   note: string|null,
+ * }}
+ */
+export const formatStaffingLaborStats = (dailyStaffing, opts = {}) => {
+  const summary = dailyStaffing?.staffing_summary
+  const days = dailyStaffing?.days
+  const fromDays = headcountsFromStaffingDays(days)
+  const hasDayTicks = fromDays.length > 0
+
+  // Ưu tiên đếm từ days (chỉ ngày được chọn), rồi mới dùng summary API.
+  if (hasDayTicks || summary?.staffing_mode === 'daily') {
+    const total = hasDayTicks
+      ? fromDays.reduce((sum, n) => sum + n, 0)
+      : Number(summary?.total_person_days) || 0
+    const min = hasDayTicks ? Math.min(...fromDays) : summary?.min_headcount
+    const max = hasDayTicks ? Math.max(...fromDays) : summary?.max_headcount
+    let headcountLabel = '—'
+    if (min != null && max != null) {
+      headcountLabel = min === max ? `${min}` : `${min}–${max}`
+    }
+    return {
+      totalPersonDays: total,
+      headcountLabel,
+      isEstimate: false,
+      totalLabel: `${total} ngày công`,
+      headcountDisplay: headcountLabel,
+      note: null,
+    }
+  }
+
+  // Legacy: chưa có lịch theo ngày → ước tính trên toàn khoảng (có chú thích).
+  const poolSize = Number(opts.poolSize) || 0
+  const dateCols = enumerateTaskDates(opts.startDate, opts.endDate || opts.startDate)
+  const dayCount = dateCols.length
+  const total = poolSize > 0 && dayCount > 0 ? poolSize * dayCount : 0
+  const headcountLabel = poolSize > 0 ? `${poolSize}` : '—'
+
+  return {
+    totalPersonDays: total,
+    headcountLabel,
+    isEstimate: total > 0,
+    totalLabel: `${total} ngày công`,
+    headcountDisplay: headcountLabel,
+    note: total > 0 ? 'Ước tính (chưa lập lịch theo ngày)' : null,
+  }
+}

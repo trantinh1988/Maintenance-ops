@@ -16,10 +16,17 @@ export function getEntityPath(item) {
   const tab = item?.tab
   const search = item?.search || item?.title || ''
 
-  // Sự cố → mở modal + lọc đúng mã
-  if (type === 'Sự cố' && id != null) {
-    const q = enc(search)
-    return q ? `/incidents?search=${q}&id=${id}` : `/incidents?id=${id}`
+  // Sự cố → Công việc sự cố (PersonnelTask); ưu tiên task_id, fallback incident_id
+  if (type === 'Sự cố' && (taskId != null || id != null)) {
+    const params = new URLSearchParams()
+    const q = (item?.search || search || '').trim()
+    if (q) params.set('search', q)
+    if (taskId != null) {
+      params.set('id', String(taskId))
+    } else {
+      params.set('incident_id', String(id))
+    }
+    return `/assignments/list?${params.toString()}`
   }
 
   // Sửa chữa → mở modal + lọc đúng mã
@@ -59,17 +66,15 @@ export function getEntityPath(item) {
     return qs ? `/reports/employee?${qs}` : '/reports/employee'
   }
 
-  // Lịch sử bảo trì → chi tiết + lọc công trình / đợt trên list
+  // Lịch sử bảo trì → Công việc bảo trì (PersonnelTask chi tiết)
   if (type === 'Lịch sử bảo trì') {
     const tid = taskId ?? id
     const params = new URLSearchParams()
-    if (item?.building_id != null) params.set('building_id', String(item.building_id))
-    if (item?.so_thu_tu_dot != null) params.set('so_thu_tu_dot', String(item.so_thu_tu_dot))
+    if (tid != null) params.set('id', String(tid))
+    const hint = (item?.search || '').trim()
+    if (hint) params.set('search', hint)
     const qs = params.toString()
-    if (tid != null) {
-      return qs ? `/maintenance/history/${tid}?${qs}` : `/maintenance/history/${tid}`
-    }
-    return qs ? `/maintenance/history?${qs}` : '/maintenance/history'
+    return qs ? `/assignments/add?${qs}` : '/assignments/add'
   }
 
   return '/'

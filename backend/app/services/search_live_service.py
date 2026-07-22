@@ -4,7 +4,7 @@ Live Bot Search — chỉ 6 loại, theo mã / tên nhân viên / công trình.
 1. Sự cố          → mã sự cố (Incident.title), VD MLP-26-013
 2. Sửa chữa       → mã sửa chữa (dòng đầu description), VD SC26-T7-82
 3. Dự án          → Project.code
-4. Hạng mục nhỏ   → ConstructionWork.name (mã công trình)
+4. Hạng mục nhỏ   → ConstructionWork.name (mã) + building_name (tên công trình)
 5. Lịch công tác  → tên nhân viên → bảo trì + sự cố + thi công + sửa chữa + dự án
 6. Lịch sử BT     → tên siêu thị (+ đợt nếu có)
 """
@@ -251,6 +251,25 @@ def _is_exact_code_row(row: dict, needle: str, raw: str) -> bool:
     return _codes_equal(head, q) or _codes_equal(title, q)
 
 
+def _personnel_task_ids_by_incident(incident_ids: list[int]) -> dict[int, int]:
+    """incident_id → PersonnelTask.id mới nhất (công việc sự cố)."""
+    if not incident_ids:
+        return {}
+    mapping: dict[int, int] = {}
+    qs = (
+        PersonnelTask.objects.filter(
+            incident_id__in=incident_ids,
+            work_type='incident',
+        )
+        .order_by('incident_id', '-updated_at', '-id')
+        .values_list('incident_id', 'id')
+    )
+    for inc_id, task_id in qs:
+        if inc_id not in mapping:
+            mapping[inc_id] = task_id
+    return mapping
+
+
 def _search_incidents_by_code(raw: str, needle: str) -> list[dict]:
     variants = _code_variants(raw)
     cq = Q()
@@ -268,7 +287,6 @@ def _search_incidents_by_code(raw: str, needle: str) -> list[dict]:
     building_ids = set()
 
     for inc in qs:
-        title_n = _normalize(inc.title or '')
         code = (inc.title or '').strip()
         building = getattr(inc.building, 'name', None)
         system = getattr(inc.system_type, 'name', None)
@@ -291,6 +309,11 @@ def _search_incidents_by_code(raw: str, needle: str) -> list[dict]:
 
     # Đúng mã → chỉ trả đúng 1 (hoặc vài exact)
     if exact:
+        task_map = _personnel_task_ids_by_incident([r['entity_id'] for r in exact])
+        for r in exact:
+            tid = task_map.get(r['entity_id'])
+            if tid:
+                r['task_id'] = tid
         return exact[:CODE_LIMIT]
 
     # Prefix (MLP-26) → mọi mã cùng prefix; nếu ít thì bổ sung cùng công trình
@@ -329,7 +352,13 @@ def _search_incidents_by_code(raw: str, needle: str) -> list[dict]:
         0 if _normalize(r['title']).startswith(needle) else 1,
         r['title'] or '',
     ))
-    return out[:CODE_LIMIT]
+    out = out[:CODE_LIMIT]
+    task_map = _personnel_task_ids_by_incident([r['entity_id'] for r in out])
+    for r in out:
+        tid = task_map.get(r['entity_id'])
+        if tid:
+            r['task_id'] = tid
+    return out
 
 
 def _search_repairs_by_code(raw: str, needle: str) -> list[dict]:
@@ -398,6 +427,15 @@ def _search_projects_by_code(user, raw: str, needle: str) -> list[dict]:
     return prefix[:CODE_LIMIT]
 
 
+def _construction_title(name: Optional[str], building_name: Optional[str]) -> str:
+    """Hiển thị giống Dự án: Mã — Tên công trình."""
+    code = (name or '').strip()
+    place = (building_name or '').strip()
+    if code and place:
+        return f'{code} — {place}'
+    return code or place or ''
+
+
 def _search_construction_by_code(user, raw: str, needle: str) -> list[dict]:
     variants = _code_variants(raw)
     cq = Q()
@@ -410,7 +448,9 @@ def _search_construction_by_code(user, raw: str, needle: str) -> list[dict]:
     for w in qs:
         name_n = _normalize(w.name or '')
         row = _item(
-            'construction', w.id, TYPE_CONSTRUCTION, w.name, w.status,
+            'construction', w.id, TYPE_CONSTRUCTION,
+            _construction_title(w.name, w.building_name),
+            w.status,
             start_date=w.start_date, end_date=w.end_date,
             keywords=_keywords(w.building_name, w.system, w.name),
             updated_at=w.updated_at,

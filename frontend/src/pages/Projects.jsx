@@ -185,14 +185,18 @@ const Projects = () => {
     try {
       setLoading(true)
       const params = { page: pagination.current, page_size: pagination.pageSize }
-      if (filters.search?.trim()) params.search = filters.search.trim()
-      if (filters.behind_schedule) {
-        params.behind_schedule = 'true'
-      } else if (filters.status) {
-        params.status = filters.status
+      if (filters.focus_id != null && filters.focus_id !== '') {
+        params.id = filters.focus_id
+      } else {
+        if (filters.search?.trim()) params.search = filters.search.trim()
+        if (filters.behind_schedule) {
+          params.behind_schedule = 'true'
+        } else if (filters.status) {
+          params.status = filters.status
+        }
+        if (filters.year) params.year = filters.year
+        if (filters.month) params.month = filters.month
       }
-      if (filters.year) params.year = filters.year
-      if (filters.month) params.month = filters.month
       const response = await api.get('/projects/', { params })
       const data = response.data
       const list = Array.isArray(data) ? data : data?.results || []
@@ -414,7 +418,7 @@ const Projects = () => {
     }
   }, [])
 
-  // FAB / deep-link: /projects?search=DH26/0890&id=18 → lọc list + mở modal chi tiết
+  // FAB / deep-link: /projects?search=DH26/0890&id=18 → lọc đúng dự án + mở modal chi tiết
   useEffect(() => {
     const searchQ = searchParams.get('search')
     if (searchQ != null && searchQ !== '') {
@@ -430,6 +434,14 @@ const Projects = () => {
     if (!Number.isFinite(id) || id <= 0) return
     if (deepLinkHandledRef.current === id) return
     deepLinkHandledRef.current = id
+    setFilters((prev) => ({
+      ...prev,
+      focus_id: id,
+      search: searchQ != null && searchQ !== '' ? searchQ : prev.search,
+      status: null,
+      behind_schedule: false,
+    }))
+    setPagination((p) => ({ ...p, current: 1 }))
     openProjectDetail(id)
     const next = new URLSearchParams(searchParams)
     next.delete('id')
@@ -1301,7 +1313,7 @@ const Projects = () => {
               allowClear
               value={filters.search}
               onChange={(e) => {
-                setFilters((f) => ({ ...f, search: e.target.value }))
+                setFilters((f) => ({ ...f, search: e.target.value, focus_id: null }))
                 setPagination((p) => ({ ...p, current: 1 }))
               }}
             />

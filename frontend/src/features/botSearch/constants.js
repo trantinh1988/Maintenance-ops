@@ -8,8 +8,8 @@ export const LIVE_DEBOUNCE_MS = 280
 export const MAX_RESULTS = 25
 export const IDB_NAME = 'mo_bot_search'
 /** Bump khi thêm type entity — buộc full re-sync, bỏ cache IndexedDB cũ. */
-export const IDB_VERSION = 4
-export const INDEX_SCHEMA = 4
+export const IDB_VERSION = 6
+export const INDEX_SCHEMA = 6
 export const IDB_STORE = 'index'
 
 export const TYPE_BADGE_COLORS = {
@@ -64,10 +64,10 @@ export const IN_PROGRESS_STATUSES = new Set([
 
 export const TYPE_TO_PATH = {
   'Dự án': '/projects',
-  'Sự cố': '/incidents',
+  'Sự cố': '/assignments/list',
   'Sửa chữa': '/repairs',
   'Hạng mục nhỏ': '/assignments/construction',
   'Lịch công tác': '/reports/employee',
-  'Lịch sử bảo trì': '/maintenance/history',
+  'Lịch sử bảo trì': '/assignments/add',
 }
 

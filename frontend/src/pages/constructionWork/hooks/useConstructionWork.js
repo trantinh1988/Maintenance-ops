@@ -16,6 +16,8 @@ import { countByStatus, sortConstructionWorks } from '../../../utils/constructio
 import {
   exportConstructionWorkExcel,
   exportConstructionWorkPDF,
+  exportConstructionWorkDetailExcel,
+  exportConstructionWorkDetailPDF,
 } from '../utils/exportUtils'
 import {
   enumerateTaskDates,
@@ -97,6 +99,12 @@ const INITIAL_FILTERS = {
 function buildConstructionWorkQueryParams(filters, activeOperatingYear) {
   const params = {}
 
+  // FAB: pin đúng 1 hạng mục
+  if (filters.focus_id != null && filters.focus_id !== '') {
+    params.id = filters.focus_id
+    return params
+  }
+
   if (filters.keyword) params.search = filters.keyword
   if (filters.status) params.status = filters.status
   if (filters.leader) params.leader = filters.leader
@@ -172,6 +180,8 @@ export function useConstructionWork() {
   const [documentsLoading, setDocumentsLoading] = useState(false)
   const [viewFiles, setViewFiles] = useState([])
   const [viewFilesLoading, setViewFilesLoading] = useState(false)
+  const [exportOptions, setExportOptions] = useState({ open: false, mode: 'pdf', scope: 'list', record: null })
+  const [exportOptionsLoading, setExportOptionsLoading] = useState(false)
   const [activeOperatingYear, setActiveOperatingYear] = useState(getInitialOperatingYear)
   const { years: operatingYearsList } = useOperatingYears()
   const { allBuildings } = useAllBuildings()
@@ -421,9 +431,6 @@ export function useConstructionWork() {
       leader: isProjectManager && user?.id ? user.id : record.leader || record.leader_id || null,
       start_date: normalizeDateForForm(record.start_date, 8),
       end_date: normalizeDateForForm(record.end_date, 17),
-      excluded_dates: (Array.isArray(record.excluded_dates) ? record.excluded_dates : [])
-        .map((d) => dayjs(d))
-        .filter((d) => d.isValid()),
     })
     hydrateDailyStaffing(record)
   }
@@ -550,7 +557,7 @@ export function useConstructionWork() {
     }
   }
 
-  // Deep-link: /assignments/construction?id=123 → mở view modal (+ search lọc mã)
+  // Deep-link: /assignments/construction?id=123 → mở view modal + lọc đúng 1 hạng mục
   useEffect(() => {
     const searchQ = searchParams.get('search')
     if (searchQ) {
@@ -565,6 +572,14 @@ export function useConstructionWork() {
     if (!Number.isFinite(id) || id <= 0) return
     if (deepLinkHandledRef.current === id) return
     deepLinkHandledRef.current = id
+    setFilters((prev) => ({
+      ...prev,
+      focus_id: id,
+      keyword: searchQ || prev.keyword,
+      filterDate: null,
+      filterMonth: null,
+      status: null,
+    }))
     handleView({ id })
     const next = new URLSearchParams(searchParams)
     next.delete('id')
@@ -603,19 +618,7 @@ export function useConstructionWork() {
       const staffingDays = gridToDaysPayload(dateCols, staffingUserIds, dailyStaffingChecked)
         .filter((day) => (day.user_ids || []).length > 0)
 
-      const { employee, ...restValues } = values
-      const startKey = values.start_date?.isValid?.()
-        ? values.start_date.format('YYYY-MM-DD')
-        : null
-      const endKey = values.end_date?.isValid?.()
-        ? values.end_date.format('YYYY-MM-DD')
-        : null
-      const excludedDates = (Array.isArray(values.excluded_dates) ? values.excluded_dates : [])
-        .map((d) => (dayjs.isDayjs(d) ? d : dayjs(d)))
-        .filter((d) => d.isValid())
-        .map((d) => d.format('YYYY-MM-DD'))
-        .filter((d) => (!startKey || d >= startKey) && (!endKey || d <= endKey))
-      const uniqueExcluded = [...new Set(excludedDates)].sort()
+      const { employee, excluded_dates: _excludedDates, ...restValues } = values
 
       const baseData = {
         ...restValues,
@@ -624,7 +627,8 @@ export function useConstructionWork() {
         leader: isProjectManager && user?.id ? user.id : values.leader || null,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DDTHH:mm:ss') : null,
         end_date: values.end_date ? values.end_date.format('YYYY-MM-DDTHH:mm:ss') : null,
-        excluded_dates: uniqueExcluded,
+        // Không tạo tạm ngưng mới — lưới daily staffing đã thay thế.
+        excluded_dates: [],
         employee: staffingUserIds[0] || null,
         employee_ids: staffingUserIds,
         days: staffingDays,
@@ -716,6 +720,10 @@ export function useConstructionWork() {
         if (value === 'day') next.filterMonth = null
         if (value === 'month') next.filterDate = null
       }
+      // Đổi bộ lọc thủ công → bỏ pin FAB
+      if (key !== 'focus_id' && prev.focus_id != null) {
+        next.focus_id = null
+      }
       return next
     })
   }
@@ -724,9 +732,40 @@ export function useConstructionWork() {
     setFilters(INITIAL_FILTERS)
   }
 
-  const handlePrint = () => exportConstructionWorkPDF(constructionWorks, users)
-  const handleExportExcel = () => exportConstructionWorkExcel(constructionWorks, users)
-  const handleExportPDF = () => exportConstructionWorkPDF(constructionWorks, users)
+  const openExportOptions = (mode, scope = 'list', record = null) => {
+    setExportOptions({ open: true, mode, scope, record })
+  }
+
+  const closeExportOptions = () => {
+    setExportOptions((prev) => ({ ...prev, open: false }))
+    setExportOptionsLoading(false)
+  }
+
+  const handleConfirmExportOptions = async ({ includeDailyDetail }) => {
+    setExportOptionsLoading(true)
+    try {
+      if (exportOptions.scope === 'single' && exportOptions.record) {
+        if (exportOptions.mode === 'excel') {
+          await exportConstructionWorkDetailExcel(exportOptions.record, users, { includeDailyDetail })
+        } else {
+          await exportConstructionWorkDetailPDF(exportOptions.record, users, { includeDailyDetail })
+        }
+      } else if (exportOptions.mode === 'excel') {
+        exportConstructionWorkExcel(constructionWorks, users, { includeDailyDetail })
+      } else {
+        await exportConstructionWorkPDF(constructionWorks, users, { includeDailyDetail })
+      }
+      closeExportOptions()
+    } catch (error) {
+      console.error(error)
+      setExportOptionsLoading(false)
+    }
+  }
+
+  const handlePrint = () => openExportOptions('print', 'list')
+  const handleExportExcel = () => openExportOptions('excel', 'list')
+  const handleExportPDF = () => openExportOptions('pdf', 'list')
+  const openSingleExport = (mode) => openExportOptions(mode, 'single', viewingWork)
 
   return {
     loading,
@@ -754,6 +793,10 @@ export function useConstructionWork() {
     documentsLoading,
     viewFiles,
     viewFilesLoading,
+    exportOptions,
+    exportOptionsLoading,
+    closeExportOptions,
+    handleConfirmExportOptions,
     activeOperatingYear,
     operatingYearsList,
     filters,
@@ -788,5 +831,6 @@ export function useConstructionWork() {
     handlePrint,
     handleExportExcel,
     handleExportPDF,
+    openSingleExport,
   }
 }

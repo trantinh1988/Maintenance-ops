@@ -1,7 +1,10 @@
-import { Button, Descriptions, Drawer, Form, Image, Input, Space, Tag } from 'antd'
+import { Button, Descriptions, Drawer, Form, Image, Input, Space, Tag, Typography } from 'antd'
 import { EyeOutlined, FileExcelOutlined, FilePdfOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import { formatStaffingLaborStats } from '../staffingUtils'
+import DailyLaborDetailPanel from './DailyLaborDetailPanel'
 
+const { Text } = Typography
 const DATE_TIME_FMT = 'DD/MM/YYYY HH:mm'
 
 const AssignmentDetailModal = ({
@@ -139,6 +142,30 @@ const AssignmentDetailModal = ({
                 '-'
               )}
             </Descriptions.Item>
+            {(() => {
+              const labor = formatStaffingLaborStats(viewingAssignment.daily_staffing, {
+                startDate: viewingAssignment.execution_date,
+                endDate: viewingAssignment.end_date,
+                poolSize: viewingAssignment.assignments?.length || 0,
+              })
+              return (
+                <>
+                  <Descriptions.Item label="Tổng ngày công">
+                    <div>
+                      {labor.totalLabel}
+                      {labor.note ? (
+                        <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                          {labor.note}
+                        </Text>
+                      ) : null}
+                    </div>
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Nhân sự/ngày">
+                    {labor.headcountDisplay}
+                  </Descriptions.Item>
+                </>
+              )
+            })()}
             <Descriptions.Item label="Trạng thái">
               <Tag color={getStatusColor(viewingAssignment.status)} style={{ margin: 0 }}>
                 {getStatusLabel(viewingAssignment.status, viewingAssignment.work_type)}
@@ -160,6 +187,8 @@ const AssignmentDetailModal = ({
               {viewingAssignment.description || '-'}
             </Descriptions.Item>
           </Descriptions>
+
+          <DailyLaborDetailPanel record={viewingAssignment} />
 
           <Form.Item
             name="phuong_an_khac_phuc"

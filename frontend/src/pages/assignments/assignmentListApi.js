@@ -25,6 +25,17 @@ export const buildPersonnelTaskListParams = ({
   page,
   pageSize,
 }) => {
+  // FAB deep-link: pin đúng 1 task — bỏ các filter có thể loại nhầm
+  if (filters.task_id != null && filters.task_id !== '') {
+    return {
+      work_type: filters.work_type,
+      id: filters.task_id,
+      exclude_from_execution_plan: 1,
+      page: 1,
+      page_size: pageSize ?? pagination?.pageSize ?? 10,
+    }
+  }
+
   const params = {
     work_type: filters.work_type,
     building: filters.building || undefined,
@@ -114,7 +125,8 @@ export const fetchPersonnelTasksForExport = async (baseParams, {
   const { page, page_size, ordering, ...exportParams } = baseParams || {}
   const data = await getAllPaginatedData('/personnel/tasks/', {
     ...exportParams,
-    // Export không cần full staffing
+    // Cần daily_staffing để cột Tổng ngày công / Nhân sự/ngày chính xác
+    full: 1,
   }, {
     pageSize,
     maxPages,

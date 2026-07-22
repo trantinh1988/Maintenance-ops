@@ -292,8 +292,11 @@ def _collect_construction(user, since: Optional[datetime]) -> list[dict]:
     for w in qs.only(
         'id', 'name', 'building_name', 'system', 'status', 'start_date', 'end_date', 'updated_at',
     ):
+        code = (w.name or '').strip()
+        place = (w.building_name or '').strip()
+        title = f'{code} — {place}' if code and place else (code or place or f'#{w.id}')
         rows.append(_item(
-            'construction', w.id, TYPE_CONSTRUCTION, w.name, w.status,
+            'construction', w.id, TYPE_CONSTRUCTION, title, w.status,
             start_date=w.start_date,
             end_date=w.end_date,
             keywords=_keywords(w.building_name, w.system, w.name),
@@ -500,7 +503,20 @@ def _collect_incidents(user, since: Optional[datetime]) -> list[dict]:
     qs = Incident.objects.select_related('building', 'system_type')
     qs = _filter_updated(qs, since).order_by('-updated_at')[:MAX_PER_TYPE]
     rows = []
-    for inc in qs:
+    incidents = list(qs)
+    task_map: dict[int, int] = {}
+    if incidents:
+        for inc_id, task_id in (
+            PersonnelTask.objects.filter(
+                incident_id__in=[i.id for i in incidents],
+                work_type='incident',
+            )
+            .order_by('incident_id', '-updated_at', '-id')
+            .values_list('incident_id', 'id')
+        ):
+            if inc_id not in task_map:
+                task_map[inc_id] = task_id
+    for inc in incidents:
         building = getattr(inc.building, 'name', None)
         system = getattr(inc.system_type, 'name', None)
         code = (inc.title or '').strip()
@@ -511,6 +527,7 @@ def _collect_incidents(user, since: Optional[datetime]) -> list[dict]:
             keywords=_keywords(building, system, code),
             updated_at=inc.updated_at,
             search=code,
+            task_id=task_map.get(inc.id),
         ))
     return rows
 

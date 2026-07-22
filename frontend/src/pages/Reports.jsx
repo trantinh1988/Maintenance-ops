@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Card,
@@ -125,6 +125,18 @@ const getTodayDateRange = () => {
   return [today, today]
 }
 
+/** FAB: khớp dòng lịch với task_id đã chọn */
+function rowMatchesFocusTask(row, focusId) {
+  if (focusId == null || !row) return true
+  const fid = Number(focusId)
+  if (Number(row.task_id) === fid || Number(row.source_id) === fid) return true
+  const refs = row.task_refs
+  if (!Array.isArray(refs)) return false
+  return refs.some(
+    (tr) => Number(tr?.task_id) === fid || Number(tr?.source_id) === fid,
+  )
+}
+
 const CELL_NOWRAP = {
   display: 'block',
   overflow: 'hidden',
@@ -239,6 +251,8 @@ const Reports = () => {
   const [scheduleDetailLoading, setScheduleDetailLoading] = useState(false)
   const [scheduleDetailRecord, setScheduleDetailRecord] = useState(null)
   const scheduleDeepLinkRef = useRef(null)
+  /** FAB: pin đúng 1 task trên bảng lịch */
+  const [focusTaskId, setFocusTaskId] = useState(null)
   
   // Pre-load logo khi component mount
   useEffect(() => {
@@ -416,7 +430,7 @@ const Reports = () => {
     }
   }, [])
 
-  // FAB: ?task_id=&work_type= → mở Drawer Chi tiết (gom thông tin theo loại nguồn)
+  // FAB: ?task_id=&work_type= → mở Drawer Chi tiết + lọc đúng task trên bảng
   useEffect(() => {
     const sp = new URLSearchParams(location.search)
     const raw = sp.get('task_id')
@@ -430,6 +444,7 @@ const Reports = () => {
     const key = `${workType}:${taskId}`
     if (scheduleDeepLinkRef.current === key) return
     scheduleDeepLinkRef.current = key
+    setFocusTaskId(taskId)
     openScheduleTaskDetail(workType, taskId)
     sp.delete('task_id')
     const qs = sp.toString()
@@ -1702,8 +1717,16 @@ const Reports = () => {
     return true
   }
 
+  /** Dữ liệu bảng: khi FAB chọn 1 task thì chỉ hiện đúng dòng đó */
+  const displayReportData = useMemo(() => {
+    if (focusTaskId == null) return Array.isArray(reportData) ? reportData : []
+    return (Array.isArray(reportData) ? reportData : []).filter((r) =>
+      rowMatchesFocusTask(r, focusTaskId),
+    )
+  }, [reportData, focusTaskId])
+
   const getEmployeeExportData = () => (
-    Array.isArray(reportData) ? reportData.filter((r) => r && r.status !== 'paused') : []
+    Array.isArray(displayReportData) ? displayReportData.filter((r) => r && r.status !== 'paused') : []
   )
 
   const handleExportExcel = async () => {
@@ -3023,6 +3046,7 @@ const Reports = () => {
                     return
                   }
                 }
+                setFocusTaskId(null)
                 setDateRange(dates)
               }}
               disabledDate={(current) => {
@@ -3124,7 +3148,10 @@ const Reports = () => {
               placeholder="Chọn nhân viên"
               allowClear
               value={selectedUser}
-              onChange={setSelectedUser}
+              onChange={(v) => {
+                setFocusTaskId(null)
+                setSelectedUser(v)
+              }}
               showSearch
               filterOption={(input, option) =>
                 option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
@@ -3172,7 +3199,10 @@ const Reports = () => {
               placeholder="Chọn loại thực hiện"
               allowClear
               value={selectedWorkType}
-              onChange={setSelectedWorkType}
+              onChange={(v) => {
+                setFocusTaskId(null)
+                setSelectedWorkType(v)
+              }}
               showSearch
               filterOption={(input, option) =>
                 option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
@@ -3239,10 +3269,10 @@ const Reports = () => {
         bodyStyle={{ padding: '24px' }}
       >
         <div>
-          {reportData.length > 0 ? (
+          {displayReportData.length > 0 ? (
             <>
               {activeTab === 'employee' && selectedRowKeys.length > 0 && (() => {
-                const selectedRows = (Array.isArray(reportData) ? reportData : []).filter((r) => r && selectedRowKeys.includes(r.id))
+                const selectedRows = (Array.isArray(displayReportData) ? displayReportData : []).filter((r) => r && selectedRowKeys.includes(r.id))
                 const canPauseSelection = selectionCanPause(selectedRows)
                 const canUnpauseSelection = selectionCanUnpause(selectedRows)
                 return (
@@ -3345,13 +3375,13 @@ const Reports = () => {
                 columns={getReportColumns()}
                 dataSource={
                   activeTab === 'employee'
-                    ? [...reportData]
+                    ? [...displayReportData]
                         .sort((a, b) => (dayjs(b.execution_date).valueOf() || 0) - (dayjs(a.execution_date).valueOf() || 0))
                         .slice(
                           (pagination.current - 1) * pagination.pageSize,
                           pagination.current * pagination.pageSize
                         )
-                    : reportData.slice(
+                    : displayReportData.slice(
                         (pagination.current - 1) * pagination.pageSize,
                         pagination.current * pagination.pageSize
                       )
@@ -3388,8 +3418,8 @@ const Reports = () => {
                 <span style={{ color: 'rgba(0,0,0,0.65)' }}>
                   {(pagination.current - 1) * pagination.pageSize + 1}-{Math.min(
                     pagination.current * pagination.pageSize,
-                    reportData.length
-                  )} của {reportData.length} bản ghi
+                    displayReportData.length
+                  )} của {displayReportData.length} bản ghi
                 </span>
                 <Space>
                   <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
@@ -3415,11 +3445,11 @@ const Reports = () => {
                     Trước
                   </Button>
                   <span style={{ fontSize: 14 }}>
-                    Trang {pagination.current} / {Math.max(1, Math.ceil(reportData.length / pagination.pageSize))}
+                    Trang {pagination.current} / {Math.max(1, Math.ceil(displayReportData.length / pagination.pageSize))}
                   </span>
                   <Button
                     size="small"
-                    disabled={pagination.current >= Math.ceil(reportData.length / pagination.pageSize)}
+                    disabled={pagination.current >= Math.ceil(displayReportData.length / pagination.pageSize)}
                     onClick={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
                   >
                     Sau

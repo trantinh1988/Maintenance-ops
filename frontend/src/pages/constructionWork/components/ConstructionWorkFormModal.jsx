@@ -1,79 +1,9 @@
-import { Drawer, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography, Tag, Space } from 'antd'
-import { PaperClipOutlined, CloseOutlined } from '@ant-design/icons'
-import dayjs from 'dayjs'
+import { Drawer, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography, Space } from 'antd'
+import { PaperClipOutlined } from '@ant-design/icons'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
 
 const { TextArea } = Input
 const { Text } = Typography
-
-/** Chọn nhiều ngày tạm ngưng (không liên tiếp) trong khoảng thực hiện. */
-const ExcludedDatesField = ({ value = [], onChange, startDate, endDate }) => {
-  const dates = (Array.isArray(value) ? value : [])
-    .map((d) => (dayjs.isDayjs(d) ? d : dayjs(d)))
-    .filter((d) => d.isValid())
-    .sort((a, b) => a.valueOf() - b.valueOf())
-
-  const keys = new Set(dates.map((d) => d.format('YYYY-MM-DD')))
-
-  const disabledDate = (current) => {
-    if (!current) return false
-    if (startDate && dayjs(startDate).isValid() && current.isBefore(dayjs(startDate), 'day')) {
-      return true
-    }
-    if (endDate && dayjs(endDate).isValid() && current.isAfter(dayjs(endDate), 'day')) {
-      return true
-    }
-    return keys.has(current.format('YYYY-MM-DD'))
-  }
-
-  const handleAdd = (date) => {
-    if (!date || !dayjs.isDayjs(date) || !date.isValid()) return
-    const key = date.format('YYYY-MM-DD')
-    if (keys.has(key)) return
-    onChange?.([...dates, date.startOf('day')])
-  }
-
-  const handleRemove = (key) => {
-    onChange?.(dates.filter((d) => d.format('YYYY-MM-DD') !== key))
-  }
-
-  return (
-    <div>
-      <DatePicker
-        style={{ width: '100%' }}
-        format="DD/MM/YYYY"
-        placeholder="Chọn ngày tạm ngưng"
-        disabledDate={disabledDate}
-        onChange={handleAdd}
-        value={null}
-        allowClear={false}
-      />
-      {dates.length > 0 && (
-        <Space size={[4, 4]} wrap style={{ marginTop: 8 }}>
-          {dates.map((d) => {
-            const key = d.format('YYYY-MM-DD')
-            return (
-              <Tag
-                key={key}
-                closable
-                closeIcon={<CloseOutlined />}
-                onClose={(e) => {
-                  e.preventDefault()
-                  handleRemove(key)
-                }}
-              >
-                {d.format('DD/MM/YYYY')}
-              </Tag>
-            )
-          })}
-        </Space>
-      )}
-      <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
-        Ngày không thực hiện trong khoảng bắt đầu → kết thúc (Timeline / Lịch công tác bỏ qua các ngày này).
-      </Text>
-    </div>
-  )
-}
 
 const filterSuggestOption = (inputValue, option) =>
   String(option?.value ?? '')
@@ -227,26 +157,6 @@ const ConstructionWorkFormModal = ({
             </Form.Item>
           </Col>
         </Row>
-
-        <Form.Item
-          noStyle
-          shouldUpdate={(prev, next) =>
-            prev.start_date !== next.start_date || prev.end_date !== next.end_date
-          }
-        >
-          {({ getFieldValue }) => (
-            <Form.Item
-              name="excluded_dates"
-              label="Ngày tạm ngưng"
-              style={{ marginBottom: 8 }}
-            >
-              <ExcludedDatesField
-                startDate={getFieldValue('start_date')}
-                endDate={getFieldValue('end_date')}
-              />
-            </Form.Item>
-          )}
-        </Form.Item>
 
         <Form.Item name="description" label="Mô tả" style={{ marginBottom: 8 }}>
           <TextArea rows={2} placeholder="Nhập mô tả công việc" />
