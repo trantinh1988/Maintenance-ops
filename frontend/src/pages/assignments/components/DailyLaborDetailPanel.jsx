@@ -48,25 +48,41 @@ const DailyLaborDetailPanel = ({ record, users = [], defaultOpen = false }) => {
                 {
                   title: 'Ngày',
                   dataIndex: 'dateLabel',
-                  width: 110,
+                  width: 100,
                   render: (_, row) => `Ngày ${row.shortLabel}`,
                 },
                 {
                   title: 'Nhân sự',
                   dataIndex: 'names',
+                  render: (_, row) =>
+                    (row.people || []).length > 0 ? (
+                      <div>
+                        {(row.people || []).map((p) => (
+                          <div key={`${row.workDate}-${p.userId}`}>
+                            {p.displayName}
+                            <span style={{ color: '#8c8c8c', marginLeft: 6 }}>
+                              {formatPersonDaysNumber(p.weight)} NC
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      row.names
+                    ),
+                },
+                {
+                  title: 'Ca',
+                  key: 'shifts',
+                  width: 72,
+                  align: 'center',
+                  render: (_, row) =>
+                    (row.people || []).map((p) => p.shiftShort).join(' · ') || '—',
                 },
                 {
                   title: 'Số NS',
                   dataIndex: 'headcount',
                   width: 64,
                   align: 'center',
-                },
-                {
-                  title: 'Hệ số',
-                  dataIndex: 'weight',
-                  width: 64,
-                  align: 'center',
-                  render: (v) => formatPersonDaysNumber(v),
                 },
                 {
                   title: 'Ngày công',

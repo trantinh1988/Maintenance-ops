@@ -1,9 +1,7 @@
-"""Hệ số ngày công theo ca Sáng / Chiều (Điều phối + Hạng mục nhỏ).
+"""Hệ số ngày công theo ca Sáng / Chiều / Full (Điều phối + Hạng mục nhỏ).
 
-Quy tắc:
-- Chỉ sáng (kết thúc <= 13:00): 0.5
-- Chỉ chiều (bắt đầu >= 13:00): 0.5
-- Từ sáng kéo sau 13:00 (start < 13:00 và end > 13:00): 1.0
+- shift trên từng hàng NV×ngày: full=1.0, am=0.5, pm=0.5
+- Fallback theo thời gian Task (clip ngày + mốc 13:00) khi suy ca mặc định / backfill
 """
 from __future__ import annotations
 
@@ -13,6 +11,28 @@ from typing import Optional, Tuple
 from django.utils import timezone
 
 SHIFT_NOON_MINUTES = 13 * 60  # 13:00
+SHIFT_FULL = 'full'
+SHIFT_AM = 'am'
+SHIFT_PM = 'pm'
+VALID_SHIFTS = frozenset({SHIFT_FULL, SHIFT_AM, SHIFT_PM})
+SHIFT_WEIGHT = {
+    SHIFT_FULL: 1.0,
+    SHIFT_AM: 0.5,
+    SHIFT_PM: 0.5,
+}
+
+
+def weight_from_shift(shift: Optional[str]) -> float:
+    if not shift:
+        return 1.0
+    return float(SHIFT_WEIGHT.get(str(shift).lower(), 1.0))
+
+
+def normalize_shift(value, *, default: str = SHIFT_FULL) -> str:
+    raw = str(value or '').strip().lower()
+    if raw in VALID_SHIFTS:
+        return raw
+    return default
 
 
 def to_local_datetime(value) -> Optional[datetime]:
@@ -42,7 +62,7 @@ def to_local_datetime(value) -> Optional[datetime]:
 
 
 def get_shift_day_weight(day_start: datetime, day_end: datetime) -> float:
-    """Hệ số ca cho một đoạn thời gian trong cùng một ngày lịch."""
+    """Hệ số ca suy từ khoảng giờ trong một ngày lịch (fallback)."""
     if day_start is None or day_end is None:
         return 1.0
     if day_end < day_start:
@@ -91,3 +111,19 @@ def weight_for_work_date(
 ) -> float:
     day_start, day_end = clip_range_to_work_date(range_start, range_end, work_date)
     return get_shift_day_weight(day_start, day_end)
+
+
+def infer_shift_for_work_date(
+    work_date: date,
+    range_start: Optional[datetime],
+    range_end: Optional[datetime],
+) -> str:
+    """Suy ca mặc định từ thời gian Task cho một ngày."""
+    weight = weight_for_work_date(work_date, range_start, range_end)
+    if weight >= 1.0:
+        return SHIFT_FULL
+    day_start, day_end = clip_range_to_work_date(range_start, range_end, work_date)
+    start_mins = day_start.hour * 60 + day_start.minute
+    if start_mins >= SHIFT_NOON_MINUTES:
+        return SHIFT_PM
+    return SHIFT_AM

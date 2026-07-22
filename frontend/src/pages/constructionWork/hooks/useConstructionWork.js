@@ -26,6 +26,7 @@ import {
   daysToCheckedMap,
   seedCheckedForRange,
   pruneCheckedToDates,
+  inferShiftForWorkDate,
 } from '../../assignments/staffingUtils'
 
 /** Vai trò được chọn làm Người phụ trách (Hạng mục nhỏ) */
@@ -415,11 +416,19 @@ export function useConstructionWork() {
     const end = normalizeDateForForm(record.end_date, 17)
     const dateCols = enumerateTaskDates(start, end || start)
     const dailyDays = record.daily_staffing?.days
-    const hasDaily = Array.isArray(dailyDays) && dailyDays.some((d) => (d.user_ids || []).length > 0)
+    const hasDaily = Array.isArray(dailyDays) && dailyDays.some(
+      (d) => (d.assignments || []).length > 0 || (d.user_ids || []).length > 0,
+    )
     if (hasDaily) {
-      setDailyStaffingChecked(daysToCheckedMap(dailyDays))
+      setDailyStaffingChecked(
+        daysToCheckedMap(dailyDays, { rangeStart: start, rangeEnd: end || start }),
+      )
     } else {
-      setDailyStaffingChecked(seedCheckedForRange(resolveEmployeeIds(record), dateCols))
+      setDailyStaffingChecked(
+        seedCheckedForRange(resolveEmployeeIds(record), dateCols, (d) =>
+          inferShiftForWorkDate(d, start, end || start),
+        ),
+      )
     }
   }
 

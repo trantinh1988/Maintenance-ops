@@ -56,6 +56,7 @@ import {
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import { filterTechnicianUsers } from '../utils/rolePermissions'
 import { expandTasksByCalendarDay } from '../utils/scheduleExpandUtils'
+import { formatNameWithShift } from './assignments/staffingUtils'
 import { reportsCacheManager } from '../utils/reportsCacheManager'
 import { sortByDateNewestFirst, processInChunks, debounce } from '../utils/reportsOptimizations'
 import { lazyFetchDataSources } from '../utils/reportsFetchLogic'
@@ -1266,7 +1267,11 @@ const Reports = () => {
           seenRowKeys.add(rowKey)
 
             const userNames = assignments.length > 0
-              ? assignments.map(a => ({ user_id: a.user_id, user_name: a.user_name }))
+              ? assignments.map(a => ({
+                  user_id: a.user_id,
+                  user_name: a.user_name,
+                  shift: a.shift || null,
+                }))
               : []
 
           // Đội ngoài không gắn OT — chỉ badge OT khi có ít nhất 1 NV Kỹ thuật
@@ -1464,10 +1469,14 @@ const Reports = () => {
               const uid = u?.user_id || u?.user
               const uname = u?.user_name || null
               if (uid == null) return
-              if (!userSet.has(uid)) userSet.set(uid, uname)
+              if (!userSet.has(uid)) userSet.set(uid, { user_name: uname, shift: u?.shift || null })
             })
           })
-          const user_names = Array.from(userSet.entries()).map(([uid, uname]) => ({ user_id: uid, user_name: uname }))
+          const user_names = Array.from(userSet.entries()).map(([uid, info]) => ({
+            user_id: uid,
+            user_name: info?.user_name ?? info,
+            shift: info?.shift || null,
+          }))
           return {
             ...g,
             so_thu_tu_dot_list: Array.isArray(g.so_thu_tu_dot_list)
@@ -1911,7 +1920,9 @@ const Reports = () => {
         if (Array.isArray(userNamesArray) && userNamesArray.length > 0) {
           return userNamesArray
             .map((u) => {
-              if (typeof u === 'object' && u !== null && u.user_name) return u.user_name
+              if (typeof u === 'object' && u !== null && u.user_name) {
+                return formatNameWithShift(u.user_name, u.shift)
+              }
               if (typeof u === 'string' && u.trim()) return u.trim()
               return null
             })

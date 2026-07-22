@@ -6,6 +6,7 @@ import {
   isOffDayDate,
   normalizeDateSet,
 } from './sundayOvertimeUtils'
+import { normalizeShift, SHIFT_FULL } from '../pages/assignments/staffingUtils'
 
 function buildDayRowTimes(dayDate, i, calendarDays, task) {
   const { businessHourStart, businessHourEnd } = getWorkScheduleConfig()
@@ -48,12 +49,56 @@ function buildDayRowTimes(dayDate, i, calendarDays, task) {
   return { rowStart, rowEnd }
 }
 
+function dayHasStaffing(day) {
+  if (!day) return false
+  if (Array.isArray(day.assignments) && day.assignments.length > 0) return true
+  if (Array.isArray(day.user_ids) && day.user_ids.length > 0) return true
+  return false
+}
+
+/** Map daily_staffing.days → assignments[{user_id, user_name, shift}] theo ngày. */
+function buildUsersByDate(dailyDays) {
+  const usersByDate = {}
+  ;(dailyDays || []).forEach((day) => {
+    if (!day?.work_date) return
+    const namesById = {}
+    ;(day.users || []).forEach((u) => {
+      if (u?.id != null) {
+        namesById[u.id] = { name: u.name, shift: normalizeShift(u.shift, SHIFT_FULL) }
+      }
+    })
+
+    if (Array.isArray(day.assignments) && day.assignments.length > 0) {
+      usersByDate[day.work_date] = day.assignments
+        .map((a) => {
+          const uid = a?.user_id ?? a?.id
+          if (uid == null) return null
+          const fromUsers = namesById[uid]
+          return {
+            user_id: uid,
+            user_name: a?.name || fromUsers?.name || null,
+            shift: normalizeShift(a?.shift ?? fromUsers?.shift, SHIFT_FULL),
+          }
+        })
+        .filter(Boolean)
+      return
+    }
+
+    usersByDate[day.work_date] = (day.user_ids || []).map((uid) => ({
+      user_id: uid,
+      user_name: namesById[uid]?.name || null,
+      shift: namesById[uid]?.shift || SHIFT_FULL,
+    }))
+  })
+  return usersByDate
+}
+
 /**
  * Expand tasks theo từng ngày lịch.
  * - Ngày nghỉ (mặc định CN): luôn hiển thị, tự gắn ngoài giờ
  * - Ngày hành chính (T2–T7): tự gắn ngoài giờ nếu giờ thực hiện ngoài khung HC
  * - excluded_dates / status paused: đánh dấu tạm ngưng — không gắn icon OT
- * - daily_staffing.days: gán assignments đúng theo ngày (Điều phối)
+ * - daily_staffing.days: gán assignments đúng theo ngày (Điều phối), kèm shift
  */
 export function expandTasksByCalendarDay(tasks) {
   const expandedData = []
@@ -78,21 +123,8 @@ export function expandTasksByCalendarDay(tasks) {
     const calendarDays = endDay.diff(startDay, 'day') + 1
 
     const dailyDays = task?.daily_staffing?.days
-    const hasDaily = Array.isArray(dailyDays) && dailyDays.some((d) => (d.user_ids || []).length > 0)
-    const usersByDate = {}
-    if (hasDaily) {
-      dailyDays.forEach((day) => {
-        if (!day?.work_date) return
-        const namesById = {}
-        ;(day.users || []).forEach((u) => {
-          if (u?.id != null) namesById[u.id] = u.name
-        })
-        usersByDate[day.work_date] = (day.user_ids || []).map((uid) => ({
-          user_id: uid,
-          user_name: namesById[uid] || null,
-        }))
-      })
-    }
+    const hasDaily = Array.isArray(dailyDays) && dailyDays.some(dayHasStaffing)
+    const usersByDate = hasDaily ? buildUsersByDate(dailyDays) : {}
 
     const assignmentsForDay = (dayStr) => {
       if (!hasDaily) return undefined

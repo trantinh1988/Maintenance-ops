@@ -18,6 +18,7 @@ import {
   INCIDENT_PRIORITY_LABELS,
   INCIDENT_STATUS_LABELS,
 } from '../../../constants/incidentRepairLabels'
+import { formatNameWithShift } from '../../assignments/staffingUtils'
 
 const { Text, Paragraph } = Typography
 
@@ -176,7 +177,7 @@ export default function ScheduleTaskDetailDrawer({
                   <Space size={[4, 4]} wrap>
                     {employees.map((u, idx) => (
                       <Tag key={`${u.user_id || idx}-${u.user_name}`} color="green" icon={<UserOutlined />}>
-                        {u.user_name || u}
+                        {typeof u === 'string' ? u : formatNameWithShift(u.user_name, u.shift)}
                       </Tag>
                     ))}
                   </Space>

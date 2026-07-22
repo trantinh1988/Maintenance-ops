@@ -36,7 +36,15 @@ export const DetailNote = ({ children }) => {
 
 export const DetailPeople = ({ names = [], emptyText = 'Chưa phân công' }) => {
   const list = (Array.isArray(names) ? names : [names])
-    .map((u) => (typeof u === 'string' ? u : u?.user_name || u?.name))
+    .map((u) => {
+      if (typeof u === 'string') return u
+      if (!u) return null
+      const base = u.user_name || u.name
+      if (!base) return null
+      if (!u.shift) return base
+      const badge = u.shift === 'am' ? 'S' : u.shift === 'pm' ? 'C' : u.shift === 'full' ? 'F' : null
+      return badge ? `${base} (${badge})` : base
+    })
     .filter(Boolean)
 
   if (!list.length) {

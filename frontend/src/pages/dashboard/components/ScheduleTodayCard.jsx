@@ -8,6 +8,7 @@ import {
   WORK_TYPE_LABELS,
   renderScheduleStatusTag,
 } from '../utils/statusLabels'
+import { formatNameWithShift } from '../../assignments/staffingUtils'
 
 const ScheduleTodayCard = ({
   items = [],
@@ -92,7 +93,15 @@ const ScheduleTodayCard = ({
                         </div>
                         {item.user_names && item.user_names.length > 0 && (
                           <div style={{ fontSize: 12, color: '#666', fontWeight: 500 }}>
-                            Nhân viên: {item.user_names.map((u) => u.user_name || u).filter(Boolean).join(', ')}
+                            Nhân viên:{' '}
+                            {item.user_names
+                              .map((u) =>
+                                typeof u === 'string'
+                                  ? u
+                                  : formatNameWithShift(u.user_name, u.shift),
+                              )
+                              .filter(Boolean)
+                              .join(', ')}
                           </div>
                         )}
                       </div>

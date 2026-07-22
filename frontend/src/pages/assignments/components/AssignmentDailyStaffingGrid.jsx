@@ -1,15 +1,22 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, Checkbox, Popconfirm, Select, Space, Table } from 'antd'
+import { Alert, Button, Popconfirm, Select, Space, Table, Tooltip } from 'antd'
 import { CopyOutlined, DeleteOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { enumerateTaskDates } from '../staffingUtils'
+import {
+  enumerateTaskDates,
+  getCellShift,
+  nextShiftInCycle,
+  SHIFT_LABEL_FULL,
+  SHIFT_LABEL_SHORT,
+  weightFromShift,
+} from '../staffingUtils'
 import './assignmentDailyStaffing.css'
 
 const fmtDayHeader = (d) => dayjs(d).format('DD/MM')
 
 /**
- * Lưới phân công NV theo ngày — controlled (lưu cùng form drawer).
- * checked: Map<userId, Set<dateStr>>
+ * Lưới phân công NV theo ngày — controlled.
+ * checked: Map<userId, Map<dateStr, shift>>  shift = am|pm|full
  */
 const AssignmentDailyStaffingGrid = ({
   startDate,
@@ -18,6 +25,7 @@ const AssignmentDailyStaffingGrid = ({
   checked,
   onChange,
   canEdit = true,
+  defaultShiftForDate,
 }) => {
   const [extraUserIds, setExtraUserIds] = useState([])
   const [removedUserIds, setRemovedUserIds] = useState([])
@@ -56,15 +64,26 @@ const AssignmentDailyStaffingGrid = ({
     return Array.from(ids).sort((a, b) => a - b)
   }, [checked, extraUserIds, removedUserIds])
 
-  const toggleCell = (userId, dateStr) => {
+  const getRowMap = (checkedMap, userId) => {
+    const id = Number(userId)
+    return checkedMap?.get(id) ?? checkedMap?.get(userId) ?? null
+  }
+
+  const cycleCell = (userId, dateStr) => {
     if (!canEdit) return
+    const id = Number(userId)
+    // Giữ hàng NV trên lưới kể cả khi xóa hết ca — chỉ nút Xóa mới bỏ NV.
+    setExtraUserIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
     setChecked((prev) => {
       const next = new Map(prev)
-      const set = new Set(next.get(userId) || [])
-      if (set.has(dateStr)) set.delete(dateStr)
-      else set.add(dateStr)
-      if (set.size) next.set(userId, set)
-      else next.delete(userId)
+      const row = new Map(getRowMap(next, id) || [])
+      const current = row.get(dateStr) || null
+      const upcoming = nextShiftInCycle(current)
+      if (!upcoming) row.delete(dateStr)
+      else row.set(dateStr, upcoming)
+      // Xóa key cũ (string) nếu có để tránh lệch id
+      next.delete(userId)
+      next.set(id, row)
       return next
     })
   }
@@ -77,10 +96,10 @@ const AssignmentDailyStaffingGrid = ({
         const prevDate = dateColumns[i - 1]
         const curDate = dateColumns[i]
         rowUserIds.forEach((uid) => {
-          if (next.get(uid)?.has(prevDate)) {
-            if (!next.has(uid)) next.set(uid, new Set())
-            next.get(uid).add(curDate)
-          }
+          const shift = getCellShift(next, uid, prevDate)
+          if (!shift) return
+          if (!next.has(uid)) next.set(uid, new Map())
+          next.get(uid).set(curDate, shift)
         })
       }
       return next
@@ -90,7 +109,15 @@ const AssignmentDailyStaffingGrid = ({
   const dailyTotals = useMemo(() => {
     const totals = {}
     dateColumns.forEach((d) => {
-      totals[d] = rowUserIds.filter((uid) => checked?.get(uid)?.has(d)).length
+      let headcount = 0
+      let personDays = 0
+      rowUserIds.forEach((uid) => {
+        const shift = getCellShift(checked, uid, d)
+        if (!shift) return
+        headcount += 1
+        personDays += weightFromShift(shift)
+      })
+      totals[d] = { headcount, personDays: Math.round(personDays * 100) / 100 }
     })
     return totals
   }, [dateColumns, rowUserIds, checked])
@@ -136,15 +163,27 @@ const AssignmentDailyStaffingGrid = ({
     ...dateColumns.map((d) => ({
       title: fmtDayHeader(d),
       key: d,
-      width: 48,
+      width: 44,
       align: 'center',
-      render: (_, row) => (
-        <Checkbox
-          checked={checked?.get(row.userId)?.has(d) || false}
-          disabled={!canEdit}
-          onChange={() => toggleCell(row.userId, d)}
-        />
-      ),
+      render: (_, row) => {
+        const shift = getCellShift(checked, row.userId, d)
+        const label = shift ? SHIFT_LABEL_SHORT[shift] : '·'
+        const tip = shift
+          ? `${SHIFT_LABEL_FULL[shift]} (${weightFromShift(shift)})`
+          : 'Click: F → S → C → trống'
+        return (
+          <Tooltip title={tip}>
+            <button
+              type="button"
+              className={`assignment-shift-cell assignment-shift-cell--${shift || 'empty'}`}
+              disabled={!canEdit}
+              onClick={() => cycleCell(row.userId, d)}
+            >
+              {label}
+            </button>
+          </Tooltip>
+        )
+      },
     })),
     ...(canEdit
       ? [{
@@ -177,6 +216,8 @@ const AssignmentDailyStaffingGrid = ({
           {dayjs(startDate).format('DD/MM/YYYY')}
           {' — '}
           {dayjs(endDate || startDate).format('DD/MM/YYYY')}
+          {' · '}
+          S=Sáng 0.5 · C=Chiều 0.5 · F=Full 1
         </div>
         {canEdit && dateColumns.length > 1 && (
           <Space>
@@ -192,7 +233,7 @@ const AssignmentDailyStaffingGrid = ({
         size="small"
         bordered
         pagination={false}
-        scroll={{ x: 150 + dateColumns.length * 48 + (canEdit ? 40 : 0), y: 220 }}
+        scroll={{ x: 150 + dateColumns.length * 44 + (canEdit ? 40 : 0), y: 220 }}
         columns={columns}
         dataSource={dataSource}
         locale={{ emptyText: 'Thêm nhân viên vào lưới bên dưới' }}
@@ -200,11 +241,16 @@ const AssignmentDailyStaffingGrid = ({
           <Table.Summary fixed>
             <Table.Summary.Row>
               <Table.Summary.Cell index={0}>
-                <strong>Tổng</strong>
+                <strong>Tổng NS / NC</strong>
               </Table.Summary.Cell>
               {dateColumns.map((d, i) => (
                 <Table.Summary.Cell key={d} index={i + 1} align="center">
-                  <strong>{dailyTotals[d] || 0}</strong>
+                  <strong>
+                    {dailyTotals[d]?.headcount || 0}
+                    <span style={{ opacity: 0.65, fontWeight: 500 }}>
+                      /{dailyTotals[d]?.personDays || 0}
+                    </span>
+                  </strong>
                 </Table.Summary.Cell>
               ))}
               {canEdit ? <Table.Summary.Cell index={dateColumns.length + 1} /> : null}
@@ -235,6 +281,20 @@ const AssignmentDailyStaffingGrid = ({
               if (id && !extraUserIds.includes(id) && !rowUserIds.includes(id)) {
                 setRemovedUserIds((prev) => prev.filter((x) => x !== id))
                 setExtraUserIds((prev) => [...prev, id])
+                // Seed ca mặc định cho NV mới trên mọi cột ngày
+                setChecked((prev) => {
+                  const next = new Map(prev)
+                  const dateMap = new Map()
+                  dateColumns.forEach((d) => {
+                    const shift =
+                      typeof defaultShiftForDate === 'function'
+                        ? defaultShiftForDate(d)
+                        : 'full'
+                    dateMap.set(d, shift || 'full')
+                  })
+                  next.set(id, dateMap)
+                  return next
+                })
               }
             }}
           />

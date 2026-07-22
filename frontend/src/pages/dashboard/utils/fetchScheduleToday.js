@@ -326,6 +326,7 @@ export async function fetchScheduleToday({ backoffUntilRef } = {}) {
           ? assignments.map((a) => ({
               user_id: a.user_id,
               user_name: a.user_name,
+              shift: a.shift || null,
             }))
           : []
 
@@ -368,6 +369,7 @@ export async function fetchScheduleToday({ backoffUntilRef } = {}) {
           existing.user_names.push({
             user_id: userId,
             user_name: a.user_name,
+            shift: a.shift || null,
           })
         }
       })

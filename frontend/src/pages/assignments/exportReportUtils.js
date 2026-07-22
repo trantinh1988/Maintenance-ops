@@ -1,5 +1,14 @@
 import dayjs from 'dayjs'
-import { formatStaffingLaborStats, formatPersonDaysNumber, weightForWorkDate } from './staffingUtils'
+import {
+  formatStaffingLaborStats,
+  formatPersonDaysNumber,
+  weightFromShift,
+  SHIFT_LABEL_FULL,
+  SHIFT_LABEL_SHORT,
+  formatNameWithShift,
+  normalizeShift,
+  assignmentsFromStaffingDays,
+} from './staffingUtils'
 
 export const COMPANY_NAME = 'Công Ty TNHH TV TM DV Gia Bảo'
 export const COMPANY_HOTLINE = '028 6264 8569'
@@ -56,8 +65,7 @@ export const summarizeLaborExports = (records, mapRecord) => {
 export const csvEscape = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
 
 /**
- * Chi tiết nhân sự theo từng ngày từ daily_staffing.
- * VD: { dateLabel: '20/07/2026', shortLabel: '20/07', names: 'A, B', weight: 0.5, personDays: 1 }
+ * Chi tiết nhân sự theo từng ngày từ daily_staffing (kèm ca S/C/F từng NV).
  */
 export const getDailyStaffingDetailRows = (record, { users = [] } = {}) => {
   const days = record?.daily_staffing?.days || []
@@ -75,33 +83,93 @@ export const getDailyStaffingDetailRows = (record, { users = [] } = {}) => {
     if (id != null && a?.user_name) usersById.set(Number(id), a.user_name)
   })
 
-  return days
-    .map((day) => {
-      const fromUsers = (day.users || []).map((u) => u?.name).filter(Boolean)
-      const names =
-        fromUsers.length > 0
-          ? fromUsers
-          : (day.user_ids || [])
-              .map((id) => usersById.get(Number(id)) || `User ${id}`)
-              .filter(Boolean)
-      if (!names.length) return null
-      const workDate = day.work_date
-      if (!workDate || !dayjs(workDate).isValid()) return null
+  const labor = formatStaffingLaborStats(record?.daily_staffing, {
+    startDate: rangeStart,
+    endDate: rangeEnd,
+  })
+
+  if (labor.dayRows?.length) {
+    return labor.dayRows.map((day) => {
+      const workDate = day.workDate
       const shortLabel = dayjs(workDate).format('DD/MM')
       const dateLabel = dayjs(workDate).format('DD/MM/YYYY')
-      const namesText = names.join(', ')
-      const headcount = names.length
-      const weight = weightForWorkDate(workDate, rangeStart, rangeEnd)
-      const personDays = Math.round(headcount * weight * 100) / 100
+      const people = (day.assignments || []).map((a) => {
+        const name =
+          a.name ||
+          usersById.get(Number(a.userId)) ||
+          `User ${a.userId}`
+        const shift = normalizeShift(a.shift)
+        return {
+          userId: a.userId,
+          name,
+          shift,
+          shiftLabel: SHIFT_LABEL_FULL[shift] || 'Full',
+          shiftShort: SHIFT_LABEL_SHORT[shift] || 'F',
+          weight: weightFromShift(shift),
+          displayName: formatNameWithShift(name, shift),
+        }
+      })
+      const namesText = people.map((p) => p.displayName).join(', ')
       return {
         workDate,
         shortLabel,
         dateLabel,
         names: namesText,
-        headcount,
-        weight,
+        people,
+        headcount: day.headcount,
+        weight: day.weight,
+        personDays: day.personDays,
+        line: `Ngày ${shortLabel}: ${namesText} → ${formatPersonDaysNumber(day.personDays)} NC`,
+      }
+    })
+  }
+
+  // Fallback nếu chưa có dayRows (legacy)
+  const assignmentRows = assignmentsFromStaffingDays(days)
+  if (!assignmentRows.length) return []
+
+  const byDate = new Map()
+  assignmentRows.forEach((row) => {
+    if (!byDate.has(row.workDate)) {
+      byDate.set(row.workDate, [])
+    }
+    byDate.get(row.workDate).push(row)
+  })
+
+  return [...byDate.entries()]
+    .map(([workDate, rows]) => {
+      if (!workDate || !dayjs(workDate).isValid()) return null
+      const shortLabel = dayjs(workDate).format('DD/MM')
+      const dateLabel = dayjs(workDate).format('DD/MM/YYYY')
+      const people = rows.map((a) => {
+        const name = a.name || usersById.get(Number(a.userId)) || `User ${a.userId}`
+        const shift = normalizeShift(a.shift)
+        return {
+          userId: a.userId,
+          name,
+          shift,
+          shiftLabel: SHIFT_LABEL_FULL[shift] || 'Full',
+          shiftShort: SHIFT_LABEL_SHORT[shift] || 'F',
+          weight: weightFromShift(shift),
+          displayName: formatNameWithShift(name, shift),
+        }
+      })
+      const personDays =
+        Math.round(people.reduce((sum, p) => sum + p.weight, 0) * 100) / 100
+      const namesText = people.map((p) => p.displayName).join(', ')
+      return {
+        workDate,
+        shortLabel,
+        dateLabel,
+        names: namesText,
+        people,
+        headcount: people.length,
+        weight:
+          people.length > 0
+            ? Math.round((personDays / people.length) * 100) / 100
+            : 0,
         personDays,
-        line: `Ngày ${shortLabel}: ${namesText} (hệ số ${formatPersonDaysNumber(weight)} → ${formatPersonDaysNumber(personDays)} NC)`,
+        line: `Ngày ${shortLabel}: ${namesText} → ${formatPersonDaysNumber(personDays)} NC`,
       }
     })
     .filter(Boolean)
@@ -122,12 +190,14 @@ export const buildDailyDetailBlockHtml = (record, { users = [], title } = {}) =>
   const body = rows
     .map(
       (r) =>
-        `<tr><td class="num" style="width:18%">${escapeHtml(r.dateLabel)}</td><td>${escapeHtml(r.names)}</td><td class="num" style="width:10%">${r.headcount}</td><td class="num" style="width:10%">${escapeHtml(formatPersonDaysNumber(r.weight))}</td><td class="num" style="width:12%">${escapeHtml(formatPersonDaysNumber(r.personDays))}</td></tr>`,
+        `<tr><td class="num" style="width:16%">${escapeHtml(r.dateLabel)}</td><td>${escapeHtml(r.names)}</td><td class="num" style="width:10%">${r.headcount}</td><td class="num" style="width:10%">${escapeHtml(
+          (r.people || []).map((p) => p.shiftShort).join('·') || '—',
+        )}</td><td class="num" style="width:12%">${escapeHtml(formatPersonDaysNumber(r.personDays))}</td></tr>`,
     )
     .join('')
   return `<div class="block-title">${escapeHtml(heading)}</div>
     <table class="daily-table">
-      <thead><tr><th>Ngày</th><th>Nhân sự</th><th>Số NS</th><th>Hệ số</th><th>Ngày công</th></tr></thead>
+      <thead><tr><th>Ngày</th><th>Nhân sự</th><th>Số NS</th><th>Ca</th><th>Ngày công</th></tr></thead>
       <tbody>${body}</tbody>
     </table>`
 }
@@ -164,13 +234,13 @@ export const appendDailyDetailCsvLines = (lines, records, { users = [], getTitle
         ? getTitle(record, index)
         : `#${index + 1} — ${record.building_name || record.name || `Bản ghi ${record.id || index + 1}`}`
     lines.push(csvEscape(title))
-    lines.push([csvEscape('Ngày'), csvEscape('Nhân sự'), csvEscape('Số NS'), csvEscape('Hệ số'), csvEscape('Ngày công')].join(','))
+    lines.push([csvEscape('Ngày'), csvEscape('Nhân sự'), csvEscape('Số NS'), csvEscape('Ca'), csvEscape('Ngày công')].join(','))
     rows.forEach((r) => {
       lines.push([
         csvEscape(r.dateLabel),
         csvEscape(r.names),
         csvEscape(r.headcount),
-        csvEscape(formatPersonDaysNumber(r.weight)),
+        csvEscape((r.people || []).map((p) => p.shiftShort).join('·') || '—'),
         csvEscape(formatPersonDaysNumber(r.personDays)),
       ].join(','))
     })

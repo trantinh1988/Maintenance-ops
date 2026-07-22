@@ -44,6 +44,7 @@ import {
   pruneCheckedToDates,
   hasAnyDailyAssignment,
   formatPersonDaysNumber,
+  inferShiftForWorkDate,
 } from './assignments/staffingUtils'
 import {
   COMPANY_NAME,
@@ -579,8 +580,14 @@ const Assignments = () => {
     })
 
     const dateCols = enumerateTaskDates(normExecDate, normEndDate || normExecDate)
+    const rangeStart = normExecDate
+    const rangeEnd = normEndDate || normExecDate
     // List API không còn embed daily_staffing — seed tạm từ assignments, rồi hydrate từ endpoint riêng
-    setDailyStaffingChecked(seedCheckedForRange(assignedUserIds, dateCols))
+    setDailyStaffingChecked(
+      seedCheckedForRange(assignedUserIds, dateCols, (d) =>
+        inferShiftForWorkDate(d, rangeStart, rangeEnd),
+      ),
+    )
 
     setSelectedBuildingInModal(record.building)
     setModalVisible(true)
@@ -593,9 +600,13 @@ const Assignments = () => {
         .then((response) => {
           if (staffingFetchId !== editStaffingFetchIdRef.current) return
           const dailyDays = response?.data?.days
-          const hasDaily = Array.isArray(dailyDays) && dailyDays.some((d) => (d.user_ids || []).length > 0)
+          const hasDaily = Array.isArray(dailyDays) && dailyDays.some(
+            (d) => (d.assignments || []).length > 0 || (d.user_ids || []).length > 0,
+          )
           if (hasDaily) {
-            setDailyStaffingChecked(daysToCheckedMap(dailyDays))
+            setDailyStaffingChecked(
+              daysToCheckedMap(dailyDays, { rangeStart, rangeEnd }),
+            )
           }
         })
         .catch(() => {
@@ -2666,6 +2677,9 @@ const Assignments = () => {
             checked={dailyStaffingChecked}
             onChange={setDailyStaffingChecked}
             canEdit={canCreate || canEdit}
+            defaultShiftForDate={(d) =>
+              inferShiftForWorkDate(d, watchedExecutionDate, watchedEndDate || watchedExecutionDate)
+            }
           />
         </Form>
       </Drawer>

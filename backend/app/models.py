@@ -1707,6 +1707,15 @@ class UserBuildingAssignment(models.Model):
 # PERSONNEL TASK DAILY STAFFING – Phân công NV theo ngày (Điều phối)
 # =====================================================
 class PersonnelTaskDailyStaffing(models.Model):
+    SHIFT_FULL = 'full'
+    SHIFT_AM = 'am'
+    SHIFT_PM = 'pm'
+    SHIFT_CHOICES = [
+        (SHIFT_FULL, 'Full'),
+        (SHIFT_AM, 'Sáng'),
+        (SHIFT_PM, 'Chiều'),
+    ]
+
     personnel_task = models.ForeignKey(
         PersonnelTask,
         on_delete=models.CASCADE,
@@ -1718,6 +1727,13 @@ class PersonnelTaskDailyStaffing(models.Model):
         related_name='personnel_task_daily_staffing',
     )
     work_date = models.DateField(db_index=True, help_text='Ngày làm việc trên công việc Điều phối')
+    shift = models.CharField(
+        max_length=8,
+        choices=SHIFT_CHOICES,
+        default=SHIFT_FULL,
+        db_index=True,
+        help_text='Ca làm: full=1.0, am/pm=0.5',
+    )
     notes = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -2419,6 +2435,15 @@ class ConstructionWorkAssignment(models.Model):
 # CONSTRUCTION WORK DAILY STAFFING – Phân công NV theo ngày (Hạng mục nhỏ)
 # =====================================================
 class ConstructionWorkDailyStaffing(models.Model):
+    SHIFT_FULL = 'full'
+    SHIFT_AM = 'am'
+    SHIFT_PM = 'pm'
+    SHIFT_CHOICES = [
+        (SHIFT_FULL, 'Full'),
+        (SHIFT_AM, 'Sáng'),
+        (SHIFT_PM, 'Chiều'),
+    ]
+
     construction_work = models.ForeignKey(
         ConstructionWork,
         on_delete=models.CASCADE,
@@ -2430,6 +2455,13 @@ class ConstructionWorkDailyStaffing(models.Model):
         related_name='construction_work_daily_staffing',
     )
     work_date = models.DateField(db_index=True, help_text='Ngày làm việc trên hạng mục nhỏ')
+    shift = models.CharField(
+        max_length=8,
+        choices=SHIFT_CHOICES,
+        default=SHIFT_FULL,
+        db_index=True,
+        help_text='Ca làm: full=1.0, am/pm=0.5',
+    )
     notes = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

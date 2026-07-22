@@ -25,6 +25,7 @@ import {
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
+import { formatNameWithShift } from './assignments/staffingUtils'
 
 const { RangePicker } = DatePicker
 const { Title } = Typography
@@ -113,18 +114,36 @@ const WorkSchedule = () => {
 
       const calendarDays = Math.max(1, endDay.diff(startDay, 'day') + 1)
       const dailyDays = item?.daily_staffing?.days
-      const hasDaily = Array.isArray(dailyDays) && dailyDays.some((d) => (d.user_ids || []).length > 0)
+      const hasDaily = Array.isArray(dailyDays) && dailyDays.some(
+        (d) => (d.assignments || []).length > 0 || (d.user_ids || []).length > 0,
+      )
       const usersByDate = {}
       if (hasDaily) {
         dailyDays.forEach((day) => {
           if (!day?.work_date) return
           const namesById = {}
           ;(day.users || []).forEach((u) => {
-            if (u?.id != null) namesById[u.id] = u.name
+            if (u?.id != null) namesById[u.id] = { name: u.name, shift: u.shift }
           })
+          if (Array.isArray(day.assignments) && day.assignments.length > 0) {
+            usersByDate[day.work_date] = day.assignments
+              .map((a) => {
+                const uid = a?.user_id ?? a?.id
+                if (uid == null) return null
+                const fromUsers = namesById[uid]
+                return {
+                  user_id: uid,
+                  user_name: a?.name || fromUsers?.name || null,
+                  shift: a?.shift || fromUsers?.shift || 'full',
+                }
+              })
+              .filter(Boolean)
+            return
+          }
           usersByDate[day.work_date] = (day.user_ids || []).map((uid) => ({
             user_id: uid,
-            user_name: namesById[uid] || null,
+            user_name: namesById[uid]?.name || null,
+            shift: namesById[uid]?.shift || 'full',
           }))
         })
       }
@@ -432,18 +451,21 @@ const WorkSchedule = () => {
         employees.forEach(emp => {
           const userId = emp?.user_id || emp?.user?.id || emp?.id
           const userName = emp?.user_name || emp?.user?.full_name || emp?.full_name || '-'
+          const shift = emp?.shift || null
           
           if (userId && !seenEmployeeIds.has(userId)) {
             seenEmployeeIds.add(userId)
             uniqueEmployees.push({
               user_id: userId,
               user_name: userName,
+              shift,
             })
           } else if (!userId && userName !== '-') {
             // Nếu không có user_id nhưng có tên, vẫn thêm vào
             uniqueEmployees.push({
               user_id: null,
               user_name: userName,
+              shift,
             })
           }
         })
@@ -676,7 +698,7 @@ const WorkSchedule = () => {
                   <Space wrap>
                     {employees.map((emp, idx) => (
                       <Tag key={idx} icon={<UserOutlined />} color="green">
-                        {emp.user_name || '-'}
+                        {formatNameWithShift(emp.user_name || '-', emp.shift)}
                       </Tag>
                     ))}
                   </Space>

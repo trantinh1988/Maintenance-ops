@@ -11,7 +11,12 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from app.models import PersonnelTask, PersonnelTaskDailyStaffing, User, UserBuildingAssignment
-from app.services.shift_day_weight import to_local_datetime, weight_for_work_date
+from app.services.shift_day_weight import (
+    infer_shift_for_work_date,
+    normalize_shift,
+    to_local_datetime,
+    weight_from_shift,
+)
 
 
 def _to_date(value) -> Optional[date]:
@@ -56,7 +61,7 @@ def _empty_staffing_summary() -> dict:
         'max_headcount': None,
         'total_person_days': 0,
         'by_date': {},
-        'by_date_weights': {},
+        'by_date_person_days': {},
     }
 
 
@@ -103,39 +108,24 @@ def compute_task_staffing_summary(
     if rows is None:
         rows = list(
             PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task_id).only(
-                'work_date', 'user_id'
+                'work_date', 'user_id', 'shift'
             )
         )
     if not rows:
         return _empty_staffing_summary()
 
-    if task is None:
-        task = (
-            PersonnelTask.objects.filter(pk=task_id)
-            .only('id', 'execution_date', 'end_date')
-            .first()
-        )
-
-    range_start = to_local_datetime(getattr(task, 'execution_date', None) if task else None)
-    range_end = to_local_datetime(getattr(task, 'end_date', None) if task else None)
-    if range_end is None:
-        range_end = range_start
-
     by_date: Dict[str, set] = defaultdict(set)
+    by_date_person_days: Dict[str, float] = defaultdict(float)
+    total_person_days = 0.0
     for row in rows:
-        by_date[row.work_date.isoformat()].add(row.user_id)
+        day_key = row.work_date.isoformat()
+        by_date[day_key].add(row.user_id)
+        w = weight_from_shift(getattr(row, 'shift', None))
+        by_date_person_days[day_key] += w
+        total_person_days += w
 
     headcounts = {day: len(users) for day, users in by_date.items()}
     counts = list(headcounts.values())
-    total_person_days = 0.0
-    by_date_weights: Dict[str, float] = {}
-    for day_key, headcount in headcounts.items():
-        work_date = date.fromisoformat(day_key)
-        weight = weight_for_work_date(work_date, range_start, range_end)
-        by_date_weights[day_key] = weight
-        total_person_days += headcount * weight
-
-    # Làm tròn nhẹ để tránh 1.0000001
     total_person_days = round(total_person_days, 2)
 
     return {
@@ -144,7 +134,7 @@ def compute_task_staffing_summary(
         'max_headcount': max(counts),
         'total_person_days': total_person_days,
         'by_date': dict(sorted(headcounts.items())),
-        'by_date_weights': dict(sorted(by_date_weights.items())),
+        'by_date_person_days': dict(sorted((k, round(v, 2)) for k, v in by_date_person_days.items())),
     }
 
 
@@ -233,21 +223,75 @@ def _serialize_day_rows(rows: Iterable[PersonnelTaskDailyStaffing]) -> List[dict
     days = []
     for work_date in sorted(by_date.keys()):
         day_rows = by_date[work_date]
-        users = [
-            {
+        assignments = []
+        users = []
+        for r in day_rows:
+            shift = normalize_shift(getattr(r, 'shift', None))
+            name = (r.user.full_name or r.user.username) if r.user else ''
+            assignments.append({
+                'user_id': r.user_id,
+                'shift': shift,
+                'name': name,
+            })
+            users.append({
                 'id': r.user_id,
-                'name': (r.user.full_name or r.user.username) if r.user else '',
-            }
-            for r in day_rows
-        ]
+                'name': name,
+                'shift': shift,
+            })
         user_ids = sorted({r.user_id for r in day_rows})
+        person_days = round(sum(weight_from_shift(a['shift']) for a in assignments), 2)
         days.append({
             'work_date': work_date,
             'user_ids': user_ids,
+            'assignments': assignments,
             'headcount': len(user_ids),
+            'person_days': person_days,
             'users': users,
         })
     return days
+
+
+def _parse_day_assignments(entry: dict, *, default_shift: str = 'full') -> List[tuple]:
+    """Trả về list (user_id, shift) từ entry days."""
+    result: List[tuple] = []
+    seen = set()
+
+    raw_assignments = entry.get('assignments')
+    if isinstance(raw_assignments, list) and raw_assignments:
+        for item in raw_assignments:
+            if isinstance(item, dict):
+                uid = item.get('user_id', item.get('id'))
+                shift = normalize_shift(item.get('shift'), default=default_shift)
+            else:
+                uid = item
+                shift = default_shift
+            if uid is None:
+                continue
+            uid = int(uid)
+            if uid in seen:
+                continue
+            seen.add(uid)
+            result.append((uid, shift))
+        return result
+
+    user_ids = entry.get('user_ids') or []
+    if not isinstance(user_ids, list):
+        raise ValidationError({'user_ids': 'Phải là danh sách user id.'})
+    for uid in user_ids:
+        if uid is None:
+            continue
+        uid = int(uid)
+        if uid in seen:
+            continue
+        seen.add(uid)
+        result.append((uid, default_shift))
+    return result
+
+
+def _default_shift_for_task_date(task: PersonnelTask, work_date: date) -> str:
+    range_start = to_local_datetime(task.execution_date)
+    range_end = to_local_datetime(task.end_date) or range_start
+    return infer_shift_for_work_date(work_date, range_start, range_end)
 
 
 def get_task_daily_staffing(
@@ -350,7 +394,10 @@ def sync_task_personnel_pool(
     PersonnelTaskDailyStaffing.objects.bulk_create(
         [
             PersonnelTaskDailyStaffing(
-                personnel_task_id=task_id, user_id=uid, work_date=work_date
+                personnel_task_id=task_id,
+                user_id=uid,
+                work_date=work_date,
+                shift=_default_shift_for_task_date(task, work_date),
             )
             for work_date in task_dates
             for uid in sorted(pool)
@@ -383,7 +430,10 @@ def bulk_set_task_daily_staffing(
     """
     Cập nhật lịch nhân sự theo ngày.
 
-    days: [{ "work_date": "YYYY-MM-DD", "user_ids": [1, 2] }, ...]
+    days: [
+      { "work_date": "YYYY-MM-DD", "assignments": [{ "user_id": 1, "shift": "am" }] },
+      # hoặc legacy: { "work_date": "...", "user_ids": [1, 2] }
+    ]
     """
     parsed_days: List[tuple] = []
     all_user_ids: set = set()
@@ -394,13 +444,16 @@ def bulk_set_task_daily_staffing(
             raise ValidationError({'days': 'Mỗi phần tử cần work_date (YYYY-MM-DD).'})
         _validate_work_date_for_task(task, work_date)
 
-        user_ids = entry.get('user_ids') or []
-        if not isinstance(user_ids, list):
-            raise ValidationError({'user_ids': 'Phải là danh sách user id.'})
+        default_shift = _default_shift_for_task_date(task, work_date)
+        try:
+            assignments = _parse_day_assignments(entry, default_shift=default_shift)
+        except ValidationError:
+            raise
+        except (TypeError, ValueError) as exc:
+            raise ValidationError({'assignments': str(exc)}) from exc
 
-        unique_ids = sorted({int(uid) for uid in user_ids if uid is not None})
-        parsed_days.append((work_date, unique_ids))
-        all_user_ids.update(unique_ids)
+        parsed_days.append((work_date, assignments))
+        all_user_ids.update(uid for uid, _ in assignments)
 
     if all_user_ids:
         found = set(User.objects.filter(id__in=all_user_ids).values_list('id', flat=True))
@@ -429,10 +482,11 @@ def bulk_set_task_daily_staffing(
             personnel_task=task,
             user_id=uid,
             work_date=wd,
+            shift=shift,
             created_by=created_by,
         )
-        for wd, user_ids in parsed_days
-        for uid in user_ids
+        for wd, assignments in parsed_days
+        for uid, shift in assignments
     ]
     if to_create:
         PersonnelTaskDailyStaffing.objects.bulk_create(to_create, ignore_conflicts=True)
@@ -463,8 +517,7 @@ def apply_days_or_seed_from_user_ids(
             pool = sorted({
                 int(uid)
                 for entry in days
-                for uid in (entry.get('user_ids') or [])
-                if uid is not None
+                for uid, _shift in _parse_day_assignments(entry, default_shift='full')
             })
         bulk_set_task_daily_staffing(
             task,

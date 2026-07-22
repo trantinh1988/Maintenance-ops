@@ -43,3 +43,46 @@
 .assignment-daily-staffing-add {
   margin-top: 8px;
 }
+
+.assignment-shift-cell {
+  width: 28px;
+  height: 28px;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  color: #8c8c8c;
+  padding: 0;
+}
+
+.assignment-shift-cell:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
+.assignment-shift-cell--empty {
+  color: #bfbfbf;
+  font-weight: 500;
+}
+
+.assignment-shift-cell--am {
+  color: #0958d9;
+  border-color: #91caff;
+  background: #e6f4ff;
+}
+
+.assignment-shift-cell--pm {
+  color: #d46b08;
+  border-color: #ffd591;
+  background: #fff7e6;
+}
+
+.assignment-shift-cell--full {
+  color: #389e0d;
+  border-color: #b7eb8f;
+  background: #f6ffed;
+}
+
