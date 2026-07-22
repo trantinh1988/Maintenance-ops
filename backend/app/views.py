@@ -222,6 +222,8 @@ def _collect_user_ids_from_json_lists(items, attr='assigned_to_ids'):
     for item in items:
         for uid in (getattr(item, attr, None) or []):
             try:
+                if isinstance(uid, dict):
+                    uid = uid.get('id')
                 all_ids.add(int(uid))
             except (TypeError, ValueError):
                 pass
@@ -343,7 +345,7 @@ def _filter_projects_by_month(qs, month):
 def _construction_work_list_queryset():
     qs = ConstructionWork.objects.select_related(
         'leader', 'employee',
-    ).prefetch_related('daily_staffing__user').order_by(*_construction_work_order_by())
+    ).prefetch_related('daily_staffing__user', 'assignments__user').order_by(*_construction_work_order_by())
     # Chỉ annotate khi bảng file đã migrate — tránh 500 nếu chưa chạy migrate
     try:
         from django.db import connection
@@ -619,6 +621,66 @@ def _is_schedule_contract_active(schedule, plan=None, today=None):
         today = date.today()
     _, end_date = _resolve_contract_dates(schedule, plan)
     return _is_contract_active(end_date, today)
+
+
+def _count_expired_hd_current_year(today=None):
+    """
+    Số công trình bảo trì hết hạn HĐ trong năm hiện tại (unique theo tên công trình).
+    - Chỉ tính HĐ có ngày hết hạn thuộc năm hiện tại và ngày hiện tại > ngày hết hạn.
+    - Loại công trình Ngừng (building.status != active).
+    - Loại HĐ đã gia hạn: cùng building + hệ thống còn HĐ đang hiệu lực.
+    - Nhiều schedule cùng tên công trình chỉ đếm 1.
+    """
+    from .models import MaintenanceSchedule
+
+    if today is None:
+        today = date.today()
+    year = today.year
+
+    rows = []
+    qs = MaintenanceSchedule.objects.select_related('building', 'plan')
+    for schedule in qs.iterator(chunk_size=500):
+        building = getattr(schedule, 'building', None)
+        building_status = (getattr(building, 'status', None) or 'active') if building else 'active'
+        building_name = str(getattr(building, 'name', None) or '').strip() if building else ''
+        try:
+            plan = schedule.plan
+        except Exception:
+            plan = None
+        _, end_date = _resolve_contract_dates(schedule, plan)
+        rows.append((
+            schedule.building_id,
+            schedule.system_type_id,
+            building_status,
+            end_date,
+            building_name,
+        ))
+
+    active_keys = set()
+    for building_id, system_type_id, building_status, end_date, _name in rows:
+        if building_status != 'active':
+            continue
+        if not _is_contract_active(end_date, today):
+            continue
+        if building_id is None or system_type_id is None:
+            continue
+        active_keys.add((building_id, system_type_id))
+
+    unique_names = set()
+    for building_id, system_type_id, building_status, end_date, building_name in rows:
+        if building_status != 'active':
+            continue
+        end_date = _to_date(end_date)
+        if end_date is None or end_date.year != year:
+            continue
+        if _is_contract_active(end_date, today):
+            continue
+        key = (building_id, system_type_id)
+        if key in active_keys:
+            continue
+        name = building_name or f'#{building_id}'
+        unique_names.add(name)
+    return len(unique_names)
 
 
 def _sync_plan_contract_dates(plan, schedule):
@@ -1806,11 +1868,14 @@ class BuildingViewSet(viewsets.ModelViewSet):
     def kpi_summary(self, request):
         """
         KPI nhẹ Tổng quan Công trình bảo trì — chỉ COUNT, không serialize tree/list.
+        Thêm expired_hd_count: HĐ hết hạn trong năm hiện tại (trừ đã gia hạn / Ngừng).
         """
         cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(
             os.getenv('CACHE_BUILDINGS_KPI_TTL', '60')
         )
-        cache_key = 'mo:buildings_kpi_summary'
+        today = date.today()
+        # Key theo ngày vì expired_hd_count phụ thuộc ngày hiện tại
+        cache_key = f'mo:buildings_kpi_summary:v2:{today.isoformat()}'
         if cache_ttl > 0:
             cached = _cache_get_safe(cache_key)
             if cached is not None:
@@ -1829,6 +1894,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
         total_buildings = sum(by_status.values())
         active_buildings = by_status.get('active', 0)
         inactive_buildings = total_buildings - active_buildings
+        expired_hd_count = _count_expired_hd_current_year(today)
 
         payload = {
             'total_categories': type_counts.get('category', 0),
@@ -1836,6 +1902,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
             'total_buildings': total_buildings,
             'active_buildings': active_buildings,
             'inactive_buildings': inactive_buildings,
+            'expired_hd_count': expired_hd_count,
             'by_status': by_status,
         }
         if cache_ttl > 0:
@@ -10023,7 +10090,8 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     pagination_class = LargeResultsPagination
     search_fields = ['name', 'building_name', 'system', 'description']
-    filterset_fields = ['status', 'leader', 'employee']
+    # `employee` xử lý thủ công trong get_queryset (FK + employee_ids + assignments + staffing)
+    filterset_fields = ['status', 'leader']
 
     def get_serializer_class(self):
         if self.action == 'list' and not _wants_full_payload(self.request):
@@ -10056,6 +10124,47 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 queryset = queryset.filter(pk=int(focus_id))
             except (TypeError, ValueError):
                 queryset = queryset.none()
+
+        # NV: FK employee/leader + assignments + daily staffing + employee_ids JSON
+        emp_raw = (
+            self.request.query_params.get('employee')
+            or self.request.query_params.get('user_id')
+            or self.request.query_params.get('user')
+        )
+        if emp_raw not in (None, ''):
+            try:
+                eid = int(emp_raw)
+            except (TypeError, ValueError):
+                eid = None
+            if eid is not None:
+                matched_ids = set(
+                    queryset.filter(
+                        Q(employee_id=eid)
+                        | Q(leader_id=eid)
+                        | Q(assignments__user_id=eid)
+                        | Q(daily_staffing__user_id=eid)
+                    ).values_list('id', flat=True)
+                )
+                # employee_ids (JSON): quét trong queryset hiện tại
+                for cw in queryset.only('id', 'employee_ids').iterator(chunk_size=500):
+                    raw_ids = cw.employee_ids
+                    if isinstance(raw_ids, str):
+                        try:
+                            import json
+                            raw_ids = json.loads(raw_ids)
+                        except Exception:
+                            raw_ids = []
+                    ids = raw_ids if isinstance(raw_ids, list) else []
+                    for x in ids:
+                        try:
+                            if isinstance(x, dict):
+                                x = x.get('id')
+                            if int(x) == eid:
+                                matched_ids.add(cw.id)
+                                break
+                        except (TypeError, ValueError):
+                            continue
+                queryset = queryset.filter(id__in=matched_ids).distinct()
 
         # Filter logic
         # Giữ tương thích filter riêng (nếu client cũ còn gửi)

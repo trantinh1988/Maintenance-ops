@@ -65,6 +65,7 @@ import {
   filterBatchesExcludingStopped,
   isMaintenanceContractExpired,
   getMaintenanceScheduleStatus,
+  getActiveMaintenanceContractKeys,
   sortOverdueItemsByExpectedDate,
   formatMaintenanceContractPeriod,
   computeRenewalContractDates,
@@ -290,6 +291,14 @@ const MaintenancePage = () => {
     })
   }, [searchParams])
 
+  // Dashboard KPI -> tab Danh sách công trình bảo trì (?hd_status=expired|inactive|renewed)
+  useEffect(() => {
+    const hdStatus = String(searchParams.get('hd_status') || '').toLowerCase()
+    if (!['expired', 'inactive', 'active', 'renewed'].includes(hdStatus)) return
+    setFilters((prev) => (prev.status === hdStatus ? prev : { ...prev, status: hdStatus }))
+    setFilterVisible(true)
+  }, [searchParams])
+
   const clearAllDotsSearchParam = () => {
     const next = new URLSearchParams(searchParams)
     let changed = false
@@ -347,6 +356,11 @@ const MaintenancePage = () => {
     if (!buildingsTree || !Array.isArray(buildingsTree)) return enrichedRawSchedules
     return filterSchedules(enrichedRawSchedules, filters, buildingsTree, getBuildingsByZone)
   }, [enrichedRawSchedules, filters, buildingsTree])
+
+  const activeContractKeys = useMemo(
+    () => getActiveMaintenanceContractKeys(enrichedRawSchedules),
+    [enrichedRawSchedules]
+  )
 
   // Tổng số công trình UNIQUE cho tab "Danh sách công trình bảo trì"
   // Nếu nhiều dòng có cùng "Tên công trình" thì được tính là 1
@@ -2242,7 +2256,7 @@ const MaintenancePage = () => {
         `${item.cycle_months} tháng`,
         item.last_maintenance_date ? dayjs(item.last_maintenance_date).format('DD/MM/YYYY') : 'Chưa có',
         item.next_maintenance_date ? dayjs(item.next_maintenance_date).format('DD/MM/YYYY') : '-',
-        getMaintenanceScheduleStatus(item).label,
+        getMaintenanceScheduleStatus(item, activeContractKeys).label,
       ])
 
       const csvContent = [
@@ -2340,7 +2354,7 @@ const MaintenancePage = () => {
                 <td>${item.cycle_months || '-'} tháng</td>
                 <td>${item.last_maintenance_date ? dayjs(item.last_maintenance_date).format('DD/MM/YYYY') : 'Chưa có'}</td>
                 <td>${item.next_maintenance_date ? dayjs(item.next_maintenance_date).format('DD/MM/YYYY') : '-'}</td>
-                <td>${getMaintenanceScheduleStatus(item).label}</td>
+                <td>${getMaintenanceScheduleStatus(item, activeContractKeys).label}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -3173,8 +3187,9 @@ const MaintenancePage = () => {
         handleRenewContract,
         handleEdit,
         canEdit,
+        activeContractKeys,
       }),
-    [buildingsPagination.current, buildingsPagination.pageSize, cyclesByMonths, handleRenewContract, handleEdit, canEdit]
+    [buildingsPagination.current, buildingsPagination.pageSize, cyclesByMonths, handleRenewContract, handleEdit, canEdit, activeContractKeys]
   )
 
   const tabExportActions = useMemo(() => ({

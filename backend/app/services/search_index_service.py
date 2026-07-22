@@ -639,6 +639,8 @@ def _collect_work_schedule(user, since: Optional[datetime]) -> list[dict]:
     qs = PersonnelTask.objects.filter(
         from_execution_plan=False,
         work_type__in=['maintenance', 'incident'],
+    ).exclude(
+        status='pending',
     ).select_related('building', 'system_type', 'leader').prefetch_related('assignments__user')
     qs = _filter_updated(qs, since)
     qs = qs.annotate(

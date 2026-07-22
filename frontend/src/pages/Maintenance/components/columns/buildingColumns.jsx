@@ -19,6 +19,7 @@ export function createBuildingColumns({
   handleRenewContract,
   handleEdit,
   canEdit,
+  activeContractKeys,
 }) {
   return [
     {
@@ -151,7 +152,7 @@ export function createBuildingColumns({
       key: 'status',
       width: 150,
       render: (_, record) => {
-        const { label, color } = getMaintenanceScheduleStatus(record)
+        const { label, color } = getMaintenanceScheduleStatus(record, activeContractKeys)
         return <Tag color={color}>{label}</Tag>
       },
     },
@@ -161,7 +162,7 @@ export function createBuildingColumns({
       width: 100,
       fixed: 'right',
       render: (_, record) => {
-        const showRenew = getMaintenanceScheduleStatus(record).label === 'Hết hạn HĐ'
+        const showRenew = getMaintenanceScheduleStatus(record, activeContractKeys).key === 'expired'
         return (
           <Space onClick={(e) => e.stopPropagation()}>
             {showRenew && canEdit && (

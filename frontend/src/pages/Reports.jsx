@@ -125,6 +125,18 @@ const getTodayDateRange = () => {
   return [today, today]
 }
 
+/** Khoảng lịch sắp tới (Hôm nay → +N-1 ngày). Dùng cho FAB NV + nút nhanh. */
+const getUpcomingDateRange = (days = 30, focusDay = null) => {
+  const today = dayjs().startOf('day')
+  const end = today.add(Math.max(1, days) - 1, 'day').endOf('day')
+  let start = today
+  if (focusDay && dayjs(focusDay).isValid()) {
+    const focus = dayjs(focusDay).startOf('day')
+    if (focus.isBefore(start, 'day')) start = focus
+  }
+  return [start, end]
+}
+
 /** FAB: khớp dòng lịch với task_id đã chọn */
 function rowMatchesFocusTask(row, focusId) {
   if (focusId == null || !row) return true
@@ -251,6 +263,8 @@ const Reports = () => {
   const [scheduleDetailLoading, setScheduleDetailLoading] = useState(false)
   const [scheduleDetailRecord, setScheduleDetailRecord] = useState(null)
   const scheduleDeepLinkRef = useRef(null)
+  /** FAB deep-link: giữ task/user sau khi URL bỏ task_id — để merge vào danh sách nếu filter miss */
+  const fabScheduleFocusRef = useRef(null)
   /** FAB: pin đúng 1 task trên bảng lịch */
   const [focusTaskId, setFocusTaskId] = useState(null)
   
@@ -269,6 +283,8 @@ const Reports = () => {
   // Get default work_type from URL search params (FAB Lịch công tác deep-link)
   const getDefaultWorkType = () => {
     const searchParams = new URLSearchParams(location.search)
+    // FAB tìm NV: không khóa loại xuất — hiện đủ lịch của nhân viên
+    if (searchParams.get('user_id')) return null
     const workTypeParam = searchParams.get('work_type')
     const allowed = ['maintenance', 'incident', 'construction', 'repair', 'project']
     if (workTypeParam && allowed.includes(workTypeParam)) {
@@ -284,7 +300,13 @@ const Reports = () => {
   }
 
   const getDefaultDateRange = () => {
-    const day = new URLSearchParams(location.search).get('date')
+    const sp = new URLSearchParams(location.search)
+    const day = sp.get('date')
+    const userId = sp.get('user_id')
+    // FAB tìm NV → lịch công tác: hiện cả task đã chọn (nếu quá khứ) và lịch sắp tới
+    if (userId) {
+      return getUpcomingDateRange(30, day)
+    }
     if (day && dayjs(day).isValid()) {
       const d = dayjs(day)
       return [d.startOf('day'), d.endOf('day')]
@@ -399,27 +421,36 @@ const Reports = () => {
     const tab = getActiveTabFromRoute()
     setActiveTab(tab)
     // FAB deep-link: ?work_type=&user_id=&date=
-    const defaultWorkType = getDefaultWorkType()
-    if (defaultWorkType !== null) {
-      setSelectedWorkType(defaultWorkType)
+    const sp = new URLSearchParams(location.search)
+    const hasUser = Boolean(sp.get('user_id'))
+    if (hasUser) {
+      setSelectedWorkType(null)
+    } else {
+      const defaultWorkType = getDefaultWorkType()
+      if (defaultWorkType !== null) {
+        setSelectedWorkType(defaultWorkType)
+      }
     }
     const defaultUser = getDefaultUserId()
     if (defaultUser != null) {
       setSelectedUser(defaultUser)
     }
-    const day = new URLSearchParams(location.search).get('date')
-    if (day && dayjs(day).isValid()) {
+    const day = sp.get('date')
+    if (hasUser) {
+      // Giữ khoảng sắp tới cho NV; không xóa focusTaskId (FAB pin task)
+      setDateRange(getUpcomingDateRange(30, day))
+    } else if (day && dayjs(day).isValid()) {
       const d = dayjs(day)
       setDateRange([d.startOf('day'), d.endOf('day')])
     }
   }, [location.pathname, location.search])
 
-  const openScheduleTaskDetail = useCallback(async (workType, taskId) => {
+  const openScheduleTaskDetail = useCallback(async (workType, taskId, options = {}) => {
     setScheduleDetailOpen(true)
     setScheduleDetailLoading(true)
     setScheduleDetailRecord(null)
     try {
-      const record = await fetchScheduleTaskDetail(workType, taskId)
+      const record = await fetchScheduleTaskDetail(workType, taskId, options)
       setScheduleDetailRecord(record)
     } catch (err) {
       console.warn('[Reports] schedule detail failed', err)
@@ -430,7 +461,7 @@ const Reports = () => {
     }
   }, [])
 
-  // FAB: ?task_id=&work_type= → mở Drawer Chi tiết + lọc đúng task trên bảng
+  // FAB: ?task_id=&work_type= → mở Drawer Chi tiết (giữ danh sách NV / lịch sắp tới)
   useEffect(() => {
     const sp = new URLSearchParams(location.search)
     const raw = sp.get('task_id')
@@ -441,12 +472,33 @@ const Reports = () => {
     const taskId = Number(raw)
     if (!Number.isFinite(taskId) || taskId <= 0) return
     const workType = sp.get('work_type') || 'incident'
-    const key = `${workType}:${taskId}`
+    const focusDate = (sp.get('date') || '').toString().slice(0, 10)
+    const userIdRaw = sp.get('user_id')
+    const userId = userIdRaw ? Number(userIdRaw) : null
+    const key = `${workType}:${taskId}:${focusDate}`
     if (scheduleDeepLinkRef.current === key) return
     scheduleDeepLinkRef.current = key
+    fabScheduleFocusRef.current = {
+      workType,
+      taskId,
+      date: focusDate || null,
+      userId: Number.isFinite(userId) && userId > 0 ? userId : null,
+    }
+    // Pin đúng task FAB đã chọn trên bảng
     setFocusTaskId(taskId)
-    openScheduleTaskDetail(workType, taskId)
+    if (userId != null && Number.isFinite(userId) && userId > 0) {
+      setSelectedUser(userId)
+      setSelectedWorkType(null)
+    }
+    // Thu hẹp ngày quanh task đã chọn để dòng hiện trong bảng
+    if (focusDate && dayjs(focusDate).isValid()) {
+      const d = dayjs(focusDate)
+      setDateRange([d.startOf('day'), d.endOf('day')])
+    }
+    openScheduleTaskDetail(workType, taskId, { date: focusDate || undefined })
     sp.delete('task_id')
+    // work_type chỉ dùng mở drawer — bỏ khỏi URL để không lọc bảng theo loại
+    if (sp.get('user_id')) sp.delete('work_type')
     const qs = sp.toString()
     navigate(
       { pathname: location.pathname, search: qs ? `?${qs}` : '' },
@@ -738,20 +790,44 @@ const Reports = () => {
               constructionParams.start_date_from = dateRange[0].format('YYYY-MM-DD')
               constructionParams.start_date_to = dateRange[1].format('YYYY-MM-DD')
             }
-            if (selectedUser) {
-              constructionParams.employee = selectedUser
-            }
+            // Không gửi employee lên API — lọc NV ở client theo assignments/daily_staffing
+            // (cùng nguồn dữ liệu đang hiện trên bảng; ?employee= dễ miss khi NV chỉ nằm trong JSON/staffing)
             if (selectedBuilding) {
               constructionParams.building = selectedBuilding
             }
             
-            // GIAI ĐOẠN 2: Use request caching + AbortController
-            const constructionData = await reportsCacheManager.withCache(
-              '/construction-works/',
-              constructionParams,
-              () => api.get('/construction-works/', { params: constructionParams, signal }).then(r => getResponseData(r) || []),
-              60000
-            )
+            const fetchConstructionList = async () => {
+              const pageParams = { ...constructionParams, page_size: 200 }
+              return getAllPaginatedData(
+                '/construction-works/',
+                pageParams,
+                { pageSize: 200, maxPages: 50, signal },
+              )
+            }
+            let constructionData = selectedUser
+              ? await fetchConstructionList()
+              : await reportsCacheManager.withCache(
+                '/construction-works/',
+                constructionParams,
+                fetchConstructionList,
+                60000,
+              )
+            if (!Array.isArray(constructionData)) constructionData = []
+
+            // FAB: nếu filter miss hạng mục đang mở chi tiết → merge theo id
+            const fabFocus = fabScheduleFocusRef.current
+            if (
+              fabFocus?.workType === 'construction'
+              && fabFocus.taskId
+              && !constructionData.some((cw) => Number(cw.id) === Number(fabFocus.taskId))
+            ) {
+              try {
+                const { data: one } = await api.get(`/construction-works/${fabFocus.taskId}/`, { signal })
+                if (one?.id) constructionData = [one, ...(Array.isArray(constructionData) ? constructionData : [])]
+              } catch (err) {
+                console.warn('[Reports] merge focused construction failed', err)
+              }
+            }
             
             // Transform ConstructionWork to match PersonnelTask format
             const transformedConstructionData = constructionData.map(cw => {
@@ -766,6 +842,12 @@ const Reports = () => {
                 constructionNotes,
                 scheduleConfig,
               )
+              const employeeIds = Array.isArray(cw.employee_ids)
+                ? cw.employee_ids.map((x) => {
+                  if (x && typeof x === 'object') return Number(x.id)
+                  return Number(x)
+                }).filter((n) => Number.isFinite(n))
+                : []
               
               // Ưu tiên 1: Lấy từ assignments (từ employee_ids JSONField) - cách mới
               if (cw.assignments && Array.isArray(cw.assignments) && cw.assignments.length > 0) {
@@ -780,17 +862,19 @@ const Reports = () => {
               }
               
               // Ưu tiên 2: Lấy từ employee_ids nếu có (fallback)
-              if (assignments.length === 0 && cw.employee_ids && Array.isArray(cw.employee_ids) && cw.employee_ids.length > 0) {
-                // Map employee_ids với users list để lấy tên
-                cw.employee_ids.forEach(userId => {
-                  if (userId) {
-                    const user = users.find(u => u.id === userId)
-                    if (user) {
-                      assignments.push({
-                        user_id: user.id,
-                        user_name: user.full_name || user.username || `User ${userId}`
-                      })
-                    }
+              if (assignments.length === 0 && employeeIds.length > 0) {
+                employeeIds.forEach(userId => {
+                  const user = users.find(u => u.id === userId)
+                  if (user) {
+                    assignments.push({
+                      user_id: user.id,
+                      user_name: user.full_name || user.username || `User ${userId}`
+                    })
+                  } else {
+                    assignments.push({
+                      user_id: userId,
+                      user_name: `User ${userId}`,
+                    })
                   }
                 })
               }
@@ -826,6 +910,9 @@ const Reports = () => {
                 excluded_dates: cw.excluded_dates || [],
                 excluded_date_notes: cw.excluded_date_notes || {},
                 employee: cw.employee_id || cw.employee, // Giữ lại để filter
+                employee_id: cw.employee_id || cw.employee || null,
+                employee_ids: employeeIds,
+                daily_staffing: cw.daily_staffing || null,
               }
             })
             
@@ -855,20 +942,42 @@ const Reports = () => {
         // Ngày <- Ngày hoàn thành (actual_return_date), Nhân viên <- người xử lý (assigned_to), Trạng thái, Loại thực hiện = "Sửa chữa"
         if (!selectedWorkType || selectedWorkType === 'repair') {
           try {
-            const repairParams = { repair_location: 'at_site' }
+            const repairParams = { repair_location: 'at_site', page_size: 200 }
             // GIAI ĐOẠN 1: Add server-side date filtering
             if (dateRange && dateRange.length === 2) {
               repairParams.receive_date_from = dateRange[0].format('YYYY-MM-DD')
               repairParams.receive_date_to = dateRange[1].format('YYYY-MM-DD')
             }
             
-            // GIAI ĐOẠN 2: Use request caching + AbortController
-            const repairsList = await reportsCacheManager.withCache(
+            const fetchRepairsList = () => getAllPaginatedData(
               '/repairs/',
               repairParams,
-              () => api.get('/repairs/', { params: repairParams, signal }).then(r => getResponseData(r) || []),
-              60000
+              { pageSize: 200, maxPages: 50, signal },
             )
+            let repairsList = selectedUser
+              ? await fetchRepairsList()
+              : await reportsCacheManager.withCache(
+                '/repairs/',
+                repairParams,
+                fetchRepairsList,
+                60000,
+              )
+
+            const fabRepairFocus = fabScheduleFocusRef.current
+            if (
+              fabRepairFocus?.workType === 'repair'
+              && fabRepairFocus.taskId
+              && !(Array.isArray(repairsList) ? repairsList : []).some((r) => Number(r.id) === Number(fabRepairFocus.taskId))
+            ) {
+              try {
+                const { data: one } = await api.get(`/repairs/${fabRepairFocus.taskId}/`, { signal })
+                if (one?.id) {
+                  repairsList = [one, ...(Array.isArray(repairsList) ? repairsList : [])]
+                }
+              } catch (err) {
+                console.warn('[Reports] merge focused repair failed', err)
+              }
+            }
             const transformedRepairs = (Array.isArray(repairsList) ? repairsList : []).map(r => {
               const ids = r.assigned_to_ids || []
               const names = r.assigned_to_names || []
@@ -1034,23 +1143,52 @@ const Reports = () => {
           
           // Filter theo nhân viên nếu có selectedUser
           if (selectedUser) {
-            assignments = assignments.filter(a => {
-              const userId = a.user_id || a.user
-              return userId === selectedUser || userId === selectedUser.toString()
-            })
-            if (assignments.length === 0) {
-              if (task.source === 'construction_work') {
-                const employeeId = task.employee_id || task.employee
-                if (employeeId !== selectedUser && employeeId !== selectedUser.toString()) {
-                  return
-                }
-                assignments = [{
-                  user_id: employeeId,
-                  user_name: task.employee_name || null
-                }]
-              } else {
+            const sel = String(selectedUser)
+            const matchUid = (uid) => {
+              if (uid == null) return false
+              if (typeof uid === 'object') return String(uid.id ?? uid.user_id) === sel
+              return String(uid) === sel
+            }
+            const matchedAssignments = assignments.filter((a) => matchUid(a.user_id || a.user))
+            if (matchedAssignments.length > 0) {
+              // Giữ đủ NV trên dòng (chi tiết có nhiều người) — chỉ cần khớp filter
+            } else if (task.source === 'construction_work' || task.work_type === 'construction') {
+              // Khớp employee FK / leader / employee_ids / daily_staffing
+              const empIds = Array.isArray(task.employee_ids) ? task.employee_ids : []
+              const inJson = empIds.some((x) => matchUid(x))
+              const inLeader = matchUid(task.leader_id || task.leader)
+              const inEmpFk = matchUid(task.employee_id || task.employee)
+              let inDaily = false
+              const dayStr = task.execution_date
+                ? dayjs(task.execution_date).format('YYYY-MM-DD')
+                : ''
+              const dailyDays = Array.isArray(task.daily_staffing?.days)
+                ? task.daily_staffing.days
+                : (Array.isArray(task.daily_staffing) ? task.daily_staffing : [])
+              if (dailyDays.length) {
+                inDaily = dailyDays.some((d) => {
+                  const dDay = d.work_date ? String(d.work_date).slice(0, 10) : ''
+                  // Sau expand: khớp đúng ngày; trước expand: mọi ngày
+                  if (dayStr && dDay && dDay !== dayStr) return false
+                  const uids = d.user_ids || (d.users || []).map((u) => u.id || u.user_id)
+                  return (uids || []).some((u) => matchUid(u))
+                })
+              }
+              if (!inJson && !inLeader && !inEmpFk && !inDaily) {
                 return
               }
+              if (!assignments.some((a) => matchUid(a.user_id || a.user))) {
+                const userObj = users.find((u) => matchUid(u.id))
+                assignments = [
+                  ...assignments,
+                  {
+                    user_id: Number(selectedUser),
+                    user_name: userObj?.full_name || userObj?.username || task.employee_name || null,
+                  },
+                ]
+              }
+            } else if (matchedAssignments.length === 0) {
+              return
             }
           }
 
@@ -1137,7 +1275,11 @@ const Reports = () => {
               : (source === 'repair' ? repairId : (source === 'project_task' ? projectTaskId : null)),
             task_id: source === 'personnel_task'
               ? personnelTaskId
-              : (source === 'project_task' ? projectTaskId : null),
+              : (source === 'project_task'
+                ? projectTaskId
+                : (source === 'construction_work'
+                  ? constructionId
+                  : (source === 'repair' ? repairId : null))),
 
             execution_date: datePart,
               end_date: task.end_date,
@@ -1409,9 +1551,10 @@ const Reports = () => {
             if (!d.isValid()) return null
             return d.startOf('day')
           }
-          const inLastDays = (d, days) => {
-            const start = today.subtract(days - 1, 'day').startOf('day')
-            const end = today.endOf('day')
+          // Lịch công tác: đếm lịch sắp tới (Hôm nay → +N ngày), không nhìn về quá khứ
+          const inNextDays = (d, days) => {
+            const start = today.startOf('day')
+            const end = today.add(days - 1, 'day').endOf('day')
             const t = d.valueOf()
             return t >= start.valueOf() && t <= end.valueOf()
           }
@@ -1427,9 +1570,9 @@ const Reports = () => {
             const d = normalizeDay(it)
             if (!d) return
             if (d.isSame(today, 'day')) cToday += 1
-            if (inLastDays(d, 3)) c3 += 1
-            if (inLastDays(d, 7)) c7 += 1
-            if (inLastDays(d, 30)) c30 += 1
+            if (inNextDays(d, 3)) c3 += 1
+            if (inNextDays(d, 7)) c7 += 1
+            if (inNextDays(d, 30)) c30 += 1
           })
           setQuickDateStats({ today: cToday, last3: c3, last7: c7, last30: c30 })
         })()
@@ -1439,7 +1582,19 @@ const Reports = () => {
         if (dateRange && dateRange.length === 2) {
           const startDate = dateRange[0].format('YYYY-MM-DD')
           const endDate = dateRange[1].format('YYYY-MM-DD')
+          const fabFocus = fabScheduleFocusRef.current
           data = data.filter(item => {
+            // Giữ hạng mục/phiếu FAB đang mở chi tiết dù lệch timezone 1 ngày
+            if (fabFocus?.taskId) {
+              const fid = Number(fabFocus.taskId)
+              const candidates = [
+                item.source_id,
+                item.task_id,
+                item.original_task_id,
+                typeof item.id === 'string' && item.id.match(/_(\d+)/)?.[1],
+              ]
+              if (candidates.some((v) => Number(v) === fid)) return true
+            }
             const dateSource = item.incident_execution_datetime || item.execution_date
             if (!dateSource) return false
             const d = dayjs(dateSource)
@@ -1847,8 +2002,10 @@ const Reports = () => {
   // ========== STATISTICS ==========
   const getStatistics = () => {
     if (activeTab === 'employee') {
-      // Tính tổng theo dữ liệu đã được lọc (reportData), loại trừ dòng "Đang tạm ngừng"
-      const filteredData = Array.isArray(reportData) ? reportData.filter((r) => r && r.status !== 'paused') : []
+      // Tính tổng theo dữ liệu đang hiện trên bảng (đã pin FAB / lọc)
+      const filteredData = Array.isArray(displayReportData)
+        ? displayReportData.filter((r) => r && r.status !== 'paused')
+        : []
       
       const totalSchedules = filteredData.length // Tổng số lịch công tác
       
@@ -1894,7 +2051,7 @@ const Reports = () => {
 
   const stats = getStatistics()
   const reportStatusCounts = countByStatus(
-    Array.isArray(reportData) ? reportData.filter((r) => r && r.status !== 'paused') : []
+    Array.isArray(displayReportData) ? displayReportData.filter((r) => r && r.status !== 'paused') : []
   )
 
   // ========== COLUMNS ==========
@@ -2288,9 +2445,8 @@ const Reports = () => {
   }
 
   const applyQuickDateRange = (days) => {
-    const end = dayjs().startOf('day')
-    const start = end.subtract(days - 1, 'day')
-    setDateRange([start, end])
+    setDateRange(getUpcomingDateRange(days))
+    setFocusTaskId(null)
     setPagination((p) => ({ ...p, current: 1 }))
   }
 
@@ -2299,7 +2455,7 @@ const Reports = () => {
     const today = dayjs().startOf('day')
     const start = dateRange[0].startOf('day')
     const end = dateRange[1].startOf('day')
-    if (!end.isSame(today, 'day')) return null
+    if (!start.isSame(today, 'day')) return null
     const days = end.diff(start, 'day') + 1
     return [1, 3, 7, 30].includes(days) ? days : null
   })()

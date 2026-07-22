@@ -39,6 +39,9 @@ SCHEDULE_PER_SOURCE = 6
 HISTORY_LIMIT = 40
 CODE_LIMIT = 30
 
+# Không đưa vào kết quả tìm Lịch công tác
+_SCHEDULE_EXCLUDE_STATUSES = frozenset({'pending'})  # Chưa bắt đầu
+
 _PLACE_BRANDS = frozenset({
     'coopmart', 'coop', 'opmart', 'melinh', 'point', 'tops', 'market',
     'sieu', 'thi', 'benh', 'vien', 'bv', 'cm', 'cop', 'kho', 'mart',
@@ -114,7 +117,7 @@ def _looks_like_code(q: str) -> bool:
 
 def _looks_like_person_name(q: str) -> bool:
     tokens = _tokenize(q)
-    if len(tokens) < 2:
+    if not tokens:
         return False
     if any(t.isdigit() for t in tokens):
         return False
@@ -125,13 +128,23 @@ def _looks_like_person_name(q: str) -> bool:
     if any(t in _PLACE_BRANDS or t.startswith('coop') for t in tokens):
         return False
     alpha = [t for t in tokens if re.search(r'[a-z]', t) and len(t) >= 2]
-    if len(alpha) < 2:
+    if not alpha:
         return False
-    # Phải khớp ≥1 nhân viên trong hệ thống — tránh nhầm tên siêu thị
+    # 1 token (vd. "Khánh"): chỉ khi khớp nhân viên; ≥2 token: họ tên
+    if len(alpha) == 1 and len(alpha[0]) < 3:
+        return False
     uq = Q()
     for t in alpha:
         uq &= Q(full_name__icontains=t) | Q(username__icontains=t)
-    return User.objects.filter(uq).exists()
+    if User.objects.filter(uq).exists():
+        return True
+    # Query gốc có dấu (vd. "Chí") — token không dấu có thể miss trên DB
+    raw = (q or '').strip()
+    if raw and User.objects.filter(
+        Q(full_name__icontains=raw) | Q(username__icontains=raw),
+    ).exists():
+        return True
+    return False
 
 
 def _code_variants(raw: str) -> list[str]:
@@ -175,10 +188,11 @@ def live_search(user, raw_q: str, limit: int = MAX_TOTAL) -> dict[str, Any]:
                 continue
             results.append(row)
 
-    # --- Nhánh 1: tên nhân viên → chỉ Lịch công tác (10 gần nhất) ---
+    # --- Nhánh 1: tên nhân viên → chỉ Lịch công tác (đủ loại, gần hôm nay) ---
     if _looks_like_person_name(q):
-        add(_search_schedule_by_employee(q, tokens, needle))
-        return _payload(q, _sort_by_date_desc(results)[:limit])
+        # Không qua add() — tránh cắt sớm trước khi đủ loại (Sửa chữa bị miss)
+        schedule_rows = _search_schedule_by_employee(q, tokens, needle)
+        return _payload(q, _diversify_schedule_rows(schedule_rows, min(limit, SCHEDULE_LIMIT)))
 
     # --- Nhánh 2: mã (sự cố / sửa chữa / dự án / hạng mục) ---
     if _looks_like_code(q) or _has_code_chars(q):
@@ -476,17 +490,39 @@ def _person_name_matches(full_name: Optional[str], tokens: list[str]) -> bool:
     return all(t in name_n for t in significant)
 
 
-def _find_matching_employee_ids(tokens: list[str]) -> list[int]:
+def _find_matching_employee_ids(tokens: list[str], raw: str = '') -> list[int]:
     significant = [t for t in tokens if len(t) >= 2]
-    if not significant:
-        return []
-    uq = Q()
-    for t in significant:
-        uq &= Q(full_name__icontains=t) | Q(username__icontains=t)
-    ids = []
-    for u in User.objects.filter(uq).only('id', 'full_name', 'username')[:30]:
-        if _person_name_matches(u.full_name, significant) or _person_name_matches(u.username, significant):
+    ids: list[int] = []
+    seen: set[int] = set()
+
+    def add_user(u):
+        if u.id in seen:
+            return
+        if (
+            not significant
+            or _person_name_matches(u.full_name, significant)
+            or _person_name_matches(u.username, significant)
+            or (raw and (
+                raw.lower() in (u.full_name or '').lower()
+                or raw.lower() in (u.username or '').lower()
+            ))
+        ):
+            seen.add(u.id)
             ids.append(u.id)
+
+    if significant:
+        uq = Q()
+        for t in significant:
+            uq &= Q(full_name__icontains=t) | Q(username__icontains=t)
+        for u in User.objects.filter(uq).only('id', 'full_name', 'username')[:30]:
+            add_user(u)
+    # Fallback query gốc có dấu (vd. "Chí")
+    raw = (raw or '').strip()
+    if raw and len(ids) < 5:
+        for u in User.objects.filter(
+            Q(full_name__icontains=raw) | Q(username__icontains=raw),
+        ).only('id', 'full_name', 'username')[:20]:
+            add_user(u)
     return ids
 
 
@@ -516,6 +552,8 @@ def _uid_in_json_list(raw_ids, emp_id_set: set) -> bool:
         return False
     for x in raw_ids:
         try:
+            if isinstance(x, dict):
+                x = x.get('id')
             if int(x) in emp_id_set:
                 return True
         except (TypeError, ValueError):
@@ -523,161 +561,336 @@ def _uid_in_json_list(raw_ids, emp_id_set: set) -> bool:
     return False
 
 
+def _iter_json_user_ids(raw_ids):
+    """Yield int user ids from JSON list (int hoặc {id: ...})."""
+    if not raw_ids:
+        return
+    for x in raw_ids:
+        try:
+            if isinstance(x, dict):
+                x = x.get('id')
+            yield int(x)
+        except (TypeError, ValueError):
+            continue
+
+
+def _sort_schedule_near_today(rows: list[dict]) -> list[dict]:
+    """Lịch NV: ngày gần hôm nay trước (sắp tới tăng dần, rồi quá khứ giảm dần)."""
+    today = timezone.localdate().isoformat()
+
+    def sort_key(row: dict):
+        d = _row_date_key(row) or ''
+        if d >= today:
+            return (0, d)
+        return (1, f'{9999 - int(d[:4]) if d[:4].isdigit() else 0}-{d}')
+
+    return sorted(rows, key=sort_key)
+
+
+def _diversify_schedule_rows(rows: list[dict], limit: int) -> list[dict]:
+    """Giữ đủ loại (Sửa chữa / Thi công / …) khi cắt limit — không để 1 loại chiếm hết."""
+    if limit <= 0:
+        return []
+    ordered = _sort_schedule_near_today(rows)
+    if len(ordered) <= limit:
+        return ordered
+    by_tab: dict[str, list] = {}
+    for row in ordered:
+        tab = row.get('tab') or 'other'
+        by_tab.setdefault(tab, []).append(row)
+    out: list[dict] = []
+    seen: set = set()
+    # Vòng 1: ít nhất 1 dòng / loại
+    for items in by_tab.values():
+        if not items or len(out) >= limit:
+            continue
+        row = items[0]
+        rid = row.get('id')
+        if rid in seen:
+            continue
+        out.append(row)
+        seen.add(rid)
+    # Vòng 2: đổ theo độ gần hôm nay
+    for row in ordered:
+        if len(out) >= limit:
+            break
+        rid = row.get('id')
+        if rid in seen:
+            continue
+        out.append(row)
+        seen.add(rid)
+    return _sort_schedule_near_today(out)
+
+
 def _search_schedule_by_employee(raw: str, tokens: list[str], needle: str) -> list[dict]:
     """
-    Lịch công tác theo tên NV — đủ nguồn như /reports/employee:
-    Bảo trì, Sự cố (PersonnelTask), Thi công, Sửa chữa (at_site), Dự án (staffing).
+    Lịch công tác theo tên NV — đủ loại:
+    Bảo trì, Sự cố, Thi công, Sửa chữa (at_site), Dự án.
+    Dự án: 1 kết quả / dự án (không bung từng ngày staffing).
     """
-    emp_ids = _find_matching_employee_ids(tokens)
+    emp_ids = _find_matching_employee_ids(tokens, raw=raw)
     if not emp_ids and raw:
         significant = [t for t in tokens if len(t) >= 2]
         for u in User.objects.filter(
             Q(full_name__icontains=raw) | Q(username__icontains=raw),
         ).only('id', 'full_name', 'username')[:20]:
-            if not significant or _person_name_matches(u.full_name, significant) or _person_name_matches(u.username, significant):
+            if (
+                not significant
+                or _person_name_matches(u.full_name, significant)
+                or _person_name_matches(u.username, significant)
+                or raw.lower() in (u.full_name or '').lower()
+            ):
                 emp_ids.append(u.id)
     if not emp_ids:
         return []
 
     emp_id_set = set(emp_ids)
-    emp_name = _emp_display_name(emp_ids)
+    today = timezone.localdate()
     rows: list[dict] = []
 
-    # --- 1) PersonnelTask: bảo trì + sự cố (leader hoặc người được giao) ---
+    # Một dòng / NV trong title — dùng đúng NV khớp (không gộp emp_ids[0] cho mọi dòng)
+    users_by_id = {
+        u.id: u
+        for u in User.objects.filter(id__in=emp_ids).only('id', 'full_name', 'username')
+    }
+
+    def emp_name_for(uid: int) -> str:
+        u = users_by_id.get(uid)
+        if not u:
+            return _emp_display_name([uid])
+        return (u.full_name or u.username or '').strip() or f'#{uid}'
+
+    def pick_uid(*candidates) -> int:
+        for c in candidates:
+            if c and c in emp_id_set:
+                return c
+        return emp_ids[0]
+
+    # --- 1) PersonnelTask: bảo trì + sự cố ---
     for work_type, wlabel in (('maintenance', 'Bảo trì'), ('incident', 'Sự cố')):
-        qs = (
+        base_qs = (
             PersonnelTask.objects.filter(
                 from_execution_plan=False,
                 work_type=work_type,
             )
-            .filter(
-                Q(leader_id__in=emp_ids) | Q(assignments__user_id__in=emp_ids)
-            )
+            .exclude(status__in=_SCHEDULE_EXCLUDE_STATUSES)
+            .filter(Q(leader_id__in=emp_ids) | Q(assignments__user_id__in=emp_ids))
             .distinct()
             .select_related('building', 'system_type', 'leader')
-            .order_by('-execution_date', '-updated_at')[:SCHEDULE_PER_SOURCE]
+            .prefetch_related('assignments')
         )
-        for task in qs:
+        upcoming = list(
+            base_qs.filter(
+                Q(end_date__gte=today) | Q(end_date__isnull=True, execution_date__gte=today)
+            ).order_by('execution_date', '-updated_at')[:SCHEDULE_PER_SOURCE]
+        )
+        if len(upcoming) < SCHEDULE_PER_SOURCE:
+            seen_ids = {t.id for t in upcoming}
+            past = list(
+                base_qs.exclude(id__in=seen_ids)
+                .order_by('-execution_date', '-updated_at')[: SCHEDULE_PER_SOURCE - len(upcoming)]
+            )
+            upcoming.extend(past)
+        for task in upcoming:
+            assignee_ids = [a.user_id for a in task.assignments.all() if a.user_id]
+            uid = pick_uid(task.leader_id, *assignee_ids)
             building = getattr(task.building, 'name', None)
             parts = [wlabel]
             if task.so_thu_tu_dot:
                 parts.append(f'Đợt {task.so_thu_tu_dot}')
             if building:
                 parts.append(building)
-            # Title theo NV đang tìm (có thể là assignee, không phải leader)
-            title = f"{emp_name}: {' — '.join(parts)}"
+            title = f"{emp_name_for(uid)}: {' — '.join(parts)}"
             rows.append(_item(
                 'schedule', task.id, TYPE_SCHEDULE, title, task.status,
                 start_date=task.execution_date,
                 end_date=task.end_date or task.execution_date,
-                keywords=_keywords(emp_name, building, wlabel),
+                keywords=_keywords(emp_name_for(uid), building, wlabel),
                 updated_at=task.updated_at,
                 task_id=task.id,
                 tab=work_type,
-                user_id=emp_ids[0],
+                user_id=uid,
             ))
 
-    # --- 2) Thi công (ConstructionWork) ---
-    seen_cw: set = set()
+    # --- 2) Thi công ---
+    seen_cw: set[int] = set()
     cw_added = 0
-    cw_qs = (
-        ConstructionWork.objects.filter(
-            Q(leader_id__in=emp_ids)
-            | Q(employee_id__in=emp_ids)
-            | Q(assignments__user_id__in=emp_ids)
-        )
-        .distinct()
-        .order_by('-start_date', '-updated_at')[:SCHEDULE_PER_SOURCE * 2]
+    cw_base = ConstructionWork.objects.filter(
+        Q(leader_id__in=emp_ids)
+        | Q(employee_id__in=emp_ids)
+        | Q(assignments__user_id__in=emp_ids)
+        | Q(daily_staffing__user_id__in=emp_ids)
+    ).exclude(
+        status__in=_SCHEDULE_EXCLUDE_STATUSES,
+    ).distinct().prefetch_related('assignments', 'daily_staffing')
+    candidates = list(
+        cw_base.filter(
+            Q(end_date__gte=today) | Q(end_date__isnull=True, start_date__gte=today)
+        ).order_by('start_date')[: SCHEDULE_PER_SOURCE * 2]
     )
-    candidates = list(cw_qs)
-    # Bổ sung khớp employee_ids (JSON)
-    for cw in ConstructionWork.objects.order_by('-start_date')[:100]:
-        if cw.id in seen_cw:
+    if len(candidates) < SCHEDULE_PER_SOURCE * 2:
+        seen_ids = {c.id for c in candidates}
+        candidates.extend(list(
+            cw_base.exclude(id__in=seen_ids)
+            .order_by('-start_date', '-updated_at')[: SCHEDULE_PER_SOURCE * 2 - len(candidates)]
+        ))
+    for cw in ConstructionWork.objects.exclude(
+        status__in=_SCHEDULE_EXCLUDE_STATUSES,
+    ).order_by('-start_date')[:200]:
+        if any(c.id == cw.id for c in candidates):
             continue
         if _uid_in_json_list(cw.employee_ids, emp_id_set):
             candidates.append(cw)
     for cw in candidates:
         if cw.id in seen_cw:
             continue
+        if (cw.status or '') in _SCHEDULE_EXCLUDE_STATUSES:
+            continue
         seen_cw.add(cw.id)
+        assign_uids = [a.user_id for a in cw.assignments.all() if a.user_id] if hasattr(cw, 'assignments') else []
+        daily_uids = [
+            d.user_id for d in cw.daily_staffing.all() if d.user_id
+        ] if hasattr(cw, 'daily_staffing') else []
+        uid = pick_uid(cw.leader_id, cw.employee_id, *assign_uids, *daily_uids)
+        # employee_ids JSON
+        if uid == emp_ids[0] and cw.employee_ids:
+            for x in _iter_json_user_ids(cw.employee_ids):
+                if x in emp_id_set:
+                    uid = x
+                    break
         place = cw.building_name or cw.name or f'#{cw.id}'
-        title = f"{emp_name}: Thi công — {place}"
+        title = f'{emp_name_for(uid)}: Thi công — {place}'
         rows.append(_item(
             'schedule', cw.id, TYPE_SCHEDULE, title, cw.status or 'in_progress',
             start_date=cw.start_date,
             end_date=cw.end_date or cw.start_date,
-            keywords=_keywords(emp_name, place, 'Thi công', cw.name),
+            keywords=_keywords(emp_name_for(uid), place, 'Thi công', cw.name),
             updated_at=cw.updated_at,
             task_id=cw.id,
             tab='construction',
             search=cw.name or '',
-            user_id=emp_ids[0],
+            user_id=uid,
         ))
         cw_added += 1
         if cw_added >= SCHEDULE_PER_SOURCE:
             break
 
-    # --- 3) Sửa chữa tại công trình ---
+    # --- 3) Sửa chữa tại công trình (và phiếu at_site gắn NV) ---
     repair_added = 0
-    for r in Repair.objects.filter(repair_location='at_site').order_by('-receive_date')[:120]:
+    repair_seen: set[int] = set()
+    repair_qs = Repair.objects.filter(
+        repair_location='at_site',
+    ).exclude(
+        status__in=_SCHEDULE_EXCLUDE_STATUSES,
+    )
+    # Ưu tiên lịch sắp tới / đang chạy theo receive_date hoặc ngày trả
+    repair_candidates = list(
+        repair_qs.filter(
+            Q(actual_return_date__gte=today)
+            | Q(expected_return_date__gte=today)
+            | Q(receive_date__gte=today)
+            | Q(actual_return_date__isnull=True, expected_return_date__isnull=True, receive_date__lte=today)
+        ).order_by('-receive_date', '-updated_at')[:250]
+    )
+    if len(repair_candidates) < 250:
+        seen_r = {r.id for r in repair_candidates}
+        repair_candidates.extend(list(
+            repair_qs.exclude(id__in=seen_r)
+            .order_by('-receive_date', '-updated_at')[: 250 - len(repair_candidates)]
+        ))
+    for r in repair_candidates:
+        if r.id in repair_seen:
+            continue
         if not _uid_in_json_list(r.assigned_to_ids, emp_id_set):
             continue
+        if (r.status or '') in _SCHEDULE_EXCLUDE_STATUSES:
+            continue
+        repair_seen.add(r.id)
+        uid = emp_ids[0]
+        for x in _iter_json_user_ids(r.assigned_to_ids):
+            if x in emp_id_set:
+                uid = x
+                break
         code = _repair_code(r.description) or r.equipment_name or f'#{r.id}'
         place = r.building_name or ''
-        title = f"{emp_name}: Sửa chữa — {code}" + (f" — {place}" if place else '')
+        title = f'{emp_name_for(uid)}: Sửa chữa — {code}' + (f' — {place}' if place else '')
         rows.append(_item(
             'schedule', r.id, TYPE_SCHEDULE, title, r.status,
             start_date=r.receive_date,
             end_date=r.actual_return_date or r.expected_return_date or r.receive_date,
-            keywords=_keywords(emp_name, code, place, 'Sửa chữa'),
+            keywords=_keywords(emp_name_for(uid), code, place, 'Sửa chữa'),
             updated_at=r.updated_at,
             task_id=r.id,
             tab='repair',
             search=code,
-            user_id=emp_ids[0],
+            user_id=uid,
         ))
         repair_added += 1
         if repair_added >= SCHEDULE_PER_SOURCE:
             break
 
-    # --- 4) Dự án (ProjectTaskDailyStaffing) ---
+    # --- 4) Dự án — 1 dòng / (NV, dự án), ngày gần nhất ---
     try:
-        staffing = (
-            ProjectTaskDailyStaffing.objects.filter(user_id__in=emp_ids)
+        staffing_upcoming = list(
+            ProjectTaskDailyStaffing.objects.filter(
+                user_id__in=emp_ids,
+                work_date__gte=today,
+            )
+            .select_related('task', 'task__project', 'user')
+            .order_by('work_date')[:80]
+        )
+        staffing_past = list(
+            ProjectTaskDailyStaffing.objects.filter(
+                user_id__in=emp_ids,
+                work_date__lt=today,
+            )
             .select_related('task', 'task__project', 'user')
             .order_by('-work_date')[:40]
         )
-        seen_tasks: set[int] = set()
+        seen_proj: set[tuple] = set()
         proj_added = 0
-        for row in staffing:
+        for row in staffing_upcoming + staffing_past:
             task = row.task
-            if not task or task.id in seen_tasks:
+            if not task:
                 continue
-            seen_tasks.add(task.id)
             project = task.project
-            pname = (getattr(project, 'name', None) or getattr(project, 'code', None) or f'#{task.id}')
+            proj_status = (getattr(project, 'status', None) or task.status or '')
+            if proj_status in _SCHEDULE_EXCLUDE_STATUSES:
+                continue
+            pid = project.id if project else task.id
+            uid = row.user_id if row.user_id in emp_id_set else emp_ids[0]
+            key = (uid, pid)
+            if key in seen_proj:
+                continue
+            seen_proj.add(key)
+            pname = (
+                getattr(project, 'name', None)
+                or getattr(project, 'code', None)
+                or f'#{task.id}'
+            )
             tname = task.name or 'Hạng mục'
-            title = f"{emp_name}: Dự án — {pname} — {tname}"
+            title = f'{emp_name_for(uid)}: Dự án — {pname} — {tname}'
             rows.append(_item(
-                'schedule', task.id, TYPE_SCHEDULE, title, getattr(project, 'status', None) or 'in_progress',
+                'schedule', task.id, TYPE_SCHEDULE, title,
+                getattr(project, 'status', None) or 'in_progress',
                 start_date=row.work_date,
                 end_date=row.work_date,
-                keywords=_keywords(emp_name, pname, tname, 'Dự án', getattr(project, 'code', None)),
+                keywords=_keywords(emp_name_for(uid), pname, tname, 'Dự án', getattr(project, 'code', None)),
                 updated_at=getattr(row, 'updated_at', None) or row.work_date,
                 task_id=task.id,
                 tab='project',
                 search=getattr(project, 'code', None) or '',
-                user_id=row.user_id or emp_ids[0],
-                project_id=project.id if project else None,
+                user_id=uid,
+                project_id=pid,
+                id_suffix=f'p{pid}u{uid}',
             ))
             proj_added += 1
             if proj_added >= SCHEDULE_PER_SOURCE:
                 break
     except Exception:
-        # Bảng staffing chưa sẵn sàng trên một số môi trường
         pass
 
-    return _sort_by_date_desc(rows)[:SCHEDULE_LIMIT]
+    return _sort_schedule_near_today(rows)[:SCHEDULE_LIMIT]
 
 
 def _search_maint_history(

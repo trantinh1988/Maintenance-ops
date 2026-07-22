@@ -112,15 +112,18 @@ const PLACE_BRANDS = new Set([
   'sieu', 'thi', 'benh', 'vien', 'bv', 'cm', 'cop', 'kho', 'mart',
 ])
 
-/** Query tên người: ≥3 từ (họ + đệm + tên), tránh nhầm "binh tan". */
+/** Query tên người: ≥2 từ, hoặc 1 từ ≥3 ký tự (tên riêng) không phải mã/siêu thị. */
 export function looksLikePersonQuery(query) {
   const tokens = tokenizeQuery(query)
-  if (tokens.length < 3) return false
+  if (!tokens.length) return false
   if (tokens.some((t) => /^\d+$/.test(t))) return false
   if (tokens.some((t) => t === 'dot' || t === 'dotth')) return false
   if (looksLikeCode(query)) return false
   if (tokens.some((t) => PLACE_BRANDS.has(t) || t.startsWith('coop'))) return false
-  return tokens.filter((t) => /[a-z]/.test(t) && t.length >= 2).length >= 3
+  const alpha = tokens.filter((t) => /[a-z]/.test(t) && t.length >= 2)
+  if (alpha.length >= 2) return true
+  if (alpha.length === 1 && alpha[0].length >= 3) return true
+  return false
 }
 
 /** Query lịch sử siêu thị (+ đợt). */
@@ -136,12 +139,23 @@ export function looksLikeHistoryQuery(query) {
   return false
 }
 
+/** Lịch công tác: ẩn trạng thái Chưa bắt đầu (pending) */
+const SCHEDULE_HIDDEN_STATUSES = new Set(['pending'])
+
+export function isHiddenScheduleStatus(item) {
+  if (!item || item.type !== 'Lịch công tác') return false
+  const st = String(item.status || '').toLowerCase()
+  return SCHEDULE_HIDDEN_STATUSES.has(st)
+}
+
 /**
  * Thu hẹp theo ý định query — tránh Fuse local lẫn loại.
  */
 export function narrowByQueryIntent(items, query) {
   let list = items || []
   if (!list.length) return list
+  // Luôn ẩn lịch "Chưa bắt đầu"
+  list = list.filter((i) => !isHiddenScheduleStatus(i))
   if (looksLikePersonQuery(query)) {
     const tokens = tokenizeQuery(query).filter((t) => t.length >= 2)
     list = list.filter((i) => {

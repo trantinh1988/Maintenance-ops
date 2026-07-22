@@ -471,6 +471,7 @@ export default function BuildingsTab() {
                           <Select.Option value="all" label="Tất cả">Tất cả</Select.Option>
                           <Select.Option value="active" label="Đang hoạt động">Đang hoạt động</Select.Option>
                           <Select.Option value="expired" label="Hết hạn HĐ">Hết hạn HĐ</Select.Option>
+                          <Select.Option value="renewed" label="Đã gia hạn">Đã gia hạn</Select.Option>
                           <Select.Option value="inactive" label="Ngừng">Ngừng</Select.Option>
                         </Select>
                       </Col>

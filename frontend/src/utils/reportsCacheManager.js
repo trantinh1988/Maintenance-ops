@@ -33,6 +33,21 @@ class ReportsCacheManager {
    * @returns {Promise}
    */
   async withCache(url, params, apiCall, ttl = 60000) {
+    // ttl <= 0: bỏ cache, vẫn dedup request đang chạy cùng key
+    if (ttl <= 0) {
+      const key = this.generateKey(url, params)
+      if (this.pendingRequests.has(key)) {
+        return this.pendingRequests.get(key)
+      }
+      const promise = Promise.resolve()
+        .then(() => apiCall())
+        .finally(() => {
+          this.pendingRequests.delete(key)
+        })
+      this.pendingRequests.set(key, promise)
+      return promise
+    }
+
     const key = this.generateKey(url, params)
 
     // Check cache

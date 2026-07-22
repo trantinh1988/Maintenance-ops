@@ -47,7 +47,7 @@ function filterByPermission(items, user) {
   return out
 }
 
-/** Gộp local + remote; thu hẹp theo ý định; sắp xếp ngày mới → cũ. */
+/** Gộp local + remote; thu hẹp theo ý định; sắp xếp ngày gần hôm nay. */
 function mergeAndRank(local, remote, query, limit) {
   const map = new Map()
 
@@ -59,6 +59,28 @@ function mergeAndRank(local, remote, query, limit) {
   }
 
   let pooled = narrowByQueryIntent(Array.from(map.values()), query)
+
+  // Lịch công tác: bỏ bản gộp cũ `:emp`; dedupe dự án theo (user, project)
+  pooled = pooled.filter((i) => !(i.type === 'Lịch công tác' && String(i.id || '').includes(':emp')))
+
+  const seenProj = new Set()
+  const deduped = []
+  for (const item of pooled) {
+    if (item.type === 'Lịch công tác' && item.tab === 'project' && item.project_id != null) {
+      const key = `p:${item.user_id || ''}:${item.project_id}`
+      if (seenProj.has(key)) continue
+      seenProj.add(key)
+    }
+    // Cùng task + loại → giữ 1
+    if (item.type === 'Lịch công tác' && item.task_id != null && item.tab) {
+      const tkey = `t:${item.tab}:${item.task_id}:${item.user_id || ''}`
+      if (seenProj.has(tkey)) continue
+      seenProj.add(tkey)
+    }
+    deduped.push(item)
+  }
+  pooled = deduped
+
   pooled = sortByDateDesc(pooled)
   return pooled.slice(0, limit).map((s) => stripFuseFields(s))
 }

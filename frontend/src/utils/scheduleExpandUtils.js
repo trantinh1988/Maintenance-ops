@@ -96,7 +96,12 @@ export function expandTasksByCalendarDay(tasks) {
 
     const assignmentsForDay = (dayStr) => {
       if (!hasDaily) return undefined
-      return usersByDate[dayStr] || []
+      // Có bản ghi ngày trong daily → dùng đúng NV ngày đó (kể cả [])
+      if (Object.prototype.hasOwnProperty.call(usersByDate, dayStr)) {
+        return usersByDate[dayStr]
+      }
+      // Ngày không có trong daily_staffing → giữ assignments gốc (pool), không xóa NV
+      return undefined
     }
 
     const pushExpandedRow = (dayDate, dayStr, rowStart, rowEnd, extra = {}) => {

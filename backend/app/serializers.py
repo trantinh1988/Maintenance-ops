@@ -1871,12 +1871,14 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
     def get_assignments(self, obj):
         users_map = self.context.get('users_map') or {}
         employee_ids = obj.employee_ids
+        assignments = []
         if isinstance(employee_ids, list) and employee_ids:
-            assignments = []
             for eid in employee_ids:
                 if not eid:
                     continue
                 try:
+                    if isinstance(eid, dict):
+                        eid = eid.get('id')
                     user = users_map.get(int(eid))
                 except (TypeError, ValueError):
                     user = None
@@ -1885,8 +1887,22 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
                         'user_id': user.id,
                         'user_name': user.full_name or user.username or f'User {user.id}',
                     })
-            if assignments:
-                return assignments
+        # Bổ sung từ bảng trung gian (có thể có NV ngoài employee_ids)
+        try:
+            for assignment in obj.assignments.all():
+                if not assignment.user_id:
+                    continue
+                if any(a['user_id'] == assignment.user_id for a in assignments):
+                    continue
+                user = assignment.user
+                assignments.append({
+                    'user_id': user.id,
+                    'user_name': user.full_name or user.username or f'User {user.id}',
+                })
+        except Exception:
+            pass
+        if assignments:
+            return assignments
         if obj.employee:
             user = obj.employee
             return [{

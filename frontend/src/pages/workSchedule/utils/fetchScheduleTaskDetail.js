@@ -19,6 +19,32 @@ function mapAssignments(list) {
     .filter((a) => a.user_name)
 }
 
+function usersFromStaffingDays(days) {
+  if (!Array.isArray(days)) return []
+  const seen = new Set()
+  const out = []
+  days.forEach((day) => {
+    const users = Array.isArray(day?.users) ? day.users : []
+    users.forEach((u) => {
+      const id = u.id ?? u.user_id
+      const name = u.name || u.user_name || u.full_name || ''
+      const key = id != null ? `id:${id}` : `n:${name}`
+      if (!name || seen.has(key)) return
+      seen.add(key)
+      out.push({ user_id: id, user_name: name })
+    })
+  })
+  return out
+}
+
+function resolveProjectId(task) {
+  if (!task) return null
+  if (typeof task.project === 'object' && task.project?.id != null) return task.project.id
+  if (task.project_id != null) return task.project_id
+  if (typeof task.project === 'number') return task.project
+  return null
+}
+
 function fromPersonnelTask(task, incident, workType) {
   const assignments = mapAssignments(task.assignments)
   return {
@@ -101,38 +127,50 @@ function fromRepair(r) {
   }
 }
 
-function fromProjectTask(task) {
-  const project = task.project_detail || task.project || {}
-  const assigns = mapAssignments(task.assignments)
+function fromProjectTask(task, projectDetail, staffingUsers = []) {
+  const project = projectDetail
+    || (typeof task.project === 'object' && task.project ? task.project : {})
+    || {}
+  const assigns = staffingUsers.length
+    ? staffingUsers
+    : mapAssignments(task.assignments)
+  const buildingName = (
+    project.building_name
+    || task.building_name
+    || project.name
+    || null
+  )
   return {
     work_type: 'project',
     source: 'project_task',
     task_id: task.id,
-    project_id: project.id || task.project_id || task.project,
+    project_id: project.id || resolveProjectId(task),
     status: project.status || task.status,
     execution_date: task.start_date,
     end_date: task.due_date || task.end_date,
-    building_name: project.building_name || null,
+    building_name: buildingName,
     system_type_names: [],
-    leader_name: project.project_manager_name || null,
+    leader_name: project.project_manager_name || task.leader_name || null,
     user_names: assigns,
     task_names: task.name ? [task.name] : [],
-    project_code: project.code || null,
-    project_name: project.name || null,
-    project_description: project.description || null,
+    project_code: project.code || task.project_code || null,
+    project_name: project.name || task.project_name || null,
+    project_description: project.description || task.project_description || null,
   }
 }
 
 /**
  * @param {string} workType maintenance|incident|construction|repair|project
  * @param {number} taskId
+ * @param {{ date?: string }} [options] — ngày lịch (YYYY-MM-DD) để lấy staffing NV đúng ngày
  */
-export async function fetchScheduleTaskDetail(workType, taskId) {
+export async function fetchScheduleTaskDetail(workType, taskId, options = {}) {
   const id = Number(taskId)
   if (!Number.isFinite(id) || id <= 0) {
     throw new Error('Invalid task id')
   }
   const wt = workType || 'maintenance'
+  const focusDate = options.date ? String(options.date).slice(0, 10) : ''
 
   if (wt === 'maintenance' || wt === 'incident') {
     const { data: task } = await api.get(`/personnel/tasks/${id}/`)
@@ -160,8 +198,39 @@ export async function fetchScheduleTaskDetail(workType, taskId) {
   }
 
   if (wt === 'project') {
-    const { data } = await api.get(`/project-tasks/${id}/`)
-    return fromProjectTask(data)
+    const { data: task } = await api.get(`/project-tasks/${id}/`)
+    const projectId = resolveProjectId(task)
+    let projectDetail = typeof task.project === 'object' && task.project?.code
+      ? task.project
+      : null
+    if (projectId) {
+      try {
+        const { data } = await api.get(`/projects/${projectId}/`)
+        projectDetail = data
+      } catch {
+        // giữ project_name từ task nếu có
+      }
+    }
+
+    let staffingUsers = []
+    try {
+      const params = {}
+      if (focusDate) {
+        params.date_from = focusDate
+        params.date_to = focusDate
+      }
+      const { data: staffing } = await api.get(`/project-tasks/${id}/daily_staffing/`, { params })
+      staffingUsers = usersFromStaffingDays(staffing?.days)
+      // Nếu lọc 1 ngày mà trống, lấy toàn bộ staffing của task
+      if (!staffingUsers.length && focusDate) {
+        const { data: allStaffing } = await api.get(`/project-tasks/${id}/daily_staffing/`)
+        staffingUsers = usersFromStaffingDays(allStaffing?.days)
+      }
+    } catch {
+      staffingUsers = []
+    }
+
+    return fromProjectTask(task, projectDetail, staffingUsers)
   }
 
   throw new Error(`Unsupported work_type: ${wt}`)

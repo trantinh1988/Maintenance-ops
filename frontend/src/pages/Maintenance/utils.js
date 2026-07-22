@@ -216,6 +216,7 @@ export const getBuildingsByCategory = (buildingsTree, categoryId) => {
  */
 export const filterSchedules = (schedules, filters, buildingsTree, getBuildingsByZoneFn) => {
   let filtered = [...schedules]
+  const activeContractKeys = getActiveMaintenanceContractKeys(schedules)
 
   // Logic cascade: Danh mục → Khu vực → Công trình
   // Ưu tiên: filters.building > filters.zone > filters.category
@@ -258,7 +259,9 @@ export const filterSchedules = (schedules, filters, buildingsTree, getBuildingsB
   }
 
   if (filters.status) {
-    filtered = filtered.filter(item => matchesMaintenanceScheduleStatusFilter(item, filters.status))
+    filtered = filtered.filter((item) =>
+      matchesMaintenanceScheduleStatusFilter(item, filters.status, activeContractKeys)
+    )
   }
 
   if (filters.search) {
@@ -270,7 +273,7 @@ export const filterSchedules = (schedules, filters, buildingsTree, getBuildingsB
     )
   }
 
-  // Ẩn HĐ hết hạn khi đã có HĐ đang hoạt động cùng công trình + hệ thống (trừ khi lọc "Hết hạn HĐ")
+  // Ẩn HĐ đã gia hạn khỏi danh sách mặc định (vẫn hiện khi lọc "Đã gia hạn")
   if (!filters.status || filters.status === 'all') {
     filtered = hideExpiredWhenActiveRenewalExists(filtered)
   }
@@ -286,21 +289,32 @@ export const getScheduleBuildingSystemKey = (item) => {
   return `${buildingId}-${systemTypeId}`
 }
 
-/** Ẩn dòng hết hạn nếu cùng công trình+hệ thống đã có HĐ đang hoạt động */
-export const hideExpiredWhenActiveRenewalExists = (schedules) => {
-  const list = Array.isArray(schedules) ? schedules : []
-  const activeKeys = new Set()
-  list.forEach((item) => {
+/** Key HĐ đang hoạt động (chưa hết hạn, không Ngừng) — dùng phát hiện gia hạn */
+export const getActiveMaintenanceContractKeys = (schedules) => {
+  const keys = new Set()
+  ;(Array.isArray(schedules) ? schedules : []).forEach((item) => {
     if (isMaintenanceBuildingStopped(item)) return
     if (isMaintenanceContractExpired(item)) return
     const key = getScheduleBuildingSystemKey(item)
-    if (key) activeKeys.add(key)
+    if (key) keys.add(key)
   })
-  return list.filter((item) => {
-    if (!isMaintenanceContractExpired(item)) return true
-    const key = getScheduleBuildingSystemKey(item)
-    return !key || !activeKeys.has(key)
-  })
+  return keys
+}
+
+/** HĐ hết hạn nhưng cùng CT+hệ thống đã có HĐ mới (đã dùng Gia hạn HĐ) */
+export const isMaintenanceContractSupersededByRenewal = (item, activeKeys) => {
+  if (!activeKeys?.size) return false
+  if (isMaintenanceBuildingStopped(item)) return false
+  if (!isMaintenanceContractExpired(item)) return false
+  const key = getScheduleBuildingSystemKey(item)
+  return Boolean(key && activeKeys.has(key))
+}
+
+/** Ẩn dòng hết hạn nếu cùng công trình+hệ thống đã có HĐ đang hoạt động */
+export const hideExpiredWhenActiveRenewalExists = (schedules) => {
+  const list = Array.isArray(schedules) ? schedules : []
+  const activeKeys = getActiveMaintenanceContractKeys(list)
+  return list.filter((item) => !isMaintenanceContractSupersededByRenewal(item, activeKeys))
 }
 
 /** Nhãn kỳ HĐ cho cột danh sách */
@@ -351,24 +365,32 @@ export const isMaintenanceContractExpired = (item, today = dayjs().startOf('day'
   return today.isAfter(endDate)
 }
 
-/** Nhãn trạng thái tab "Danh sách công trình bảo trì" */
-export const getMaintenanceScheduleStatus = (item) => {
+/**
+ * Nhãn trạng thái tab "Danh sách công trình bảo trì".
+ * @param {object} item
+ * @param {Set<string>} [activeKeys] — từ getActiveMaintenanceContractKeys; thiếu thì không phân biệt "Đã gia hạn"
+ */
+export const getMaintenanceScheduleStatus = (item, activeKeys) => {
   if (isMaintenanceBuildingStopped(item)) {
-    return { label: 'Ngừng', color: 'default' }
+    return { label: 'Ngừng', color: 'default', key: 'inactive' }
   }
   if (isMaintenanceContractExpired(item)) {
-    return { label: 'Hết hạn HĐ', color: 'error' }
+    if (isMaintenanceContractSupersededByRenewal(item, activeKeys)) {
+      return { label: 'Đã gia hạn', color: 'blue', key: 'renewed' }
+    }
+    return { label: 'Hết hạn HĐ', color: 'error', key: 'expired' }
   }
-  return { label: 'Đang hoạt động', color: 'success' }
+  return { label: 'Đang hoạt động', color: 'success', key: 'active' }
 }
 
-/** Lọc theo trạng thái — khớp cột Trạng thái (active | inactive | expired) */
-export const matchesMaintenanceScheduleStatusFilter = (item, statusFilter) => {
+/** Lọc theo trạng thái — khớp cột Trạng thái (active | inactive | expired | renewed) */
+export const matchesMaintenanceScheduleStatusFilter = (item, statusFilter, activeKeys) => {
   if (!statusFilter || statusFilter === 'all') return true
-  const { label } = getMaintenanceScheduleStatus(item)
-  if (statusFilter === 'active') return label === 'Đang hoạt động'
-  if (statusFilter === 'inactive') return label === 'Ngừng'
-  if (statusFilter === 'expired') return label === 'Hết hạn HĐ'
+  const { key } = getMaintenanceScheduleStatus(item, activeKeys)
+  if (statusFilter === 'active') return key === 'active'
+  if (statusFilter === 'inactive') return key === 'inactive'
+  if (statusFilter === 'expired') return key === 'expired'
+  if (statusFilter === 'renewed') return key === 'renewed'
   return true
 }
 

@@ -24,8 +24,8 @@ const emptyModuleKpis = () => ({
     due: 0,
     overdue: 0,
     inProgress: 0,
-    categories: 0,
-    zones: 0,
+    expiredHd: 0,
+    inactive: 0,
     buildings: 0,
   },
   hr: {
@@ -117,8 +117,8 @@ export function useDashboardData() {
       ...prev,
       maintenance: {
         ...prev.maintenance,
-        categories: kpi?.total_categories ?? 0,
-        zones: kpi?.total_zones ?? 0,
+        expiredHd: kpi?.expired_hd_count ?? 0,
+        inactive: kpi?.inactive_buildings ?? 0,
         buildings: kpi?.total_buildings ?? 0,
       },
     }))
