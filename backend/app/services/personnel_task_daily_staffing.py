@@ -11,6 +11,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from app.models import PersonnelTask, PersonnelTaskDailyStaffing, User, UserBuildingAssignment
+from app.services.shift_day_weight import to_local_datetime, weight_for_work_date
 
 
 def _to_date(value) -> Optional[date]:
@@ -55,6 +56,7 @@ def _empty_staffing_summary() -> dict:
         'max_headcount': None,
         'total_person_days': 0,
         'by_date': {},
+        'by_date_weights': {},
     }
 
 
@@ -95,6 +97,8 @@ def _filter_rows_to_assigned_pool(
 def compute_task_staffing_summary(
     task_id: int,
     rows: Optional[Sequence[PersonnelTaskDailyStaffing]] = None,
+    *,
+    task: Optional[PersonnelTask] = None,
 ) -> dict:
     if rows is None:
         rows = list(
@@ -105,18 +109,42 @@ def compute_task_staffing_summary(
     if not rows:
         return _empty_staffing_summary()
 
+    if task is None:
+        task = (
+            PersonnelTask.objects.filter(pk=task_id)
+            .only('id', 'execution_date', 'end_date')
+            .first()
+        )
+
+    range_start = to_local_datetime(getattr(task, 'execution_date', None) if task else None)
+    range_end = to_local_datetime(getattr(task, 'end_date', None) if task else None)
+    if range_end is None:
+        range_end = range_start
+
     by_date: Dict[str, set] = defaultdict(set)
     for row in rows:
         by_date[row.work_date.isoformat()].add(row.user_id)
 
     headcounts = {day: len(users) for day, users in by_date.items()}
     counts = list(headcounts.values())
+    total_person_days = 0.0
+    by_date_weights: Dict[str, float] = {}
+    for day_key, headcount in headcounts.items():
+        work_date = date.fromisoformat(day_key)
+        weight = weight_for_work_date(work_date, range_start, range_end)
+        by_date_weights[day_key] = weight
+        total_person_days += headcount * weight
+
+    # Làm tròn nhẹ để tránh 1.0000001
+    total_person_days = round(total_person_days, 2)
+
     return {
         'staffing_mode': 'daily',
         'min_headcount': min(counts),
         'max_headcount': max(counts),
-        'total_person_days': sum(counts),
+        'total_person_days': total_person_days,
         'by_date': dict(sorted(headcounts.items())),
+        'by_date_weights': dict(sorted(by_date_weights.items())),
     }
 
 
@@ -242,7 +270,7 @@ def get_task_daily_staffing(
         'task_id': task.id,
         'start_date': start.isoformat() if start else None,
         'due_date': end.isoformat() if end else None,
-        'staffing_summary': compute_task_staffing_summary(task.id, rows),
+        'staffing_summary': compute_task_staffing_summary(task.id, rows, task=task),
         'days': _serialize_day_rows(rows),
     }
 
@@ -468,7 +496,7 @@ def serialize_daily_staffing_compact(task: PersonnelTask, rows=None) -> dict:
     rows = _filter_rows_to_task_window(task, rows, prune_out_of_window=False)
     rows = _filter_rows_to_assigned_pool(task.id, rows, prune_orphans=False)
     return {
-        'staffing_summary': compute_task_staffing_summary(task.id, rows),
+        'staffing_summary': compute_task_staffing_summary(task.id, rows, task=task),
         'days': _serialize_day_rows(rows),
     }
 

@@ -20,7 +20,7 @@ import {
   labelIncidentPriority,
   labelIncidentStatus,
 } from '../../../constants/incidentRepairLabels'
-import { formatDateTime } from '../utils'
+import { formatDateTime, resolveIncidentHandlerName } from '../utils'
 import IncidentAssignmentTimeline from './IncidentAssignmentTimeline'
 import IncidentTransferHistory from './IncidentTransferHistory'
 
@@ -36,10 +36,7 @@ export default function IncidentDetailDrawer({
   onClearTransferNotice,
 }) {
   const equipmentList = incident?.equipment_list || []
-  const handlerName =
-    incident?.current_handler_name
-    || incident?.assignments?.find((a) => a.status === 'assigned' || a.status === 'in_progress')?.user_name
-    || null
+  const handlerName = resolveIncidentHandlerName(incident)
   const isCompleted =
     ['resolved', 'closed'].includes(incident?.status)
     || incident?.urgent_work_status === 'completed'
@@ -100,8 +97,8 @@ export default function IncidentDetailDrawer({
                 {labelIncidentPriority(incident.priority)}
               </Tag>
               {handlerName ? (
-                <Tag icon={<UserOutlined />} color="processing">
-                  Đang giữ: {handlerName}
+                <Tag icon={<UserOutlined />} color={isCompleted ? 'success' : 'processing'}>
+                  {isCompleted ? `Đã xử lý bởi: ${handlerName}` : `Đang giữ: ${handlerName}`}
                 </Tag>
               ) : (
                 <Tag icon={<UserOutlined />}>Chưa phân công</Tag>
@@ -120,7 +117,7 @@ export default function IncidentDetailDrawer({
               <Descriptions.Item label="Mã Sự Cố">
                 {incident.title || '-'}
               </Descriptions.Item>
-              <Descriptions.Item label="Người đang xử lý">
+              <Descriptions.Item label={isCompleted ? 'Người xử lý' : 'Người đang xử lý'}>
                 {handlerName || '— (chưa có người nhận)'}
               </Descriptions.Item>
               <Descriptions.Item label="Công trình">

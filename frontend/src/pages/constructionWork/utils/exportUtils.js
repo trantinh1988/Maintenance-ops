@@ -22,6 +22,7 @@ import {
   buildDailyDetailListHtml,
   getDailyStaffingDetailRows,
 } from '../../assignments/exportReportUtils'
+import { formatPersonDaysNumber } from '../../assignments/staffingUtils'
 
 const DATE_FMT = 'DD/MM/YYYY HH:mm'
 
@@ -92,7 +93,7 @@ const EXPORT_HEADERS = [
 ]
 
 const EXPORT_FOOTNOTE =
-  'Tổng ngày công = tổng số lần phân công NV theo từng ngày được chọn (không tính ngày trống). Dấu * = ước tính (chưa lập lịch theo ngày).'
+  'Tổng ngày công = Σ (số NV × hệ số ca). Sáng (≤13:00) hoặc Chiều (≥13:00) = 0.5; qua 13:00 = 1. Dấu * = ước tính (chưa lập lịch theo ngày).'
 
 export function exportConstructionWorkExcel(constructionWorks, users, { includeDailyDetail = false } = {}) {
   if (constructionWorks.length === 0) {
@@ -193,7 +194,7 @@ export async function exportConstructionWorkPDF(constructionWorks, users, { incl
       ],
       kpis: [
         { label: 'Số bản ghi', value: String(summary.recordCount) },
-        { label: 'Tổng ngày công', value: String(summary.totalPersonDays) },
+        { label: 'Tổng ngày công', value: formatPersonDaysNumber(summary.totalPersonDays) },
       ],
       tableHeaders: EXPORT_HEADERS,
       tableRowsHtml: rowsHtml,
@@ -243,7 +244,10 @@ function buildSingleWorkSections(work, users, { includeDailyDetail = false } = {
     sections.push({
       title: 'Chi tiết ngày công',
       fields: dailyRows.length
-        ? dailyRows.map((r) => [`Ngày ${r.shortLabel}`, r.names])
+        ? dailyRows.map((r) => [
+            `Ngày ${r.shortLabel}`,
+            `${r.names} · hệ số ${formatPersonDaysNumber(r.weight)} → ${formatPersonDaysNumber(r.personDays)} NC`,
+          ])
         : [['Chi tiết', 'Chưa có lịch phân công theo ngày']],
     })
   }
@@ -305,7 +309,7 @@ export async function exportConstructionWorkDetailPDF(work, users, { includeDail
         { label: 'Ngày xuất', value: exportDate },
       ],
       kpis: [
-        { label: 'Tổng ngày công', value: String(labor.totalPersonDays) },
+        { label: 'Tổng ngày công', value: formatPersonDaysNumber(labor.totalPersonDays) },
         { label: 'Nhân sự/ngày', value: labor.headcountDisplay },
       ],
       sections,

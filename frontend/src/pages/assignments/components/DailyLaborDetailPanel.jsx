@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Empty, Table } from 'antd'
 import { DownOutlined, UpOutlined } from '@ant-design/icons'
 import { getDailyStaffingDetailRows } from '../exportReportUtils'
+import { formatPersonDaysNumber } from '../staffingUtils'
 
 /**
  * Nút hiện/ẩn danh sách ngày công trong modal chi tiết.
@@ -47,7 +48,7 @@ const DailyLaborDetailPanel = ({ record, users = [], defaultOpen = false }) => {
                 {
                   title: 'Ngày',
                   dataIndex: 'dateLabel',
-                  width: 120,
+                  width: 110,
                   render: (_, row) => `Ngày ${row.shortLabel}`,
                 },
                 {
@@ -57,8 +58,22 @@ const DailyLaborDetailPanel = ({ record, users = [], defaultOpen = false }) => {
                 {
                   title: 'Số NS',
                   dataIndex: 'headcount',
-                  width: 72,
+                  width: 64,
                   align: 'center',
+                },
+                {
+                  title: 'Hệ số',
+                  dataIndex: 'weight',
+                  width: 64,
+                  align: 'center',
+                  render: (v) => formatPersonDaysNumber(v),
+                },
+                {
+                  title: 'Ngày công',
+                  dataIndex: 'personDays',
+                  width: 88,
+                  align: 'center',
+                  render: (v) => formatPersonDaysNumber(v),
                 },
               ]}
             />

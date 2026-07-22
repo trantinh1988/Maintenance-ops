@@ -1,5 +1,5 @@
 import dayjs from 'dayjs'
-import { formatStaffingLaborStats } from './staffingUtils'
+import { formatStaffingLaborStats, formatPersonDaysNumber, weightForWorkDate } from './staffingUtils'
 
 export const COMPANY_NAME = 'Công Ty TNHH TV TM DV Gia Bảo'
 export const COMPANY_HOTLINE = '028 6264 8569'
@@ -27,7 +27,9 @@ export const getLaborExportValues = (record, opts = {}) => {
 
   return {
     totalPersonDays: labor.totalPersonDays,
-    personDaysCell: labor.isEstimate ? `${labor.totalPersonDays}*` : String(labor.totalPersonDays),
+    personDaysCell: labor.isEstimate
+      ? `${formatPersonDaysNumber(labor.totalPersonDays)}*`
+      : formatPersonDaysNumber(labor.totalPersonDays),
     personDaysDisplay: labor.note ? `${labor.totalLabel} — ${labor.note}` : labor.totalLabel,
     headcountCell: labor.headcountDisplay === '—' ? '-' : labor.headcountDisplay,
     headcountDisplay: labor.headcountDisplay === '—' ? '-' : labor.headcountDisplay,
@@ -44,18 +46,25 @@ export const summarizeLaborExports = (records, mapRecord) => {
     totalPersonDays += Number(labor.totalPersonDays) || 0
     if (labor.isEstimate) estimatedCount += 1
   })
-  return { totalPersonDays, estimatedCount, recordCount: (records || []).length }
+  return {
+    totalPersonDays: Math.round(totalPersonDays * 100) / 100,
+    estimatedCount,
+    recordCount: (records || []).length,
+  }
 }
 
 export const csvEscape = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
 
 /**
  * Chi tiết nhân sự theo từng ngày từ daily_staffing.
- * VD: { dateLabel: '20/07/2026', shortLabel: '20/07', names: 'A, B', line: 'Ngày 20/07: A, B' }
+ * VD: { dateLabel: '20/07/2026', shortLabel: '20/07', names: 'A, B', weight: 0.5, personDays: 1 }
  */
 export const getDailyStaffingDetailRows = (record, { users = [] } = {}) => {
   const days = record?.daily_staffing?.days || []
   if (!Array.isArray(days) || !days.length) return []
+
+  const rangeStart = record?.execution_date || record?.start_date
+  const rangeEnd = record?.end_date || rangeStart
 
   const usersById = new Map()
   ;(users || []).forEach((u) => {
@@ -81,13 +90,18 @@ export const getDailyStaffingDetailRows = (record, { users = [] } = {}) => {
       const shortLabel = dayjs(workDate).format('DD/MM')
       const dateLabel = dayjs(workDate).format('DD/MM/YYYY')
       const namesText = names.join(', ')
+      const headcount = names.length
+      const weight = weightForWorkDate(workDate, rangeStart, rangeEnd)
+      const personDays = Math.round(headcount * weight * 100) / 100
       return {
         workDate,
         shortLabel,
         dateLabel,
         names: namesText,
-        headcount: names.length,
-        line: `Ngày ${shortLabel}: ${namesText}`,
+        headcount,
+        weight,
+        personDays,
+        line: `Ngày ${shortLabel}: ${namesText} (hệ số ${formatPersonDaysNumber(weight)} → ${formatPersonDaysNumber(personDays)} NC)`,
       }
     })
     .filter(Boolean)
@@ -108,12 +122,12 @@ export const buildDailyDetailBlockHtml = (record, { users = [], title } = {}) =>
   const body = rows
     .map(
       (r) =>
-        `<tr><td class="num" style="width:22%">${escapeHtml(r.dateLabel)}</td><td>${escapeHtml(r.names)}</td><td class="num" style="width:12%">${r.headcount}</td></tr>`,
+        `<tr><td class="num" style="width:18%">${escapeHtml(r.dateLabel)}</td><td>${escapeHtml(r.names)}</td><td class="num" style="width:10%">${r.headcount}</td><td class="num" style="width:10%">${escapeHtml(formatPersonDaysNumber(r.weight))}</td><td class="num" style="width:12%">${escapeHtml(formatPersonDaysNumber(r.personDays))}</td></tr>`,
     )
     .join('')
   return `<div class="block-title">${escapeHtml(heading)}</div>
     <table class="daily-table">
-      <thead><tr><th>Ngày</th><th>Nhân sự</th><th>Số NS</th></tr></thead>
+      <thead><tr><th>Ngày</th><th>Nhân sự</th><th>Số NS</th><th>Hệ số</th><th>Ngày công</th></tr></thead>
       <tbody>${body}</tbody>
     </table>`
 }
@@ -150,9 +164,15 @@ export const appendDailyDetailCsvLines = (lines, records, { users = [], getTitle
         ? getTitle(record, index)
         : `#${index + 1} — ${record.building_name || record.name || `Bản ghi ${record.id || index + 1}`}`
     lines.push(csvEscape(title))
-    lines.push([csvEscape('Ngày'), csvEscape('Nhân sự'), csvEscape('Số NS')].join(','))
+    lines.push([csvEscape('Ngày'), csvEscape('Nhân sự'), csvEscape('Số NS'), csvEscape('Hệ số'), csvEscape('Ngày công')].join(','))
     rows.forEach((r) => {
-      lines.push([csvEscape(r.dateLabel), csvEscape(r.names), csvEscape(r.headcount)].join(','))
+      lines.push([
+        csvEscape(r.dateLabel),
+        csvEscape(r.names),
+        csvEscape(r.headcount),
+        csvEscape(formatPersonDaysNumber(r.weight)),
+        csvEscape(formatPersonDaysNumber(r.personDays)),
+      ].join(','))
     })
     lines.push('')
   })

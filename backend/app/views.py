@@ -14,7 +14,7 @@ from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.pagination import PageNumberPagination
 from django.core.cache import cache
 from django.db.models import Q, Count, F, Avg, Sum, Prefetch, OuterRef, Subquery, ExpressionWrapper, DateTimeField as DjangoDateTimeField, Case, When, Value, CharField, DateField, IntegerField
-from django.db.models.functions import TruncDate
+from django.db.models.functions import Coalesce, TruncDate
 from django.conf import settings
 from django.utils import timezone
 from datetime import date, datetime, timedelta
@@ -254,15 +254,23 @@ def _incident_list_queryset():
         incident_id=OuterRef('pk'),
         work_type='incident',
     ).order_by('-id').values('status')[:1]
-    current_handler_sq = IncidentAssignment.objects.filter(
+    active_handler_sq = IncidentAssignment.objects.filter(
         incident_id=OuterRef('pk'),
         status__in=['assigned', 'in_progress'],
     ).order_by('-assigned_at', '-id').values('user__full_name')[:1]
+    # Sự cố đã xử lý: assignment chuyển sang completed → vẫn hiện người đã nhận/xử lý
+    completed_handler_sq = IncidentAssignment.objects.filter(
+        incident_id=OuterRef('pk'),
+        status='completed',
+    ).order_by('-completed_at', '-assigned_at', '-id').values('user__full_name')[:1]
     return Incident.objects.select_related(
         'building', 'building__parent', 'system_type',
     ).annotate(
         urgent_work_status=Subquery(urgent_status_sq),
-        current_handler_name=Subquery(current_handler_sq),
+        current_handler_name=Coalesce(
+            Subquery(active_handler_sq),
+            Subquery(completed_handler_sq),
+        ),
     ).order_by('-reported_at', '-id')
 
 

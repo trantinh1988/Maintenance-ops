@@ -868,17 +868,27 @@ class IncidentEquipmentSerializer(serializers.ModelSerializer):
         read_only_fields = ['id']
 
 
-def _incident_active_handler_name(obj):
-    """Người đang giữ sự cố (assignment assigned/in_progress mới nhất)."""
-    active = [
-        a for a in obj.assignments.all()
-        if getattr(a, 'status', None) in ('assigned', 'in_progress') and a.user_id
-    ]
-    if not active:
+def _incident_handler_user_name(user):
+    if not user:
         return None
-    active.sort(key=lambda a: (a.assigned_at or timezone.now(), a.id or 0), reverse=True)
-    user = active[0].user
     return getattr(user, 'full_name', None) or getattr(user, 'username', None) or f'User #{user.id}'
+
+
+def _incident_active_handler_name(obj):
+    """Người đang giữ sự cố; nếu đã xong thì lấy người hoàn thành gần nhất."""
+    assignments = [a for a in obj.assignments.all() if a.user_id]
+    active = [a for a in assignments if getattr(a, 'status', None) in ('assigned', 'in_progress')]
+    if active:
+        active.sort(key=lambda a: (a.assigned_at or timezone.now(), a.id or 0), reverse=True)
+        return _incident_handler_user_name(active[0].user)
+    completed = [a for a in assignments if getattr(a, 'status', None) == 'completed']
+    if not completed:
+        return None
+    completed.sort(
+        key=lambda a: (a.completed_at or a.assigned_at or timezone.now(), a.id or 0),
+        reverse=True,
+    )
+    return _incident_handler_user_name(completed[0].user)
 
 
 class IncidentListSerializer(serializers.ModelSerializer):

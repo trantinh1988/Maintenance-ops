@@ -240,6 +240,22 @@ export function formatDateTime(value) {
   return dayjs(value).format('DD/MM/YYYY HH:mm')
 }
 
+/**
+ * Tên người xử lý sự cố: ưu tiên đang giữ (assigned/in_progress),
+ * fallback assignment đã hoàn thành gần nhất (sau khi đóng/xử lý xong).
+ */
+export function resolveIncidentHandlerName(incident) {
+  if (!incident) return null
+  if (incident.current_handler_name) return incident.current_handler_name
+  const assignments = Array.isArray(incident.assignments) ? incident.assignments : []
+  const active = assignments.find(
+    (a) => a?.user_name && (a.status === 'assigned' || a.status === 'in_progress'),
+  )
+  if (active?.user_name) return active.user_name
+  const completed = assignments.find((a) => a?.user_name && a.status === 'completed')
+  return completed?.user_name || null
+}
+
 export function getApiErrorMessage(error, fallback = 'Có lỗi xảy ra') {
   const data = error?.response?.data
   if (!data) return fallback

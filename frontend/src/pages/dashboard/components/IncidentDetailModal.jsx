@@ -47,10 +47,14 @@ const IncidentDetailModal = ({ open, incidentId, onClose }) => {
     }
   }, [open, incidentId])
 
+  const assignments = Array.isArray(data?.assignments) ? data.assignments : []
   const handlerName =
     data?.current_handler_name ||
-    data?.assignments?.find((a) => a.status === 'assigned' || a.status === 'in_progress')?.user_name ||
+    assignments.find((a) => a.status === 'assigned' || a.status === 'in_progress')?.user_name ||
+    assignments.find((a) => a.status === 'completed')?.user_name ||
     null
+  const isCompleted =
+    ['resolved', 'closed'].includes(data?.status) || data?.urgent_work_status === 'completed'
 
   const fields = data
     ? [
@@ -59,7 +63,7 @@ const IncidentDetailModal = ({ open, incidentId, onClose }) => {
         { key: 'system', label: 'Hệ thống', value: data.system_type_name || '-' },
         {
           key: 'handler',
-          label: 'Người đang xử lý',
+          label: isCompleted ? 'Người xử lý' : 'Người đang xử lý',
           value: handlerName ? (
             <span className="dashboard-detail-inline">
               <UserOutlined />

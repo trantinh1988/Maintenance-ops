@@ -43,6 +43,7 @@ import {
   seedCheckedForRange,
   pruneCheckedToDates,
   hasAnyDailyAssignment,
+  formatPersonDaysNumber,
 } from './assignments/staffingUtils'
 import {
   COMPANY_NAME,
@@ -1204,10 +1205,10 @@ const Assignments = () => {
   }
 
   const getExportFootnote = (summary) => {
-    if (!summary?.estimatedCount) {
-      return 'Tổng ngày công = tổng số lần phân công NV theo từng ngày được chọn (không tính ngày trống).'
-    }
-    return `Tổng ngày công = tổng số lần phân công NV theo từng ngày được chọn. Dấu * = ước tính (chưa lập lịch theo ngày) — ${summary.estimatedCount} dòng.`
+    const base =
+      'Tổng ngày công = Σ (số NV × hệ số ca). Sáng (kết thúc ≤13:00) hoặc Chiều (bắt đầu ≥13:00) = 0.5; qua 13:00 = 1.'
+    if (!summary?.estimatedCount) return base
+    return `${base} Dấu * = ước tính (chưa lập lịch theo ngày) — ${summary.estimatedCount} dòng.`
   }
 
   const openExportOptions = (mode, scope = 'list', record = null) => {
@@ -1311,7 +1312,7 @@ const Assignments = () => {
         ],
         kpis: [
           { label: 'Số bản ghi', value: String(summary.recordCount) },
-          { label: 'Tổng ngày công', value: String(summary.totalPersonDays) },
+        { label: 'Tổng ngày công', value: formatPersonDaysNumber(summary.totalPersonDays) },
         ],
         tableHeaders: headers,
         tableRowsHtml: buildListExportTableRowsHtml(exportData),
@@ -1341,7 +1342,10 @@ const Assignments = () => {
         sections.push({
           title: 'Chi tiết ngày công',
           fields: dailyRows.length
-            ? dailyRows.map((r) => [`Ngày ${r.shortLabel}`, r.names])
+            ? dailyRows.map((r) => [
+                `Ngày ${r.shortLabel}`,
+                `${r.names} · hệ số ${formatPersonDaysNumber(r.weight)} → ${formatPersonDaysNumber(r.personDays)} NC`,
+              ])
             : [['Chi tiết', 'Chưa có lịch phân công theo ngày']],
         })
       }
@@ -1363,7 +1367,7 @@ const Assignments = () => {
           { label: 'Ngày xuất', value: exportDate },
         ],
         kpis: [
-          { label: 'Tổng ngày công', value: String(labor.totalPersonDays) },
+          { label: 'Tổng ngày công', value: formatPersonDaysNumber(labor.totalPersonDays) },
           { label: 'Nhân sự/ngày', value: labor.headcountDisplay },
         ],
         sections,
@@ -1393,7 +1397,10 @@ const Assignments = () => {
         sections.push({
           title: 'Chi tiết ngày công',
           fields: dailyRows.length
-            ? dailyRows.map((r) => [`Ngày ${r.shortLabel}`, r.names])
+            ? dailyRows.map((r) => [
+                `Ngày ${r.shortLabel}`,
+                `${r.names} · hệ số ${formatPersonDaysNumber(r.weight)} → ${formatPersonDaysNumber(r.personDays)} NC`,
+              ])
             : [['Chi tiết', 'Chưa có lịch phân công theo ngày']],
         })
       }
