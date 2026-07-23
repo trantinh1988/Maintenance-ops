@@ -126,6 +126,36 @@ def warehouse_keeper_permissions():
     return perms
 
 
+def hr_permissions():
+    """
+    Vai trò HR — full quyền menu «Quản lý Nhân sự».
+    Không gồm users_admin / system_* (vẫn dành cho admin).
+    """
+    perms = build_module_permissions(set())
+    perms['dashboard'] = {'view': True}
+    perms['hr_overview'] = {'view': True}
+    perms['hr_employees'] = {
+        'view': True,
+        'create': True,
+        'edit': True,
+        'delete': True,
+    }
+    perms['hr_attendance'] = {
+        'view': True,
+        'create': True,
+        'edit': True,
+        'delete': True,
+    }
+    perms['hr_schedule'] = {'view': True}
+    perms['hr_kpi'] = {
+        'view': True,
+        'create': True,
+        'edit': True,
+        'delete': True,
+    }
+    return perms
+
+
 ROLE_DEFAULT_PERMISSIONS = {
     'admin': full_permissions,
     'manager': full_permissions,
@@ -134,6 +164,7 @@ ROLE_DEFAULT_PERMISSIONS = {
     'office': office_permissions,
     'sale': sale_permissions,
     'warehouse_keeper': warehouse_keeper_permissions,
+    'hr': hr_permissions,
 }
 
 

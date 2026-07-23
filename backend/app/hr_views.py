@@ -122,7 +122,7 @@ class HRUserMixin:
         - Đặt is_terminated=True, termination_date, termination_reason
         - Đặt status='inactive' → khóa đăng nhập
         """
-        if not _is_admin_or_manager(request.user):
+        if not _can_access_hr_attendance(request.user, write=True) and not _user_has_module_action(request.user, 'hr_employees', 'edit'):
             return Response({'detail': 'Không có quyền thực hiện.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         user = self.get_object()
@@ -169,7 +169,7 @@ class HRUserMixin:
         POST /api/users/{id}/reinstate/
         Khôi phục nhân viên đã nghỉ việc (trường hợp nhập sai).
         """
-        if not _is_admin_or_manager(request.user):
+        if not _can_access_hr_attendance(request.user, write=True) and not _user_has_module_action(request.user, 'hr_employees', 'edit'):
             return Response({'detail': 'Không có quyền thực hiện.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         user = self.get_object()
@@ -490,7 +490,7 @@ class EmployeeKPIViewSet(viewsets.ReadOnlyModelViewSet):
     GET ?year=2026&month=7&employee=5
     """
     serializer_class = EmployeeKPISerializer
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [IsHRAttendanceAccess]
     pagination_class = None
     filter_backends = []
 
@@ -518,7 +518,7 @@ class EmployeeKPIViewSet(viewsets.ReadOnlyModelViewSet):
         Body: { "year": 2026, "month": 7 }   (hoặc để trống → tháng hiện tại)
         Tính lại toàn bộ KPI cho tháng.
         """
-        if not _is_admin_or_manager(request.user):
+        if not _can_access_hr_attendance(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         today = date.today()
@@ -547,7 +547,7 @@ class LeaveBalanceViewSet(viewsets.ModelViewSet):
     GET ?year=2026
     """
     serializer_class = LeaveBalanceSerializer
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [IsHRAttendanceAccess]
 
     def get_queryset(self):
         qs = LeaveBalance.objects.select_related('employee')
@@ -569,7 +569,7 @@ class LeaveBalanceViewSet(viewsets.ModelViewSet):
         Body: { "year": 2026, "total_days": 12 }
         Tạo số dư phép năm cho tất cả nhân viên active nếu chưa có.
         """
-        if not _is_admin_or_manager(request.user):
+        if not _can_access_hr_attendance(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         today = date.today()

@@ -1476,7 +1476,7 @@ from .mixins.project_access import (
     ProjectViewSetAccessMixin,
     project_edit_required,
 )
-from .permissions import IsAdminUser, IsAdminOrReadOnly, IsAdminOrManager, IsAdminOrManagerOrReadOnly
+from .permissions import IsAdminUser, IsAdminOrReadOnly, IsAdminOrManager, IsAdminOrManagerOrReadOnly, IsAdminOrManagerOrHREmployees, IsAdminOrRolesReadForHR, user_can_manage_hr_employees
 from .overtime_utils import request_updates_overtime_fields, assert_can_manage_overtime
 from .constants import UserRole, Status, IncidentStatus, RepairStatus, WarrantyStatus
 from .services import UserService
@@ -1485,7 +1485,7 @@ from .services import UserService
 class RoleViewSet(viewsets.ModelViewSet):
     queryset = Role.objects.all()
     serializer_class = RoleSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsAdminOrRolesReadForHR]
     filterset_fields = ['code', 'status']
     search_fields = ['code', 'name', 'description']
 
@@ -1547,15 +1547,21 @@ class RoleViewSet(viewsets.ModelViewSet):
 class DepartmentViewSet(viewsets.ModelViewSet):
     """
     Quản lý phòng ban.
-    - Admin / Manager: toàn quyền CRUD.
+    - Admin / Manager / HR (hr_employees): CRUD.
     - Các vai trò khác: chỉ đọc (GET) để populate dropdown khi tạo nhân viên.
     """
     queryset = Department.objects.all()
     serializer_class = DepartmentSerializer
-    permission_classes = [IsAdminOrReadOnly]
+    permission_classes = [IsAdminOrManagerOrHREmployees]
     filterset_fields = ['status']
     search_fields = ['name', 'description']
     pagination_class = None
+    module_action_map = {
+        'create': 'create',
+        'update': 'edit',
+        'partial_update': 'edit',
+        'destroy': 'delete',
+    }
 
     def get_queryset(self):
         qs = Department.objects.all().order_by('name')
@@ -1568,10 +1574,19 @@ class DepartmentViewSet(viewsets.ModelViewSet):
 class UserViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all()
     serializer_class = UserSerializer
-    permission_classes = [IsAdminOrReadOnly]  # Admin có quyền đầy đủ, user khác chỉ xem
+    # Admin/Manager hoặc role có hr_employees / users_admin — HR quản lý NV
+    permission_classes = [IsAdminOrManagerOrHREmployees]
     filterset_fields = ['role', 'status', 'department', 'is_terminated', 'contract_type']
     search_fields = ['username', 'full_name', 'email', 'employee_code']
     pagination_class = None  # Disable pagination for user list (usually small dataset)
+    module_action_map = {
+        'terminate': 'edit',
+        'reinstate': 'edit',
+        'create': 'create',
+        'update': 'edit',
+        'partial_update': 'edit',
+        'destroy': 'delete',
+    }
 
     def get_queryset(self):
         """
@@ -1767,7 +1782,7 @@ class UserViewSet(viewsets.ModelViewSet):
         Body: { "termination_date": "YYYY-MM-DD", "reason": "..." }
         Xác nhận nghỉ việc: đặt is_terminated=True và khóa tài khoản.
         """
-        if request.user.role not in ('admin', 'manager'):
+        if not user_can_manage_hr_employees(request.user, write=True):
             return Response({'detail': 'Không có quyền thực hiện.'}, status=http_status.HTTP_403_FORBIDDEN)
         user = self.get_object()
         if user.pk == request.user.pk:
@@ -1813,7 +1828,7 @@ class UserViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='reinstate')
     def reinstate(self, request, pk=None):
         """POST /api/users/{id}/reinstate/ — Khôi phục nhân viên đã nghỉ việc."""
-        if request.user.role not in ('admin', 'manager'):
+        if not user_can_manage_hr_employees(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
         user = self.get_object()
         if not user.is_terminated:

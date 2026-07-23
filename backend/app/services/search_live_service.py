@@ -587,34 +587,25 @@ def _parse_iso_day(value: str):
         return None
 
 
-def _schedule_relevance_date(row: dict) -> str:
-    """
-    Ngày để xếp lịch NV gần hôm nay:
-    - Đang diễn ra (start ≤ hôm nay ≤ end) → hôm nay
-    - Sắp tới → ngày bắt đầu
-    - Đã qua → ngày kết thúc (hoặc bắt đầu)
-    """
-    today = timezone.localdate().isoformat()
-    start = (row.get('start_date') or '')[:10]
-    end = (row.get('end_date') or start)[:10]
-    if start and end and start <= today <= end:
-        return today
-    if start and start >= today:
-        return start
-    return end or start or ''
+def _schedule_display_date(row: dict) -> str:
+    """Ngày dùng để sắp xếp — trùng với ngày hiển thị trên FAB (start → end → updated)."""
+    return (
+        (row.get('start_date') or '')[:10]
+        or (row.get('end_date') or '')[:10]
+        or (str(row.get('updated_at') or '')[:10])
+        or ''
+    )
 
 
 def _sort_schedule_near_today(rows: list[dict]) -> list[dict]:
-    """Lịch NV: đang/sắp tới trước (gần nhất), rồi quá khứ mới → cũ."""
-    today = timezone.localdate()
-
+    """Lịch NV: sắp xếp theo đúng ngày hiển thị, mới → cũ (giảm dần)."""
     def sort_key(row: dict):
-        dd = _parse_iso_day(_schedule_relevance_date(row))
-        if not dd:
-            return (2, 0)
-        if dd >= today:
-            return (0, dd.toordinal())
-        return (1, -dd.toordinal())
+        dd = _parse_iso_day(_schedule_display_date(row))
+        return (
+            0 if dd else 1,
+            -dd.toordinal() if dd else 0,
+            row.get('title') or '',
+        )
 
     return sorted(rows, key=sort_key)
 

@@ -56,6 +56,70 @@ class IsAdminOrManagerOrReadOnly(permissions.BasePermission):
         )
 
 
+class IsAdminOrManagerOrHREmployees(permissions.BasePermission):
+    """
+    Đọc: mọi user đã đăng nhập.
+    Ghi: admin/manager, hoặc role có quyền module hr_employees / users_admin
+    (vd. vai trò HR quản lý nhân viên).
+    """
+
+    message = 'Bạn không có quyền thực hiện thao tác này.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        if getattr(user, 'role', None) in ('admin', 'manager'):
+            return True
+        required = resolve_required_module_action(view, request)
+        return (
+            user_has_module_action(user, 'hr_employees', required)
+            or user_has_module_action(user, 'users_admin', required)
+        )
+
+
+class IsAdminOrRolesReadForHR(permissions.BasePermission):
+    """
+    Vai trò (Role):
+    - Admin: full CRUD
+    - Manager / HR (hr_employees.view) / users_admin.view: chỉ đọc (dropdown form NV)
+    """
+
+    message = 'Bạn không có quyền thực hiện thao tác này.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        if getattr(user, 'role', None) == 'admin':
+            return True
+        if request.method not in permissions.SAFE_METHODS:
+            return False
+        if getattr(user, 'role', None) == 'manager':
+            return True
+        return (
+            user_has_module_action(user, 'hr_employees', 'view')
+            or user_has_module_action(user, 'users_admin', 'view')
+        )
+
+
+def user_can_manage_hr_employees(user, *, write=False):
+    """admin/manager hoặc có quyền hr_employees (view / edit|create|delete)."""
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    if getattr(user, 'role', None) in ('admin', 'manager'):
+        return True
+    if write:
+        return (
+            user_has_module_action(user, 'hr_employees', 'edit')
+            or user_has_module_action(user, 'hr_employees', 'create')
+            or user_has_module_action(user, 'hr_employees', 'delete')
+        )
+    return user_has_module_action(user, 'hr_employees', 'view')
+
+
 def user_has_module_action(user, module, action='view'):
     """
     Kiểm tra ma trận quyền hiệu lực (Role.permissions / user.permissions).

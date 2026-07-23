@@ -215,33 +215,18 @@ export function sortByDateDesc(items) {
   })
 }
 
-/** Lịch công tác theo NV: đang diễn ra / sắp tới trước, rồi quá khứ mới → cũ */
+/**
+ * Lịch công tác theo NV: sắp xếp theo đúng ngày hiển thị, mới → cũ (giảm dần).
+ * Dùng cùng ngày với formatItemDate (start → end → updated) để thứ tự khớp badge.
+ */
 export function sortScheduleNearToday(items) {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const todayIso = [
-    today.getFullYear(),
-    String(today.getMonth() + 1).padStart(2, '0'),
-    String(today.getDate()).padStart(2, '0'),
-  ].join('-')
-
-  const relevance = (item) => {
-    const start = String(item?.start_date || '').slice(0, 10)
-    const end = String(item?.end_date || start).slice(0, 10)
-    if (start && end && start <= todayIso && todayIso <= end) return todayIso
-    if (start && start >= todayIso) return start
-    return end || start || ''
-  }
-
+  const dateKey = (item) => itemDateIso(item).slice(0, 10)
   return [...(items || [])].sort((a, b) => {
-    const da = relevance(a)
-    const db = relevance(b)
-    const aFuture = da >= todayIso
-    const bFuture = db >= todayIso
-    if (aFuture !== bFuture) return aFuture ? -1 : 1
-    if (aFuture) {
-      if (da !== db) return da.localeCompare(db)
-    } else if (da !== db) {
+    const da = dateKey(a)
+    const db = dateKey(b)
+    if (da !== db) {
+      if (!da) return 1
+      if (!db) return -1
       return db.localeCompare(da)
     }
     return (a.title || '').localeCompare(b.title || '', 'vi')
