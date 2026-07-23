@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, Popconfirm, Select, Space, Table, Tooltip } from 'antd'
+import { Alert, Button, Popconfirm, Select, Space, Table } from 'antd'
 import { CopyOutlined, DeleteOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
   enumerateTaskDates,
   getCellShift,
   nextShiftInCycle,
-  SHIFT_LABEL_FULL,
   SHIFT_LABEL_SHORT,
   weightFromShift,
 } from '../staffingUtils'
@@ -168,20 +167,15 @@ const AssignmentDailyStaffingGrid = ({
       render: (_, row) => {
         const shift = getCellShift(checked, row.userId, d)
         const label = shift ? SHIFT_LABEL_SHORT[shift] : '·'
-        const tip = shift
-          ? `${SHIFT_LABEL_FULL[shift]} (${weightFromShift(shift)})`
-          : 'Click: F → S → C → trống'
         return (
-          <Tooltip title={tip}>
-            <button
-              type="button"
-              className={`assignment-shift-cell assignment-shift-cell--${shift || 'empty'}`}
-              disabled={!canEdit}
-              onClick={() => cycleCell(row.userId, d)}
-            >
-              {label}
-            </button>
-          </Tooltip>
+          <button
+            type="button"
+            className={`assignment-shift-cell assignment-shift-cell--${shift || 'empty'}`}
+            disabled={!canEdit}
+            onClick={() => cycleCell(row.userId, d)}
+          >
+            {label}
+          </button>
         )
       },
     })),
@@ -216,8 +210,6 @@ const AssignmentDailyStaffingGrid = ({
           {dayjs(startDate).format('DD/MM/YYYY')}
           {' — '}
           {dayjs(endDate || startDate).format('DD/MM/YYYY')}
-          {' · '}
-          S=Sáng 0.5 · C=Chiều 0.5 · F=Full 1
         </div>
         {canEdit && dateColumns.length > 1 && (
           <Space>
