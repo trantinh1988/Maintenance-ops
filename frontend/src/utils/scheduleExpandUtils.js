@@ -56,11 +56,20 @@ function dayHasStaffing(day) {
   return false
 }
 
+const toWorkDateKey = (value) => {
+  if (!value) return ''
+  const raw = String(value).trim()
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10)
+  const d = dayjs(raw)
+  return d.isValid() ? d.format('YYYY-MM-DD') : ''
+}
+
 /** Map daily_staffing.days → assignments[{user_id, user_name, shift}] theo ngày. */
 function buildUsersByDate(dailyDays) {
   const usersByDate = {}
   ;(dailyDays || []).forEach((day) => {
-    if (!day?.work_date) return
+    const workDate = toWorkDateKey(day?.work_date)
+    if (!workDate) return
     const namesById = {}
     ;(day.users || []).forEach((u) => {
       if (u?.id != null) {
@@ -69,7 +78,7 @@ function buildUsersByDate(dailyDays) {
     })
 
     if (Array.isArray(day.assignments) && day.assignments.length > 0) {
-      usersByDate[day.work_date] = day.assignments
+      usersByDate[workDate] = day.assignments
         .map((a) => {
           const uid = a?.user_id ?? a?.id
           if (uid == null) return null
@@ -84,7 +93,7 @@ function buildUsersByDate(dailyDays) {
       return
     }
 
-    usersByDate[day.work_date] = (day.user_ids || []).map((uid) => ({
+    usersByDate[workDate] = (day.user_ids || []).map((uid) => ({
       user_id: uid,
       user_name: namesById[uid]?.name || null,
       shift: namesById[uid]?.shift || SHIFT_FULL,
@@ -99,6 +108,7 @@ function buildUsersByDate(dailyDays) {
  * - Ngày hành chính (T2–T7): tự gắn ngoài giờ nếu giờ thực hiện ngoài khung HC
  * - excluded_dates / status paused: đánh dấu tạm ngưng — không gắn icon OT
  * - daily_staffing.days: gán assignments đúng theo ngày (Điều phối), kèm shift
+ * - Đã có daily_staffing: ngày không gán NV → không đưa vào lịch công tác (không fallback pool)
  */
 export function expandTasksByCalendarDay(tasks) {
   const expandedData = []
@@ -126,18 +136,23 @@ export function expandTasksByCalendarDay(tasks) {
     const hasDaily = Array.isArray(dailyDays) && dailyDays.some(dayHasStaffing)
     const usersByDate = hasDaily ? buildUsersByDate(dailyDays) : {}
 
+    /** Khi đã lập lịch theo ngày: chỉ lấy NV đúng ngày; ngày trống = [] (không fallback pool). */
     const assignmentsForDay = (dayStr) => {
       if (!hasDaily) return undefined
-      // Có bản ghi ngày trong daily → dùng đúng NV ngày đó (kể cả [])
-      if (Object.prototype.hasOwnProperty.call(usersByDate, dayStr)) {
-        return usersByDate[dayStr]
-      }
-      // Ngày không có trong daily_staffing → giữ assignments gốc (pool), không xóa NV
-      return undefined
+      return usersByDate[dayStr] || []
+    }
+
+    /** Ngày không có NV trong daily_staffing → không hiện trên lịch công tác. */
+    const shouldSkipEmptyDailyDay = (dayStr, isPaused) => {
+      if (!hasDaily || isPaused) return false
+      const dayAssignments = assignmentsForDay(dayStr)
+      return Array.isArray(dayAssignments) && dayAssignments.length === 0
     }
 
     const pushExpandedRow = (dayDate, dayStr, rowStart, rowEnd, extra = {}) => {
       const isPaused = extra.status === 'paused' || excludedSet.has(dayStr)
+      if (shouldSkipEmptyDailyDay(dayStr, isPaused)) return
+
       const ot = computeRowOvertime({
         dayDate,
         dayStr,
@@ -170,6 +185,8 @@ export function expandTasksByCalendarDay(tasks) {
       const rowStart = task.incident_execution_datetime || task.execution_date
       const rowEnd = task.incident_end_datetime || task.end_date
       const isPaused = excludedSet.has(dayStr)
+      if (shouldSkipEmptyDailyDay(dayStr, isPaused)) return
+
       const ot = computeRowOvertime({
         dayDate: startDay,
         dayStr,

@@ -120,13 +120,14 @@ const WorkSchedule = () => {
       const usersByDate = {}
       if (hasDaily) {
         dailyDays.forEach((day) => {
-          if (!day?.work_date) return
+          const workDate = day?.work_date ? String(day.work_date).slice(0, 10) : ''
+          if (!workDate) return
           const namesById = {}
           ;(day.users || []).forEach((u) => {
             if (u?.id != null) namesById[u.id] = { name: u.name, shift: u.shift }
           })
           if (Array.isArray(day.assignments) && day.assignments.length > 0) {
-            usersByDate[day.work_date] = day.assignments
+            usersByDate[workDate] = day.assignments
               .map((a) => {
                 const uid = a?.user_id ?? a?.id
                 if (uid == null) return null
@@ -140,7 +141,7 @@ const WorkSchedule = () => {
               .filter(Boolean)
             return
           }
-          usersByDate[day.work_date] = (day.user_ids || []).map((uid) => ({
+          usersByDate[workDate] = (day.user_ids || []).map((uid) => ({
             user_id: uid,
             user_name: namesById[uid]?.name || null,
             shift: namesById[uid]?.shift || 'full',
@@ -162,7 +163,9 @@ const WorkSchedule = () => {
 
         let dayAssignments = item.assignments
         if (hasDaily) {
+          // Đã lập lịch theo ngày: ngày trống không fallback pool → bỏ khỏi lịch
           dayAssignments = usersByDate[dayStr] || []
+          if (!dayAssignments.length) continue
         }
 
         expanded.push({
