@@ -34,9 +34,9 @@ RESTORE_MODEL_ORDER = [
     'MaintenanceCycle', 'MaintenanceHistory', 'MaintenanceReport', 'MaintenanceLog',
     'Incident', 'IncidentAssignment', 'IncidentEquipment', 'IncidentTransfer',
     'Repair', 'Project', 'ProjectPhase', 'ProjectItem', 'ProjectAssignment',
-    'ProjectTask', 'ProjectTaskAssignment', 'ProjectAcceptance',
+    'ProjectTask', 'ProjectTaskAssignment', 'ProjectTaskDailyStaffing', 'ProjectAcceptance',
     'PersonnelTask', 'UserBuildingAssignment', 'PersonnelTaskDailyStaffing', 'WorkLog', 'EmployeeEvaluation',
-    'ConstructionWork', 'ConstructionWorkAssignment', 'WarrantyProject',
+    'ConstructionWork', 'ConstructionWorkAssignment', 'ConstructionWorkDailyStaffing', 'WarrantyProject',
     'Alert', 'AuditLog', 'LoginHistory', 'BackupSchedule',
 ]
 
@@ -151,10 +151,11 @@ def _run_backup_sync(backup_id, storage_path):
         'app.Incident', 'app.IncidentAssignment', 'app.IncidentEquipment', 'app.IncidentTransfer',
         'app.Repair',
         'app.Project', 'app.ProjectPhase', 'app.ProjectItem', 'app.ProjectAssignment',
-        'app.ProjectTask', 'app.ProjectTaskAssignment', 'app.ProjectAcceptance',
+        'app.ProjectTask', 'app.ProjectTaskAssignment', 'app.ProjectTaskDailyStaffing', 'app.ProjectAcceptance',
         'app.PersonnelTask', 'app.UserBuildingAssignment', 'app.PersonnelTaskDailyStaffing',
         'app.WorkLog', 'app.EmployeeEvaluation',
-        'app.ConstructionWork', 'app.ConstructionWorkAssignment', 'app.WarrantyProject',
+        'app.ConstructionWork', 'app.ConstructionWorkAssignment', 'app.ConstructionWorkDailyStaffing',
+        'app.WarrantyProject',
         'app.Alert', 'app.AuditLog', 'app.LoginHistory', 'app.BackupSchedule',
     ]
     try:

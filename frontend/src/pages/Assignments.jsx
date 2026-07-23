@@ -52,7 +52,6 @@ import {
   getLaborExportValues,
   summarizeLaborExports,
   buildReportCsv,
-  buildDetailCsv,
   downloadCsvFile,
   buildListReportHtml,
   buildDetailReportHtml,
@@ -63,6 +62,7 @@ import {
   buildDailyDetailListHtml,
   getDailyStaffingDetailRows,
 } from './assignments/exportReportUtils'
+import { exportAssignmentDetailExcel } from './assignments/assignmentDetailReportExcel'
 import {
   getCategories as collectCategories,
   getZones as collectZones,
@@ -1399,33 +1399,19 @@ const Assignments = () => {
     try {
       const enriched = await ensureAssignmentStaffingForExport(assignment)
       const { title, filename } = getSingleExportMeta(enriched)
-      const sections = [...buildSingleExportSections(enriched)]
+      const sections = buildSingleExportSections(enriched)
       const labor = getLaborExportValues(enriched)
-      const exportDate = dayjs().format('DD/MM/YYYY HH:mm')
+      const dailyRows = includeDailyDetail ? getDailyStaffingDetailRows(enriched) : null
 
-      if (includeDailyDetail) {
-        const dailyRows = getDailyStaffingDetailRows(enriched)
-        sections.push({
-          title: 'Chi tiết ngày công',
-          fields: dailyRows.length
-            ? dailyRows.map((r) => [
-                `Ngày ${r.shortLabel}`,
-                `${r.names} · hệ số ${formatPersonDaysNumber(r.weight)} → ${formatPersonDaysNumber(r.personDays)} NC`,
-              ])
-            : [['Chi tiết', 'Chưa có lịch phân công theo ngày']],
-        })
-      }
-
-      const csvContent = buildDetailCsv({
+      await exportAssignmentDetailExcel({
         title,
-        exportDate,
+        filenamePrefix: filename,
         sections,
         footnote: labor.isEstimate
           ? 'Tổng ngày công đang ở dạng ước tính (chưa lập lịch theo ngày).'
           : 'Tổng ngày công chỉ tính các ngày đã được phân công nhân viên.',
+        dailyRows,
       })
-
-      downloadCsvFile(`${filename}_${dayjs().format('YYYYMMDD_HHmmss')}.csv`, csvContent)
       message.success('Xuất file Excel thành công!')
     } catch (error) {
       message.error('Lỗi khi xuất file Excel')

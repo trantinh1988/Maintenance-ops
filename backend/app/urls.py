@@ -208,6 +208,11 @@ urlpatterns = [
     path('search-index/', SearchIndexView.as_view(), name='search-index'),
     path('search/', SearchLiveView.as_view(), name='search-live'),
     path('dashboard/home/', DashboardView.as_view({'get': 'home'}), name='dashboard-home'),
+    path(
+        'dashboard/schedule-today/',
+        DashboardView.as_view({'get': 'schedule_today'}),
+        name='dashboard-schedule-today',
+    ),
     path('dashboard/', DashboardView.as_view({'get': 'list'}), name='dashboard'),
     path('users/me/', UserViewSet.as_view({'get': 'me'}), name='user-me'),
     path('work-schedule/settings/', WorkScheduleSettingsView.as_view(), name='work-schedule-settings'),

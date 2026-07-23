@@ -20,6 +20,19 @@ from django.dispatch import receiver
 logger = logging.getLogger(__name__)
 
 
+def _bump_dashboard_schedule():
+    try:
+        from app.services.dashboard_schedule_cache import bump_dashboard_schedule_cache_version
+
+        bump_dashboard_schedule_cache_version()
+    except Exception:
+        logger.debug('[dashboard schedule] cache bump skipped', exc_info=True)
+
+
+def _schedule_dashboard_schedule_bump():
+    transaction.on_commit(_bump_dashboard_schedule)
+
+
 def _run_recalculate(project_id: int) -> None:
     """Execute project rollup — called via on_commit after DB transaction commits."""
     try:
@@ -53,6 +66,7 @@ def project_task_post_save(sender, instance, created, **kwargs):
         logger.exception('[project signals] prune daily staffing failed task=%s', instance.id)
     if instance.project_id:
         _schedule_recalculate(instance.project_id)
+    _schedule_dashboard_schedule_bump()
 
 
 @receiver(post_save, sender='app.PersonnelTask')
@@ -69,6 +83,28 @@ def personnel_task_post_save(sender, instance, created, **kwargs):
         logger.exception(
             '[personnel signals] prune daily staffing failed task=%s', instance.id
         )
+    _schedule_dashboard_schedule_bump()
+
+
+@receiver(post_delete, sender='app.PersonnelTask')
+def personnel_task_post_delete(sender, instance, **kwargs):
+    _schedule_dashboard_schedule_bump()
+
+
+@receiver(post_save, sender='app.UserBuildingAssignment')
+@receiver(post_delete, sender='app.UserBuildingAssignment')
+def personnel_assignment_changed(sender, instance, **kwargs):
+    if kwargs.get('raw'):
+        return
+    _schedule_dashboard_schedule_bump()
+
+
+@receiver(post_save, sender='app.PersonnelTaskDailyStaffing')
+@receiver(post_delete, sender='app.PersonnelTaskDailyStaffing')
+def personnel_daily_staffing_changed(sender, instance, **kwargs):
+    if kwargs.get('raw'):
+        return
+    _schedule_dashboard_schedule_bump()
 
 
 @receiver(post_save, sender='app.ConstructionWork')
@@ -84,6 +120,38 @@ def construction_work_post_save(sender, instance, created, **kwargs):
         logger.exception(
             '[construction signals] prune daily staffing failed work=%s', instance.id
         )
+    _schedule_dashboard_schedule_bump()
+
+
+@receiver(post_delete, sender='app.ConstructionWork')
+def construction_work_post_delete(sender, instance, **kwargs):
+    _schedule_dashboard_schedule_bump()
+
+
+@receiver(post_save, sender='app.ConstructionWorkAssignment')
+@receiver(post_delete, sender='app.ConstructionWorkAssignment')
+@receiver(post_save, sender='app.ConstructionWorkDailyStaffing')
+@receiver(post_delete, sender='app.ConstructionWorkDailyStaffing')
+def construction_staffing_changed(sender, instance, **kwargs):
+    if kwargs.get('raw'):
+        return
+    _schedule_dashboard_schedule_bump()
+
+
+@receiver(post_save, sender='app.Repair')
+@receiver(post_delete, sender='app.Repair')
+def repair_changed(sender, instance, **kwargs):
+    if kwargs.get('raw'):
+        return
+    _schedule_dashboard_schedule_bump()
+
+
+@receiver(post_save, sender='app.ProjectTaskDailyStaffing')
+@receiver(post_delete, sender='app.ProjectTaskDailyStaffing')
+def project_daily_staffing_changed(sender, instance, **kwargs):
+    if kwargs.get('raw'):
+        return
+    _schedule_dashboard_schedule_bump()
 
 
 @receiver(post_delete, sender='app.ProjectTask')
@@ -92,6 +160,7 @@ def project_task_post_delete(sender, instance, **kwargs):
         return
     if instance.project_id:
         _schedule_recalculate(instance.project_id)
+    _schedule_dashboard_schedule_bump()
 
 
 @receiver(post_save, sender='app.ProjectPhase')

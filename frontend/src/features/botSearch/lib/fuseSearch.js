@@ -160,10 +160,10 @@ export function narrowByQueryIntent(items, query) {
     const tokens = tokenizeQuery(query).filter((t) => t.length >= 2)
     list = list.filter((i) => {
       if (i.type !== 'Lịch công tác') return false
-      // Khớp đủ token trên ĐÚNG một họ tên (phần trước dấu :)
+      // Khớp họ tên trước ":" hoặc trong keywords (live đã gắn đúng NV)
       const namePart = String(i.title || '').split(':')[0]
-      const nameN = normalizeForMatch(namePart)
-      return tokens.every((t) => nameN.includes(t))
+      const hay = normalizeForMatch(`${namePart} ${i.keywords || ''}`)
+      return tokens.every((t) => hay.includes(t))
     })
   } else if (looksLikeHistoryQuery(query) && !looksLikeCode(query)) {
     list = list.filter((i) => i.type === 'Lịch sử bảo trì')
@@ -213,6 +213,87 @@ export function sortByDateDesc(items) {
     if (da !== db) return db.localeCompare(da)
     return (a.title || '').localeCompare(b.title || '', 'vi')
   })
+}
+
+/** Lịch công tác theo NV: đang diễn ra / sắp tới trước, rồi quá khứ mới → cũ */
+export function sortScheduleNearToday(items) {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const todayIso = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-')
+
+  const relevance = (item) => {
+    const start = String(item?.start_date || '').slice(0, 10)
+    const end = String(item?.end_date || start).slice(0, 10)
+    if (start && end && start <= todayIso && todayIso <= end) return todayIso
+    if (start && start >= todayIso) return start
+    return end || start || ''
+  }
+
+  return [...(items || [])].sort((a, b) => {
+    const da = relevance(a)
+    const db = relevance(b)
+    const aFuture = da >= todayIso
+    const bFuture = db >= todayIso
+    if (aFuture !== bFuture) return aFuture ? -1 : 1
+    if (aFuture) {
+      if (da !== db) return da.localeCompare(db)
+    } else if (da !== db) {
+      return db.localeCompare(da)
+    }
+    return (a.title || '').localeCompare(b.title || '', 'vi')
+  })
+}
+
+const SCHEDULE_TAB_ORDER = [
+  'maintenance', 'incident', 'repair', 'construction', 'project',
+]
+const SCHEDULE_MIN_PER_TAB = 2
+
+/**
+ * Sau sort gần hôm nay: giữ tối thiểu mỗi loại lịch (Bảo trì / Sự cố / …)
+ * trước khi cắt limit — tránh Thi công/Dự án nuốt hết slot.
+ */
+export function diversifyScheduleByTab(items, limit) {
+  const list = items || []
+  if (limit <= 0) return []
+  if (list.length <= limit) return list
+  const ordered = sortScheduleNearToday(list)
+  const byTab = new Map()
+  for (const row of ordered) {
+    const tab = row?.tab || 'other'
+    if (!byTab.has(tab)) byTab.set(tab, [])
+    byTab.get(tab).push(row)
+  }
+  const out = []
+  const seen = new Set()
+  const take = (row) => {
+    const rid = row?.id
+    if (!rid || seen.has(rid) || out.length >= limit) return false
+    out.push(row)
+    seen.add(rid)
+    return true
+  }
+  for (const tab of SCHEDULE_TAB_ORDER) {
+    const bucket = byTab.get(tab) || []
+    let taken = 0
+    for (const row of bucket) {
+      if (taken >= SCHEDULE_MIN_PER_TAB || out.length >= limit) break
+      if (take(row)) taken += 1
+    }
+  }
+  for (const [tab, bucket] of byTab) {
+    if (SCHEDULE_TAB_ORDER.includes(tab)) continue
+    if (bucket[0]) take(bucket[0])
+  }
+  for (const row of ordered) {
+    if (out.length >= limit) break
+    take(row)
+  }
+  return sortScheduleNearToday(out)
 }
 
 /** Tách từ khóa — giữ cả số (đợt 2, bình tân 1) */

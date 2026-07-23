@@ -8,9 +8,12 @@ import {
   shouldSkipFetchDueToBackoff,
 } from '../../../utils/incidentRepairQuery'
 import { useAuthStore } from '../../../store/authStore'
-import { useWorkScheduleSettings } from '../../../hooks/useWorkScheduleSettings'
 import { OPERATING_YEAR_STORAGE_KEY } from '../../Maintenance/hooks'
-import { fetchScheduleToday } from '../utils/fetchScheduleToday'
+import {
+  fetchDashboardScheduleToday,
+  peekScheduleTodaySessionCache,
+  rememberScheduleTodaySessionCache,
+} from '../utils/fetchDashboardScheduleToday'
 import { sortByFieldsDesc } from '../utils/statusLabels'
 
 const emptyModuleKpis = () => ({
@@ -70,8 +73,10 @@ function normalizeRepairs(rawList) {
   return repairsList.slice(0, 5)
 }
 
+/** Soft-realtime: poll nhẹ endpoint đã cache (không spam full=1). */
+const SCHEDULE_POLL_MS = 45 * 1000
+
 export function useDashboardData() {
-  const { loading: scheduleSettingsLoading } = useWorkScheduleSettings()
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const _hasHydrated = useAuthStore((state) => state._hasHydrated)
 
@@ -91,6 +96,8 @@ export function useDashboardData() {
   const [scheduleTasksTotal, setScheduleTasksTotal] = useState(0)
   const [scheduleTasksPagination, setScheduleTasksPagination] = useState({ current: 1, pageSize: 5 })
   const [scheduleTasksLoading, setScheduleTasksLoading] = useState(true)
+  const schedulePaginationRef = useRef({ current: 1, pageSize: 5 })
+  schedulePaginationRef.current = scheduleTasksPagination
 
   const dashboardFetchingRef = useRef(false)
   const scheduleTasksFetchingRef = useRef(false)
@@ -99,6 +106,7 @@ export function useDashboardData() {
   const dashboardHomeCacheRef = useRef({ key: null, fetchedAt: 0, data: null })
   const dashboardHomeInflightRef = useRef(null)
   const incidentsFastPaintedRef = useRef(false)
+  const schedulePaintedRef = useRef(false)
 
   const applyMaintenancePlans = useCallback((summary) => {
     setModuleKpis((prev) => ({
@@ -144,6 +152,25 @@ export function useDashboardData() {
     } catch (err) {
       console.warn('[Dashboard] fast incidents failed:', err?.message || err)
       // giữ spinner — home sẽ fill
+    }
+  }, [])
+
+  const applyScheduleData = useCallback((scheduleData) => {
+    const list = Array.isArray(scheduleData) ? scheduleData : []
+    scheduleTasksAllRef.current = list
+    rememberScheduleTodaySessionCache(list)
+    schedulePaintedRef.current = true
+
+    const prev = schedulePaginationRef.current || { current: 1, pageSize: 5 }
+    const pageSize = prev.pageSize || 5
+    const maxPage = Math.max(1, Math.ceil((list.length || 0) / pageSize))
+    const current = prev.current > maxPage ? 1 : prev.current
+    const start = (current - 1) * pageSize
+
+    setScheduleTasksTotal(list.length)
+    setScheduleTasks(list.slice(start, start + pageSize))
+    if (current !== prev.current) {
+      setScheduleTasksPagination({ ...prev, current })
     }
   }, [])
 
@@ -326,31 +353,30 @@ export function useDashboardData() {
     }
   }, [applyBuildingsKpi, applyMaintenancePlans, fetchIncidentsFast])
 
-  const fetchSchedule = useCallback(async () => {
+  const fetchSchedule = useCallback(async ({ silent = false } = {}) => {
     if (scheduleTasksFetchingRef.current) return
     if (shouldSkipFetchDueToBackoff(scheduleTasksBackoffUntilRef.current)) return
     scheduleTasksFetchingRef.current = true
-    setScheduleTasksLoading(true)
+    if (!silent || !schedulePaintedRef.current) {
+      setScheduleTasksLoading(true)
+    }
     try {
-      const scheduleData = await fetchScheduleToday({
+      const scheduleData = await fetchDashboardScheduleToday({
         backoffUntilRef: scheduleTasksBackoffUntilRef,
       })
-      scheduleTasksAllRef.current = scheduleData
-      setScheduleTasksTotal(scheduleData.length)
-      setScheduleTasksPagination((prev) => {
-        const maxPage = Math.max(1, Math.ceil((scheduleData.length || 0) / (prev.pageSize || 5)))
-        return prev.current > maxPage ? { ...prev, current: 1 } : prev
-      })
+      applyScheduleData(scheduleData)
     } catch (error) {
       console.error('Error fetching schedule tasks:', error)
-      setScheduleTasks([])
-      setScheduleTasksTotal(0)
-      scheduleTasksAllRef.current = []
+      if (!schedulePaintedRef.current) {
+        setScheduleTasks([])
+        setScheduleTasksTotal(0)
+        scheduleTasksAllRef.current = []
+      }
     } finally {
       scheduleTasksFetchingRef.current = false
       setScheduleTasksLoading(false)
     }
-  }, [])
+  }, [applyScheduleData])
 
   useEffect(() => {
     const all = Array.isArray(scheduleTasksAllRef.current) ? scheduleTasksAllRef.current : []
@@ -359,7 +385,7 @@ export function useDashboardData() {
     setScheduleTasks(all.slice(start, start + pageSize))
   }, [scheduleTasksPagination.current, scheduleTasksPagination.pageSize, scheduleTasksTotal])
 
-  // Phase 1: không chờ schedule settings — sự cố/KPI lên sớm
+  // Phase 1: KPI / sự cố / sửa chữa
   useEffect(() => {
     if (!_hasHydrated || !isAuthenticated) return
     let cancelled = false
@@ -372,34 +398,45 @@ export function useDashboardData() {
     }
   }, [isAuthenticated, _hasHydrated, fetchPhase1])
 
-  // Phase 2: lịch công tác — chờ settings + defer
+  // Phase 2: lịch công tác — soft-realtime (1 API nhẹ + poll khi tab visible)
   useEffect(() => {
-    if (!_hasHydrated || !isAuthenticated || scheduleSettingsLoading) return
+    if (!_hasHydrated || !isAuthenticated) return
 
     let cancelled = false
-    const runSchedule = () => {
-      if (!cancelled) fetchSchedule()
-    }
-    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-      window.requestIdleCallback(runSchedule, { timeout: 1500 })
-    } else {
-      setTimeout(runSchedule, 0)
+
+    // Stale-while-revalidate: paint cache session ngay nếu có
+    const cached = peekScheduleTodaySessionCache()
+    if (cached && !cancelled) {
+      applyScheduleData(cached)
+      setScheduleTasksLoading(false)
     }
 
-    const scheduleInterval = setVisibleInterval(async () => {
-      if (!cancelled) await fetchSchedule()
-    }, 10 * 60 * 1000)
+    const runSchedule = (opts) => {
+      if (!cancelled) fetchSchedule(opts)
+    }
+    runSchedule({ silent: Boolean(cached) })
+
+    const scheduleInterval = setVisibleInterval(() => {
+      if (!cancelled) fetchSchedule({ silent: true })
+    }, SCHEDULE_POLL_MS)
+
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        runSchedule({ silent: true })
+      }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible)
+    }
 
     return () => {
       cancelled = true
       scheduleInterval()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible)
+      }
     }
-  }, [
-    isAuthenticated,
-    _hasHydrated,
-    scheduleSettingsLoading,
-    fetchSchedule,
-  ])
+  }, [isAuthenticated, _hasHydrated, fetchSchedule, applyScheduleData])
 
   return {
     moduleKpis,

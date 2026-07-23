@@ -15,9 +15,12 @@ import {
 } from '../constants'
 import {
   createFuse,
+  diversifyScheduleByTab,
+  looksLikePersonQuery,
   narrowByQueryIntent,
   searchLocal,
   sortByDateDesc,
+  sortScheduleNearToday,
 } from '../lib/fuseSearch'
 
 function stripFuseFields(item) {
@@ -81,8 +84,12 @@ function mergeAndRank(local, remote, query, limit) {
   }
   pooled = deduped
 
-  pooled = sortByDateDesc(pooled)
-  return pooled.slice(0, limit).map((s) => stripFuseFields(s))
+  if (looksLikePersonQuery(query)) {
+    pooled = diversifyScheduleByTab(sortScheduleNearToday(pooled), limit)
+  } else {
+    pooled = sortByDateDesc(pooled).slice(0, limit)
+  }
+  return pooled.map((s) => stripFuseFields(s))
 }
 
 /**

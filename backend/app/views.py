@@ -87,6 +87,22 @@ def _incidents_cache_version():
         return 0
 
 
+DASHBOARD_SCHEDULE_CACHE_VERSION_KEY = 'mo:dashboard_schedule_ver'
+
+
+def _bump_dashboard_schedule_cache_version():
+    """Invalidate cache card Lịch công tác sau khi đổi task / staffing / repair."""
+    from app.services.dashboard_schedule_cache import bump_dashboard_schedule_cache_version
+
+    return bump_dashboard_schedule_cache_version()
+
+
+def _dashboard_schedule_cache_version():
+    from app.services.dashboard_schedule_cache import dashboard_schedule_cache_version
+
+    return dashboard_schedule_cache_version()
+
+
 def _mark_incident_resolved_from_personnel_task(task, preferred_incident_id=None, request_user=None):
     """
     Khi hoàn thành Công việc sự cố → cập nhật Sự cố = resolved.
@@ -9109,6 +9125,43 @@ class DashboardView(viewsets.ViewSet):
             'recent_repairs': recent_repairs,
             'history_stats': history_stats,
         }
+        if cache_ttl > 0:
+            _cache_set_safe(cache_key, payload, timeout=cache_ttl)
+        return Response(payload)
+
+    def schedule_today(self, request):
+        """
+        Card Lịch công tác — 1 request nhẹ (đã group theo ngày hôm nay).
+        Soft-realtime: cache TTL ngắn + version bump khi dữ liệu đổi.
+        """
+        from app.services.dashboard_schedule_today import build_dashboard_schedule_today
+
+        raw_date = request.query_params.get('date')
+        day = None
+        if raw_date:
+            try:
+                day = date.fromisoformat(str(raw_date)[:10])
+            except ValueError:
+                return Response(
+                    {'detail': 'date must be YYYY-MM-DD'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+
+        target_day = day or timezone.localdate()
+        cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(
+            os.getenv('CACHE_DASHBOARD_SCHEDULE_TTL', '45')
+        )
+        cache_key = (
+            f"mo:dashboard_schedule_today:{request.user.id}:"
+            f"{getattr(request.user, 'role', '')}:{target_day.isoformat()}:"
+            f"v{_dashboard_schedule_cache_version()}"
+        )
+        if cache_ttl > 0:
+            cached = _cache_get_safe(cache_key)
+            if cached is not None:
+                return Response(cached)
+
+        payload = build_dashboard_schedule_today(user=request.user, day=target_day)
         if cache_ttl > 0:
             _cache_set_safe(cache_key, payload, timeout=cache_ttl)
         return Response(payload)

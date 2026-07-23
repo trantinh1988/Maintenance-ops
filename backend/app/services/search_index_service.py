@@ -677,6 +677,7 @@ def _collect_work_schedule(user, since: Optional[datetime]) -> list[dict]:
             uname = (getattr(a.user, 'full_name', None) or '').strip() or f'#{uid}'
             people.append((uid, uname))
             seen_uids.add(uid)
+        tab = task.work_type or 'maintenance'
         if not people:
             rows.append(_item(
                 'schedule', task.id, TYPE_SCHEDULE, base, task.status,
@@ -685,7 +686,8 @@ def _collect_work_schedule(user, since: Optional[datetime]) -> list[dict]:
                 keywords=_keywords(building, wlabel, task.description),
                 updated_at=task.updated_at,
                 task_id=task.id,
-                tab=task.work_type,
+                tab=tab,
+                id_suffix=f'{tab}',
             ))
             continue
 
@@ -698,9 +700,9 @@ def _collect_work_schedule(user, since: Optional[datetime]) -> list[dict]:
                 keywords=_keywords(pname, building, wlabel, task.description),
                 updated_at=task.updated_at,
                 task_id=task.id,
-                tab=task.work_type,
+                tab=tab,
                 user_id=uid,
-                id_suffix=f'u{uid}',
+                id_suffix=f'{tab}-u{uid}',
             ))
     return rows
 

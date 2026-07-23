@@ -11,6 +11,7 @@ import {
   WORK_TYPE_COLORS,
   WORK_TYPE_LABELS,
 } from '../utils/statusLabels'
+import { getScheduleAssignmentNav } from '../utils/scheduleAssignmentNav'
 import DashboardDetailModalShell from './detailModal/DashboardDetailModalShell'
 import DetailFields, { DetailSection, DetailNote, DetailPeople } from './detailModal/DetailFields'
 import { formatScheduleDateDisplay } from './detailModal/formatters'
@@ -51,6 +52,7 @@ const ScheduleDetailModal = ({ open, record, onClose }) => {
   const employees = Array.isArray(r.user_names) ? r.user_names : []
   const isProject = r.work_type === 'project'
   const workTypeLabel = WORK_TYPE_LABELS[r.work_type] || r.work_type || '-'
+  const assignmentNav = getScheduleAssignmentNav(r)
 
   const descriptionText =
     r.work_type === 'incident'
@@ -153,15 +155,17 @@ const ScheduleDetailModal = ({ open, record, onClose }) => {
         </Space>
       }
       footerExtra={
-        <Button
-          type="primary"
-          onClick={() => {
-            onClose?.()
-            navigate('/reports/employee')
-          }}
-        >
-          Mở Lịch công tác
-        </Button>
+        assignmentNav ? (
+          <Button
+            type="primary"
+            onClick={() => {
+              onClose?.()
+              navigate(assignmentNav.path)
+            }}
+          >
+            {assignmentNav.label}
+          </Button>
+        ) : null
       }
     >
       <DetailFields items={fields} />

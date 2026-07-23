@@ -12,7 +12,6 @@ import {
   getLaborExportValues,
   summarizeLaborExports,
   buildReportCsv,
-  buildDetailCsv,
   downloadCsvFile,
   buildListReportHtml,
   buildDetailReportHtml,
@@ -23,6 +22,7 @@ import {
   getDailyStaffingDetailRows,
 } from '../../assignments/exportReportUtils'
 import { formatPersonDaysNumber } from '../../assignments/staffingUtils'
+import { exportAssignmentDetailExcel } from '../../assignments/assignmentDetailReportExcel'
 
 const DATE_FMT = 'DD/MM/YYYY HH:mm'
 
@@ -261,20 +261,18 @@ export async function exportConstructionWorkDetailExcel(work, users, { includeDa
     return
   }
   try {
-    const { sections, labor } = buildSingleWorkSections(work, users, { includeDailyDetail })
-    const exportDate = dayjs().format('DD/MM/YYYY HH:mm')
-    const csvContent = buildDetailCsv({
+    const { sections, labor } = buildSingleWorkSections(work, users, { includeDailyDetail: false })
+    const dailyRows = includeDailyDetail ? getDailyStaffingDetailRows(work, { users }) : null
+
+    await exportAssignmentDetailExcel({
       title: 'CHI TIẾT CÔNG VIỆC THI CÔNG (HẠNG MỤC NHỎ)',
-      exportDate,
+      filenamePrefix: 'ChiTietCongViecThiCong',
       sections,
       footnote: labor.isEstimate
         ? 'Tổng ngày công đang ở dạng ước tính (chưa lập lịch theo ngày).'
         : 'Tổng ngày công chỉ tính các ngày đã được phân công nhân viên.',
+      dailyRows,
     })
-    downloadCsvFile(
-      `ChiTietCongViecThiCong_${dayjs().format('YYYYMMDD_HHmmss')}.csv`,
-      csvContent,
-    )
     message.success('Xuất file Excel thành công!')
   } catch (error) {
     message.error('Lỗi khi xuất file Excel')

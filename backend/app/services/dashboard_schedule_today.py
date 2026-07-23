@@ -1,0 +1,623 @@
+"""
+Dashboard card "Lịch công tác" — payload gọn cho 1 ngày.
+
+Tránh pattern FE cũ: nhiều trang /personnel/tasks/?full=1 + expand client.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, datetime, time
+from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+from django.db.models import Q
+from django.utils import timezone
+
+from app.models import (
+    ConstructionWork,
+    PersonnelTask,
+    PersonnelTaskDailyStaffing,
+    Repair,
+    User,
+    UserBuildingAssignment,
+)
+
+BUSINESS_HOUR_START = 8
+BUSINESS_HOUR_END = 17
+MAX_ITEMS = 100
+SKIP_STATUSES = frozenset({'paused', 'cancelled', 'deleted', 'inactive'})
+
+
+def _to_local_date(value) -> Optional[date]:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if timezone.is_aware(value):
+            return timezone.localtime(value).date()
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        try:
+            if 'T' in raw:
+                dt = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+                if timezone.is_aware(dt):
+                    return timezone.localtime(dt).date()
+                return dt.date()
+            return date.fromisoformat(raw[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _iso(value) -> Optional[str]:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if timezone.is_aware(value):
+            value = timezone.localtime(value)
+        return value.isoformat(timespec='seconds')
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
+
+
+def _normalize_key_text(value) -> str:
+    try:
+        import unicodedata
+        return ' '.join(unicodedata.normalize('NFKC', str(value or '')).split()).strip().lower()
+    except Exception:
+        return ' '.join(str(value or '').split()).strip().lower()
+
+
+def _excluded_set(raw) -> Set[str]:
+    if not raw:
+        return set()
+    if isinstance(raw, list):
+        return {str(d)[:10] for d in raw if d}
+    return set()
+
+
+def _day_bounds(day: date) -> Tuple[datetime, datetime]:
+    tz = timezone.get_current_timezone()
+    start = timezone.make_aware(datetime.combine(day, time.min), tz)
+    end = timezone.make_aware(datetime.combine(day, time.max.replace(microsecond=0)), tz)
+    return start, end
+
+
+def _day_window(
+    day: date,
+    range_start: Optional[datetime],
+    range_end: Optional[datetime],
+) -> Tuple[str, str]:
+    """Khung giờ hiển thị cho đúng 1 ngày (giống expand FE, đơn giản 8–17)."""
+    start_d = _to_local_date(range_start)
+    end_d = _to_local_date(range_end) or start_d
+    day_str = day.isoformat()
+
+    if start_d == end_d == day and range_start is not None:
+        end_val = range_end or range_start
+        return _iso(range_start), _iso(end_val)
+
+    biz_start = f'{day_str}T{BUSINESS_HOUR_START:02d}:00:00'
+    biz_end = f'{day_str}T{BUSINESS_HOUR_END:02d}:00:00'
+
+    if start_d == day and range_start is not None:
+        return _iso(range_start), biz_end
+    if end_d == day and range_end is not None:
+        return biz_start, _iso(range_end)
+    return biz_start, biz_end
+
+
+def _building_key(building_id, building_name: str) -> str:
+    if building_id not in (None, ''):
+        return f'id:{building_id}'
+    return f'name:{_normalize_key_text(building_name)}'
+
+
+def _merge_users(existing: List[dict], incoming: Sequence[dict]) -> None:
+    seen = {u.get('user_id') for u in existing if u.get('user_id') is not None}
+    for u in incoming:
+        uid = u.get('user_id')
+        if uid is None or uid in seen:
+            continue
+        seen.add(uid)
+        existing.append(u)
+
+
+def _users_display(user_names: List[dict]) -> Optional[str]:
+    names = [u.get('user_name') for u in user_names if u.get('user_name')]
+    return ', '.join(names) if names else None
+
+
+def _load_user_names(user_ids: Iterable[int]) -> Dict[int, str]:
+    ids = {int(uid) for uid in user_ids if uid is not None}
+    if not ids:
+        return {}
+    out = {}
+    for u in User.objects.filter(id__in=ids).only('id', 'full_name', 'username'):
+        out[u.id] = (u.full_name or u.username or f'User {u.id}').strip()
+    return out
+
+
+def _collect_personnel_items(day: date) -> List[dict]:
+    day_str = day.isoformat()
+
+    qs = (
+        PersonnelTask.objects.filter(
+            from_execution_plan=False,
+            work_type__in=['maintenance', 'incident'],
+            execution_date__isnull=False,
+        )
+        .exclude(status__in=SKIP_STATUSES)
+        .filter(
+            Q(end_date__isnull=True, execution_date__date=day)
+            | Q(
+                end_date__isnull=False,
+                execution_date__date__lte=day,
+                end_date__date__gte=day,
+            )
+        )
+        .select_related('building', 'system_type', 'leader', 'incident')
+        .order_by('-execution_date')[:500]
+    )
+    tasks = list(qs)
+    if not tasks:
+        return []
+
+    task_ids = [t.id for t in tasks]
+
+    # Task nào đã có daily staffing (bất kỳ ngày) → chỉ hiện ngày có NV.
+    tasks_with_daily: Set[int] = set(
+        PersonnelTaskDailyStaffing.objects.filter(personnel_task_id__in=task_ids)
+        .values_list('personnel_task_id', flat=True)
+        .distinct()
+    )
+
+    today_staffing: Dict[int, List[dict]] = defaultdict(list)
+    for row in PersonnelTaskDailyStaffing.objects.filter(
+        personnel_task_id__in=task_ids,
+        work_date=day,
+    ).select_related('user'):
+        name = ''
+        if row.user_id and row.user:
+            name = (row.user.full_name or row.user.username or '').strip()
+        today_staffing[row.personnel_task_id].append({
+            'user_id': row.user_id,
+            'user_name': name or f'User {row.user_id}',
+            'shift': row.shift or 'full',
+        })
+
+    pool: Dict[int, List[dict]] = defaultdict(list)
+    for a in UserBuildingAssignment.objects.filter(
+        personnel_task_id__in=task_ids,
+    ).select_related('user'):
+        name = ''
+        if a.user_id and a.user:
+            name = (a.user.full_name or a.user.username or '').strip()
+        pool[a.personnel_task_id].append({
+            'user_id': a.user_id,
+            'user_name': name or f'User {a.user_id}',
+            'shift': None,
+        })
+
+    items: List[dict] = []
+    for task in tasks:
+        excluded = _excluded_set(getattr(task, 'excluded_dates', None))
+        if day_str in excluded:
+            continue
+
+        if task.id in tasks_with_daily:
+            users = today_staffing.get(task.id) or []
+        else:
+            users = pool.get(task.id) or []
+        if not users:
+            continue
+
+        building_name = (task.building.name if task.building_id and task.building else '') or ''
+        system_name = (
+            task.system_type.name if task.system_type_id and task.system_type else None
+        )
+        start_iso, end_iso = _day_window(day, task.execution_date, task.end_date)
+        incident_desc = None
+        if task.work_type == 'incident' and task.incident_id and task.incident:
+            incident_desc = task.incident.error_description
+
+        items.append({
+            'id': f'{day_str}|{_building_key(task.building_id, building_name)}|{task.work_type}|pt:{task.id}',
+            'execution_date': day_str,
+            'end_date': _iso(task.end_date) if task.end_date else day_str,
+            'incident_execution_datetime': start_iso,
+            'incident_end_datetime': end_iso,
+            'building_name': building_name,
+            'building_id': task.building_id,
+            'work_type': task.work_type,
+            'status': task.status,
+            'so_thu_tu_dot': task.so_thu_tu_dot,
+            'system_type_names': [system_name] if system_name else [],
+            'user_names': users,
+            'user_name': _users_display(users),
+            'leader_id': task.leader_id,
+            'leader_name': (
+                task.leader.full_name if task.leader_id and task.leader else None
+            ),
+            'incident_error_description': incident_desc,
+            'task_refs': [{
+                'source': 'personnel_task',
+                'task_id': task.id,
+                'work_type': task.work_type,
+                'building_name': building_name,
+                'status': task.status,
+            }],
+        })
+    return items
+
+
+def _collect_construction_items(day: date) -> List[dict]:
+    day_start, day_end = _day_bounds(day)
+    day_str = day.isoformat()
+
+    qs = (
+        ConstructionWork.objects.exclude(status__in=['cancelled', 'paused'])
+        .filter(start_date__isnull=False)
+        .filter(
+            Q(start_date__lte=day_end)
+            & (Q(end_date__isnull=True) | Q(end_date__gte=day_start))
+        )
+        .select_related('leader')
+        .prefetch_related('assignments__user')[:300]
+    )
+    works = list(qs)
+    if not works:
+        return []
+
+    work_ids = [w.id for w in works]
+    from app.services.construction_work_daily_staffing import load_daily_user_ids_by_work_date
+
+    daily_by_work = load_daily_user_ids_by_work_date(work_ids)
+    works_with_daily = {wid for wid, days in daily_by_work.items() if days}
+
+    # Collect user ids for names
+    needed_ids: Set[int] = set()
+    assign_map: Dict[int, List[int]] = defaultdict(list)
+    for w in works:
+        for a in w.assignments.all():
+            if a.user_id:
+                assign_map[w.id].append(a.user_id)
+                needed_ids.add(a.user_id)
+        if w.employee_id:
+            needed_ids.add(w.employee_id)
+        for uid in (w.employee_ids or []):
+            try:
+                needed_ids.add(int(uid) if not isinstance(uid, dict) else int(uid.get('id')))
+            except (TypeError, ValueError):
+                pass
+        for uid in (daily_by_work.get(w.id) or {}).get(day_str, set()):
+            needed_ids.add(uid)
+
+    names = _load_user_names(needed_ids)
+    items: List[dict] = []
+
+    for w in works:
+        excluded = _excluded_set(getattr(w, 'excluded_dates', None))
+        if day_str in excluded:
+            continue
+
+        start_d = _to_local_date(w.start_date)
+        end_d = _to_local_date(w.end_date) or start_d
+        if not start_d or day < start_d or (end_d and day > end_d):
+            continue
+
+        if w.id in works_with_daily:
+            uid_list = list((daily_by_work.get(w.id) or {}).get(day_str, set()))
+        else:
+            uid_list = list(assign_map.get(w.id) or [])
+            if w.employee_id and w.employee_id not in uid_list:
+                uid_list.append(w.employee_id)
+            for raw in (w.employee_ids or []):
+                try:
+                    uid = int(raw) if not isinstance(raw, dict) else int(raw.get('id'))
+                except (TypeError, ValueError):
+                    continue
+                if uid not in uid_list:
+                    uid_list.append(uid)
+
+        if not uid_list:
+            continue
+
+        users = [
+            {'user_id': uid, 'user_name': names.get(uid) or f'User {uid}', 'shift': None}
+            for uid in uid_list
+        ]
+        building_name = (w.building_name or '').strip()
+        start_iso, end_iso = _day_window(day, w.start_date, w.end_date)
+        items.append({
+            'id': f'{day_str}|{_building_key(None, building_name)}|construction|cw:{w.id}',
+            'execution_date': day_str,
+            'end_date': _iso(w.end_date) if w.end_date else day_str,
+            'incident_execution_datetime': start_iso,
+            'incident_end_datetime': end_iso,
+            'building_name': building_name,
+            'building_id': None,
+            'work_type': 'construction',
+            'status': w.status,
+            'so_thu_tu_dot': None,
+            'system_type_names': [w.system] if w.system else [],
+            'user_names': users,
+            'user_name': _users_display(users),
+            'leader_id': w.leader_id,
+            'leader_name': w.leader.full_name if w.leader_id and w.leader else None,
+            'construction_description': w.description or None,
+            'task_refs': [{
+                'source': 'construction_work',
+                'source_id': w.id,
+                'work_type': 'construction',
+                'building_name': building_name,
+                'status': w.status,
+            }],
+        })
+    return items
+
+
+def _collect_repair_items(day: date) -> List[dict]:
+    day_start, day_end = _day_bounds(day)
+    qs = (
+        Repair.objects.filter(
+            repair_location='at_site',
+            receive_date__gte=day_start,
+            receive_date__lte=day_end,
+        )
+        .exclude(status__in=['cancelled'])
+        .select_related('equipment', 'equipment__building', 'equipment__system_type')
+        .order_by('-receive_date')[:100]
+    )
+    repairs = list(qs)
+    if not repairs:
+        return []
+
+    needed_ids: Set[int] = set()
+    for r in repairs:
+        for uid in (r.assigned_to_ids or []):
+            try:
+                needed_ids.add(int(uid))
+            except (TypeError, ValueError):
+                pass
+    names = _load_user_names(needed_ids)
+    day_str = day.isoformat()
+    items: List[dict] = []
+
+    for r in repairs:
+        ids = []
+        for uid in (r.assigned_to_ids or []):
+            try:
+                ids.append(int(uid))
+            except (TypeError, ValueError):
+                pass
+        if not ids:
+            continue
+
+        users = [
+            {'user_id': uid, 'user_name': names.get(uid) or f'User {uid}', 'shift': None}
+            for uid in ids
+        ]
+        building_name = (
+            r.building_name
+            or (r.equipment.building.name if r.equipment_id and r.equipment and r.equipment.building_id else None)
+            or ''
+        )
+        system_name = (
+            r.system_type_name
+            or (
+                r.equipment.system_type.name
+                if r.equipment_id and r.equipment and r.equipment.system_type_id
+                else None
+            )
+        )
+        start_iso = _iso(r.receive_date)
+        end_iso = _iso(r.actual_return_date or r.receive_date)
+        building_id = r.equipment.building_id if r.equipment_id and r.equipment else None
+        items.append({
+            'id': f'{day_str}|{_building_key(building_id, building_name)}|repair|rp:{r.id}',
+            'execution_date': day_str,
+            'end_date': end_iso,
+            'incident_execution_datetime': start_iso,
+            'incident_end_datetime': end_iso,
+            'building_name': building_name,
+            'building_id': building_id,
+            'work_type': 'repair',
+            'status': r.status,
+            'so_thu_tu_dot': None,
+            'system_type_names': [system_name] if system_name else [],
+            'user_names': users,
+            'user_name': _users_display(users),
+            'leader_id': None,
+            'leader_name': None,
+            'repair_description': r.description or None,
+            'task_refs': [{
+                'source': 'repair',
+                'source_id': r.id,
+                'work_type': 'repair',
+                'building_name': building_name,
+                'status': r.status,
+            }],
+        })
+    return items
+
+
+def _collect_project_items(day: date, user) -> List[dict]:
+    try:
+        from app.services.work_schedule_project import build_work_schedule_project_entries
+    except Exception:
+        return []
+
+    try:
+        rows = build_work_schedule_project_entries(
+            user=user,
+            date_from=day,
+            date_to=day,
+        )
+    except Exception:
+        return []
+
+    day_str = day.isoformat()
+    items: List[dict] = []
+    for entry in rows or []:
+        if (entry.get('status') or '') == 'paused':
+            continue
+        assignments = entry.get('assignments') or []
+        if not assignments and entry.get('user_ids'):
+            assignments = [
+                {'user_id': uid, 'user_name': None}
+                for uid in entry['user_ids']
+            ]
+        if not assignments:
+            continue
+
+        users = [
+            {
+                'user_id': a.get('user_id'),
+                'user_name': a.get('user_name'),
+                'shift': a.get('shift'),
+            }
+            for a in assignments
+            if a.get('user_id') is not None
+        ]
+        if not users:
+            continue
+
+        building_name = (entry.get('building_name') or '').strip()
+        building_id = entry.get('building_id') or entry.get('building')
+        task_name = entry.get('task_name')
+        items.append({
+            'id': f'{day_str}|{_building_key(building_id, building_name)}|project|{entry.get("id")}',
+            'execution_date': day_str,
+            'end_date': day_str,
+            'incident_execution_datetime': entry.get('incident_execution_datetime'),
+            'incident_end_datetime': entry.get('incident_end_datetime'),
+            'building_name': building_name,
+            'building_id': building_id,
+            'work_type': 'project',
+            'status': entry.get('project_status') or entry.get('status'),
+            'so_thu_tu_dot': None,
+            'system_type_names': [],
+            'task_name': task_name,
+            'task_names': [task_name] if task_name else [],
+            'user_names': users,
+            'user_name': _users_display(users),
+            'leader_id': entry.get('leader_id'),
+            'leader_name': entry.get('leader_name'),
+            'project_id': entry.get('project_id'),
+            'task_refs': [{
+                'source': 'project_task',
+                'task_id': entry.get('original_task_id') or entry.get('task_id'),
+                'project_id': entry.get('project_id'),
+                'source_id': entry.get('project_id'),
+                'work_type': 'project',
+                'building_name': building_name,
+                'status': entry.get('status'),
+                'task_name': task_name,
+            }],
+        })
+    return items
+
+
+def _group_items(raw_items: List[dict], day: date) -> List[dict]:
+    """Gộp theo Ngày + Công trình + Loại — khớp FE fetchScheduleToday."""
+    day_str = day.isoformat()
+    grouped: Dict[str, dict] = {}
+
+    for item in raw_items:
+        work_type = item.get('work_type')
+        if not work_type:
+            continue
+        building_name = (item.get('building_name') or '').strip()
+        key = f'{day_str}|{_building_key(item.get("building_id"), building_name)}|{work_type}'
+
+        if key not in grouped:
+            users = list(item.get('user_names') or [])
+            grouped[key] = {
+                **item,
+                'id': key,
+                'system_type_names': list(item.get('system_type_names') or []),
+                'task_names': list(item.get('task_names') or []),
+                'user_names': users,
+                'user_ids': [u.get('user_id') for u in users if u.get('user_id') is not None],
+                'user_name': _users_display(users),
+                'task_refs': list(item.get('task_refs') or []),
+            }
+            continue
+
+        existing = grouped[key]
+        _merge_users(existing['user_names'], item.get('user_names') or [])
+        existing['user_name'] = _users_display(existing['user_names'])
+        existing['user_ids'] = [
+            u.get('user_id') for u in existing['user_names'] if u.get('user_id') is not None
+        ]
+
+        for sys_name in item.get('system_type_names') or []:
+            if sys_name and sys_name not in existing['system_type_names']:
+                existing['system_type_names'].append(sys_name)
+
+        for tn in item.get('task_names') or []:
+            if tn and tn not in existing['task_names']:
+                existing['task_names'].append(tn)
+        if not existing.get('task_name') and item.get('task_name'):
+            existing['task_name'] = item['task_name']
+
+        if not existing.get('leader_name') and item.get('leader_name'):
+            existing['leader_name'] = item['leader_name']
+            existing['leader_id'] = item.get('leader_id')
+
+        for field in (
+            'incident_error_description',
+            'repair_description',
+            'construction_description',
+        ):
+            if not existing.get(field) and item.get(field):
+                existing[field] = item[field]
+
+        existing['task_refs'].extend(item.get('task_refs') or [])
+
+        # Mở rộng cửa sổ thời gian
+        try:
+            if item.get('incident_execution_datetime') and (
+                not existing.get('incident_execution_datetime')
+                or str(item['incident_execution_datetime']) < str(existing['incident_execution_datetime'])
+            ):
+                existing['incident_execution_datetime'] = item['incident_execution_datetime']
+            if item.get('incident_end_datetime') and (
+                not existing.get('incident_end_datetime')
+                or str(item['incident_end_datetime']) > str(existing['incident_end_datetime'])
+            ):
+                existing['incident_end_datetime'] = item['incident_end_datetime']
+        except Exception:
+            pass
+
+    result = list(grouped.values())
+    result.sort(
+        key=lambda x: str(x.get('incident_execution_datetime') or x.get('execution_date') or ''),
+        reverse=True,
+    )
+    return result[:MAX_ITEMS]
+
+
+def build_dashboard_schedule_today(*, user, day: Optional[date] = None) -> dict:
+    """
+    Payload cho GET /dashboard/schedule-today/.
+    """
+    target = day or timezone.localdate()
+    raw: List[dict] = []
+    raw.extend(_collect_personnel_items(target))
+    raw.extend(_collect_construction_items(target))
+    raw.extend(_collect_repair_items(target))
+    raw.extend(_collect_project_items(target, user))
+
+    items = _group_items(raw, target)
+    return {
+        'date': target.isoformat(),
+        'updated_at': timezone.now().isoformat(timespec='seconds'),
+        'items': items,
+        'total': len(items),
+    }

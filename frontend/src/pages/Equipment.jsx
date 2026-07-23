@@ -13,7 +13,6 @@ import {
   message,
   Row,
   Col,
-  Statistic,
   Badge,
   Tooltip,
   Popconfirm,
@@ -26,8 +25,6 @@ import {
   EditOutlined, 
   DeleteOutlined,
   ToolOutlined,
-  HomeOutlined,
-  SearchOutlined,
   FilterOutlined,
   ReloadOutlined,
   CheckCircleOutlined,
@@ -36,8 +33,6 @@ import {
   FileExcelOutlined,
   FilePdfOutlined,
   PrinterOutlined,
-  EnvironmentOutlined,
-  DownOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { findCategoryForBuilding, findZoneForBuilding, getCategories, getZones, getZonesByCategory, getBuildingsByZone, getBuildingsByCategory } from './Maintenance/utils'
@@ -45,6 +40,16 @@ import { useModulePermission } from '../hooks/useModulePermission'
 import { getEquipmentStatusLabel } from './equipment/equipmentReportData'
 import { openEquipmentReportPrint } from './equipment/equipmentReportHtml'
 import { exportEquipmentExcel } from './equipment/equipmentReportExcel'
+import {
+  buildActiveFilterTags,
+  buildStatsStripItems,
+  countActiveFilters,
+} from './equipment/equipmentFilterHelpers'
+import {
+  EquipmentFilterBar,
+  EquipmentFilterPanel,
+  EquipmentStatsStrip,
+} from './equipment/components'
 
 const { TextArea } = Input
 
@@ -814,17 +819,6 @@ const Equipment = () => {
 
   const getStatusLabel = (status) => getEquipmentStatusLabel(status)
 
-  const getStatusColor = (status) => {
-    const colors = {
-      active: '#52c41a',
-      inactive: '#d9d9d9',
-      error: '#ff4d4f',
-      maintenance: '#faad14',
-      warranty: '#13c2c2',
-    }
-    return colors[status] || '#666'
-  }
-
   // System Type Management
   const handleCreateSystemType = () => {
     setEditingSystemType(null)
@@ -1088,6 +1082,20 @@ const Equipment = () => {
     ),
   }
 
+  const filterCategories = getCategories(buildingsTree)
+  const filterZones = filters.category
+    ? getZonesByCategory(buildingsTree, filters.category)
+    : getZones(buildingsTree)
+  const filterBuildings = getBuildingsForFilter()
+  const activeFilterCount = countActiveFilters(filters)
+  const activeFilterTags = buildActiveFilterTags(filters, {
+    categories: filterCategories,
+    zones: filterZones,
+    buildings: filterBuildings,
+    systemTypes,
+  })
+  const statsStripItems = buildStatsStripItems(statsByCategory)
+
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
       {/* Tabs */}
@@ -1134,268 +1142,38 @@ const Equipment = () => {
                 </div>
               ),
               children: (
-                <>
-                  {/* Statistics Cards by System Type */}
-                  <Card
-                    className="fade-in glass"
-                    style={{
-                      marginBottom: 16,
-                      borderRadius: 16,
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                    }}
-                  >
-                    <Row gutter={[12, 12]}>
-                      {Object.entries(statsByCategory)
-                        .sort((a, b) => b[1].total - a[1].total) // Sắp xếp theo số lượng giảm dần
-                        .map(([category, stat], index) => {
-                          // Mảng màu sắc cho các card
-                          const colors = [
-                            '#1890ff', // Xanh dương
-                            '#52c41a', // Xanh lá
-                            '#722ed1', // Tím
-                            '#13c2c2', // Cyan
-                            '#fa8c16', // Cam
-                            '#eb2f96', // Hồng
-                            '#2f54eb', // Xanh đậm
-                            '#faad14', // Vàng
-                          ]
-                          const color = colors[index % colors.length]
-                          
-                          return (
-                            <Col xs={12} sm={8} md={6} lg={4} key={category}>
-                              <Card
-                                className="fade-in card-hover"
-                                size="small"
-                                style={{
-                                  textAlign: 'center',
-                                  borderTop: `4px solid ${color}`,
-                                  borderRadius: 16,
-                                  background: `linear-gradient(135deg, ${color}15 0%, #fff 100%)`,
-                                  boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                                  transition: 'all 0.3s ease',
-                                  cursor: 'pointer',
-                                }}
-                                bodyStyle={{ padding: '12px 16px' }}
-                                onClick={() => handleStatsCardClick(category)}
-                                onMouseEnter={(e) => {
-                                  e.currentTarget.style.transform = 'translateY(-4px)'
-                                  e.currentTarget.style.boxShadow = `0 8px 24px ${color}40`
-                                }}
-                                onMouseLeave={(e) => {
-                                  e.currentTarget.style.transform = 'translateY(0)'
-                                  e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                                }}
-                              >
-                                <div style={{ fontSize: 20, fontWeight: 'bold', color: color, marginBottom: 4 }}>
-                                  {stat.total}
-                                </div>
-                                <div style={{ color: '#666', fontSize: 11 }}>
-                                  {category}
-                                </div>
-                              </Card>
-                            </Col>
-                          )
-                        })}
-                      {Object.keys(statsByCategory).length === 0 && (
-                        <Col span={24}>
-                          <Empty 
-                            description="Chưa có thiết bị nào" 
-                            image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            style={{ padding: '20px 0' }}
-                          />
-                        </Col>
-                      )}
-                    </Row>
-                  </Card>
+                <div className="equipment-list-layout">
+                  <EquipmentFilterBar
+                    searchValue={filters.search}
+                    onSearchChange={(value) => handleFilterChange('search', value)}
+                    filterVisible={filterVisible}
+                    onToggleFilter={() => setFilterVisible((v) => !v)}
+                    activeFilterCount={activeFilterCount}
+                    onResetFilters={handleResetFilters}
+                    selectedCount={selectedRowKeys.length}
+                    canDelete={canDelete}
+                    onDeleteSelected={handleDeleteSelected}
+                    deleteLoading={loading}
+                  />
 
-                  {/* Xóa đã chọn */}
-                  {canDelete && selectedRowKeys.length > 0 && (
-                    <div style={{ marginBottom: 16 }}>
-                      <Popconfirm
-                        title="Xác nhận xóa"
-                        description={`Bạn có chắc chắn muốn xóa ${selectedRowKeys.length} thiết bị đã chọn?`}
-                        onConfirm={handleDeleteSelected}
-                        okText="Xóa"
-                        okType="danger"
-                        cancelText="Hủy"
-                      >
-                        <Button
-                          danger
-                          icon={<DeleteOutlined />}
-                          loading={loading}
-                        >
-                          Xóa đã chọn ({selectedRowKeys.length})
-                        </Button>
-                      </Popconfirm>
-                    </div>
-                  )}
+                  <EquipmentFilterPanel
+                    visible={filterVisible}
+                    filters={filters}
+                    categories={filterCategories}
+                    zones={filterZones}
+                    buildings={filterBuildings}
+                    systemTypes={systemTypes}
+                    activeTags={activeFilterTags}
+                    onFilterChange={handleFilterChange}
+                    onResetFilters={handleResetFilters}
+                    onClearTag={(tag) => handleFilterChange(tag.clearKey, tag.clearValue)}
+                  />
 
-                  {filterVisible && (
-                  <Card
-                    size="small"
-                    className="fade-in glass"
-                    style={{
-                      marginBottom: 16,
-                      borderRadius: 16,
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                      backgroundColor: '#f5f5f5',
-                    }}
-                  >
-                    <Row gutter={[12, 12]} align="middle">
-                      <Col flex="1 1 0" style={{ minWidth: 200 }}>
-                        <Input
-                          placeholder="Tìm kiếm theo tên, model, serial number..."
-                          prefix={<SearchOutlined />}
-                          value={filters.search}
-                          onChange={(e) => handleFilterChange('search', e.target.value)}
-                          allowClear
-                          size="large"
-                        />
-                      </Col>
-                      <Col flex="1 1 0" style={{ minWidth: 150 }}>
-                        <Select
-                          placeholder="Danh mục"
-                          allowClear
-                          value={filters.category}
-                          onChange={(value) => handleFilterChange('category', value)}
-                          style={{ width: '100%' }}
-                          showSearch
-                          filterOption={(input, option) =>
-                            (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
-                          }
-                        >
-                          <Select.Option value="all">Tất cả</Select.Option>
-                          {getCategories(buildingsTree).map(category => (
-                            <Select.Option key={category.id} value={category.id} label={category.name}>
-                              {category.name}
-                            </Select.Option>
-                          ))}
-                        </Select>
-                      </Col>
-                      <Col flex="1 1 0" style={{ minWidth: 150 }}>
-                        <Select
-                          placeholder="Khu vực"
-                          allowClear
-                          value={filters.zone}
-                          onChange={(value) => handleFilterChange('zone', value)}
-                          style={{ width: '100%' }}
-                          showSearch
-                          filterOption={(input, option) =>
-                            (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
-                          }
-                        >
-                          <Select.Option value="all">Tất cả</Select.Option>
-                          {(filters.category ? getZonesByCategory(buildingsTree, filters.category) : getZones(buildingsTree)).map(zone => (
-                            <Select.Option key={zone.id} value={zone.id} label={zone.name}>
-                              {zone.name}
-                            </Select.Option>
-                          ))}
-                        </Select>
-                      </Col>
-                      <Col flex="1 1 0" style={{ minWidth: 150 }}>
-                        <Select
-                          mode="multiple"
-                          placeholder="Công trình (chọn 1 hoặc nhiều)"
-                          allowClear
-                          value={Array.isArray(filters.building) ? filters.building : (filters.building ? [filters.building] : [])}
-                          onChange={(value) => handleFilterChange('building', value)}
-                          style={{ width: '100%' }}
-                          showSearch
-                          filterOption={(input, option) =>
-                            (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
-                          }
-                          maxTagCount="responsive"
-                        >
-                          {getBuildingsForFilter().map(building => (
-                            <Select.Option key={building.id} value={building.id} label={building.name}>
-                              {building.name}
-                            </Select.Option>
-                          ))}
-                        </Select>
-                      </Col>
-                      <Col flex="1 1 0" style={{ minWidth: 150 }}>
-                        <Select
-                          mode="multiple"
-                          placeholder="Hệ thống (chọn 1 hoặc nhiều)"
-                          allowClear
-                          value={Array.isArray(filters.system_type) ? filters.system_type : (filters.system_type ? [filters.system_type] : [])}
-                          onChange={(value) => handleFilterChange('system_type', value)}
-                          style={{ width: '100%' }}
-                          showSearch
-                          filterOption={(input, option) =>
-                            (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
-                          }
-                          maxTagCount="responsive"
-                        >
-                          {systemTypes.map(st => (
-                            <Select.Option key={st.id} value={st.id} label={st.name || st.code}>
-                              {st.name || st.code}
-                            </Select.Option>
-                          ))}
-                        </Select>
-                      </Col>
-                      <Col flex="1 1 0" style={{ minWidth: 130 }}>
-                        <Select
-                          placeholder="Trạng thái"
-                          allowClear
-                          value={filters.status}
-                          onChange={(value) => handleFilterChange('status', value)}
-                          style={{ width: '100%' }}
-                          showSearch
-                          filterOption={(input, option) =>
-                            (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
-                          }
-                        >
-                          <Select.Option value="all">Tất cả</Select.Option>
-                          <Select.Option value="active" label="Hoạt động">Hoạt động</Select.Option>
-                          <Select.Option value="inactive" label="Ngừng">Ngừng</Select.Option>
-                          <Select.Option value="error" label="Lỗi">Lỗi</Select.Option>
-                          <Select.Option value="maintenance" label="Bảo trì">Bảo trì</Select.Option>
-                          <Select.Option value="warranty" label="Còn bảo hành">Còn bảo hành</Select.Option>
-                        </Select>
-                      </Col>
-                      <Col flex="0 0 auto">
-                        <Button icon={<ReloadOutlined />} onClick={handleResetFilters}>
-                          Đặt lại
-                        </Button>
-                      </Col>
-                    </Row>
-                  </Card>
-                  )}
+                  <EquipmentStatsStrip
+                    items={statsStripItems}
+                    onChipClick={handleStatsCardClick}
+                  />
 
-                  {/* Nút "Xóa toàn bộ thiết bị" đã được ẩn theo yêu cầu */}
-                  {/* {allEquipment.length > 0 && (
-                      <Popconfirm
-                        title="Xác nhận xóa toàn bộ thiết bị"
-                        description={
-                          <div>
-                            <p style={{ marginBottom: 8, fontWeight: 600, color: '#ff4d4f' }}>
-                              Cảnh báo: Hành động này không thể hoàn tác!
-                            </p>
-                            <p>Bạn có chắc chắn muốn xóa <strong>{totalCount}</strong> thiết bị (tất cả kết quả lọc)?</p>
-                            <p style={{ marginTop: 8, fontSize: 12, color: '#999' }}>
-                              Tất cả thiết bị sẽ bị xóa vĩnh viễn khỏi hệ thống.
-                            </p>
-                          </div>
-                        }
-                        onConfirm={handleDeleteAll}
-                        okText="Xóa toàn bộ"
-                        okType="danger"
-                        cancelText="Hủy"
-                        icon={<DeleteOutlined style={{ color: '#ff4d4f' }} />}
-                      >
-                        <Button
-                          danger
-                          icon={<DeleteOutlined />}
-                          loading={loading}
-                          disabled={totalCount === 0}
-                        >
-                          Xóa toàn bộ thiết bị
-                        </Button>
-                      </Popconfirm>
-                    )} */}
-
-                  {/* Table */}
                   <Table
                     columns={equipmentColumns}
                     dataSource={equipment}
@@ -1407,13 +1185,13 @@ const Equipment = () => {
                       onChange: (selectedKeys) => {
                         setSelectedRowKeys(selectedKeys)
                       },
-                      onSelectAll: (selected, selectedRows, changeRows) => {
+                      onSelectAll: (selected) => {
                         // Chỉ chọn các dòng trong trang hiện tại
                         if (selected) {
-                          const currentPageIds = equipment.map(item => item.id)
-                          setSelectedRowKeys(prev => {
+                          const currentPageIds = equipment.map((item) => item.id)
+                          setSelectedRowKeys((prev) => {
                             const newKeys = [...prev]
-                            currentPageIds.forEach(id => {
+                            currentPageIds.forEach((id) => {
                               if (!newKeys.includes(id)) {
                                 newKeys.push(id)
                               }
@@ -1421,8 +1199,10 @@ const Equipment = () => {
                             return newKeys
                           })
                         } else {
-                          const currentPageIds = equipment.map(item => item.id)
-                          setSelectedRowKeys(prev => prev.filter(id => !currentPageIds.includes(id)))
+                          const currentPageIds = equipment.map((item) => item.id)
+                          setSelectedRowKeys((prev) =>
+                            prev.filter((id) => !currentPageIds.includes(id)),
+                          )
                         }
                       },
                       getCheckboxProps: (record) => ({
@@ -1445,11 +1225,11 @@ const Equipment = () => {
                         fetchEquipment(true, 1, size)
                       },
                     }}
-                    scroll={{ 
-                      x: 1200, 
+                    scroll={{
+                      x: 1200,
                     }}
                   />
-                </>
+                </div>
               ),
             },
             {
@@ -1543,8 +1323,8 @@ const Equipment = () => {
                 <div className={`equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}>
                   <FilterOutlined />
                   <span>Bộ lọc</span>
-                  {(filters.search || filters.category || filters.zone || (filters.building && filters.building.length > 0) || (filters.system_type && filters.system_type.length > 0) || filters.status) && (
-                    <Badge dot style={{ backgroundColor: '#ff4d4f' }} />
+                  {activeFilterCount > 0 && (
+                    <Badge count={activeFilterCount} size="small" offset={[4, -2]} />
                   )}
                 </div>
               ),

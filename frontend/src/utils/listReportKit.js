@@ -270,6 +270,124 @@ export async function exportStyledListExcel({
   return { ok: true, filename, count: rows.length }
 }
 
+/**
+ * Xuất .xlsx chi tiết (modal): sheet "Chi tiết" (label|value theo section)
+ * + optional sheet "Ngày công" khi có dailyRows.
+ */
+export async function exportStyledDetailExcel({
+  title,
+  filenamePrefix = 'ChiTiet',
+  sections = [],
+  footnote = null,
+  dailyRows = null,
+} = {}) {
+  const XLSX = (await import('xlsx-js-style')).default
+  const wb = XLSX.utils.book_new()
+
+  const metaLines = [
+    [metaCell(COMPANY_NAME, { bold: true, sz: 13, color: 'FF1F4E79' })],
+    [metaCell(`Hotline: ${COMPANY_HOTLINE}`)],
+    [metaCell(title, { bold: true, sz: 12 })],
+    [metaCell(`Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}`)],
+    [],
+  ]
+
+  const body = []
+  ;(sections || []).forEach((section) => {
+    body.push([
+      headerCell(section.title || ''),
+      headerCell(''),
+    ])
+    ;(section.fields || []).forEach((field, idx) => {
+      const [label, value] = Array.isArray(field) ? field : [field?.label, field?.value]
+      body.push([
+        dataCell(label ?? '', idx, { bold: true, fill: 'FFF5F7FA' }),
+        dataCell(value ?? '', idx),
+      ])
+    })
+    body.push([])
+  })
+
+  if (footnote) {
+    body.push([metaCell(footnote)])
+  }
+
+  const sheetData = [...metaLines, ...body]
+  const wsDetail = XLSX.utils.aoa_to_sheet(sheetData)
+  const metaRowCount = metaLines.length
+  wsDetail['!merges'] = [
+    ...Array.from({ length: metaRowCount - 1 }, (_, r) => ({
+      s: { r, c: 0 },
+      e: { r, c: 1 },
+    })),
+    ...(() => {
+      const merges = []
+      let r = metaRowCount
+      ;(sections || []).forEach((section) => {
+        merges.push({ s: { r, c: 0 }, e: { r, c: 1 } })
+        r += 1 + (section.fields?.length || 0) + 1
+      })
+      return merges
+    })(),
+  ]
+  wsDetail['!cols'] = [{ wch: 28 }, { wch: 72 }]
+  XLSX.utils.book_append_sheet(wb, wsDetail, 'Chi tiết')
+
+  if (dailyRows != null) {
+    const dailyMeta = [
+      [metaCell(COMPANY_NAME, { bold: true, sz: 13, color: 'FF1F4E79' })],
+      [metaCell('CHI TIẾT NGÀY CÔNG', { bold: true, sz: 12 })],
+      [metaCell(`Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}`)],
+      [],
+    ]
+    const dailyHeader = [
+      headerCell('Ngày'),
+      headerCell('Nhân sự'),
+      headerCell('Số NS'),
+      headerCell('Hệ số'),
+      headerCell('Ngày công'),
+    ]
+    const rows = (dailyRows || []).length
+      ? dailyRows.map((row, rowIndex) => [
+          dataCell(row.dateLabel || row.shortLabel || row.workDate || '', rowIndex, {
+            align: 'center',
+          }),
+          dataCell(row.names || '', rowIndex),
+          dataCell(row.headcount ?? '', rowIndex, { align: 'center' }),
+          dataCell(row.weight ?? '', rowIndex, { align: 'center' }),
+          dataCell(row.personDays ?? '', rowIndex, { align: 'center' }),
+        ])
+      : [
+          [
+            dataCell('Chưa có lịch phân công theo ngày', 0),
+            dataCell('', 0),
+            dataCell('', 0),
+            dataCell('', 0),
+            dataCell('', 0),
+          ],
+        ]
+
+    const dailySheet = [...dailyMeta, dailyHeader, ...rows]
+    const wsDaily = XLSX.utils.aoa_to_sheet(dailySheet)
+    wsDaily['!merges'] = Array.from({ length: dailyMeta.length - 1 }, (_, r) => ({
+      s: { r, c: 0 },
+      e: { r, c: 4 },
+    }))
+    if (!(dailyRows || []).length) {
+      wsDaily['!merges'].push({
+        s: { r: dailyMeta.length + 1, c: 0 },
+        e: { r: dailyMeta.length + 1, c: 4 },
+      })
+    }
+    wsDaily['!cols'] = [{ wch: 14 }, { wch: 48 }, { wch: 10 }, { wch: 10 }, { wch: 12 }]
+    XLSX.utils.book_append_sheet(wb, wsDaily, 'Ngày công')
+  }
+
+  const filename = `${filenamePrefix}_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`
+  XLSX.writeFile(wb, filename)
+  return { ok: true, filename }
+}
+
 export function buildFilterMetaFromLabels(labels = {}, orderedKeys = []) {
   const items = []
   const push = (label, value) => {
