@@ -74,6 +74,9 @@ services:
       GUNICORN_MAX_REQUESTS_JITTER: "200"
       MYSQL_READ_TIMEOUT: "30"
       MYSQL_WRITE_TIMEOUT: "30"
+      # TTL (giây) cache Redis cho endpoint đợt bảo trì. Tăng lên vì đã có cơ chế
+      # version-bump tự invalidate khi dữ liệu đổi → không sợ dữ liệu cũ.
+      CACHE_FROM_SCHEDULES_TTL: "600"
     volumes:
       - ./backend:/app
     ports:
@@ -142,6 +145,56 @@ services:
           echo \"[$$(date -Iseconds)] run_scheduled_backups\" &&
           python manage.py run_scheduled_backups || echo 'run_scheduled_backups failed, will retry' &&
           sleep 300
+        done
+      "
+
+  # =========================
+  # Cache Warmer - Nạp trước cache trang Kế hoạch bảo trì
+  # =========================
+  plan-cache-warmer:
+    build: ./backend
+    container_name: maintenance_ops_plan_cache_warmer
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    environment:
+      MYSQL_DATABASE: maintenance_ops
+      MYSQL_USER: root
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      SECRET_KEY: your-secret-key-change-in-production
+      PYTHONUNBUFFERED: 1
+      DJANGO_SETTINGS_MODULE: maintenance_ops.settings
+      REDIS_URL: redis://redis:6379/1
+      DJANGO_DEBUG: "false"
+      USE_PYMYSQL: "false"
+      TZ: Asia/Ho_Chi_Minh
+      # Phải >= CACHE_FROM_SCHEDULES_TTL của backend để cache luôn nóng khi dùng chung Redis.
+      CACHE_FROM_SCHEDULES_TTL: "600"
+      # Chu kỳ warm (giây). Đặt nhỏ hơn TTL để cache không kịp hết hạn giữa 2 lần warm.
+      WARM_INTERVAL: "240"
+    volumes:
+      - ./backend:/app
+    networks:
+      - maintenance_net
+    command: >
+      sh -c "
+        echo 'Plan cache warmer starting...' &&
+        until python -c 'import pymysql; pymysql.connect(host=\"mysql\", user=\"root\", password=\"root123\", database=\"maintenance_ops\", charset=\"utf8mb4\")' 2>/dev/null; do
+          echo 'MySQL not ready yet, waiting...' &&
+          sleep 3
+        done &&
+        echo 'MySQL is ready. Warming from_schedules cache every '$${WARM_INTERVAL:-240}'s.' &&
+        while true; do
+          echo \"[$$(date -Iseconds)] warm_from_schedules\" &&
+          python manage.py warm_from_schedules || echo 'warm_from_schedules failed, will retry' &&
+          sleep $${WARM_INTERVAL:-240}
         done
       "
 

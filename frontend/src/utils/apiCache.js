@@ -11,6 +11,72 @@ export const DASHBOARD_SUMMARY_CLIENT_TTL_MS = 10 * 60 * 1000
 const fromSchedulesStore = new Map()
 const fromSchedulesInflight = new Map()
 
+// ─── Persistent cache (localStorage) ─────────────────────────────────────────
+// Giữ dữ liệu qua F5 / mở lại tab để lần vào trang sau hiển thị tức thì (SWR),
+// không phải chờ mạng. Chỉ là lớp lưu — không đổi luồng fetch/logic hiện tại.
+const PERSIST_PREFIX = 'mo_cache:'
+
+const hasLocalStorage = (() => {
+  try {
+    return typeof window !== 'undefined' && !!window.localStorage
+  } catch (_) {
+    return false
+  }
+})()
+
+function persistRead(cacheKey, ttlMs) {
+  if (!hasLocalStorage) return null
+  try {
+    const raw = window.localStorage.getItem(PERSIST_PREFIX + cacheKey)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed.fetchedAt !== 'number') return null
+    if (Date.now() - parsed.fetchedAt >= ttlMs) {
+      window.localStorage.removeItem(PERSIST_PREFIX + cacheKey)
+      return null
+    }
+    return parsed
+  } catch (_) {
+    return null
+  }
+}
+
+function persistWrite(cacheKey, data, fetchedAt) {
+  if (!hasLocalStorage) return
+  const storageKey = PERSIST_PREFIX + cacheKey
+  const payload = JSON.stringify({ data, fetchedAt })
+  try {
+    window.localStorage.setItem(storageKey, payload)
+  } catch (_) {
+    // Vượt quota: dọn các entry cache cũ của app rồi thử lại 1 lần.
+    try {
+      for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+        const k = window.localStorage.key(i)
+        if (k && k.startsWith(PERSIST_PREFIX) && k !== storageKey) {
+          window.localStorage.removeItem(k)
+        }
+      }
+      window.localStorage.setItem(storageKey, payload)
+    } catch (_) {
+      // Bỏ qua — cache in-memory vẫn hoạt động bình thường.
+    }
+  }
+}
+
+function persistRemoveByPrefix(urlPrefix) {
+  if (!hasLocalStorage) return
+  try {
+    for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+      const k = window.localStorage.key(i)
+      if (k && k.startsWith(PERSIST_PREFIX + urlPrefix)) {
+        window.localStorage.removeItem(k)
+      }
+    }
+  } catch (_) {
+    // ignore
+  }
+}
+
 /**
  * Năm vận hành đang chọn (đồng bộ toàn app — cùng key Redis backend).
  */
@@ -48,13 +114,21 @@ export function fromSchedulesCacheKey(params = {}) {
 export function peekFromSchedulesCache(params = {}) {
   const key = fromSchedulesCacheKey(params)
   const hit = fromSchedulesStore.get(key)
-  if (!hit) return null
-  if (Date.now() - hit.fetchedAt >= FROM_SCHEDULES_CLIENT_TTL_MS) return null
-  return hit.data
+  if (hit && Date.now() - hit.fetchedAt < FROM_SCHEDULES_CLIENT_TTL_MS) {
+    return hit.data
+  }
+  // In-memory miss/hết hạn → thử localStorage (giữ qua F5) rồi hydrate lại RAM.
+  const persisted = persistRead(key, FROM_SCHEDULES_CLIENT_TTL_MS)
+  if (persisted) {
+    fromSchedulesStore.set(key, { data: persisted.data, fetchedAt: persisted.fetchedAt })
+    return persisted.data
+  }
+  return null
 }
 
 export function invalidateFromSchedulesCache() {
   fromSchedulesStore.clear()
+  persistRemoveByPrefix(FROM_SCHEDULES_URL)
 }
 
 // ─── Dashboard Summary cache ────────────────────────────────────────────────
@@ -78,13 +152,20 @@ export function dashboardSummaryCacheKey(params = {}) {
 export function peekDashboardSummaryCache(params = {}) {
   const key = dashboardSummaryCacheKey(params)
   const hit = dashboardSummaryStore.get(key)
-  if (!hit) return null
-  if (Date.now() - hit.fetchedAt >= DASHBOARD_SUMMARY_CLIENT_TTL_MS) return null
-  return hit.data
+  if (hit && Date.now() - hit.fetchedAt < DASHBOARD_SUMMARY_CLIENT_TTL_MS) {
+    return hit.data
+  }
+  const persisted = persistRead(key, DASHBOARD_SUMMARY_CLIENT_TTL_MS)
+  if (persisted) {
+    dashboardSummaryStore.set(key, { data: persisted.data, fetchedAt: persisted.fetchedAt })
+    return persisted.data
+  }
+  return null
 }
 
 export function invalidateDashboardSummaryCache() {
   dashboardSummaryStore.clear()
+  persistRemoveByPrefix(DASHBOARD_SUMMARY_URL)
 }
 
 /**
@@ -125,10 +206,9 @@ export async function fetchDashboardSummary(apiClient, opts = {}) {
   const promise = apiClient
     .get(DASHBOARD_SUMMARY_URL, { timeout, params: apiParams })
     .then((response) => {
-      dashboardSummaryStore.set(cacheKey, {
-        data: response.data,
-        fetchedAt: Date.now(),
-      })
+      const now = Date.now()
+      dashboardSummaryStore.set(cacheKey, { data: response.data, fetchedAt: now })
+      persistWrite(cacheKey, response.data, now)
       dashboardSummaryInflight.delete(cacheKey)
       return response
     })
@@ -145,16 +225,15 @@ export async function fetchDashboardSummary(apiClient, opts = {}) {
 }
 
 /**
- * GET from_schedules với cache client + dedupe request đang bay.
+ * GET from_schedules với cache client (in-memory + localStorage) + dedupe request đang bay.
  * @param {import('axios').AxiosInstance} apiClient
- * @param {{ operating_year?: number, force?: boolean, timeout?: number, cache_ttl?: number }} opts
+ * @param {{ operating_year?: number, force?: boolean, timeout?: number }} opts
  */
 export async function fetchFromSchedules(apiClient, opts = {}) {
   const {
     operating_year,
     force = false,
     timeout = 90000,
-    cache_ttl = 120,
   } = opts
 
   const params = normalizeFromSchedulesParams({ operating_year })
@@ -177,18 +256,17 @@ export async function fetchFromSchedules(apiClient, opts = {}) {
     if (inflight) return inflight
   }
 
-  const apiParams = {
-    ...params,
-    cache_ttl: force ? 0 : cache_ttl,
-  }
+  // Không gửi cache_ttl khi đọc bình thường → cache key backend chỉ phụ thuộc
+  // operating_year, khớp với cache đã được warmer nạp trước (server dùng TTL mặc định).
+  // Khi force: gửi cache_ttl=0 để backend bỏ qua cache và tính lại.
+  const apiParams = force ? { ...params, cache_ttl: 0 } : { ...params }
 
   const promise = apiClient
     .get(FROM_SCHEDULES_URL, { timeout, params: apiParams })
     .then((response) => {
-      fromSchedulesStore.set(cacheKey, {
-        data: response.data,
-        fetchedAt: Date.now(),
-      })
+      const now = Date.now()
+      fromSchedulesStore.set(cacheKey, { data: response.data, fetchedAt: now })
+      persistWrite(cacheKey, response.data, now)
       fromSchedulesInflight.delete(cacheKey)
       return response
     })
