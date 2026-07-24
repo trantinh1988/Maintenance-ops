@@ -39,6 +39,7 @@ const MaterialsPage = () => {
     loading,
     filters,
     setFilters,
+    applyCategoryStatFilter,
     movementHistory,
     historyLoading,
     historyFilters,
@@ -593,6 +594,7 @@ const MaterialsPage = () => {
           filters={filters}
           setFilters={setFilters}
           categories={categories}
+          stats={stats}
           loading={loading}
           tableRows={tableRows}
           selectedAssetKeys={selectedAssetKeys}
@@ -668,7 +670,25 @@ const MaterialsPage = () => {
         onAddAsset={() => openAddAsset(null)}
       />
 
-      <MaterialsStats stats={stats} categoryCount={categories.length} />
+      <MaterialsStats
+        categories={categories}
+        stats={stats}
+        filters={filters}
+        onFilterChange={(categoryId, stockScope) => {
+          applyCategoryStatFilter(categoryId, stockScope)
+          if (activeTab !== 'assets') {
+            setActiveTab('assets')
+            setSearchParams(
+              (prev) => {
+                const next = new URLSearchParams(prev)
+                next.set('tab', 'assets')
+                return next
+              },
+              { replace: true },
+            )
+          }
+        }}
+      />
 
       <Card className="materials-panel">
         <Tabs

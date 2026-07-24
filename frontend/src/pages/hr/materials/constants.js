@@ -41,6 +41,12 @@ export const ALLOCATED_STATUSES = [
   'allocated_personal',
 ]
 
+/** Filter đặc biệt: thiết bị chưa gắn loại */
+export const UNCATEGORIZED_CATEGORY_ID = 'uncategorized'
+
+/** Filter nhóm lifecycle: mọi trạng thái đang xuất kho (allocated_*) */
+export const LIFECYCLE_GROUP_EXPORTED = 'exported'
+
 export const EXCEPTION_STATUSES = ['under_repair', 'pending_replacement']
 
 export const MOVEMENT_STATUS_LABELS = {

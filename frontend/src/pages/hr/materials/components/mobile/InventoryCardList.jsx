@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Button,
   Checkbox,
@@ -26,6 +26,7 @@ import {
 import {
   ALLOCATED_STATUSES,
   EXCEPTION_STATUSES,
+  LIFECYCLE_GROUP_EXPORTED,
   LIFECYCLE_LABELS,
   getCategoryColor,
 } from '../../constants'
@@ -221,6 +222,7 @@ function AssetCard({
 
 const InventoryCardList = ({
   loading,
+  filters,
   tableRows,
   selectedAssetKeys,
   setSelectedAssetKeys,
@@ -246,6 +248,20 @@ const InventoryCardList = ({
   )
 
   const [openKeys, setOpenKeys] = useState([])
+
+  useEffect(() => {
+    const stockScoped =
+      filters?.lifecycle_status === 'in_stock' ||
+      filters?.lifecycle_group === LIFECYCLE_GROUP_EXPORTED
+    if (!stockScoped || loading) return
+    setOpenKeys(categories.map((c) => c.key))
+  }, [
+    filters?.lifecycle_status,
+    filters?.lifecycle_group,
+    filters?.category_id,
+    categories,
+    loading,
+  ])
 
   const selectedSet = useMemo(() => new Set(selectedAssetKeys), [selectedAssetKeys])
 
@@ -293,6 +309,7 @@ const InventoryCardList = ({
             </Text>
             <Tag color={color.tag}>{cat.asset_count ?? 0} TB</Tag>
             <Tag color="green">{cat.in_stock_count ?? 0} kho</Tag>
+            <Tag color="blue">{cat.exported_count ?? 0} xuất</Tag>
           </Space>
         </div>
       ),

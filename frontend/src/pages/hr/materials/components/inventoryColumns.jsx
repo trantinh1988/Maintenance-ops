@@ -106,6 +106,7 @@ export function buildInventoryColumns({
               </Text>
               <Tag color={color.tag}>{row.asset_count ?? 0} TB</Tag>
               <Tag color="green">{row.in_stock_count ?? 0} kho</Tag>
+              <Tag color="blue">{row.exported_count ?? 0} xuất</Tag>
             </Space>
           )
         }

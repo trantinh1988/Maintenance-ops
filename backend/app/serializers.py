@@ -2621,14 +2621,18 @@ class OvertimeRecordSerializer(serializers.ModelSerializer):
 class EquipmentAssetCategorySerializer(serializers.ModelSerializer):
     asset_count = serializers.IntegerField(read_only=True, required=False)
     in_stock_count = serializers.IntegerField(read_only=True, required=False)
+    exported_count = serializers.IntegerField(read_only=True, required=False)
 
     class Meta:
         model = EquipmentAssetCategory
         fields = [
             'id', 'name', 'code', 'description', 'sort_order', 'status',
-            'asset_count', 'in_stock_count', 'created_at', 'updated_at',
+            'asset_count', 'in_stock_count', 'exported_count', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'asset_count', 'in_stock_count']
+        read_only_fields = [
+            'id', 'created_at', 'updated_at',
+            'asset_count', 'in_stock_count', 'exported_count',
+        ]
 
 
 class EquipmentAssetListSerializer(serializers.ModelSerializer):

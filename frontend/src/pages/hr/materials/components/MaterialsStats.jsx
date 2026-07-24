@@ -1,103 +1,108 @@
-import { Card, Col, Row } from 'antd'
-import { WarningOutlined } from '@ant-design/icons'
+import { useMemo } from 'react'
+import {
+  getCategoryColor,
+  LIFECYCLE_GROUP_EXPORTED,
+  UNCATEGORIZED_CATEGORY_ID,
+} from '../constants'
 
-const MaterialsStats = ({ stats, categoryCount }) => {
-  const statCards = [
-    {
-      title: 'Loại',
-      value: stats?.category_count ?? categoryCount,
-      color: '#0f766e',
-      border: '#0f766e',
-      bg: 'linear-gradient(135deg, #0f766e18 0%, #fff 100%)',
-    },
-    {
-      title: 'Trong kho',
-      value: stats?.in_stock ?? 0,
-      color: '#15803d',
-      border: '#22c55e',
-      bg: 'linear-gradient(135deg, #22c55e18 0%, #fff 100%)',
-    },
-    {
-      title: 'Dự án',
-      value: stats?.allocated_project ?? 0,
-      color: '#1d4ed8',
-      border: '#3b82f6',
-      bg: 'linear-gradient(135deg, #3b82f618 0%, #fff 100%)',
-    },
-    {
-      title: 'Bảo trì',
-      value: stats?.allocated_maintenance ?? 0,
-      color: '#0e7490',
-      border: '#06b6d4',
-      bg: 'linear-gradient(135deg, #06b6d418 0%, #fff 100%)',
-    },
-    {
-      title: 'Sự cố',
-      value: stats?.allocated_incident ?? 0,
-      color: '#6d28d9',
-      border: '#8b5cf6',
-      bg: 'linear-gradient(135deg, #8b5cf618 0%, #fff 100%)',
-    },
-    {
-      title: 'Thi công',
-      value: stats?.allocated_construction ?? 0,
-      color: '#1e40af',
-      border: '#6366f1',
-      bg: 'linear-gradient(135deg, #6366f118 0%, #fff 100%)',
-    },
-    {
-      title: 'Cá nhân',
-      value: stats?.allocated_personal ?? 0,
-      color: '#65a30d',
-      border: '#84cc16',
-      bg: 'linear-gradient(135deg, #84cc1618 0%, #fff 100%)',
-    },
-    {
-      title: 'Sửa chữa',
-      value: stats?.under_repair ?? 0,
-      color: '#c2410c',
-      border: '#f97316',
-      bg: 'linear-gradient(135deg, #f9731618 0%, #fff 100%)',
-    },
-    {
-      title: 'Chờ TT',
-      value: stats?.pending_replacement ?? 0,
-      color: '#be185d',
-      border: '#ec4899',
-      bg: 'linear-gradient(135deg, #ec489918 0%, #fff 100%)',
-    },
-    {
-      title: 'Quá hạn',
-      value: stats?.overdue ?? 0,
-      color: '#b91c1c',
-      border: '#ef4444',
-      bg: 'linear-gradient(135deg, #ef444418 0%, #fff 100%)',
-      prefix: <WarningOutlined />,
-      overdue: true,
-    },
-  ]
+/**
+ * Strip card theo loại thiết bị — mỗi card lồng 2 ô: Trong kho | Đã xuất.
+ * Click card / ô nhỏ → lọc danh sách (toggle nếu chọn lại cùng phạm vi).
+ */
+const MaterialsStats = ({ categories, stats, filters, onFilterChange }) => {
+  const cards = useMemo(() => {
+    const list = (categories || [])
+      .filter((c) => c.status !== 'inactive')
+      .map((c, index) => {
+        const palette = getCategoryColor(c.id, index)
+        return {
+          id: c.id,
+          name: c.name,
+          inStock: c.in_stock_count ?? 0,
+          exported: c.exported_count ?? 0,
+          color: palette?.ink || '#0f766e',
+        }
+      })
+
+    const uncTotal = stats?.uncategorized_total ?? 0
+    if (uncTotal > 0) {
+      list.push({
+        id: UNCATEGORIZED_CATEGORY_ID,
+        name: 'Chưa phân loại',
+        inStock: stats?.uncategorized_in_stock ?? 0,
+        exported: stats?.uncategorized_exported ?? 0,
+        color: '#64748b',
+        uncategorized: true,
+      })
+    }
+    return list
+  }, [categories, stats])
+
+  const activeCategoryId = filters?.category_id
+  const activeScope = filters?.lifecycle_group === LIFECYCLE_GROUP_EXPORTED
+    ? 'exported'
+    : filters?.lifecycle_status === 'in_stock'
+      ? 'in_stock'
+      : !filters?.lifecycle_status && !filters?.lifecycle_group
+        ? 'all'
+        : null
+
+  if (!cards.length) return null
 
   return (
-    <Row gutter={[10, 10]} className="materials-stats" wrap>
-      {statCards.map((card) => (
-        <Col key={card.title} flex="1 1 110px" style={{ maxWidth: 180, minWidth: 110 }}>
-          <Card
-            className={`materials-stat-card card-hover${card.overdue ? ' is-overdue' : ''}`}
-            size="small"
-            style={{
-              borderTop: `4px solid ${card.border}`,
-              background: card.bg,
+    <div className="materials-stats materials-category-stats">
+      {cards.map((card) => {
+        const isActive = activeCategoryId === card.id
+        const scopeAll = isActive && activeScope === 'all'
+        const scopeIn = isActive && activeScope === 'in_stock'
+        const scopeOut = isActive && activeScope === 'exported'
+
+        return (
+          <div
+            key={card.id}
+            className={`materials-cat-stat${isActive ? ' is-active' : ''}${card.uncategorized ? ' is-uncategorized' : ''}`}
+            style={{ '--cat-accent': card.color }}
+            role="button"
+            tabIndex={0}
+            onClick={() => onFilterChange?.(card.id, 'all')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onFilterChange?.(card.id, 'all')
+              }
             }}
           >
-            <div className="mat-stat-label">{card.title}</div>
-            <div className="mat-stat-value" style={{ color: card.color }}>
-              {card.prefix}
-              {card.value}
+            <div className={`materials-cat-stat-title${scopeAll ? ' is-selected' : ''}`}>
+              {card.name}
             </div>
-          </Card>
-        </Col>
-      ))}
-    </Row>
+            <div className="materials-cat-stat-minis">
+              <button
+                type="button"
+                className={`materials-cat-mini materials-cat-mini--in${scopeIn ? ' is-selected' : ''}`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onFilterChange?.(card.id, 'in_stock')
+                }}
+              >
+                <span className="materials-cat-mini-label">Trong kho</span>
+                <span className="materials-cat-mini-value">{card.inStock}</span>
+              </button>
+              <button
+                type="button"
+                className={`materials-cat-mini materials-cat-mini--out${scopeOut ? ' is-selected' : ''}`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onFilterChange?.(card.id, 'exported')
+                }}
+              >
+                <span className="materials-cat-mini-label">Đã xuất</span>
+                <span className="materials-cat-mini-value">{card.exported}</span>
+              </button>
+            </div>
+          </div>
+        )
+      })}
+    </div>
   )
 }
 

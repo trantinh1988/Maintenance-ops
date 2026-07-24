@@ -32,6 +32,18 @@ from .services.warehouse_service import (
 )
 from .views import LargeResultsPagination, OptionalPaginationMixin
 
+# Đã xuất kho = đang cấp cho dự án / bảo trì / sự cố / thi công / cá nhân
+ALLOCATED_LIFECYCLE_STATUSES = (
+    EquipmentAsset.LIFECYCLE_ALLOCATED_PROJECT,
+    EquipmentAsset.LIFECYCLE_ALLOCATED_MAINTENANCE,
+    EquipmentAsset.LIFECYCLE_ALLOCATED_INCIDENT,
+    EquipmentAsset.LIFECYCLE_ALLOCATED_CONSTRUCTION,
+    EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL,
+)
+
+UNCATEGORIZED_CATEGORY_ID = 'uncategorized'
+LIFECYCLE_GROUP_EXPORTED = 'exported'
+
 
 class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, HasModulePermission]
@@ -54,6 +66,13 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
                     filter=Q(
                         assets__status='active',
                         assets__lifecycle_status=EquipmentAsset.LIFECYCLE_IN_STOCK,
+                    ),
+                ),
+                exported_count=Count(
+                    'assets',
+                    filter=Q(
+                        assets__status='active',
+                        assets__lifecycle_status__in=ALLOCATED_LIFECYCLE_STATUSES,
                     ),
                 ),
             )
@@ -87,11 +106,15 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
     def tree(self, request):
         """
         Cây phân cấp: Loại (Máy Khoan) → đơn vị (Máy khoan 1, Máy khoan 2).
-        Query: lifecycle_status, search, category_id
+        Query: lifecycle_status, lifecycle_group, search, category_id
+        - lifecycle_group=exported → các status allocated_*
+        - category_id=uncategorized → chỉ thiết bị chưa gắn loại
         """
         lifecycle = request.query_params.get('lifecycle_status')
+        lifecycle_group = (request.query_params.get('lifecycle_group') or '').strip()
         search = (request.query_params.get('search') or '').strip()
         category_id = request.query_params.get('category_id')
+        uncategorized_only = category_id == UNCATEGORIZED_CATEGORY_ID
 
         asset_qs = EquipmentAsset.objects.select_related(
             'category', 'current_project', 'current_building', 'current_holder',
@@ -99,7 +122,9 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
             'system_type',
         ).filter(status='active').order_by('name', 'id')
 
-        if lifecycle:
+        if lifecycle_group == LIFECYCLE_GROUP_EXPORTED:
+            asset_qs = asset_qs.filter(lifecycle_status__in=ALLOCATED_LIFECYCLE_STATUSES)
+        elif lifecycle:
             asset_qs = asset_qs.filter(lifecycle_status=lifecycle)
         if search:
             asset_qs = asset_qs.filter(
@@ -109,27 +134,14 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
                 | Q(model__icontains=search)
                 | Q(category__name__icontains=search)
             )
-        if category_id:
+        if uncategorized_only:
+            asset_qs = asset_qs.filter(category__isnull=True)
+        elif category_id:
             asset_qs = asset_qs.filter(category_id=category_id)
-
-        cat_qs = EquipmentAssetCategory.objects.filter(status='active').order_by('sort_order', 'name')
-        if category_id:
-            cat_qs = cat_qs.filter(pk=category_id)
-        elif search:
-            matched_cat_ids = set(asset_qs.values_list('category_id', flat=True))
-            cat_qs = cat_qs.filter(
-                Q(pk__in=[i for i in matched_cat_ids if i]) | Q(name__icontains=search)
-            )
-
-        cat_qs = cat_qs.prefetch_related(
-            Prefetch('assets', queryset=asset_qs, to_attr='filtered_assets')
-        )
 
         from .services.staff_presence_service import enrich_assets_with_live_location
 
-        tree = []
-        for cat in cat_qs:
-            assets = list(cat.filtered_assets)
+        def _enrich_children(assets):
             locations = enrich_assets_with_live_location(assets)
             children = EquipmentAssetListSerializer(assets, many=True).data
             for child in children:
@@ -139,7 +151,6 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
                     child['live_location_display'] = loc['display_name']
                     child['live_location_status'] = loc.get('location_status')
                     child['live_location_source'] = loc.get('source_label')
-                # Hành động tiếp theo cho under_repair / pending_replacement
                 asset_obj = next((a for a in assets if a.id == child['id']), None)
                 if asset_obj and asset_obj.lifecycle_status in (
                     EquipmentAsset.LIFECYCLE_UNDER_REPAIR,
@@ -155,51 +166,60 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
                     child['latest_repair_status'] = repair.status if repair else None
                 else:
                     child['lifecycle_next_actions'] = []
-            if search and not children and search.lower() not in (cat.name or '').lower():
-                continue
-            tree.append({
-                'id': f'cat-{cat.id}',
-                'key': f'cat-{cat.id}',
-                'category_id': cat.id,
-                'is_category': True,
-                'name': cat.name,
-                'code': cat.code,
-                'asset_count': len(children),
-                'in_stock_count': sum(
-                    1 for a in assets
-                    if a.lifecycle_status == EquipmentAsset.LIFECYCLE_IN_STOCK
-                ),
-                'children': children,
-            })
+            return children
 
-        # Thiết bị chưa gắn loại — vẫn hiện trong cây (trừ khi lọc theo category_id)
-        if not category_id:
+        def _stock_counts(assets):
+            in_stock = sum(
+                1 for a in assets
+                if a.lifecycle_status == EquipmentAsset.LIFECYCLE_IN_STOCK
+            )
+            exported = sum(
+                1 for a in assets
+                if a.lifecycle_status in ALLOCATED_LIFECYCLE_STATUSES
+            )
+            return in_stock, exported
+
+        tree = []
+
+        if not uncategorized_only:
+            cat_qs = EquipmentAssetCategory.objects.filter(status='active').order_by('sort_order', 'name')
+            if category_id:
+                cat_qs = cat_qs.filter(pk=category_id)
+            elif search:
+                matched_cat_ids = set(asset_qs.values_list('category_id', flat=True))
+                cat_qs = cat_qs.filter(
+                    Q(pk__in=[i for i in matched_cat_ids if i]) | Q(name__icontains=search)
+                )
+
+            cat_qs = cat_qs.prefetch_related(
+                Prefetch('assets', queryset=asset_qs, to_attr='filtered_assets')
+            )
+
+            for cat in cat_qs:
+                assets = list(cat.filtered_assets)
+                children = _enrich_children(assets)
+                if search and not children and search.lower() not in (cat.name or '').lower():
+                    continue
+                in_stock_count, exported_count = _stock_counts(assets)
+                tree.append({
+                    'id': f'cat-{cat.id}',
+                    'key': f'cat-{cat.id}',
+                    'category_id': cat.id,
+                    'is_category': True,
+                    'name': cat.name,
+                    'code': cat.code,
+                    'asset_count': len(children),
+                    'in_stock_count': in_stock_count,
+                    'exported_count': exported_count,
+                    'children': children,
+                })
+
+        # Thiết bị chưa gắn loại — hiện khi không lọc loại cụ thể, hoặc lọc uncategorized
+        if uncategorized_only or not category_id:
             uncategorized = list(asset_qs.filter(category__isnull=True))
-            if uncategorized:
-                locations = enrich_assets_with_live_location(uncategorized)
-                children = EquipmentAssetListSerializer(uncategorized, many=True).data
-                for child in children:
-                    loc = locations.get(child['id']) or {}
-                    child['live_location'] = loc
-                    if loc.get('display_name'):
-                        child['live_location_display'] = loc['display_name']
-                        child['live_location_status'] = loc.get('location_status')
-                        child['live_location_source'] = loc.get('source_label')
-                    asset_obj = next((a for a in uncategorized if a.id == child['id']), None)
-                    if asset_obj and asset_obj.lifecycle_status in (
-                        EquipmentAsset.LIFECYCLE_UNDER_REPAIR,
-                        EquipmentAsset.LIFECYCLE_PENDING_REPLACEMENT,
-                    ):
-                        child['lifecycle_next_actions'] = [
-                            {'action': k, 'label': s['label']}
-                            for k, s in LIFECYCLE_ACTIONS.items()
-                            if asset_obj.lifecycle_status in s['from']
-                        ]
-                        repair = get_latest_repair_for_asset(asset_obj)
-                        child['latest_repair_id'] = repair.id if repair else None
-                        child['latest_repair_status'] = repair.status if repair else None
-                    else:
-                        child['lifecycle_next_actions'] = []
+            if uncategorized or uncategorized_only:
+                children = _enrich_children(uncategorized)
+                in_stock_count, exported_count = _stock_counts(uncategorized)
                 tree.append({
                     'id': 'cat-uncategorized',
                     'key': 'cat-uncategorized',
@@ -209,10 +229,8 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
                     'name': 'Chưa phân loại',
                     'code': '',
                     'asset_count': len(children),
-                    'in_stock_count': sum(
-                        1 for a in uncategorized
-                        if a.lifecycle_status == EquipmentAsset.LIFECYCLE_IN_STOCK
-                    ),
+                    'in_stock_count': in_stock_count,
+                    'exported_count': exported_count,
                     'children': children,
                 })
 
@@ -278,6 +296,11 @@ class EquipmentAssetViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             expected_return_at__lt=now,
             asset__status='active',
         ).count()
+        uncategorized_qs = qs.filter(category__isnull=True)
+        uncategorized_rows = uncategorized_qs.values('lifecycle_status').annotate(count=Count('id'))
+        unc_by_status = {r['lifecycle_status']: r['count'] for r in uncategorized_rows}
+        unc_exported = sum(unc_by_status.get(s, 0) for s in ALLOCATED_LIFECYCLE_STATUSES)
+        exported_total = sum(by_status.get(s, 0) for s in ALLOCATED_LIFECYCLE_STATUSES)
         return Response({
             'in_stock': by_status.get(EquipmentAsset.LIFECYCLE_IN_STOCK, 0),
             'allocated_project': by_status.get(EquipmentAsset.LIFECYCLE_ALLOCATED_PROJECT, 0),
@@ -287,9 +310,13 @@ class EquipmentAssetViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             'allocated_personal': by_status.get(EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL, 0),
             'under_repair': by_status.get(EquipmentAsset.LIFECYCLE_UNDER_REPAIR, 0),
             'pending_replacement': by_status.get(EquipmentAsset.LIFECYCLE_PENDING_REPLACEMENT, 0),
+            'exported': exported_total,
             'overdue': overdue,
             'total_active': qs.count(),
             'category_count': EquipmentAssetCategory.objects.filter(status='active').count(),
+            'uncategorized_in_stock': unc_by_status.get(EquipmentAsset.LIFECYCLE_IN_STOCK, 0),
+            'uncategorized_exported': unc_exported,
+            'uncategorized_total': uncategorized_qs.count(),
         })
 
     def destroy(self, request, *args, **kwargs):

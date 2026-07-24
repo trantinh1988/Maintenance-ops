@@ -5,6 +5,7 @@ import { filterTechDepartmentUsers } from '../../../../utils/rolePermissions'
 
 const INITIAL_FILTERS = {
   lifecycle_status: undefined,
+  lifecycle_group: undefined,
   search: '',
   category_id: undefined,
 }
@@ -64,9 +65,12 @@ export default function useMaterialsData() {
     setLoading(true)
     try {
       const params = {}
-      if (filters.lifecycle_status) params.lifecycle_status = filters.lifecycle_status
+      if (filters.lifecycle_group) params.lifecycle_group = filters.lifecycle_group
+      else if (filters.lifecycle_status) params.lifecycle_status = filters.lifecycle_status
       if (filters.search) params.search = filters.search
-      if (filters.category_id) params.category_id = filters.category_id
+      if (filters.category_id != null && filters.category_id !== '') {
+        params.category_id = filters.category_id
+      }
       const res = await api.get('/equipment-asset-categories/tree/', { params })
       setTreeData(Array.isArray(res.data) ? res.data : [])
     } catch {
@@ -77,9 +81,44 @@ export default function useMaterialsData() {
     }
   }, [filters])
 
+  /**
+   * Click card thống kê loại thiết bị.
+   * stockScope: 'all' | 'in_stock' | 'exported'
+   * Click lại cùng phạm vi đang active → bỏ lọc.
+   */
+  const applyCategoryStatFilter = useCallback((categoryId, stockScope = 'all') => {
+    setFilters((f) => {
+      const sameCategory = f.category_id === categoryId
+      const currentScope = f.lifecycle_group === 'exported'
+        ? 'exported'
+        : f.lifecycle_status === 'in_stock'
+          ? 'in_stock'
+          : !f.lifecycle_status && !f.lifecycle_group
+            ? 'all'
+            : null
+      const sameScope = currentScope === stockScope
+      if (sameCategory && sameScope) {
+        return {
+          ...f,
+          category_id: undefined,
+          lifecycle_status: undefined,
+          lifecycle_group: undefined,
+        }
+      }
+      return {
+        ...f,
+        category_id: categoryId,
+        lifecycle_status: stockScope === 'in_stock' ? 'in_stock' : undefined,
+        lifecycle_group: stockScope === 'exported' ? 'exported' : undefined,
+      }
+    })
+  }, [])
+
   const loadCategories = useCallback(async () => {
     try {
-      const res = await api.get('/equipment-asset-categories/', { params: { page_size: 200 } })
+      const res = await api.get('/equipment-asset-categories/', {
+        params: { page_size: 200, status: 'active' },
+      })
       const data = getResponseData(res)
       setCategories(Array.isArray(data) ? data : data?.results || [])
     } catch {
@@ -238,6 +277,7 @@ export default function useMaterialsData() {
     loading,
     filters,
     setFilters,
+    applyCategoryStatFilter,
     movementHistory,
     historyLoading,
     historyFilters,
