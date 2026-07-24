@@ -24,6 +24,7 @@ import {
   StopOutlined,
   PrinterOutlined,
   FileExcelOutlined,
+  EditOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import SundayOvertimeFields from '../../../components/SundayOvertimeFields'
@@ -80,6 +81,8 @@ export default function RepairDrawer({
   const [saving, setSaving] = useState(false)
   const [activeStep, setActiveStep] = useState(0)
   const [currentRepair, setCurrentRepair] = useState(null)
+  // Cho phép mở khóa để sửa phiếu đã trả (status = returned) khi có sai sót
+  const [editingReturned, setEditingReturned] = useState(false)
   const beforeInputRef = useRef(null)
   const afterInputRef = useRef(null)
   const images = useRepairImages()
@@ -89,11 +92,49 @@ export default function RepairDrawer({
   const status = currentRepair?.status || 'received'
   const isCancelled = status === 'cancelled'
   const isReturned = status === 'returned'
-  const readOnly = !canEdit || isCancelled
+  // Phiếu đã trả: chỉ mở khóa form khi người dùng bấm "Chỉnh sửa"
+  const readOnly = !canEdit || isCancelled || (isReturned && !editingReturned)
   const workflowStep = isCreate ? 0 : statusToStep(status)
+
+  const fillFormFromRepair = (source) => {
+    const { title, details } = splitRepairDescription(source.description || '')
+    form.setFieldsValue({
+      title,
+      description: details,
+      building_name: source.building_name || source.equipment?.building_name || '',
+      system_type_name: source.system_type_name || source.equipment?.system_type_name || '',
+      address: source.address || '',
+      phone: source.phone || '',
+      equipment_name: source.equipment_name || source.equipment?.name || '',
+      model: source.model || '',
+      serial_number: source.serial_number || '',
+      warranty_status: source.warranty_status || 'unknown',
+      is_chargeable: Boolean(source.is_chargeable),
+      repair_location: source.repair_location || undefined,
+      estimated_cost:
+        source.estimated_cost != null ? parseFloat(source.estimated_cost) : null,
+      receive_date: source.receive_date ? dayjs(source.receive_date) : null,
+      expected_return_date: source.expected_return_date
+        ? dayjs(source.expected_return_date)
+        : null,
+      overtime_dates: normalizeDateList(source.overtime_dates),
+      assigned_to_ids: Array.isArray(source.assigned_to_ids) ? source.assigned_to_ids : [],
+      technical_report: source.technical_report || '',
+      actual_return_date: source.actual_return_date
+        ? dayjs(source.actual_return_date)
+        : null,
+      actual_cost: source.actual_cost != null ? parseFloat(source.actual_cost) : null,
+    })
+  }
+
+  const cancelEditingReturned = () => {
+    if (currentRepair) fillFormFromRepair(currentRepair)
+    setEditingReturned(false)
+  }
 
   useEffect(() => {
     if (!open) return
+    setEditingReturned(false)
     images.clearImages()
     if (!repair) {
       setCurrentRepair(null)
@@ -107,34 +148,7 @@ export default function RepairDrawer({
       return
     }
     setCurrentRepair(repair)
-    const { title, details } = splitRepairDescription(repair.description || '')
-    form.setFieldsValue({
-      title,
-      description: details,
-      building_name: repair.building_name || repair.equipment?.building_name || '',
-      system_type_name: repair.system_type_name || repair.equipment?.system_type_name || '',
-      address: repair.address || '',
-      phone: repair.phone || '',
-      equipment_name: repair.equipment_name || repair.equipment?.name || '',
-      model: repair.model || '',
-      serial_number: repair.serial_number || '',
-      warranty_status: repair.warranty_status || 'unknown',
-      is_chargeable: Boolean(repair.is_chargeable),
-      repair_location: repair.repair_location || undefined,
-      estimated_cost:
-        repair.estimated_cost != null ? parseFloat(repair.estimated_cost) : null,
-      receive_date: repair.receive_date ? dayjs(repair.receive_date) : null,
-      expected_return_date: repair.expected_return_date
-        ? dayjs(repair.expected_return_date)
-        : null,
-      overtime_dates: normalizeDateList(repair.overtime_dates),
-      assigned_to_ids: Array.isArray(repair.assigned_to_ids) ? repair.assigned_to_ids : [],
-      technical_report: repair.technical_report || '',
-      actual_return_date: repair.actual_return_date
-        ? dayjs(repair.actual_return_date)
-        : null,
-      actual_cost: repair.actual_cost != null ? parseFloat(repair.actual_cost) : null,
-    })
+    fillFormFromRepair(repair)
     setActiveStep(statusToStep(repair.status))
     if (repair.id) images.loadServerImages(repair)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -258,6 +272,7 @@ export default function RepairDrawer({
           setActiveStep(statusToStep(nextStatus))
         } else {
           message.success('Đã lưu thông tin')
+          setEditingReturned(false)
         }
         onSaved?.(updated)
         if (cancel || nextStatus === 'returned') {
@@ -338,6 +353,29 @@ export default function RepairDrawer({
               Hủy phiếu
             </Button>
           )}
+        </>
+      )}
+      {canEdit && isReturned && !editingReturned && (
+        <Button
+          icon={<EditOutlined />}
+          onClick={() => setEditingReturned(true)}
+        >
+          Chỉnh sửa
+        </Button>
+      )}
+      {canEdit && isReturned && editingReturned && (
+        <>
+          <Button disabled={saving} onClick={cancelEditingReturned}>
+            Hủy chỉnh sửa
+          </Button>
+          <Button
+            type="primary"
+            icon={<SaveOutlined />}
+            loading={saving}
+            onClick={() => runSave({ advance: false })}
+          >
+            Lưu chỉnh sửa
+          </Button>
         </>
       )}
     </Space>

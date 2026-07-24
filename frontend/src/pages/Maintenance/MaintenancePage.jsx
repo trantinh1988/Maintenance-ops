@@ -2,7 +2,6 @@ import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { 
   Tabs, 
   Tag, 
-  Space, 
   Card, 
   Row, 
   Col, 
@@ -29,10 +28,6 @@ import {
   HomeOutlined,
   EditOutlined,
   DeleteOutlined,
-  PlusOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
-  PrinterOutlined,
   SearchOutlined,
   EnvironmentOutlined,
   ExclamationCircleOutlined,
@@ -98,6 +93,7 @@ import CyclesTab from './components/CyclesTab'
 import ScheduleDrawer from './components/ScheduleDrawer'
 import EditBatchDrawer from './components/EditBatchDrawer'
 import CycleDrawer from './components/CycleDrawer'
+import TablePagination from './components/TablePagination'
 import { createBuildingColumns } from './components/columns/buildingColumns'
 import { createPlanBatchColumns } from './components/columns/planBatchColumns'
 import './maintenance.css'
@@ -2629,106 +2625,16 @@ const MaintenancePage = () => {
           pagination={false}
           scroll={{ x: 1200 }}
         />
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            gap: 16,
-            marginTop: 16,
-            flexWrap: 'wrap',
-          }}
-        >
-          <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-            {(planPagination.current - 1) * planPagination.pageSize + 1}-
-            {Math.min(planPagination.current * planPagination.pageSize, currentBatches.length)} của {currentBatches.length}{' '}
-            {isAllDotsBatchView ? 'mục' : 'công trình'}
-          </span>
-          <Space>
-            <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
-            <Select
-              value={planPagination.pageSize}
-              onChange={(size) => setPlanPagination({ current: 1, pageSize: Number(size) })}
-              getPopupContainer={(node) => node?.parentElement || document.body}
-              options={[
-                { value: 10, label: '10 / trang' },
-                { value: 20, label: '20 / trang' },
-                { value: 50, label: '50 / trang' },
-                { value: 100, label: '100 / trang' },
-              ]}
-              style={{ width: 120 }}
-            />
-          </Space>
-          <Space>
-            <Button
-              size="small"
-              disabled={planPagination.current <= 1}
-              onClick={() => setPlanPagination((p) => ({ ...p, current: p.current - 1 }))}
-            >
-              Trước
-            </Button>
-            <span style={{ fontSize: 14 }}>
-              Trang {planPagination.current} / {Math.max(1, Math.ceil(currentBatches.length / planPagination.pageSize))}
-            </span>
-            <Button
-              size="small"
-              disabled={planPagination.current >= Math.ceil(currentBatches.length / planPagination.pageSize)}
-              onClick={() => setPlanPagination((p) => ({ ...p, current: p.current + 1 }))}
-            >
-              Sau
-            </Button>
-          </Space>
-        </div>
+        <TablePagination
+          total={currentBatches.length}
+          current={planPagination.current}
+          pageSize={planPagination.pageSize}
+          onChange={setPlanPagination}
+          unitLabel={isAllDotsBatchView ? 'mục' : 'công trình'}
+        />
       </>
     )
   }, [currentBatches, loading, paginatedCurrentBatches, planBatchTableColumns, planPagination.current, planPagination.pageSize, isAllDotsBatchView, setPlanPagination])
-
-  const tabBarExtraContent = useMemo(() =>
-    activeTab === TAB_KEYS.BUILDINGS || tabExportActions
-      ? {
-          left:
-            activeTab === TAB_KEYS.BUILDINGS && canCreate ? (
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={handleCreate}
-                className="maintenance-tab-add-btn equipment-tab-btn equipment-tab-btn-add btn-ripple"
-              >
-                Thêm Công Trình
-              </Button>
-            ) : undefined,
-          right: tabExportActions ? (
-            <Space size="small">
-              <Button
-                icon={<PrinterOutlined />}
-                onClick={tabExportActions.print}
-                loading={exportLoading}
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-              >
-                In
-              </Button>
-              <Button
-                icon={<FileExcelOutlined />}
-                onClick={tabExportActions.excel}
-                loading={exportLoading}
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-              >
-                Xuất Excel
-              </Button>
-              <Button
-                icon={<FilePdfOutlined />}
-                onClick={tabExportActions.pdf}
-                loading={exportLoading}
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-              >
-                Xuất PDF
-              </Button>
-            </Space>
-          ) : undefined,
-        }
-      : undefined,
-    [activeTab, tabExportActions, handleCreate, canCreate]
-  )
 
   const maintenancePageCtx = {
     DUE_EXPORT_HEADERS,
@@ -2921,7 +2827,6 @@ const MaintenancePage = () => {
     sortedSchedules,
     syncSchedulesLoading,
     systemTypes,
-    tabBarExtraContent,
     tabExportActions,
     tabFromUrl,
     totalBatchesCount,
@@ -2953,7 +2858,6 @@ const MaintenancePage = () => {
               return next
             })
           }}
-          tabBarExtraContent={tabBarExtraContent}
           items={[
             {
               key: TAB_KEYS.BUILDINGS,

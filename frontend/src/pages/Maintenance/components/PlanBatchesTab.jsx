@@ -52,6 +52,9 @@ import {
   isMaintenanceContractExpired,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
+import TabToolbar from './TabToolbar'
+import ExportMenuButton from './ExportMenuButton'
+import MaintenanceStatCard from './MaintenanceStatCard'
 
 const { TextArea } = Input
 
@@ -259,18 +262,10 @@ export default function PlanBatchesTab() {
                   {/* Statistics Cards - Theo đợt hiện tại (Real-time) */}
                   <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
                     <Col xs={24} sm={12} md={6}>
-                      <Card
-                        className="fade-in card-hover"
-                        size="small"
-                        style={{
-                          textAlign: 'center',
-                          borderTop: '4px solid #52c41a',
-                          borderRadius: 16,
-                          background: 'linear-gradient(135deg, #52c41a15 0%, #fff 100%)',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                          transition: 'all 0.3s ease',
-                          cursor: 'pointer',
-                        }}
+                      <MaintenanceStatCard
+                        color="#52c41a"
+                        title={`Tổng ${planBatchScopeLabel}`}
+                        value={planStatsForCurrentDotFiltered.total}
                         onClick={() => {
                           setBatchFilters((prev) => ({
                             ...prev,
@@ -278,36 +273,14 @@ export default function PlanBatchesTab() {
                           }))
                           clearAllDotsSearchParam()
                         }}
-                        styles={{ body: { padding: '12px 16px' } }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-4px)'
-                          e.currentTarget.style.boxShadow = '0 8px 24px rgba(82, 196, 26, 0.4)'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)'
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                        }}
-                      >
-                        <Statistic
-                          title={`Tổng ${planBatchScopeLabel}`}
-                          value={planStatsForCurrentDotFiltered.total}
-                          valueStyle={{ color: '#52c41a', fontSize: 24 }}
-                        />
-                      </Card>
+                      />
                     </Col>
                     <Col xs={24} sm={12} md={6}>
-                      <Card
-                        className="fade-in card-hover"
-                        size="small"
-                        style={{
-                          textAlign: 'center',
-                          borderTop: '4px solid #1890ff',
-                          borderRadius: 16,
-                          background: 'linear-gradient(135deg, #1890ff15 0%, #fff 100%)',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                          transition: 'all 0.3s ease',
-                          cursor: 'pointer',
-                        }}
+                      <MaintenanceStatCard
+                        color="#1890ff"
+                        title={`Đã xong ${planBatchScopeLabel}`}
+                        value={planStatsForCurrentDotFiltered.done}
+                        prefix={<CheckCircleOutlined />}
                         onClick={() => {
                           setBatchFilters((prev) => {
                             const nextStatus = prev.trang_thai === 'done' ? null : 'done'
@@ -315,37 +288,14 @@ export default function PlanBatchesTab() {
                             return { ...prev, trang_thai: nextStatus }
                           })
                         }}
-                        styles={{ body: { padding: '12px 16px' } }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-4px)'
-                          e.currentTarget.style.boxShadow = '0 8px 24px rgba(24, 144, 255, 0.4)'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)'
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                        }}
-                      >
-                        <Statistic
-                          title={`Đã xong ${planBatchScopeLabel}`}
-                          value={planStatsForCurrentDotFiltered.done}
-                          valueStyle={{ color: '#1890ff', fontSize: 24 }}
-                          prefix={<CheckCircleOutlined />}
-                        />
-                      </Card>
+                      />
                     </Col>
                     <Col xs={24} sm={12} md={6}>
-                      <Card
-                        className="fade-in card-hover"
-                        size="small"
-                        style={{
-                          textAlign: 'center',
-                          borderTop: '4px solid #faad14',
-                          borderRadius: 16,
-                          background: 'linear-gradient(135deg, #faad1415 0%, #fff 100%)',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                          transition: 'all 0.3s ease',
-                          cursor: 'pointer',
-                        }}
+                      <MaintenanceStatCard
+                        color="#faad14"
+                        title={`Đang làm ${planBatchScopeLabel}`}
+                        value={planStatsForCurrentDotFiltered.inProgress}
+                        prefix={<ClockCircleOutlined />}
                         onClick={() => {
                           setBatchFilters((prev) => {
                             const nextStatus = prev.trang_thai === 'in_progress' ? null : 'in_progress'
@@ -353,37 +303,15 @@ export default function PlanBatchesTab() {
                             return { ...prev, trang_thai: nextStatus }
                           })
                         }}
-                        styles={{ body: { padding: '12px 16px' } }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-4px)'
-                          e.currentTarget.style.boxShadow = '0 8px 24px rgba(250, 173, 20, 0.4)'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)'
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                        }}
-                      >
-                        <Statistic
-                          title={`Đang làm ${planBatchScopeLabel}`}
-                          value={planStatsForCurrentDotFiltered.inProgress}
-                          valueStyle={{ color: '#faad14', fontSize: 24 }}
-                          prefix={<ClockCircleOutlined />}
-                        />
-                      </Card>
+                      />
                     </Col>
                     <Col xs={24} sm={12} md={6}>
-                      <Card
-                        className="fade-in card-hover"
-                        size="small"
-                        style={{
-                          textAlign: 'center',
-                          borderTop: '4px solid #d9d9d9',
-                          borderRadius: 16,
-                          background: 'linear-gradient(135deg, #f5f5f5 0%, #fff 100%)',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                          transition: 'all 0.3s ease',
-                          cursor: 'pointer',
-                        }}
+                      <MaintenanceStatCard
+                        color="#d9d9d9"
+                        valueColor="#999"
+                        title={`Chưa làm ${planBatchScopeLabel}`}
+                        value={planStatsForCurrentDotFiltered.planned}
+                        prefix={<CalendarOutlined />}
                         onClick={() => {
                           setBatchFilters((prev) => {
                             const nextStatus = prev.trang_thai === 'planned' ? null : 'planned'
@@ -391,58 +319,49 @@ export default function PlanBatchesTab() {
                             return { ...prev, trang_thai: nextStatus }
                           })
                         }}
-                        styles={{ body: { padding: '12px 16px' } }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-4px)'
-                          e.currentTarget.style.boxShadow = '0 8px 24px rgba(0,0,0,0.2)'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)'
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                        }}
-                      >
-                        <Statistic
-                          title={`Chưa làm ${planBatchScopeLabel}`}
-                          value={planStatsForCurrentDotFiltered.planned}
-                          valueStyle={{ color: '#999', fontSize: 24 }}
-                          prefix={<CalendarOutlined />}
-                        />
-                      </Card>
+                      />
                     </Col>
                   </Row>
 
                   {/* Bộ lọc + Actions - Tab Đợt bảo trì */}
-                  <div className="page-action-bar page-action-bar-with-year">
-                    <div className="page-pill-toolbar page-pill-toolbar-left" />
-                    <div className="page-pill-toolbar page-pill-toolbar-center">
-                      <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-                      <Select
-                        value={activeOperatingYear ?? OPERATING_YEAR_ALL}
-                        onChange={(year) =>
-                          setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)
-                        }
-                        style={{ minWidth: 140 }}
-                        options={operatingYearSelectOptions}
-                      />
-                      <Tooltip title="Bộ lọc">
+                  <TabToolbar
+                    right={
+                      <>
+                        <span className="mnt-year-group">
+                          <span className="mnt-year-label">Năm:</span>
+                          <Select
+                            value={activeOperatingYear ?? OPERATING_YEAR_ALL}
+                            onChange={(year) =>
+                              setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)
+                            }
+                            style={{ minWidth: 140 }}
+                            options={operatingYearSelectOptions}
+                          />
+                        </span>
+                        <Tooltip title="Bộ lọc">
+                          <Button
+                            icon={<FilterOutlined />}
+                            onClick={() => setFilterVisible(!filterVisible)}
+                            className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+                            aria-label="Bộ lọc"
+                          />
+                        </Tooltip>
                         <Button
-                          icon={<FilterOutlined />}
-                          onClick={() => setFilterVisible(!filterVisible)}
-                          className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-                          aria-label="Bộ lọc"
+                          icon={<ReloadOutlined />}
+                          onClick={() => { refetchPlanItems(); refetchCycles(); fetchBatches({ force: true }); }}
+                          className="page-pill-btn page-pill-btn-reload btn-ripple"
+                        >
+                          Làm mới
+                        </Button>
+                        <ExportMenuButton
+                          onPrint={handlePrintPlan}
+                          onExcel={handleExportPlanExcel}
+                          onPdf={handleExportPlanPDF}
+                          loading={exportLoading}
                         />
-                      </Tooltip>
-                    </div>
-                    <div className="page-pill-toolbar page-pill-toolbar-right">
-                      <Button
-                        icon={<ReloadOutlined />}
-                        onClick={() => { refetchPlanItems(); refetchCycles(); fetchBatches({ force: true }); }}
-                        className="page-pill-btn page-pill-btn-reload btn-ripple"
-                      >
-                        Làm mới
-                      </Button>
-                    </div>
-                  </div>
+                      </>
+                    }
+                  />
 
                   {filterVisible && (
                   <Card

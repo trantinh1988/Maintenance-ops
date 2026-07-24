@@ -52,6 +52,8 @@ import {
   isMaintenanceContractExpired,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
+import TabToolbar from './TabToolbar'
+import MaintenanceStatCard from './MaintenanceStatCard'
 
 const { TextArea } = Input
 
@@ -259,110 +261,54 @@ export default function CyclesTab() {
                   {/* Statistics Cards */}
                   <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
                     <Col xs={24} sm={12} md={8}>
-                      <Card
-                        className="fade-in card-hover"
-                        size="small"
-                        style={{
-                          textAlign: 'center',
-                          borderTop: '4px solid #722ed1',
-                          borderRadius: 16,
-                          background: 'linear-gradient(135deg, #722ed115 0%, #fff 100%)',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                          transition: 'all 0.3s ease',
-                          cursor: 'pointer',
-                        }}
-                        styles={{ body: { padding: '12px 16px' } }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-4px)'
-                          e.currentTarget.style.boxShadow = '0 8px 24px rgba(114, 46, 209, 0.4)'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)'
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                        }}
-                      >
-                        <Statistic
-                          title="Tổng chu kỳ"
-                          value={cycleStats.total}
-                          valueStyle={{ color: '#722ed1', fontSize: 24 }}
-                        />
-                      </Card>
+                      <MaintenanceStatCard
+                        color="#722ed1"
+                        title="Tổng chu kỳ"
+                        value={cycleStats.total}
+                      />
                     </Col>
                     <Col xs={24} sm={12} md={8}>
-                      <Card
-                        className="fade-in card-hover"
-                        size="small"
-                        style={{
-                          textAlign: 'center',
-                          borderTop: '4px solid #52c41a',
-                          borderRadius: 16,
-                          background: 'linear-gradient(135deg, #52c41a15 0%, #fff 100%)',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                          transition: 'all 0.3s ease',
-                          cursor: 'pointer',
-                        }}
-                        styles={{ body: { padding: '12px 16px' } }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-4px)'
-                          e.currentTarget.style.boxShadow = '0 8px 24px rgba(82, 196, 26, 0.4)'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)'
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                        }}
-                      >
-                        <Statistic
-                          title="Đang dùng"
-                          value={cycleStats.active}
-                          valueStyle={{ color: '#52c41a', fontSize: 24 }}
-                          prefix={<CheckCircleOutlined />}
-                        />
-                      </Card>
+                      <MaintenanceStatCard
+                        color="#52c41a"
+                        title="Đang dùng"
+                        value={cycleStats.active}
+                        prefix={<CheckCircleOutlined />}
+                      />
                     </Col>
                     <Col xs={24} sm={12} md={8}>
-                      <Card
-                        className="fade-in card-hover"
-                        size="small"
-                        style={{
-                          textAlign: 'center',
-                          borderTop: '4px solid #d9d9d9',
-                          borderRadius: 16,
-                          background: 'linear-gradient(135deg, #f5f5f5 0%, #fff 100%)',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                          transition: 'all 0.3s ease',
-                          cursor: 'pointer',
-                        }}
-                        styles={{ body: { padding: '12px 16px' } }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-4px)'
-                          e.currentTarget.style.boxShadow = '0 8px 24px rgba(0,0,0,0.2)'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)'
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                        }}
-                      >
-                        <Statistic
-                          title="Không dùng"
-                          value={cycleStats.inactive}
-                          valueStyle={{ color: '#999', fontSize: 24 }}
-                        />
-                      </Card>
+                      <MaintenanceStatCard
+                        color="#d9d9d9"
+                        valueColor="#999"
+                        title="Không dùng"
+                        value={cycleStats.inactive}
+                      />
                     </Col>
                   </Row>
 
                   {/* Actions */}
-                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-start', alignItems: 'center' }}>
-                    {canCreate && (
+                  <TabToolbar
+                    left={
+                      canCreate && (
+                        <Button
+                          type="primary"
+                          icon={<PlusOutlined />}
+                          onClick={handleCreateCycle}
+                          className="page-pill-btn page-pill-btn-add btn-ripple"
+                        >
+                          Thêm chu kỳ
+                        </Button>
+                      )
+                    }
+                    right={
                       <Button
-                        type="primary"
-                        icon={<PlusOutlined />}
-                        onClick={handleCreateCycle}
+                        icon={<ReloadOutlined />}
+                        onClick={() => refetchCycles()}
+                        className="page-pill-btn page-pill-btn-reload btn-ripple"
                       >
-                        Thêm chu kỳ
+                        Làm mới
                       </Button>
-                    )}
-                  </div>
+                    }
+                  />
 
                   {/* Table */}
                   {cycles.length > 0 ? (

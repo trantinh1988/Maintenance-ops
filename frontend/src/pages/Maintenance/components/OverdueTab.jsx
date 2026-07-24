@@ -53,6 +53,10 @@ import {
   formatOverdueDaysLabel,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
+import TabToolbar from './TabToolbar'
+import ExportMenuButton from './ExportMenuButton'
+import MaintenanceStatCard from './MaintenanceStatCard'
+import TablePagination from './TablePagination'
 
 const { TextArea } = Input
 
@@ -154,6 +158,7 @@ export default function OverdueTab() {
     handlePrint,
     handlePrintDue,
     handlePrintPlan,
+    handlePrintOverdue,
     handleRenewContract,
     handleResetDueFilters,
     handleResetFilters,
@@ -260,164 +265,78 @@ export default function OverdueTab() {
                   {/* Statistics Cards */}
                   <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
                     <Col xs={24} sm={12} md={6}>
-                      <Card
-                        className="fade-in card-hover"
-                        size="small"
-                        style={{
-                          textAlign: 'center',
-                          borderTop: '4px solid #ff4d4f',
-                          borderRadius: 16,
-                          background: 'linear-gradient(135deg, #ff4d4f15 0%, #fff 100%)',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                          transition: 'all 0.3s ease',
-                          cursor: 'pointer',
-                        }}
+                      <MaintenanceStatCard
+                        color="#ff4d4f"
+                        title="Tổng quá hạn"
+                        value={overdueStats.total}
                         onClick={() => {
                           setOverdueStatsFilter((prev) => (prev === 'all' ? 'all' : 'all'))
                         }}
-                        styles={{ body: { padding: '12px 16px' } }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-4px)'
-                          e.currentTarget.style.boxShadow = '0 8px 24px rgba(255, 77, 79, 0.4)'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)'
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                        }}
-                      >
-                        <Statistic
-                          title="Tổng quá hạn"
-                          value={overdueStats.total}
-                          valueStyle={{ color: '#ff4d4f', fontSize: 24 }}
-                        />
-                      </Card>
+                      />
                     </Col>
                     <Col xs={24} sm={12} md={6}>
-                      <Card
-                        className="fade-in card-hover"
-                        size="small"
-                        style={{
-                          textAlign: 'center',
-                          borderTop: '4px solid #ff7875',
-                          borderRadius: 16,
-                          background: 'linear-gradient(135deg, #ff787515 0%, #fff 100%)',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                          transition: 'all 0.3s ease',
-                          cursor: 'pointer',
-                        }}
+                      <MaintenanceStatCard
+                        color="#ff7875"
+                        title="Quá hạn < 7 ngày"
+                        value={overdueStats.under7Days}
+                        prefix={<ExclamationCircleOutlined />}
                         onClick={() => {
                           setOverdueStatsFilter((prev) => (prev === 'under7' ? 'all' : 'under7'))
                         }}
-                        styles={{ body: { padding: '12px 16px' } }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-4px)'
-                          e.currentTarget.style.boxShadow = '0 8px 24px rgba(255, 120, 117, 0.4)'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)'
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                        }}
-                      >
-                        <Statistic
-                          title="Quá hạn < 7 ngày"
-                          value={overdueStats.under7Days}
-                          valueStyle={{ color: '#ff7875', fontSize: 24 }}
-                          prefix={<ExclamationCircleOutlined />}
-                        />
-                      </Card>
+                      />
                     </Col>
                     <Col xs={24} sm={12} md={6}>
-                      <Card
-                        className="fade-in card-hover"
-                        size="small"
-                        style={{
-                          textAlign: 'center',
-                          borderTop: '4px solid #ff4d4f',
-                          borderRadius: 16,
-                          background: 'linear-gradient(135deg, #ff4d4f15 0%, #fff 100%)',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                          transition: 'all 0.3s ease',
-                          cursor: 'pointer',
-                        }}
+                      <MaintenanceStatCard
+                        color="#ff4d4f"
+                        title="Quá hạn 7-30 ngày"
+                        value={overdueStats.between7And30Days}
+                        prefix={<ExclamationCircleOutlined />}
                         onClick={() => {
                           setOverdueStatsFilter((prev) => (prev === 'between7and30' ? 'all' : 'between7and30'))
                         }}
-                        styles={{ body: { padding: '12px 16px' } }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-4px)'
-                          e.currentTarget.style.boxShadow = '0 8px 24px rgba(255, 77, 79, 0.4)'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)'
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                        }}
-                      >
-                        <Statistic
-                          title="Quá hạn 7-30 ngày"
-                          value={overdueStats.between7And30Days}
-                          valueStyle={{ color: '#ff4d4f', fontSize: 24 }}
-                          prefix={<ExclamationCircleOutlined />}
-                        />
-                      </Card>
+                      />
                     </Col>
                     <Col xs={24} sm={12} md={6}>
-                      <Card
-                        className="fade-in card-hover"
-                        size="small"
-                        style={{
-                          textAlign: 'center',
-                          borderTop: '4px solid #cf1322',
-                          borderRadius: 16,
-                          background: 'linear-gradient(135deg, #cf132215 0%, #fff 100%)',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                          transition: 'all 0.3s ease',
-                          cursor: 'pointer',
-                        }}
+                      <MaintenanceStatCard
+                        color="#cf1322"
+                        title="Quá hạn > 30 ngày"
+                        value={overdueStats.over30Days}
+                        prefix={<ExclamationCircleOutlined />}
                         onClick={() => {
                           setOverdueStatsFilter((prev) => (prev === 'over30' ? 'all' : 'over30'))
                         }}
-                        styles={{ body: { padding: '12px 16px' } }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-4px)'
-                          e.currentTarget.style.boxShadow = '0 8px 24px rgba(207, 19, 34, 0.4)'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)'
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'
-                        }}
-                      >
-                        <Statistic
-                          title="Quá hạn > 30 ngày"
-                          value={overdueStats.over30Days}
-                          valueStyle={{ color: '#cf1322', fontSize: 24 }}
-                          prefix={<ExclamationCircleOutlined />}
-                        />
-                      </Card>
+                      />
                     </Col>
                   </Row>
 
                   {/* Bộ lọc + Actions - Tab Bảo trì quá hạn */}
-                  <div className="page-action-bar">
-                    <div className="page-pill-toolbar page-pill-toolbar-left">
-                      <Button
-                        icon={<ReloadOutlined />}
-                        onClick={() => { refetchSchedules(); refetchCycles(); }}
-                        className="page-pill-btn page-pill-btn-reload btn-ripple"
-                      >
-                        Làm mới
-                      </Button>
-                    </div>
-                    <div className="page-pill-toolbar page-pill-toolbar-right">
-                      <Tooltip title="Bộ lọc">
+                  <TabToolbar
+                    right={
+                      <>
+                        <Tooltip title="Bộ lọc">
+                          <Button
+                            icon={<FilterOutlined />}
+                            onClick={() => setFilterVisible(!filterVisible)}
+                            className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+                            aria-label="Bộ lọc"
+                          />
+                        </Tooltip>
                         <Button
-                          icon={<FilterOutlined />}
-                          onClick={() => setFilterVisible(!filterVisible)}
-                          className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-                          aria-label="Bộ lọc"
+                          icon={<ReloadOutlined />}
+                          onClick={() => { refetchSchedules(); refetchCycles(); }}
+                          className="page-pill-btn page-pill-btn-reload btn-ripple"
+                        >
+                          Làm mới
+                        </Button>
+                        <ExportMenuButton
+                          onPrint={handlePrintOverdue}
+                          onExcel={handleExportOverdueExcel}
+                          onPdf={handleExportOverduePDF}
+                          loading={exportLoading}
                         />
-                      </Tooltip>
-                    </div>
-                  </div>
+                      </>
+                    }
+                  />
 
                   {filterVisible && (
                   <Card
@@ -647,57 +566,13 @@ export default function OverdueTab() {
                       })}
                     />
                     {/* Thanh phân trang tùy chỉnh cho tab Bảo trì quá hạn */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'flex-end',
-                        gap: 16,
-                        marginTop: 16,
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-                        {(overduePagination.current - 1) * overduePagination.pageSize + 1}-{Math.min(
-                          overduePagination.current * overduePagination.pageSize,
-                          overdueItemsFiltered.length
-                        )} của {overdueItemsFiltered.length} đợt quá hạn
-                      </span>
-                      <Space>
-                        <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
-                        <Select
-                          value={overduePagination.pageSize}
-                          onChange={(size) => setOverduePagination({ current: 1, pageSize: Number(size) })}
-                          getPopupContainer={(node) => node?.parentElement || document.body}
-                          options={[
-                            { value: 10, label: '10 / trang' },
-                            { value: 20, label: '20 / trang' },
-                            { value: 50, label: '50 / trang' },
-                            { value: 100, label: '100 / trang' },
-                          ]}
-                          style={{ width: 120 }}
-                        />
-                      </Space>
-                      <Space>
-                        <Button
-                          size="small"
-                          disabled={overduePagination.current <= 1}
-                          onClick={() => setOverduePagination((p) => ({ ...p, current: p.current - 1 }))}
-                        >
-                          Trước
-                        </Button>
-                        <span style={{ fontSize: 14 }}>
-                          Trang {overduePagination.current} / {Math.max(1, Math.ceil(overdueItemsFiltered.length / overduePagination.pageSize))}
-                        </span>
-                        <Button
-                          size="small"
-                          disabled={overduePagination.current >= Math.ceil(overdueItemsFiltered.length / overduePagination.pageSize)}
-                          onClick={() => setOverduePagination((p) => ({ ...p, current: p.current + 1 }))}
-                        >
-                          Sau
-                        </Button>
-                      </Space>
-                    </div>
+                    <TablePagination
+                      total={overdueItemsFiltered.length}
+                      current={overduePagination.current}
+                      pageSize={overduePagination.pageSize}
+                      onChange={setOverduePagination}
+                      unitLabel="đợt quá hạn"
+                    />
                     </>
                   ) : (
                     <Empty

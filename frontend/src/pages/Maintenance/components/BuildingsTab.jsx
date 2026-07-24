@@ -50,6 +50,9 @@ import {
   isMaintenanceContractExpired,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
+import TabToolbar from './TabToolbar'
+import ExportMenuButton from './ExportMenuButton'
+import TablePagination from './TablePagination'
 
 const { TextArea } = Input
 
@@ -255,68 +258,89 @@ export default function BuildingsTab() {
   return (
                 <>
                   {/* Bộ lọc + Actions - Tab Danh sách công trình bảo trì */}
-                  <div className="page-action-bar page-action-bar-with-year">
-                    <div className="page-pill-toolbar page-pill-toolbar-left">
-                      {canDelete && selectedRowKeys.length > 0 && (
-                        <Popconfirm
-                          title="Xác nhận xóa"
-                          description={`Bạn có chắc chắn muốn xóa ${selectedRowKeys.length} công trình bảo trì đã chọn?`}
-                          onConfirm={handleDeleteSelected}
-                          okText="Xóa"
-                          okType="danger"
-                          cancelText="Hủy"
-                        >
+                  <TabToolbar
+                    left={
+                      <>
+                        {canCreate && (
                           <Button
-                            danger
-                            icon={<DeleteOutlined />}
-                            loading={loading}
-                            className="page-pill-btn page-pill-btn-danger btn-ripple"
+                            type="primary"
+                            icon={<PlusOutlined />}
+                            onClick={handleCreate}
+                            className="page-pill-btn page-pill-btn-add btn-ripple"
                           >
-                            Xóa đã chọn ({selectedRowKeys.length})
+                            Thêm Công Trình
                           </Button>
-                        </Popconfirm>
-                      )}
-                    </div>
-                    <div className="page-pill-toolbar page-pill-toolbar-center">
-                      <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-                      <Select
-                        value={activeOperatingYear ?? OPERATING_YEAR_ALL}
-                        onChange={(year) =>
-                          setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)
-                        }
-                        style={{ minWidth: 140 }}
-                        options={operatingYearSelectOptions}
-                      />
-                      <Tooltip title="Bộ lọc">
-                        <Button
-                          icon={<FilterOutlined />}
-                          onClick={() => setFilterVisible(!filterVisible)}
-                          className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-                          aria-label="Bộ lọc"
-                        />
-                      </Tooltip>
-                      {canEdit && (
-                        <Tooltip title="Đồng bộ hệ thiếu — Tạo lịch bảo trì cho các hệ đã gán trên công trình (vd. PCCC) nhưng chưa có trong danh sách. Áp dụng theo bộ lọc Danh mục / Hệ thống hiện tại.">
+                        )}
+                        {canDelete && selectedRowKeys.length > 0 && (
+                          <Popconfirm
+                            title="Xác nhận xóa"
+                            description={`Bạn có chắc chắn muốn xóa ${selectedRowKeys.length} công trình bảo trì đã chọn?`}
+                            onConfirm={handleDeleteSelected}
+                            okText="Xóa"
+                            okType="danger"
+                            cancelText="Hủy"
+                          >
+                            <Button
+                              danger
+                              icon={<DeleteOutlined />}
+                              loading={loading}
+                              className="page-pill-btn page-pill-btn-danger btn-ripple"
+                            >
+                              Xóa đã chọn ({selectedRowKeys.length})
+                            </Button>
+                          </Popconfirm>
+                        )}
+                        {canEdit && (
+                          <Tooltip title="Đồng bộ hệ thiếu — Tạo lịch bảo trì cho các hệ đã gán trên công trình (vd. PCCC) nhưng chưa có trong danh sách. Áp dụng theo bộ lọc Danh mục / Hệ thống hiện tại.">
+                            <Button
+                              icon={<SyncOutlined />}
+                              loading={syncSchedulesLoading}
+                              onClick={handleSyncMissingSchedules}
+                              className="page-pill-btn btn-ripple"
+                            >
+                              Đồng bộ
+                            </Button>
+                          </Tooltip>
+                        )}
+                      </>
+                    }
+                    right={
+                      <>
+                        <span className="mnt-year-group">
+                          <span className="mnt-year-label">Năm:</span>
+                          <Select
+                            value={activeOperatingYear ?? OPERATING_YEAR_ALL}
+                            onChange={(year) =>
+                              setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)
+                            }
+                            style={{ minWidth: 140 }}
+                            options={operatingYearSelectOptions}
+                          />
+                        </span>
+                        <Tooltip title="Bộ lọc">
                           <Button
-                            icon={<SyncOutlined />}
-                            loading={syncSchedulesLoading}
-                            onClick={handleSyncMissingSchedules}
-                            className="page-pill-btn btn-ripple"
-                            aria-label="Đồng bộ hệ thiếu"
+                            icon={<FilterOutlined />}
+                            onClick={() => setFilterVisible(!filterVisible)}
+                            className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+                            aria-label="Bộ lọc"
                           />
                         </Tooltip>
-                      )}
-                    </div>
-                    <div className="page-pill-toolbar page-pill-toolbar-right">
-                      <Button
-                        icon={<ReloadOutlined />}
-                        onClick={() => refetchSchedules({ force: true })}
-                        className="page-pill-btn page-pill-btn-reload btn-ripple"
-                      >
-                        Làm mới
-                      </Button>
-                    </div>
-                  </div>
+                        <Button
+                          icon={<ReloadOutlined />}
+                          onClick={() => refetchSchedules({ force: true })}
+                          className="page-pill-btn page-pill-btn-reload btn-ripple"
+                        >
+                          Làm mới
+                        </Button>
+                        <ExportMenuButton
+                          onPrint={handlePrint}
+                          onExcel={handleExportExcel}
+                          onPdf={handleExportPDF}
+                          loading={exportLoading}
+                        />
+                      </>
+                    }
+                  />
 
                   {filterVisible && (
                   <Card
@@ -552,59 +576,14 @@ export default function BuildingsTab() {
                   />
                   {/* Thanh phân trang tùy chỉnh */}
                   {schedules.length > 0 && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'flex-end',
-                        gap: 16,
-                        marginTop: 16,
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-                        {(buildingsPagination.current - 1) * buildingsPagination.pageSize + 1}-{Math.min(
-                          buildingsPagination.current * buildingsPagination.pageSize,
-                          schedules.length
-                        )} của {uniqueBuildingsCount} công trình
-                      </span>
-                      <Space>
-                        <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
-                        <Select
-                          value={buildingsPagination.pageSize}
-                          onChange={(size) => {
-                            setBuildingsPagination({ current: 1, pageSize: Number(size) })
-                          }}
-                          getPopupContainer={(node) => node?.parentElement || document.body}
-                          options={[
-                            { value: 10, label: '10 / trang' },
-                            { value: 20, label: '20 / trang' },
-                            { value: 50, label: '50 / trang' },
-                            { value: 100, label: '100 / trang' },
-                          ]}
-                          style={{ width: 120 }}
-                        />
-                      </Space>
-                      <Space>
-                        <Button
-                          size="small"
-                          disabled={buildingsPagination.current <= 1}
-                          onClick={() => setBuildingsPagination((p) => ({ ...p, current: p.current - 1 }))}
-                        >
-                          Trước
-                        </Button>
-                        <span style={{ fontSize: 14 }}>
-                          Trang {buildingsPagination.current} / {Math.max(1, Math.ceil(schedules.length / buildingsPagination.pageSize))}
-                        </span>
-                        <Button
-                          size="small"
-                          disabled={buildingsPagination.current >= Math.ceil(schedules.length / buildingsPagination.pageSize)}
-                          onClick={() => setBuildingsPagination((p) => ({ ...p, current: p.current + 1 }))}
-                        >
-                          Sau
-                        </Button>
-                      </Space>
-                    </div>
+                    <TablePagination
+                      total={schedules.length}
+                      displayTotal={uniqueBuildingsCount}
+                      current={buildingsPagination.current}
+                      pageSize={buildingsPagination.pageSize}
+                      onChange={setBuildingsPagination}
+                      unitLabel="công trình"
+                    />
                   )}
                 </>
   )
