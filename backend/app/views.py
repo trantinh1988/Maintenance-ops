@@ -7515,8 +7515,8 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         operating_year = request.query_params.get('operating_year', '').strip()
         cache_ver = _get_from_schedules_cache_version()
         _year_slug = operating_year if operating_year else 'all'
-        # g6: trạng thái CT theo tháng dựa Ngày bắt đầu (ngay_bat_dau)
-        summary_cache_key = f"mo:dash_summary:v{cache_ver}:g6:{_year_slug}"
+        # g7: by_month/by_status chỉ đếm đợt có ngay_bat_dau thuộc operating_year
+        summary_cache_key = f"mo:dash_summary:v{cache_ver}:g7:{_year_slug}"
 
         _cache_ttl_param = request.query_params.get('cache_ttl')
         if _cache_ttl_param is not None:
@@ -7573,7 +7573,13 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     except Exception:
                         pass
 
-            summary = self._compute_dashboard_summary(batches)
+            oy = None
+            if operating_year:
+                try:
+                    oy = int(operating_year)
+                except (TypeError, ValueError):
+                    oy = None
+            summary = self._compute_dashboard_summary(batches, operating_year=oy)
             if cache_ttl > 0:
                 _cache_set_safe(summary_cache_key, summary, timeout=cache_ttl)
             return Response(summary)
@@ -7585,14 +7591,21 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    def _compute_dashboard_summary(self, batches):
+    def _compute_dashboard_summary(self, batches, operating_year=None):
         """
         Tính toán tóm tắt Dashboard từ danh sách batches (from_schedules).
-        Logic hoàn toàn khớp với Dashboard.jsx — KHÔNG thay đổi nghiệp vụ.
+        Logic khớp Tổng quan / Kế hoạch bảo trì:
+        - Tới hạn / quá hạn: theo lịch hiện tại
+        - by_month / by_status: unique theo tên CT; tháng = tháng Ngày bắt đầu;
+          khi có operating_year chỉ đếm đợt có ngay_bat_dau thuộc năm đó.
         """
         today = date.today()
         DUE_DAYS_THRESHOLD = 20
         CUTOFF_DATE = date(2025, 12, 31)
+        try:
+            oy = int(operating_year) if operating_year is not None else None
+        except (TypeError, ValueError):
+            oy = None
 
         def _pd(val):
             """Parse val → date object an toàn (xử lý date, datetime, chuỗi YYYY-MM-DD)."""
@@ -7921,10 +7934,13 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         status_rank = {'planned': 0, 'in_progress': 1, 'done': 2}
 
         # 6) Thống kê theo tháng — unique theo tên công trình trong từng tháng
+        # Khớp Kế hoạch bảo trì: lọc theo tháng + năm của Ngày bắt đầu (ngay_bat_dau)
         by_month_maps = [{} for _ in range(12)]
         for b in active_batches:
             d = _batch_date(b)
             if not d:
+                continue
+            if oy is not None and d.year != oy:
                 continue
             key = _building_name_key(b)
             if not key:

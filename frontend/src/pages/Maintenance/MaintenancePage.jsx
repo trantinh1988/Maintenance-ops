@@ -157,6 +157,7 @@ const MaintenancePage = () => {
   const [batches, setBatches] = useState([])
   const [loading, setLoading] = useState(false)
   const batchesFetchingRef = useRef(false) // Tránh gọi fetchBatches trùng khi request trước chưa xong (504)
+  const batchesFetchQueuedRef = useRef(null) // Request bị chặn khi đang fetch → chạy lại sau
   const batchesCacheRef = useRef({ operatingYear: null, fetchedAt: 0, data: [] })
   const [currentTime, setCurrentTime] = useState(dayjs()) // Thời gian hiện tại để cập nhật real-time
   
@@ -1240,14 +1241,16 @@ const MaintenancePage = () => {
     }
   }, [cycles])
 
-  // Chế độ gộp tất cả đợt: từ Dashboard/Tổng quan (?all_dots=1) khi lọc trạng thái hoặc tháng
+  // Chế độ gộp tất cả đợt: từ Dashboard/Tổng quan (?all_dots=1) hoặc khi đang lọc trạng thái/tháng
   const isAllDotsBatchView = useMemo(() => {
+    if (batchFilters.dot) return false
     const allDotsParam = searchParams.get('all_dots')
-    const enabled = allDotsParam === '1' || allDotsParam === 'true'
-    if (!enabled || batchFilters.dot) return false
+    const enabledByUrl = allDotsParam === '1' || allDotsParam === 'true'
     const hasStatus = !!(batchFilters.trang_thai && batchFilters.trang_thai !== 'all')
     const hasMonth = !!(batchFilters.month && batchFilters.month >= 1 && batchFilters.month <= 12)
-    return hasStatus || hasMonth
+    // Lọc tháng/trạng thái luôn xem tất cả đợt (khớp KPI Tổng quan)
+    if (hasStatus || hasMonth) return true
+    return enabledByUrl
   }, [searchParams, batchFilters.trang_thai, batchFilters.dot, batchFilters.month])
 
   const planBatchScopeLabel = (() => {
@@ -1260,42 +1263,44 @@ const MaintenancePage = () => {
     return parts.join(' · ')
   })()
 
-  // Lấy batches của đợt hiện tại (hoặc tất cả đợt khi lọc trạng thái) và áp dụng filter
-  const filteredPlanBatches = useMemo(() => {
+  const normalizePlanBatchStatus = (s) => {
+    const v = String(s || '').toLowerCase().trim()
+    if (v === 'done' || v === 'completed' || v === 'da_xong' || v === 'đã xong') return 'done'
+    if (v === 'in_progress' || v === 'doing' || v === 'dang_lam' || v === 'đang làm') return 'in_progress'
+    if (v === 'planned' || v === 'pending' || v === 'chua_lam' || v === 'chưa làm') return 'planned'
+    return 'planned'
+  }
+
+  // Bộ lọc đợt (trừ trạng thái) — dùng chung cho KPI + danh sách
+  const filteredPlanBatchesBase = useMemo(() => {
     let filtered = isAllDotsBatchView
       ? (Array.isArray(batchesFilteredByYear) ? [...batchesFilteredByYear] : [])
       : (batchesByDot[activeBatchTab] || [])
 
-    // Bổ sung Danh mục / Khu vực từ cây công trình (API đợt thường thiếu category_name)
     filtered = filtered.map((batch) => ({
       ...batch,
       category_name: batch?.category_name || getCategoryNameByBuildingId(batch?.building_id),
       zone_name: batch?.zone_name || getZoneNameByBuildingId(batch?.building_id),
     }))
-    
-    // Áp dụng các filter (chỉ filter nếu không phải "all")
+
     if (batchFilters.category) {
-      const categoryBuildings = getBuildingsByCategory(buildingsTree, batchFilters.category).map(b => b.id)
-      filtered = filtered.filter(b => categoryBuildings.includes(b.building_id))
+      const categoryBuildings = getBuildingsByCategory(buildingsTree, batchFilters.category).map((b) => b.id)
+      filtered = filtered.filter((b) => categoryBuildings.includes(b.building_id))
     }
     if (batchFilters.zone && batchFilters.zone !== 'all') {
-      const zoneBuildings = getBuildingsByZoneId(batchFilters.zone).map(b => b.id)
-      filtered = filtered.filter(b => zoneBuildings.includes(b.building_id))
+      const zoneBuildings = getBuildingsByZoneId(batchFilters.zone).map((b) => b.id)
+      filtered = filtered.filter((b) => zoneBuildings.includes(b.building_id))
     }
     if (batchFilters.building && batchFilters.building !== 'all') {
-      filtered = filtered.filter(b => b.building_id === batchFilters.building)
+      filtered = filtered.filter((b) => b.building_id === batchFilters.building)
     }
-    // Lọc theo nhiều hệ thống nếu người dùng chọn
     if (Array.isArray(batchFilters.system_type) && batchFilters.system_type.length > 0) {
-      filtered = filtered.filter(b => batchFilters.system_type.includes(b.system_type_id))
+      filtered = filtered.filter((b) => batchFilters.system_type.includes(b.system_type_id))
     }
     if (batchFilters.dot && batchFilters.dot !== 'all') {
-      filtered = filtered.filter(b => b.so_thu_tu_dot === batchFilters.dot)
+      filtered = filtered.filter((b) => b.so_thu_tu_dot === batchFilters.dot)
     }
-    if (batchFilters.trang_thai && batchFilters.trang_thai !== 'all') {
-      filtered = filtered.filter(b => b.trang_thai === batchFilters.trang_thai)
-    }
-    // Lọc theo tháng của "Ngày bắt đầu" đợt (ngay_bat_dau)
+    // Lọc theo tháng của "Ngày bắt đầu" đợt (ngay_bat_dau) — khớp Tổng quan
     if (batchFilters.month >= 1 && batchFilters.month <= 12) {
       const m = batchFilters.month
       const y = activeOperatingYear
@@ -1311,11 +1316,12 @@ const MaintenancePage = () => {
     }
     if (batchFilters.search) {
       const searchLower = batchFilters.search.toLowerCase()
-      filtered = filtered.filter(b => 
-        (b.zone_name && b.zone_name.toLowerCase().includes(searchLower)) ||
-        (b.category_name && b.category_name.toLowerCase().includes(searchLower)) ||
-        (b.building_name && b.building_name.toLowerCase().includes(searchLower)) ||
-        (b.system_type_name && b.system_type_name.toLowerCase().includes(searchLower))
+      filtered = filtered.filter(
+        (b) =>
+          (b.zone_name && b.zone_name.toLowerCase().includes(searchLower)) ||
+          (b.category_name && b.category_name.toLowerCase().includes(searchLower)) ||
+          (b.building_name && b.building_name.toLowerCase().includes(searchLower)) ||
+          (b.system_type_name && b.system_type_name.toLowerCase().includes(searchLower))
       )
     }
 
@@ -1332,10 +1338,18 @@ const MaintenancePage = () => {
     batchFilters.building,
     batchFilters.system_type,
     batchFilters.dot,
-    batchFilters.trang_thai,
     batchFilters.month,
     batchFilters.search,
   ])
+
+  // Danh sách sau khi lọc thêm trạng thái (card Đã xong / Đang làm / …)
+  const filteredPlanBatches = useMemo(() => {
+    if (!batchFilters.trang_thai || batchFilters.trang_thai === 'all') {
+      return filteredPlanBatchesBase
+    }
+    const want = normalizePlanBatchStatus(batchFilters.trang_thai)
+    return filteredPlanBatchesBase.filter((b) => normalizePlanBatchStatus(b.trang_thai) === want)
+  }, [filteredPlanBatchesBase, batchFilters.trang_thai])
 
   const currentBatches = useMemo(() => filteredPlanBatches, [filteredPlanBatches])
 
@@ -1355,19 +1369,15 @@ const MaintenancePage = () => {
     batchFilters.system_type,
   ])
 
-  // Thống kê cho tab PLAN - theo đợt hiện tại, nhưng TÍNH SAU KHI LỌC (Danh mục / Khu vực / Công trình / ...)
-  // Đếm UNIQUE theo Tên công trình (building_name) và ưu tiên trạng thái: done > in_progress > planned
+  // KPI tab PLAN: đếm trên scope tháng/đợt/… — KHÔNG trừ lọc trạng thái
+  // (tránh mọi card = 0 khi đang lọc 'done' mà không có dòng khớp)
   const planStatsForCurrentDotFiltered = useMemo(() => {
-    const arr = Array.isArray(currentBatches) ? currentBatches : []
+    const arr = Array.isArray(filteredPlanBatchesBase) ? filteredPlanBatchesBase : []
     if (arr.length === 0) {
       return { total: 0, done: 0, inProgress: 0, planned: 0 }
     }
 
     const statusRank = { planned: 0, in_progress: 1, done: 2 }
-    const normalizeStatus = (s) => {
-      if (s === 'done' || s === 'in_progress' || s === 'planned') return s
-      return 'planned'
-    }
     const buildUniqueKey = (b) => {
       const buildingName = String(b?.building_name || '').trim()
       if (!buildingName) return null
@@ -1378,7 +1388,7 @@ const MaintenancePage = () => {
     arr.forEach((b) => {
       const key = buildUniqueKey(b)
       if (!key) return
-      const s = normalizeStatus(b?.trang_thai)
+      const s = normalizePlanBatchStatus(b?.trang_thai)
       const prev = statusByKey.get(key)
       if (!prev) {
         statusByKey.set(key, s)
@@ -1404,7 +1414,7 @@ const MaintenancePage = () => {
       inProgress,
       planned,
     }
-  }, [currentBatches])
+  }, [filteredPlanBatchesBase])
 
   // Phân trang thủ công cho tab "Kế hoạch bảo trì"
   const paginatedCurrentBatches = useMemo(() => {
@@ -1449,7 +1459,11 @@ const MaintenancePage = () => {
 
   const fetchBatches = async (opts = {}) => {
     const { silent = false, force = false } = opts || {}
-    if (batchesFetchingRef.current) return
+    if (batchesFetchingRef.current) {
+      // Đổi năm / force khi request cũ chưa xong → xếp hàng chạy lại sau
+      batchesFetchQueuedRef.current = { silent, force: true }
+      return
+    }
     batchesFetchingRef.current = true
     try {
       const nowMs = Date.now()
@@ -1485,12 +1499,17 @@ const MaintenancePage = () => {
       if (detail || hint) {
         message.error(`${detail || 'Không thể tải danh sách đợt bảo trì'}${hint ? `.${hint}` : ''}`)
       } else {
-      message.error('Không thể tải danh sách đợt bảo trì')
+        message.error('Không thể tải danh sách đợt bảo trì')
       }
       setBatches([])
     } finally {
       setLoading(false)
       batchesFetchingRef.current = false
+      const queued = batchesFetchQueuedRef.current
+      if (queued) {
+        batchesFetchQueuedRef.current = null
+        fetchBatches(queued)
+      }
     }
   }
 

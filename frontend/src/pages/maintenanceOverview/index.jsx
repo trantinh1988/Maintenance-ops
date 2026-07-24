@@ -93,14 +93,6 @@ const PLAN_STATUS_CARD_DEFS = [
     tab: 'plan',
     trang_thai: 'done',
   },
-  {
-    key: 'in_progress_buildings',
-    title: 'CT đang làm',
-    color: '#722ed1',
-    icon: HomeOutlined,
-    tab: 'plan',
-    trang_thai: 'in_progress',
-  },
 ]
 
 function buildingCardValue(kpi, key) {
@@ -133,8 +125,6 @@ function planCardValue(summary, statusKpi, key) {
     case 'in_progress':
     case 'done':
       return statusKpi?.by_status?.[key] ?? 0
-    case 'in_progress_buildings':
-      return summary?.in_progress_buildings ?? 0
     default:
       return 0
   }
@@ -346,7 +336,7 @@ const MaintenanceOverviewPage = () => {
               goPlans({ tab: card.tab || 'plan', trang_thai: card.trang_thai || null })
             }
             onMonthClick={(m) => setMonth(m)}
-            statsCols={7}
+            statsCols={6}
             isMobile={isMobile}
             className="mo-plans-panel"
             header={

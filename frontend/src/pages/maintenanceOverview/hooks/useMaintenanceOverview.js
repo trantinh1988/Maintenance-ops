@@ -59,13 +59,14 @@ export function useMaintenanceOverview() {
 
   /** KPI trạng thái CT theo tháng đang chọn; cùng tên CT trong tháng = 1. */
   const planStatusKpi = useMemo(() => {
-    if (monthBucket) {
+    if (month) {
+      const bucket = monthBucket || { total: 0, planned: 0, in_progress: 0, done: 0 }
       return {
-        total_batches: monthBucket.total ?? 0,
+        total_batches: bucket.total ?? 0,
         by_status: {
-          planned: monthBucket.planned ?? 0,
-          in_progress: monthBucket.in_progress ?? 0,
-          done: monthBucket.done ?? 0,
+          planned: bucket.planned ?? 0,
+          in_progress: bucket.in_progress ?? 0,
+          done: bucket.done ?? 0,
         },
       }
     }
@@ -73,7 +74,7 @@ export function useMaintenanceOverview() {
       total_batches: plansSummary?.total_batches ?? 0,
       by_status: plansSummary?.by_status || { planned: 0, in_progress: 0, done: 0 },
     }
-  }, [monthBucket, plansSummary])
+  }, [month, monthBucket, plansSummary])
 
   const fetchOverview = useCallback(
     async ({ force = false } = {}) => {

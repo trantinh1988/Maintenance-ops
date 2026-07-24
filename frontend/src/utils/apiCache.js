@@ -145,7 +145,8 @@ function normalizeDashboardSummaryParams(params = {}) {
 
 export function dashboardSummaryCacheKey(params = {}) {
   const norm = normalizeDashboardSummaryParams(params)
-  return `${DASHBOARD_SUMMARY_URL}?${JSON.stringify(norm)}`
+  // v2: by_month/by_status chỉ đếm ngay_bat_dau thuộc operating_year (khớp backend g7)
+  return `v2:${DASHBOARD_SUMMARY_URL}?${JSON.stringify(norm)}`
 }
 
 /** Kiểm tra cache client còn hiệu lực — không gọi network. */
@@ -166,6 +167,8 @@ export function peekDashboardSummaryCache(params = {}) {
 export function invalidateDashboardSummaryCache() {
   dashboardSummaryStore.clear()
   persistRemoveByPrefix(DASHBOARD_SUMMARY_URL)
+  // Xóa luôn key cũ (trước v2) còn sót trong localStorage
+  persistRemoveByPrefix('v2:' + DASHBOARD_SUMMARY_URL)
 }
 
 /**

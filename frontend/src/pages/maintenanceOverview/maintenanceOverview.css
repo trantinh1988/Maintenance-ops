@@ -42,30 +42,30 @@
 }
 
 .mo-overview-page .construction-overview-stats.is-row-5 .construction-overview-stat-card.ant-card,
-.mo-overview-page .construction-overview-stats.is-row-7 .construction-overview-stat-card.ant-card {
+.mo-overview-page .construction-overview-stats.is-row-6 .construction-overview-stat-card.ant-card {
   min-width: 0;
 }
 
 .mo-overview-page .construction-overview-stats.is-row-5 .construction-overview-stat-card .ant-card-body,
-.mo-overview-page .construction-overview-stats.is-row-7 .construction-overview-stat-card .ant-card-body {
+.mo-overview-page .construction-overview-stats.is-row-6 .construction-overview-stat-card .ant-card-body {
   padding: 6px 8px !important;
 }
 
 /* 2 KPI ưu tiên (tới hạn / quá hạn) nổi hơn */
-.mo-plans-panel .construction-overview-stats.is-row-7 > .construction-overview-stat-card:nth-child(1),
-.mo-plans-panel .construction-overview-stats.is-row-7 > .construction-overview-stat-card:nth-child(2) {
+.mo-plans-panel .construction-overview-stats.is-row-6 > .construction-overview-stat-card:nth-child(1),
+.mo-plans-panel .construction-overview-stats.is-row-6 > .construction-overview-stat-card:nth-child(2) {
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
 }
 
-.mo-plans-panel .construction-overview-stats.is-row-7 > .construction-overview-stat-card:nth-child(1) .construction-overview-stat-value,
-.mo-plans-panel .construction-overview-stats.is-row-7 > .construction-overview-stat-card:nth-child(2) .construction-overview-stat-value {
+.mo-plans-panel .construction-overview-stats.is-row-6 > .construction-overview-stat-card:nth-child(1) .construction-overview-stat-value,
+.mo-plans-panel .construction-overview-stats.is-row-6 > .construction-overview-stat-card:nth-child(2) .construction-overview-stat-value {
   font-size: 22px;
   font-weight: 700;
 }
 
 @media (max-width: 1100px) {
   .mo-overview-page .construction-overview-stats.is-row-5,
-  .mo-overview-page .construction-overview-stats.is-row-7 {
+  .mo-overview-page .construction-overview-stats.is-row-6 {
     grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   }
 }
