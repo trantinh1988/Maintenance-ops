@@ -65,10 +65,41 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     loadStaffing()
   }, [taskId, assignmentKey, loadStaffing])
 
-  const usersById = useMemo(
-    () => Object.fromEntries((users || []).map((u) => [u.id, u])),
-    [users]
-  )
+  const usersById = useMemo(() => {
+    const map = {}
+    ;(users || []).forEach((u) => {
+      if (u?.id != null) map[u.id] = u
+    })
+    // Tên từ API daily-staffing (không phụ thuộc /users?status=active) — giữ NV đã nghỉ trên lịch sử
+    ;(staffingData?.days || []).forEach((day) => {
+      ;(day.users || []).forEach((u) => {
+        if (u?.id == null || map[u.id]) return
+        map[u.id] = {
+          id: u.id,
+          full_name: u.name || null,
+          username: u.name || null,
+          is_terminated: true,
+        }
+      })
+    })
+    // Fallback: tên từ pool assignment của task
+    ;(taskRecord?.assignments || []).forEach((a) => {
+      const uid = a.user ?? a.user_id
+      if (uid == null || map[uid]) return
+      map[uid] = {
+        id: uid,
+        full_name: a.user_name || null,
+        username: a.user_name || null,
+        is_terminated: true,
+      }
+    })
+    return map
+  }, [users, staffingData, taskRecord])
+
+  const displayUserName = (userId) => {
+    const u = usersById[userId]
+    return u?.full_name || u?.username || `#${userId}`
+  }
 
   const removeUserFromGrid = (userId) => {
     setRemovedUserIds((prev) => (prev.includes(userId) ? prev : [...prev, userId]))
@@ -226,7 +257,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
             {rowUserIds.map((userId) => (
               <div key={userId} className="staffing-mobile-user-row">
                 <div className="staffing-mobile-user-name">
-                  <span>{usersById[userId]?.full_name || usersById[userId]?.username || `#${userId}`}</span>
+                  <span>{displayUserName(userId)}</span>
                   {canEdit && (
                     <Popconfirm
                       title="Xóa nhân sự khỏi công việc?"
@@ -247,7 +278,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                         className={`staffing-date-chip${active ? ' active' : ''}`}
                         onClick={() => toggleCell(userId, d)}
                         disabled={!canEdit}
-                        aria-label={`${usersById[userId]?.full_name} ${d}`}
+                        aria-label={`${displayUserName(userId)} ${d}`}
                         type="button"
                       >
                         <span className="staffing-date-chip-day">{fmtDayHeader(d)}</span>
@@ -307,7 +338,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
       key: 'user',
       fixed: 'left',
       width: 160,
-      render: (userId) => usersById[userId]?.full_name || usersById[userId]?.username || `#${userId}`,
+      render: (userId) => displayUserName(userId),
     },
     ...dateColumns.map((d) => ({
       title: fmtDayHeader(d),

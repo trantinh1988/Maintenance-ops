@@ -13,6 +13,8 @@ import {
   FundProjectionScreenOutlined,
 } from '@ant-design/icons'
 import { PERMISSION_MATRIX_TREE, PERMISSION_MATRIX_MODULES } from '../../../utils/moduleConfig'
+import useIsMobile from '../../../hooks/useIsMobile'
+import '../../Maintenance/maintenance.css'
 
 const { Group: CheckboxGroup } = Checkbox
 
@@ -99,6 +101,7 @@ function collectModuleKeys(nodes) {
  *   onClose()    - đóng modal
  */
 const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
+  const isMobile = useIsMobile()
   const [form] = Form.useForm()
 
   useEffect(() => {
@@ -301,7 +304,8 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
       }
       open={open}
       onClose={handleCancel}
-      width="min(920px, 96vw)"
+      width={isMobile ? '100%' : 'min(920px, 96vw)'}
+      className="mnt-form-drawer"
       destroyOnClose
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
@@ -313,8 +317,8 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
       }
     >
       <Form form={form} layout="vertical" onFinish={handleFinish}>
-        <Row gutter={16}>
-          <Col span={8}>
+        <Row gutter={16} className="mnt-form-drawer-row">
+          <Col xs={24} sm={12} md={8}>
             <Form.Item
               name="code"
               label="Mã vai trò"
@@ -323,7 +327,7 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
               <Input placeholder="vd: admin, manager, sale" disabled={!!editingRole} />
             </Form.Item>
           </Col>
-          <Col span={8}>
+          <Col xs={24} sm={12} md={8}>
             <Form.Item
               name="name"
               label="Tên vai trò"
@@ -332,7 +336,7 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
               <Input placeholder="Nhập tên hiển thị" />
             </Form.Item>
           </Col>
-          <Col span={4}>
+          <Col xs={12} sm={12} md={4}>
             <Form.Item name="color" label="Màu sắc" rules={[{ required: true, message: 'Chọn màu' }]}>
               <Select placeholder="Màu">
                 <Select.Option value="red"><Tag color="red">Đỏ</Tag></Select.Option>
@@ -345,7 +349,7 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
               </Select>
             </Form.Item>
           </Col>
-          <Col span={4}>
+          <Col xs={12} sm={12} md={4}>
             <Form.Item name="status" label="Trạng thái" rules={[{ required: true }]}>
               <Select>
                 <Select.Option value="active">Hoạt động</Select.Option>

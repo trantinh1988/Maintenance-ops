@@ -1,15 +1,19 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
-  Table, Button, Select, DatePicker, Space, Tag, message, Typography,
+  Table, Button, Select, DatePicker, Space, Tag, message, Typography, Badge, Tooltip,
 } from 'antd'
 import {
-  SyncOutlined, FileExcelOutlined, FilePdfOutlined,
+  SyncOutlined, FilterOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../../utils/api'
+import useIsMobile from '../../../../hooks/useIsMobile'
+import ExportMenuButton from '../../../Maintenance/components/ExportMenuButton'
+import MaintenanceFilterDrawer from '../../../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import AttendanceCell from './AttendanceCell'
 import { STATUS_CONFIG, WEEKDAY_VI, CELL_BOX } from './constants'
 import { buildMatrix, getDaysInMonth, isPostTerminationDay } from './helpers'
+import '../../../Maintenance/maintenance.css'
 
 const { Text } = Typography
 const { Option } = Select
@@ -19,12 +23,14 @@ const DAY_COL_WIDTH = 58
 const TOTAL_COL_WIDTH = 80
 
 const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, onTimesheetChanged }) => {
+  const isMobile = useIsMobile()
   const [timesheets, setTimesheets] = useState([])
   const [holidayDays, setHolidayDays] = useState(new Set()) // day numbers (1–31)
   const [holidayNames, setHolidayNames] = useState({})      // { day: name }
   const [loading, setLoading]       = useState(false)
   const [initLoading, setInitLoading] = useState(false)
   const [filterDept, setFilterDept] = useState('')
+  const [filterOpen, setFilterOpen] = useState(false)
   const tableWrapRef = useRef(null)
 
   const daysInMonth = getDaysInMonth(year, month)
@@ -556,55 +562,128 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
   ], [dayColumns, daysInMonth, holidayDays, year, month])
 
   return (
-    <div ref={tableWrapRef}>
-      {/* Legend */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-        {Object.entries(STATUS_CONFIG).map(([k, v]) => (
-          <Tag key={k} color={v.color} style={{ borderColor: v.border }}>
-            <b>{v.label}</b> = {v.title}
+    <div ref={tableWrapRef} style={isMobile ? { overflowX: 'auto' } : undefined}>
+      {/* Legend — desktop only (mobile toolbar is compact) */}
+      {!isMobile && (
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          {Object.entries(STATUS_CONFIG).map(([k, v]) => (
+            <Tag key={k} color={v.color} style={{ borderColor: v.border }}>
+              <b>{v.label}</b> = {v.title}
+            </Tag>
+          ))}
+          <Tag color="#eb2f96" style={{ borderColor: '#ffadd2' }}>
+            <b>H</b> = Nghỉ lễ
           </Tag>
-        ))}
-        <Tag color="#eb2f96" style={{ borderColor: '#ffadd2' }}>
-          <b>H</b> = Nghỉ lễ
-        </Tag>
-        <Tag color="#ffccc7" style={{ borderColor: '#ffccc7', color: '#ff4d4f' }}>
-          <b>CN</b> = Chủ nhật
-        </Tag>
-        {isCurrentMonth && (
-          <Tag color="orange" style={{ borderColor: '#ffd591' }}>
-            <b>Nay</b> = Hôm nay
+          <Tag color="#ffccc7" style={{ borderColor: '#ffccc7', color: '#ff4d4f' }}>
+            <b>CN</b> = Chủ nhật
           </Tag>
-        )}
-        <div style={{ flex: 1 }} />
-        <Select placeholder="Phòng ban" allowClear style={{ width: 150 }} value={filterDept || undefined} onChange={v => setFilterDept(v || '')}>
-          {departments.map(d => <Option key={d.name} value={d.name}>{d.name}</Option>)}
-        </Select>
-        <DatePicker
-          picker="month"
-          value={dayjs(`${year}-${month}-01`)}
-          format="MM/YYYY"
-          onChange={v => v && onMonthChange(v.year(), v.month() + 1)}
-          allowClear={false}
-          style={{ width: 120 }}
-        />
-        <Button
-          icon={<SyncOutlined />}
-          onClick={handleInitMonth}
-          loading={initLoading}
-          disabled={initLoading || loading}
-        >
-          Khởi tạo tháng
-        </Button>
-        <Button icon={<SyncOutlined />} onClick={fetch} loading={loading} disabled={initLoading}>
-          Làm mới
-        </Button>
-        <Button icon={<FileExcelOutlined />} onClick={handleExportExcel} style={{ color: '#389e0d', borderColor: '#389e0d' }}>
-          Excel
-        </Button>
-        <Button icon={<FilePdfOutlined />} onClick={handleExportPDF} style={{ color: '#cf1322', borderColor: '#cf1322' }}>
-          PDF
-        </Button>
-      </div>
+          {isCurrentMonth && (
+            <Tag color="orange" style={{ borderColor: '#ffd591' }}>
+              <b>Nay</b> = Hôm nay
+            </Tag>
+          )}
+          <div style={{ flex: 1 }} />
+          <Select placeholder="Phòng ban" allowClear style={{ width: 150 }} value={filterDept || undefined} onChange={v => setFilterDept(v || '')}>
+            {departments.map(d => <Option key={d.name} value={d.name}>{d.name}</Option>)}
+          </Select>
+          <DatePicker
+            picker="month"
+            value={dayjs(`${year}-${month}-01`)}
+            format="MM/YYYY"
+            onChange={v => v && onMonthChange(v.year(), v.month() + 1)}
+            allowClear={false}
+            style={{ width: 120 }}
+          />
+          <Button
+            icon={<SyncOutlined />}
+            onClick={handleInitMonth}
+            loading={initLoading}
+            disabled={initLoading || loading}
+          >
+            Khởi tạo tháng
+          </Button>
+          <Button icon={<SyncOutlined />} onClick={fetch} loading={loading} disabled={initLoading}>
+            Làm mới
+          </Button>
+          <ExportMenuButton
+            onPrint={handleExportPDF}
+            onExcel={handleExportExcel}
+            onPdf={handleExportPDF}
+          />
+        </div>
+      )}
+
+      {isMobile && (
+        <>
+          <div className="mnt-m-toolbar">
+            <div className="mnt-m-toolbar-row">
+              <DatePicker
+                picker="month"
+                value={dayjs(`${year}-${month}-01`)}
+                format="MM/YYYY"
+                onChange={v => v && onMonthChange(v.year(), v.month() + 1)}
+                allowClear={false}
+                style={{ width: 110 }}
+                size="small"
+              />
+              <Badge count={filterDept ? 1 : 0} size="small" offset={[-4, 4]}>
+                <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)} size="small">
+                  Lọc
+                </Button>
+              </Badge>
+              <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+                <Tooltip title="Khởi tạo tháng">
+                  <Button
+                    icon={<SyncOutlined />}
+                    onClick={handleInitMonth}
+                    loading={initLoading}
+                    disabled={initLoading || loading}
+                    className="mnt-m-btn-icon"
+                    aria-label="Khởi tạo tháng"
+                    size="small"
+                  />
+                </Tooltip>
+                <Tooltip title="Làm mới">
+                  <Button
+                    icon={<SyncOutlined />}
+                    onClick={fetch}
+                    loading={loading}
+                    disabled={initLoading}
+                    className="mnt-m-btn-icon mnt-m-btn-reload"
+                    aria-label="Làm mới"
+                    size="small"
+                  />
+                </Tooltip>
+                <ExportMenuButton
+                  iconOnly
+                  onPrint={handleExportPDF}
+                  onExcel={handleExportExcel}
+                  onPdf={handleExportPDF}
+                />
+              </div>
+            </div>
+          </div>
+          <MaintenanceFilterDrawer
+            open={filterOpen}
+            onClose={() => setFilterOpen(false)}
+            activeCount={filterDept ? 1 : 0}
+            onClear={() => setFilterDept('')}
+          >
+            <div className="mnt-m-filter-field">
+              <label>Phòng ban</label>
+              <Select
+                placeholder="Tất cả phòng ban"
+                allowClear
+                style={{ width: '100%' }}
+                value={filterDept || undefined}
+                onChange={v => setFilterDept(v || '')}
+              >
+                {departments.map(d => <Option key={d.name} value={d.name}>{d.name}</Option>)}
+              </Select>
+            </div>
+          </MaintenanceFilterDrawer>
+        </>
+      )}
 
       <Table
         rowKey="key"
@@ -613,7 +692,7 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
         loading={loading}
         pagination={false}
         scroll={{ x: EMP_COL_WIDTH + daysInMonth * DAY_COL_WIDTH + TOTAL_COL_WIDTH }}
-        sticky={{ offsetHeader: 64 }}
+        sticky={{ offsetHeader: isMobile ? 0 : 64 }}
         size="small"
         bordered
         className="attendance-matrix"
@@ -634,6 +713,9 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
         .attendance-matrix .ant-table-tbody > tr > td.attendance-today-col {
           background: #fffbe6 !important;
           box-shadow: inset 1px 0 0 rgba(250, 140, 22, 0.35), inset -1px 0 0 rgba(250, 140, 22, 0.35);
+        }
+        .attendance-matrix .ant-table-container {
+          overflow-x: auto !important;
         }
       `}</style>
     </div>

@@ -24,11 +24,13 @@ const BuildingFormModal = ({
   systemTypeOptions = [],
   onCancel,
   onOk,
+  isMobile = false,
 }) => {
   const categories = getCategoriesFromTree(buildingsTree)
 
   return (
     <Drawer
+      className="mnt-form-drawer"
       title={
         <Space>
           {formType === 'category' && <FolderOutlined style={{ color: '#1890ff' }} />}
@@ -41,7 +43,7 @@ const BuildingFormModal = ({
       }
       open={open}
       onClose={onCancel}
-      width="min(700px, 96vw)"
+      width={isMobile ? '100%' : 'min(700px, 96vw)'}
       destroyOnClose
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>

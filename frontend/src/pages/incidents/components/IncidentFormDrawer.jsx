@@ -10,6 +10,7 @@ import {
   Space,
 } from 'antd'
 import { SaveOutlined } from '@ant-design/icons'
+import useIsMobile from '../../../hooks/useIsMobile'
 import { PRIORITY_OPTIONS } from '../utils'
 
 const { TextArea } = Input
@@ -34,6 +35,7 @@ export default function IncidentFormDrawer({
   onBuildingChange,
   onSystemChange,
 }) {
+  const isMobile = useIsMobile()
   const isEdit = !!selectedIncident?.id
   const title = isEdit ? 'Sửa sự cố' : 'Ghi nhận sự cố mới'
 
@@ -42,9 +44,9 @@ export default function IncidentFormDrawer({
       title={title}
       open={open}
       onClose={onClose}
-      width={560}
+      width={isMobile ? '100%' : 560}
       destroyOnClose={false}
-      className="incident-form-drawer"
+      className="incident-form-drawer mnt-form-drawer"
       footer={(
         <div className="incident-drawer-footer">
           <Space>

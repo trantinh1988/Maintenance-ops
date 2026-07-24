@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Drawer, Form, message, Space, Spin, Tooltip } from 'antd'
-import { ClearOutlined, LinkOutlined } from '@ant-design/icons'
+import {
+  ClearOutlined,
+  LinkOutlined,
+} from '@ant-design/icons'
 import api, { getResponseData } from '../../utils/api'
 import { useModulePermission } from '../../hooks/useModulePermission'
 import BuildingsPageShell from './components/BuildingsPageShell'
@@ -32,6 +35,7 @@ import {
   filtersEqual,
 } from './utils/urlSelection'
 import './buildings.css'
+import '../Maintenance/maintenance.css'
 
 const EMPTY_FILTERS = { category: null, zone: null, building: null }
 
@@ -519,6 +523,7 @@ const BuildingsPage = () => {
   const handleSelectCategory = (id) => {
     // Toggle off when clicking the active category
     handleFilterChange('category', filters.category === id ? null : id)
+    if (isMobile) setNavDrawerOpen(false)
   }
 
   const handleSelectZone = (id) => {
@@ -619,16 +624,18 @@ const BuildingsPage = () => {
         canEdit={canEdit}
         canDelete={canDelete}
       />
-      <ZoneColumn
-        zones={zones}
-        selectedZoneId={filters.zone}
-        selectedCategoryId={filters.category}
-        onSelect={handleSelectZone}
-        onEdit={handleEditZone}
-        onDelete={handleDelete}
-        canEdit={canEdit}
-        canDelete={canDelete}
-      />
+      {!isMobile && (
+        <ZoneColumn
+          zones={zones}
+          selectedZoneId={filters.zone}
+          selectedCategoryId={filters.category}
+          onSelect={handleSelectZone}
+          onEdit={handleEditZone}
+          onDelete={handleDelete}
+          canEdit={canEdit}
+          canDelete={canDelete}
+        />
+      )}
     </>
   )
 
@@ -640,6 +647,10 @@ const BuildingsPage = () => {
       hasCategory={!!filters.category}
       hasZone={!!filters.zone}
       selectionLabel={selectionLabel}
+      categoryName={selectedCategoryNode?.name || ''}
+      zones={zones}
+      selectedZoneId={filters.zone}
+      onSelectZone={handleSelectZone}
       onOpenNav={isMobile ? () => setNavDrawerOpen(true) : undefined}
       onRowClick={handleBuildingRowClick}
       onShowModal={handleShowModal}
@@ -649,6 +660,7 @@ const BuildingsPage = () => {
       canCreate={canCreate}
       canEdit={canEdit}
       canDelete={canDelete}
+      isMobile={isMobile}
     />
   )
 
@@ -666,27 +678,31 @@ const BuildingsPage = () => {
 
   return (
     <BuildingsPageShell
+      className={isMobile ? 'buildings-page--mobile' : ''}
       extra={
         <>
           <Drawer
-            title="Danh mục / Khu vực"
-            placement="left"
-            width={Math.min(420, typeof window !== 'undefined' ? window.innerWidth - 24 : 420)}
+            title="Chọn danh mục"
+            placement="bottom"
+            height="auto"
             open={isMobile && navDrawerOpen}
             onClose={() => setNavDrawerOpen(false)}
-            className="buildings-nav-drawer"
+            className="buildings-nav-drawer mnt-m-filter-drawer"
+            styles={{
+              body: { paddingBottom: 16, maxHeight: '75vh', overflowY: 'auto' },
+            }}
             destroyOnClose={false}
           >
             <div className="buildings-split__nav buildings-split__nav--drawer">{navColumns}</div>
           </Drawer>
 
           <Drawer
+            className="buildings-detail-drawer mnt-form-drawer"
             title={selectedBuilding?.name || 'Chi tiết công trình'}
             placement="right"
-            width={Math.min(420, typeof window !== 'undefined' ? window.innerWidth - 24 : 420)}
+            width={isMobile ? '100%' : Math.min(420, typeof window !== 'undefined' ? window.innerWidth - 24 : 420)}
             open={isMobile && detailOpen}
             onClose={handleCloseDetail}
-            className="buildings-detail-drawer"
             destroyOnClose={false}
           >
             <BuildingDetailPanel {...detailPanelProps} showHeader={false} />
@@ -706,6 +722,7 @@ const BuildingsPage = () => {
             systemTypeOptions={getModalSystemTypeOptions()}
             onCancel={handleCancelModal}
             onOk={handleSaveBuilding}
+            isMobile={isMobile}
           />
         </>
       }
@@ -713,7 +730,7 @@ const BuildingsPage = () => {
       <div className="buildings-page__toolbar">
         <StatsSummary buildings={buildings} />
         <Space wrap size={8} className="buildings-tab-actions">
-          {hasSelection && (
+          {hasSelection && !isMobile && (
             <>
               <Tooltip title="Sao chép URL kèm selection hiện tại">
                 <Button size="small" icon={<LinkOutlined />} onClick={handleCopyLink}>
@@ -729,7 +746,7 @@ const BuildingsPage = () => {
               </Button>
             </>
           )}
-          <QuickAddButtons canCreate={canCreate} onShowModal={handleShowModal} />
+          {!isMobile && <QuickAddButtons canCreate={canCreate} onShowModal={handleShowModal} />}
         </Space>
       </div>
 

@@ -15,6 +15,8 @@ import {
   Tooltip,
   Empty,
   message,
+  Badge,
+  Spin,
 } from 'antd'
 import {
   PlusOutlined,
@@ -30,6 +32,9 @@ import api, { getResponseData, getAllPaginatedData } from '../../utils/api'
 import { filterTechDepartmentUsers } from '../../utils/rolePermissions'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../Maintenance/hooks'
+import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
+import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
+import useIsMobile from '../../hooks/useIsMobile'
 import ModuleActionBar from '../../components/incidentsRepairs/ModuleActionBar'
 import AdvancedFilterPanel from '../../components/incidentsRepairs/AdvancedFilterPanel'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
@@ -40,6 +45,7 @@ import {
 } from '../../constants/incidentRepairLabels'
 import { useModulePermission } from '../../hooks/useModulePermission'
 import RepairDrawer from './components/RepairDrawer'
+import RepairsMobileList from './components/mobile/RepairsMobileList'
 import {
   exportRepairsListExcel,
   exportRepairsListPdf,
@@ -51,6 +57,7 @@ import {
   getRepairTitle,
 } from './utils'
 import './repairs.css'
+import '../Maintenance/maintenance.css'
 
 const VALID_REPAIR_STATUSES = Object.keys(REPAIR_STATUS_LABELS)
 
@@ -93,6 +100,8 @@ function parseOperatingYearFromSearchParams(searchParams, fallback) {
 }
 
 const RepairsPage = () => {
+  const isMobile = useIsMobile()
+  const [filterOpen, setFilterOpen] = useState(false)
   const { canCreate, canEdit, canDelete } = useModulePermission('repairs')
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
@@ -550,187 +559,347 @@ const RepairsPage = () => {
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
 
+  const activeFilterCount = useMemo(() => {
+    let n = 0
+    if (filters.start_date && filters.end_date) n += 1
+    if (filters.status) n += 1
+    if (filters.building_name) n += 1
+    if (filters.title || titleInput?.trim()) n += 1
+    if (filters.repair_location) n += 1
+    if (filters.focus_id != null && filters.focus_id !== '') n += 1
+    return n
+  }, [filters, titleInput])
+
+  const clearRepairFilters = () => {
+    setFilters({})
+    setTitleInput('')
+  }
+
+  const paginationBar = (
+    <ListPaginationBar
+      totalCount={totalCount}
+      current={pagination.current}
+      pageSize={pagination.pageSize}
+      totalPages={totalPages}
+      noun="bản ghi"
+      emptyLabel="Không có sửa chữa nào"
+      onPageSizeChange={(size) => handlePageChange(1, size)}
+      onPrev={() => handlePageChange(pagination.current - 1)}
+      onNext={() => handlePageChange(pagination.current + 1)}
+    />
+  )
+
+  const filterFields = (
+    <>
+      <div className="mnt-m-filter-field">
+        <label>Khoảng ngày</label>
+        <DatePicker.RangePicker
+          placeholder={['Từ ngày', 'Đến ngày']}
+          style={{ width: '100%' }}
+          value={
+            filters.start_date && filters.end_date
+              ? [dayjs(filters.start_date), dayjs(filters.end_date)]
+              : null
+          }
+          onChange={(dates) => {
+            if (dates?.[0] && dates?.[1]) {
+              setFilters((prev) => ({
+                ...prev,
+                start_date: dates[0].format('YYYY-MM-DD'),
+                end_date: dates[1].format('YYYY-MM-DD'),
+                focus_id: null,
+              }))
+            } else {
+              setFilters((prev) => ({ ...prev, start_date: null, end_date: null, focus_id: null }))
+            }
+          }}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Trạng thái</label>
+        <Select
+          placeholder="Trạng thái"
+          allowClear
+          style={{ width: '100%' }}
+          value={filters.status}
+          onChange={(v) => setFilters((prev) => ({ ...prev, status: v || null, focus_id: null }))}
+          options={statusFilterOptions}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Công trình</label>
+        <Select
+          placeholder="Công trình"
+          allowClear
+          showSearch
+          style={{ width: '100%' }}
+          value={filters.building_name}
+          onChange={(v) => setFilters((prev) => ({ ...prev, building_name: v || null, focus_id: null }))}
+          options={buildingNames.map((name) => ({ label: name, value: name }))}
+          filterOption={(input, option) =>
+            (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+          }
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Tiêu đề</label>
+        <Input
+          placeholder="Tiêu đề"
+          allowClear
+          value={titleInput}
+          onChange={(e) => setTitleInput(e.target.value)}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Nơi SC</label>
+        <Select
+          placeholder="Nơi SC"
+          allowClear
+          style={{ width: '100%' }}
+          value={filters.repair_location}
+          onChange={(v) => setFilters((prev) => ({ ...prev, repair_location: v || null, focus_id: null }))}
+          options={REPAIR_LOCATION_OPTIONS}
+        />
+      </div>
+    </>
+  )
+
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
       <Card
         className="fade-in glass"
         style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
       >
-        <ModuleActionBar
-          left={(
-            <>
-              {canCreate && (
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={openCreate}
-                  className="page-pill-btn page-pill-btn-add btn-ripple"
-                >
-                  Thêm sửa chữa
-                </Button>
+        {isMobile ? (
+          <>
+            <div className="mnt-m-toolbar">
+              <div className="mnt-m-toolbar-row">
+                {canCreate && (
+                  <Tooltip title="Thêm">
+                    <Button
+                      type="primary"
+                      icon={<PlusOutlined />}
+                      onClick={openCreate}
+                      className="mnt-m-btn-icon mnt-m-btn-add"
+                      aria-label="Thêm"
+                    />
+                  </Tooltip>
+                )}
+                <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+                  <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                    Lọc
+                  </Button>
+                </Badge>
+                <Select
+                  value={activeOperatingYear}
+                  onChange={setActiveOperatingYear}
+                  style={{ minWidth: 96, flex: '0 0 auto' }}
+                  options={yearOptions}
+                />
+                <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+                  <Tooltip title="Làm mới">
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={() => fetchRepairs(true, pagination.current, pagination.pageSize, true)}
+                      className="mnt-m-btn-icon mnt-m-btn-reload"
+                      aria-label="Làm mới"
+                    />
+                  </Tooltip>
+                  <ExportMenuButton
+                    iconOnly
+                    onPrint={() => handleExportRepairs('print')}
+                    onExcel={() => handleExportRepairs('excel')}
+                    onPdf={() => handleExportRepairs('pdf')}
+                    loading={exportLoading}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <MaintenanceFilterDrawer
+              open={filterOpen}
+              onClose={() => setFilterOpen(false)}
+              activeCount={activeFilterCount}
+              onClear={clearRepairFilters}
+            >
+              {filterFields}
+            </MaintenanceFilterDrawer>
+
+            <Spin spinning={loading}>
+              <RepairsMobileList
+                items={repairs}
+                canDelete={canDelete}
+                getTitle={getRepairTitle}
+                onOpen={openRepair}
+                onDelete={(record) => handleDelete(record?.id ?? record)}
+              />
+            </Spin>
+            {paginationBar}
+          </>
+        ) : (
+          <>
+            <ModuleActionBar
+              left={(
+                <>
+                  {canCreate && (
+                    <Button
+                      type="primary"
+                      icon={<PlusOutlined />}
+                      onClick={openCreate}
+                      className="page-pill-btn page-pill-btn-add btn-ripple"
+                    >
+                      Thêm sửa chữa
+                    </Button>
+                  )}
+                  <Button
+                    icon={<FilterOutlined />}
+                    onClick={() => setFilterVisible((v) => !v)}
+                    className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+                  >
+                    Bộ lọc
+                  </Button>
+                  <Button
+                    icon={<ReloadOutlined />}
+                    onClick={() => fetchRepairs(true, pagination.current, pagination.pageSize)}
+                    className="page-pill-btn page-pill-btn-reload btn-ripple"
+                  >
+                    Làm mới
+                  </Button>
+                </>
               )}
-              <Button
-                icon={<FilterOutlined />}
-                onClick={() => setFilterVisible((v) => !v)}
-                className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-              >
-                Bộ lọc
-              </Button>
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={() => fetchRepairs(true, pagination.current, pagination.pageSize)}
-                className="page-pill-btn page-pill-btn-reload btn-ripple"
-              >
-                Làm mới
-              </Button>
-            </>
-          )}
-          center={(
-            <>
-              <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-              <Select
-                value={activeOperatingYear}
-                onChange={setActiveOperatingYear}
-                style={{ minWidth: 130 }}
-                options={yearOptions}
-              />
-            </>
-          )}
-          right={(
-            <>
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<PrinterOutlined />}
-                loading={exportLoading}
-                onClick={() => handleExportRepairs('print')}
-              >
-                In
-              </Button>
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<FileExcelOutlined />}
-                loading={exportLoading}
-                onClick={() => handleExportRepairs('excel')}
-              >
-                Xuất Excel
-              </Button>
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<FilePdfOutlined />}
-                loading={exportLoading}
-                onClick={() => handleExportRepairs('pdf')}
-              >
-                Xuất PDF
-              </Button>
-            </>
-          )}
-        />
+              center={(
+                <>
+                  <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+                  <Select
+                    value={activeOperatingYear}
+                    onChange={setActiveOperatingYear}
+                    style={{ minWidth: 130 }}
+                    options={yearOptions}
+                  />
+                </>
+              )}
+              right={(
+                <>
+                  <Button
+                    className="page-pill-btn page-pill-btn-export btn-ripple"
+                    icon={<PrinterOutlined />}
+                    loading={exportLoading}
+                    onClick={() => handleExportRepairs('print')}
+                  >
+                    In
+                  </Button>
+                  <Button
+                    className="page-pill-btn page-pill-btn-export btn-ripple"
+                    icon={<FileExcelOutlined />}
+                    loading={exportLoading}
+                    onClick={() => handleExportRepairs('excel')}
+                  >
+                    Xuất Excel
+                  </Button>
+                  <Button
+                    className="page-pill-btn page-pill-btn-export btn-ripple"
+                    icon={<FilePdfOutlined />}
+                    loading={exportLoading}
+                    onClick={() => handleExportRepairs('pdf')}
+                  >
+                    Xuất PDF
+                  </Button>
+                </>
+              )}
+            />
 
-        <AdvancedFilterPanel visible={filterVisible}>
-          <Row gutter={[12, 12]} align="middle">
-            <Col xs={24} sm={12} md={6}>
-              <DatePicker.RangePicker
-                placeholder={['Từ ngày', 'Đến ngày']}
-                style={{ width: '100%' }}
-                value={
-                  filters.start_date && filters.end_date
-                    ? [dayjs(filters.start_date), dayjs(filters.end_date)]
-                    : null
-                }
-                onChange={(dates) => {
-                  if (dates?.[0] && dates?.[1]) {
-                    setFilters((prev) => ({
-                      ...prev,
-                      start_date: dates[0].format('YYYY-MM-DD'),
-                      end_date: dates[1].format('YYYY-MM-DD'),
-                      focus_id: null,
-                    }))
-                  } else {
-                    setFilters((prev) => ({ ...prev, start_date: null, end_date: null, focus_id: null }))
-                  }
-                }}
-              />
-            </Col>
-            <Col xs={12} sm={8} md={4}>
-              <Select
-                placeholder="Trạng thái"
-                allowClear
-                style={{ width: '100%' }}
-                value={filters.status}
-                onChange={(v) => setFilters((prev) => ({ ...prev, status: v || null, focus_id: null }))}
-                options={statusFilterOptions}
-              />
-            </Col>
-            <Col xs={12} sm={8} md={4}>
-              <Select
-                placeholder="Công trình"
-                allowClear
-                showSearch
-                style={{ width: '100%' }}
-                value={filters.building_name}
-                onChange={(v) => setFilters((prev) => ({ ...prev, building_name: v || null, focus_id: null }))}
-                options={buildingNames.map((name) => ({ label: name, value: name }))}
-                filterOption={(input, option) =>
-                  (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-                }
-              />
-            </Col>
-            <Col xs={12} sm={8} md={4}>
-              <Input
-                placeholder="Tiêu đề"
-                allowClear
-                value={titleInput}
-                onChange={(e) => setTitleInput(e.target.value)}
-              />
-            </Col>
-            <Col xs={12} sm={8} md={3}>
-              <Select
-                placeholder="Nơi SC"
-                allowClear
-                style={{ width: '100%' }}
-                value={filters.repair_location}
-                onChange={(v) => setFilters((prev) => ({ ...prev, repair_location: v || null, focus_id: null }))}
-                options={REPAIR_LOCATION_OPTIONS}
-              />
-            </Col>
-            <Col xs={12} sm={8} md={3}>
-              <Button
-                onClick={() => {
-                  setFilters({})
-                  setTitleInput('')
-                }}
-              >
-                Xóa bộ lọc
-              </Button>
-            </Col>
-          </Row>
-        </AdvancedFilterPanel>
+            <AdvancedFilterPanel visible={filterVisible}>
+              <Row gutter={[12, 12]} align="middle">
+                <Col xs={24} sm={12} md={6}>
+                  <DatePicker.RangePicker
+                    placeholder={['Từ ngày', 'Đến ngày']}
+                    style={{ width: '100%' }}
+                    value={
+                      filters.start_date && filters.end_date
+                        ? [dayjs(filters.start_date), dayjs(filters.end_date)]
+                        : null
+                    }
+                    onChange={(dates) => {
+                      if (dates?.[0] && dates?.[1]) {
+                        setFilters((prev) => ({
+                          ...prev,
+                          start_date: dates[0].format('YYYY-MM-DD'),
+                          end_date: dates[1].format('YYYY-MM-DD'),
+                          focus_id: null,
+                        }))
+                      } else {
+                        setFilters((prev) => ({ ...prev, start_date: null, end_date: null, focus_id: null }))
+                      }
+                    }}
+                  />
+                </Col>
+                <Col xs={12} sm={8} md={4}>
+                  <Select
+                    placeholder="Trạng thái"
+                    allowClear
+                    style={{ width: '100%' }}
+                    value={filters.status}
+                    onChange={(v) => setFilters((prev) => ({ ...prev, status: v || null, focus_id: null }))}
+                    options={statusFilterOptions}
+                  />
+                </Col>
+                <Col xs={12} sm={8} md={4}>
+                  <Select
+                    placeholder="Công trình"
+                    allowClear
+                    showSearch
+                    style={{ width: '100%' }}
+                    value={filters.building_name}
+                    onChange={(v) => setFilters((prev) => ({ ...prev, building_name: v || null, focus_id: null }))}
+                    options={buildingNames.map((name) => ({ label: name, value: name }))}
+                    filterOption={(input, option) =>
+                      (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+                    }
+                  />
+                </Col>
+                <Col xs={12} sm={8} md={4}>
+                  <Input
+                    placeholder="Tiêu đề"
+                    allowClear
+                    value={titleInput}
+                    onChange={(e) => setTitleInput(e.target.value)}
+                  />
+                </Col>
+                <Col xs={12} sm={8} md={3}>
+                  <Select
+                    placeholder="Nơi SC"
+                    allowClear
+                    style={{ width: '100%' }}
+                    value={filters.repair_location}
+                    onChange={(v) => setFilters((prev) => ({ ...prev, repair_location: v || null, focus_id: null }))}
+                    options={REPAIR_LOCATION_OPTIONS}
+                  />
+                </Col>
+                <Col xs={12} sm={8} md={3}>
+                  <Button onClick={clearRepairFilters}>
+                    Xóa bộ lọc
+                  </Button>
+                </Col>
+              </Row>
+            </AdvancedFilterPanel>
 
-        <Table
-          className="repairs-page-table"
-          columns={columns}
-          dataSource={repairs}
-          loading={loading}
-          sticky={{ offsetHeader: 64 }}
-          rowKey="id"
-          tableLayout="fixed"
-          pagination={false}
-          onRow={(record) => ({
-            onClick: () => openRepair(record),
-          })}
-          locale={{ emptyText: <Empty description="Không có dữ liệu sửa chữa" /> }}
-        />
-        <ListPaginationBar
-          totalCount={totalCount}
-          current={pagination.current}
-          pageSize={pagination.pageSize}
-          totalPages={totalPages}
-          noun="bản ghi"
-          emptyLabel="Không có sửa chữa nào"
-          onPageSizeChange={(size) => handlePageChange(1, size)}
-          onPrev={() => handlePageChange(pagination.current - 1)}
-          onNext={() => handlePageChange(pagination.current + 1)}
-        />
+            <Table
+              className="repairs-page-table"
+              columns={columns}
+              dataSource={repairs}
+              loading={loading}
+              sticky={{ offsetHeader: 64 }}
+              rowKey="id"
+              tableLayout="fixed"
+              pagination={false}
+              onRow={(record) => ({
+                onClick: () => openRepair(record),
+              })}
+              locale={{ emptyText: <Empty description="Không có dữ liệu sửa chữa" /> }}
+            />
+            {paginationBar}
+          </>
+        )}
       </Card>
 
       <RepairDrawer

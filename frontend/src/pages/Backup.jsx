@@ -6,6 +6,7 @@ import {
   Space,
   Tag,
   Modal,
+  Drawer,
   Form,
   message,
   Popconfirm,
@@ -33,11 +34,15 @@ import {
   HistoryOutlined,
   ScheduleOutlined,
   SaveOutlined,
+  ReloadOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getResponseObject } from '../utils/api'
 import dayjs from 'dayjs'
 import customParseFormat from 'dayjs/plugin/customParseFormat'
 import { useModulePermission } from '../hooks/useModulePermission'
+import useIsMobile from '../hooks/useIsMobile'
+import BackupMobileList from './backup/components/mobile/BackupMobileList'
+import './Maintenance/maintenance.css'
 
 dayjs.extend(customParseFormat)
 
@@ -73,7 +78,22 @@ const getBackupDescriptionLabel = (record) => {
   return 'Manual backup'
 }
 
+const RESTORE_CONFIRM = (
+  <div>
+    <p style={{ marginBottom: 8, fontWeight: 'bold', color: '#ff4d4f' }}>
+      ⚠️ Cảnh báo: Hành động này sẽ thay thế toàn bộ dữ liệu hiện tại!
+    </p>
+    <p style={{ marginBottom: 4 }}>• Dữ liệu hiện tại sẽ bị ghi đè</p>
+    <p style={{ marginBottom: 4 }}>• Hãy đảm bảo bạn đã tạo backup dữ liệu hiện tại trước</p>
+    <p style={{ marginBottom: 0 }}>• Server có thể cần khởi động lại sau khi restore</p>
+    <p style={{ marginTop: 8, fontWeight: 'bold' }}>
+      Bạn có chắc chắn muốn tiếp tục?
+    </p>
+  </div>
+)
+
 const Backup = () => {
+  const isMobile = useIsMobile()
   const { canCreate, canDelete } = useModulePermission('system_backup')
   const [backups, setBackups] = useState([])
   const [loading, setLoading] = useState(false)
@@ -83,7 +103,6 @@ const Backup = () => {
   const [detailModalVisible, setDetailModalVisible] = useState(false)
   const [uploadModalVisible, setUploadModalVisible] = useState(false)
   const [selectedBackup, setSelectedBackup] = useState(null)
-  const [form] = Form.useForm()
   const [uploadForm] = Form.useForm()
   const [autoSettings, setAutoSettings] = useState(null)
   const [autoSettingsLoading, setAutoSettingsLoading] = useState(false)
@@ -268,14 +287,13 @@ const Backup = () => {
       const response = await api.post(`/backups/${backupId}/restore/`)
       const data = getResponseData(response)
       const detail = data?.detail || response.data?.detail || 'Khôi phục dữ liệu thành công!'
-      
+
       message.success(detail, 5)
-      
-      // Nếu restore SQLite database, cảnh báo cần restart server
+
       if (detail.includes('khởi động lại server') || detail.includes('restart')) {
         message.warning('Vui lòng khởi động lại server để áp dụng thay đổi!', 8)
       }
-      
+
       fetchBackups()
     } catch (error) {
       console.error('Error restoring backup:', error)
@@ -289,65 +307,40 @@ const Backup = () => {
   const handleRestoreFromFile = async (file) => {
     try {
       setRestoringFromFile(true)
-      
-      // Kiểm tra file hợp lệ
+
       if (!file) {
         message.error('Vui lòng chọn file backup')
         return
       }
-      
-      console.log('[RESTORE] File object:', file)
-      console.log('[RESTORE] File name:', file.name)
-      console.log('[RESTORE] File size:', file.size)
-      console.log('[RESTORE] File type:', file.type)
-      
-      // Kiểm tra định dạng file
+
       if (!file.name || !file.name.toLowerCase().endsWith('.zip')) {
         message.error('File phải có định dạng .zip')
         return
       }
-      
+
       const formData = new FormData()
       formData.append('file', file)
-      
-      // Debug: Kiểm tra FormData
-      console.log('[RESTORE] FormData created')
-      for (let pair of formData.entries()) {
-        console.log('[RESTORE] FormData entry:', pair[0], pair[1])
-      }
-      
-      // KHÔNG set Content-Type header - axios sẽ tự động set với boundary phù hợp
-      console.log('[RESTORE] Sending request to /backups/restore_from_file/')
+
       const response = await api.post('/backups/restore_from_file/', formData, {
         headers: {
-          // Xóa Content-Type để axios tự động set multipart/form-data với boundary
           'Content-Type': undefined,
         },
-        onUploadProgress: (progressEvent) => {
-          const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total)
-          console.log('[RESTORE] Upload progress:', percentCompleted + '%')
-        }
       })
-      
-      console.log('[RESTORE] Response received:', response)
+
       const data = response.data
       const detail = data?.detail || 'Khôi phục dữ liệu từ file thành công!'
-      
+
       message.success(detail, 5)
-      
-      // Nếu restore SQLite database, cảnh báo cần restart server
+
       if (detail.includes('khởi động lại server') || detail.includes('restart')) {
         message.warning('Vui lòng khởi động lại server để áp dụng thay đổi!', 8)
       }
-      
+
       setUploadModalVisible(false)
       uploadForm.resetFields()
       fetchBackups()
     } catch (error) {
       console.error('[RESTORE] Error restoring from file:', error)
-      console.error('[RESTORE] Error response:', error.response)
-      console.error('[RESTORE] Error data:', error.response?.data)
-      console.error('[RESTORE] Error status:', error.response?.status)
       const errorMsg = error.response?.data?.detail || error.response?.data?.message || error.message || 'Lỗi khi khôi phục dữ liệu từ file'
       message.error(errorMsg, 5)
     } finally {
@@ -395,7 +388,6 @@ const Backup = () => {
       message.error('Lỗi khi tải thông tin backup')
     }
   }
-
 
   const getStatusTag = (status) => {
     const statusMap = {
@@ -494,19 +486,7 @@ const Backup = () => {
               </Tooltip>
               <Popconfirm
                 title="Xác nhận khôi phục dữ liệu"
-                description={
-                  <div>
-                    <p style={{ marginBottom: 8, fontWeight: 'bold', color: '#ff4d4f' }}>
-                      ⚠️ Cảnh báo: Hành động này sẽ thay thế toàn bộ dữ liệu hiện tại!
-                    </p>
-                    <p style={{ marginBottom: 4 }}>• Dữ liệu hiện tại sẽ bị ghi đè</p>
-                    <p style={{ marginBottom: 4 }}>• Hãy đảm bảo bạn đã tạo backup dữ liệu hiện tại trước</p>
-                    <p style={{ marginBottom: 0 }}>• Server có thể cần khởi động lại sau khi restore</p>
-                    <p style={{ marginTop: 8, fontWeight: 'bold' }}>
-                      Bạn có chắc chắn muốn tiếp tục?
-                    </p>
-                  </div>
-                }
+                description={RESTORE_CONFIRM}
                 onConfirm={() => handleRestore(record.id)}
                 okText="Khôi phục"
                 cancelText="Hủy"
@@ -585,48 +565,244 @@ const Backup = () => {
     },
   ]
 
-  return (
-    <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Thao tác chính */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 16,
-          flexWrap: 'wrap',
-          marginBottom: 16,
-        }}
-      >
-        <div>
-          <div style={{ fontSize: 16, fontWeight: 600, color: 'rgba(0,0,0,0.88)' }}>
-            Quản lý Backup
-          </div>
-          <div style={{ fontSize: 13, color: 'rgba(0,0,0,0.45)', marginTop: 2 }}>
-            Sao lưu thủ công, khôi phục và cấu hình lịch tự động
-          </div>
-        </div>
-        <Space wrap>
-          {canCreate && (
+  const closeDetail = () => {
+    setDetailModalVisible(false)
+    setSelectedBackup(null)
+  }
+
+  const closeUpload = () => {
+    setUploadModalVisible(false)
+    uploadForm.resetFields()
+  }
+
+  const detailContent = selectedBackup && (
+    <Descriptions bordered column={1} size={isMobile ? 'small' : 'middle'}>
+      <Descriptions.Item label="Tên file">
+        {selectedBackup.filename || `backup_${selectedBackup.id}.zip`}
+      </Descriptions.Item>
+      <Descriptions.Item label="Kích thước">
+        {formatFileSize(selectedBackup.file_size)}
+      </Descriptions.Item>
+      <Descriptions.Item label="Ngày tạo">
+        {selectedBackup.created_at
+          ? dayjs(selectedBackup.created_at).format('DD/MM/YYYY HH:mm:ss')
+          : '-'}
+      </Descriptions.Item>
+      <Descriptions.Item label="Trạng thái">
+        {getStatusTag(selectedBackup.status)}
+      </Descriptions.Item>
+      <Descriptions.Item label="Mô tả">
+        {getBackupDescriptionLabel(selectedBackup)}
+      </Descriptions.Item>
+      {selectedBackup.status === 'completed' && (
+        <Descriptions.Item label="Thao tác">
+          <Space wrap>
             <Button
               type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleCreateBackup}
-              loading={creating}
+              icon={<DownloadOutlined />}
+              onClick={() =>
+                handleDownload(selectedBackup.id, selectedBackup.filename)
+              }
             >
-              Tạo Backup
+              Tải xuống
             </Button>
-          )}
-          <Button
-            icon={<CloudUploadOutlined />}
-            onClick={() => setUploadModalVisible(true)}
-          >
-            Restore từ File
-          </Button>
-        </Space>
-      </div>
+            <Popconfirm
+              title="Xác nhận khôi phục dữ liệu"
+              description={RESTORE_CONFIRM}
+              onConfirm={() => handleRestore(selectedBackup.id)}
+              okText="Khôi phục"
+              cancelText="Hủy"
+              okButtonProps={{ danger: true }}
+              width={400}
+            >
+              <Button
+                danger
+                icon={<CloudUploadOutlined />}
+                loading={restoring}
+              >
+                Khôi phục
+              </Button>
+            </Popconfirm>
+          </Space>
+        </Descriptions.Item>
+      )}
+    </Descriptions>
+  )
 
-      {/* Thống kê */}
+  const uploadFormContent = (
+    <>
+      <Alert
+        message="Lưu ý quan trọng"
+        description={
+          <div>
+            <p style={{ marginBottom: 8, fontWeight: 'bold', color: '#ff4d4f' }}>
+              ⚠️ Cảnh báo: Hành động này sẽ thay thế toàn bộ dữ liệu hiện tại!
+            </p>
+            <p style={{ marginBottom: 4 }}>• Dữ liệu hiện tại sẽ bị ghi đè</p>
+            <p style={{ marginBottom: 4 }}>• Hãy đảm bảo bạn đã tạo backup dữ liệu hiện tại trước</p>
+            <p style={{ marginBottom: 4 }}>• File phải có định dạng .zip</p>
+            <p style={{ marginBottom: 0 }}>• Server có thể cần khởi động lại sau khi restore</p>
+          </div>
+        }
+        type="warning"
+        showIcon
+        style={{ marginBottom: 24 }}
+      />
+
+      <Form
+        form={uploadForm}
+        layout="vertical"
+        onFinish={(values) => {
+          const fileList = values.file || []
+          if (fileList.length === 0) {
+            message.error('Vui lòng chọn file backup')
+            return
+          }
+
+          const file = fileList[0]?.originFileObj || fileList[0]
+          if (file) {
+            handleRestoreFromFile(file)
+          } else {
+            message.error('Không thể đọc file. Vui lòng thử lại.')
+          }
+        }}
+      >
+        <Form.Item
+          name="file"
+          label="Chọn file backup (.zip)"
+          rules={[
+            {
+              required: true,
+              message: 'Vui lòng chọn file backup',
+            },
+            {
+              validator: (_, value) => {
+                if (!value || value.length === 0) {
+                  return Promise.reject('Vui lòng chọn file backup')
+                }
+                const file = value[0]?.originFileObj || value[0]
+                if (file && file.name && !file.name.toLowerCase().endsWith('.zip')) {
+                  return Promise.reject('File phải có định dạng .zip')
+                }
+                return Promise.resolve()
+              },
+            },
+          ]}
+          valuePropName="fileList"
+          getValueFromEvent={(e) => {
+            if (Array.isArray(e)) {
+              return e
+            }
+            return e?.fileList || []
+          }}
+        >
+          <Upload
+            accept=".zip"
+            maxCount={1}
+            beforeUpload={() => false}
+          >
+            <Button icon={<CloudUploadOutlined />}>Chọn file</Button>
+          </Upload>
+        </Form.Item>
+
+        <Form.Item>
+          <Space wrap>
+            <Button
+              type="primary"
+              danger
+              icon={<CloudUploadOutlined />}
+              htmlType="submit"
+              loading={restoringFromFile}
+            >
+              Khôi phục từ File
+            </Button>
+            <Button onClick={closeUpload}>
+              Hủy
+            </Button>
+          </Space>
+        </Form.Item>
+      </Form>
+    </>
+  )
+
+  return (
+    <div style={{ background: 'transparent', minHeight: '100%' }}>
+      {isMobile ? (
+        <div className="mnt-m-toolbar" style={{ marginBottom: 16 }}>
+          <div className="mnt-m-toolbar-row">
+            {canCreate && (
+              <Tooltip title="Tạo Backup">
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={handleCreateBackup}
+                  loading={creating}
+                  className="mnt-m-btn-icon mnt-m-btn-add"
+                  aria-label="Tạo Backup"
+                />
+              </Tooltip>
+            )}
+            <Tooltip title="Restore từ File">
+              <Button
+                icon={<CloudUploadOutlined />}
+                onClick={() => setUploadModalVisible(true)}
+                className="mnt-m-btn-icon mnt-m-btn-print"
+                aria-label="Restore từ File"
+              />
+            </Tooltip>
+            <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+              <Tooltip title="Làm mới">
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={fetchBackups}
+                  loading={loading}
+                  className="mnt-m-btn-icon mnt-m-btn-reload"
+                  aria-label="Làm mới"
+                />
+              </Tooltip>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+            flexWrap: 'wrap',
+            marginBottom: 16,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 16, fontWeight: 600, color: 'rgba(0,0,0,0.88)' }}>
+              Quản lý Backup
+            </div>
+            <div style={{ fontSize: 13, color: 'rgba(0,0,0,0.45)', marginTop: 2 }}>
+              Sao lưu thủ công, khôi phục và cấu hình lịch tự động
+            </div>
+          </div>
+          <Space wrap>
+            {canCreate && (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={handleCreateBackup}
+                loading={creating}
+              >
+                Tạo Backup
+              </Button>
+            )}
+            <Button
+              icon={<CloudUploadOutlined />}
+              onClick={() => setUploadModalVisible(true)}
+            >
+              Restore từ File
+            </Button>
+          </Space>
+        </div>
+      )}
+
       <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
         {statCards.map((item) => (
           <Col xs={12} sm={6} key={item.title}>
@@ -645,7 +821,7 @@ const Backup = () => {
               <Statistic
                 title={item.title}
                 value={item.value}
-                valueStyle={item.valueStyle}
+                valueStyle={isMobile ? { ...item.valueStyle, fontSize: 16 } : item.valueStyle}
                 prefix={item.icon}
               />
             </Card>
@@ -653,13 +829,12 @@ const Backup = () => {
         ))}
       </Row>
 
-      {/* Cấu hình backup tự động */}
       <Card
         className="fade-in glass"
         style={{ ...cardStyle, marginBottom: 16 }}
         loading={autoSettingsLoading}
         title={
-          <Space size="middle">
+          <Space size="middle" wrap>
             <ScheduleOutlined style={{ color: '#722ed1' }} />
             <span style={{ fontWeight: 600 }}>Backup tự động</span>
             {autoSettings?.is_active ? (
@@ -675,8 +850,9 @@ const Backup = () => {
             icon={<SaveOutlined />}
             loading={autoSettingsSaving}
             onClick={handleSaveAutoSettings}
+            size={isMobile ? 'small' : 'middle'}
           >
-            Lưu cấu hình
+            {isMobile ? 'Lưu' : 'Lưu cấu hình'}
           </Button>
         }
       >
@@ -752,7 +928,6 @@ const Backup = () => {
         />
       </Card>
 
-      {/* Danh sách backup */}
       <Card
         className="fade-in glass"
         style={cardStyle}
@@ -762,210 +937,79 @@ const Backup = () => {
             <span style={{ fontWeight: 600 }}>Danh sách backup</span>
           </Space>
         }
-        styles={{ body: { padding: '0 0 8px' } }}
+        styles={{ body: { padding: isMobile ? '12px' : '0 0 8px' } }}
       >
-        <Table
-          columns={columns}
-          dataSource={backups}
-          loading={loading}
-          rowKey="id"
-          pagination={{
-            pageSize: 10,
-            showSizeChanger: true,
-            showTotal: (total) => `Tổng ${total} backup`,
-          }}
-        />
+        {isMobile ? (
+          <BackupMobileList
+            items={backups}
+            loading={loading}
+            restoring={restoring}
+            canDelete={canDelete}
+            onViewDetail={handleViewDetail}
+            onDownload={handleDownload}
+            onRestore={handleRestore}
+            onDelete={handleDelete}
+          />
+        ) : (
+          <Table
+            columns={columns}
+            dataSource={backups}
+            loading={loading}
+            rowKey="id"
+            pagination={{
+              pageSize: 10,
+              showSizeChanger: true,
+              showTotal: (total) => `Tổng ${total} backup`,
+            }}
+          />
+        )}
       </Card>
 
-      {/* Detail Modal */}
-      <Modal
-        title="Chi tiết Backup"
-        open={detailModalVisible}
-        onCancel={() => {
-          setDetailModalVisible(false)
-          setSelectedBackup(null)
-        }}
-        footer={null}
-        width={700}
-      >
-        {selectedBackup && (
-          <Descriptions bordered column={1}>
-            <Descriptions.Item label="Tên file">
-              {selectedBackup.filename || `backup_${selectedBackup.id}.zip`}
-            </Descriptions.Item>
-            <Descriptions.Item label="Kích thước">
-              {formatFileSize(selectedBackup.file_size)}
-            </Descriptions.Item>
-            <Descriptions.Item label="Ngày tạo">
-              {selectedBackup.created_at
-                ? dayjs(selectedBackup.created_at).format('DD/MM/YYYY HH:mm:ss')
-                : '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Trạng thái">
-              {getStatusTag(selectedBackup.status)}
-            </Descriptions.Item>
-            <Descriptions.Item label="Mô tả">
-              {getBackupDescriptionLabel(selectedBackup)}
-            </Descriptions.Item>
-            {selectedBackup.status === 'completed' && (
-              <>
-                <Descriptions.Item label="Thao tác">
-                  <Space>
-                    <Button
-                      type="primary"
-                      icon={<DownloadOutlined />}
-                      onClick={() =>
-                        handleDownload(selectedBackup.id, selectedBackup.filename)
-                      }
-                    >
-                      Tải xuống
-                    </Button>
-                    <Popconfirm
-                      title="Xác nhận khôi phục dữ liệu"
-                      description={
-                        <div>
-                          <p style={{ marginBottom: 8, fontWeight: 'bold', color: '#ff4d4f' }}>
-                            ⚠️ Cảnh báo: Hành động này sẽ thay thế toàn bộ dữ liệu hiện tại!
-                          </p>
-                          <p style={{ marginBottom: 4 }}>• Dữ liệu hiện tại sẽ bị ghi đè</p>
-                          <p style={{ marginBottom: 4 }}>• Hãy đảm bảo bạn đã tạo backup dữ liệu hiện tại trước</p>
-                          <p style={{ marginBottom: 0 }}>• Server có thể cần khởi động lại sau khi restore</p>
-                          <p style={{ marginTop: 8, fontWeight: 'bold' }}>
-                            Bạn có chắc chắn muốn tiếp tục?
-                          </p>
-                        </div>
-                      }
-                      onConfirm={() => handleRestore(selectedBackup.id)}
-                      okText="Khôi phục"
-                      cancelText="Hủy"
-                      okButtonProps={{ danger: true }}
-                      width={400}
-                    >
-                      <Button
-                        danger
-                        icon={<CloudUploadOutlined />}
-                        loading={restoring}
-                      >
-                        Khôi phục
-                      </Button>
-                    </Popconfirm>
-                  </Space>
-                </Descriptions.Item>
-              </>
-            )}
-          </Descriptions>
-        )}
-      </Modal>
-
-      {/* Upload and Restore Modal */}
-      <Modal
-        title="Khôi phục từ File Backup"
-        open={uploadModalVisible}
-        onCancel={() => {
-          setUploadModalVisible(false)
-          uploadForm.resetFields()
-        }}
-        footer={null}
-        width={600}
-      >
-        <Alert
-          message="Lưu ý quan trọng"
-          description={
-            <div>
-              <p style={{ marginBottom: 8, fontWeight: 'bold', color: '#ff4d4f' }}>
-                ⚠️ Cảnh báo: Hành động này sẽ thay thế toàn bộ dữ liệu hiện tại!
-              </p>
-              <p style={{ marginBottom: 4 }}>• Dữ liệu hiện tại sẽ bị ghi đè</p>
-              <p style={{ marginBottom: 4 }}>• Hãy đảm bảo bạn đã tạo backup dữ liệu hiện tại trước</p>
-              <p style={{ marginBottom: 4 }}>• File phải có định dạng .zip</p>
-              <p style={{ marginBottom: 0 }}>• Server có thể cần khởi động lại sau khi restore</p>
-            </div>
-          }
-          type="warning"
-          showIcon
-          style={{ marginBottom: 24 }}
-        />
-        
-        <Form
-          form={uploadForm}
-          layout="vertical"
-          onFinish={(values) => {
-            // Lấy file từ fileList của Ant Design Upload
-            const fileList = values.file || []
-            if (fileList.length === 0) {
-              message.error('Vui lòng chọn file backup')
-              return
-            }
-            
-            // Lấy file object (originFileObj hoặc file)
-            const file = fileList[0]?.originFileObj || fileList[0]
-            if (file) {
-              handleRestoreFromFile(file)
-            } else {
-              message.error('Không thể đọc file. Vui lòng thử lại.')
-            }
-          }}
+      {isMobile ? (
+        <Drawer
+          title="Chi tiết Backup"
+          open={detailModalVisible}
+          onClose={closeDetail}
+          width="100%"
+          className="mnt-form-drawer"
+          destroyOnClose
         >
-          <Form.Item
-            name="file"
-            label="Chọn file backup (.zip)"
-            rules={[
-              {
-                required: true,
-                message: 'Vui lòng chọn file backup',
-              },
-              {
-                validator: (_, value) => {
-                  if (!value || value.length === 0) {
-                    return Promise.reject('Vui lòng chọn file backup')
-                  }
-                  const file = value[0]?.originFileObj || value[0]
-                  if (file && file.name && !file.name.toLowerCase().endsWith('.zip')) {
-                    return Promise.reject('File phải có định dạng .zip')
-                  }
-                  return Promise.resolve()
-                },
-              },
-            ]}
-            valuePropName="fileList"
-            getValueFromEvent={(e) => {
-              if (Array.isArray(e)) {
-                return e
-              }
-              return e?.fileList || []
-            }}
-          >
-            <Upload
-              accept=".zip"
-              maxCount={1}
-              beforeUpload={() => false} // Prevent auto upload
-            >
-              <Button icon={<CloudUploadOutlined />}>Chọn file</Button>
-            </Upload>
-          </Form.Item>
-          
-          <Form.Item>
-            <Space>
-              <Button
-                type="primary"
-                danger
-                icon={<CloudUploadOutlined />}
-                htmlType="submit"
-                loading={restoringFromFile}
-              >
-                Khôi phục từ File
-              </Button>
-              <Button onClick={() => {
-                setUploadModalVisible(false)
-                uploadForm.resetFields()
-              }}>
-                Hủy
-              </Button>
-            </Space>
-          </Form.Item>
-        </Form>
-      </Modal>
+          {detailContent}
+        </Drawer>
+      ) : (
+        <Modal
+          title="Chi tiết Backup"
+          open={detailModalVisible}
+          onCancel={closeDetail}
+          footer={null}
+          width={700}
+        >
+          {detailContent}
+        </Modal>
+      )}
 
+      {isMobile ? (
+        <Drawer
+          title="Khôi phục từ File Backup"
+          open={uploadModalVisible}
+          onClose={closeUpload}
+          width="100%"
+          className="mnt-form-drawer"
+          destroyOnClose
+        >
+          {uploadFormContent}
+        </Drawer>
+      ) : (
+        <Modal
+          title="Khôi phục từ File Backup"
+          open={uploadModalVisible}
+          onCancel={closeUpload}
+          footer={null}
+          width={600}
+        >
+          {uploadFormContent}
+        </Modal>
+      )}
     </div>
   )
 }

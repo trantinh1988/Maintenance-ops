@@ -16,14 +16,34 @@ const { Text } = Typography
  * Global FAB + Ctrl/Cmd+K offline search modal.
  * Mount once inside AppLayout (authenticated shell).
  * FAB portal → document.body để không bị layout mobile cắt / đè.
+ *
+ * @param {boolean} [open]           Controlled open (optional)
+ * @param {Function} [onOpenChange]  Controlled setter
+ * @param {boolean} [showFab=true]   Hiện FAB góc dưới
  */
-export default function BotSearchWidget() {
+export default function BotSearchWidget({
+  open: openProp,
+  onOpenChange,
+  showFab = true,
+}) {
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
-  const [open, setOpen] = useState(false)
+  const [innerOpen, setInnerOpen] = useState(false)
   const [query, setQuery] = useState('')
   const inputRef = useRef(null)
+
+  const controlled = openProp !== undefined
+  const open = controlled ? !!openProp : innerOpen
+
+  const setOpen = useCallback(
+    (next) => {
+      const value = typeof next === 'function' ? next(open) : next
+      if (!controlled) setInnerOpen(value)
+      onOpenChange?.(value)
+    },
+    [controlled, onOpenChange, open]
+  )
 
   const { items, ready, syncing } = useSearchIndex(!!isAuthenticated)
   const { results, debouncedQuery, liveLoading } = useFuseSearch(
@@ -36,11 +56,11 @@ export default function BotSearchWidget() {
   const close = useCallback(() => {
     setOpen(false)
     setQuery('')
-  }, [])
+  }, [setOpen])
 
   const openModal = useCallback(() => {
     setOpen(true)
-  }, [])
+  }, [setOpen])
 
   useEffect(() => {
     const onKey = (e) => {
@@ -51,7 +71,7 @@ export default function BotSearchWidget() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [setOpen])
 
   useEffect(() => {
     if (open) {
@@ -69,7 +89,7 @@ export default function BotSearchWidget() {
 
   if (!isAuthenticated) return null
 
-  const fab = !open ? (
+  const fab = showFab && !open ? (
     <FloatButton
       className="bot-search-fab"
       icon={<SearchOutlined />}

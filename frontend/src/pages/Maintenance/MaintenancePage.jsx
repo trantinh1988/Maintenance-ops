@@ -96,12 +96,14 @@ import CycleDrawer from './components/CycleDrawer'
 import TablePagination from './components/TablePagination'
 import { createBuildingColumns } from './components/columns/buildingColumns'
 import { createPlanBatchColumns } from './components/columns/planBatchColumns'
+import useIsMobile from '../../hooks/useIsMobile'
 import './maintenance.css'
 
 const MaintenancePage = () => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { canCreate, canEdit, canDelete } = useModulePermission('maintenance_plans')
+  const isMobile = useIsMobile()
   
   // Năm vận hành active: đọc từ localStorage.
   // Trả null khi chưa có giá trị hợp lệ — hiển thị toàn bộ dữ liệu mọi năm thay vì chỉ năm hiện tại.
@@ -2639,6 +2641,7 @@ const MaintenancePage = () => {
   const maintenancePageCtx = {
     DUE_EXPORT_HEADERS,
     activeBatchTab,
+    activeContractKeys,
     activeOperatingYear,
     activeTab,
     allBuildings,
@@ -2836,7 +2839,7 @@ const MaintenancePage = () => {
 
   return (
     <MaintenancePageContext.Provider value={maintenancePageCtx}>
-    <div className="maintenance-page" style={{ background: 'transparent', minHeight: '100%' }}>
+    <div className={`maintenance-page${isMobile ? ' maintenance-page-mobile' : ''}`} style={{ background: 'transparent', minHeight: '100%' }}>
       {/* Tabs */}
       <Card
         className="fade-in glass"

@@ -12,6 +12,9 @@ import {
   Tooltip,
   Empty,
   message,
+  Badge,
+  DatePicker,
+  Spin,
 } from 'antd'
 import {
   PlusOutlined,
@@ -44,12 +47,16 @@ import {
   findZoneForBuilding,
 } from '../Maintenance/utils'
 import { useBuildingsTree, useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../Maintenance/hooks'
+import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
+import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
+import useIsMobile from '../../hooks/useIsMobile'
 import { useModulePermission } from '../../hooks/useModulePermission'
 import IncidentStatusStrip from './components/IncidentStatusStrip'
 import IncidentFilters from './components/IncidentFilters'
 import IncidentFormDrawer from './components/IncidentFormDrawer'
 import IncidentDetailDrawer from './components/IncidentDetailDrawer'
 import IncidentTransferModal from './components/IncidentTransferModal'
+import IncidentsMobileList from './components/mobile/IncidentsMobileList'
 import { useIncidentLookups } from './hooks/useIncidentLookups'
 import { useIncidentKpi } from './hooks/useIncidentKpi'
 import {
@@ -61,6 +68,8 @@ import {
 import { generateIncidentCode } from './incidentCode'
 import {
   EMPTY_FILTERS,
+  PRIORITY_OPTIONS,
+  STATUS_OPTIONS,
   buildIncidentPayload,
   buildYearOptions,
   collectZonesFromTree,
@@ -72,6 +81,9 @@ import {
   parseOperatingYearFromSearchParams,
 } from './utils'
 import './incidents.css'
+import '../Maintenance/maintenance.css'
+
+const { RangePicker } = DatePicker
 
 const getStoredOperatingYear = () => {
   try {
@@ -82,6 +94,8 @@ const getStoredOperatingYear = () => {
 }
 
 const IncidentsPage = () => {
+  const isMobile = useIsMobile()
+  const [filterOpen, setFilterOpen] = useState(false)
   const { canCreate, canEdit, canDelete } = useModulePermission('incidents')
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
@@ -861,6 +875,37 @@ const IncidentsPage = () => {
   const activeStatus =
     filters.status && filters.status !== 'all' ? filters.status : null
 
+  const activeFilterCount = useMemo(() => {
+    let n = 0
+    if (filters.dateRange?.length === 2) n += 1
+    if (filters.category && filters.category !== 'all') n += 1
+    if (filters.zone && filters.zone !== 'all') n += 1
+    if (filters.building && filters.building !== 'all') n += 1
+    if (filters.priority && filters.priority !== 'all') n += 1
+    if (filters.status && filters.status !== 'all') n += 1
+    if (filters.search?.trim()) n += 1
+    return n
+  }, [filters])
+
+  const reloadList = () => {
+    fetchIncidents(true, pagination.current, pagination.pageSize, true)
+    refreshKpi()
+  }
+
+  const paginationBar = (
+    <ListPaginationBar
+      totalCount={totalCount}
+      current={pagination.current}
+      pageSize={pagination.pageSize}
+      totalPages={totalPages}
+      noun="sự cố"
+      emptyLabel="Không có sự cố nào"
+      onPageSizeChange={(size) => handlePageChange(1, size)}
+      onPrev={() => handlePageChange(pagination.current - 1)}
+      onNext={() => handlePageChange(pagination.current + 1)}
+    />
+  )
+
   return (
     <div className="incidents-page">
       <Card className="fade-in glass incidents-page-card">
@@ -871,115 +916,260 @@ const IncidentsPage = () => {
           onSelectStatus={handleSelectStatus}
         />
 
-        <ModuleActionBar
-          left={(
-            <>
-              {canCreate && (
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={handleCreate}
-                  className="page-pill-btn page-pill-btn-add btn-ripple"
-                >
-                  Ghi nhận sự cố
-                </Button>
-              )}
-              <Button
-                icon={<FilterOutlined />}
-                onClick={() => setFilterVisible((v) => !v)}
-                className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-              >
-                Bộ lọc
-              </Button>
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={() => {
-                  fetchIncidents(true, pagination.current, pagination.pageSize, true)
-                  refreshKpi()
-                }}
-                className="page-pill-btn page-pill-btn-reload btn-ripple"
-              >
-                Làm mới
-              </Button>
-            </>
-          )}
-          center={(
-            <>
-              <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-              <Select
-                value={activeOperatingYear}
-                onChange={setActiveOperatingYear}
-                style={{ minWidth: 130 }}
-                options={yearOptions}
+        {isMobile ? (
+          <>
+            <div className="mnt-m-toolbar">
+              <div className="mnt-m-toolbar-row">
+                {canCreate && (
+                  <Tooltip title="Thêm">
+                    <Button
+                      type="primary"
+                      icon={<PlusOutlined />}
+                      onClick={handleCreate}
+                      className="mnt-m-btn-icon mnt-m-btn-add"
+                      aria-label="Thêm"
+                    />
+                  </Tooltip>
+                )}
+                <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+                  <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                    Lọc
+                  </Button>
+                </Badge>
+                <Select
+                  value={activeOperatingYear}
+                  onChange={setActiveOperatingYear}
+                  style={{ minWidth: 96, flex: '0 0 auto' }}
+                  options={yearOptions}
+                />
+                <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+                  <Tooltip title="Làm mới">
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={reloadList}
+                      className="mnt-m-btn-icon mnt-m-btn-reload"
+                      aria-label="Làm mới"
+                    />
+                  </Tooltip>
+                  <ExportMenuButton
+                    iconOnly
+                    onPrint={() => handleExportIncidents('print')}
+                    onExcel={() => handleExportIncidents('excel')}
+                    onPdf={() => handleExportIncidents('pdf')}
+                    loading={exportLoading}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <MaintenanceFilterDrawer
+              open={filterOpen}
+              onClose={() => setFilterOpen(false)}
+              activeCount={activeFilterCount}
+              onClear={handleResetFilters}
+            >
+              <div className="mnt-m-filter-field">
+                <label>Khoảng thời gian</label>
+                <RangePicker
+                  value={filters.dateRange}
+                  onChange={(dates) => {
+                    if (dates?.length === 2) {
+                      const [startDate, endDate] = dates
+                      if (startDate && endDate && startDate.isAfter(endDate)) {
+                        message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
+                        return
+                      }
+                    }
+                    handleFilterChange('dateRange', dates)
+                  }}
+                  format="DD/MM/YYYY"
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Danh mục</label>
+                <Select
+                  style={{ width: '100%' }}
+                  placeholder="Chọn danh mục"
+                  allowClear
+                  value={filters.category}
+                  onChange={(value) => handleFilterChange('category', value)}
+                  showSearch
+                  optionFilterProp="label"
+                  options={[
+                    { value: 'all', label: 'Tất cả' },
+                    ...categories.map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Khu vực</label>
+                <Select
+                  style={{ width: '100%' }}
+                  placeholder="Chọn khu vực"
+                  allowClear
+                  value={filters.zone}
+                  onChange={(value) => handleFilterChange('zone', value)}
+                  showSearch
+                  optionFilterProp="label"
+                  options={[
+                    { value: 'all', label: 'Tất cả' },
+                    ...filteredZones.map((z) => ({ value: z.id, label: z.name })),
+                  ]}
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Công trình</label>
+                <Select
+                  style={{ width: '100%' }}
+                  placeholder="Chọn công trình"
+                  allowClear
+                  value={filters.building}
+                  onChange={(value) => handleFilterChange('building', value)}
+                  showSearch
+                  optionFilterProp="label"
+                  options={[
+                    { value: 'all', label: 'Tất cả' },
+                    ...filteredBuildings.map((b) => ({ value: b.id, label: b.name })),
+                  ]}
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Mức độ</label>
+                <Select
+                  style={{ width: '100%' }}
+                  placeholder="Chọn mức độ"
+                  allowClear
+                  value={filters.priority}
+                  onChange={(value) => handleFilterChange('priority', value)}
+                  options={[{ value: 'all', label: 'Tất cả' }, ...PRIORITY_OPTIONS]}
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Trạng thái</label>
+                <Select
+                  style={{ width: '100%' }}
+                  placeholder="Chọn trạng thái"
+                  allowClear
+                  value={filters.status}
+                  onChange={(value) => handleFilterChange('status', value)}
+                  options={[{ value: 'all', label: 'Tất cả' }, ...STATUS_OPTIONS]}
+                />
+              </div>
+            </MaintenanceFilterDrawer>
+
+            <Spin spinning={loading}>
+              <IncidentsMobileList
+                items={incidents}
+                canEdit={canEdit}
+                canDelete={canDelete}
+                onView={handleViewDetail}
+                onEdit={handleEdit}
+                onDelete={handleDelete}
               />
-            </>
-          )}
-          right={(
-            <>
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<PrinterOutlined />}
-                loading={exportLoading}
-                onClick={() => handleExportIncidents('print')}
-              >
-                In
-              </Button>
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<FileExcelOutlined />}
-                loading={exportLoading}
-                onClick={() => handleExportIncidents('excel')}
-              >
-                Xuất Excel
-              </Button>
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<FilePdfOutlined />}
-                loading={exportLoading}
-                onClick={() => handleExportIncidents('pdf')}
-              >
-                Xuất PDF
-              </Button>
-            </>
-          )}
-        />
+            </Spin>
+            {paginationBar}
+          </>
+        ) : (
+          <>
+            <ModuleActionBar
+              left={(
+                <>
+                  {canCreate && (
+                    <Button
+                      type="primary"
+                      icon={<PlusOutlined />}
+                      onClick={handleCreate}
+                      className="page-pill-btn page-pill-btn-add btn-ripple"
+                    >
+                      Ghi nhận sự cố
+                    </Button>
+                  )}
+                  <Button
+                    icon={<FilterOutlined />}
+                    onClick={() => setFilterVisible((v) => !v)}
+                    className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+                  >
+                    Bộ lọc
+                  </Button>
+                  <Button
+                    icon={<ReloadOutlined />}
+                    onClick={reloadList}
+                    className="page-pill-btn page-pill-btn-reload btn-ripple"
+                  >
+                    Làm mới
+                  </Button>
+                </>
+              )}
+              center={(
+                <>
+                  <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+                  <Select
+                    value={activeOperatingYear}
+                    onChange={setActiveOperatingYear}
+                    style={{ minWidth: 130 }}
+                    options={yearOptions}
+                  />
+                </>
+              )}
+              right={(
+                <>
+                  <Button
+                    className="page-pill-btn page-pill-btn-export btn-ripple"
+                    icon={<PrinterOutlined />}
+                    loading={exportLoading}
+                    onClick={() => handleExportIncidents('print')}
+                  >
+                    In
+                  </Button>
+                  <Button
+                    className="page-pill-btn page-pill-btn-export btn-ripple"
+                    icon={<FileExcelOutlined />}
+                    loading={exportLoading}
+                    onClick={() => handleExportIncidents('excel')}
+                  >
+                    Xuất Excel
+                  </Button>
+                  <Button
+                    className="page-pill-btn page-pill-btn-export btn-ripple"
+                    icon={<FilePdfOutlined />}
+                    loading={exportLoading}
+                    onClick={() => handleExportIncidents('pdf')}
+                  >
+                    Xuất PDF
+                  </Button>
+                </>
+              )}
+            />
 
-        <IncidentFilters
-          visible={filterVisible}
-          filters={filters}
-          categories={categories}
-          zones={filteredZones}
-          buildings={filteredBuildings}
-          onFilterChange={handleFilterChange}
-          onReset={handleResetFilters}
-        />
+            <IncidentFilters
+              visible={filterVisible}
+              filters={filters}
+              categories={categories}
+              zones={filteredZones}
+              buildings={filteredBuildings}
+              onFilterChange={handleFilterChange}
+              onReset={handleResetFilters}
+            />
 
-        <Table
-          className="incidents-page-table"
-          columns={columns}
-          dataSource={incidents}
-          rowKey="id"
-          loading={loading}
-          sticky={{ offsetHeader: 64 }}
-          pagination={false}
-          tableLayout="fixed"
-          scroll={{ x: 960 }}
-          onRow={(record) => ({
-            onClick: () => handleViewDetail(record),
-          })}
-          locale={{ emptyText: <Empty description="Không có dữ liệu sự cố" /> }}
-        />
-        <ListPaginationBar
-          totalCount={totalCount}
-          current={pagination.current}
-          pageSize={pagination.pageSize}
-          totalPages={totalPages}
-          noun="sự cố"
-          emptyLabel="Không có sự cố nào"
-          onPageSizeChange={(size) => handlePageChange(1, size)}
-          onPrev={() => handlePageChange(pagination.current - 1)}
-          onNext={() => handlePageChange(pagination.current + 1)}
-        />
+            <Table
+              className="incidents-page-table"
+              columns={columns}
+              dataSource={incidents}
+              rowKey="id"
+              loading={loading}
+              sticky={{ offsetHeader: 64 }}
+              pagination={false}
+              tableLayout="fixed"
+              scroll={{ x: 960 }}
+              onRow={(record) => ({
+                onClick: () => handleViewDetail(record),
+              })}
+              locale={{ emptyText: <Empty description="Không có dữ liệu sự cố" /> }}
+            />
+            {paginationBar}
+          </>
+        )}
       </Card>
 
       <IncidentFormDrawer

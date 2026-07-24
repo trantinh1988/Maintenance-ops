@@ -19,6 +19,8 @@ import {
   Empty,
   Typography,
   Tooltip,
+  Badge,
+  Pagination,
 } from 'antd'
 import {
   FilePdfOutlined,
@@ -43,6 +45,10 @@ import {
 } from './Maintenance/utils'
 import { useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
 import { useModulePermission } from '../hooks/useModulePermission'
+import useIsMobile from '../hooks/useIsMobile'
+import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
+import ReportsMobileList from './MaintenanceReports/components/mobile/ReportsMobileList'
+import './Maintenance/maintenance.css'
 
 const { Text } = Typography
 
@@ -51,6 +57,8 @@ const MAX_FILE_SIZE_MB = 20
 
 const MaintenanceReports = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('maintenance_reports')
+  const isMobile = useIsMobile()
+  const [filterOpen, setFilterOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const { buildingsTree, loading: treeLoading, refetch: refetchTree } = useBuildingsTree()
@@ -1148,9 +1156,170 @@ const MaintenanceReports = () => {
     },
   ]
 
+  const activeReportsFilterCount = [
+    filters.category_id,
+    filters.zone_id,
+    filters.building_id,
+    filters.system_type_id,
+    filters.so_thu_tu_dot,
+  ].filter((v) => v != null && v !== '').length
+
+  const openEditReport = (record) => {
+    setEditingReport(record)
+    setEditReplaceFiles([])
+    setEditModalVisible(true)
+  }
+
   return (
     <div style={{ padding: '0 8px' }}>
       <Card>
+        {isMobile ? (
+          <>
+            <div className="mnt-m-toolbar">
+              <div className="mnt-m-toolbar-row">
+                {canCreate && (
+                  <Tooltip title="Thêm biên bản">
+                    <Button
+                      type="primary"
+                      icon={<UploadOutlined />}
+                      onClick={() => setUploadModalVisible(true)}
+                      className="mnt-m-btn-icon mnt-m-btn-add"
+                      aria-label="Thêm biên bản"
+                    />
+                  </Tooltip>
+                )}
+                <Badge count={activeReportsFilterCount} size="small" offset={[-4, 4]}>
+                  <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                    Lọc
+                  </Button>
+                </Badge>
+                <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+                  <Tooltip title="Làm mới">
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={fetchReports}
+                      loading={reportsLoading}
+                      className="mnt-m-btn-icon mnt-m-btn-reload"
+                      aria-label="Làm mới"
+                    />
+                  </Tooltip>
+                </div>
+              </div>
+            </div>
+
+            {canDelete && selectedRowKeys.length > 0 && (
+              <div className="mnt-m-bulk-bar">
+                <span>Đã chọn {selectedRowKeys.length}</span>
+                <Popconfirm
+                  title={`Xóa ${selectedRowKeys.length} biên bản đã chọn?`}
+                  onConfirm={handleBatchDelete}
+                >
+                  <Button danger size="small" icon={<DeleteOutlined />} loading={deletingSelected}>
+                    Xóa
+                  </Button>
+                </Popconfirm>
+              </div>
+            )}
+
+            <MaintenanceFilterDrawer
+              open={filterOpen}
+              onClose={() => setFilterOpen(false)}
+              activeCount={activeReportsFilterCount}
+              onClear={handleResetFilters}
+            >
+              <div className="mnt-m-filter-field">
+                <label>Danh mục</label>
+                <Select
+                  allowClear
+                  placeholder="Danh mục"
+                  style={{ width: '100%' }}
+                  value={filters.category_id ?? undefined}
+                  onChange={(v) => handleFilterChange('category_id', v)}
+                  options={categories.map((c) => ({ label: c.name, value: c.id }))}
+                  loading={treeLoading}
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Khu vực</label>
+                <Select
+                  allowClear
+                  placeholder="Khu vực"
+                  style={{ width: '100%' }}
+                  value={filters.zone_id ?? undefined}
+                  onChange={(v) => handleFilterChange('zone_id', v)}
+                  options={zones.map((z) => ({ label: z.name, value: z.id }))}
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Công trình</label>
+                <Select
+                  allowClear
+                  showSearch
+                  placeholder="Công trình"
+                  style={{ width: '100%' }}
+                  value={filters.building_id ?? undefined}
+                  onChange={(v) => handleFilterChange('building_id', v)}
+                  options={buildings.map((b) => ({ label: b.name, value: b.id }))}
+                  filterOption={(input, option) =>
+                    (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+                  }
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Hệ thống</label>
+                <Select
+                  allowClear
+                  placeholder="Hệ thống"
+                  style={{ width: '100%' }}
+                  value={filters.system_type_id ?? undefined}
+                  onChange={(v) => handleFilterChange('system_type_id', v)}
+                  options={(filters.building_id && filterBuildingSystemTypes?.length
+                    ? filterBuildingSystemTypes
+                    : systemTypes || []
+                  ).map((s) => ({ label: s.name, value: s.id }))}
+                  loading={filters.building_id ? filterBuildingSystemsLoading : false}
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Đợt</label>
+                <Input
+                  placeholder="Đợt (số)"
+                  style={{ width: '100%' }}
+                  value={filters.so_thu_tu_dot ?? undefined}
+                  onChange={(e) => handleFilterChange('so_thu_tu_dot', e.target.value || undefined)}
+                />
+              </div>
+            </MaintenanceFilterDrawer>
+
+            <ReportsMobileList
+              items={reports}
+              loading={reportsLoading}
+              selectedRowKeys={selectedRowKeys}
+              setSelectedRowKeys={setSelectedRowKeys}
+              canEdit={canEdit}
+              canDelete={canDelete}
+              onEdit={openEditReport}
+            />
+
+            {reportsTotalCount > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                <Pagination
+                  size="small"
+                  current={pagination.current}
+                  pageSize={pagination.pageSize}
+                  total={reportsTotalCount}
+                  showSizeChanger
+                  pageSizeOptions={[10, 20, 50, 100]}
+                  onChange={(page, pageSize) => {
+                    setPagination({ current: page, pageSize: pageSize || pagination.pageSize })
+                    fetchReports(page, pageSize || pagination.pageSize)
+                  }}
+                />
+              </div>
+            )}
+          </>
+        ) : (
+          <>
         <div className="page-pill-toolbar">
             {canCreate && (
             <Button
@@ -1297,13 +1466,17 @@ const MaintenanceReports = () => {
           locale={{ emptyText: <Empty description="Chưa có biên bảng nào" /> }}
           scroll={{ x: 1200 }}
         />
+
+          </>
+        )}
       </Card>
 
       <Drawer
+        className="mnt-form-drawer"
         title="Thêm biên bản"
         open={uploadModalVisible}
         onClose={closeUploadDrawer}
-        width="min(560px, 96vw)"
+        width={isMobile ? '100%' : 'min(560px, 96vw)'}
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
@@ -1433,6 +1606,7 @@ const MaintenanceReports = () => {
       </Drawer>
 
       <Drawer
+        className="mnt-form-drawer"
         title="Sửa biên bản"
         open={editModalVisible}
         onClose={() => {
@@ -1442,7 +1616,7 @@ const MaintenanceReports = () => {
           setEditStep({ category_id: null, zone_id: null, building_id: null, system_type_ids: [], so_thu_tu_dot: null })
           editForm.resetFields()
         }}
-        width="min(560px, 96vw)"
+        width={isMobile ? '100%' : 'min(560px, 96vw)'}
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>

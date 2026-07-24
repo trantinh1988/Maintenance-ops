@@ -52,12 +52,15 @@ import {
   isMaintenanceContractExpired,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
+import useIsMobile from '../../../hooks/useIsMobile'
 import TabToolbar from './TabToolbar'
 import MaintenanceStatCard from './MaintenanceStatCard'
+import CyclesMobileList from './mobile/CyclesMobileList'
 
 const { TextArea } = Input
 
 export default function CyclesTab() {
+  const isMobile = useIsMobile()
   const {
     DUE_EXPORT_HEADERS,
     activeBatchTab,
@@ -187,7 +190,6 @@ export default function CyclesTab() {
     paginatedDueItems,
     paginatedOverdueItemsFiltered,
     paginatedSchedules,
-    planBatchScopeLabel,
     planBatchStatusFilterLabel,
     planBatchTableColumns,
     planPagination,
@@ -256,34 +258,75 @@ export default function CyclesTab() {
     uniqueBuildingsCountByDot
   } = useMaintenancePage()
 
+  const statsRow = (
+    <Row gutter={[8, 8]} className="mnt-m-stats" style={{ marginBottom: 8 }}>
+      <Col xs={8} sm={8} md={8}>
+        <MaintenanceStatCard color="#722ed1" title="Tổng" value={cycleStats.total} />
+      </Col>
+      <Col xs={8} sm={8} md={8}>
+        <MaintenanceStatCard
+          color="#52c41a"
+          title="Đang dùng"
+          value={cycleStats.active}
+          prefix={<CheckCircleOutlined />}
+        />
+      </Col>
+      <Col xs={8} sm={8} md={8}>
+        <MaintenanceStatCard
+          color="#d9d9d9"
+          valueColor="#999"
+          title="Không dùng"
+          value={cycleStats.inactive}
+        />
+      </Col>
+    </Row>
+  )
+
+  if (isMobile) {
+    return (
+      <>
+        {statsRow}
+        <div className="mnt-m-toolbar">
+          <div className="mnt-m-toolbar-row">
+            {canCreate && (
+              <Tooltip title="Thêm">
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={handleCreateCycle}
+                  className="mnt-m-btn-icon mnt-m-btn-add"
+                  aria-label="Thêm"
+                />
+              </Tooltip>
+            )}
+            <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+              <Tooltip title="Làm mới">
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={() => refetchCycles()}
+                  className="mnt-m-btn-icon mnt-m-btn-reload"
+                  aria-label="Làm mới"
+                />
+              </Tooltip>
+            </div>
+          </div>
+        </div>
+
+        <CyclesMobileList
+          items={cycles}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onEdit={handleEditCycle}
+          onDelete={handleDeleteCycle}
+        />
+      </>
+    )
+  }
+
   return (
                 <>
                   {/* Statistics Cards */}
-                  <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-                    <Col xs={24} sm={12} md={8}>
-                      <MaintenanceStatCard
-                        color="#722ed1"
-                        title="Tổng chu kỳ"
-                        value={cycleStats.total}
-                      />
-                    </Col>
-                    <Col xs={24} sm={12} md={8}>
-                      <MaintenanceStatCard
-                        color="#52c41a"
-                        title="Đang dùng"
-                        value={cycleStats.active}
-                        prefix={<CheckCircleOutlined />}
-                      />
-                    </Col>
-                    <Col xs={24} sm={12} md={8}>
-                      <MaintenanceStatCard
-                        color="#d9d9d9"
-                        valueColor="#999"
-                        title="Không dùng"
-                        value={cycleStats.inactive}
-                      />
-                    </Col>
-                  </Row>
+                  {statsRow}
 
                   {/* Actions */}
                   <TabToolbar

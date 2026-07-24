@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import {
   Tag,
   Space,
@@ -50,16 +51,34 @@ import {
   isMaintenanceContractExpired,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
+import useIsMobile from '../../../hooks/useIsMobile'
 import TabToolbar from './TabToolbar'
 import ExportMenuButton from './ExportMenuButton'
 import TablePagination from './TablePagination'
+import MaintenanceFilterDrawer from './mobile/MaintenanceFilterDrawer'
+import BuildingsMobileList from './mobile/BuildingsMobileList'
 
 const { TextArea } = Input
 
+function countBuildingsFilters(filters) {
+  let n = 0
+  if (filters.category && filters.category !== 'all') n += 1
+  if (filters.zone && filters.zone !== 'all') n += 1
+  if (Array.isArray(filters.building) ? filters.building.length : filters.building) n += 1
+  if (Array.isArray(filters.system_type) ? filters.system_type.length : filters.system_type) n += 1
+  if (filters.cycle_months && filters.cycle_months !== 'all') n += 1
+  if (filters.status && filters.status !== 'all') n += 1
+  if (filters.search?.trim()) n += 1
+  return n
+}
+
 export default function BuildingsTab() {
+  const isMobile = useIsMobile()
+  const [filterOpen, setFilterOpen] = useState(false)
   const {
     DUE_EXPORT_HEADERS,
     activeBatchTab,
+    activeContractKeys,
     activeOperatingYear,
     activeTab,
     allBuildings,
@@ -254,6 +273,231 @@ export default function BuildingsTab() {
     uniqueBuildingsCount,
     uniqueBuildingsCountByDot
   } = useMaintenancePage()
+
+  const activeFilterCount = useMemo(() => countBuildingsFilters(filters), [filters])
+
+  const buildingsForFilter = useMemo(() => {
+    if (filters.zone) return getBuildingsByZoneId(filters.zone)
+    if (filters.category) return getBuildingsByCategory(buildingsTree, filters.category)
+    return allBuildings || []
+  }, [filters.zone, filters.category, buildingsTree, allBuildings, getBuildingsByZoneId])
+
+  if (isMobile) {
+    return (
+      <>
+        <div className="mnt-m-toolbar">
+          <div className="mnt-m-toolbar-row">
+            {canCreate && (
+              <Tooltip title="Thêm">
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={handleCreate}
+                  className="mnt-m-btn-icon mnt-m-btn-add"
+                  aria-label="Thêm"
+                />
+              </Tooltip>
+            )}
+            <Input
+              allowClear
+              className="mnt-m-search"
+              placeholder="Tìm công trình, hệ thống..."
+              prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
+              value={filters.search || ''}
+              onChange={(e) => handleFilterChange('search', e.target.value)}
+            />
+            <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+              <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                Lọc
+              </Button>
+            </Badge>
+          </div>
+          <div className="mnt-m-toolbar-row">
+            <Select
+              className="mnt-m-year-select"
+              size="middle"
+              value={activeOperatingYear ?? OPERATING_YEAR_ALL}
+              onChange={(year) => setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)}
+              options={operatingYearSelectOptions}
+            />
+            <div className="mnt-m-toolbar-actions">
+              {canEdit && (
+                <Tooltip title="Đồng bộ hệ thiếu">
+                  <Button
+                    icon={<SyncOutlined />}
+                    loading={syncSchedulesLoading}
+                    onClick={handleSyncMissingSchedules}
+                    className="mnt-m-btn-icon mnt-m-btn-reload"
+                  />
+                </Tooltip>
+              )}
+              <Tooltip title="Làm mới">
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={() => refetchSchedules({ force: true })}
+                  className="mnt-m-btn-icon mnt-m-btn-reload"
+                  aria-label="Làm mới"
+                />
+              </Tooltip>
+              <ExportMenuButton
+                iconOnly
+                onPrint={handlePrint}
+                onExcel={handleExportExcel}
+                onPdf={handleExportPDF}
+                loading={exportLoading}
+              />
+            </div>
+          </div>
+        </div>
+
+        {canDelete && selectedRowKeys.length > 0 && (
+          <div className="mnt-m-bulk-bar">
+            <span>Đã chọn {selectedRowKeys.length}</span>
+            <Popconfirm
+              title="Xác nhận xóa"
+              description={`Xóa ${selectedRowKeys.length} công trình bảo trì đã chọn?`}
+              onConfirm={handleDeleteSelected}
+              okText="Xóa"
+              okType="danger"
+              cancelText="Hủy"
+            >
+              <Button danger size="small" icon={<DeleteOutlined />} loading={loading}>
+                Xóa
+              </Button>
+            </Popconfirm>
+          </div>
+        )}
+
+        <MaintenanceFilterDrawer
+          open={filterOpen}
+          onClose={() => setFilterOpen(false)}
+          activeCount={activeFilterCount}
+          onClear={handleResetFilters}
+        >
+          <div className="mnt-m-filter-field">
+            <label>Danh mục</label>
+            <Select
+              placeholder="Chọn danh mục"
+              value={filters.category}
+              onChange={(value) => handleFilterChange('category', value === 'all' ? undefined : value)}
+              style={{ width: '100%' }}
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              options={[
+                { value: 'all', label: 'Tất cả' },
+                ...getCategoriesList().map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Khu vực</label>
+            <Select
+              placeholder={filters.category ? 'Chọn khu vực trong danh mục' : 'Chọn khu vực'}
+              value={filters.zone}
+              onChange={(value) => handleFilterChange('zone', value === 'all' ? undefined : value)}
+              style={{ width: '100%' }}
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              options={[
+                { value: 'all', label: 'Tất cả' },
+                ...getZonesList().map((z) => ({ value: z.id, label: z.name })),
+              ]}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Công trình</label>
+            <Select
+              mode="multiple"
+              placeholder="Chọn công trình"
+              value={Array.isArray(filters.building) ? filters.building : filters.building ? [filters.building] : []}
+              onChange={(value) => handleFilterChange('building', value || [])}
+              style={{ width: '100%' }}
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              maxTagCount="responsive"
+              options={buildingsForFilter
+                .filter((b) => b?.id)
+                .map((b) => ({ value: b.id, label: b.name }))}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Hệ thống</label>
+            <Select
+              mode="multiple"
+              placeholder="Chọn hệ thống"
+              value={Array.isArray(filters.system_type) ? filters.system_type : filters.system_type ? [filters.system_type] : []}
+              onChange={(values) => handleFilterChange('system_type', values || [])}
+              style={{ width: '100%' }}
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              maxTagCount="responsive"
+              options={systemTypes.map((st) => ({ value: st.id, label: st.name }))}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Chu kỳ</label>
+            <Select
+              placeholder="Chọn chu kỳ"
+              value={filters.cycle_months}
+              onChange={(value) => handleFilterChange('cycle_months', value === 'all' ? undefined : value)}
+              style={{ width: '100%' }}
+              allowClear
+              options={[
+                { value: 'all', label: 'Tất cả' },
+                ...cycles.map((c) => ({ value: c.so_thang_moi_dot, label: c.ten_chu_ky })),
+              ]}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Trạng thái</label>
+            <Select
+              placeholder="Chọn trạng thái"
+              value={filters.status}
+              onChange={(value) => handleFilterChange('status', value === 'all' ? undefined : value)}
+              style={{ width: '100%' }}
+              allowClear
+              options={[
+                { value: 'all', label: 'Tất cả' },
+                { value: 'active', label: 'Đang hoạt động' },
+                { value: 'expired', label: 'Hết hạn HĐ' },
+                { value: 'renewed', label: 'Đã gia hạn' },
+                { value: 'inactive', label: 'Ngừng' },
+              ]}
+            />
+          </div>
+        </MaintenanceFilterDrawer>
+
+        <BuildingsMobileList
+          items={paginatedSchedules}
+          loading={schedulesLoading || loading}
+          selectedRowKeys={selectedRowKeys}
+          setSelectedRowKeys={setSelectedRowKeys}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          activeContractKeys={activeContractKeys}
+          cyclesByMonths={cyclesByMonths}
+          onView={handleViewSystemDetails}
+          onEdit={handleEdit}
+          onRenew={handleRenewContract}
+        />
+
+        {schedules.length > 0 && (
+          <TablePagination
+            total={schedules.length}
+            displayTotal={uniqueBuildingsCount}
+            current={buildingsPagination.current}
+            pageSize={buildingsPagination.pageSize}
+            onChange={setBuildingsPagination}
+            unitLabel="công trình"
+          />
+        )}
+      </>
+    )
+  }
 
   return (
                 <>

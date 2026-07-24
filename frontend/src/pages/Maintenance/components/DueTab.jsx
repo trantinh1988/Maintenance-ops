@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import {
   Tag,
   Space,
@@ -53,14 +54,19 @@ import {
   formatDueDaysLabel,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
+import useIsMobile from '../../../hooks/useIsMobile'
 import TabToolbar from './TabToolbar'
 import ExportMenuButton from './ExportMenuButton'
 import MaintenanceStatCard from './MaintenanceStatCard'
 import TablePagination from './TablePagination'
+import MaintenanceFilterDrawer from './mobile/MaintenanceFilterDrawer'
+import DueMobileList from './mobile/DueMobileList'
 
 const { TextArea } = Input
 
 export default function DueTab() {
+  const isMobile = useIsMobile()
+  const [filterOpen, setFilterOpen] = useState(false)
   const {
     DUE_EXPORT_HEADERS,
     activeBatchTab,
@@ -190,7 +196,6 @@ export default function DueTab() {
     paginatedDueItems,
     paginatedOverdueItemsFiltered,
     paginatedSchedules,
-    planBatchScopeLabel,
     planBatchStatusFilterLabel,
     planBatchTableColumns,
     planPagination,
@@ -259,45 +264,182 @@ export default function DueTab() {
     uniqueBuildingsCountByDot
   } = useMaintenancePage()
 
+  const activeFilterCount = useMemo(() => {
+    let n = 0
+    if (dueFilters.category && dueFilters.category !== 'all') n += 1
+    if (dueFilters.zone && dueFilters.zone !== 'all') n += 1
+    if (dueFilters.building && dueFilters.building !== 'all') n += 1
+    if (dueFilters.system_type && dueFilters.system_type !== 'all') n += 1
+    return n
+  }, [dueFilters])
+
+  const dueBuildingsForFilter = useMemo(() => {
+    if (dueFilters.zone) return getBuildingsByZoneId(dueFilters.zone)
+    if (dueFilters.category) return getBuildingsByCategory(buildingsTree, dueFilters.category)
+    return allBuildings || []
+  }, [dueFilters.zone, dueFilters.category, buildingsTree, allBuildings, getBuildingsByZoneId])
+
+  const statsRow = (
+    <Row gutter={[8, 8]} className="mnt-m-stats" style={{ marginBottom: 8 }}>
+      <Col xs={6} sm={6} md={6}>
+        <MaintenanceStatCard color="#faad14" title="Tổng" value={dueStats.total} />
+      </Col>
+      <Col xs={6} sm={6} md={6}>
+        <MaintenanceStatCard
+          color="#ff4d4f"
+          title="≤7 ngày"
+          value={dueStats.in7Days}
+          prefix={<WarningOutlined />}
+          onClick={() => setDueStatsFilter((prev) => (prev === 'in7' ? 'all' : 'in7'))}
+        />
+      </Col>
+      <Col xs={6} sm={6} md={6}>
+        <MaintenanceStatCard
+          color="#ff7a45"
+          title="≤14 ngày"
+          value={dueStats.in14Days}
+          prefix={<WarningOutlined />}
+          onClick={() => setDueStatsFilter((prev) => (prev === 'in14' ? 'all' : 'in14'))}
+        />
+      </Col>
+      <Col xs={6} sm={6} md={6}>
+        <MaintenanceStatCard
+          color="#faad14"
+          title="≤20 ngày"
+          value={dueStats.in20Days}
+          prefix={<WarningOutlined />}
+          onClick={() => setDueStatsFilter((prev) => (prev === 'in20' ? 'all' : 'in20'))}
+        />
+      </Col>
+    </Row>
+  )
+
+  if (isMobile) {
+    return (
+      <>
+        {statsRow}
+        <div className="mnt-m-toolbar">
+          <div className="mnt-m-toolbar-row">
+            <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+              <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                Lọc
+              </Button>
+            </Badge>
+            <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+              <Tooltip title="Làm mới">
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={() => { refetchSchedules(); refetchCycles() }}
+                  className="mnt-m-btn-icon mnt-m-btn-reload"
+                  aria-label="Làm mới"
+                />
+              </Tooltip>
+              <ExportMenuButton
+                iconOnly
+                onPrint={handlePrintDue}
+                onExcel={handleExportDueExcel}
+                onPdf={handleExportDuePDF}
+                loading={exportLoading}
+              />
+            </div>
+          </div>
+        </div>
+
+        <MaintenanceFilterDrawer
+          open={filterOpen}
+          onClose={() => setFilterOpen(false)}
+          activeCount={activeFilterCount}
+          onClear={handleResetDueFilters}
+        >
+          <div className="mnt-m-filter-field">
+            <label>Danh mục</label>
+            <Select
+              placeholder="Chọn danh mục"
+              value={dueFilters.category}
+              onChange={(value) => handleDueFilterChange('category', value)}
+              style={{ width: '100%' }}
+              allowClear
+              options={[
+                { value: 'all', label: 'Tất cả' },
+                ...getCategoriesList().map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Khu vực</label>
+            <Select
+              placeholder="Chọn khu vực"
+              value={dueFilters.zone}
+              onChange={(value) => handleDueFilterChange('zone', value)}
+              style={{ width: '100%' }}
+              allowClear
+              options={[
+                { value: 'all', label: 'Tất cả' },
+                ...getZonesListForDue().map((z) => ({ value: z.id, label: z.name })),
+              ]}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Công trình</label>
+            <Select
+              placeholder="Chọn công trình"
+              value={dueFilters.building}
+              onChange={(value) => handleDueFilterChange('building', value)}
+              style={{ width: '100%' }}
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              options={[
+                { value: 'all', label: 'Tất cả' },
+                ...dueBuildingsForFilter.map((b) => ({ value: b.id, label: b.name })),
+              ]}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Hệ thống</label>
+            <Select
+              placeholder="Chọn hệ thống"
+              value={dueFilters.system_type}
+              onChange={(value) => handleDueFilterChange('system_type', value)}
+              style={{ width: '100%' }}
+              allowClear
+              options={[
+                { value: 'all', label: 'Tất cả' },
+                ...systemTypes.map((st) => ({ value: st.id, label: st.name })),
+              ]}
+            />
+          </div>
+        </MaintenanceFilterDrawer>
+
+        {dueItemsFiltered.length > 0 ? (
+          <>
+            <DueMobileList items={paginatedDueItems} loading={loading} onView={handleViewDetail} />
+            <TablePagination
+              total={dueItemsFiltered.length}
+              current={duePagination.current}
+              pageSize={duePagination.pageSize}
+              onChange={setDuePagination}
+              unitLabel="đợt tới hạn"
+            />
+          </>
+        ) : (
+          <Empty
+            description={
+              dueStatsFilter === 'all'
+                ? 'Không có đợt bảo trì nào tới hạn'
+                : 'Không có đợt bảo trì nào phù hợp bộ lọc'
+            }
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+          />
+        )}
+      </>
+    )
+  }
+
   return (
                 <>
                   {/* Statistics Cards */}
-                  <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-                    <Col xs={24} sm={12} md={6}>
-                      <MaintenanceStatCard
-                        color="#faad14"
-                        title="Tổng tới hạn"
-                        value={dueStats.total}
-                      />
-                    </Col>
-                    <Col xs={24} sm={12} md={6}>
-                      <MaintenanceStatCard
-                        color="#ff4d4f"
-                        title="Trong 7 ngày"
-                        value={dueStats.in7Days}
-                        prefix={<WarningOutlined />}
-                        onClick={() => setDueStatsFilter((prev) => (prev === 'in7' ? 'all' : 'in7'))}
-                      />
-                    </Col>
-                    <Col xs={24} sm={12} md={6}>
-                      <MaintenanceStatCard
-                        color="#ff7a45"
-                        title="Trong 14 ngày"
-                        value={dueStats.in14Days}
-                        prefix={<WarningOutlined />}
-                        onClick={() => setDueStatsFilter((prev) => (prev === 'in14' ? 'all' : 'in14'))}
-                      />
-                    </Col>
-                    <Col xs={24} sm={12} md={6}>
-                      <MaintenanceStatCard
-                        color="#faad14"
-                        title="Trong 20 ngày"
-                        value={dueStats.in20Days}
-                        prefix={<WarningOutlined />}
-                        onClick={() => setDueStatsFilter((prev) => (prev === 'in20' ? 'all' : 'in20'))}
-                      />
-                    </Col>
-                  </Row>
+                  {statsRow}
 
                   {/* Bộ lọc + Actions - Tab Bảo trì tới hạn */}
                   <TabToolbar

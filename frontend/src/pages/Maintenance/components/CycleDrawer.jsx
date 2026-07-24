@@ -52,10 +52,12 @@ import {
   isMaintenanceContractExpired,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
+import useIsMobile from '../../../hooks/useIsMobile'
 
 const { TextArea } = Input
 
 export default function CycleDrawer() {
+  const isMobile = useIsMobile()
   const {
     DUE_EXPORT_HEADERS,
     activeBatchTab,
@@ -256,6 +258,7 @@ export default function CycleDrawer() {
 
   return (
       <Drawer
+        className="mnt-form-drawer"
         title={
           <Space>
             <ClockCircleOutlined style={{ color: '#722ed1' }} />
@@ -264,7 +267,7 @@ export default function CycleDrawer() {
         }
         open={cycleModalVisible}
         onClose={closeCycleDrawer}
-        width="min(600px, 96vw)"
+        width={isMobile ? '100%' : 'min(600px, 96vw)'}
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>

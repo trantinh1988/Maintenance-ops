@@ -75,6 +75,8 @@ function normalizeRepairs(rawList) {
 
 /** Soft-realtime: poll nhẹ endpoint đã cache (không spam full=1). */
 const SCHEDULE_POLL_MS = 45 * 1000
+/** Soft-realtime sự cố: cùng nhịp lịch — API list page_size=5. */
+const INCIDENTS_POLL_MS = 45 * 1000
 
 export function useDashboardData() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
@@ -101,8 +103,10 @@ export function useDashboardData() {
 
   const dashboardFetchingRef = useRef(false)
   const scheduleTasksFetchingRef = useRef(false)
+  const incidentsFetchingRef = useRef(false)
   const dashboardBackoffUntilRef = useRef(0)
   const scheduleTasksBackoffUntilRef = useRef(0)
+  const incidentsBackoffUntilRef = useRef(0)
   const dashboardHomeCacheRef = useRef({ key: null, fetchedAt: 0, data: null })
   const dashboardHomeInflightRef = useRef(null)
   const incidentsFastPaintedRef = useRef(false)
@@ -132,8 +136,14 @@ export function useDashboardData() {
     }))
   }, [])
 
-  /** Fast path: list sự cố chưa hoàn thành (open + đang xử lý), paint trước /dashboard/home/ */
-  const fetchIncidentsFast = useCallback(async () => {
+  /**
+   * Fast path + soft-realtime: list sự cố chưa hoàn thành.
+   * silent=true: không bật spinner (poll / visibility) — giữ list cũ nếu lỗi.
+   */
+  const fetchIncidentsFast = useCallback(async ({ silent = false } = {}) => {
+    if (incidentsFetchingRef.current) return
+    if (shouldSkipFetchDueToBackoff(incidentsBackoffUntilRef.current)) return
+    incidentsFetchingRef.current = true
     try {
       const res = await api.get('/incidents/', {
         params: {
@@ -141,7 +151,8 @@ export function useDashboardData() {
           page: 1,
           page_size: 5,
           ordering: '-created_at',
-          cache_ttl: 30,
+          // Poll dùng TTL ngắn hơn để thấy đổi trạng thái sớm hơn cache lần đầu
+          cache_ttl: silent ? 20 : 30,
         },
         timeout: 15000,
       })
@@ -150,8 +161,14 @@ export function useDashboardData() {
       incidentsFastPaintedRef.current = true
       setIncidentsLoading(false)
     } catch (err) {
-      console.warn('[Dashboard] fast incidents failed:', err?.message || err)
-      // giữ spinner — home sẽ fill
+      const backoff = computeBackoffUntilMs(err)
+      if (backoff) incidentsBackoffUntilRef.current = backoff
+      if (!silent) {
+        console.warn('[Dashboard] fast incidents failed:', err?.message || err)
+        // giữ spinner — home sẽ fill
+      }
+    } finally {
+      incidentsFetchingRef.current = false
     }
   }, [])
 
@@ -397,6 +414,38 @@ export function useDashboardData() {
       cancelled = true
     }
   }, [isAuthenticated, _hasHydrated, fetchPhase1])
+
+  // Soft-realtime sự cố — poll nhẹ khi tab visible (phase1 đã paint lần đầu)
+  useEffect(() => {
+    if (!_hasHydrated || !isAuthenticated) return
+
+    let cancelled = false
+
+    const runIncidents = (opts) => {
+      if (!cancelled) fetchIncidentsFast(opts)
+    }
+
+    const incidentsInterval = setVisibleInterval(() => {
+      runIncidents({ silent: true })
+    }, INCIDENTS_POLL_MS)
+
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        runIncidents({ silent: true })
+      }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible)
+    }
+
+    return () => {
+      cancelled = true
+      incidentsInterval()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible)
+      }
+    }
+  }, [isAuthenticated, _hasHydrated, fetchIncidentsFast])
 
   // Phase 2: lịch công tác — soft-realtime (1 API nhẹ + poll khi tab visible)
   useEffect(() => {

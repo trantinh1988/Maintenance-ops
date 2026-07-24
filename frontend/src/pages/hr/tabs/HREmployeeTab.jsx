@@ -1,16 +1,22 @@
 import { useState } from 'react'
 import {
   Table, Button, Space, Avatar, Tag, Tooltip, Popconfirm,
-  Input, Select, Badge, Typography, message, Dropdown,
+  Input, Select, Badge, Typography, message, Dropdown, Pagination, Spin,
 } from 'antd'
 import {
   UserOutlined, PlusOutlined, EditOutlined, DeleteOutlined,
   StopOutlined, UndoOutlined, SearchOutlined,
   FileExcelOutlined, FilePdfOutlined, DownloadOutlined,
+  FilterOutlined, ReloadOutlined,
 } from '@ant-design/icons'
 import api from '../../../utils/api'
+import useIsMobile from '../../../hooks/useIsMobile'
+import ExportMenuButton from '../../Maintenance/components/ExportMenuButton'
+import MaintenanceFilterDrawer from '../../Maintenance/components/mobile/MaintenanceFilterDrawer'
+import EmployeesMobileList from '../components/mobile/EmployeesMobileList'
 import TerminateModal from '../modals/TerminateModal'
 import { exportEmployeeExcel, exportEmployeePDF } from '../utils/exportEmployeeReport'
+import '../../Maintenance/maintenance.css'
 
 const { Search } = Input
 const { Option } = Select
@@ -42,12 +48,16 @@ const HREmployeeTab = ({
   canEdit = true,
   canDelete = true,
 }) => {
+  const isMobile = useIsMobile()
+  const [filterOpen, setFilterOpen]           = useState(false)
   const [searchText, setSearchText]           = useState('')
   const [filterDept, setFilterDept]           = useState('')
   const [filterStatus, setFilterStatus]       = useState('')
   const [terminateOpen, setTerminateOpen]     = useState(false)
   const [terminatingUser, setTerminatingUser] = useState(null)
   const [pagination, setPagination]           = useState({ current: 1, pageSize: 20 })
+
+  const activeFilterCount = [searchText, filterDept, filterStatus].filter(Boolean).length
 
   // ─── Filter + Sort ───────────────────────────────────────────────────────────
   const filteredUsers = users
@@ -65,6 +75,17 @@ const HREmployeeTab = ({
       const codeB = b.employee_code || ''
       return codeA.localeCompare(codeB, undefined, { numeric: true, sensitivity: 'base' })
     })
+
+  const paginatedUsers = filteredUsers.slice(
+    (pagination.current - 1) * pagination.pageSize,
+    pagination.current * pagination.pageSize,
+  )
+
+  const handleClearFilters = () => {
+    setSearchText('')
+    setFilterDept('')
+    setFilterStatus('')
+  }
 
   // ─── Actions ─────────────────────────────────────────────────────────────────
   const handleTerminate = (user) => {
@@ -213,83 +234,199 @@ const HREmployeeTab = ({
 
   return (
     <>
-      {/* Toolbar */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-        <Search
-          placeholder="Tìm tên, mã NV..."
-          allowClear
-          style={{ width: 220 }}
-          value={searchText}
-          onChange={e => setSearchText(e.target.value)}
-          prefix={<SearchOutlined />}
-        />
-        <Select
-          placeholder="Phòng ban"
-          allowClear
-          style={{ width: 160 }}
-          value={filterDept || undefined}
-          onChange={v => setFilterDept(v || '')}
-        >
-          {departments.map(d => <Option key={d.name} value={d.name}>{d.name}</Option>)}
-        </Select>
-        <Select
-          placeholder="Trạng thái"
-          allowClear
-          style={{ width: 140 }}
-          value={filterStatus || undefined}
-          onChange={v => setFilterStatus(v || '')}
-        >
-          <Option value="active">Đang làm</Option>
-          <Option value="inactive">Tạm ngưng</Option>
-          <Option value="terminated">Đã nghỉ việc</Option>
-        </Select>
-        <div style={{ flex: 1 }} />
-        <Dropdown
-          menu={{
-            items: [
-              {
-                key: 'excel',
-                icon: <FileExcelOutlined style={{ color: '#217346' }} />,
-                label: 'Xuất Excel (.xlsx)',
-                onClick: () => exportEmployeeExcel(filteredUsers, tabLabel),
-              },
-              {
-                key: 'pdf',
-                icon: <FilePdfOutlined style={{ color: '#e74c3c' }} />,
-                label: 'In / Xuất PDF',
-                onClick: () => exportEmployeePDF(filteredUsers, tabLabel),
-              },
-            ],
-          }}
-          placement="bottomRight"
-        >
-          <Button icon={<DownloadOutlined />}>
-            Xuất báo cáo
-          </Button>
-        </Dropdown>
-        {canCreate && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
-            Thêm nhân viên
-          </Button>
-        )}
-      </div>
+      {isMobile ? (
+        <>
+          <div className="mnt-m-toolbar">
+            <div className="mnt-m-toolbar-row">
+              {canCreate && (
+                <Tooltip title="Thêm">
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={onAdd}
+                    className="mnt-m-btn-icon mnt-m-btn-add"
+                    aria-label="Thêm"
+                  />
+                </Tooltip>
+              )}
+              <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+                <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                  Lọc
+                </Button>
+              </Badge>
+              <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+                {onRefresh && (
+                  <Tooltip title="Làm mới">
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={onRefresh}
+                      loading={loading}
+                      className="mnt-m-btn-icon mnt-m-btn-reload"
+                      aria-label="Làm mới"
+                    />
+                  </Tooltip>
+                )}
+                <ExportMenuButton
+                  iconOnly
+                  onExcel={() => exportEmployeeExcel(filteredUsers, tabLabel)}
+                  onPdf={() => exportEmployeePDF(filteredUsers, tabLabel)}
+                  onPrint={() => exportEmployeePDF(filteredUsers, tabLabel)}
+                />
+              </div>
+            </div>
+          </div>
 
-      <Table
-        rowKey="id"
-        dataSource={filteredUsers}
-        columns={columns}
-        loading={loading}
-        size="small"
-        scroll={{ x: 1010 }}
-        pagination={{
-          ...pagination,
-          total: filteredUsers.length,
-          showSizeChanger: true,
-          showTotal: (t) => `${t} nhân viên`,
-          onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
-        }}
-        rowClassName={r => r.is_terminated ? 'row-terminated' : ''}
-      />
+          <MaintenanceFilterDrawer
+            open={filterOpen}
+            onClose={() => setFilterOpen(false)}
+            activeCount={activeFilterCount}
+            onClear={handleClearFilters}
+          >
+            <div className="mnt-m-filter-field">
+              <label>Tìm kiếm</label>
+              <Input
+                placeholder="Tìm tên, mã NV..."
+                allowClear
+                value={searchText}
+                onChange={e => setSearchText(e.target.value)}
+                prefix={<SearchOutlined />}
+              />
+            </div>
+            <div className="mnt-m-filter-field">
+              <label>Phòng ban</label>
+              <Select
+                placeholder="Phòng ban"
+                allowClear
+                style={{ width: '100%' }}
+                value={filterDept || undefined}
+                onChange={v => setFilterDept(v || '')}
+              >
+                {departments.map(d => <Option key={d.name} value={d.name}>{d.name}</Option>)}
+              </Select>
+            </div>
+            <div className="mnt-m-filter-field">
+              <label>Trạng thái</label>
+              <Select
+                placeholder="Trạng thái"
+                allowClear
+                style={{ width: '100%' }}
+                value={filterStatus || undefined}
+                onChange={v => setFilterStatus(v || '')}
+              >
+                <Option value="active">Đang làm</Option>
+                <Option value="inactive">Tạm ngưng</Option>
+                <Option value="terminated">Đã nghỉ việc</Option>
+              </Select>
+            </div>
+          </MaintenanceFilterDrawer>
+
+          <Spin spinning={loading}>
+            <EmployeesMobileList
+              items={paginatedUsers}
+              canEdit={canEdit}
+              canDelete={canDelete}
+              onEdit={onEdit}
+              onDelete={onDelete}
+              onTerminate={handleTerminate}
+              onReinstate={handleReinstate}
+            />
+          </Spin>
+
+          {filteredUsers.length > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+              <Pagination
+                size="small"
+                current={pagination.current}
+                pageSize={pagination.pageSize}
+                total={filteredUsers.length}
+                showSizeChanger
+                showTotal={(t) => `${t} nhân viên`}
+                onChange={(page, pageSize) => setPagination({ current: page, pageSize })}
+              />
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          {/* Toolbar */}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+            <Search
+              placeholder="Tìm tên, mã NV..."
+              allowClear
+              style={{ width: 220 }}
+              value={searchText}
+              onChange={e => setSearchText(e.target.value)}
+              prefix={<SearchOutlined />}
+            />
+            <Select
+              placeholder="Phòng ban"
+              allowClear
+              style={{ width: 160 }}
+              value={filterDept || undefined}
+              onChange={v => setFilterDept(v || '')}
+            >
+              {departments.map(d => <Option key={d.name} value={d.name}>{d.name}</Option>)}
+            </Select>
+            <Select
+              placeholder="Trạng thái"
+              allowClear
+              style={{ width: 140 }}
+              value={filterStatus || undefined}
+              onChange={v => setFilterStatus(v || '')}
+            >
+              <Option value="active">Đang làm</Option>
+              <Option value="inactive">Tạm ngưng</Option>
+              <Option value="terminated">Đã nghỉ việc</Option>
+            </Select>
+            <div style={{ flex: 1 }} />
+            <Dropdown
+              menu={{
+                items: [
+                  {
+                    key: 'excel',
+                    icon: <FileExcelOutlined style={{ color: '#217346' }} />,
+                    label: 'Xuất Excel (.xlsx)',
+                    onClick: () => exportEmployeeExcel(filteredUsers, tabLabel),
+                  },
+                  {
+                    key: 'pdf',
+                    icon: <FilePdfOutlined style={{ color: '#e74c3c' }} />,
+                    label: 'In / Xuất PDF',
+                    onClick: () => exportEmployeePDF(filteredUsers, tabLabel),
+                  },
+                ],
+              }}
+              placement="bottomRight"
+            >
+              <Button icon={<DownloadOutlined />}>
+                Xuất báo cáo
+              </Button>
+            </Dropdown>
+            {canCreate && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
+                Thêm nhân viên
+              </Button>
+            )}
+          </div>
+
+          <Table
+            rowKey="id"
+            dataSource={filteredUsers}
+            columns={columns}
+            loading={loading}
+            size="small"
+            scroll={{ x: 1010 }}
+            pagination={{
+              ...pagination,
+              total: filteredUsers.length,
+              showSizeChanger: true,
+              showTotal: (t) => `${t} nhân viên`,
+              onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
+            }}
+            rowClassName={r => r.is_terminated ? 'row-terminated' : ''}
+          />
+        </>
+      )}
 
       <TerminateModal
         open={terminateOpen}

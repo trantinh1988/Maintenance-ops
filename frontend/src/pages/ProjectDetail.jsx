@@ -47,6 +47,7 @@ import {
 } from './projects/constants'
 import { resolveProjectAccess, canEditTask } from './projects/permissions'
 import { filterTechDepartmentUsers } from '../utils/rolePermissions'
+import { mergeAssigneeSelectOptions } from '../utils/assigneeSelectOptions'
 import { WARRANTY_OPTIONS } from './warranty/constants'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
@@ -345,6 +346,31 @@ const ProjectDetail = () => {
       .map((a) => ({ value: a.user, label: a.user_name || `User ${a.user}`, searchText: (a.user_name || '').toLowerCase() }))
     return [...users.map(toOption), ...extras]
   }, [users, editingTask])
+
+  /** Pool hiển thị Phân công: gồm NV đã nghỉ vẫn còn trên lịch sử task/team */
+  const staffingDisplayUsers = useMemo(() => {
+    const byId = new Map((users || []).map((u) => [Number(u.id), u]))
+    const addGhost = (id, name) => {
+      const uid = Number(id)
+      if (!Number.isFinite(uid) || byId.has(uid)) return
+      byId.set(uid, {
+        id: uid,
+        full_name: name || `NV #${uid}`,
+        role: 'technician',
+        status: 'inactive',
+        is_terminated: true,
+      })
+    }
+    ;(assignments || []).forEach((a) => {
+      if (a?.user != null) addGhost(a.user, a.user_name)
+    })
+    ;(tasks || []).forEach((t) => {
+      ;(t.assignments || []).forEach((a) => {
+        if (a?.user != null) addGhost(a.user, a.user_name)
+      })
+    })
+    return Array.from(byId.values())
+  }, [users, assignments, tasks])
 
   const rootTasks = useMemo(() => tasks.filter((t) => !t.parent_task), [tasks])
 
@@ -955,7 +981,7 @@ const ProjectDetail = () => {
           phases={phases}
           wbsTree={wbsTree}
           tasks={tasks}
-          users={users}
+          users={staffingDisplayUsers}
           access={access}
           userId={user?.id}
           focusTaskId={staffingFocusTaskId}
@@ -1447,7 +1473,13 @@ const ProjectDetail = () => {
               showSearch
               optionFilterProp="label"
               disabled={!!editingMember}
-              options={users.map((u) => ({ value: u.id, label: u.full_name || u.username }))}
+              options={mergeAssigneeSelectOptions(
+                users,
+                editingMember?.user != null ? [editingMember.user] : [],
+                editingMember?.user != null
+                  ? { [editingMember.user]: editingMember.user_name }
+                  : {},
+              )}
             />
           </Form.Item>
           <Form.Item name="role" label="Vai trò" rules={[{ required: true }]}>

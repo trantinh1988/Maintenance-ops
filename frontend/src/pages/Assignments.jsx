@@ -5,7 +5,6 @@ import {
   Table,
   Button,
   Space,
-  Tag,
   Drawer,
   Form,
   Select,
@@ -16,6 +15,9 @@ import {
   DatePicker,
   Row,
   Col,
+  Badge,
+  Pagination,
+  Tooltip,
 } from 'antd'
 import {
   PlusOutlined,
@@ -23,12 +25,15 @@ import {
   FilePdfOutlined,
   PrinterOutlined,
   TeamOutlined,
+  FilterOutlined,
+  ReloadOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
 import { loadLogoHTML, generateHeaderHTML } from '../utils/reportLogo'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 import AssignmentsActionBar from './assignments/components/AssignmentsActionBar'
+import ExportMenuButton from './Maintenance/components/ExportMenuButton'
 import PeriodicFiltersCard from './assignments/components/PeriodicFiltersCard'
 import IncidentFiltersCard from './assignments/components/IncidentFiltersCard'
 import { buildAssignmentsColumns } from './assignments/components/assignmentsTableColumns'
@@ -87,7 +92,11 @@ import { useAssignmentLookups } from './assignments/hooks/useAssignmentLookups'
 import { useMaintenanceDuplicateWarning } from './assignments/hooks/useMaintenanceDuplicateWarning'
 import DispatchTableCard from '../components/workDispatch/DispatchTableCard'
 import { useModulePermission } from '../hooks/useModulePermission'
+import useIsMobile from '../hooks/useIsMobile'
+import AssignmentsMobileList from './assignments/components/mobile/AssignmentsMobileList'
+import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
 import './assignments/assignmentsPage.css'
+import './Maintenance/maintenance.css'
 
 const { TextArea } = Input
 
@@ -119,6 +128,8 @@ const Assignments = () => {
       ? 'assignments_incidents'
       : 'assignments_maintenance'
   const { canCreate, canEdit, canDelete } = useModulePermission(permissionModule)
+  const isMobile = useIsMobile()
+  const [filterOpen, setFilterOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [assignments, setAssignments] = useState([])
   const {
@@ -146,6 +157,28 @@ const Assignments = () => {
   const watchedExecutionDate = Form.useWatch('execution_date', form)
   const watchedEndDate = Form.useWatch('end_date', form)
   const watchedBuilding = Form.useWatch('building', form)
+
+  /** Pool Select/grid: giữ NV đã nghỉ nếu đang nằm trên bản ghi đang sửa */
+  const formUsers = useMemo(() => {
+    const byId = new Map((users || []).map((u) => [Number(u.id), u]))
+    const addGhost = (id, name) => {
+      const uid = Number(id)
+      if (!Number.isFinite(uid) || byId.has(uid)) return
+      byId.set(uid, {
+        id: uid,
+        full_name: `${name || `NV #${uid}`} (Đã nghỉ)`,
+        is_terminated: true,
+        status: 'inactive',
+      })
+    }
+    ;(editingAssignment?.assignments || []).forEach((a) => {
+      if (a?.user_id != null) addGhost(a.user_id, a.user_name)
+    })
+    if (editingAssignment?.leader != null) {
+      addGhost(editingAssignment.leader, editingAssignment.leader_name)
+    }
+    return Array.from(byId.values())
+  }, [users, editingAssignment])
   const watchedSystemTypeIds = Form.useWatch('system_type_ids', form)
   const watchedSystemTypeId = Form.useWatch('system_type_id', form)
   const watchedDot = Form.useWatch('so_thu_tu_dot', form)
@@ -1890,13 +1923,137 @@ const Assignments = () => {
       : 'Chưa có dữ liệu điều phối công việc'
 
   const usePlainTableCard = isMaintenancePage || isIncidentPage
+  const showMobileList = isMobile && usePlainTableCard
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0
+    if (filters.category) count += 1
+    if (filters.zone) count += 1
+    if (filters.building) count += 1
+    if (filters.system_type) count += 1
+    if (filters.dot) count += 1
+    if (filters.leader) count += 1
+    if (filters.user) count += 1
+    if (filters.status) count += 1
+    if (filters.search) count += 1
+    if (filters.date_range) count += 1
+    if (filters.task_id) count += 1
+    return count
+  }, [filters])
+
+  const operatingYearOptions = useMemo(() => {
+    const currentYear = dayjs().year()
+    const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
+    const fallbackRange = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1, currentYear + 2]
+    return [...new Set([currentYear, activeOperatingYear, ...fromApi, ...fallbackRange])]
+      .filter((y) => Number.isInteger(y) && y >= 2000 && y <= 2100)
+      .sort((a, b) => b - a)
+      .map((y) => ({ label: String(y), value: y }))
+  }, [operatingYearsList, activeOperatingYear])
+
+  const handleClearFilters = () => {
+    setFilters(buildDefaultFiltersByRoute({ isMaintenancePage, isIncidentPage }))
+  }
+
+  const handleOperatingYearChange = (y) => {
+    setFilters((prev) => (prev.task_id != null ? { ...prev, task_id: null } : prev))
+    setActiveOperatingYear(y ?? null)
+  }
 
   return (
     <div
       className={usePlainTableCard ? 'assignments-table-page' : undefined}
       style={{ background: 'transparent', minHeight: '100%' }}
     >
-      {/* Bộ lọc + Actions - Card chung */}
+      {/* Bộ lọc + Actions */}
+      {showMobileList ? (
+        <>
+          <div className="mnt-m-toolbar">
+            <div className="mnt-m-toolbar-row">
+              {canCreate && (
+                <Tooltip title="Thêm">
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={handleCreate}
+                    className="mnt-m-btn-icon mnt-m-btn-add"
+                    aria-label="Thêm"
+                  />
+                </Tooltip>
+              )}
+              <Select
+                className="mnt-m-year-select"
+                value={activeOperatingYear}
+                onChange={handleOperatingYearChange}
+                options={operatingYearOptions}
+                placeholder="Năm"
+                allowClear
+                style={{ minWidth: 100 }}
+              />
+              <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+                <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                  Lọc
+                </Button>
+              </Badge>
+              <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+                <Tooltip title="Làm mới">
+                  <Button
+                    icon={<ReloadOutlined />}
+                    onClick={fetchAssignments}
+                    loading={loading}
+                    className="mnt-m-btn-icon mnt-m-btn-reload"
+                    aria-label="Làm mới"
+                  />
+                </Tooltip>
+                <ExportMenuButton
+                  iconOnly
+                  onPrint={() => openExportOptions('print', 'list')}
+                  onExcel={() => openExportOptions('excel', 'list')}
+                  onPdf={() => openExportOptions('pdf', 'list')}
+                />
+              </div>
+            </div>
+          </div>
+
+          <MaintenanceFilterDrawer
+            open={filterOpen}
+            onClose={() => setFilterOpen(false)}
+            activeCount={activeFilterCount}
+            onClear={handleClearFilters}
+          >
+            {isMaintenancePage && (
+              <PeriodicFiltersCard
+                bare
+                filters={filters}
+                onFiltersChange={patchFilters}
+                getCategories={getCategories}
+                getZones={getZones}
+                getZonesByCategory={getZonesByCategory}
+                getBuildingsByZone={getBuildingsByZone}
+                getBuildingsByCategory={getBuildingsByCategory}
+                allBuildings={allBuildings}
+                effectiveSystemTypes={effectiveSystemTypes}
+                availableDots={availableDots}
+              />
+            )}
+            {isIncidentPage && (
+              <IncidentFiltersCard
+                bare
+                filters={filters}
+                users={users}
+                onFiltersChange={patchFilters}
+                getCategories={getCategories}
+                getZones={getZones}
+                getZonesByCategory={getZonesByCategory}
+                getBuildingsByZone={getBuildingsByZone}
+                getBuildingsByCategory={getBuildingsByCategory}
+                allBuildings={allBuildings}
+                effectiveSystemTypes={effectiveSystemTypes}
+              />
+            )}
+          </MaintenanceFilterDrawer>
+        </>
+      ) : (
       <Card
         className="fade-in glass"
         style={{
@@ -1914,10 +2071,7 @@ const Assignments = () => {
           canCreate={canCreate}
           onRefresh={fetchAssignments}
           activeOperatingYear={activeOperatingYear}
-          onOperatingYearChange={(y) => {
-            setFilters((prev) => (prev.task_id != null ? { ...prev, task_id: null } : prev))
-            setActiveOperatingYear(y)
-          }}
+          onOperatingYearChange={handleOperatingYearChange}
           operatingYearsList={operatingYearsList}
           onPrint={() => openExportOptions('print', 'list')}
           onExportExcel={() => openExportOptions('excel', 'list')}
@@ -1956,9 +2110,50 @@ const Assignments = () => {
         />
       )}
       </Card>
+      )}
 
-      {/* Table */}
-      {usePlainTableCard ? (
+      {/* Table / Mobile list */}
+      {showMobileList ? (
+        <>
+          <Spin spinning={loading}>
+            <AssignmentsMobileList
+              items={sortedAssignments}
+              mode={isIncidentPage ? 'incident' : 'maintenance'}
+              canEdit={canEdit}
+              canDelete={canDelete}
+              onView={handleView}
+              onEdit={handleEdit}
+              onComplete={handleComplete}
+              onDelete={handleDelete}
+            />
+          </Spin>
+          {listTotal > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                marginTop: 12,
+                paddingBottom: 16,
+              }}
+            >
+              <Pagination
+                size="small"
+                current={tableCurrent}
+                pageSize={tablePageSize}
+                total={listTotal}
+                showSizeChanger
+                pageSizeOptions={[10, 20, 50, 100]}
+                onChange={(page, pageSize) => {
+                  setPagination({
+                    current: page,
+                    pageSize: pageSize || tablePageSize,
+                  })
+                }}
+              />
+            </div>
+          )}
+        </>
+      ) : usePlainTableCard ? (
         <Card
           className="fade-in glass assignments-table-card"
           style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
@@ -2082,7 +2277,7 @@ const Assignments = () => {
 
       {/* Form Drawer */}
       <Drawer
-        className="assignments-form-drawer"
+        className={`assignments-form-drawer mnt-form-drawer`}
         title={
           <Space>
             <TeamOutlined style={{ color: '#667eea' }} />
@@ -2091,7 +2286,7 @@ const Assignments = () => {
         }
         open={modalVisible}
         onClose={closeAssignmentDrawer}
-        width="min(720px, 96vw)"
+        width={isMobile ? '100%' : 'min(720px, 96vw)'}
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
@@ -2474,14 +2669,14 @@ const Assignments = () => {
                   showSearch
                   filterOption={(input, option) => {
                     const s = input.toLowerCase().trim()
-                    const user = users.find(u => u.id === option?.value)
+                    const user = formUsers.find(u => u.id === option?.value)
                     if (!user) return false
                     const name = (user.full_name || user.username || '').toLowerCase()
                     const code = (user.employee_code || '').toLowerCase()
                     return `${name} ${code}`.includes(s)
                   }}
                 >
-                  {users.map(user => {
+                  {formUsers.map(user => {
                     const codePart = user.employee_code ? ` [${user.employee_code}]` : ''
                     const deptPart = user.department ? ` (${user.department})` : ''
                     return (
@@ -2659,7 +2854,7 @@ const Assignments = () => {
             key={editingAssignment?.id ? `edit-${editingAssignment.id}` : `new-${modalVisible}`}
             startDate={watchedExecutionDate}
             endDate={watchedEndDate || watchedExecutionDate}
-            users={users}
+            users={formUsers}
             checked={dailyStaffingChecked}
             onChange={setDailyStaffingChecked}
             canEdit={canCreate || canEdit}
@@ -2679,6 +2874,7 @@ const Assignments = () => {
         getWorkTypeLabel={getWorkTypeLabel}
         getStatusColor={getStatusColor}
         getStatusLabel={getStatusLabel}
+        isMobile={isMobile}
         onClose={() => {
           setViewModalVisible(false)
           setViewingAssignment(null)

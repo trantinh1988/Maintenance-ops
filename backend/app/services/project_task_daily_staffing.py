@@ -279,6 +279,14 @@ def sync_task_personnel_pool(
         ProjectTaskAssignment.objects.filter(task_id=task_id)
         .values_list('user_id', flat=True)
     )
+    if pool:
+        from app.services.terminate_assignment_cutover import assert_users_assignable
+        assert_users_assignable(
+            pool,
+            field='user_ids',
+            existing_ids=existing,
+            only_new=True,
+        )
     to_create = pool - existing
     to_remove = existing - pool
     if to_remove:
@@ -365,10 +373,14 @@ def bulk_set_task_daily_staffing(
         all_user_ids.update(unique_ids)
 
     if all_user_ids:
+        from app.services.terminate_assignment_cutover import assert_users_assignable
+
         found = set(User.objects.filter(id__in=all_user_ids).values_list('id', flat=True))
         missing = all_user_ids - found
         if missing:
             raise ValidationError({'user_ids': f'Không tìm thấy user: {sorted(missing)}'})
+        for work_date, unique_ids in parsed_days:
+            assert_users_assignable(unique_ids, on_date=work_date, field='user_ids')
 
     dates_in_payload = {wd for wd, _ in parsed_days}
 

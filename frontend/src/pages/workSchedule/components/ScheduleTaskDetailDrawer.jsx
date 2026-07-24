@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
+import useIsMobile from '../../../hooks/useIsMobile'
 import {
   getScheduleTaskStatusDisplay,
   WORK_TYPE_COLORS,
@@ -59,6 +60,7 @@ export default function ScheduleTaskDetailDrawer({
   loading = false,
   onClose,
 }) {
+  const isMobile = useIsMobile()
   const navigate = useNavigate()
   const r = record || {}
   const workType = r.work_type || 'maintenance'
@@ -114,7 +116,8 @@ export default function ScheduleTaskDetailDrawer({
       }
       open={open}
       onClose={onClose}
-      width="min(560px, 96vw)"
+      className="mnt-form-drawer"
+      width={isMobile ? '100%' : 'min(560px, 96vw)'}
       destroyOnClose
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>

@@ -14,6 +14,9 @@ import {
   Row,
   Col,
   Descriptions,
+  Badge,
+  Pagination,
+  Tooltip,
 } from 'antd'
 import {
   PlusOutlined,
@@ -22,10 +25,11 @@ import {
   PrinterOutlined,
   ReloadOutlined,
   LinkOutlined,
+  FilterOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getAllPaginatedData } from '../utils/api'
-import { KPI_FILTER_KEYS, WARRANTY_OPTIONS } from './warranty/constants'
+import { KPI_FILTER_KEYS, WARRANTY_OPTIONS, WARRANTY_STATUS_FILTER_OPTIONS } from './warranty/constants'
 import {
   computeKpiCounts,
   filterByKpi,
@@ -35,6 +39,8 @@ import {
 import WarrantyStatCards from './warranty/WarrantyStatCards'
 import WarrantyFilters from './warranty/WarrantyFilters'
 import WarrantyProjectsTable from './warranty/WarrantyProjectsTable'
+import WarrantyMobileList from './warranty/components/mobile/WarrantyMobileList'
+import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
 import {
   exportWarrantyProjectsCsv,
   exportWarrantyProjectsPdf,
@@ -42,6 +48,8 @@ import {
   resolveWarrantyFilterLabels,
 } from './warranty/exportReports'
 import { useModulePermission } from '../hooks/useModulePermission'
+import useIsMobile from '../hooks/useIsMobile'
+import './Maintenance/maintenance.css'
 
 const { TextArea } = Input
 
@@ -55,6 +63,8 @@ const EMPTY_FILTERS = {
 
 const WarrantyProjects = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('maintenance_warranty')
+  const isMobile = useIsMobile()
+  const [filterOpen, setFilterOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const [loading, setLoading] = useState(false)
@@ -113,6 +123,21 @@ const WarrantyProjects = () => {
     const filtered = filterByKpi(projects, kpiFilter)
     return sortProjectsForDisplay(filtered)
   }, [projects, kpiFilter])
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0
+    if (filters.code?.trim()) count += 1
+    if (filters.name?.trim()) count += 1
+    if (filters.warranty_months != null) count += 1
+    if (filters.status) count += 1
+    if (filters.date_range && Array.isArray(filters.date_range) && filters.date_range.length === 2) count += 1
+    return count
+  }, [filters])
+
+  const mobileProjects = useMemo(() => {
+    const start = (pagination.current - 1) * pagination.pageSize
+    return displayProjects.slice(start, start + pagination.pageSize)
+  }, [displayProjects, pagination.current, pagination.pageSize])
 
   const handleAdd = () => {
     setEditingProject(null)
@@ -351,77 +376,243 @@ const WarrantyProjects = () => {
         className="fade-in glass warranty-page-card"
         styles={{ body: { padding: '16px 20px', display: 'flex', flexDirection: 'column', minHeight: 0 } }}
       >
-        <div className="warranty-toolbar">
-          <Space wrap size="small">
-            {canCreate && (
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={handleAdd}
-                className="equipment-tab-btn equipment-tab-btn-add btn-ripple"
-              >
-                Thêm Công Trình
-              </Button>
+        {isMobile ? (
+          <>
+            <div className="mnt-m-toolbar">
+              <div className="mnt-m-toolbar-row">
+                {canCreate && (
+                  <Tooltip title="Thêm">
+                    <Button
+                      type="primary"
+                      icon={<PlusOutlined />}
+                      onClick={handleAdd}
+                      className="mnt-m-btn-icon mnt-m-btn-add"
+                      aria-label="Thêm"
+                    />
+                  </Tooltip>
+                )}
+                <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+                  <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                    Lọc
+                  </Button>
+                </Badge>
+                <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+                  <Tooltip title="Làm mới">
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={fetchProjects}
+                      loading={loading}
+                      className="mnt-m-btn-icon mnt-m-btn-reload"
+                      aria-label="Làm mới"
+                    />
+                  </Tooltip>
+                  <Tooltip title="In">
+                    <Button
+                      icon={<PrinterOutlined />}
+                      onClick={handlePrint}
+                      loading={exportLoading}
+                      className="mnt-m-btn-icon mnt-m-btn-print"
+                      aria-label="In"
+                    />
+                  </Tooltip>
+                  <Tooltip title="Xuất Excel">
+                    <Button
+                      icon={<FileExcelOutlined />}
+                      onClick={handleExportExcel}
+                      loading={exportLoading}
+                      className="mnt-m-btn-icon mnt-m-btn-excel"
+                      aria-label="Xuất Excel"
+                    />
+                  </Tooltip>
+                  <Tooltip title="Xuất PDF">
+                    <Button
+                      icon={<FilePdfOutlined />}
+                      onClick={handleExportPDF}
+                      loading={exportLoading}
+                      className="mnt-m-btn-icon mnt-m-btn-pdf"
+                      aria-label="Xuất PDF"
+                    />
+                  </Tooltip>
+                </div>
+              </div>
+            </div>
+
+            <WarrantyStatCards
+              counts={kpiCounts}
+              loading={loading}
+              kpiFilter={kpiFilter}
+              onKpiClick={handleKpiClick}
+            />
+
+            <MaintenanceFilterDrawer
+              open={filterOpen}
+              onClose={() => setFilterOpen(false)}
+              activeCount={activeFilterCount}
+              onClear={handleResetFilters}
+            >
+              <div className="mnt-m-filter-field">
+                <label>Khoảng ngày</label>
+                <DatePicker.RangePicker
+                  style={{ width: '100%' }}
+                  placeholder={['Ngày bắt đầu', 'Ngày kết thúc']}
+                  value={filters.date_range}
+                  format="DD/MM/YYYY"
+                  onChange={(dates) => {
+                    if (dates && dates.length === 2) {
+                      const [start, end] = dates
+                      if (start && end && start.isAfter(end, 'day')) {
+                        message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
+                        return
+                      }
+                    }
+                    handleFilterChange('date_range', dates)
+                  }}
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Mã công trình</label>
+                <Input
+                  placeholder="Mã công trình"
+                  value={filters.code}
+                  onChange={(e) => handleFilterChange('code', e.target.value)}
+                  allowClear
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Tên công trình</label>
+                <Input
+                  placeholder="Tên công trình"
+                  value={filters.name}
+                  onChange={(e) => handleFilterChange('name', e.target.value)}
+                  allowClear
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Thời gian bảo hành</label>
+                <Select
+                  placeholder="Thời gian bảo hành"
+                  allowClear
+                  style={{ width: '100%' }}
+                  value={filters.warranty_months || undefined}
+                  options={WARRANTY_OPTIONS}
+                  onChange={(value) => handleFilterChange('warranty_months', value)}
+                />
+              </div>
+              <div className="mnt-m-filter-field">
+                <label>Trạng thái bảo hành</label>
+                <Select
+                  placeholder="Trạng thái bảo hành"
+                  allowClear
+                  style={{ width: '100%' }}
+                  value={filters.status || undefined}
+                  options={WARRANTY_STATUS_FILTER_OPTIONS}
+                  onChange={(value) => handleFilterChange('status', value)}
+                />
+              </div>
+            </MaintenanceFilterDrawer>
+
+            <WarrantyMobileList
+              items={mobileProjects}
+              loading={loading}
+              canEdit={canEdit}
+              canDelete={canDelete}
+              onView={handleView}
+              onEdit={handleEdit}
+              onDelete={handleDelete}
+            />
+
+            {displayProjects.length > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                <Pagination
+                  size="small"
+                  current={pagination.current}
+                  pageSize={pagination.pageSize}
+                  total={displayProjects.length}
+                  showSizeChanger
+                  pageSizeOptions={[10, 20, 50]}
+                  onChange={(page, pageSize) => {
+                    setPagination({ current: page, pageSize: pageSize || pagination.pageSize })
+                  }}
+                />
+              </div>
             )}
-            <Button
-              icon={<ReloadOutlined />}
-              onClick={fetchProjects}
-              className="equipment-tab-btn page-pill-btn page-pill-btn-reload btn-ripple"
-            >
-              Làm Mới
-            </Button>
-          </Space>
-          <Space wrap size="small">
-            <Button
-              icon={<PrinterOutlined />}
-              onClick={handlePrint}
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-            >
-              In
-            </Button>
-            <Button
-              icon={<FileExcelOutlined />}
-              onClick={handleExportExcel}
-              loading={exportLoading}
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-            >
-              Xuất Excel
-            </Button>
-            <Button
-              icon={<FilePdfOutlined />}
-              onClick={handleExportPDF}
-              loading={exportLoading}
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-            >
-              Xuất PDF
-            </Button>
-          </Space>
-        </div>
 
-        <WarrantyStatCards
-          counts={kpiCounts}
-          loading={loading}
-          kpiFilter={kpiFilter}
-          onKpiClick={handleKpiClick}
-        />
+          </>
+        ) : (
+          <>
+            <div className="warranty-toolbar">
+              <Space wrap size="small">
+                {canCreate && (
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={handleAdd}
+                    className="equipment-tab-btn equipment-tab-btn-add btn-ripple"
+                  >
+                    Thêm Công Trình
+                  </Button>
+                )}
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={fetchProjects}
+                  className="equipment-tab-btn page-pill-btn page-pill-btn-reload btn-ripple"
+                >
+                  Làm Mới
+                </Button>
+              </Space>
+              <Space wrap size="small">
+                <Button
+                  icon={<PrinterOutlined />}
+                  onClick={handlePrint}
+                  className="page-pill-btn page-pill-btn-export btn-ripple"
+                >
+                  In
+                </Button>
+                <Button
+                  icon={<FileExcelOutlined />}
+                  onClick={handleExportExcel}
+                  loading={exportLoading}
+                  className="page-pill-btn page-pill-btn-export btn-ripple"
+                >
+                  Xuất Excel
+                </Button>
+                <Button
+                  icon={<FilePdfOutlined />}
+                  onClick={handleExportPDF}
+                  loading={exportLoading}
+                  className="page-pill-btn page-pill-btn-export btn-ripple"
+                >
+                  Xuất PDF
+                </Button>
+              </Space>
+            </div>
 
-        <WarrantyFilters
-          filters={filters}
-          onFilterChange={handleFilterChange}
-          onReset={handleResetFilters}
-        />
+            <WarrantyStatCards
+              counts={kpiCounts}
+              loading={loading}
+              kpiFilter={kpiFilter}
+              onKpiClick={handleKpiClick}
+            />
 
-        <WarrantyProjectsTable
-          dataSource={displayProjects}
-          loading={loading}
-          pagination={pagination}
-          onPaginationChange={setPagination}
-          onView={handleView}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          canEdit={canEdit}
-          canDelete={canDelete}
-        />
+            <WarrantyFilters
+              filters={filters}
+              onFilterChange={handleFilterChange}
+              onReset={handleResetFilters}
+            />
+
+            <WarrantyProjectsTable
+              dataSource={displayProjects}
+              loading={loading}
+              pagination={pagination}
+              onPaginationChange={setPagination}
+              onView={handleView}
+              onEdit={handleEdit}
+              onDelete={handleDelete}
+              canEdit={canEdit}
+              canDelete={canDelete}
+            />
+          </>
+        )}
       </Card>
 
       <Drawer
@@ -432,7 +623,8 @@ const WarrantyProjects = () => {
           setEditingProject(null)
           form.resetFields()
         }}
-        width="min(720px, 96vw)"
+        className="mnt-form-drawer"
+        width={isMobile ? '100%' : 'min(720px, 96vw)'}
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
@@ -483,7 +675,7 @@ const WarrantyProjects = () => {
             <Select placeholder="Chọn thời gian bảo hành" options={WARRANTY_OPTIONS} />
           </Form.Item>
           <Row gutter={12}>
-            <Col span={12}>
+            <Col span={isMobile ? 24 : 12}>
               <Form.Item
                 label="Ngày Bắt Đầu"
                 name="start_date"
@@ -492,7 +684,7 @@ const WarrantyProjects = () => {
                 <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col span={isMobile ? 24 : 12}>
               <Form.Item
                 label="Ngày Kết Thúc"
                 name="end_date"
@@ -512,7 +704,8 @@ const WarrantyProjects = () => {
           setViewModalVisible(false)
           setViewingProject(null)
         }}
-        width="min(720px, 96vw)"
+        className="mnt-form-drawer"
+        width={isMobile ? '100%' : 'min(720px, 96vw)'}
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
@@ -534,7 +727,7 @@ const WarrantyProjects = () => {
                 Nhận từ Quản lý dự án
               </Tag>
             ) : null}
-            <Descriptions bordered column={2} size="middle">
+            <Descriptions bordered column={isMobile ? 1 : 2} size="middle">
               <Descriptions.Item label="Mã Công Trình">
                 {viewingProject.code}
               </Descriptions.Item>

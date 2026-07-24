@@ -160,6 +160,10 @@ class HRUserMixin:
                 _Q(year__gt=t_date.year) | _Q(year=t_date.year, month__gt=t_date.month)
             ).delete()
 
+            from app.services.terminate_assignment_cutover import apply_termination_assignment_cutover
+            cutover = apply_termination_assignment_cutover(user, t_date)
+            logger.info('[HR] User #%s assignment cutover: %s', user.pk, cutover)
+
         logger.info('[HR] User #%s terminated by admin #%s on %s', user.pk, request.user.pk, t_date)
         return Response(UserSerializer(user).data, status=http_status.HTTP_200_OK)
 

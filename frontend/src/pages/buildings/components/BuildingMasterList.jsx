@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Button,
+  Dropdown,
   Empty,
   Input,
   Pagination,
@@ -13,13 +14,21 @@ import {
   DashboardOutlined,
   DeleteOutlined,
   EditOutlined,
+  EnvironmentOutlined,
   EyeOutlined,
+  FolderOutlined,
   HomeOutlined,
   PlusOutlined,
   SearchOutlined,
 } from '@ant-design/icons'
+import BuildingsMasterMobileList from './mobile/BuildingsMasterMobileList'
 
 const PAGE_SIZE_OPTIONS = ['10', '20', '50']
+
+const countBuildingsInZone = (zone) => {
+  if (!zone?.children?.length) return 0
+  return zone.children.filter((child) => child?.building_type === 'building').length
+}
 
 /**
  * Master column: searchable + paginated building list for selected zone.
@@ -37,9 +46,14 @@ const BuildingMasterList = ({
   onAddBuilding,
   onOpenNav,
   selectionLabel = '',
+  categoryName = '',
+  zones = [],
+  selectedZoneId = null,
+  onSelectZone,
   canCreate = false,
   canEdit = false,
   canDelete = false,
+  isMobile = false,
 }) => {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -89,8 +103,167 @@ const BuildingMasterList = ({
   } else if (hasZone && filtered.length === 0) {
     emptyDescription = 'Không tìm thấy công trình phù hợp'
   }
+  if (isMobile && !hasCategory) {
+    emptyDescription = 'Chọn danh mục để xem khu vực / công trình'
+  } else if (isMobile && hasCategory && !hasZone) {
+    emptyDescription = 'Chọn khu vực bên trên để xem công trình'
+  }
 
   const showEmpty = !hasZone || filtered.length === 0
+
+  const createMenuItems = [
+    {
+      key: 'category',
+      icon: <FolderOutlined />,
+      label: 'Thêm danh mục',
+      onClick: () => onShowModal?.('category'),
+    },
+    {
+      key: 'zone',
+      icon: <EnvironmentOutlined />,
+      label: 'Thêm khu vực',
+      onClick: () => onShowModal?.('zone'),
+    },
+    {
+      key: 'building',
+      icon: <HomeOutlined />,
+      label: 'Thêm công trình',
+      onClick: () => onAddBuilding?.(),
+    },
+  ]
+
+  if (isMobile) {
+    return (
+      <section className="buildings-master-list buildings-master-list--mobile">
+        <div className="mnt-m-toolbar buildings-m-toolbar">
+          <div className="mnt-m-toolbar-row">
+            <Button
+              icon={<FolderOutlined />}
+              onClick={onOpenNav}
+              className="buildings-m-category-btn"
+            >
+              <span className="buildings-m-category-btn__label">
+                {categoryName || 'Chọn danh mục'}
+              </span>
+            </Button>
+            <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+              {canCreate && (
+                <Dropdown menu={{ items: createMenuItems }} trigger={['click']}>
+                  <Tooltip title="Thêm">
+                    <Button
+                      type="primary"
+                      icon={<PlusOutlined />}
+                      className="mnt-m-btn-icon mnt-m-btn-add"
+                      aria-label="Thêm"
+                    />
+                  </Tooltip>
+                </Dropdown>
+              )}
+            </div>
+          </div>
+
+          {hasCategory && (
+            <div className="buildings-m-zone-scroll" role="listbox" aria-label="Khu vực">
+              {zones.length === 0 ? (
+                <span className="buildings-m-zone-empty">Chưa có khu vực trong danh mục này</span>
+              ) : (
+                zones.map((zone) => {
+                  const count = countBuildingsInZone(zone)
+                  const active = selectedZoneId === zone.id
+                  return (
+                    <button
+                      key={zone.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      className={`buildings-m-zone-chip${active ? ' is-active' : ''}`}
+                      onClick={() => onSelectZone?.(zone.id)}
+                    >
+                      <EnvironmentOutlined />
+                      <span className="buildings-m-zone-chip__name">{zone.name}</span>
+                      <Tag
+                        color={active ? 'purple' : 'default'}
+                        style={{ margin: 0, lineHeight: '18px', fontSize: 11 }}
+                      >
+                        {count}
+                      </Tag>
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          )}
+
+          {hasZone && buildings.length > 0 && (
+            <div className="mnt-m-toolbar-row">
+              <Input
+                allowClear
+                className="mnt-m-search"
+                prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
+                placeholder="Tìm tên, địa chỉ, mã..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="buildings-master-list__body">
+          {showEmpty ? (
+            <div className="buildings-master-list__empty">
+              <Empty description={emptyDescription} image={Empty.PRESENTED_IMAGE_SIMPLE}>
+                {canCreate && hasZone && buildings.length === 0 && (
+                  <Button type="primary" icon={<PlusOutlined />} onClick={onAddBuilding}>
+                    Thêm công trình đầu tiên
+                  </Button>
+                )}
+                {!hasCategory && onOpenNav && (
+                  <Button type="primary" icon={<FolderOutlined />} onClick={onOpenNav}>
+                    Chọn danh mục
+                  </Button>
+                )}
+                {hasCategory && !hasZone && canCreate && (
+                  <Button type="primary" icon={<PlusOutlined />} onClick={() => onShowModal?.('zone')}>
+                    Thêm khu vực
+                  </Button>
+                )}
+              </Empty>
+            </div>
+          ) : (
+            <BuildingsMasterMobileList
+              items={pageData}
+              selectedBuildingId={selectedBuildingId}
+              selectionLabel={selectionLabel}
+              canEdit={canEdit}
+              canDelete={canDelete}
+              onRowClick={onRowClick}
+              onShowModal={onShowModal}
+              onDelete={onDelete}
+              onOpenDashboard={onOpenDashboard}
+            />
+          )}
+        </div>
+
+        {hasZone && filtered.length > 0 && (
+          <div className="buildings-master-list__footer">
+            <Pagination
+              size="small"
+              current={page}
+              pageSize={pageSize}
+              total={filtered.length}
+              showSizeChanger
+              pageSizeOptions={PAGE_SIZE_OPTIONS}
+              showTotal={(total, range) => `${range[0]}-${range[1]} / ${total}`}
+              onChange={(nextPage, nextSize) => {
+                setPage(nextPage)
+                setPageSize(nextSize)
+              }}
+            />
+          </div>
+        )}
+      </section>
+    )
+  }
 
   return (
     <section className="buildings-master-list">
@@ -158,11 +331,11 @@ const BuildingMasterList = ({
             </div>
             <ul className="buildings-master-table__body">
               {pageData.map((building) => {
-                const isActive = selectedBuildingId === building.id
+                const isActiveRow = selectedBuildingId === building.id
                 return (
                   <li key={building.id}>
                     <div
-                      className={`buildings-master-row${isActive ? ' is-active' : ''}`}
+                      className={`buildings-master-row${isActiveRow ? ' is-active' : ''}`}
                       onClick={(e) => onRowClick(building, e)}
                       role="button"
                       tabIndex={0}
@@ -233,12 +406,7 @@ const BuildingMasterList = ({
                               okType="danger"
                             >
                               <Tooltip title="Xóa">
-                                <Button
-                                  type="text"
-                                  size="small"
-                                  danger
-                                  icon={<DeleteOutlined />}
-                                />
+                                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
                               </Tooltip>
                             </Popconfirm>
                           )}

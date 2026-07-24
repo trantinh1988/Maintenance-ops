@@ -1,19 +1,23 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
   Table, Button, DatePicker, Space, Tag, Tooltip, Popconfirm, message,
-  Typography, Modal, Input, Form, Empty,
+  Typography, Modal, Input, Form, Empty, Drawer,
 } from 'antd'
 import {
   PlusOutlined, SyncOutlined, DeleteOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../../utils/api'
+import useIsMobile from '../../../../hooks/useIsMobile'
+import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { WEEKDAY_VI } from './constants'
 import { getDaysInMonth } from './helpers'
+import '../../../Maintenance/maintenance.css'
 
 const { Text } = Typography
 
 const HolidayTab = ({ year, month, onMonthChange }) => {
+  const isMobile = useIsMobile()
   const [holidays, setHolidays] = useState([])
   const [loading, setLoading]   = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
@@ -34,6 +38,11 @@ const HolidayTab = ({ year, month, onMonthChange }) => {
 
   useEffect(() => { fetch() }, [fetch])
 
+  const closeForm = () => {
+    setModalOpen(false)
+    form.resetFields()
+  }
+
   const openCreate = (day) => {
     const d = dayjs(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`)
     form.setFieldsValue({ date: d, name: '', note: '' })
@@ -50,8 +59,7 @@ const HolidayTab = ({ year, month, onMonthChange }) => {
         note: values.note || '',
       })
       message.success('Đã thêm ngày nghỉ lễ — ô chấm công sẽ hiển thị H và không chỉnh sửa được')
-      setModalOpen(false)
-      form.resetFields()
+      closeForm()
       fetch()
     } catch (err) {
       if (err?.errorFields) return
@@ -148,8 +156,8 @@ const HolidayTab = ({ year, month, onMonthChange }) => {
             openCreate(d)
           }}
           style={{
-            width: 52,
-            height: 56,
+            width: isMobile ? 44 : 52,
+            height: isMobile ? 48 : 56,
             borderRadius: 8,
             border: `1px solid ${isHol ? '#ffadd2' : isSun ? '#ffccc7' : '#e8e8e8'}`,
             background: isHol ? '#fff0f6' : isSun ? '#fff8f8' : '#fff',
@@ -182,31 +190,92 @@ const HolidayTab = ({ year, month, onMonthChange }) => {
     )
   })
 
+  const formBody = (
+    <Form form={form} layout="vertical" style={{ marginTop: 8 }}>
+      <Form.Item
+        name="date"
+        label="Ngày"
+        rules={[{ required: true, message: 'Chọn ngày' }]}
+      >
+        <DatePicker
+          style={{ width: '100%' }}
+          format="DD/MM/YYYY"
+          disabledDate={(current) => {
+            if (!current) return false
+            return current.year() !== year
+              || current.month() + 1 !== month
+              || current.day() === 0
+          }}
+        />
+      </Form.Item>
+      <Form.Item name="name" label="Tên ngày lễ">
+        <Input placeholder="VD: Quốc khánh, Giỗ Tổ Hùng Vương..." maxLength={200} />
+      </Form.Item>
+      <Form.Item name="note" label="Ghi chú">
+        <Input.TextArea rows={2} placeholder="Tuỳ chọn" maxLength={500} />
+      </Form.Item>
+    </Form>
+  )
+
+  const openAddBlank = () => {
+    form.setFieldsValue({ date: dayjs(`${year}-${month}-01`), name: '', note: '' })
+    setModalOpen(true)
+  }
+
   return (
     <>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-        <Tag color="magenta"><b>H</b> = Ngày nghỉ lễ (hiển thị mờ, không chỉnh sửa trên bảng chấm công)</Tag>
-        <div style={{ flex: 1 }} />
-        <DatePicker
-          picker="month"
-          value={dayjs(`${year}-${month}-01`)}
-          format="MM/YYYY"
-          onChange={v => v && onMonthChange(v.year(), v.month() + 1)}
-          allowClear={false}
-          style={{ width: 120 }}
-        />
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={() => {
-            form.setFieldsValue({ date: dayjs(`${year}-${month}-01`), name: '', note: '' })
-            setModalOpen(true)
-          }}
-        >
-          Thêm ngày nghỉ lễ
-        </Button>
-        <Button icon={<SyncOutlined />} onClick={fetch} loading={loading}>Làm mới</Button>
-      </div>
+      {isMobile ? (
+        <div className="mnt-m-toolbar">
+          <div className="mnt-m-toolbar-row">
+            <DatePicker
+              picker="month"
+              value={dayjs(`${year}-${month}-01`)}
+              format="MM/YYYY"
+              onChange={v => v && onMonthChange(v.year(), v.month() + 1)}
+              allowClear={false}
+              style={{ width: 110 }}
+              size="small"
+            />
+            <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+              <Tooltip title="Thêm">
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={openAddBlank}
+                  className="mnt-m-btn-icon mnt-m-btn-add"
+                  aria-label="Thêm"
+                />
+              </Tooltip>
+              <Tooltip title="Làm mới">
+                <Button
+                  icon={<SyncOutlined />}
+                  onClick={fetch}
+                  loading={loading}
+                  className="mnt-m-btn-icon mnt-m-btn-reload"
+                  aria-label="Làm mới"
+                />
+              </Tooltip>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Tag color="magenta"><b>H</b> = Ngày nghỉ lễ (hiển thị mờ, không chỉnh sửa trên bảng chấm công)</Tag>
+          <div style={{ flex: 1 }} />
+          <DatePicker
+            picker="month"
+            value={dayjs(`${year}-${month}-01`)}
+            format="MM/YYYY"
+            onChange={v => v && onMonthChange(v.year(), v.month() + 1)}
+            allowClear={false}
+            style={{ width: 120 }}
+          />
+          <Button type="primary" icon={<PlusOutlined />} onClick={openAddBlank}>
+            Thêm ngày nghỉ lễ
+          </Button>
+          <Button icon={<SyncOutlined />} onClick={fetch} loading={loading}>Làm mới</Button>
+        </div>
+      )}
 
       <div style={{ marginBottom: 16 }}>
         <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
@@ -217,52 +286,89 @@ const HolidayTab = ({ year, month, onMonthChange }) => {
         </div>
       </div>
 
-      <Table
-        rowKey="id"
-        dataSource={holidays}
-        columns={columns}
-        loading={loading}
-        size="small"
-        pagination={false}
-        locale={{ emptyText: <Empty description="Chưa có ngày nghỉ lễ trong tháng này" /> }}
-      />
+      {isMobile ? (
+        holidays.length === 0 ? (
+          <Empty description="Chưa có ngày nghỉ lễ trong tháng này" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        ) : (
+          <div className="mnt-m-card-list">
+            {holidays.map((r) => {
+              const d = dayjs(r.date)
+              return (
+                <MaintenanceMobileCard
+                  key={r.id}
+                  borderColor="#eb2f96"
+                  actions={
+                    <Popconfirm
+                      title="Xóa ngày nghỉ lễ này?"
+                      description="Ngày này sẽ trở lại có thể chấm công bình thường."
+                      onConfirm={() => handleDelete(r.id)}
+                      okText="Xóa"
+                      cancelText="Hủy"
+                      okButtonProps={{ danger: true }}
+                    >
+                      <Button type="text" size="small" danger icon={<DeleteOutlined />}>
+                        Xóa
+                      </Button>
+                    </Popconfirm>
+                  }
+                >
+                  <div className="mnt-m-card-header">
+                    <span className="mnt-m-card-title">
+                      <Tag color="magenta" style={{ margin: 0, fontWeight: 700 }}>H</Tag>{' '}
+                      {d.format('DD/MM/YYYY')}
+                    </span>
+                    <Text type="secondary">{WEEKDAY_VI[d.day()]}</Text>
+                  </div>
+                  <div className="mnt-m-card-subtitle">{r.name || 'Nghỉ lễ'}</div>
+                  {r.note ? <div className="mnt-m-card-meta"><span>{r.note}</span></div> : null}
+                </MaintenanceMobileCard>
+              )
+            })}
+          </div>
+        )
+      ) : (
+        <Table
+          rowKey="id"
+          dataSource={holidays}
+          columns={columns}
+          loading={loading}
+          size="small"
+          pagination={false}
+          locale={{ emptyText: <Empty description="Chưa có ngày nghỉ lễ trong tháng này" /> }}
+        />
+      )}
 
-      <Modal
-        title="Thêm ngày nghỉ lễ"
-        open={modalOpen}
-        onOk={handleCreate}
-        onCancel={() => { setModalOpen(false); form.resetFields() }}
-        confirmLoading={saving}
-        okText="Tạo"
-        cancelText="Hủy"
-        destroyOnClose
-      >
-        <Form form={form} layout="vertical" style={{ marginTop: 8 }}>
-          <Form.Item
-            name="date"
-            label="Ngày"
-            rules={[{ required: true, message: 'Chọn ngày' }]}
-          >
-            <DatePicker
-              style={{ width: '100%' }}
-              format="DD/MM/YYYY"
-              disabledDate={(current) => {
-                if (!current) return false
-                // Chỉ cho chọn trong tháng đang xem + không phải CN
-                return current.year() !== year
-                  || current.month() + 1 !== month
-                  || current.day() === 0
-              }}
-            />
-          </Form.Item>
-          <Form.Item name="name" label="Tên ngày lễ">
-            <Input placeholder="VD: Quốc khánh, Giỗ Tổ Hùng Vương..." maxLength={200} />
-          </Form.Item>
-          <Form.Item name="note" label="Ghi chú">
-            <Input.TextArea rows={2} placeholder="Tuỳ chọn" maxLength={500} />
-          </Form.Item>
-        </Form>
-      </Modal>
+      {isMobile ? (
+        <Drawer
+          title="Thêm ngày nghỉ lễ"
+          open={modalOpen}
+          onClose={closeForm}
+          className="mnt-form-drawer"
+          width="100%"
+          destroyOnClose
+          footer={
+            <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+              <Button onClick={closeForm}>Hủy</Button>
+              <Button type="primary" loading={saving} onClick={handleCreate}>Tạo</Button>
+            </Space>
+          }
+        >
+          {formBody}
+        </Drawer>
+      ) : (
+        <Modal
+          title="Thêm ngày nghỉ lễ"
+          open={modalOpen}
+          onOk={handleCreate}
+          onCancel={closeForm}
+          confirmLoading={saving}
+          okText="Tạo"
+          cancelText="Hủy"
+          destroyOnClose
+        >
+          {formBody}
+        </Modal>
+      )}
     </>
   )
 }

@@ -30,6 +30,7 @@ import dayjs from 'dayjs'
 import SundayOvertimeFields from '../../../components/SundayOvertimeFields'
 import { canManageOvertime, normalizeDateList } from '../../../utils/sundayOvertimeUtils'
 import { useAuthStore } from '../../../store/authStore'
+import useIsMobile from '../../../hooks/useIsMobile'
 import {
   colorRepairStatus,
   labelRepairStatus,
@@ -51,6 +52,10 @@ import {
   exportRepairDetailExcel,
   printRepairDetail,
 } from '../exportHelpers'
+import {
+  mergeAssigneeSelectOptions,
+  nameHintsFromIdsAndNames,
+} from '../../../utils/assigneeSelectOptions'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -75,6 +80,7 @@ export default function RepairDrawer({
 }) {
   const user = useAuthStore((s) => s.user)
   const canEditOvertime = canManageOvertime(user)
+  const isMobile = useIsMobile()
   const [form] = Form.useForm()
   const isChargeable = Form.useWatch('is_chargeable', form)
   const repairLocation = Form.useWatch('repair_location', form)
@@ -386,8 +392,9 @@ export default function RepairDrawer({
       title={titleNode}
       open={open}
       onClose={onClose}
-      width="min(720px, 96vw)"
+      width={isMobile ? '100%' : 'min(720px, 96vw)'}
       destroyOnClose
+      className="mnt-form-drawer"
       footer={footer}
       extra={
         !isCreate && currentRepair ? (
@@ -597,10 +604,14 @@ export default function RepairDrawer({
                   showSearch
                   optionFilterProp="label"
                   placeholder="Chọn kỹ thuật viên"
-                  options={users.map((u) => ({
-                    value: u.id,
-                    label: u.full_name || u.username || `#${u.id}`,
-                  }))}
+                  options={mergeAssigneeSelectOptions(
+                    users,
+                    repair?.assigned_to_ids || [],
+                    nameHintsFromIdsAndNames(
+                      repair?.assigned_to_ids || [],
+                      repair?.assigned_to_names || [],
+                    ),
+                  )}
                 />
               </Form.Item>
               <Form.Item name="technical_report" label="Báo cáo kỹ thuật">

@@ -14,6 +14,7 @@ import {
   ToolOutlined,
   UserOutlined,
 } from '@ant-design/icons'
+import useIsMobile from '../../../hooks/useIsMobile'
 import {
   colorIncidentPriority,
   colorIncidentStatus,
@@ -35,6 +36,7 @@ export default function IncidentDetailDrawer({
   onTransfer,
   onClearTransferNotice,
 }) {
+  const isMobile = useIsMobile()
   const equipmentList = incident?.equipment_list || []
   const handlerName = resolveIncidentHandlerName(incident)
   const isCompleted =
@@ -47,8 +49,8 @@ export default function IncidentDetailDrawer({
       title={incident?.title ? `Chi tiết: ${incident.title}` : 'Chi tiết sự cố'}
       open={open}
       onClose={onClose}
-      width={640}
-      className="incident-detail-drawer"
+      width={isMobile ? '100%' : 640}
+      className="incident-detail-drawer mnt-form-drawer"
       extra={(
         <Space>
           {canEdit && incident && (

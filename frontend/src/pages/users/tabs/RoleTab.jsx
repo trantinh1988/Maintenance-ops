@@ -1,5 +1,8 @@
 import { Table, Button, Space, Badge, Tag, Tooltip, Popconfirm } from 'antd'
 import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
+import useIsMobile from '../../../hooks/useIsMobile'
+import RolesMobileList from '../components/mobile/RolesMobileList'
+import '../../Maintenance/maintenance.css'
 
 /**
  * Tab "Vai trò" — quản lý vai trò và phân quyền.
@@ -22,6 +25,8 @@ const RoleTab = ({
   canEdit = true,
   canDelete = true,
 }) => {
+  const isMobile = useIsMobile()
+
   const columns = [
     {
       title: 'Mã vai trò',
@@ -78,6 +83,37 @@ const RoleTab = ({
       ),
     },
   ]
+
+  if (isMobile) {
+    return (
+      <div>
+        <div className="mnt-m-toolbar">
+          <div className="mnt-m-toolbar-row">
+            {canCreate && (
+              <Tooltip title="Thêm vai trò">
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={onAdd}
+                  className="mnt-m-btn-icon mnt-m-btn-add"
+                  aria-label="Thêm vai trò"
+                />
+              </Tooltip>
+            )}
+          </div>
+        </div>
+
+        <RolesMobileList
+          items={roles}
+          users={users}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      </div>
+    )
+  }
 
   return (
     <div>

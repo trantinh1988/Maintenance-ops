@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Drawer, Form, Select, DatePicker, Input, Alert, Tag, Button, Space } from 'antd'
 import dayjs from 'dayjs'
+import useIsMobile from '../../../hooks/useIsMobile'
 
 const { RangePicker } = DatePicker
 const { TextArea } = Input
@@ -46,6 +47,7 @@ const LeaveRequestModal = ({
   onConfirm,
   onCancel,
 }) => {
+  const isMobile = useIsMobile()
   const [form] = Form.useForm()
   const [loading, setLoading] = useState(false)
   const [leaveType, setLeaveType] = useState('FULL_DAY')
@@ -119,7 +121,8 @@ const LeaveRequestModal = ({
       title={isEdit ? 'Sửa đơn nghỉ phép' : 'Tạo đơn nghỉ phép'}
       open={open}
       onClose={() => { form.resetFields(); onCancel() }}
-      width="min(520px, 96vw)"
+      className="mnt-form-drawer"
+      width={isMobile ? '100%' : 'min(520px, 96vw)'}
       destroyOnClose
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>

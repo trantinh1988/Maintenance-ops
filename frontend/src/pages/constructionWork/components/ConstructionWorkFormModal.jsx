@@ -1,7 +1,9 @@
 import { Drawer, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography, Space } from 'antd'
 import { PaperClipOutlined } from '@ant-design/icons'
+import { useMemo } from 'react'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
 import { inferShiftForWorkDate } from '../../assignments/staffingUtils'
+import { mergeAssigneeSelectOptions } from '../../../utils/assigneeSelectOptions'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -10,18 +12,6 @@ const filterSuggestOption = (inputValue, option) =>
   String(option?.value ?? '')
     .toLowerCase()
     .includes(String(inputValue || '').toLowerCase().trim())
-
-const userSelectOptions = (users) =>
-  users.map((user) => {
-    const codePart = user.employee_code ? ` [${user.employee_code}]` : ''
-    const deptPart = user.department ? ` (${user.department})` : ''
-    const label = `${user.full_name || user.username || `User ${user.id}`}${codePart}${deptPart}`.trim()
-    return {
-      label,
-      value: user.id,
-      searchText: `${user.full_name || ''} ${user.employee_code || ''}`,
-    }
-  })
 
 const ConstructionWorkFormModal = ({
   open,
@@ -46,6 +36,41 @@ const ConstructionWorkFormModal = ({
   const colSpan = isMobile ? 24 : 12
   const watchedStartDate = Form.useWatch('start_date', form)
   const watchedEndDate = Form.useWatch('end_date', form)
+
+  const formUsers = useMemo(() => {
+    const byId = new Map((users || []).map((u) => [Number(u.id), u]))
+    const addGhost = (id, name) => {
+      const uid = Number(id)
+      if (!Number.isFinite(uid) || byId.has(uid)) return
+      byId.set(uid, {
+        id: uid,
+        full_name: `${name || `NV #${uid}`} (Đã nghỉ)`,
+        is_terminated: true,
+        status: 'inactive',
+      })
+    }
+    ;(editingWork?.assignments || []).forEach((a) => {
+      if (a?.user_id != null) addGhost(a.user_id, a.user_name)
+    })
+    ;(editingWork?.employee_ids || []).forEach((id) => addGhost(id))
+    if (editingWork?.leader || editingWork?.leader_id) {
+      addGhost(editingWork.leader || editingWork.leader_id, editingWork.leader_name)
+    }
+    return Array.from(byId.values())
+  }, [users, editingWork])
+
+  const leaderOptions = useMemo(() => {
+    const base = leaderUsers?.length ? leaderUsers : users
+    const selected = editingWork?.leader || editingWork?.leader_id
+    return mergeAssigneeSelectOptions(
+      base,
+      selected != null ? [selected] : [],
+      selected != null ? { [selected]: editingWork?.leader_name } : {},
+    ).map((opt) => ({
+      ...opt,
+      searchText: opt.label,
+    }))
+  }, [leaderUsers, users, editingWork])
 
   return (
     <Drawer
@@ -128,7 +153,7 @@ const ConstructionWorkFormModal = ({
                 filterOption={(input, option) =>
                   (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
                 }
-                options={userSelectOptions(leaderUsers)}
+                options={leaderOptions}
               />
             </Form.Item>
           </Col>
@@ -167,7 +192,7 @@ const ConstructionWorkFormModal = ({
           key={editingWork?.id ? `edit-${editingWork.id}` : `new-${open}`}
           startDate={watchedStartDate}
           endDate={watchedEndDate || watchedStartDate}
-          users={users}
+          users={formUsers}
           checked={dailyStaffingChecked}
           onChange={onDailyStaffingChange}
           canEdit

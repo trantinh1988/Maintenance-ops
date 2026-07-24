@@ -29,6 +29,7 @@ const AssignmentDetailModal = ({
   inspectionImageFilesRef,
   setInspectionImageFiles,
   mediaBaseUrl,
+  isMobile = false,
 }) => {
   const getUrl = (img) => (img ? (img.startsWith('http') ? img : `${mediaBaseUrl}${img}`) : null)
 
@@ -66,7 +67,7 @@ const AssignmentDetailModal = ({
 
   return (
     <Drawer
-      className="assignments-detail-drawer"
+      className={`assignments-detail-drawer${isMobile ? ' mnt-form-drawer' : ''}`}
       title={
         <Space>
           <EyeOutlined style={{ color: '#667eea' }} />
@@ -76,7 +77,7 @@ const AssignmentDetailModal = ({
       open={open}
       onClose={onClose}
       destroyOnClose
-      width="min(720px, 96vw)"
+      width={isMobile ? '100%' : 'min(720px, 96vw)'}
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
           <Button onClick={onClose}>Đóng</Button>

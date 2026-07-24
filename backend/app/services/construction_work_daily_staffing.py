@@ -347,6 +347,20 @@ def sync_work_personnel_pool(
 ) -> None:
     """Đồng bộ employee_ids + ConstructionWorkAssignment; tùy chọn seed daily."""
     pool = sorted({int(uid) for uid in user_ids if uid is not None})
+    if pool:
+        from app.services.terminate_assignment_cutover import assert_users_assignable
+        existing = set(
+            ConstructionWorkAssignment.objects.filter(construction_work_id=work.id)
+            .values_list('user_id', flat=True)
+        )
+        existing.update(int(x) for x in (work.employee_ids or []) if x is not None)
+        assert_users_assignable(
+            pool,
+            field='employee_ids',
+            existing_ids=existing,
+            only_new=True,
+        )
+
     work.employee_ids = pool
     work.employee_id = pool[0] if pool else None
     work.save(update_fields=['employee_ids', 'employee'])
@@ -440,10 +454,15 @@ def bulk_set_work_daily_staffing(
         all_user_ids.update(uid for uid, _ in assignments)
 
     if all_user_ids:
+        from app.services.terminate_assignment_cutover import assert_users_assignable
+
         found = set(User.objects.filter(id__in=all_user_ids).values_list('id', flat=True))
         missing = all_user_ids - found
         if missing:
             raise ValidationError({'user_ids': f'Không tìm thấy user: {sorted(missing)}'})
+        for work_date, assignments in parsed_days:
+            day_ids = [uid for uid, _ in assignments]
+            assert_users_assignable(day_ids, on_date=work_date, field='user_ids')
 
     dates_in_payload = {wd for wd, _ in parsed_days}
 

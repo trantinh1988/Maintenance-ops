@@ -1,30 +1,39 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
   Table, Button, Select, Space, Tag, Tooltip, Popconfirm, message,
-  Typography, Row, Col, Statistic,
+  Typography, Row, Col, Statistic, Badge, Empty,
 } from 'antd'
 import {
   PlusOutlined, CheckCircleOutlined, CloseCircleOutlined,
-  EditOutlined, FileExcelOutlined, FilePdfOutlined,
+  EditOutlined, FilterOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../../utils/api'
+import useIsMobile from '../../../../hooks/useIsMobile'
 import LeaveRequestModal from '../../modals/LeaveRequestModal'
+import ExportMenuButton from '../../../Maintenance/components/ExportMenuButton'
+import MaintenanceFilterDrawer from '../../../Maintenance/components/mobile/MaintenanceFilterDrawer'
+import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { LEAVE_STATUS_TAG, LEAVE_TYPE_CONFIG } from './constants'
+import '../../../Maintenance/maintenance.css'
 
 const { Text } = Typography
 const { Option } = Select
 
 const LeaveTab = ({ employees, year, month, refreshKey = 0 }) => {
+  const isMobile = useIsMobile()
   const [leaves, setLeaves]             = useState([])
   const [loading, setLoading]           = useState(false)
   const [modalOpen, setModalOpen]       = useState(false)
   const [editingLeave, setEditingLeave] = useState(null)
   const [filterStatus, setFilterStatus] = useState('')
   const [filterType, setFilterType]     = useState('')
+  const [filterOpen, setFilterOpen]     = useState(false)
 
   const monthPad   = String(month).padStart(2, '0')
   const monthLabel = `${monthPad}/${year}`
+
+  const activeFilterCount = (filterStatus ? 1 : 0) + (filterType ? 1 : 0)
 
   const fetchLeaves = useCallback(async () => {
     setLoading(true)
@@ -333,14 +342,161 @@ const LeaveTab = ({ employees, year, month, refreshKey = 0 }) => {
     halfDay:  leaves.filter(l => l.leave_type === 'MORNING' || l.leave_type === 'AFTERNOON').length,
   }
 
+  const statsRow = (
+    <Row gutter={12} style={{ marginBottom: 12 }}>
+      <Col><Statistic title="Tổng đơn" value={stats.total} /></Col>
+      <Col><Statistic title="Chờ duyệt" value={stats.pending} valueStyle={{ color: '#faad14' }} /></Col>
+      <Col><Statistic title="Đã duyệt" value={stats.approved} valueStyle={{ color: '#52c41a' }} /></Col>
+      <Col><Statistic title="Nghỉ nửa buổi (S/C)" value={stats.halfDay} valueStyle={{ color: '#fa8c16' }} /></Col>
+    </Row>
+  )
+
+  const leaveCardActions = (r) => (
+    <>
+      {(r.status === 'PENDING' || r.status === 'APPROVED') && (
+        <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEditModal(r)}>
+          Sửa
+        </Button>
+      )}
+      {r.status === 'PENDING' && (
+        <>
+          <Button
+            type="text"
+            size="small"
+            icon={<CheckCircleOutlined />}
+            style={{ color: '#52c41a' }}
+            onClick={() => handleApprove(r.id)}
+          >
+            Duyệt
+          </Button>
+          <Popconfirm title="Từ chối đơn này?" onConfirm={() => handleReject(r.id)} okText="Từ chối" okButtonProps={{ danger: true }}>
+            <Button type="text" size="small" danger icon={<CloseCircleOutlined />}>
+              Từ chối
+            </Button>
+          </Popconfirm>
+        </>
+      )}
+    </>
+  )
+
+  if (isMobile) {
+    return (
+      <>
+        {statsRow}
+
+        <div className="mnt-m-toolbar">
+          <div className="mnt-m-toolbar-row">
+            <Tooltip title="Thêm">
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={openCreateModal}
+                className="mnt-m-btn-icon mnt-m-btn-add"
+                aria-label="Thêm"
+              />
+            </Tooltip>
+            <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+              <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                Lọc
+              </Button>
+            </Badge>
+            <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+              <ExportMenuButton
+                iconOnly
+                onPrint={handleExportLeavePDF}
+                onExcel={handleExportLeaveExcel}
+                onPdf={handleExportLeavePDF}
+              />
+            </div>
+          </div>
+        </div>
+
+        <MaintenanceFilterDrawer
+          open={filterOpen}
+          onClose={() => setFilterOpen(false)}
+          activeCount={activeFilterCount}
+          onClear={() => { setFilterStatus(''); setFilterType('') }}
+        >
+          <div className="mnt-m-filter-field">
+            <label>Loại nghỉ</label>
+            <Select
+              placeholder="Tất cả loại"
+              allowClear
+              style={{ width: '100%' }}
+              value={filterType || undefined}
+              onChange={v => setFilterType(v || '')}
+              options={Object.entries(LEAVE_TYPE_CONFIG).map(([k, v]) => ({
+                value: k,
+                label: `${v.badge} — ${v.label}`,
+              }))}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Trạng thái</label>
+            <Select
+              placeholder="Tất cả trạng thái"
+              allowClear
+              style={{ width: '100%' }}
+              value={filterStatus || undefined}
+              onChange={v => setFilterStatus(v || '')}
+            >
+              <Option value="PENDING">Chờ duyệt</Option>
+              <Option value="APPROVED">Đã duyệt</Option>
+              <Option value="REJECTED">Từ chối</Option>
+            </Select>
+          </div>
+        </MaintenanceFilterDrawer>
+
+        {filteredLeaves.length === 0 ? (
+          <Empty description={loading ? 'Đang tải...' : 'Không có đơn nghỉ phép'} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        ) : (
+          <div className="mnt-m-card-list">
+            {filteredLeaves.map((r) => {
+              const cfg = LEAVE_TYPE_CONFIG[r.leave_type] || {}
+              const statusCfg = LEAVE_STATUS_TAG[r.status] || { color: 'default', label: r.status }
+              return (
+                <MaintenanceMobileCard
+                  key={r.id}
+                  borderColor={cfg.border || '#d9d9d9'}
+                  actions={leaveCardActions(r)}
+                >
+                  <div className="mnt-m-card-header">
+                    <span className="mnt-m-card-title">{r.employee_name || '—'}</span>
+                    <Tag color={statusCfg.color} style={{ margin: 0 }}>{statusCfg.label}</Tag>
+                  </div>
+                  <div className="mnt-m-card-subtitle">
+                    {cfg.badge ? <b style={{ color: cfg.color, marginRight: 4 }}>{cfg.badge}</b> : null}
+                    {cfg.label || r.leave_type_display || r.leave_type || '—'}
+                    {r.duration_days != null ? ` · ${r.duration_days} ngày` : ''}
+                  </div>
+                  <div className="mnt-m-card-meta">
+                    <span>
+                      {r.start_date ? dayjs(r.start_date).format('DD/MM/YYYY') : '—'}
+                      {' → '}
+                      {r.end_date ? dayjs(r.end_date).format('DD/MM/YYYY') : '—'}
+                    </span>
+                    {r.reason ? <span>{r.reason}</span> : null}
+                  </div>
+                </MaintenanceMobileCard>
+              )
+            })}
+          </div>
+        )}
+
+        <LeaveRequestModal
+          open={modalOpen}
+          employees={employees}
+          initialRecord={editingLeave}
+          onConfirm={editingLeave ? handleUpdate : handleCreate}
+          onCancel={closeModal}
+        />
+      </>
+    )
+  }
+
   return (
     <>
-      <Row gutter={12} style={{ marginBottom: 12 }}>
-        <Col><Statistic title="Tổng đơn" value={stats.total} /></Col>
-        <Col><Statistic title="Chờ duyệt" value={stats.pending} valueStyle={{ color: '#faad14' }} /></Col>
-        <Col><Statistic title="Đã duyệt" value={stats.approved} valueStyle={{ color: '#52c41a' }} /></Col>
-        <Col><Statistic title="Nghỉ nửa buổi (S/C)" value={stats.halfDay} valueStyle={{ color: '#fa8c16' }} /></Col>
-      </Row>
+      {statsRow}
 
       {/* Legend */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
@@ -363,12 +519,11 @@ const LeaveTab = ({ employees, year, month, refreshKey = 0 }) => {
           <Option value="REJECTED">Từ chối</Option>
         </Select>
         <div style={{ flex: 1 }} />
-        <Button icon={<FileExcelOutlined />} onClick={handleExportLeaveExcel} style={{ color: '#389e0d', borderColor: '#389e0d' }}>
-          Excel
-        </Button>
-        <Button icon={<FilePdfOutlined />} onClick={handleExportLeavePDF} style={{ color: '#cf1322', borderColor: '#cf1322' }}>
-          PDF
-        </Button>
+        <ExportMenuButton
+          onPrint={handleExportLeavePDF}
+          onExcel={handleExportLeaveExcel}
+          onPdf={handleExportLeavePDF}
+        />
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreateModal}>
           Tạo đơn nghỉ phép
         </Button>

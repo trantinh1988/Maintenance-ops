@@ -5,14 +5,17 @@ import {
   ClockCircleOutlined, FlagOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import useIsMobile from '../../../hooks/useIsMobile'
 import TimesheetMatrix from './attendance/TimesheetMatrix'
 import HolidayTab from './attendance/HolidayTab'
 import LeaveTab from './attendance/LeaveTab'
 import TerminatedTab from './attendance/TerminatedTab'
 import OvertimeTab from './attendance/OvertimeTab'
 import { isInTimesheetMonth } from './attendance/helpers'
+import '../../Maintenance/maintenance.css'
 
 const AttendanceTab = ({ employees, departments }) => {
+  const isMobile = useIsMobile()
   const today = dayjs()
   const [year, setYear]   = useState(today.year())
   const [month, setMonth] = useState(today.month() + 1)
@@ -31,10 +34,22 @@ const AttendanceTab = ({ employees, departments }) => {
     if (key === 'leave') bumpLeaveRefresh()
   }
 
+  const monthPicker = (
+    <DatePicker
+      picker="month"
+      value={dayjs(`${year}-${month}-01`)}
+      format="MM/YYYY"
+      onChange={v => v && handleMonthChange(v.year(), v.month() + 1)}
+      allowClear={false}
+      size={isMobile ? 'small' : 'middle'}
+      style={{ width: isMobile ? 110 : 120 }}
+    />
+  )
+
   const tabItems = [
     {
       key: 'timesheet',
-      label: <Space><CalendarOutlined />Bảng chấm công</Space>,
+      label: <Space size={4}><CalendarOutlined />{isMobile ? 'Chấm công' : 'Bảng chấm công'}</Space>,
       children: (
         <TimesheetMatrix
           employees={employees.filter(e => isInTimesheetMonth(e, year, month))}
@@ -48,7 +63,7 @@ const AttendanceTab = ({ employees, departments }) => {
     },
     {
       key: 'holiday',
-      label: <Space><FlagOutlined />Ngày nghỉ - lễ</Space>,
+      label: <Space size={4}><FlagOutlined />{isMobile ? 'Nghỉ lễ' : 'Ngày nghỉ - lễ'}</Space>,
       children: (
         <HolidayTab
           year={year}
@@ -59,7 +74,7 @@ const AttendanceTab = ({ employees, departments }) => {
     },
     {
       key: 'leave',
-      label: <Space><FileTextOutlined />Nghỉ phép</Space>,
+      label: <Space size={4}><FileTextOutlined />Nghỉ phép</Space>,
       children: (
         <LeaveTab
           employees={employees.filter(e => !e.is_terminated)}
@@ -71,12 +86,12 @@ const AttendanceTab = ({ employees, departments }) => {
     },
     {
       key: 'terminated',
-      label: <Space><StopOutlined />Nghỉ việc</Space>,
+      label: <Space size={4}><StopOutlined />Nghỉ việc</Space>,
       children: <TerminatedTab employees={employees} />,
     },
     {
       key: 'overtime',
-      label: <Space><ClockCircleOutlined />Ngoài giờ (OT)</Space>,
+      label: <Space size={4}><ClockCircleOutlined />{isMobile ? 'OT' : 'Ngoài giờ (OT)'}</Space>,
       children: (
         <OvertimeTab
           year={year}
@@ -88,20 +103,17 @@ const AttendanceTab = ({ employees, departments }) => {
 
   return (
     <div style={{ position: 'relative' }}>
-      <div style={{ position: 'absolute', top: 8, right: 0, zIndex: 1 }}>
-        <DatePicker
-          picker="month"
-          value={dayjs(`${year}-${month}-01`)}
-          format="MM/YYYY"
-          onChange={v => v && handleMonthChange(v.year(), v.month() + 1)}
-          allowClear={false}
-          style={{ width: 120 }}
-        />
-      </div>
+      {!isMobile && (
+        <div style={{ position: 'absolute', top: 8, right: 0, zIndex: 1 }}>
+          {monthPicker}
+        </div>
+      )}
       <Tabs
         activeKey={activeKey}
         onChange={handleTabChange}
         items={tabItems}
+        size={isMobile ? 'small' : 'middle'}
+        tabBarExtraContent={isMobile ? monthPicker : null}
         tabBarStyle={{ marginBottom: 12 }}
       />
     </div>

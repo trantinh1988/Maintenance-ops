@@ -52,10 +52,12 @@ import {
   isMaintenanceContractExpired,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
+import useIsMobile from '../../../hooks/useIsMobile'
 
 const { TextArea } = Input
 
 export default function ScheduleDrawer() {
+  const isMobile = useIsMobile()
   const {
     DUE_EXPORT_HEADERS,
     activeBatchTab,
@@ -256,6 +258,7 @@ export default function ScheduleDrawer() {
 
   return (
       <Drawer
+        className="mnt-form-drawer"
         title={
           <Space>
             <ToolOutlined style={{ color: '#667eea' }} />
@@ -270,7 +273,7 @@ export default function ScheduleDrawer() {
         }
         open={modalVisible}
         onClose={closeScheduleDrawer}
-        width="min(700px, 96vw)"
+        width={isMobile ? '100%' : 'min(700px, 96vw)'}
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>

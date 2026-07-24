@@ -1,4 +1,4 @@
-import { Button, Dropdown } from 'antd'
+import { Button, Dropdown, Tooltip } from 'antd'
 import {
   DownOutlined,
   ExportOutlined,
@@ -15,8 +15,9 @@ import {
  * @param {Function} onExcel  Handler Xuất Excel
  * @param {Function} onPdf    Handler Xuất PDF
  * @param {boolean}  loading  Trạng thái đang xuất
+ * @param {boolean}  iconOnly Chỉ hiện icon (mobile toolbar)
  */
-export default function ExportMenuButton({ onPrint, onExcel, onPdf, loading }) {
+export default function ExportMenuButton({ onPrint, onExcel, onPdf, loading, iconOnly = false }) {
   const items = [
     { key: 'print', icon: <PrinterOutlined />, label: 'In' },
     { key: 'excel', icon: <FileExcelOutlined />, label: 'Xuất Excel' },
@@ -29,15 +30,30 @@ export default function ExportMenuButton({ onPrint, onExcel, onPdf, loading }) {
     else if (key === 'pdf') onPdf?.()
   }
 
-  return (
+  const button = (
+    <Button
+      icon={<ExportOutlined />}
+      loading={loading}
+      className={
+        iconOnly
+          ? 'mnt-m-btn-icon mnt-m-btn-export'
+          : 'page-pill-btn page-pill-btn-export btn-ripple'
+      }
+      aria-label="Xuất"
+    >
+      {iconOnly ? null : (
+        <>
+          Xuất <DownOutlined />
+        </>
+      )}
+    </Button>
+  )
+
+  const dropdown = (
     <Dropdown menu={{ items, onClick: handleClick }} trigger={['click']}>
-      <Button
-        icon={<ExportOutlined />}
-        loading={loading}
-        className="page-pill-btn page-pill-btn-export btn-ripple"
-      >
-        Xuất <DownOutlined />
-      </Button>
+      {button}
     </Dropdown>
   )
+
+  return iconOnly ? <Tooltip title="Xuất">{dropdown}</Tooltip> : dropdown
 }

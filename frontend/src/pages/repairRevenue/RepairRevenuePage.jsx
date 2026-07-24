@@ -10,6 +10,8 @@ import {
   DatePicker,
   message,
   Empty,
+  Badge,
+  Tooltip,
 } from 'antd'
 import {
   PrinterOutlined,
@@ -27,11 +29,17 @@ import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationB
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
 import RevenueKpiCards from './components/RevenueKpiCards'
 import RevenueTopBuildings from './components/RevenueTopBuildings'
+import RevenueMobileList from './components/mobile/RevenueMobileList'
+import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import { exportRevenueExcel, exportRevenuePdf, printRevenueReport, resolveRevenueFilterLabels } from './exportHelpers'
 import { formatReturnDate, formatVnd, getRevenueTitle } from './utils'
+import useIsMobile from '../../hooks/useIsMobile'
 import './repairRevenue.css'
+import '../Maintenance/maintenance.css'
 
 const RepairRevenuePage = () => {
+  const isMobile = useIsMobile()
+  const [filterOpen, setFilterOpen] = useState(false)
   const [searchParams] = useSearchParams()
   const [repairs, setRepairs] = useState([])
   const [loading, setLoading] = useState(false)
@@ -260,182 +268,175 @@ const RepairRevenuePage = () => {
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pagination.pageSize))
 
+  const activeFilterCount = useMemo(() => {
+    let count = 0
+    if (filters.building_name) count += 1
+    if (filters.system_type_name) count += 1
+    if (filters.equipment_name) count += 1
+    if (filters.return_start_date || filters.return_end_date) count += 1
+    return count
+  }, [filters])
+
+  const handleClearFilters = () => setFilters({})
+
+  const filterFields = (
+    <>
+      <div className="mnt-m-filter-field">
+        <label>Công trình</label>
+        <Select
+          placeholder="Công trình"
+          style={{ width: '100%' }}
+          allowClear
+          showSearch
+          filterOption={(input, option) =>
+            (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+          }
+          value={filters.building_name}
+          onChange={(value) => setFilters((prev) => ({ ...prev, building_name: value || null }))}
+          options={filterOptions.buildingNames.map((name) => ({ label: name, value: name }))}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Hệ thống</label>
+        <Select
+          placeholder="Hệ thống"
+          style={{ width: '100%' }}
+          allowClear
+          showSearch
+          filterOption={(input, option) =>
+            (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+          }
+          value={filters.system_type_name}
+          onChange={(value) => setFilters((prev) => ({ ...prev, system_type_name: value || null }))}
+          options={filterOptions.systemTypeNames.map((name) => ({ label: name, value: name }))}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Thiết bị</label>
+        <Select
+          placeholder="Thiết bị"
+          style={{ width: '100%' }}
+          allowClear
+          showSearch
+          filterOption={(input, option) =>
+            (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+          }
+          value={filters.equipment_name}
+          onChange={(value) => setFilters((prev) => ({ ...prev, equipment_name: value || null }))}
+          options={filterOptions.equipmentNames.map((name) => ({ label: name, value: name }))}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Ngày trả</label>
+        <DatePicker.RangePicker
+          placeholder={['Ngày trả từ', 'Ngày trả đến']}
+          style={{ width: '100%' }}
+          value={
+            filters.return_start_date && filters.return_end_date
+              ? [dayjs(filters.return_start_date), dayjs(filters.return_end_date)]
+              : null
+          }
+          onChange={(dates) => {
+            if (dates?.[0] && dates?.[1]) {
+              setFilters((prev) => ({
+                ...prev,
+                return_start_date: dates[0].format('YYYY-MM-DD'),
+                return_end_date: dates[1].format('YYYY-MM-DD'),
+              }))
+            } else {
+              setFilters((prev) => ({
+                ...prev,
+                return_start_date: null,
+                return_end_date: null,
+              }))
+            }
+          }}
+        />
+      </div>
+    </>
+  )
+
   return (
     <div className="revenue-page" style={{ background: 'transparent', minHeight: '100%' }}>
       <Card
         className="fade-in glass"
         style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
       >
-        <ModuleActionBar
-          left={(
-            <>
-              <Button
-                icon={<FilterOutlined />}
-                onClick={() => setFilterVisible((v) => !v)}
-                className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-              >
-                Bộ lọc
-              </Button>
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={() => {
-                  fetchRepairs()
-                  fetchRevenueSummary()
-                }}
-                className="page-pill-btn page-pill-btn-reload btn-ripple"
-              >
-                Làm mới
-              </Button>
-            </>
-          )}
-          center={(
-            <>
-              <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-              <Select
-                value={activeOperatingYear}
-                onChange={setActiveOperatingYear}
-                style={{ minWidth: 130 }}
-                options={yearOptions}
-              />
-            </>
-          )}
-          right={(
-            <>
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<PrinterOutlined />}
-                loading={exportLoading}
-                onClick={() => handleExport('print')}
-              >
-                In
-              </Button>
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<FileExcelOutlined />}
-                loading={exportLoading}
-                onClick={() => handleExport('excel')}
-              >
-                Xuất Excel
-              </Button>
-              <Button
-                className="page-pill-btn page-pill-btn-export btn-ripple"
-                icon={<FilePdfOutlined />}
-                loading={exportLoading}
-                onClick={() => handleExport('pdf')}
-              >
-                Xuất PDF
-              </Button>
-            </>
-          )}
-        />
+        {isMobile ? (
+          <>
+            <div className="mnt-m-toolbar">
+              <div className="mnt-m-toolbar-row">
+                <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+                  <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                    Lọc
+                  </Button>
+                </Badge>
+                <Select
+                  value={activeOperatingYear}
+                  onChange={setActiveOperatingYear}
+                  style={{ minWidth: 100, flex: 1 }}
+                  options={yearOptions}
+                />
+                <div className="mnt-m-toolbar-actions">
+                  <Tooltip title="Làm mới">
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={() => {
+                        fetchRepairs()
+                        fetchRevenueSummary()
+                      }}
+                      className="mnt-m-btn-icon mnt-m-btn-reload"
+                      aria-label="Làm mới"
+                    />
+                  </Tooltip>
+                  <Tooltip title="In">
+                    <Button
+                      icon={<PrinterOutlined />}
+                      loading={exportLoading}
+                      onClick={() => handleExport('print')}
+                      className="mnt-m-btn-icon mnt-m-btn-print"
+                      aria-label="In"
+                    />
+                  </Tooltip>
+                  <Tooltip title="Xuất Excel">
+                    <Button
+                      icon={<FileExcelOutlined />}
+                      loading={exportLoading}
+                      onClick={() => handleExport('excel')}
+                      className="mnt-m-btn-icon mnt-m-btn-excel"
+                      aria-label="Xuất Excel"
+                    />
+                  </Tooltip>
+                  <Tooltip title="Xuất PDF">
+                    <Button
+                      icon={<FilePdfOutlined />}
+                      loading={exportLoading}
+                      onClick={() => handleExport('pdf')}
+                      className="mnt-m-btn-icon mnt-m-btn-pdf"
+                      aria-label="Xuất PDF"
+                    />
+                  </Tooltip>
+                </div>
+              </div>
+            </div>
 
-        <RevenueKpiCards
-          count={summaryCount}
-          totalCost={totalCost}
-          loading={summaryLoading}
-        />
-
-        <AdvancedFilterPanel visible={filterVisible}>
-          <Row gutter={[12, 12]} align="middle">
-            <Col xs={24} sm={12} md={6}>
-              <Select
-                placeholder="Công trình"
-                style={{ width: '100%' }}
-                allowClear
-                showSearch
-                filterOption={(input, option) =>
-                  (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-                }
-                value={filters.building_name}
-                onChange={(value) => setFilters((prev) => ({ ...prev, building_name: value || null }))}
-                options={filterOptions.buildingNames.map((name) => ({ label: name, value: name }))}
-              />
-            </Col>
-            <Col xs={24} sm={12} md={6}>
-              <Select
-                placeholder="Hệ thống"
-                style={{ width: '100%' }}
-                allowClear
-                showSearch
-                filterOption={(input, option) =>
-                  (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-                }
-                value={filters.system_type_name}
-                onChange={(value) => setFilters((prev) => ({ ...prev, system_type_name: value || null }))}
-                options={filterOptions.systemTypeNames.map((name) => ({ label: name, value: name }))}
-              />
-            </Col>
-            <Col xs={24} sm={12} md={6}>
-              <Select
-                placeholder="Thiết bị"
-                style={{ width: '100%' }}
-                allowClear
-                showSearch
-                filterOption={(input, option) =>
-                  (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-                }
-                value={filters.equipment_name}
-                onChange={(value) => setFilters((prev) => ({ ...prev, equipment_name: value || null }))}
-                options={filterOptions.equipmentNames.map((name) => ({ label: name, value: name }))}
-              />
-            </Col>
-            <Col xs={24} sm={12} md={6}>
-              <DatePicker.RangePicker
-                placeholder={['Ngày trả từ', 'Ngày trả đến']}
-                style={{ width: '100%' }}
-                value={
-                  filters.return_start_date && filters.return_end_date
-                    ? [dayjs(filters.return_start_date), dayjs(filters.return_end_date)]
-                    : null
-                }
-                onChange={(dates) => {
-                  if (dates?.[0] && dates?.[1]) {
-                    setFilters((prev) => ({
-                      ...prev,
-                      return_start_date: dates[0].format('YYYY-MM-DD'),
-                      return_end_date: dates[1].format('YYYY-MM-DD'),
-                    }))
-                  } else {
-                    setFilters((prev) => ({
-                      ...prev,
-                      return_start_date: null,
-                      return_end_date: null,
-                    }))
-                  }
-                }}
-              />
-            </Col>
-            <Col span={24}>
-              <Button onClick={() => setFilters({})}>Xóa bộ lọc</Button>
-            </Col>
-          </Row>
-        </AdvancedFilterPanel>
-
-        <div className="revenue-layout">
-          <div className="revenue-main">
-            <Table
-              className="revenue-table"
-              columns={columns}
-              dataSource={repairs}
-              loading={loading}
-              sticky={{ offsetHeader: 64 }}
-              rowKey="id"
-              tableLayout="fixed"
-              pagination={false}
-              locale={{ emptyText: <Empty description="Không có dữ liệu doanh thu sửa chữa" /> }}
-              summary={() => (
-                <Table.Summary fixed>
-                  <Table.Summary.Row>
-                    <Table.Summary.Cell index={0} colSpan={4} align="right">
-                      <strong>Tổng chi phí (theo bộ lọc)</strong>
-                    </Table.Summary.Cell>
-                    <Table.Summary.Cell index={1} align="right">
-                      <strong className="revenue-cost-cell">{formatVnd(totalCost)}</strong>
-                    </Table.Summary.Cell>
-                  </Table.Summary.Row>
-                </Table.Summary>
-              )}
+            <RevenueKpiCards
+              count={summaryCount}
+              totalCost={totalCost}
+              loading={summaryLoading}
             />
+
+            <MaintenanceFilterDrawer
+              open={filterOpen}
+              onClose={() => setFilterOpen(false)}
+              activeCount={activeFilterCount}
+              onClear={handleClearFilters}
+            >
+              {filterFields}
+            </MaintenanceFilterDrawer>
+
+            <RevenueMobileList items={repairs} totalCost={totalCost} />
+
             <ListPaginationBar
               totalCount={totalCount}
               current={pagination.current}
@@ -448,19 +449,206 @@ const RepairRevenuePage = () => {
               onPrev={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
               onNext={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
             />
-          </div>
-
-          <aside className="revenue-side">
-            <RevenueTopBuildings
-              items={topBuildings}
-              loading={summaryLoading}
-              onSelect={(buildingName) => {
-                setFilters((prev) => ({ ...prev, building_name: buildingName }))
-                setFilterVisible(true)
-              }}
+          </>
+        ) : (
+          <>
+            <ModuleActionBar
+              left={(
+                <>
+                  <Button
+                    icon={<FilterOutlined />}
+                    onClick={() => setFilterVisible((v) => !v)}
+                    className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
+                  >
+                    Bộ lọc
+                  </Button>
+                  <Button
+                    icon={<ReloadOutlined />}
+                    onClick={() => {
+                      fetchRepairs()
+                      fetchRevenueSummary()
+                    }}
+                    className="page-pill-btn page-pill-btn-reload btn-ripple"
+                  >
+                    Làm mới
+                  </Button>
+                </>
+              )}
+              center={(
+                <>
+                  <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+                  <Select
+                    value={activeOperatingYear}
+                    onChange={setActiveOperatingYear}
+                    style={{ minWidth: 130 }}
+                    options={yearOptions}
+                  />
+                </>
+              )}
+              right={(
+                <>
+                  <Button
+                    className="page-pill-btn page-pill-btn-export btn-ripple"
+                    icon={<PrinterOutlined />}
+                    loading={exportLoading}
+                    onClick={() => handleExport('print')}
+                  >
+                    In
+                  </Button>
+                  <Button
+                    className="page-pill-btn page-pill-btn-export btn-ripple"
+                    icon={<FileExcelOutlined />}
+                    loading={exportLoading}
+                    onClick={() => handleExport('excel')}
+                  >
+                    Xuất Excel
+                  </Button>
+                  <Button
+                    className="page-pill-btn page-pill-btn-export btn-ripple"
+                    icon={<FilePdfOutlined />}
+                    loading={exportLoading}
+                    onClick={() => handleExport('pdf')}
+                  >
+                    Xuất PDF
+                  </Button>
+                </>
+              )}
             />
-          </aside>
-        </div>
+
+            <RevenueKpiCards
+              count={summaryCount}
+              totalCost={totalCost}
+              loading={summaryLoading}
+            />
+
+            <AdvancedFilterPanel visible={filterVisible}>
+              <Row gutter={[12, 12]} align="middle">
+                <Col xs={24} sm={12} md={6}>
+                  <Select
+                    placeholder="Công trình"
+                    style={{ width: '100%' }}
+                    allowClear
+                    showSearch
+                    filterOption={(input, option) =>
+                      (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+                    }
+                    value={filters.building_name}
+                    onChange={(value) => setFilters((prev) => ({ ...prev, building_name: value || null }))}
+                    options={filterOptions.buildingNames.map((name) => ({ label: name, value: name }))}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={6}>
+                  <Select
+                    placeholder="Hệ thống"
+                    style={{ width: '100%' }}
+                    allowClear
+                    showSearch
+                    filterOption={(input, option) =>
+                      (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+                    }
+                    value={filters.system_type_name}
+                    onChange={(value) => setFilters((prev) => ({ ...prev, system_type_name: value || null }))}
+                    options={filterOptions.systemTypeNames.map((name) => ({ label: name, value: name }))}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={6}>
+                  <Select
+                    placeholder="Thiết bị"
+                    style={{ width: '100%' }}
+                    allowClear
+                    showSearch
+                    filterOption={(input, option) =>
+                      (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+                    }
+                    value={filters.equipment_name}
+                    onChange={(value) => setFilters((prev) => ({ ...prev, equipment_name: value || null }))}
+                    options={filterOptions.equipmentNames.map((name) => ({ label: name, value: name }))}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={6}>
+                  <DatePicker.RangePicker
+                    placeholder={['Ngày trả từ', 'Ngày trả đến']}
+                    style={{ width: '100%' }}
+                    value={
+                      filters.return_start_date && filters.return_end_date
+                        ? [dayjs(filters.return_start_date), dayjs(filters.return_end_date)]
+                        : null
+                    }
+                    onChange={(dates) => {
+                      if (dates?.[0] && dates?.[1]) {
+                        setFilters((prev) => ({
+                          ...prev,
+                          return_start_date: dates[0].format('YYYY-MM-DD'),
+                          return_end_date: dates[1].format('YYYY-MM-DD'),
+                        }))
+                      } else {
+                        setFilters((prev) => ({
+                          ...prev,
+                          return_start_date: null,
+                          return_end_date: null,
+                        }))
+                      }
+                    }}
+                  />
+                </Col>
+                <Col span={24}>
+                  <Button onClick={() => setFilters({})}>Xóa bộ lọc</Button>
+                </Col>
+              </Row>
+            </AdvancedFilterPanel>
+
+            <div className="revenue-layout">
+              <div className="revenue-main">
+                <Table
+                  className="revenue-table"
+                  columns={columns}
+                  dataSource={repairs}
+                  loading={loading}
+                  sticky={{ offsetHeader: 64 }}
+                  rowKey="id"
+                  tableLayout="fixed"
+                  pagination={false}
+                  locale={{ emptyText: <Empty description="Không có dữ liệu doanh thu sửa chữa" /> }}
+                  summary={() => (
+                    <Table.Summary fixed>
+                      <Table.Summary.Row>
+                        <Table.Summary.Cell index={0} colSpan={4} align="right">
+                          <strong>Tổng chi phí (theo bộ lọc)</strong>
+                        </Table.Summary.Cell>
+                        <Table.Summary.Cell index={1} align="right">
+                          <strong className="revenue-cost-cell">{formatVnd(totalCost)}</strong>
+                        </Table.Summary.Cell>
+                      </Table.Summary.Row>
+                    </Table.Summary>
+                  )}
+                />
+                <ListPaginationBar
+                  totalCount={totalCount}
+                  current={pagination.current}
+                  pageSize={pagination.pageSize}
+                  totalPages={totalPages}
+                  noun="phiếu"
+                  emptyLabel="Không có dữ liệu"
+                  pageSizeOptions={[10, 20, 50]}
+                  onPageSizeChange={(size) => setPagination((p) => ({ ...p, pageSize: size, current: 1 }))}
+                  onPrev={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
+                  onNext={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
+                />
+              </div>
+
+              <aside className="revenue-side">
+                <RevenueTopBuildings
+                  items={topBuildings}
+                  loading={summaryLoading}
+                  onSelect={(buildingName) => {
+                    setFilters((prev) => ({ ...prev, building_name: buildingName }))
+                    setFilterVisible(true)
+                  }}
+                />
+              </aside>
+            </div>
+          </>
+        )}
       </Card>
     </div>
   )

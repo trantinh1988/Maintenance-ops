@@ -12,21 +12,21 @@ const IncidentFiltersCard = ({
   getBuildingsByCategory,
   allBuildings,
   effectiveSystemTypes,
-}) => (
-  <Card
-    size="small"
-    className="fade-in glass filter-row-horizontal dispatch-filter-card"
-    style={{
-      marginBottom: 0,
-      borderRadius: 12,
-      boxShadow: 'none',
-      backgroundColor: '#f5f5f5',
-    }}
-  >
-    <Row gutter={[12, 12]} align="middle" wrap={false}>
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <div className="dispatch-filter-field">
-          <div className="dispatch-filter-label">Danh mục</div>
+  bare = false,
+}) => {
+  const fieldClass = bare ? 'mnt-m-filter-field' : 'dispatch-filter-field'
+  const Label = bare
+    ? ({ children }) => <label>{children}</label>
+    : ({ children }) => <div className="dispatch-filter-label">{children}</div>
+  const colProps = bare
+    ? { span: 24 }
+    : { flex: '1 1 0', style: { minWidth: 0 } }
+
+  const fields = (
+    <Row gutter={[12, 12]} align="middle" wrap={bare || false}>
+      <Col {...colProps}>
+        <div className={fieldClass}>
+          <Label>Danh mục</Label>
           <Select
             placeholder="Danh mục"
             allowClear
@@ -49,9 +49,9 @@ const IncidentFiltersCard = ({
         </div>
       </Col>
 
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <div className="dispatch-filter-field">
-          <div className="dispatch-filter-label">Khu vực</div>
+      <Col {...colProps}>
+        <div className={fieldClass}>
+          <Label>Khu vực</Label>
           <Select
             placeholder="Khu vực"
             allowClear
@@ -74,9 +74,9 @@ const IncidentFiltersCard = ({
         </div>
       </Col>
 
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <div className="dispatch-filter-field">
-          <div className="dispatch-filter-label">Công trình</div>
+      <Col {...colProps}>
+        <div className={fieldClass}>
+          <Label>Công trình</Label>
           <Select
             placeholder="Công trình"
             allowClear
@@ -104,9 +104,9 @@ const IncidentFiltersCard = ({
         </div>
       </Col>
 
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <div className="dispatch-filter-field">
-          <div className="dispatch-filter-label">Hệ thống</div>
+      <Col {...colProps}>
+        <div className={fieldClass}>
+          <Label>Hệ thống</Label>
           <Select
             placeholder="Hệ thống"
             allowClear
@@ -129,9 +129,9 @@ const IncidentFiltersCard = ({
         </div>
       </Col>
 
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <div className="dispatch-filter-field">
-          <div className="dispatch-filter-label">Người phụ trách</div>
+      <Col {...colProps}>
+        <div className={fieldClass}>
+          <Label>Người phụ trách</Label>
           <Select
             placeholder="Người phụ trách"
             allowClear
@@ -154,9 +154,9 @@ const IncidentFiltersCard = ({
         </div>
       </Col>
 
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <div className="dispatch-filter-field">
-          <div className="dispatch-filter-label">Nhân viên</div>
+      <Col {...colProps}>
+        <div className={fieldClass}>
+          <Label>Nhân viên</Label>
           <Select
             placeholder="Nhân viên"
             allowClear
@@ -179,9 +179,9 @@ const IncidentFiltersCard = ({
         </div>
       </Col>
 
-      <Col flex="1 1 0" style={{ minWidth: 0 }}>
-        <div className="dispatch-filter-field">
-          <div className="dispatch-filter-label">Trạng thái</div>
+      <Col {...colProps}>
+        <div className={fieldClass}>
+          <Label>Trạng thái</Label>
           <Select
             placeholder="Trạng thái"
             allowClear
@@ -201,32 +201,51 @@ const IncidentFiltersCard = ({
         </div>
       </Col>
 
-      <Col flex="0 0 auto" className="reset-button-col dispatch-filter-reset-col">
-        <Button
-          className="dispatch-filter-reset-btn"
-          icon={<ReloadOutlined />}
-          onClick={() =>
-            onFiltersChange({
-              work_type: 'incident',
-              category: null,
-              zone: null,
-              building: null,
-              system_type: null,
-              dot: null,
-              leader: null,
-              user: null,
-              status: null,
-              search: '',
-              date_range: null,
-            }, true)
-          }
-          size="small"
-        >
-          Đặt lại
-        </Button>
-      </Col>
+      {!bare && (
+        <Col flex="0 0 auto" className="reset-button-col dispatch-filter-reset-col">
+          <Button
+            className="dispatch-filter-reset-btn"
+            icon={<ReloadOutlined />}
+            onClick={() =>
+              onFiltersChange({
+                work_type: 'incident',
+                category: null,
+                zone: null,
+                building: null,
+                system_type: null,
+                dot: null,
+                leader: null,
+                user: null,
+                status: null,
+                search: '',
+                date_range: null,
+              }, true)
+            }
+            size="small"
+          >
+            Đặt lại
+          </Button>
+        </Col>
+      )}
     </Row>
-  </Card>
-)
+  )
+
+  if (bare) return fields
+
+  return (
+    <Card
+      size="small"
+      className="fade-in glass filter-row-horizontal dispatch-filter-card"
+      style={{
+        marginBottom: 0,
+        borderRadius: 12,
+        boxShadow: 'none',
+        backgroundColor: '#f5f5f5',
+      }}
+    >
+      {fields}
+    </Card>
+  )
+}
 
 export default IncidentFiltersCard

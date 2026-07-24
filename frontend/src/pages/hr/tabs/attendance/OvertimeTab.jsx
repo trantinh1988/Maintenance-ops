@@ -1,15 +1,18 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  Table, Button, Space, Tag, message, Row, Col, Statistic, Card,
+  Table, Button, Space, Tag, message, Row, Col, Statistic, Card, Empty, Tooltip,
 } from 'antd'
 import {
-  SyncOutlined, FileExcelOutlined, FilePdfOutlined,
-  ClockCircleOutlined, UnorderedListOutlined, CalendarOutlined,
+  SyncOutlined, ClockCircleOutlined, UnorderedListOutlined, CalendarOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../../utils/api'
+import useIsMobile from '../../../../hooks/useIsMobile'
+import ExportMenuButton from '../../../Maintenance/components/ExportMenuButton'
+import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { OT_WORK_TYPE_COLOR } from './constants'
 import { formatOtPeriod, formatOtBreak } from './helpers'
+import '../../../Maintenance/maintenance.css'
 
 const OtStatCard = ({ value, label, color, icon, suffix }) => (
   <Card
@@ -34,6 +37,7 @@ const OtStatCard = ({ value, label, color, icon, suffix }) => (
 )
 
 const OvertimeTab = ({ year, month }) => {
+  const isMobile = useIsMobile()
   const [records, setRecords] = useState([])
   const [loading, setLoading] = useState(false)
   const [syncing, setSyncing] = useState(false)
@@ -335,28 +339,102 @@ const OvertimeTab = ({ year, month }) => {
         </Col>
       </Row>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-        <Button icon={<FileExcelOutlined />} onClick={handleExportExcel} style={{ color: '#389e0d', borderColor: '#389e0d' }}>
-          Excel
-        </Button>
-        <Button icon={<FilePdfOutlined />} onClick={handleExportPDF} style={{ color: '#cf1322', borderColor: '#cf1322' }}>
-          PDF
-        </Button>
-        <Button icon={<SyncOutlined />} loading={syncing} onClick={() => handleSync()} type="primary" ghost>
-          Đồng bộ từ Lịch công tác
-        </Button>
-        <Button icon={<SyncOutlined />} onClick={fetch} loading={loading}>Làm mới</Button>
-      </div>
+      {isMobile ? (
+        <div className="mnt-m-toolbar">
+          <div className="mnt-m-toolbar-row">
+            <Tooltip title="Đồng bộ từ Lịch công tác">
+              <Button
+                icon={<SyncOutlined />}
+                loading={syncing}
+                onClick={() => handleSync()}
+                type="primary"
+                ghost
+                className="mnt-m-btn-icon"
+                aria-label="Đồng bộ"
+              />
+            </Tooltip>
+            <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+              <Tooltip title="Làm mới">
+                <Button
+                  icon={<SyncOutlined />}
+                  onClick={fetch}
+                  loading={loading}
+                  className="mnt-m-btn-icon mnt-m-btn-reload"
+                  aria-label="Làm mới"
+                />
+              </Tooltip>
+              <ExportMenuButton
+                iconOnly
+                onPrint={handleExportPDF}
+                onExcel={handleExportExcel}
+                onPdf={handleExportPDF}
+              />
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <ExportMenuButton
+            onPrint={handleExportPDF}
+            onExcel={handleExportExcel}
+            onPdf={handleExportPDF}
+          />
+          <Button icon={<SyncOutlined />} loading={syncing} onClick={() => handleSync()} type="primary" ghost>
+            Đồng bộ từ Lịch công tác
+          </Button>
+          <Button icon={<SyncOutlined />} onClick={fetch} loading={loading}>Làm mới</Button>
+        </div>
+      )}
 
-      <Table
-        rowKey="id"
-        dataSource={records}
-        columns={columns}
-        loading={loading}
-        size="small"
-        pagination={{ pageSize: 20, showTotal: t => `${t} bản ghi` }}
-        scroll={{ x: 1100 }}
-      />
+      {isMobile ? (
+        records.length === 0 ? (
+          <Empty description={loading ? 'Đang tải...' : 'Không có dữ liệu OT'} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        ) : (
+          <div className="mnt-m-card-list">
+            {records.map((r) => {
+              const isSun = dayjs(r.work_date).day() === 0
+              return (
+                <MaintenanceMobileCard
+                  key={r.id}
+                  borderColor={isSun ? '#faad14' : '#1677ff'}
+                >
+                  <div className="mnt-m-card-header">
+                    <span className="mnt-m-card-title">{r.employee_name || '—'}</span>
+                    <Tag color="error" style={{ margin: 0 }}>
+                      {parseFloat(r.ot_hours || 0).toFixed(1)}h
+                    </Tag>
+                  </div>
+                  <div className="mnt-m-card-subtitle">
+                    <Tag color={OT_WORK_TYPE_COLOR[r.work_type] || 'default'} style={{ margin: 0 }}>
+                      {r.work_type_display || r.source_type_display || '—'}
+                    </Tag>
+                    {' '}
+                    {r.building_name || '—'}
+                  </div>
+                  <div className="mnt-m-card-meta">
+                    <span>
+                      {r.work_date ? dayjs(r.work_date).format('DD/MM/YYYY') : '—'}
+                      {isSun ? ' · CN' : ''}
+                    </span>
+                    <span>{formatOtPeriod(r)}{formatOtBreak(r) !== '-' ? ` · Nghỉ ${formatOtBreak(r)}` : ''}</span>
+                    {r.note ? <span>{r.note}</span> : null}
+                  </div>
+                </MaintenanceMobileCard>
+              )
+            })}
+          </div>
+        )
+      ) : (
+        <Table
+          rowKey="id"
+          dataSource={records}
+          columns={columns}
+          loading={loading}
+          size="small"
+          pagination={{ pageSize: 20, showTotal: t => `${t} bản ghi` }}
+          scroll={{ x: 1100 }}
+        />
+      )}
     </>
   )
 }

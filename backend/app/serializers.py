@@ -1013,6 +1013,19 @@ class PersonnelAssignmentSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['id', 'assigned_at']
 
+    def validate(self, attrs):
+        user = attrs.get('user')
+        if user is None and self.instance is not None:
+            user = self.instance.user
+        status = attrs.get('status', getattr(self.instance, 'status', 'active') if self.instance else 'active')
+        if user is not None and status == 'active':
+            from app.services.terminate_assignment_cutover import assert_users_assignable
+            user_id = user.id if hasattr(user, 'id') else user
+            existing_id = getattr(self.instance, 'user_id', None) if self.instance else None
+            if not self.instance or user_id != existing_id:
+                assert_users_assignable([user_id], field='user')
+        return attrs
+
 
 # Alias for compatibility with views.py
 UserBuildingAssignmentSerializer = PersonnelAssignmentSerializer
@@ -1188,7 +1201,16 @@ class PersonnelTaskSerializer(serializers.ModelSerializer):
         return data
 
     def validate(self, attrs):
-        return _normalize_schedule_json_fields(attrs)
+        attrs = _normalize_schedule_json_fields(attrs)
+        from app.services.terminate_assignment_cutover import assert_users_assignable
+
+        leader = attrs.get('leader')
+        if leader is not None:
+            leader_id = leader.id if hasattr(leader, 'id') else leader
+            existing_leader = getattr(self.instance, 'leader_id', None) if self.instance else None
+            if leader_id and leader_id != existing_leader:
+                assert_users_assignable([leader_id], field='leader')
+        return attrs
 
     class Meta:
         model = PersonnelTask
@@ -1485,6 +1507,15 @@ class ProjectAssignmentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'participation_to': 'Ngày đến phải sau hoặc bằng ngày tham gia từ',
             })
+
+        user = attrs.get('user')
+        if user is None and instance is not None:
+            user = instance.user
+        status = attrs.get('status', getattr(instance, 'status', 'active') if instance else 'active')
+        if user is not None and status == 'active':
+            from app.services.terminate_assignment_cutover import assert_users_assignable
+            user_id = user.id if hasattr(user, 'id') else user
+            assert_users_assignable([user_id], field='user')
         return attrs
 
 
@@ -1589,6 +1620,16 @@ class ProjectTaskAssignmentSerializer(serializers.ModelSerializer):
         model = ProjectTaskAssignment
         fields = '__all__'
         read_only_fields = ['id', 'assigned_at']
+
+    def validate(self, attrs):
+        user = attrs.get('user')
+        if user is None and self.instance is not None:
+            return attrs
+        if user is not None:
+            from app.services.terminate_assignment_cutover import assert_users_assignable
+            user_id = user.id if hasattr(user, 'id') else user
+            assert_users_assignable([user_id], field='user')
+        return attrs
 
 
 class DailyStaffingDaySerializer(serializers.Serializer):
@@ -1735,7 +1776,20 @@ class RepairSerializer(serializers.ModelSerializer):
         return data
 
     def validate(self, attrs):
-        return _normalize_schedule_json_fields(attrs)
+        attrs = _normalize_schedule_json_fields(attrs)
+        assigned_ids = attrs.get('assigned_to_ids')
+        if assigned_ids is not None:
+            from app.services.terminate_assignment_cutover import assert_users_assignable
+            existing = []
+            if self.instance is not None:
+                existing = self.instance.assigned_to_ids or []
+            assert_users_assignable(
+                assigned_ids,
+                field='assigned_to_ids',
+                existing_ids=existing,
+                only_new=True,
+            )
+        return attrs
 
     def to_internal_value(self, data):
         # Xử lý assigned_to_ids từ FormData (có thể là JSON string, list, hoặc single value)
@@ -2074,7 +2128,30 @@ class ConstructionWorkSerializer(serializers.ModelSerializer):
         return name
 
     def validate(self, attrs):
-        return _normalize_schedule_json_fields(attrs)
+        attrs = _normalize_schedule_json_fields(attrs)
+        from app.services.terminate_assignment_cutover import assert_users_assignable
+
+        employee_ids = attrs.get('employee_ids')
+        if employee_ids is not None:
+            existing = []
+            if self.instance is not None:
+                existing = self.instance.employee_ids or []
+            assert_users_assignable(
+                employee_ids,
+                field='employee_ids',
+                existing_ids=existing,
+                only_new=True,
+            )
+
+        for field_name in ('leader', 'employee'):
+            val = attrs.get(field_name)
+            if val is None:
+                continue
+            uid = val.id if hasattr(val, 'id') else val
+            existing_id = getattr(self.instance, f'{field_name}_id', None) if self.instance else None
+            if uid and uid != existing_id:
+                assert_users_assignable([uid], field=field_name)
+        return attrs
 
     class Meta:
         model = ConstructionWork

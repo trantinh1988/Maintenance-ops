@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import { Drawer, Form, Input, Select, Space, AutoComplete, Button } from 'antd'
 import { UserOutlined } from '@ant-design/icons'
+import useIsMobile from '../../../hooks/useIsMobile'
+import '../../Maintenance/maintenance.css'
 
 /**
  * Drawer tạo / sửa người dùng (đồng bộ kiểu thao tác với trang Sửa chữa).
@@ -20,6 +22,7 @@ import { UserOutlined } from '@ant-design/icons'
  *   onClose()
  */
 const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUsers, onSave, onClose }) => {
+  const isMobile = useIsMobile()
   const [form] = Form.useForm()
 
   const selectedRoleCode = Form.useWatch('role', form)
@@ -134,7 +137,8 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
       }
       open={open}
       onClose={handleCancel}
-      width="min(600px, 96vw)"
+      width={isMobile ? '100%' : 'min(600px, 96vw)'}
+      className="mnt-form-drawer"
       destroyOnClose
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>

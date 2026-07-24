@@ -19,6 +19,7 @@ import {
   Empty,
   Tabs,
   Table,
+  Pagination,
 } from 'antd'
 import { 
   PlusOutlined, 
@@ -50,11 +51,18 @@ import {
   EquipmentFilterPanel,
   EquipmentStatsStrip,
 } from './equipment/components'
+import useIsMobile from '../hooks/useIsMobile'
+import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
+import EquipmentMobileList from './equipment/components/mobile/EquipmentMobileList'
+import SystemTypesMobileList from './equipment/components/mobile/SystemTypesMobileList'
+import './Maintenance/maintenance.css'
 
 const { TextArea } = Input
 
 const Equipment = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('equipment')
+  const isMobile = useIsMobile()
+  const [filterOpen, setFilterOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const [equipment, setEquipment] = useState([])
@@ -1114,14 +1122,15 @@ const Equipment = () => {
               handleCreate()
             } else if (key === 'filter') {
               setActiveTab('category')
-              setFilterVisible(v => !v)
+              if (isMobile) setFilterOpen(true)
+              else setFilterVisible((v) => !v)
             } else {
               setActiveTab(key)
             }
           }}
           tabBarExtraContent={tabBarExtraContent}
           items={[
-            ...(canCreate
+            ...(canCreate && !isMobile
               ? [{
                   key: 'add',
                   label: (
@@ -1141,7 +1150,164 @@ const Equipment = () => {
                   <span>Danh mục thiết bị</span>
                 </div>
               ),
-              children: (
+              children: isMobile ? (
+                <div className="equipment-list-layout">
+                  <div className="mnt-m-toolbar">
+                    <div className="mnt-m-toolbar-row">
+                      {canCreate && (
+                        <Tooltip title="Thêm">
+                          <Button
+                            type="primary"
+                            icon={<PlusOutlined />}
+                            onClick={handleCreate}
+                            className="mnt-m-btn-icon mnt-m-btn-add"
+                            aria-label="Thêm"
+                          />
+                        </Tooltip>
+                      )}
+                      <Input
+                        allowClear
+                        className="mnt-m-search"
+                        placeholder="Tìm tên / model / serial..."
+                        value={filters.search || ''}
+                        onChange={(e) => handleFilterChange('search', e.target.value)}
+                      />
+                      <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+                        <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                          Lọc
+                        </Button>
+                      </Badge>
+                    </div>
+                  </div>
+
+                  {canDelete && selectedRowKeys.length > 0 && (
+                    <div className="mnt-m-bulk-bar">
+                      <span>Đã chọn {selectedRowKeys.length}</span>
+                      <Popconfirm
+                        title="Xác nhận xóa"
+                        description={`Xóa ${selectedRowKeys.length} thiết bị đã chọn?`}
+                        onConfirm={handleDeleteSelected}
+                        okText="Xóa"
+                        okType="danger"
+                      >
+                        <Button danger size="small" icon={<DeleteOutlined />} loading={loading}>
+                          Xóa
+                        </Button>
+                      </Popconfirm>
+                    </div>
+                  )}
+
+                  <EquipmentStatsStrip items={statsStripItems} onChipClick={handleStatsCardClick} />
+
+                  <MaintenanceFilterDrawer
+                    open={filterOpen}
+                    onClose={() => setFilterOpen(false)}
+                    activeCount={activeFilterCount}
+                    onClear={handleResetFilters}
+                  >
+                    <div className="mnt-m-filter-field">
+                      <label>Danh mục</label>
+                      <Select
+                        allowClear
+                        placeholder="Tất cả danh mục"
+                        style={{ width: '100%' }}
+                        value={filters.category}
+                        onChange={(v) => handleFilterChange('category', v)}
+                        options={[
+                          { value: 'all', label: 'Tất cả' },
+                          ...filterCategories.map((c) => ({ value: c.id, label: c.name })),
+                        ]}
+                      />
+                    </div>
+                    <div className="mnt-m-filter-field">
+                      <label>Khu vực</label>
+                      <Select
+                        allowClear
+                        placeholder="Tất cả khu vực"
+                        style={{ width: '100%' }}
+                        value={filters.zone}
+                        onChange={(v) => handleFilterChange('zone', v)}
+                        options={[
+                          { value: 'all', label: 'Tất cả' },
+                          ...filterZones.map((z) => ({ value: z.id, label: z.name })),
+                        ]}
+                      />
+                    </div>
+                    <div className="mnt-m-filter-field">
+                      <label>Công trình</label>
+                      <Select
+                        mode="multiple"
+                        allowClear
+                        placeholder="Chọn công trình"
+                        style={{ width: '100%' }}
+                        value={Array.isArray(filters.building) ? filters.building : []}
+                        onChange={(v) => handleFilterChange('building', v)}
+                        maxTagCount="responsive"
+                        options={filterBuildings.map((b) => ({ value: b.id, label: b.name }))}
+                      />
+                    </div>
+                    <div className="mnt-m-filter-field">
+                      <label>Hệ thống</label>
+                      <Select
+                        mode="multiple"
+                        allowClear
+                        placeholder="Chọn hệ thống"
+                        style={{ width: '100%' }}
+                        value={Array.isArray(filters.system_type) ? filters.system_type : []}
+                        onChange={(v) => handleFilterChange('system_type', v)}
+                        maxTagCount="responsive"
+                        options={systemTypes.map((st) => ({ value: st.id, label: st.name }))}
+                      />
+                    </div>
+                    <div className="mnt-m-filter-field">
+                      <label>Trạng thái</label>
+                      <Select
+                        allowClear
+                        placeholder="Tất cả trạng thái"
+                        style={{ width: '100%' }}
+                        value={filters.status}
+                        onChange={(v) => handleFilterChange('status', v)}
+                        options={[
+                          { value: 'all', label: 'Tất cả' },
+                          { value: 'active', label: 'Hoạt động' },
+                          { value: 'inactive', label: 'Ngừng' },
+                          { value: 'error', label: 'Lỗi' },
+                          { value: 'maintenance', label: 'Bảo trì' },
+                          { value: 'warranty', label: 'Bảo hành' },
+                        ]}
+                      />
+                    </div>
+                  </MaintenanceFilterDrawer>
+
+                  <EquipmentMobileList
+                    items={equipment}
+                    loading={loading}
+                    buildingsTree={buildingsTree}
+                    selectedRowKeys={selectedRowKeys}
+                    setSelectedRowKeys={setSelectedRowKeys}
+                    canEdit={canEdit}
+                    canDelete={canDelete}
+                    onEdit={handleEdit}
+                  />
+
+                  {totalCount > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                      <Pagination
+                        size="small"
+                        current={pagination.current}
+                        pageSize={pagination.pageSize}
+                        total={totalCount}
+                        showSizeChanger
+                        pageSizeOptions={['10', '20', '50', '100']}
+                        onChange={(page, pageSize) => {
+                          setPagination({ current: page, pageSize })
+                          fetchEquipment(true, page, pageSize)
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              ) : (
                 <div className="equipment-list-layout">
                   <EquipmentFilterBar
                     searchValue={filters.search}
@@ -1240,7 +1406,34 @@ const Equipment = () => {
                   <span>Hệ thống</span>
                 </div>
               ),
-              children: (
+              children: isMobile ? (
+                <>
+                  <div className="mnt-m-toolbar">
+                    <div className="mnt-m-toolbar-row">
+                      {canCreate && (
+                        <Tooltip title="Thêm">
+                          <Button
+                            type="primary"
+                            icon={<PlusOutlined />}
+                            onClick={handleCreateSystemType}
+                            className="mnt-m-btn-icon mnt-m-btn-add"
+                            aria-label="Thêm"
+                          />
+                        </Tooltip>
+                      )}
+                    </div>
+                  </div>
+                  <SystemTypesMobileList
+                    items={systemTypes}
+                    canEdit={canEdit}
+                    canDelete={canDelete}
+                    canCreate={canCreate}
+                    onEdit={handleEditSystemType}
+                    onDelete={handleDeleteSystemType}
+                    onCreate={handleCreateSystemType}
+                  />
+                </>
+              ) : (
                 <div>
                   {systemTypes.length > 0 ? (
                     <Table
@@ -1317,25 +1510,28 @@ const Equipment = () => {
                 </div>
               ),
             },
-            {
-              key: 'filter',
-              label: (
-                <div className={`equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}>
-                  <FilterOutlined />
-                  <span>Bộ lọc</span>
-                  {activeFilterCount > 0 && (
-                    <Badge count={activeFilterCount} size="small" offset={[4, -2]} />
-                  )}
-                </div>
-              ),
-              children: <></>,
-            },
+            ...(!isMobile
+              ? [{
+                  key: 'filter',
+                  label: (
+                    <div className={`equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}>
+                      <FilterOutlined />
+                      <span>Bộ lọc</span>
+                      {activeFilterCount > 0 && (
+                        <Badge count={activeFilterCount} size="small" offset={[4, -2]} />
+                      )}
+                    </div>
+                  ),
+                  children: <></>,
+                }]
+              : []),
           ]}
         />
       </Card>
 
       {/* Equipment Drawer */}
       <Drawer
+        className="mnt-form-drawer"
         title={
           <Space>
             <ToolOutlined style={{ color: '#667eea' }} />
@@ -1344,7 +1540,7 @@ const Equipment = () => {
         }
         open={modalVisible}
         onClose={closeEquipmentDrawer}
-        width="min(700px, 96vw)"
+        width={isMobile ? '100%' : 'min(700px, 96vw)'}
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
@@ -1484,18 +1680,18 @@ const Equipment = () => {
             <Input placeholder="VD: CAMERA-MODEL-001" />
           </Form.Item>
 
-          <Row gutter={16}>
-            <Col span={8}>
+          <Row gutter={16} className="mnt-form-drawer-row">
+            <Col xs={24} sm={8}>
               <Form.Item name="quantity" label="Số lượng" initialValue={1}>
                 <InputNumber min={1} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Form.Item name="size" label="Kích thước">
                 <Input placeholder="VD: 100x100mm" />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Form.Item name="diameter" label="Đường kính">
                 <Input placeholder="VD: 50mm" />
               </Form.Item>
@@ -1532,8 +1728,9 @@ const Equipment = () => {
           setEditingSystemType(null)
           systemTypeForm.resetFields()
         }}
-        width="min(600px, 96vw)"
+        width={isMobile ? '100%' : 'min(600px, 96vw)'}
         destroyOnClose
+        className="mnt-form-drawer"
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
             <Button

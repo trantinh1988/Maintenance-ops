@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Drawer, Form, DatePicker, Input, Alert, Space, Typography, Divider, Button } from 'antd'
 import { WarningOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import useIsMobile from '../../../hooks/useIsMobile'
 
 const { Text } = Typography
 const { TextArea } = Input
@@ -15,6 +16,7 @@ const { TextArea } = Input
  *   onCancel()  - đóng drawer
  */
 const TerminateModal = ({ open, employee, onConfirm, onCancel }) => {
+  const isMobile = useIsMobile()
   const [form] = Form.useForm()
   const [loading, setLoading] = useState(false)
 
@@ -49,7 +51,8 @@ const TerminateModal = ({ open, employee, onConfirm, onCancel }) => {
       }
       open={open}
       onClose={handleCancel}
-      width="min(480px, 96vw)"
+      width={isMobile ? '100%' : 'min(480px, 96vw)'}
+      className="mnt-form-drawer"
       destroyOnClose
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
@@ -70,7 +73,10 @@ const TerminateModal = ({ open, employee, onConfirm, onCancel }) => {
               <span>
                 Thao tác này sẽ <Text strong>khóa tài khoản</Text> và đánh dấu nhân viên{' '}
                 <Text strong style={{ color: '#ff4d4f' }}>{employee.full_name}</Text> là đã nghỉ việc.
-                Hành động này có thể hoàn tác bằng chức năng "Khôi phục".
+                Phân công từ ngày nghỉ trở đi sẽ được gỡ (lịch ngày công, team dự án đang tham gia,
+                sự cố đang xử lý); dữ liệu trước ngày nghỉ vẫn giữ đầy đủ tên nhân viên.
+                Hành động này có thể hoàn tác bằng chức năng &quot;Khôi phục&quot; (không khôi phục
+                lịch phân công đã cắt).
               </span>
             }
             style={{ marginBottom: 16 }}

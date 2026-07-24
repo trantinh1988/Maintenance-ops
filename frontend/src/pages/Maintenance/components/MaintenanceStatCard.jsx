@@ -26,16 +26,16 @@ export default function MaintenanceStatCard({
       onClick={onClick}
       style={{
         '--mnt-stat-accent': color,
-        borderTop: `4px solid ${color}`,
-        background: `linear-gradient(135deg, ${color}15 0%, #fff 100%)`,
+        borderTop: `3px solid ${color}`,
+        background: `linear-gradient(135deg, ${color}12 0%, #fff 100%)`,
       }}
-      styles={{ body: { padding: '12px 16px' } }}
+      styles={{ body: { padding: '6px 8px' } }}
     >
       <Statistic
         title={title}
         value={value}
         prefix={prefix}
-        valueStyle={{ color: valueColor || color, fontSize: 24 }}
+        valueStyle={{ color: valueColor || color, fontSize: 18, lineHeight: 1.2 }}
       />
     </Card>
   )

@@ -227,7 +227,12 @@ const ProjectTeamTab = ({
       render: (name, record) => (
         <Space direction="vertical" size={0}>
           <span>{name}</span>
-          {roleSourceTag(record.role_source, record.workspace_only)}
+          <Space size={4} wrap>
+            {roleSourceTag(record.role_source, record.workspace_only)}
+            {record.assignment_status === 'inactive' || record.status === 'inactive' ? (
+              <Tag color="default">Đã rời / nghỉ việc</Tag>
+            ) : null}
+          </Space>
         </Space>
       ),
     },

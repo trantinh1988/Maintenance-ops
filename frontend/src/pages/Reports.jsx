@@ -118,7 +118,12 @@ import {
 } from '../utils/constructionWorkDisplayUtils'
 import ConstructionWorkStatsBar from './constructionWork/components/ConstructionWorkStatsBar'
 import ScheduleTaskDetailDrawer from './workSchedule/components/ScheduleTaskDetailDrawer'
+import ScheduleMobileList from './workSchedule/components/mobile/ScheduleMobileList'
 import { fetchScheduleTaskDetail } from './workSchedule/utils/fetchScheduleTaskDetail'
+import ExportMenuButton from './Maintenance/components/ExportMenuButton'
+import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
+import useIsMobile from '../hooks/useIsMobile'
+import './Maintenance/maintenance.css'
 import './constructionWork/constructionWork.css'
 import './workSchedule/workSchedule.css'
 
@@ -254,6 +259,7 @@ async function flushLocalEmployeeOverrides(rows, overrides) {
 const Reports = () => {
   const location = useLocation()
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
   const user = useAuthStore((state) => state.user)
   const canEditOvertime = canManageOvertime(user)
   const { config: scheduleConfig, loading: scheduleSettingsLoading, saveSettings: saveScheduleSettings } = useWorkScheduleSettings()
@@ -266,6 +272,7 @@ const Reports = () => {
   const [scheduleDetailOpen, setScheduleDetailOpen] = useState(false)
   const [scheduleDetailLoading, setScheduleDetailLoading] = useState(false)
   const [scheduleDetailRecord, setScheduleDetailRecord] = useState(null)
+  const [filterOpen, setFilterOpen] = useState(false)
   const scheduleDeepLinkRef = useRef(null)
   /** FAB deep-link: giữ task/user sau khi URL bỏ task_id — để merge vào danh sách nếu filter miss */
   const fabScheduleFocusRef = useRef(null)
@@ -2303,6 +2310,37 @@ const Reports = () => {
     setPagination((p) => ({ ...p, current: 1 }))
   }
 
+  const activeFilterCount = useMemo(() => {
+    let n = 0
+    if (dateRange?.length === 2) n += 1
+    if (selectedCategory) n += 1
+    if (selectedZone) n += 1
+    if (selectedBuilding) n += 1
+    if (selectedUser) n += 1
+    if (selectedSystem) n += 1
+    if (selectedWorkType) n += 1
+    if (selectedOvertimeFilter && selectedOvertimeFilter !== 'all') n += 1
+    return n
+  }, [
+    dateRange, selectedCategory, selectedZone, selectedBuilding,
+    selectedUser, selectedSystem, selectedWorkType, selectedOvertimeFilter,
+  ])
+
+  const handleViewScheduleMobile = useCallback((record) => {
+    if (!record) return
+    const refs = Array.isArray(record.task_refs) ? record.task_refs : []
+    const first = refs[0]
+    const workType = record.work_type || first?.work_type
+    const taskId = first?.task_id || first?.source_id || record.task_id || record.source_id
+    if (!workType || !taskId) {
+      message.warning('Không xác định được nguồn lịch để xem chi tiết')
+      return
+    }
+    openScheduleTaskDetail(workType, Number(taskId), {
+      date: record.execution_date || undefined,
+    })
+  }, [openScheduleTaskDetail])
+
   const applyQuickDateRange = (days) => {
     setDateRange(getUpcomingDateRange(days))
     setFocusTaskId(null)
@@ -2936,6 +2974,49 @@ const Reports = () => {
         }}
       >
         <div className="page-action-bar work-schedule-action-bar">
+          {isMobile ? (
+            <div className="mnt-m-toolbar" style={{ width: '100%' }}>
+              <div className="mnt-m-toolbar-row">
+                <div className="work-schedule-year-control">
+                  <Select
+                    value={availableYearsFromData.length > 0 && availableYearsFromData.includes(activeOperatingYear) ? activeOperatingYear : (availableYearsFromData[0] ?? dayjs().year())}
+                    onChange={(year) => setActiveOperatingYear(year)}
+                    style={{ minWidth: 88 }}
+                    size="small"
+                    options={
+                      availableYearsFromData.length > 0
+                        ? availableYearsFromData.map((y) => ({ label: String(y), value: y }))
+                        : [{ label: String(dayjs().year()), value: dayjs().year() }]
+                    }
+                  />
+                </div>
+                <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+                  <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                    Lọc
+                  </Button>
+                </Badge>
+                <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+                  <Tooltip title="Làm mới">
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={fetchReportData}
+                      loading={loading}
+                      className="mnt-m-btn-icon mnt-m-btn-reload"
+                      aria-label="Làm mới"
+                    />
+                  </Tooltip>
+                  <ExportMenuButton
+                    iconOnly
+                    onPrint={handlePrint}
+                    onExcel={handleExportExcel}
+                    onPdf={() => handleExportPDF('pdf')}
+                    loading={exportLoading}
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
           <div className="page-pill-toolbar page-pill-toolbar-left">
             <div className="work-schedule-year-control">
               <span>Năm:</span>
@@ -2991,6 +3072,8 @@ const Reports = () => {
               Xuất PDF
             </Button>
           </div>
+            </>
+          )}
         </div>
 
         {activeTab === 'employee' && (
@@ -3034,7 +3117,7 @@ const Reports = () => {
           </div>
         )}
 
-        {filterVisible && (
+        {!isMobile && filterVisible && (
       <Card 
         size="small"
         className="fade-in glass"
@@ -3274,6 +3357,167 @@ const Reports = () => {
         </Row>
       </Card>
         )}
+
+        <MaintenanceFilterDrawer
+          open={isMobile && filterOpen}
+          onClose={() => setFilterOpen(false)}
+          activeCount={activeFilterCount}
+          onClear={handleReset}
+          onApply={() => {
+            setFilterOpen(false)
+            fetchReportData()
+          }}
+        >
+          <div className="mnt-m-filter-field">
+            <label>Khoảng thời gian</label>
+            <RangePicker
+              value={dateRange}
+              onChange={(dates) => {
+                if (dates && dates.length === 2) {
+                  const [startDate, endDate] = dates
+                  if (startDate && endDate && startDate.isAfter(endDate)) {
+                    message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
+                    return
+                  }
+                }
+                setFocusTaskId(null)
+                setDateRange(dates)
+              }}
+              format="DD/MM/YYYY"
+              style={{ width: '100%' }}
+            />
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Danh mục</label>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn danh mục"
+              allowClear
+              value={selectedCategory}
+              onChange={setSelectedCategory}
+              showSearch
+              optionFilterProp="children"
+            >
+              <Select.Option value={null}>Tất cả</Select.Option>
+              {getCategories().map((category) => (
+                <Select.Option key={category.id} value={category.id}>
+                  {category.name}
+                </Select.Option>
+              ))}
+            </Select>
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Khu vực</label>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn khu vực"
+              allowClear
+              value={selectedZone}
+              onChange={setSelectedZone}
+              showSearch
+              optionFilterProp="children"
+            >
+              <Select.Option value={null}>Tất cả</Select.Option>
+              {(selectedCategory ? getZonesByCategory(selectedCategory) : getZones()).map((zone) => (
+                <Select.Option key={zone.id} value={zone.id}>
+                  {zone.name}
+                </Select.Option>
+              ))}
+            </Select>
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Công trình</label>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn công trình"
+              allowClear
+              value={selectedBuilding || undefined}
+              onChange={(value) => setSelectedBuilding(value || null)}
+              showSearch
+              optionFilterProp="children"
+            >
+              {getBuildingsForFilter().map((building) => {
+                if (!building || !building.id) return null
+                return (
+                  <Select.Option key={building.id} value={building.id}>
+                    {building.name}
+                  </Select.Option>
+                )
+              }).filter(Boolean)}
+            </Select>
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Nhân viên</label>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn nhân viên"
+              allowClear
+              value={selectedUser}
+              onChange={(v) => {
+                setFocusTaskId(null)
+                setSelectedUser(v)
+              }}
+              showSearch
+              filterOption={(input, option) =>
+                option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
+              }
+            >
+              <Select.Option value={null}>Tất cả</Select.Option>
+              {users.map((user) => (
+                <Select.Option key={user.id} value={user.id}>
+                  {user.full_name}
+                </Select.Option>
+              ))}
+            </Select>
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Hệ thống</label>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn hệ thống"
+              allowClear
+              value={selectedSystem}
+              onChange={setSelectedSystem}
+              showSearch
+            >
+              <Select.Option value={null}>Tất cả</Select.Option>
+              {systemTypes.map((system) => (
+                <Select.Option key={system.id} value={system.id}>
+                  {system.name}
+                </Select.Option>
+              ))}
+            </Select>
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Loại thực hiện</label>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn loại thực hiện"
+              allowClear
+              value={selectedWorkType}
+              onChange={(v) => {
+                setFocusTaskId(null)
+                setSelectedWorkType(v)
+              }}
+            >
+              <Select.Option value={null}>Tất cả</Select.Option>
+              <Select.Option value="maintenance">Bảo trì</Select.Option>
+              <Select.Option value="incident">Sự cố</Select.Option>
+              <Select.Option value="construction">Thi công</Select.Option>
+              <Select.Option value="repair">Sửa chữa</Select.Option>
+              <Select.Option value="project">Dự án</Select.Option>
+            </Select>
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Ngoài giờ</label>
+            <Select
+              style={{ width: '100%' }}
+              value={selectedOvertimeFilter}
+              onChange={setSelectedOvertimeFilter}
+              options={OVERTIME_FILTER_OPTIONS}
+            />
+          </div>
+        </MaintenanceFilterDrawer>
       </Card>
 
       <Card
@@ -3282,12 +3526,12 @@ const Reports = () => {
           borderRadius: 16,
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
-        bodyStyle={{ padding: '24px' }}
+        bodyStyle={{ padding: isMobile ? 12 : 24 }}
       >
         <div>
           {displayReportData.length > 0 ? (
             <>
-              {activeTab === 'employee' && selectedRowKeys.length > 0 && (() => {
+              {!isMobile && activeTab === 'employee' && selectedRowKeys.length > 0 && (() => {
                 const selectedRows = (Array.isArray(displayReportData) ? displayReportData : []).filter((r) => r && selectedRowKeys.includes(r.id))
                 const canPauseSelection = selectionCanPause(selectedRows)
                 const canUnpauseSelection = selectionCanUnpause(selectedRows)
@@ -3386,6 +3630,26 @@ const Reports = () => {
                   <span>Hệ thống: <strong>{stats.totalSystems ?? 0}</strong></span>
                 </div>
               )}
+              {isMobile ? (
+                <ScheduleMobileList
+                  items={
+                    activeTab === 'employee'
+                      ? [...displayReportData]
+                          .sort((a, b) => (dayjs(b.execution_date).valueOf() || 0) - (dayjs(a.execution_date).valueOf() || 0))
+                          .slice(
+                            (pagination.current - 1) * pagination.pageSize,
+                            pagination.current * pagination.pageSize
+                          )
+                      : displayReportData.slice(
+                          (pagination.current - 1) * pagination.pageSize,
+                          pagination.current * pagination.pageSize
+                        )
+                  }
+                  loading={loading}
+                  onView={handleViewScheduleMobile}
+                  onEdit={handleEditEmployees}
+                />
+              ) : (
               <Table
                 className="work-schedule-table"
                 columns={getReportColumns()}
@@ -3420,6 +3684,7 @@ const Reports = () => {
                     : null
                 }
               />
+              )}
               {/* Thanh phân trang tùy chỉnh */}
               <div
                 style={{

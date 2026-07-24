@@ -1,5 +1,8 @@
-import { Table, Button, Empty, Space, Avatar, Tag, Tooltip, Popconfirm } from 'antd'
+import { Table, Button, Empty, Space, Avatar, Tag, Tooltip, Popconfirm, Pagination } from 'antd'
 import { UserOutlined, PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
+import useIsMobile from '../../../hooks/useIsMobile'
+import AdminUsersMobileList from '../components/mobile/AdminUsersMobileList'
+import '../../Maintenance/maintenance.css'
 
 /**
  * Tab "Quản trị" — hiển thị danh sách tài khoản quản trị viên.
@@ -28,6 +31,7 @@ const AdminTab = ({
   canEdit = true,
   canDelete = true,
 }) => {
+  const isMobile = useIsMobile()
   const getRoleColor = (code) => roles.find((r) => r.code === code)?.color || 'default'
   const getRoleLabel = (code) => roles.find((r) => r.code === code)?.name || code
 
@@ -108,6 +112,57 @@ const AdminTab = ({
       ),
     },
   ]
+
+  if (isMobile) {
+    const start = (pagination.current - 1) * pagination.pageSize
+    const pageItems = users.slice(start, start + pagination.pageSize)
+
+    return (
+      <div>
+        <div className="mnt-m-toolbar">
+          <div className="mnt-m-toolbar-row">
+            {canCreate && (
+              <Tooltip title="Thêm quản trị viên">
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={onAdd}
+                  className="mnt-m-btn-icon mnt-m-btn-add"
+                  aria-label="Thêm quản trị viên"
+                />
+              </Tooltip>
+            )}
+          </div>
+        </div>
+
+        <AdminUsersMobileList
+          items={pageItems}
+          loading={loading}
+          roles={roles}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+
+        {users.length > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+            <Pagination
+              size="small"
+              current={pagination.current}
+              pageSize={pagination.pageSize}
+              total={users.length}
+              showSizeChanger
+              pageSizeOptions={[10, 20, 50]}
+              onChange={(page, pageSize) =>
+                onPaginationChange({ current: page, pageSize: pageSize || pagination.pageSize })
+              }
+            />
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div>

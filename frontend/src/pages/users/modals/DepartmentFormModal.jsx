@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Drawer, Form, Input, Select, Space, Button } from 'antd'
 import { TeamOutlined } from '@ant-design/icons'
+import useIsMobile from '../../../hooks/useIsMobile'
 
 /**
  * Drawer tạo / sửa Phòng ban.
@@ -8,6 +9,7 @@ import { TeamOutlined } from '@ant-design/icons'
  * gọi onClose() khi huỷ hoặc đóng.
  */
 const DepartmentFormModal = ({ open, editingDept, onSave, onClose }) => {
+  const isMobile = useIsMobile()
   const [form] = Form.useForm()
 
   useEffect(() => {
@@ -45,7 +47,8 @@ const DepartmentFormModal = ({ open, editingDept, onSave, onClose }) => {
       }
       open={open}
       onClose={handleCancel}
-      width="min(500px, 96vw)"
+      width={isMobile ? '100%' : 'min(500px, 96vw)'}
+      className="mnt-form-drawer"
       destroyOnClose
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>

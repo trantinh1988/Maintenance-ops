@@ -8,6 +8,7 @@ import {
   Space,
   Drawer,
   Button,
+  Input,
 } from 'antd'
 import {
   DashboardOutlined,
@@ -37,6 +38,7 @@ import {
   ScheduleOutlined,
   InboxOutlined,
   FundProjectionScreenOutlined,
+  SearchOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { filterMenuItems } from '../../utils/permissions'
@@ -48,6 +50,7 @@ import { APP_TITLE, APP_BRAND_SHORT, resolvePageHeading } from '../../utils/page
 import ProfileModal from '../ProfileModal'
 import BotSearchWidget from '../../features/botSearch/BotSearchWidget'
 import BellNotifications from './BellNotifications'
+import './appLayoutMobile.css'
 
 const MENU_ICON_MAP = {
   DashboardOutlined: <DashboardOutlined />,
@@ -79,29 +82,135 @@ const MENU_ICON_MAP = {
 
 const resolveMenuIcon = (iconName) => MENU_ICON_MAP[iconName] || <AppstoreOutlined />
 
+/** Shortcut ưu tiên trên mobile — lọc theo quyền menu thực tế */
+const MOBILE_SHORTCUT_CANDIDATES = [
+  { path: '/', label: 'Dashboard', iconName: 'DashboardOutlined' },
+  { path: '/incidents', label: 'Sự cố', iconName: 'AlertOutlined' },
+  { path: '/repairs', label: 'Sửa chữa', iconName: 'ToolOutlined' },
+  { path: '/maintenance/projects', label: 'Bảo trì', iconName: 'SettingOutlined' },
+  { path: '/buildings/list', label: 'Công trình', iconName: 'HomeOutlined' },
+  { path: '/assignments/list', label: 'CV sự cố', iconName: 'UnorderedListOutlined' },
+  { path: '/reports/employee', label: 'Lịch CT', iconName: 'ScheduleOutlined' },
+  { path: '/equipment', label: 'Thiết bị', iconName: 'ToolOutlined' },
+]
+
+function getOpenMenuGroups(pathname) {
+  const groups = []
+  if (pathname.startsWith('/maintenance') || pathname.startsWith('/buildings') || pathname.startsWith('/equipment')) {
+    groups.push('/maintenance')
+  }
+  if (
+    pathname.startsWith('/construction-mgmt') ||
+    pathname.startsWith('/projects') ||
+    pathname.startsWith('/assignments/construction')
+  ) {
+    groups.push('/construction-mgmt')
+  } else if (pathname.startsWith('/assignments')) {
+    groups.push('/assignments')
+  }
+  if (
+    pathname.startsWith('/incidents') ||
+    pathname.startsWith('/repairs') ||
+    pathname.startsWith('/incidents-repairs')
+  ) {
+    groups.push('/incidents-repairs')
+  }
+  if (pathname.startsWith('/users') || pathname.startsWith('/backup') || pathname.startsWith('/log')) {
+    groups.push('/users-menu')
+  }
+  if (pathname.startsWith('/hr') || pathname.startsWith('/reports')) {
+    groups.push('/hr-menu')
+  }
+  if (pathname.startsWith('/materials')) {
+    // leaf item — no group
+  }
+  return groups
+}
+
+function getSelectedMenuKeys(pathname, search = '') {
+  const keys = [pathname]
+  if (pathname === '/hr' && search) {
+    keys.push(`/hr${search.startsWith('?') ? search : `?${search}`}`)
+  }
+  if (pathname.startsWith('/buildings')) keys.push('/buildings/list', '/buildings')
+  if (pathname.startsWith('/projects')) keys.push('/projects')
+  if (pathname.startsWith('/construction-mgmt')) keys.push('/construction-mgmt/overview')
+  if (pathname.startsWith('/users') || pathname.startsWith('/backup') || pathname.startsWith('/log')) {
+    keys.push('/users-menu')
+  }
+  if (
+    pathname.startsWith('/incidents') ||
+    pathname.startsWith('/repairs') ||
+    pathname.startsWith('/incidents-repairs')
+  ) {
+    keys.push('/incidents-repairs')
+  }
+  if (pathname.startsWith('/hr')) keys.push('/hr-menu')
+  return keys
+}
+
+function getMenuLabelText(label) {
+  if (typeof label === 'string') return label
+  return ''
+}
+
+function filterMenuByQuery(items, query) {
+  const q = query.trim().toLowerCase()
+  if (!q) return items
+  return items
+    .map((item) => {
+      const label = getMenuLabelText(item.label).toLowerCase()
+      if (item.children?.length) {
+        if (label.includes(q)) return item
+        const children = filterMenuByQuery(item.children, query)
+        if (children.length) return { ...item, children }
+        return null
+      }
+      return label.includes(q) ? item : null
+    })
+    .filter(Boolean)
+}
+
+function collectSubmenuKeys(items, acc = []) {
+  items.forEach((item) => {
+    if (item.children?.length) {
+      acc.push(item.key)
+      collectSubmenuKeys(item.children, acc)
+    }
+  })
+  return acc
+}
+
+function collectLeafPaths(items, set = new Set()) {
+  items.forEach((item) => {
+    if (item.children?.length) collectLeafPaths(item.children, set)
+    else if (item.key) set.add(item.key.split('?')[0])
+  })
+  return set
+}
+
 const { Header, Sider, Content } = Layout
 
 const AppLayout = () => {
   const [collapsed, setCollapsed] = useState(false)
   const [openMenuKeys, setOpenMenuKeys] = useState([])
   const [mobileMenuVisible, setMobileMenuVisible] = useState(false)
+  const [menuSearch, setMenuSearch] = useState('')
+  const [botSearchOpen, setBotSearchOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
   const [profileModalOpen, setProfileModalOpen] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
   const user = useAuthStore((state) => state.user)
-  const logout = useAuthStore((state) => state.logout)  
-  // Auto logout after 20 minutes of inactivity
+  const logout = useAuthStore((state) => state.logout)
   useAutoLogout()
   useDocumentTitle()
   useAdminActivityFeed(user)
   const pageHeading = resolvePageHeading(location.pathname)
 
-  // Breakpoint: sider width theo độ phân giải (1366 / 1920 / 2K / 4K)
   const [siderWidth, setSiderWidth] = useState(250)
   const [siderCollapsedWidth, setSiderCollapsedWidth] = useState(80)
 
-  // Detect mobile & resolution breakpoints
   useEffect(() => {
     const checkViewport = () => {
       const w = window.innerWidth
@@ -129,29 +238,11 @@ const AppLayout = () => {
     return () => window.removeEventListener('resize', checkViewport)
   }, [])
 
-  // Auto-expand menu group matching current path on mount
+  // Auto-expand menu group theo route hiện tại (desktop + mobile)
   useEffect(() => {
-    const path = location.pathname
-    const groups = []
-    if (path.startsWith('/maintenance')) groups.push('/maintenance')
-    if (path.startsWith('/construction-mgmt') || path.startsWith('/projects') || path.startsWith('/assignments/construction')) {
-      groups.push('/construction-mgmt')
-    } else if (path.startsWith('/assignments')) {
-      groups.push('/assignments')
-    }
-    if (
-      path.startsWith('/incidents') ||
-      path.startsWith('/repairs') ||
-      path.startsWith('/incidents-repairs')
-    ) {
-      groups.push('/incidents-repairs')
-    }
-    if (path.startsWith('/users') || path.startsWith('/backup') || path.startsWith('/log')) groups.push('/users-menu')
-    if (path.startsWith('/hr')) groups.push('/hr-menu')
-    if (groups.length) setOpenMenuKeys(groups)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    setOpenMenuKeys(getOpenMenuGroups(location.pathname))
+  }, [location.pathname])
 
-  // Menu sidebar: luôn build đủ cây (kể cả HR/Hệ thống), rồi lọc theo ma trận quyền
   const menuItems = useMemo(
     () =>
       filterMenuItems(
@@ -163,6 +254,34 @@ const AppLayout = () => {
       ),
     [user]
   )
+
+  const filteredMobileMenuItems = useMemo(
+    () => filterMenuByQuery(menuItems, menuSearch),
+    [menuItems, menuSearch]
+  )
+
+  const mobileMenuOpenKeys = useMemo(() => {
+    if (menuSearch.trim()) return collectSubmenuKeys(filteredMobileMenuItems)
+    return openMenuKeys
+  }, [menuSearch, filteredMobileMenuItems, openMenuKeys])
+
+  const allowedLeafPaths = useMemo(() => collectLeafPaths(menuItems), [menuItems])
+
+  const mobileShortcuts = useMemo(
+    () =>
+      MOBILE_SHORTCUT_CANDIDATES.filter((item) => allowedLeafPaths.has(item.path)).slice(0, 6),
+    [allowedLeafPaths]
+  )
+
+  const selectedKeys = useMemo(
+    () => getSelectedMenuKeys(location.pathname, location.search),
+    [location.pathname, location.search]
+  )
+
+  const drawerWidth = useMemo(() => {
+    if (typeof window === 'undefined') return 320
+    return Math.min(320, Math.round(window.innerWidth * 0.86))
+  }, [isMobile, mobileMenuVisible])
 
   const userMenuItems = [
     {
@@ -199,7 +318,6 @@ const AppLayout = () => {
 
   return (
     <Layout style={{ minHeight: '100vh', background: 'transparent' }}>
-      {/* Desktop Sider */}
       {!isMobile && (
         <Sider
           collapsible
@@ -222,128 +340,131 @@ const AppLayout = () => {
             zIndex: 1000,
           }}
         >
-        <div
-          style={{
-            minHeight: 64,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'white',
-            fontSize: 18,
-            fontWeight: 'bold',
-            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-            marginBottom: 8,
-            padding: '12px 8px',
-            transition: 'all 0.3s ease',
-          }}
-          className="fade-in"
-        >
-          {collapsed ? (
-            <span className="pulse">{APP_BRAND_SHORT}</span>
-          ) : (
-            <>
-              <span>{APP_TITLE}</span>
-              <span 
-                style={{ 
-                  fontSize: 12, 
-                  fontWeight: 400, 
-                  marginTop: 4, 
-                  opacity: 0.9,
-                  cursor: 'pointer',
-                  textDecoration: 'underline',
-                  transition: 'all 0.3s ease',
-                }}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  window.open('https://giabaosecurity.vn', '_blank', 'noopener,noreferrer')
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.opacity = '1'
-                  e.currentTarget.style.transform = 'scale(1.05)'
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.opacity = '0.9'
-                  e.currentTarget.style.transform = 'scale(1)'
-                }}
-              >
-                Giabaocompany
-              </span>
-            </>
-          )}
-        </div>
-        <Menu
-          theme="dark"
-          mode="inline"
-          selectedKeys={[
-            location.pathname,
-            ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
-            ...(location.pathname.startsWith('/projects') ? ['/projects'] : []),
-            ...(location.pathname.startsWith('/construction-mgmt') ? ['/construction-mgmt/overview'] : []),
-            ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') || location.pathname.startsWith('/log') ? ['/users-menu'] : []),
-            ...(
-              location.pathname.startsWith('/incidents') ||
-              location.pathname.startsWith('/repairs') ||
-              location.pathname.startsWith('/incidents-repairs')
-                ? ['/incidents-repairs']
-                : []
-            ),
-            ...(location.pathname.startsWith('/hr') ? ['/hr-menu'] : []),
-          ]}
-          openKeys={openMenuKeys}
-          onOpenChange={setOpenMenuKeys}
-          items={menuItems}
-          onClick={handleMenuClick}
-          style={{
-            background: 'transparent',
-            border: 'none',
-          }}
-        />
-      </Sider>
-      )}
-
-      {/* Mobile Drawer */}
-      {isMobile && (
-        <Drawer
-          title={
-            <div style={{ color: 'white', fontWeight: 'bold' }}>
-              {APP_TITLE}
-            </div>
-          }
-          placement="left"
-          onClose={() => setMobileMenuVisible(false)}
-          open={mobileMenuVisible}
-          bodyStyle={{ padding: 0, background: 'linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%)' }}
-          width={280}
-        >
+          <div
+            style={{
+              minHeight: 64,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'white',
+              fontSize: 18,
+              fontWeight: 'bold',
+              background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+              marginBottom: 8,
+              padding: '12px 8px',
+              transition: 'all 0.3s ease',
+            }}
+            className="fade-in"
+          >
+            {collapsed ? (
+              <span className="pulse">{APP_BRAND_SHORT}</span>
+            ) : (
+              <>
+                <span>{APP_TITLE}</span>
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 400,
+                    marginTop: 4,
+                    opacity: 0.9,
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
+                    transition: 'all 0.3s ease',
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    window.open('https://giabaosecurity.vn', '_blank', 'noopener,noreferrer')
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.opacity = '1'
+                    e.currentTarget.style.transform = 'scale(1.05)'
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.opacity = '0.9'
+                    e.currentTarget.style.transform = 'scale(1)'
+                  }}
+                >
+                  Giabaocompany
+                </span>
+              </>
+            )}
+          </div>
           <Menu
             theme="dark"
             mode="inline"
-            selectedKeys={[
-              location.pathname,
-              ...(location.pathname.startsWith('/buildings') ? ['/buildings'] : []),
-              ...(location.pathname.startsWith('/projects') ? ['/projects'] : []),
-              ...(location.pathname.startsWith('/construction-mgmt') ? ['/construction-mgmt/overview'] : []),
-              ...(location.pathname.startsWith('/users') || location.pathname.startsWith('/backup') || location.pathname.startsWith('/log') ? ['/users-menu'] : []),
-              ...(
-              location.pathname.startsWith('/incidents') ||
-              location.pathname.startsWith('/repairs') ||
-              location.pathname.startsWith('/incidents-repairs')
-                ? ['/incidents-repairs']
-                : []
-            ),
-              ...(location.pathname.startsWith('/hr') ? ['/hr-menu'] : []),
-            ]}
+            selectedKeys={selectedKeys}
             openKeys={openMenuKeys}
             onOpenChange={setOpenMenuKeys}
             items={menuItems}
-            onClick={({ key }) => {
-              handleMenuClick({ key })
-              setMobileMenuVisible(false)
-            }}
+            onClick={handleMenuClick}
             style={{
               background: 'transparent',
               border: 'none',
+            }}
+          />
+        </Sider>
+      )}
+
+      {isMobile && (
+        <Drawer
+          className="app-mobile-nav-drawer"
+          title={
+            <div style={{ color: '#fff' }}>
+              <div style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.3 }}>{APP_TITLE}</div>
+              <div style={{ fontSize: 12, opacity: 0.85, marginTop: 2 }}>{APP_BRAND_SHORT}</div>
+            </div>
+          }
+          placement="left"
+          onClose={() => {
+            setMobileMenuVisible(false)
+            setMenuSearch('')
+          }}
+          open={mobileMenuVisible}
+          width={drawerWidth}
+          styles={{
+            body: { padding: 0 },
+          }}
+        >
+          <div className="app-mobile-nav-drawer-user">
+            <Avatar
+              icon={<UserOutlined />}
+              style={{ background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', flexShrink: 0 }}
+            />
+            <div className="app-mobile-nav-drawer-user-meta">
+              <div className="app-mobile-nav-drawer-user-name">
+                {user?.full_name || user?.username || 'User'}
+              </div>
+              <div className="app-mobile-nav-drawer-user-role">
+                {user?.role_name || user?.role || '—'}
+              </div>
+            </div>
+          </div>
+
+          <div className="app-mobile-nav-search">
+            <Input
+              allowClear
+              prefix={<SearchOutlined />}
+              placeholder="Tìm trong menu…"
+              value={menuSearch}
+              onChange={(e) => setMenuSearch(e.target.value)}
+            />
+          </div>
+
+          <Menu
+            className="app-mobile-nav-menu"
+            theme="dark"
+            mode="inline"
+            selectedKeys={selectedKeys}
+            openKeys={mobileMenuOpenKeys}
+            onOpenChange={(keys) => {
+              if (!menuSearch.trim()) setOpenMenuKeys(keys)
+            }}
+            items={filteredMobileMenuItems}
+            onClick={({ key }) => {
+              handleMenuClick({ key })
+              setMobileMenuVisible(false)
+              setMenuSearch('')
             }}
           />
         </Drawer>
@@ -392,39 +513,48 @@ const AppLayout = () => {
                 type="text"
                 icon={<MenuOutlined />}
                 onClick={() => setMobileMenuVisible(true)}
-                style={{ fontSize: 18, flexShrink: 0 }}
+                aria-label="Mở menu"
+                className="app-mobile-menu-btn"
+                style={{
+                  fontSize: 20,
+                  flexShrink: 0,
+                  width: 44,
+                  height: 44,
+                  minWidth: 44,
+                  padding: 0,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
               />
             )}
-            <div 
-              style={{ 
-                fontSize: isMobile ? 14 : 20, 
+            <div
+              style={{
+                fontSize: isMobile ? 16 : 20,
                 fontWeight: 'bold',
                 background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 backgroundClip: 'text',
-                flexShrink: 0,
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
               }}
             >
-              {isMobile ? APP_BRAND_SHORT : pageHeading}
+              {pageHeading}
             </div>
-            {isMobile && (
-              <div 
-                style={{ 
-                  fontSize: 14, 
-                  fontWeight: 600,
-                  color: '#666',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  minWidth: 0,
-                }}
-              >
-                {pageHeading}
-              </div>
-            )}
           </div>
-          <Space size={isMobile ? 'small' : 'large'} style={{ flexShrink: 0 }}>
+          <Space size={isMobile ? 4 : 'large'} style={{ flexShrink: 0 }}>
+            {isMobile && (
+              <Button
+                type="text"
+                icon={<SearchOutlined />}
+                className="app-mobile-header-search-btn"
+                aria-label="Tìm kiếm nhanh"
+                onClick={() => setBotSearchOpen(true)}
+              />
+            )}
             <BellNotifications user={user} isMobile={isMobile} />
             <Dropdown
               menu={{
@@ -433,8 +563,8 @@ const AppLayout = () => {
               }}
               placement="bottomRight"
             >
-              <Space 
-                style={{ 
+              <Space
+                style={{
                   cursor: 'pointer',
                   padding: isMobile ? '2px 8px' : '4px 12px',
                   borderRadius: '20px',
@@ -447,7 +577,7 @@ const AppLayout = () => {
                   e.currentTarget.style.background = 'transparent'
                 }}
               >
-                <Avatar 
+                <Avatar
                   icon={<UserOutlined />}
                   size={isMobile ? 'small' : 'default'}
                   style={{
@@ -462,6 +592,28 @@ const AppLayout = () => {
             </Dropdown>
           </Space>
         </Header>
+
+        {isMobile && mobileShortcuts.length > 0 && (
+          <div className="app-mobile-shortcuts" role="navigation" aria-label="Lối tắt nhanh">
+            {mobileShortcuts.map((item) => {
+              const active =
+                location.pathname === item.path ||
+                (item.path !== '/' && location.pathname.startsWith(item.path))
+              return (
+                <button
+                  key={item.path}
+                  type="button"
+                  className={`app-mobile-shortcut-chip${active ? ' is-active' : ''}`}
+                  onClick={() => navigate(item.path)}
+                >
+                  {resolveMenuIcon(item.iconName)}
+                  <span>{item.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
         <Content
           style={{
             background: 'rgba(255, 255, 255, 0.7)',
@@ -478,7 +630,11 @@ const AppLayout = () => {
         </Content>
       </Layout>
       <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
-      <BotSearchWidget />
+      <BotSearchWidget
+        open={botSearchOpen}
+        onOpenChange={setBotSearchOpen}
+        showFab={!isMobile}
+      />
     </Layout>
   )
 }

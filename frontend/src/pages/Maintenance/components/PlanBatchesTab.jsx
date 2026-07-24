@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import {
   Tag,
   Space,
@@ -19,6 +20,7 @@ import {
   Alert,
   Statistic,
   Tabs,
+  Segmented,
 } from 'antd'
 import {
   ToolOutlined,
@@ -52,13 +54,19 @@ import {
   isMaintenanceContractExpired,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
+import useIsMobile from '../../../hooks/useIsMobile'
 import TabToolbar from './TabToolbar'
 import ExportMenuButton from './ExportMenuButton'
 import MaintenanceStatCard from './MaintenanceStatCard'
+import TablePagination from './TablePagination'
+import MaintenanceFilterDrawer from './mobile/MaintenanceFilterDrawer'
+import PlanBatchMobileList from './mobile/PlanBatchMobileList'
 
 const { TextArea } = Input
 
 export default function PlanBatchesTab() {
+  const isMobile = useIsMobile()
+  const [filterOpen, setFilterOpen] = useState(false)
   const {
     DUE_EXPORT_HEADERS,
     activeBatchTab,
@@ -188,7 +196,6 @@ export default function PlanBatchesTab() {
     paginatedDueItems,
     paginatedOverdueItemsFiltered,
     paginatedSchedules,
-    planBatchScopeLabel,
     planBatchStatusFilterLabel,
     planBatchTableColumns,
     planPagination,
@@ -257,71 +264,349 @@ export default function PlanBatchesTab() {
     uniqueBuildingsCountByDot
   } = useMaintenancePage()
 
+  const activeFilterCount = useMemo(() => {
+    let n = 0
+    if (batchFilters.category && batchFilters.category !== 'all') n += 1
+    if (batchFilters.zone && batchFilters.zone !== 'all') n += 1
+    if (batchFilters.building && batchFilters.building !== 'all') n += 1
+    if (Array.isArray(batchFilters.system_type) ? batchFilters.system_type.length : batchFilters.system_type) n += 1
+    if (batchFilters.dot && batchFilters.dot !== 'all') n += 1
+    if (batchFilters.trang_thai && batchFilters.trang_thai !== 'all') n += 1
+    if (batchFilters.month) n += 1
+    if (batchFilters.search?.trim()) n += 1
+    return n
+  }, [batchFilters])
+
+  const planBuildingsForFilter = useMemo(() => {
+    if (batchFilters.zone) return getBuildingsByZoneId(batchFilters.zone)
+    if (batchFilters.category) return getBuildingsByCategory(buildingsTree, batchFilters.category)
+    return allBuildings || []
+  }, [batchFilters.zone, batchFilters.category, buildingsTree, allBuildings, getBuildingsByZoneId])
+
+  const resetBatchFilters = () => {
+    setBatchFilters({
+      category: null,
+      zone: null,
+      building: null,
+      system_type: null,
+      dot: null,
+      trang_thai: null,
+      month: null,
+      search: '',
+    })
+    clearAllDotsSearchParam()
+  }
+
+  const statsRow = (
+    <Row gutter={[8, 8]} className="mnt-m-stats" style={{ marginBottom: 8 }}>
+      <Col xs={6} sm={6} md={6}>
+        <MaintenanceStatCard
+          color="#52c41a"
+          title="Tổng"
+          value={planStatsForCurrentDotFiltered.total}
+          onClick={() => {
+            setBatchFilters((prev) => ({ ...prev, trang_thai: null }))
+            clearAllDotsSearchParam()
+          }}
+        />
+      </Col>
+      <Col xs={6} sm={6} md={6}>
+        <MaintenanceStatCard
+          color="#1890ff"
+          title="Đã xong"
+          value={planStatsForCurrentDotFiltered.done}
+          prefix={<CheckCircleOutlined />}
+          onClick={() => {
+            setBatchFilters((prev) => {
+              const nextStatus = prev.trang_thai === 'done' ? null : 'done'
+              if (!nextStatus) clearAllDotsSearchParam()
+              return { ...prev, trang_thai: nextStatus }
+            })
+          }}
+        />
+      </Col>
+      <Col xs={6} sm={6} md={6}>
+        <MaintenanceStatCard
+          color="#faad14"
+          title="Đang làm"
+          value={planStatsForCurrentDotFiltered.inProgress}
+          prefix={<ClockCircleOutlined />}
+          onClick={() => {
+            setBatchFilters((prev) => {
+              const nextStatus = prev.trang_thai === 'in_progress' ? null : 'in_progress'
+              if (!nextStatus) clearAllDotsSearchParam()
+              return { ...prev, trang_thai: nextStatus }
+            })
+          }}
+        />
+      </Col>
+      <Col xs={6} sm={6} md={6}>
+        <MaintenanceStatCard
+          color="#d9d9d9"
+          valueColor="#999"
+          title="Chưa làm"
+          value={planStatsForCurrentDotFiltered.planned}
+          prefix={<CalendarOutlined />}
+          onClick={() => {
+            setBatchFilters((prev) => {
+              const nextStatus = prev.trang_thai === 'planned' ? null : 'planned'
+              if (!nextStatus) clearAllDotsSearchParam()
+              return { ...prev, trang_thai: nextStatus }
+            })
+          }}
+        />
+      </Col>
+    </Row>
+  )
+
+  const filterDrawerFields = (
+    <>
+      <div className="mnt-m-filter-field">
+        <label>Danh mục</label>
+        <Select
+          placeholder="Chọn danh mục"
+          value={batchFilters.category}
+          onChange={(value) =>
+            setBatchFilters((prev) => ({
+              ...prev,
+              category: value === 'all' ? undefined : value,
+              zone: null,
+              building: null,
+            }))
+          }
+          style={{ width: '100%' }}
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          options={[
+            { value: 'all', label: 'Tất cả' },
+            ...getCategoriesList().map((c) => ({ value: c.id, label: c.name })),
+          ]}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Khu vực</label>
+        <Select
+          placeholder="Chọn khu vực"
+          value={batchFilters.zone}
+          onChange={(value) =>
+            setBatchFilters((prev) => ({
+              ...prev,
+              zone: value === 'all' ? null : value,
+              building: null,
+            }))
+          }
+          style={{ width: '100%' }}
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          options={[
+            { value: 'all', label: 'Tất cả' },
+            ...getZonesListForBatch().map((z) => ({ value: z.id, label: z.name })),
+          ]}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Công trình</label>
+        <Select
+          placeholder="Chọn công trình"
+          value={batchFilters.building}
+          onChange={(value) =>
+            setBatchFilters((prev) => ({ ...prev, building: value === 'all' ? null : value }))
+          }
+          style={{ width: '100%' }}
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          options={[
+            { value: 'all', label: 'Tất cả' },
+            ...planBuildingsForFilter.map((b) => ({ value: b.id, label: b.name })),
+          ]}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Hệ thống</label>
+        <Select
+          mode="multiple"
+          placeholder="Chọn hệ thống"
+          value={
+            Array.isArray(batchFilters.system_type)
+              ? batchFilters.system_type
+              : batchFilters.system_type
+                ? [batchFilters.system_type]
+                : []
+          }
+          onChange={(values) => setBatchFilters((prev) => ({ ...prev, system_type: values || [] }))}
+          style={{ width: '100%' }}
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          maxTagCount="responsive"
+          options={systemTypes.map((st) => ({ value: st.id, label: st.name }))}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Đợt</label>
+        <Select
+          placeholder="Chọn đợt"
+          value={batchFilters.dot}
+          onChange={(value) =>
+            setBatchFilters((prev) => ({ ...prev, dot: value === 'all' ? null : value }))
+          }
+          style={{ width: '100%' }}
+          allowClear
+          options={[
+            { value: 'all', label: 'Tất cả' },
+            ...batchDots.map((dot) => ({ value: dot, label: `Đợt ${dot}` })),
+          ]}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Trạng thái</label>
+        <Select
+          placeholder="Chọn trạng thái"
+          value={batchFilters.trang_thai}
+          onChange={(value) => {
+            const next = value === 'all' ? null : value
+            setBatchFilters((prev) => ({ ...prev, trang_thai: next }))
+            if (!next) clearAllDotsSearchParam()
+          }}
+          style={{ width: '100%' }}
+          allowClear
+          options={[
+            { value: 'all', label: 'Tất cả' },
+            { value: 'planned', label: 'Chưa làm' },
+            { value: 'in_progress', label: 'Đang làm' },
+            { value: 'done', label: 'Đã xong' },
+          ]}
+        />
+      </div>
+    </>
+  )
+
+  if (isMobile) {
+    return (
+      <>
+        {statsRow}
+        <div className="mnt-m-toolbar">
+          <div className="mnt-m-toolbar-row">
+            <Select
+              className="mnt-m-year-select"
+              value={activeOperatingYear ?? OPERATING_YEAR_ALL}
+              onChange={(year) => setActiveOperatingYear(year === OPERATING_YEAR_ALL ? null : year)}
+              options={operatingYearSelectOptions}
+            />
+            <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+              <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                Lọc
+              </Button>
+            </Badge>
+            <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
+              <Tooltip title="Làm mới">
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={() => {
+                    refetchPlanItems()
+                    refetchCycles()
+                    fetchBatches({ force: true })
+                  }}
+                  className="mnt-m-btn-icon mnt-m-btn-reload"
+                  aria-label="Làm mới"
+                />
+              </Tooltip>
+              <ExportMenuButton
+                iconOnly
+                onPrint={handlePrintPlan}
+                onExcel={handleExportPlanExcel}
+                onPdf={handleExportPlanPDF}
+                loading={exportLoading}
+              />
+            </div>
+          </div>
+        </div>
+
+        <MaintenanceFilterDrawer
+          open={filterOpen}
+          onClose={() => setFilterOpen(false)}
+          activeCount={activeFilterCount}
+          onClear={resetBatchFilters}
+        >
+          {filterDrawerFields}
+        </MaintenanceFilterDrawer>
+
+        {isAllDotsBatchView && (
+          <Alert
+            type="info"
+            showIcon
+            message={
+              batchFilters.month
+                ? `Đang lọc theo tháng ${batchFilters.month}${
+                    batchFilters.trang_thai && batchFilters.trang_thai !== 'all'
+                      ? ` · "${planBatchStatusFilterLabel}"`
+                      : ''
+                  } (tất cả đợt)`
+                : `Hiển thị "${planBatchStatusFilterLabel}" ở tất cả các đợt`
+            }
+            style={{ marginBottom: 12 }}
+          />
+        )}
+
+        {!isAllDotsBatchView && batchDots.length > 0 && (
+          <div className="mnt-m-dot-scroll">
+            <Segmented
+              value={String(activeBatchTab)}
+              onChange={(key) => setActiveBatchTab(Number(key))}
+              options={batchDots.map((dot) => ({
+                value: String(dot),
+                label: (
+                  <span>
+                    Đợt {dot}{' '}
+                    <Badge
+                      count={uniqueBuildingsCountByDot[dot] || 0}
+                      overflowCount={999}
+                      size="small"
+                      style={{ backgroundColor: '#52c41a' }}
+                    />
+                  </span>
+                ),
+              }))}
+            />
+          </div>
+        )}
+
+        {batchDots.length > 0 ? (
+          <>
+            <PlanBatchMobileList
+              items={paginatedCurrentBatches}
+              loading={loading}
+              showDot={isAllDotsBatchView}
+              emptyDescription={
+                isAllDotsBatchView
+                  ? 'Không có công trình nào phù hợp bộ lọc'
+                  : `Chưa có công trình nào trong Đợt ${activeBatchTab}`
+              }
+            />
+            {currentBatches.length > 0 && (
+              <TablePagination
+                total={currentBatches.length}
+                current={planPagination.current}
+                pageSize={planPagination.pageSize}
+                onChange={setPlanPagination}
+                unitLabel={isAllDotsBatchView ? 'mục' : 'công trình'}
+              />
+            )}
+          </>
+        ) : (
+          <Empty description="Chưa có đợt bảo trì nào" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        )}
+      </>
+    )
+  }
+
   return (
                 <>
                   {/* Statistics Cards - Theo đợt hiện tại (Real-time) */}
-                  <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-                    <Col xs={24} sm={12} md={6}>
-                      <MaintenanceStatCard
-                        color="#52c41a"
-                        title={`Tổng ${planBatchScopeLabel}`}
-                        value={planStatsForCurrentDotFiltered.total}
-                        onClick={() => {
-                          setBatchFilters((prev) => ({
-                            ...prev,
-                            trang_thai: null, // Tổng = bỏ lọc trạng thái
-                          }))
-                          clearAllDotsSearchParam()
-                        }}
-                      />
-                    </Col>
-                    <Col xs={24} sm={12} md={6}>
-                      <MaintenanceStatCard
-                        color="#1890ff"
-                        title={`Đã xong ${planBatchScopeLabel}`}
-                        value={planStatsForCurrentDotFiltered.done}
-                        prefix={<CheckCircleOutlined />}
-                        onClick={() => {
-                          setBatchFilters((prev) => {
-                            const nextStatus = prev.trang_thai === 'done' ? null : 'done'
-                            if (!nextStatus) clearAllDotsSearchParam()
-                            return { ...prev, trang_thai: nextStatus }
-                          })
-                        }}
-                      />
-                    </Col>
-                    <Col xs={24} sm={12} md={6}>
-                      <MaintenanceStatCard
-                        color="#faad14"
-                        title={`Đang làm ${planBatchScopeLabel}`}
-                        value={planStatsForCurrentDotFiltered.inProgress}
-                        prefix={<ClockCircleOutlined />}
-                        onClick={() => {
-                          setBatchFilters((prev) => {
-                            const nextStatus = prev.trang_thai === 'in_progress' ? null : 'in_progress'
-                            if (!nextStatus) clearAllDotsSearchParam()
-                            return { ...prev, trang_thai: nextStatus }
-                          })
-                        }}
-                      />
-                    </Col>
-                    <Col xs={24} sm={12} md={6}>
-                      <MaintenanceStatCard
-                        color="#d9d9d9"
-                        valueColor="#999"
-                        title={`Chưa làm ${planBatchScopeLabel}`}
-                        value={planStatsForCurrentDotFiltered.planned}
-                        prefix={<CalendarOutlined />}
-                        onClick={() => {
-                          setBatchFilters((prev) => {
-                            const nextStatus = prev.trang_thai === 'planned' ? null : 'planned'
-                            if (!nextStatus) clearAllDotsSearchParam()
-                            return { ...prev, trang_thai: nextStatus }
-                          })
-                        }}
-                      />
-                    </Col>
-                  </Row>
+                  {statsRow}
 
                   {/* Bộ lọc + Actions - Tab Đợt bảo trì */}
                   <TabToolbar

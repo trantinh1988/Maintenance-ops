@@ -1028,24 +1028,159 @@
     min-height: 420px;
   }
 
-  .buildings-split__nav--drawer {
-    display: flex;
-    width: 100%;
-    border: none;
-    height: 100%;
-    min-height: 360px;
+  .buildings-page--mobile .buildings-page__toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
   }
 
-  .buildings-split__nav--drawer .buildings-category-column,
-  .buildings-split__nav--drawer .buildings-zone-column {
-    width: 50%;
-    height: 100%;
+  .buildings-page--mobile .buildings-tab-actions {
+    width: 100%;
+  }
+
+  .buildings-master-list--mobile {
+    min-height: 360px;
+    padding-bottom: 72px;
+  }
+
+  .buildings-master-list--mobile .buildings-master-list__body {
+    padding: 0 2px;
+  }
+
+  .buildings-m-selection-chip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 12px;
+    color: rgba(0, 0, 0, 0.55);
+    padding: 0 2px 4px;
+  }
+
+  .buildings-m-toolbar {
+    gap: 10px;
+  }
+
+  .buildings-m-category-btn {
+    flex: 1;
+    min-width: 0;
+    max-width: calc(100% - 52px);
+    display: inline-flex;
+    justify-content: flex-start;
+  }
+
+  .buildings-m-category-btn__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .buildings-m-zone-scroll {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 2px 2px 6px;
+    scrollbar-width: none;
+  }
+
+  .buildings-m-zone-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .buildings-m-zone-empty {
+    font-size: 12px;
+    color: rgba(0, 0, 0, 0.45);
+    padding: 4px 2px;
+  }
+
+  .buildings-m-zone-chip {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 220px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid #e8e8e8;
+    background: #fff;
+    color: rgba(0, 0, 0, 0.75);
+    font-size: 13px;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(15, 28, 56, 0.06);
+  }
+
+  .buildings-m-zone-chip .anticon {
+    color: #52c41a;
+    flex-shrink: 0;
+  }
+
+  .buildings-m-zone-chip__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .buildings-m-zone-chip.is-active {
+    border-color: #722ed1;
+    background: rgba(114, 46, 209, 0.08);
+    color: #531dab;
+    font-weight: 600;
+  }
+
+  .buildings-m-zone-chip.is-active .anticon {
+    color: #722ed1;
+  }
+
+  .buildings-m-card-list {
+    padding-bottom: 16px;
+  }
+
+  .buildings-split__nav--drawer {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    border: none;
+    height: auto;
+    min-height: 0;
+    gap: 12px;
+  }
+
+  .buildings-split__nav--drawer .buildings-category-column {
+    width: 100%;
+    height: auto;
+    min-height: 220px;
+    max-height: 60vh;
+    border-right: none;
+  }
+
+  .buildings-nav-drawer .ant-drawer-body {
+    padding: 12px 14px 16px;
+  }
+
+  .buildings-detail-drawer.ant-drawer-right > .ant-drawer-content-wrapper {
+    width: 100% !important;
+    max-width: 100vw;
   }
 
   .buildings-detail-drawer .buildings-detail-panel {
     border-left: none;
     height: auto;
     min-height: 100%;
+  }
+
+  .buildings-detail-drawer .buildings-detail-panel__footer {
+    position: sticky;
+    bottom: 0;
+    background: #fff;
+    padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid #f0f0f0;
+    margin-top: 12px;
+  }
+
+  .buildings-detail-drawer .buildings-detail-panel__footer .ant-btn {
+    min-height: 36px;
   }
 }
 

@@ -1733,7 +1733,25 @@ class UserViewSet(viewsets.ModelViewSet):
                     {'detail': f'Không thể xóa user này vì có {transfers_to} sự cố đã được chuyển giao đến user này. Vui lòng chuyển giao lại các sự cố trước khi xóa.'},
                     status=http_status.HTTP_400_BAD_REQUEST
                 )
-            
+
+            # Chặn xóa cứng nếu còn liên kết phân công — tránh mất tên lịch sử (CASCADE / orphan JSON)
+            from app.services.terminate_assignment_cutover import count_assignment_links
+            links = count_assignment_links(instance)
+            total_links = sum(links.values())
+            if total_links > 0:
+                logger.warning(f"[USER DELETE] Cannot delete user {user_id}: assignment links {links}")
+                return Response(
+                    {
+                        'detail': (
+                            'Không thể xóa nhân viên vì còn dữ liệu phân công liên kết '
+                            '(dự án, điều phối, sự cố, hạng mục nhỏ, lịch ngày công). '
+                            'Hãy dùng "Xác nhận nghỉ việc" để giữ lịch sử; chỉ xóa khi đã gỡ hết phân công.'
+                        ),
+                        'assignment_links': links,
+                    },
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+
             # Thử xóa user
             logger.info(f"[USER DELETE] Deleting user {user_id}")
             
@@ -1803,6 +1821,7 @@ class UserViewSet(viewsets.ModelViewSet):
         from django.db import transaction as _tx
         from django.db.models import Q as _Q
         from app.models import Timesheet as _Timesheet
+        from app.services.terminate_assignment_cutover import apply_termination_assignment_cutover
         with _tx.atomic():
             user.is_terminated = True
             user.termination_date = t_date
@@ -1821,6 +1840,10 @@ class UserViewSet(viewsets.ModelViewSet):
             _Timesheet.objects.filter(employee=user).filter(
                 _Q(year__gt=t_date.year) | _Q(year=t_date.year, month__gt=t_date.month)
             ).delete()
+
+            # Cắt phân công từ ngày nghỉ trở đi; giữ nguyên dữ liệu lịch sử trước đó
+            cutover = apply_termination_assignment_cutover(user, t_date)
+            logger.info('[HR] User #%s assignment cutover: %s', user.pk, cutover)
 
         logger.info('[HR] User #%s terminated by #%s on %s', user.pk, request.user.pk, t_date)
         return Response(self.get_serializer(user).data, status=http_status.HTTP_200_OK)
@@ -3159,6 +3182,18 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             except User.DoesNotExist:
                 return Response({'detail': 'User not found'}, status=http_status.HTTP_404_NOT_FOUND)
 
+            from app.services.terminate_assignment_cutover import assert_users_assignable
+            from rest_framework.exceptions import ValidationError as DRFValidationError
+            try:
+                assert_users_assignable([user.id], field='user_id')
+            except DRFValidationError as exc:
+                detail = exc.detail
+                if isinstance(detail, dict):
+                    msg = detail.get('user_id') or next(iter(detail.values()), str(detail))
+                else:
+                    msg = str(detail)
+                return Response({'detail': msg}, status=http_status.HTTP_400_BAD_REQUEST)
+
             # Check if assignment already exists
             existing_assignment = IncidentAssignment.objects.filter(
                 incident=incident,
@@ -3247,6 +3282,18 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 to_user = User.objects.get(id=to_user_id)
             except User.DoesNotExist:
                 return Response({'detail': 'Target user not found'}, status=http_status.HTTP_404_NOT_FOUND)
+
+            from app.services.terminate_assignment_cutover import assert_users_assignable
+            from rest_framework.exceptions import ValidationError as DRFValidationError
+            try:
+                assert_users_assignable([to_user.id], field='to_user_id')
+            except DRFValidationError as exc:
+                detail = exc.detail
+                if isinstance(detail, dict):
+                    msg = detail.get('to_user_id') or next(iter(detail.values()), str(detail))
+                else:
+                    msg = str(detail)
+                return Response({'detail': msg}, status=http_status.HTTP_400_BAD_REQUEST)
 
             with transaction.atomic():
                 current_assignment = IncidentAssignment.objects.filter(

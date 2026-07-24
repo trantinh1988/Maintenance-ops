@@ -1,5 +1,8 @@
 import { Table, Button, Space, Badge, Tag, Tooltip, Popconfirm } from 'antd'
 import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
+import useIsMobile from '../../../hooks/useIsMobile'
+import DepartmentsMobileList from '../../hr/components/mobile/DepartmentsMobileList'
+import '../../Maintenance/maintenance.css'
 
 /**
  * Tab "Phòng ban" — quản lý danh sách phòng ban.
@@ -21,6 +24,8 @@ const DepartmentTab = ({
   canEdit = true,
   canDelete = true,
 }) => {
+  const isMobile = useIsMobile()
+
   const columns = [
     {
       title: 'STT',
@@ -95,6 +100,35 @@ const DepartmentTab = ({
       ),
     },
   ]
+
+  if (isMobile) {
+    return (
+      <div>
+        <div className="mnt-m-toolbar">
+          <div className="mnt-m-toolbar-row">
+            {canCreate && (
+              <Tooltip title="Thêm">
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={onAdd}
+                  className="mnt-m-btn-icon mnt-m-btn-add"
+                  aria-label="Thêm"
+                />
+              </Tooltip>
+            )}
+          </div>
+        </div>
+        <DepartmentsMobileList
+          items={departments}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      </div>
+    )
+  }
 
   return (
     <div>

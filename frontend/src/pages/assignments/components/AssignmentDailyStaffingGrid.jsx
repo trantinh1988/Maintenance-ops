@@ -21,6 +21,8 @@ const AssignmentDailyStaffingGrid = ({
   startDate,
   endDate,
   users = [],
+  /** @type {Record<number|string, string>} tên dự phòng khi user không còn trong pool active */
+  nameById = {},
   checked,
   onChange,
   canEdit = true,
@@ -156,7 +158,8 @@ const AssignmentDailyStaffingGrid = ({
       render: (userId) => {
         const u = usersById[userId]
         const code = u?.employee_code ? ` [${u.employee_code}]` : ''
-        return `${u?.full_name || u?.username || `#${userId}`}${code}`
+        const base = u?.full_name || u?.username || nameById?.[userId] || `#${userId}`
+        return `${base}${code}`
       },
     },
     ...dateColumns.map((d) => ({

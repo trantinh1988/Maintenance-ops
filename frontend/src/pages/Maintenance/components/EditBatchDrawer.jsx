@@ -52,10 +52,12 @@ import {
   isMaintenanceContractExpired,
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
+import useIsMobile from '../../../hooks/useIsMobile'
 
 const { TextArea } = Input
 
 export default function EditBatchDrawer() {
+  const isMobile = useIsMobile()
   const {
     DUE_EXPORT_HEADERS,
     activeBatchTab,
@@ -256,6 +258,7 @@ export default function EditBatchDrawer() {
 
   return (
       <Drawer
+        className="mnt-form-drawer"
         title={
           <Space>
             <CalendarOutlined style={{ color: '#52c41a' }} />
@@ -268,7 +271,7 @@ export default function EditBatchDrawer() {
           setEditingBatch(null)
           batchForm.resetFields()
         }}
-        width="min(600px, 96vw)"
+        width={isMobile ? '100%' : 'min(600px, 96vw)'}
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
