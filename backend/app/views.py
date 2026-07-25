@@ -308,6 +308,16 @@ def _construction_work_status_order():
     )
 
 
+def _personnel_task_status_rank():
+    """Ưu tiên hiển thị: Đang làm (in_progress/active) → Hoàn thành → còn lại."""
+    return Case(
+        When(status__in=['in_progress', 'active'], then=Value(0)),
+        When(status='completed', then=Value(1)),
+        default=Value(99),
+        output_field=IntegerField(),
+    )
+
+
 def _construction_work_order_by():
     return (
         _construction_work_status_order(),
@@ -5490,10 +5500,11 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     parser_classes = (JSONParser, MultiPartParser, FormParser)
     pagination_class = PersonnelTaskPagination
-    filterset_fields = ['building', 'work_type', 'status', 'leader', 'system_type', 'so_thu_tu_dot', 'incident']
+    # status xử lý thủ công: in_progress gồm cả legacy `active`
+    filterset_fields = ['building', 'work_type', 'leader', 'system_type', 'so_thu_tu_dot', 'incident']
     search_fields = ['description', 'building__name', 'building__code', 'leader__full_name']
-    ordering_fields = ['execution_date', 'end_date', 'created_at', 'so_thu_tu_dot', 'status', 'id']
-    ordering = ['-execution_date', '-created_at']
+    ordering_fields = ['execution_date', 'end_date', 'created_at', 'so_thu_tu_dot', 'status', 'status_rank', 'id']
+    ordering = ['status_rank', '-execution_date', '-created_at']
 
     def get_serializer_class(self):
         if self.action == 'list' and not _wants_full_payload(self.request):
@@ -5540,6 +5551,10 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             )
         else:
             queryset = super().get_queryset()
+
+        # Annotate để FE/BE sort theo ưu tiên trạng thái (Đang làm → Hoàn thành)
+        queryset = queryset.annotate(status_rank=_personnel_task_status_rank())
+
         # FAB / deep-link: lọc đúng 1 PersonnelTask theo id
         focus_id = (
             self.request.query_params.get('id')
@@ -5550,6 +5565,12 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 queryset = queryset.filter(pk=int(focus_id))
             except (TypeError, ValueError):
                 queryset = queryset.none()
+
+        status_param = self.request.query_params.get('status')
+        if status_param in ('in_progress', 'active'):
+            queryset = queryset.filter(status__in=['in_progress', 'active'])
+        elif status_param:
+            queryset = queryset.filter(status=status_param)
 
         # Lịch công tác không hiển thị task tạo từ Kế hoạch thực hiện (khi client gửi exclude_from_execution_plan=1)
         if self.request.query_params.get('exclude_from_execution_plan') in ('1', 'true', 'yes'):

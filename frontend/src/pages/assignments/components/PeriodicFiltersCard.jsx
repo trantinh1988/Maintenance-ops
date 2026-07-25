@@ -1,5 +1,6 @@
 import { Button, Card, Col, DatePicker, Row, Select } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
+import { buildDefaultMaintenanceDateRange } from '../assignmentListApi'
 
 const { RangePicker } = DatePicker
 
@@ -188,7 +189,7 @@ const PeriodicFiltersCard = ({
             }
           >
             <Select.Option value="all">Tất cả</Select.Option>
-            <Select.Option value="in_progress">Đang thực hiện</Select.Option>
+            <Select.Option value="in_progress">Đang bảo trì</Select.Option>
             <Select.Option value="completed">Hoàn thành</Select.Option>
           </Select>
         </div>
@@ -209,7 +210,7 @@ const PeriodicFiltersCard = ({
                 dot: null,
                 status: null,
                 search: '',
-                date_range: null,
+                date_range: buildDefaultMaintenanceDateRange(),
               }, true)
             }
             size="small"

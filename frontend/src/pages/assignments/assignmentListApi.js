@@ -1,3 +1,4 @@
+import dayjs from 'dayjs'
 import api, { getResponseData, getAllPaginatedData } from '../../utils/api'
 
 const ORDERING_FIELDS = new Set([
@@ -6,8 +7,15 @@ const ORDERING_FIELDS = new Set([
   'created_at',
   'so_thu_tu_dot',
   'status',
+  'status_rank',
   'id',
 ])
+
+/** Mặc định Khoảng ngày trang Công việc bảo trì: 3 ngày trước → hôm nay → 3 ngày sau. */
+export const buildDefaultMaintenanceDateRange = () => {
+  const today = dayjs().startOf('day')
+  return [today.subtract(3, 'day'), today.add(3, 'day')]
+}
 
 /** Map Ant Design sorter field → DRF ordering field */
 export const mapSortFieldToOrdering = (field) => {
@@ -64,7 +72,8 @@ export const buildPersonnelTaskListParams = ({
   if (sortField && sortState?.order) {
     params.ordering = `${sortState.order === 'ascend' ? '' : '-'}${sortField}`
   } else {
-    params.ordering = '-execution_date,-created_at'
+    // Ưu tiên trạng thái: Đang bảo trì/đang làm → Hoàn thành; sau đó ngày thực hiện mới nhất
+    params.ordering = 'status_rank,-execution_date,-created_at'
   }
 
   return params

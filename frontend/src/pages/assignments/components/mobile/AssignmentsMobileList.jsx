@@ -19,6 +19,13 @@ const STATUS_META = {
   cancelled: { color: 'default', border: '#d9d9d9', label: 'Hủy' },
 }
 
+const statusLabelForMode = (status, mode) => {
+  if (status === 'in_progress' || status === 'active') {
+    return mode === 'incident' ? 'Đang sửa chữa' : 'Đang bảo trì'
+  }
+  return (STATUS_META[status] || STATUS_META.pending).label
+}
+
 const AssignmentsMobileList = ({
   items = [],
   mode = 'maintenance',
@@ -84,7 +91,7 @@ const AssignmentsMobileList = ({
                 <HomeOutlined /> {record.building_name || '—'}
               </span>
               <Tag color={meta.color} style={{ margin: 0 }}>
-                {meta.label}
+                {statusLabelForMode(rawStatus, mode)}
               </Tag>
             </div>
             <div className="mnt-m-card-subtitle">

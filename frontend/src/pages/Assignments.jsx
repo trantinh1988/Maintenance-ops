@@ -83,6 +83,7 @@ import {
 } from './assignments/maintenanceDotUtils'
 import {
   buildPersonnelTaskListParams,
+  buildDefaultMaintenanceDateRange,
   fetchPersonnelTasksPage,
   fetchPersonnelTasksFilterMeta,
   fetchPersonnelTasksForExport,
@@ -111,7 +112,7 @@ const buildDefaultFiltersByRoute = ({ isMaintenancePage, isIncidentPage }) => ({
   user: null,
   status: null,
   search: '',
-  date_range: null,
+  date_range: isMaintenancePage ? buildDefaultMaintenanceDateRange() : null,
   task_id: null,
 })
 
@@ -207,7 +208,9 @@ const Assignments = () => {
   })
   const [filterVisible, setFilterVisible] = useState(false)
   const [sortState, setSortState] = useState({
-    field: null, // Không chọn cột sort mặc định (bỏ mũi tên); dữ liệu vẫn hiển thị giảm dần theo Ngày thực hiện
+    // Không chọn cột sort mặc định (bỏ mũi tên);
+    // API mặc định: Đang bảo trì → Hoàn thành, rồi ngày thực hiện mới nhất
+    field: null,
     order: null,
   })
   const getInitialOperatingYear = () => {
@@ -1847,10 +1850,11 @@ const Assignments = () => {
   }
 
   const getStatusLabel = (status, workType = null) => {
-    // Nếu có work_type, dùng mapping theo work_type
+    // Nếu có work_type, dùng mapping theo work_type (active = đang làm, legacy)
     if (workType) {
+      const normalized = status === 'active' ? 'in_progress' : status
       const options = getStatusOptions(workType)
-      const option = options.find(opt => opt.value === status)
+      const option = options.find(opt => opt.value === normalized)
       if (option) return option.label
     }
     
