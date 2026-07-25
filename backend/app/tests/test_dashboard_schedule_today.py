@@ -9,6 +9,8 @@ from rest_framework.test import APIClient
 from app.constants import UserRole
 from app.models import (
     Building,
+    ConstructionWork,
+    ConstructionWorkDailyStaffing,
     Organization,
     PersonnelTask,
     User,
@@ -76,3 +78,35 @@ class DashboardScheduleTodayTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertIn('items', res.data)
         self.assertIn('total', res.data)
+
+    def test_construction_includes_shift_badge(self):
+        start = timezone.make_aware(datetime(2026, 7, 23, 8, 0, 0))
+        end = timezone.make_aware(datetime(2026, 7, 23, 17, 0, 0))
+        work = ConstructionWork.objects.create(
+            name='CW shift test',
+            building_name=self.building.name,
+            status='in_progress',
+            start_date=start,
+            end_date=end,
+            employee_ids=[self.worker.id],
+            leader=self.admin,
+        )
+        ConstructionWorkDailyStaffing.objects.create(
+            construction_work=work,
+            user=self.worker,
+            work_date=self.day,
+            shift='am',
+        )
+
+        payload = build_dashboard_schedule_today(user=self.admin, day=self.day)
+        construction = next(
+            (i for i in payload['items'] if i.get('work_type') == 'construction'),
+            None,
+        )
+        self.assertIsNotNone(construction)
+        worker_row = next(
+            (u for u in construction['user_names'] if u.get('user_id') == self.worker.id),
+            None,
+        )
+        self.assertIsNotNone(worker_row)
+        self.assertEqual(worker_row.get('shift'), 'am')

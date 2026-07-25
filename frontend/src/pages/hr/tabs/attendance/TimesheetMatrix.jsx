@@ -714,8 +714,16 @@ const TimesheetMatrix = ({ employees, departments, year, month, onMonthChange, o
           background: #fffbe6 !important;
           box-shadow: inset 1px 0 0 rgba(250, 140, 22, 0.35), inset -1px 0 0 rgba(250, 140, 22, 0.35);
         }
-        .attendance-matrix .ant-table-container {
-          overflow-x: auto !important;
+        /* Không set overflow trên container — làm sticky header tụt xuống che hàng đầu */
+        .attendance-matrix .ant-table-sticky-holder {
+          z-index: 5 !important;
+          background: #fafafa !important;
+        }
+        .attendance-matrix .ant-table-sticky-holder .ant-table-thead > tr > th {
+          background: #fafafa !important;
+        }
+        .attendance-matrix .ant-table-sticky-holder .ant-table-thead > tr > th.attendance-today-col {
+          background: #fff7e6 !important;
         }
       `}</style>
     </div>

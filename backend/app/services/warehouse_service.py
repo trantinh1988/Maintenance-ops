@@ -253,7 +253,8 @@ def _parse_dt(value):
         return dt
     d = parse_date(s[:10]) if s else None
     if d:
-        return timezone.make_aware(datetime.combine(d, dtime(17, 0)), timezone.get_current_timezone())
+        # Hạn trả theo ngày (không có giờ) → cuối ngày 23:59, tránh quá hạn ngay 00:00.
+        return timezone.make_aware(datetime.combine(d, dtime(23, 59)), timezone.get_current_timezone())
     return None
 
 

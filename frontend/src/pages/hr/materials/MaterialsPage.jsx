@@ -19,6 +19,7 @@ import CheckinModal from './components/modals/CheckinModal'
 import SlipModal from './components/modals/SlipModal'
 import AssetHistoryModal from './components/modals/AssetHistoryModal'
 import { exportAssetListExcel, exportAssetListPdf } from './utils/exportMaterials'
+import { clampExpectedReturn } from './utils/expectedReturnRules'
 import './materialsPage.css'
 
 const MATERIALS_TABS = new Set(['assets', 'history', 'overdue'])
@@ -111,10 +112,8 @@ const MaterialsPage = () => {
       setBorrowerHint(res.data)
       if (res.data?.expected_return_at) {
         const checkoutAt = targetForm.getFieldValue('checkout_at') || minCheckoutAt
-        const expected = dayjs(res.data.expected_return_at)
         targetForm.setFieldsValue({
-          expected_return_at:
-            checkoutAt && expected.isBefore(dayjs(checkoutAt)) ? dayjs(checkoutAt) : expected,
+          expected_return_at: clampExpectedReturn(res.data.expected_return_at, checkoutAt),
           purpose_label: res.data.purpose_label || undefined,
         })
       }

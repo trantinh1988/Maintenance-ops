@@ -91,6 +91,7 @@ export async function fetchScheduleToday({ backoffUntilRef } = {}) {
             assignments.push({
               user_id: a.user_id,
               user_name: a.user_name,
+              shift: a.shift || null,
             })
           }
         })

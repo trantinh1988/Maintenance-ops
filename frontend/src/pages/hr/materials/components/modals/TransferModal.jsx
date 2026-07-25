@@ -2,9 +2,11 @@ import { Alert, Button, DatePicker, Drawer, Form, Input, Select, Space, Tag } fr
 import dayjs from 'dayjs'
 import { DEST_OPTIONS, DEST_TYPE_COLORS } from '../../constants'
 import {
+  atExpectedReturnDefaultTime,
   clampExpectedReturn,
   disableDateBeforeCheckout,
   expectedReturnNotBeforeCheckout,
+  expectedReturnShowTime,
 } from '../../utils/expectedReturnRules'
 
 const TransferModal = ({
@@ -64,7 +66,7 @@ const TransferModal = ({
             if (p?.planned_end_date) {
               form.setFieldsValue({
                 expected_return_at: clampExpectedReturn(
-                  dayjs(p.planned_end_date).hour(17).minute(0),
+                  atExpectedReturnDefaultTime(p.planned_end_date),
                   checkoutAt,
                 ),
                 purpose_label: `Chuyển → Dự án ${p.code || p.name}`,
@@ -156,7 +158,7 @@ const TransferModal = ({
           rules={[expectedReturnNotBeforeCheckout(checkoutAt)]}
         >
           <DatePicker
-            showTime
+            showTime={expectedReturnShowTime}
             style={{ width: '100%' }}
             format="DD/MM/YYYY HH:mm"
             disabledDate={disableDateBeforeCheckout(checkoutAt)}

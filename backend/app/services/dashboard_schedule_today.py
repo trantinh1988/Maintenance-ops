@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from app.models import (
     ConstructionWork,
+    ConstructionWorkDailyStaffing,
     PersonnelTask,
     PersonnelTaskDailyStaffing,
     Repair,
@@ -279,7 +280,22 @@ def _collect_construction_items(day: date) -> List[dict]:
     daily_by_work = load_daily_user_ids_by_work_date(work_ids)
     works_with_daily = {wid for wid, days in daily_by_work.items() if days}
 
-    # Collect user ids for names
+    # Staffing đúng ngày kèm ca (F/S/C) — khớp personnel maintenance.
+    today_staffing: Dict[int, List[dict]] = defaultdict(list)
+    for row in ConstructionWorkDailyStaffing.objects.filter(
+        construction_work_id__in=work_ids,
+        work_date=day,
+    ).select_related('user'):
+        name = ''
+        if row.user_id and row.user:
+            name = (row.user.full_name or row.user.username or '').strip()
+        today_staffing[row.construction_work_id].append({
+            'user_id': row.user_id,
+            'user_name': name or f'User {row.user_id}',
+            'shift': row.shift or 'full',
+        })
+
+    # Collect user ids for names (fallback khi chưa có daily staffing)
     needed_ids: Set[int] = set()
     assign_map: Dict[int, List[int]] = defaultdict(list)
     for w in works:
@@ -294,8 +310,6 @@ def _collect_construction_items(day: date) -> List[dict]:
                 needed_ids.add(int(uid) if not isinstance(uid, dict) else int(uid.get('id')))
             except (TypeError, ValueError):
                 pass
-        for uid in (daily_by_work.get(w.id) or {}).get(day_str, set()):
-            needed_ids.add(uid)
 
     names = _load_user_names(needed_ids)
     items: List[dict] = []
@@ -311,7 +325,7 @@ def _collect_construction_items(day: date) -> List[dict]:
             continue
 
         if w.id in works_with_daily:
-            uid_list = list((daily_by_work.get(w.id) or {}).get(day_str, set()))
+            users = list(today_staffing.get(w.id) or [])
         else:
             uid_list = list(assign_map.get(w.id) or [])
             if w.employee_id and w.employee_id not in uid_list:
@@ -323,14 +337,17 @@ def _collect_construction_items(day: date) -> List[dict]:
                     continue
                 if uid not in uid_list:
                     uid_list.append(uid)
+            users = [
+                {
+                    'user_id': uid,
+                    'user_name': names.get(uid) or f'User {uid}',
+                    'shift': None,
+                }
+                for uid in uid_list
+            ]
 
-        if not uid_list:
+        if not users:
             continue
-
-        users = [
-            {'user_id': uid, 'user_name': names.get(uid) or f'User {uid}', 'shift': None}
-            for uid in uid_list
-        ]
         building_name = (w.building_name or '').strip()
         start_iso, end_iso = _day_window(day, w.start_date, w.end_date)
         items.append({

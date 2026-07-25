@@ -3,9 +3,11 @@ import dayjs from 'dayjs'
 import { useIsMobile } from '../../../../../hooks/useIsMobile'
 import { CHECKOUT_DEST_COLORS, CHECKOUT_DEST_OPTIONS } from '../../constants'
 import {
+  atExpectedReturnDefaultTime,
   clampExpectedReturn,
   disableDateBeforeCheckout,
   expectedReturnNotBeforeCheckout,
+  expectedReturnShowTime,
 } from '../../utils/expectedReturnRules'
 
 const CheckoutModal = ({
@@ -85,7 +87,7 @@ const CheckoutModal = ({
         ...clearIds,
         project_id: id,
         expected_return_at: p?.planned_end_date
-          ? clampExpectedReturn(dayjs(p.planned_end_date).hour(17).minute(0), all.checkout_at)
+          ? clampExpectedReturn(atExpectedReturnDefaultTime(p.planned_end_date), all.checkout_at)
           : undefined,
         purpose_label: p ? `Dự án ${p.code || p.name}` : undefined,
       })
@@ -316,7 +318,7 @@ const CheckoutModal = ({
           rules={[expectedReturnNotBeforeCheckout(() => form.getFieldValue('checkout_at'))]}
         >
           <DatePicker
-            showTime
+            showTime={expectedReturnShowTime}
             style={{ width: '100%' }}
             format="DD/MM/YYYY HH:mm"
             inputReadOnly={isMobile}
