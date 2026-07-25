@@ -1,79 +1,80 @@
-/* Toolbar: nhóm thao tác xem trái / xuất phải — bỏ khoảng trống giữa */
-.work-schedule-action-bar {
+/* Toolbar 3 nhóm: Điều khiển | Lọc nhanh thời gian | Xuất */
+.work-schedule-toolbar {
   display: flex;
-  justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.work-schedule-action-bar .page-pill-toolbar {
-  margin-bottom: 0;
-}
-
-.work-schedule-action-bar .work-schedule-year-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 4px;
-}
-
-.work-schedule-action-bar .work-schedule-year-control > span {
-  font-size: 13px;
-  color: rgba(0, 0, 0, 0.65);
-  white-space: nowrap;
-}
-
-.work-schedule-action-bar .work-schedule-year-control .ant-select {
-  min-width: 110px;
-}
-
-/* Khối tóm tắt: lọc nhanh thời gian + thống kê trạng thái */
-.work-schedule-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  gap: 10px 14px;
   margin-bottom: 4px;
 }
 
-.work-schedule-summary-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
+.work-schedule-toolbar.is-mobile {
+  flex-direction: column;
+  align-items: stretch;
 }
 
-.work-schedule-summary-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: rgba(0, 0, 0, 0.55);
-  min-width: 72px;
+.ws-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ws-toolbar-controls {
   flex-shrink: 0;
 }
 
-.work-schedule-quick-dates {
-  display: flex;
-  flex-wrap: wrap;
+.ws-toolbar-quick-dates {
+  flex: 1 1 auto;
+  justify-content: center;
+  padding: 0 4px;
+}
+
+.ws-toolbar-export {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.work-schedule-toolbar.is-mobile .ws-toolbar-quick-dates {
+  justify-content: flex-start;
+}
+
+.work-schedule-toolbar.is-mobile .ws-toolbar-export {
+  margin-left: 0;
+  justify-content: flex-end;
+}
+
+.work-schedule-year-control {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
-  flex: 1;
-  min-width: 0;
+}
+
+.work-schedule-year-control > span {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
 }
 
 .work-schedule-quick-date-btn.ant-btn {
   height: auto !important;
-  padding: 6px 12px !important;
+  padding: 5px 10px !important;
   border-radius: 8px !important;
   border-width: 1px !important;
   border-style: solid !important;
   line-height: 1.2 !important;
   box-shadow: none !important;
+  display: inline-flex !important;
+  align-items: baseline;
+  gap: 6px;
 }
 
 .work-schedule-quick-date-btn .ws-qd-label {
-  color: rgba(0, 0, 0, 0.55);
-  margin-right: 6px;
-  font-size: 13px;
+  color: inherit;
+  opacity: 0.75;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .work-schedule-quick-date-btn .ws-qd-value {
@@ -86,47 +87,19 @@
   font-weight: 600;
 }
 
-/* Status cards gọn hơn trên trang lịch công tác */
-.work-schedule-summary .dispatch-status-grid {
-  flex: 1;
-  min-width: 0;
-  margin-bottom: 0;
-  gap: 8px;
+.work-schedule-quick-date-btn.is-active .ws-qd-label {
+  opacity: 1;
 }
 
-.work-schedule-summary .dispatch-status-card {
-  padding: 8px 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-radius: 10px;
-}
-
-.work-schedule-summary .dispatch-status-label {
-  margin-bottom: 0;
-  font-size: 12px;
-}
-
-.work-schedule-summary .dispatch-status-value {
-  font-size: 18px;
-  line-height: 1.1;
-}
-
-@media (max-width: 768px) {
-  .work-schedule-summary-label {
-    width: 100%;
-    min-width: 0;
+@media (max-width: 960px) {
+  .ws-toolbar-quick-dates {
+    order: 3;
+    flex: 1 1 100%;
+    justify-content: flex-start;
   }
 
-  .work-schedule-action-bar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .work-schedule-action-bar .page-pill-toolbar-left,
-  .work-schedule-action-bar .page-pill-toolbar-right {
-    width: 100%;
+  .ws-toolbar-export {
+    margin-left: auto;
   }
 }
 
@@ -165,4 +138,539 @@
 
 .work-schedule-table .ws-col-resize-handle:active {
   background: rgba(24, 144, 255, 0.45);
+}
+
+/* —— View mode toggle —— */
+.ws-view-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ws-view-toolbar-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+/* —— KPI strip (giống Tổng quan nhân sự) —— */
+.ws-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.ws-kpi-row.is-mobile {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 960px) {
+  .ws-kpi-row:not(.is-mobile) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.ws-kpi-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #f0f0f0;
+  border-top-width: 2px;
+  min-width: 0;
+}
+
+.ws-kpi-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ws-kpi-label {
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.55);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-kpi-value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.ws-kpi-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 14px;
+}
+
+/* —— Day-grouped deployment list —— */
+.ws-deploy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ws-deploy-list.is-loading {
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.ws-deploy-collapse-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.ws-deploy-collapse-bar .ant-btn-link {
+  padding: 0 4px;
+  height: auto;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-deploy-day {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-deploy-day.is-collapsed {
+  gap: 0;
+}
+
+.ws-deploy-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #f0f5ff;
+  border: 1px solid #d6e4ff;
+}
+
+.ws-deploy-day.is-collapsed .ws-deploy-day-head {
+  background: #fafafa;
+  border-color: #f0f0f0;
+}
+
+.ws-deploy-day-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 14px;
+  color: #1f1f1f;
+  min-width: 0;
+  flex: 1;
+}
+
+.ws-deploy-day-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  text-align: left;
+}
+
+.ws-deploy-day-toggle:hover {
+  color: #1677ff;
+}
+
+.ws-deploy-day-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: rgba(22, 119, 255, 0.12);
+  color: #1677ff;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.ws-deploy-day.is-collapsed .ws-deploy-day-count {
+  background: rgba(0, 0, 0, 0.06);
+  color: #595959;
+}
+
+.ws-deploy-day-icon {
+  color: #1677ff;
+}
+
+.ws-deploy-sep {
+  color: #d9d9d9;
+}
+
+.ws-deploy-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-deploy-day-empty {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px dashed #e8e8e8;
+  background: #fafafa;
+  color: #8c8c8c;
+  font-size: 12px;
+  text-align: center;
+}
+
+.ws-deploy-row {
+  border: 1px solid #e8e8e8;
+  border-left: 4px solid #d9d9d9;
+  border-radius: 10px;
+  background: #fafafa;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.ws-deploy-row:hover {
+  border-color: #d6e4ff;
+  background: #f5f9ff;
+  box-shadow: 0 2px 8px rgba(22, 119, 255, 0.06);
+}
+
+.ws-deploy-row.is-selected {
+  background: #e6f4ff;
+  border-color: #91caff;
+}
+
+.ws-deploy-row-main {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  min-height: 56px;
+}
+
+.ws-deploy-check {
+  align-self: center;
+  flex-shrink: 0;
+  padding: 0 10px;
+}
+
+/* 3 cột cố định — canh thẳng hàng giữa các card */
+.ws-deploy-grid {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(260px, 0.95fr);
+  gap: 0;
+  cursor: pointer;
+  align-items: stretch;
+}
+
+.ws-deploy-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  justify-content: center;
+  padding: 8px 12px;
+  box-sizing: border-box;
+}
+
+.ws-deploy-col-left {
+  align-items: flex-start;
+}
+
+.ws-deploy-col-mid {
+  align-items: flex-start;
+  border-left: 1px solid #e8e8e8;
+  border-right: 1px solid #e8e8e8;
+}
+
+.ws-deploy-col-right {
+  align-items: flex-end;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.ws-deploy-building {
+  width: 100%;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0958d9;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.ws-deploy-mid-sub {
+  width: 100%;
+  font-size: 12px;
+  color: #8c8c8c;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.ws-deploy-badges {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 22px;
+}
+
+.ws-deploy-time {
+  font-size: 12px;
+  font-weight: 600;
+  color: #595959;
+  line-height: 1.3;
+  padding-left: 22px; /* căn với chip (icon + gap) */
+  white-space: nowrap;
+}
+
+.ws-deploy-staff {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+
+.ws-deploy-staff-icon {
+  color: #389e0d;
+  flex-shrink: 0;
+}
+
+.ws-deploy-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ws-deploy-chip {
+  display: inline-block;
+  max-width: 140px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #f6ffed;
+  border: 1px solid #b7eb8f;
+  color: #237804;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-deploy-chip.is-more {
+  background: #f5f5f5;
+  border-color: #f0f0f0;
+  color: #595959;
+}
+
+.ws-deploy-empty {
+  font-size: 12px;
+  color: #bfbfbf;
+  font-style: italic;
+}
+
+.ws-deploy-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0;
+  width: 100%;
+  min-height: 24px;
+}
+
+@media (max-width: 900px) {
+  .ws-deploy-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ws-deploy-col-mid {
+    border-left: none;
+    border-right: none;
+    border-top: 1px solid #e8e8e8;
+    border-bottom: 1px solid #e8e8e8;
+  }
+
+  .ws-deploy-col-right {
+    align-items: flex-start;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+
+  .ws-deploy-badges,
+  .ws-deploy-actions {
+    width: auto;
+  }
+}
+
+.ws-mobile-staff {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.ws-selection-bar {
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* —— Bộ lọc gọn, nhóm theo ngữ nghĩa —— */
+.ws-filter-panel-wrap {
+  margin-top: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f7f9fc;
+  border: 1px solid #e8eef5;
+}
+
+.ws-filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-filter-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-filter-section-head {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #8c8c8c;
+}
+
+.ws-filter-grid {
+  display: grid;
+  gap: 10px 12px;
+}
+
+.ws-filter-grid-primary {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.ws-filter-grid-secondary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.ws-filter-span-2 {
+  grid-column: span 2;
+}
+
+.ws-filter-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #595959;
+  line-height: 1.2;
+}
+
+.ws-filter-label .anticon {
+  font-size: 12px;
+  color: #8c8c8c;
+}
+
+.ws-filter-field.is-building .ws-filter-label,
+.ws-filter-field.is-building .ws-filter-label .anticon {
+  color: #0958d9;
+}
+
+.ws-filter-field.is-building .ant-select-selector {
+  border-color: #91caff !important;
+  background: #f0f5ff !important;
+}
+
+.ws-filter-field.is-employee .ws-filter-label,
+.ws-filter-field.is-employee .ws-filter-label .anticon {
+  color: #237804;
+}
+
+.ws-filter-field.is-employee .ant-select-selector {
+  border-color: #b7eb8f !important;
+  background: #f6ffed !important;
+}
+
+.ws-filter-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+  border-top: 1px dashed #e0e6ed;
+}
+
+@media (max-width: 1200px) {
+  .ws-filter-grid-primary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ws-filter-span-2 {
+    grid-column: span 3;
+  }
+
+  .ws-filter-grid-secondary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .ws-filter-grid-primary,
+  .ws-filter-grid-secondary {
+    grid-template-columns: 1fr;
+  }
+
+  .ws-filter-span-2 {
+    grid-column: span 1;
+  }
 }

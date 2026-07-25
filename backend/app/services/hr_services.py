@@ -200,6 +200,11 @@ class OTSyncService:
       - Có «Khoản ngoài giờ» (time_from + time_to), hoặc
       - Ngày nghỉ (CN) trong khoảng task → mặc định khung HC.
 
+    Phân công theo ngày (daily staffing):
+      - Task/Hạng mục đã có lịch ngày: chỉ tạo OT cho NV được gán đúng ngày đó.
+      - Ngày không gán (vd. CN trống 0/0) → không tính OT (khớp Lịch công tác).
+      - Chưa có daily staffing (legacy) → dùng pool assignee như trước.
+
     Số giờ OT = max(0, (time_to − time_from) − break).
     Nghỉ (break) linh động theo overtime_date_notes[ngày]:
       - break_mode=auto (mặc định): ngày nghỉ + full khung HC (hoặc OT dài) → trừ default_lunch
@@ -939,6 +944,26 @@ class OTSyncService:
         ]
 
     @classmethod
+    def _employee_ids_for_ot_day(
+        cls,
+        work_date: date,
+        pool_ids: list[int],
+        day_map: dict | None,
+        ky_thuat_daily_ids: set[int] | None = None,
+    ) -> list[int]:
+        """
+        NV được tính OT trong một ngày.
+        Có daily staffing → chỉ NV gán đúng ngày (0/0 → rỗng).
+        Không có → dùng pool assignee (legacy).
+        """
+        if not day_map:
+            return list(pool_ids)
+        day_uids = day_map.get(work_date.isoformat(), set()) or set()
+        if ky_thuat_daily_ids is not None:
+            return [uid for uid in day_uids if uid in ky_thuat_daily_ids]
+        return cls._filter_ky_thuat_employee_ids(list(day_uids))
+
+    @classmethod
     def sync_personnel_tasks(
         cls,
         year: int | None = None,
@@ -948,6 +973,7 @@ class OTSyncService:
     ) -> int:
         """Đồng bộ OT từ PersonnelTask — chỉ ngày có Khoản ngoài giờ; NV phòng Kỹ thuật."""
         from app.models import OvertimeRecord, PersonnelTask, UserBuildingAssignment
+        from app.services.personnel_task_daily_staffing import load_daily_user_ids_by_task_date
 
         settings = cls._get_settings()
         # Khớp Lịch công tác: không chỉ status=active (vd. sự cố Hoàn thành = completed)
@@ -958,6 +984,7 @@ class OTSyncService:
             .select_related('building')
             .order_by('pk')
         )
+        daily_by_task = load_daily_user_ids_by_task_date(qs.values_list('pk', flat=True))
 
         source_type_map = {
             'maintenance': OvertimeRecord.SourceType.MAINTENANCE,
@@ -1006,8 +1033,17 @@ class OTSyncService:
             if task.leader_id and task.leader_id not in emp_ids:
                 emp_ids.append(task.leader_id)
             emp_ids = cls._filter_ky_thuat_employee_ids(emp_ids)
-            if not emp_ids:
+            day_map = daily_by_task.get(task.pk) or {}
+            has_daily = bool(day_map)
+            if not emp_ids and not has_daily:
                 continue
+
+            ky_thuat_daily_ids = None
+            if has_daily:
+                all_daily_uids: set[int] = set()
+                for uids in day_map.values():
+                    all_daily_uids |= set(uids)
+                ky_thuat_daily_ids = set(cls._filter_ky_thuat_employee_ids(list(all_daily_uids)))
 
             source_type = source_type_map.get(task.work_type, OvertimeRecord.SourceType.MAINTENANCE)
             work_type = (task.work_type or 'maintenance').strip().lower()
@@ -1019,7 +1055,12 @@ class OTSyncService:
                 start_dt, end_dt, task.overtime_dates, notes_map, task.excluded_dates,
                 settings, year, month,
             ):
-                for emp_id in emp_ids:
+                day_emp_ids = cls._employee_ids_for_ot_day(
+                    day, emp_ids, day_map if has_daily else None, ky_thuat_daily_ids,
+                )
+                if not day_emp_ids:
+                    continue
+                for emp_id in day_emp_ids:
                     if cls._upsert(
                         employee_id=emp_id,
                         source_type=source_type,
@@ -1054,9 +1095,11 @@ class OTSyncService:
     ) -> int:
         """Đồng bộ OT từ ConstructionWork — chỉ ngày có Khoản ngoài giờ."""
         from app.models import ConstructionWork, ConstructionWorkAssignment, OvertimeRecord
+        from app.services.construction_work_daily_staffing import load_daily_user_ids_by_work_date
 
         settings = cls._get_settings()
         qs = ConstructionWork.objects.exclude(status='cancelled').order_by('pk')
+        daily_by_cw = load_daily_user_ids_by_work_date(qs.values_list('pk', flat=True))
 
         count = 0
         for cw in qs.iterator(chunk_size=200):
@@ -1088,8 +1131,17 @@ class OTSyncService:
             if cw.leader_id and cw.leader_id not in emp_ids:
                 emp_ids.append(cw.leader_id)
             emp_ids = cls._filter_ky_thuat_employee_ids(emp_ids)
-            if not emp_ids:
+            day_map = daily_by_cw.get(cw.pk) or {}
+            has_daily = bool(day_map)
+            if not emp_ids and not has_daily:
                 continue
+
+            ky_thuat_daily_ids = None
+            if has_daily:
+                all_daily_uids: set[int] = set()
+                for uids in day_map.values():
+                    all_daily_uids |= set(uids)
+                ky_thuat_daily_ids = set(cls._filter_ky_thuat_employee_ids(list(all_daily_uids)))
 
             building_name = (cw.building_name or '').strip()
 
@@ -1097,7 +1149,12 @@ class OTSyncService:
                 start_dt, end_dt, cw.overtime_dates, notes_map, cw.excluded_dates,
                 settings, year, month,
             ):
-                for emp_id in emp_ids:
+                day_emp_ids = cls._employee_ids_for_ot_day(
+                    day, emp_ids, day_map if has_daily else None, ky_thuat_daily_ids,
+                )
+                if not day_emp_ids:
+                    continue
+                for emp_id in day_emp_ids:
                     if cls._upsert(
                         employee_id=emp_id,
                         source_type=OvertimeRecord.SourceType.CONSTRUCTION,

@@ -1,4 +1,9 @@
 export const WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY = 'work_schedule_employee_overrides_v1'
+export const WORK_SCHEDULE_VIEW_MODE_KEY = 'work_schedule_view_mode_v1'
+export const WORK_SCHEDULE_VIEW_MODES = {
+  CARD: 'card',
+  LIST: 'list',
+}
 
 export const STATUS_LABELS = {
   completed: 'Hoàn thành',

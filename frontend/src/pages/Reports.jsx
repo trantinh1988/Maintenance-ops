@@ -27,15 +27,13 @@ import {
   TimePicker,
   InputNumber,
   Alert,
+  Segmented,
 } from 'antd'
 import {
-  FileExcelOutlined,
-  FilePdfOutlined,
   DownloadOutlined,
   SearchOutlined,
   FilterOutlined,
   ReloadOutlined,
-  PrinterOutlined,
   PieChartOutlined,
   CalendarOutlined,
   UserOutlined,
@@ -49,19 +47,18 @@ import {
   EditOutlined,
   DeleteOutlined,
   PlusOutlined,
-  PauseCircleOutlined,
   FieldTimeOutlined,
   SettingOutlined,
+  UnorderedListOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
-import { filterTechnicianUsers } from '../utils/rolePermissions'
+import { filterTechDepartmentUsers, filterTechnicianUsers } from '../utils/rolePermissions'
 import { expandTasksByCalendarDay } from '../utils/scheduleExpandUtils'
 import { formatNameWithShift } from './assignments/staffingUtils'
 import { reportsCacheManager } from '../utils/reportsCacheManager'
 import { sortByDateNewestFirst, processInChunks, debounce } from '../utils/reportsOptimizations'
 import { lazyFetchDataSources } from '../utils/reportsFetchLogic'
 import { fetchReportDataOptimized } from '../utils/fetchReportDataOptimized'
-import VirtualTable from '../components/VirtualTable'
 import {
   canManageOvertime,
   mergeOvertimeDates,
@@ -70,12 +67,9 @@ import {
   getOvertimeReasonLabel,
   buildOvertimeNotePayload,
   sanitizeSaturdayOvertimeDates,
-  rowIsPausableMaintenance,
   getOvertimeExportFields,
   mapRowToOvertimeExportCells,
   getOvertimeNoteFormDefaults,
-  selectionCanPause,
-  selectionCanUnpause,
   hasManualOvertimeAssignment,
   hasOtEligibleAssignee,
   isOffDayDate,
@@ -84,7 +78,6 @@ import {
   DEFAULT_LUNCH_BREAK_MINUTES,
   DEFAULT_AUTO_BREAK_MIN_OT_MINUTES,
   DEFAULT_AFTER_HOURS_GRACE_MINUTES,
-  PAUSABLE_WORK_TYPES,
 } from '../utils/sundayOvertimeUtils'
 import { useWorkScheduleSettings } from '../hooks/useWorkScheduleSettings'
 import { useAuthStore } from '../store/authStore'
@@ -98,13 +91,10 @@ import {
   WORK_TYPE_LABELS,
   WORK_TYPE_COLORS,
   OVERTIME_FILTER_OPTIONS,
-  EMPLOYEE_COLUMN_WIDTH_KEY,
-  EMPLOYEE_COLUMN_DEFAULT_WIDTH,
-  EMPLOYEE_COLUMN_MIN_WIDTH,
-  EMPLOYEE_COLUMN_MAX_WIDTH,
+  WORK_SCHEDULE_VIEW_MODE_KEY,
+  WORK_SCHEDULE_VIEW_MODES,
 } from './workSchedule/constants'
 import { matchesOvertimeFilter } from './workSchedule/filters'
-import { createColumnResizeHandler, ResizableColumnTitle } from './workSchedule/resizableColumn'
 import {
   exportWorkScheduleExcel,
   exportWorkSchedulePdf,
@@ -114,10 +104,11 @@ import {
 import { loadProjectScheduleTasks } from '../utils/workSchedule/projectScheduleAdapter'
 import {
   formatDateRange,
-  countByStatus,
 } from '../utils/constructionWorkDisplayUtils'
-import ConstructionWorkStatsBar from './constructionWork/components/ConstructionWorkStatsBar'
 import ScheduleTaskDetailDrawer from './workSchedule/components/ScheduleTaskDetailDrawer'
+import ScheduleDesktopList from './workSchedule/components/ScheduleDesktopList'
+import ScheduleFilterPanel from './workSchedule/components/ScheduleFilterPanel'
+import ScheduleKpiRow from './workSchedule/components/ScheduleKpiRow'
 import ScheduleMobileList from './workSchedule/components/mobile/ScheduleMobileList'
 import { fetchScheduleTaskDetail } from './workSchedule/utils/fetchScheduleTaskDetail'
 import ExportMenuButton from './Maintenance/components/ExportMenuButton'
@@ -134,7 +125,7 @@ const getTodayDateRange = () => {
   return [today, today]
 }
 
-/** Khoảng lịch sắp tới (Hôm nay → +N-1 ngày). Dùng cho FAB NV + nút nhanh. */
+/** Khoảng lịch sắp tới (Hôm nay → +N-1 ngày). Dùng cho FAB NV. */
 const getUpcomingDateRange = (days = 30, focusDay = null) => {
   const today = dayjs().startOf('day')
   const end = today.add(Math.max(1, days) - 1, 'day').endOf('day')
@@ -143,6 +134,15 @@ const getUpcomingDateRange = (days = 30, focusDay = null) => {
     const focus = dayjs(focusDay).startOf('day')
     if (focus.isBefore(start, 'day')) start = focus
   }
+  return [start, end]
+}
+
+/** Khoảng lịch gần đây (Hôm nay − (N-1) ngày → Hôm nay). Dùng cho nút lọc nhanh. */
+const getRecentDateRange = (days = 30) => {
+  const today = dayjs().startOf('day')
+  const n = Math.max(1, days)
+  const start = today.subtract(n - 1, 'day').startOf('day')
+  const end = today.endOf('day')
   return [start, end]
 }
 
@@ -364,10 +364,7 @@ const Reports = () => {
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
   const [filterVisible, setFilterVisible] = useState(false)
   const [selectedRowKeys, setSelectedRowKeys] = useState([]) // Cho checkbox selection
-  const [pauseLoading, setPauseLoading] = useState(false)
   const [overtimeLoading, setOvertimeLoading] = useState(false)
-  const refreshAfterPauseRef = useRef(false)
-  const justPausedRowKeysRef = useRef([])
   const abortControllerRef = useRef(null) // GIAI ĐOẠN 1: Request abort
   const groupingWorkerRef = useRef(null) // GIAI ĐOẠN 2: Web Worker
   const [editEmployeeModalVisible, setEditEmployeeModalVisible] = useState(false)
@@ -375,35 +372,21 @@ const Reports = () => {
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false)
   const [autoRefreshInterval, setAutoRefreshInterval] = useState(30000) // 30 giây mặc định
   const [form] = Form.useForm()
-
-  const getInitialEmployeeColumnWidth = () => {
+  const [viewMode, setViewMode] = useState(() => {
     try {
-      const v = parseInt(localStorage.getItem(EMPLOYEE_COLUMN_WIDTH_KEY), 10)
-      if (Number.isFinite(v) && v >= EMPLOYEE_COLUMN_MIN_WIDTH && v <= EMPLOYEE_COLUMN_MAX_WIDTH) {
-        return v
+      const saved = localStorage.getItem(WORK_SCHEDULE_VIEW_MODE_KEY)
+      if (saved === WORK_SCHEDULE_VIEW_MODES.LIST || saved === WORK_SCHEDULE_VIEW_MODES.CARD) {
+        return saved
       }
     } catch (_) {}
-    return EMPLOYEE_COLUMN_DEFAULT_WIDTH
-  }
-  const [employeeColumnWidth, setEmployeeColumnWidth] = useState(getInitialEmployeeColumnWidth)
-  const employeeColumnWidthRef = useRef(employeeColumnWidth)
-  employeeColumnWidthRef.current = employeeColumnWidth
-
-  const handleEmployeeColumnResizeStart = useCallback(
-    createColumnResizeHandler(
-      () => employeeColumnWidthRef.current,
-      setEmployeeColumnWidth,
-      EMPLOYEE_COLUMN_MIN_WIDTH,
-      EMPLOYEE_COLUMN_MAX_WIDTH,
-    ),
-    [],
-  )
+    return WORK_SCHEDULE_VIEW_MODES.CARD
+  })
 
   useEffect(() => {
     try {
-      localStorage.setItem(EMPLOYEE_COLUMN_WIDTH_KEY, String(employeeColumnWidth))
+      localStorage.setItem(WORK_SCHEDULE_VIEW_MODE_KEY, viewMode)
     } catch (_) {}
-  }, [employeeColumnWidth])
+  }, [viewMode])
 
   const getInitialOperatingYear = () => {
     try {
@@ -668,7 +651,10 @@ const Reports = () => {
   const fetchUsers = async () => {
     try {
       const response = await api.get('/users', { params: { role: 'technician', status: 'active' } })
-      setUsers(filterTechnicianUsers(getResponseData(response) || []))
+      const raw = getResponseData(response) || []
+      // Bộ phận Kỹ thuật / Đội ngoài, đang làm — loại nhân viên đã nghỉ việc
+      const techDept = filterTechDepartmentUsers(raw)
+      setUsers(techDept.length ? techDept : filterTechnicianUsers(raw).filter((u) => !u.is_terminated))
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])
@@ -754,9 +740,7 @@ const Reports = () => {
           }
           // Nếu không có selectedWorkType, fetch tất cả (maintenance và incident)
           // Không set work_type trong params để lấy tất cả
-          const refreshParam = refreshAfterPauseRef.current ? { _refresh: Date.now() } : {}
-          if (refreshAfterPauseRef.current) refreshAfterPauseRef.current = false
-          // Cache-bust: tránh browser cache khi Refresh trang (đảm bảo excluded_dates mới từ server)
+          // Cache-bust: tránh browser cache khi Refresh trang
           // GIAI ĐOẠN 2: Use request caching + AbortController
           const cacheBust = { _t: Date.now() }
           const allTasks = await reportsCacheManager.withCache(
@@ -1577,10 +1561,10 @@ const Reports = () => {
             if (!d.isValid()) return null
             return d.startOf('day')
           }
-          // Lịch công tác: đếm lịch sắp tới (Hôm nay → +N ngày), không nhìn về quá khứ
-          const inNextDays = (d, days) => {
-            const start = today.startOf('day')
-            const end = today.add(days - 1, 'day').endOf('day')
+          // Lịch công tác: đếm lịch gần đây (Hôm nay − (N-1) → Hôm nay)
+          const inRecentDays = (d, days) => {
+            const end = today.endOf('day')
+            const start = today.subtract(days - 1, 'day').startOf('day')
             const t = d.valueOf()
             return t >= start.valueOf() && t <= end.valueOf()
           }
@@ -1596,9 +1580,9 @@ const Reports = () => {
             const d = normalizeDay(it)
             if (!d) return
             if (d.isSame(today, 'day')) cToday += 1
-            if (inNextDays(d, 3)) c3 += 1
-            if (inNextDays(d, 7)) c7 += 1
-            if (inNextDays(d, 30)) c30 += 1
+            if (inRecentDays(d, 3)) c3 += 1
+            if (inRecentDays(d, 7)) c7 += 1
+            if (inRecentDays(d, 30)) c30 += 1
           })
           setQuickDateStats({ today: cToday, last3: c3, last7: c7, last30: c30 })
         })()
@@ -1872,19 +1856,11 @@ const Reports = () => {
         : []
       
       const totalSchedules = filteredData.length // Tổng số lịch công tác
-      
-      // Tổng số nhân viên unique (từ user_ids hoặc user_name)
-      const uniqueUsers = new Set()
-      filteredData.forEach(item => {
-        if (item.user_ids && item.user_ids.length > 0) {
-          item.user_ids.forEach(userId => uniqueUsers.add(userId))
-        } else if (item.user_name) {
-          // Fallback: extract user IDs from user_name if user_ids not available
-          // In this case, we'll count unique user_name strings
-          uniqueUsers.add(item.user_name)
-        }
-      })
-      const totalEmployees = uniqueUsers.size
+
+      // Card Nhân viên: tổng NV bộ phận Kỹ thuật đang làm (đã trừ nghỉ việc) — không đếm theo lịch
+      const totalEmployees = (Array.isArray(users) ? users : []).filter(
+        (u) => u && u.status === 'active' && !u.is_terminated,
+      ).length
       
       // Tổng số công trình unique
       const uniqueBuildings = new Set(filteredData.map(item => item.building_id || item.building_name).filter(Boolean))
@@ -1914,9 +1890,6 @@ const Reports = () => {
   }
 
   const stats = getStatistics()
-  const reportStatusCounts = countByStatus(
-    Array.isArray(displayReportData) ? displayReportData.filter((r) => r && r.status !== 'paused') : []
-  )
 
   // ========== COLUMNS ==========
   const getReportColumns = () => {
@@ -1992,16 +1965,10 @@ const Reports = () => {
           },
         },
         {
-          title: (
-            <ResizableColumnTitle
-              label="Nhân viên"
-              ariaLabel="Kéo để thay đổi độ rộng cột Nhân viên"
-              onResizeStart={handleEmployeeColumnResizeStart}
-            />
-          ),
+          title: 'Nhân viên',
           dataIndex: 'user_names',
           key: 'user_names',
-          width: employeeColumnWidth,
+          width: 220,
           ellipsis: { showTitle: false },
           render: (userNames, record) => {
             const names = extractEmployeeNames(record, userNames)
@@ -2083,7 +2050,7 @@ const Reports = () => {
               cancelled: <WarningOutlined />,
               received: <ClockCircleOutlined />,
               returned: <CheckCircleOutlined />,
-              paused: <PauseCircleOutlined />,
+              paused: <WarningOutlined />,
             }
             return (
               <Tag color={STATUS_COLORS[status]} icon={statusIcons[status]} style={{ margin: 0 }}>
@@ -2144,7 +2111,10 @@ const Reports = () => {
                 type="text"
                 size="small"
                 icon={extractEmployeeNames(record).length ? <EditOutlined /> : <PlusOutlined />}
-                onClick={() => handleEditEmployees(record)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleEditEmployees(record)
+                }}
               />
             </Tooltip>
           ),
@@ -2342,7 +2312,7 @@ const Reports = () => {
   }, [openScheduleTaskDetail])
 
   const applyQuickDateRange = (days) => {
-    setDateRange(getUpcomingDateRange(days))
+    setDateRange(getRecentDateRange(days))
     setFocusTaskId(null)
     setPagination((p) => ({ ...p, current: 1 }))
   }
@@ -2352,7 +2322,8 @@ const Reports = () => {
     const today = dayjs().startOf('day')
     const start = dateRange[0].startOf('day')
     const end = dateRange[1].startOf('day')
-    if (!start.isSame(today, 'day')) return null
+    // Nút nhanh: kết thúc = hôm nay, bắt đầu = hôm nay − (N-1)
+    if (!end.isSame(today, 'day')) return null
     const days = end.diff(start, 'day') + 1
     return [1, 3, 7, 30].includes(days) ? days : null
   })()
@@ -2464,249 +2435,6 @@ const Reports = () => {
       })
     })
     message.success('Đã xóa chỉnh sửa tạm thời')
-  }
-
-  // Xử lý xóa nhiều dòng đã chọn
-  const handleDeleteSelected = async () => {
-    if (selectedRowKeys.length === 0) {
-      message.warning('Vui lòng chọn ít nhất một dòng để xóa')
-      return
-    }
-
-    try {
-      const arr = Array.isArray(reportData) ? reportData : []
-      const selectedRows = arr.filter((r) => r && selectedRowKeys.includes(r.id))
-      const hasProjectRows = selectedRows.some((row) => {
-        if (row.work_type === 'project') return true
-        return (row.task_refs || []).some((tr) => tr.source === 'project_task')
-      })
-      if (hasProjectRows) {
-        message.warning('Không thể xóa lịch dự án từ Lịch công tác. Dùng Tạm ngưng hoặc chỉnh trên Tab Phân công.')
-        return
-      }
-
-      // Với dữ liệu đã group, selectedRowKeys là groupKey; xóa sẽ xóa toàn bộ task_refs trong nhóm.
-      // Với dữ liệu chưa group (nếu có), selectedRowKeys có thể là "pt:<id>:<date>" | "cw:<id>:<date>" | "rp:<id>:<date>"
-      const uniqueDeletes = new Map() // key -> { kind, id }
-
-      const addDelete = (kind, id) => {
-        if (!kind || id == null) return
-        uniqueDeletes.set(`${kind}:${id}`, { kind, id })
-      }
-
-      selectedRowKeys.forEach((rowKey) => {
-        if (!rowKey || typeof rowKey !== 'string') return
-
-        // Case 1: per-task key
-        if (rowKey.startsWith('pt:') || rowKey.startsWith('cw:') || rowKey.startsWith('rp:') || rowKey.startsWith('ptask:')) {
-          const parts = rowKey.split(':')
-          if (parts.length < 3) return
-          const kind = parts[0]
-          const idStr = parts[1]
-          if (!/^\d+$/.test(idStr)) return
-          addDelete(kind, parseInt(idStr, 10))
-          return
-        }
-
-        // Case 2: groupKey -> lookup record in reportData and delete its task_refs
-        const rec = (Array.isArray(reportData) ? reportData : []).find((r) => r && r.id === rowKey)
-        if (!rec || !Array.isArray(rec.task_refs)) return
-        rec.task_refs.forEach((tr) => {
-          if (tr.source === 'project_task') return
-          if (tr.source === 'construction_work') addDelete('cw', tr.source_id)
-          else if (tr.source === 'repair') addDelete('rp', tr.source_id)
-          else addDelete('pt', tr.task_id)
-        })
-      })
-
-      if (uniqueDeletes.size === 0) {
-        message.warning('Không có lịch trình phù hợp để xóa. Lịch dự án không hỗ trợ xóa tại đây.')
-        return
-      }
-
-      const deletePromises = Array.from(uniqueDeletes.values()).map(({ kind, id }) => {
-        if (kind === 'cw') return api.delete(`/construction-works/${id}/`)
-        if (kind === 'rp') return api.delete(`/repairs/${id}/`)
-        return api.delete(`/personnel/tasks/${id}/`)
-      })
-
-      await Promise.all(deletePromises)
-      message.success(`Đã xóa thành công ${deletePromises.length} lịch trình`)
-      setSelectedRowKeys([])
-      
-      // Refresh dữ liệu
-      await fetchReportData()
-    } catch (error) {
-      console.error('Error deleting records:', error)
-      message.error('Lỗi khi xóa lịch trình')
-    }
-  }
-
-  // Tạm ngưng: thêm ngày vào excluded_dates -> không hiển thị trên Lịch công tác
-  const mergeExcludedDates = (curDates, newDatesArray) => {
-    const normalized = (list) => [...new Set(
-      (Array.isArray(list) ? list : []).map((d) => {
-        if (typeof d === 'string') {
-          const parsed = dayjs(d)
-          return parsed.isValid() ? parsed.format('YYYY-MM-DD') : d.slice(0, 10)
-        }
-        return d
-      }),
-    )].sort()
-    return normalized([...(Array.isArray(curDates) ? curDates : []), ...newDatesArray])
-  }
-
-  const patchExcludedDatesForRecord = async (source, id, dates, notes, mode = 'add') => {
-    const datesArray = Array.from(dates)
-    const applyPatch = async (getUrl, patchUrl) => {
-      const res = await api.get(getUrl)
-      const record = res?.data
-      let curDates = []
-      if (record?.excluded_dates) {
-        curDates = Array.isArray(record.excluded_dates) ? record.excluded_dates : [record.excluded_dates]
-      }
-      const curNotes = record?.excluded_date_notes && typeof record.excluded_date_notes === 'object'
-        ? record.excluded_date_notes
-        : {}
-      let normalizedDates
-      let newNotes = { ...curNotes }
-      if (mode === 'remove') {
-        normalizedDates = removeOvertimeDates(curDates, datesArray)
-        datesArray.forEach((d) => { delete newNotes[d] })
-      } else {
-        normalizedDates = mergeExcludedDates(curDates, datesArray)
-        newNotes = { ...curNotes, ...notes }
-      }
-      await api.patch(patchUrl, {
-        excluded_dates: normalizedDates.length ? normalizedDates : [],
-        excluded_date_notes: newNotes,
-      })
-    }
-
-    if (source === 'personnel_task') {
-      await applyPatch(`/personnel/tasks/${id}/`, `/personnel/tasks/${id}/`)
-      return
-    }
-    if (source === 'construction_work') {
-      await applyPatch(`/construction-works/${id}/`, `/construction-works/${id}/`)
-      return
-    }
-    if (source === 'repair') {
-      await applyPatch(`/repairs/${id}/`, `/repairs/${id}/`)
-      return
-    }
-    if (source === 'project_task') {
-      await applyPatch(`/project-tasks/${id}/`, `/project-tasks/${id}/`)
-    }
-  }
-
-  const collectPauseUpdatesFromRows = (selectedRows) => {
-    const updates = new Map()
-    selectedRows.forEach((row) => {
-      const dateStr = row.execution_date ? dayjs(row.execution_date).format('YYYY-MM-DD') : null
-      if (!dateStr) return
-      const refs = Array.isArray(row.task_refs) ? row.task_refs : []
-      refs.forEach((tr) => {
-        let key = null
-        let source = null
-        let recordId = null
-        if (tr.source === 'personnel_task' && tr.task_id != null && PAUSABLE_WORK_TYPES.has(tr.work_type)) {
-          key = `personnel_task:${tr.task_id}`
-          source = 'personnel_task'
-          recordId = tr.task_id
-        } else if (tr.source === 'construction_work' && tr.source_id != null && PAUSABLE_WORK_TYPES.has(tr.work_type)) {
-          key = `construction_work:${tr.source_id}`
-          source = 'construction_work'
-          recordId = tr.source_id
-        } else if (tr.source === 'repair' && tr.source_id != null && PAUSABLE_WORK_TYPES.has(tr.work_type)) {
-          key = `repair:${tr.source_id}`
-          source = 'repair'
-          recordId = tr.source_id
-        } else if (tr.source === 'project_task' && tr.task_id != null && PAUSABLE_WORK_TYPES.has(tr.work_type)) {
-          key = `project_task:${tr.task_id}`
-          source = 'project_task'
-          recordId = tr.task_id
-        }
-        if (!key) return
-        if (!updates.has(key)) updates.set(key, { source, id: recordId, dates: new Set(), notes: {} })
-        const u = updates.get(key)
-        u.dates.add(dateStr)
-        u.notes[dateStr] = u.notes[dateStr] || 'Tạm ngưng từ Lịch công tác'
-      })
-    })
-    return updates
-  }
-
-  const handlePauseSelected = async () => {
-    if (selectedRowKeys.length === 0) {
-      message.warning('Vui lòng tick chọn ít nhất một dòng để tạm ngưng')
-      return
-    }
-    const arr = Array.isArray(reportData) ? reportData : []
-    const selectedRows = arr.filter((r) => r && selectedRowKeys.includes(r.id))
-
-    const nonPausableRows = selectedRows.filter((row) => !selectionCanPause([row]))
-    if (nonPausableRows.length > 0) {
-      message.warning('Không thể tạm ngưng một hoặc nhiều dòng đã chọn.')
-      return
-    }
-
-    const taskUpdates = collectPauseUpdatesFromRows(selectedRows)
-
-    if (taskUpdates.size === 0) {
-      message.warning('Không có dòng phù hợp để tạm ngưng.')
-      return
-    }
-    setPauseLoading(true)
-    try {
-      for (const { source, id, dates, notes } of taskUpdates.values()) {
-        await patchExcludedDatesForRecord(source, id, dates, notes)
-      }
-      const count = selectedRowKeys.length
-      setSelectedRowKeys([])
-      await fetchReportData()
-      message.success(`Đã tạm ngưng ${count} dòng. Trạng thái hiển thị "Đang tạm ngừng".`)
-    } catch (error) {
-      console.error('Error pausing selected:', error)
-      message.error(error?.response?.data?.detail || error?.response?.data?.error || 'Lỗi khi tạm ngưng')
-    } finally {
-      setPauseLoading(false)
-    }
-  }
-
-  const handleUnpauseSelected = async () => {
-    if (selectedRowKeys.length === 0) {
-      message.warning('Vui lòng tick chọn ít nhất một dòng để xóa tạm ngừng')
-      return
-    }
-    const arr = Array.isArray(reportData) ? reportData : []
-    const selectedRows = arr.filter((r) => r && selectedRowKeys.includes(r.id))
-
-    if (!selectionCanUnpause(selectedRows)) {
-      message.warning('Chỉ xóa tạm ngừng khi tất cả dòng đã chọn đang ở trạng thái "Đang tạm ngừng".')
-      return
-    }
-
-    const taskUpdates = collectPauseUpdatesFromRows(selectedRows)
-    if (taskUpdates.size === 0) {
-      message.warning('Không có dòng phù hợp để xóa tạm ngừng.')
-      return
-    }
-    setPauseLoading(true)
-    try {
-      for (const { source, id, dates } of taskUpdates.values()) {
-        await patchExcludedDatesForRecord(source, id, dates, {}, 'remove')
-      }
-      const count = selectedRowKeys.length
-      setSelectedRowKeys([])
-      await fetchReportData()
-      message.success(`Đã xóa tạm ngừng ${count} dòng.`)
-    } catch (error) {
-      console.error('Error unpausing selected:', error)
-      message.error(error?.response?.data?.detail || error?.response?.data?.error || 'Lỗi khi xóa tạm ngừng')
-    } finally {
-      setPauseLoading(false)
-    }
   }
 
   const openOvertimeSettingsModal = () => {
@@ -2973,56 +2701,19 @@ const Reports = () => {
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
         }}
       >
-        <div className="page-action-bar work-schedule-action-bar">
-          {isMobile ? (
-            <div className="mnt-m-toolbar" style={{ width: '100%' }}>
-              <div className="mnt-m-toolbar-row">
-                <div className="work-schedule-year-control">
-                  <Select
-                    value={availableYearsFromData.length > 0 && availableYearsFromData.includes(activeOperatingYear) ? activeOperatingYear : (availableYearsFromData[0] ?? dayjs().year())}
-                    onChange={(year) => setActiveOperatingYear(year)}
-                    style={{ minWidth: 88 }}
-                    size="small"
-                    options={
-                      availableYearsFromData.length > 0
-                        ? availableYearsFromData.map((y) => ({ label: String(y), value: y }))
-                        : [{ label: String(dayjs().year()), value: dayjs().year() }]
-                    }
-                  />
-                </div>
-                <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
-                  <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
-                    Lọc
-                  </Button>
-                </Badge>
-                <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
-                  <Tooltip title="Làm mới">
-                    <Button
-                      icon={<ReloadOutlined />}
-                      onClick={fetchReportData}
-                      loading={loading}
-                      className="mnt-m-btn-icon mnt-m-btn-reload"
-                      aria-label="Làm mới"
-                    />
-                  </Tooltip>
-                  <ExportMenuButton
-                    iconOnly
-                    onPrint={handlePrint}
-                    onExcel={handleExportExcel}
-                    onPdf={() => handleExportPDF('pdf')}
-                    loading={exportLoading}
-                  />
-                </div>
-              </div>
-            </div>
-          ) : (
-            <>
-          <div className="page-pill-toolbar page-pill-toolbar-left">
+        <div
+          className={`work-schedule-toolbar${isMobile ? ' is-mobile' : ''}`}
+          style={{ marginBottom: (!isMobile && filterVisible) ? 12 : 4 }}
+        >
+          {/* Nhóm 1: Điều khiển */}
+          <div className="ws-toolbar-group ws-toolbar-controls">
             <div className="work-schedule-year-control">
-              <span>Năm:</span>
+              {!isMobile && <span>Năm</span>}
               <Select
                 value={availableYearsFromData.length > 0 && availableYearsFromData.includes(activeOperatingYear) ? activeOperatingYear : (availableYearsFromData[0] ?? dayjs().year())}
                 onChange={(year) => setActiveOperatingYear(year)}
+                size={isMobile ? 'small' : 'middle'}
+                style={{ minWidth: isMobile ? 88 : 100 }}
                 options={
                   availableYearsFromData.length > 0
                     ? availableYearsFromData.map((y) => ({ label: String(y), value: y }))
@@ -3030,114 +2721,84 @@ const Reports = () => {
                 }
               />
             </div>
-            <Button
-              icon={<FilterOutlined />}
-              onClick={() => setFilterVisible(!filterVisible)}
-              className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-            >
-              Bộ lọc
-            </Button>
-            <Button
-              icon={<ReloadOutlined />}
-              onClick={fetchReportData}
-              loading={loading}
-              className="page-pill-btn page-pill-btn-reload btn-ripple"
-            >
-              Làm mới
-            </Button>
+            {isMobile ? (
+              <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+                <Button icon={<FilterOutlined />} onClick={() => setFilterOpen(true)}>
+                  Lọc
+                </Button>
+              </Badge>
+            ) : (
+              <Badge count={activeFilterCount} size="small" offset={[-2, 2]}>
+                <Button
+                  icon={<FilterOutlined />}
+                  onClick={() => setFilterVisible(!filterVisible)}
+                  type={filterVisible ? 'primary' : 'default'}
+                  ghost={filterVisible}
+                >
+                  Bộ lọc
+                </Button>
+              </Badge>
+            )}
+            <Tooltip title="Làm mới">
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={fetchReportData}
+                loading={loading}
+                aria-label="Làm mới"
+              >
+                {isMobile ? null : 'Làm mới'}
+              </Button>
+            </Tooltip>
           </div>
-          <div className="page-pill-toolbar page-pill-toolbar-right">
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<PrinterOutlined />}
-              onClick={handlePrint}
-              loading={exportLoading}
-            >
-              In
-            </Button>
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<FileExcelOutlined />}
-              onClick={handleExportExcel}
-              loading={exportLoading}
-            >
-              Xuất Excel
-            </Button>
-            <Button
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-              icon={<FilePdfOutlined />}
-              onClick={() => handleExportPDF('pdf')}
-              loading={exportLoading}
-            >
-              Xuất PDF
-            </Button>
-          </div>
-            </>
+
+          {/* Nhóm 2: Lọc nhanh theo khoảng thời gian */}
+          {activeTab === 'employee' && (
+            <div className="ws-toolbar-group ws-toolbar-quick-dates">
+              {[
+                { label: 'Hôm nay', value: quickDateStats.today, days: 1, color: '#1890ff' },
+                { label: '3 ngày', value: quickDateStats.last3, days: 3, color: '#52c41a' },
+                { label: '7 ngày', value: quickDateStats.last7, days: 7, color: '#faad14' },
+                { label: '30 ngày', value: quickDateStats.last30, days: 30, color: '#722ed1' },
+              ].map(({ label, value, days, color }) => {
+                const isActive = activeQuickDateDays === days
+                return (
+                  <Button
+                    key={label}
+                    type="text"
+                    size={isMobile ? 'small' : 'middle'}
+                    onClick={() => applyQuickDateRange(days)}
+                    className={`work-schedule-quick-date-btn${isActive ? ' is-active' : ''}`}
+                    style={{
+                      borderColor: isActive ? color : `${color}44`,
+                      background: isActive ? `${color}18` : `${color}0a`,
+                      color,
+                    }}
+                  >
+                    <span className="ws-qd-label">{label}</span>
+                    <span className="ws-qd-value" style={{ color }}>{value}</span>
+                  </Button>
+                )
+              })}
+            </div>
           )}
+
+          {/* Nhóm 3: Xuất */}
+          <div className="ws-toolbar-group ws-toolbar-export">
+            <ExportMenuButton
+              iconOnly={isMobile}
+              onPrint={handlePrint}
+              onExcel={handleExportExcel}
+              onPdf={() => handleExportPDF('pdf')}
+              loading={exportLoading}
+            />
+          </div>
         </div>
 
-        {activeTab === 'employee' && (
-          <div
-            className="work-schedule-summary"
-            style={{ marginBottom: filterVisible ? 12 : 0 }}
-          >
-            <div className="work-schedule-summary-row">
-              <span className="work-schedule-summary-label">Thời gian</span>
-              <div className="work-schedule-quick-dates">
-                {[
-                  { label: 'Hôm nay', value: quickDateStats.today, days: 1, color: '#1890ff' },
-                  { label: '3 ngày', value: quickDateStats.last3, days: 3, color: '#52c41a' },
-                  { label: '7 ngày', value: quickDateStats.last7, days: 7, color: '#faad14' },
-                  { label: '30 ngày', value: quickDateStats.last30, days: 30, color: '#722ed1' },
-                ].map(({ label, value, days, color }) => {
-                  const isActive = activeQuickDateDays === days
-                  return (
-                    <Button
-                      key={label}
-                      type="text"
-                      onClick={() => applyQuickDateRange(days)}
-                      className={`work-schedule-quick-date-btn${isActive ? ' is-active' : ''}`}
-                      style={{
-                        borderColor: isActive ? color : `${color}44`,
-                        background: isActive ? `${color}18` : `${color}0a`,
-                        color,
-                      }}
-                    >
-                      <span className="ws-qd-label">{label}:</span>
-                      <span className="ws-qd-value" style={{ color }}>{value}</span>
-                    </Button>
-                  )
-                })}
-              </div>
-            </div>
-            <div className="work-schedule-summary-row">
-              <span className="work-schedule-summary-label">Trạng thái</span>
-              <ConstructionWorkStatsBar statusCounts={reportStatusCounts} />
-            </div>
-          </div>
-        )}
-
         {!isMobile && filterVisible && (
-      <Card 
-        size="small"
-        className="fade-in glass"
-        style={{ 
-          marginBottom: 0,
-          borderRadius: 12,
-          boxShadow: 'none',
-          backgroundColor: '#f5f5f5',
-        }}
-        bodyStyle={{ padding: '16px' }}
-      >
-        <Row gutter={[12, 12]} align="bottom" wrap>
-          <Col xs={24} sm={12} md={8} lg={6}>
-            <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
-              <CalendarOutlined style={{ marginRight: 4 }} />
-              Khoảng thời gian
-            </div>
-            <RangePicker
-              value={dateRange}
-              onChange={(dates) => {
+          <div className="ws-filter-panel-wrap">
+            <ScheduleFilterPanel
+              dateRange={dateRange}
+              onDateRangeChange={(dates) => {
                 if (dates && dates.length === 2) {
                   const [startDate, endDate] = dates
                   if (startDate && endDate && startDate.isAfter(endDate)) {
@@ -3148,214 +2809,37 @@ const Reports = () => {
                 setFocusTaskId(null)
                 setDateRange(dates)
               }}
-              disabledDate={(current) => {
-                if (!dateRange || !dateRange[0]) return false
-                // Nếu đã chọn ngày bắt đầu, vô hiệu hóa các ngày trước ngày bắt đầu khi chọn ngày kết thúc
-                if (dateRange[0] && !dateRange[1]) {
-                  return current && current.isBefore(dateRange[0], 'day')
-                }
-                return false
-              }}
-              format="DD/MM/YYYY"
-              style={{ width: '100%' }}
-            />
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={4}>
-            <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
-              <AppstoreOutlined style={{ marginRight: 4 }} />
-              Danh mục
-            </div>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Chọn danh mục"
-              allowClear
-              value={selectedCategory}
-              onChange={(value) => setSelectedCategory(value)}
-              showSearch
-              optionFilterProp="children"
-              filterOption={(input, option) =>
-                option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }
-            >
-              <Select.Option value={null}>Tất cả</Select.Option>
-              {getCategories().map((category) => (
-                <Select.Option key={category.id} value={category.id}>
-                  {category.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={4}>
-            <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
-              <EnvironmentOutlined style={{ marginRight: 4 }} />
-              Khu vực
-            </div>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Chọn khu vực"
-              allowClear
-              value={selectedZone}
-              onChange={(value) => setSelectedZone(value)}
-              showSearch
-              optionFilterProp="children"
-              filterOption={(input, option) =>
-                option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }
-            >
-              <Select.Option value={null}>Tất cả</Select.Option>
-              {(selectedCategory ? getZonesByCategory(selectedCategory) : getZones()).map((zone) => (
-                <Select.Option key={zone.id} value={zone.id}>
-                  {zone.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={4}>
-            <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
-              <HomeOutlined style={{ marginRight: 4 }} />
-              Công trình
-            </div>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Chọn công trình"
-              allowClear
-              value={selectedBuilding || undefined}
-              onChange={(value) => setSelectedBuilding(value || null)}
-              showSearch
-              optionFilterProp="children"
-              filterOption={(input, option) =>
-                option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }
-            >
-              {getBuildingsForFilter().map((building) => {
-                if (!building || !building.id) return null
-                return (
-                  <Select.Option key={building.id} value={building.id}>
-                    {building.name}
-                  </Select.Option>
-                )
-              }).filter(Boolean)}
-            </Select>
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={4}>
-            <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
-              <UserOutlined style={{ marginRight: 4 }} />
-              Nhân viên
-            </div>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Chọn nhân viên"
-              allowClear
-              value={selectedUser}
-              onChange={(v) => {
+              selectedCategory={selectedCategory}
+              onCategoryChange={setSelectedCategory}
+              selectedZone={selectedZone}
+              onZoneChange={setSelectedZone}
+              selectedBuilding={selectedBuilding}
+              onBuildingChange={setSelectedBuilding}
+              selectedUser={selectedUser}
+              onUserChange={(v) => {
                 setFocusTaskId(null)
                 setSelectedUser(v)
               }}
-              showSearch
-              filterOption={(input, option) =>
-                option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }
-            >
-              <Select.Option value={null}>Tất cả</Select.Option>
-              {users.map((user) => (
-                <Select.Option key={user.id} value={user.id}>
-                  {user.full_name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={4}>
-            <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
-              <ToolOutlined style={{ marginRight: 4 }} />
-              Hệ thống
-            </div>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Chọn hệ thống"
-              allowClear
-              value={selectedSystem}
-              onChange={setSelectedSystem}
-              showSearch
-              filterOption={(input, option) =>
-                option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }
-            >
-              <Select.Option value={null}>Tất cả</Select.Option>
-              {systemTypes.map((system) => (
-                <Select.Option key={system.id} value={system.id}>
-                  {system.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={4}>
-            <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
-              <ToolOutlined style={{ marginRight: 4 }} />
-              Loại thực hiện
-            </div>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Chọn loại thực hiện"
-              allowClear
-              value={selectedWorkType}
-              onChange={(v) => {
+              selectedSystem={selectedSystem}
+              onSystemChange={setSelectedSystem}
+              selectedWorkType={selectedWorkType}
+              onWorkTypeChange={(v) => {
                 setFocusTaskId(null)
                 setSelectedWorkType(v)
               }}
-              showSearch
-              filterOption={(input, option) =>
-                option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }
-            >
-              <Select.Option value={null}>Tất cả</Select.Option>
-              <Select.Option value="maintenance">Bảo trì</Select.Option>
-              <Select.Option value="incident">Sự cố</Select.Option>
-              <Select.Option value="construction">Thi công</Select.Option>
-              <Select.Option value="repair">Sửa chữa</Select.Option>
-              <Select.Option value="project">Dự án</Select.Option>
-            </Select>
-          </Col>
-          <Col xs={24} sm={12} md={8} lg={4}>
-            <div style={{ marginBottom: 6, fontSize: 12, color: '#666', fontWeight: 500 }}>
-              <FieldTimeOutlined style={{ marginRight: 4 }} />
-              Ngoài giờ
-            </div>
-            <Select
-              style={{ width: '100%' }}
-              value={selectedOvertimeFilter}
-              onChange={setSelectedOvertimeFilter}
-              options={OVERTIME_FILTER_OPTIONS}
+              selectedOvertimeFilter={selectedOvertimeFilter}
+              onOvertimeFilterChange={setSelectedOvertimeFilter}
+              categories={getCategories()}
+              zones={selectedCategory ? getZonesByCategory(selectedCategory) : getZones()}
+              buildings={getBuildingsForFilter().filter((b) => b && b.id)}
+              users={users}
+              systemTypes={systemTypes}
+              canEditOvertime={canEditOvertime && activeTab === 'employee'}
+              onSearch={fetchReportData}
+              onReset={handleReset}
+              onOpenOvertimeSettings={openOvertimeSettingsModal}
             />
-          </Col>
-          <Col xs={24} sm={24} md={24} lg={24} style={{ display: 'flex', alignItems: 'flex-end', paddingTop: 4 }}>
-            <Space>
-              <Button
-                type="primary"
-                icon={<SearchOutlined />}
-                onClick={fetchReportData}
-                className="btn-ripple"
-              >
-                Tìm kiếm
-              </Button>
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={handleReset}
-              >
-                Đặt lại
-              </Button>
-              {canEditOvertime && activeTab === 'employee' && (
-                <Button
-                  icon={<SettingOutlined />}
-                  onClick={openOvertimeSettingsModal}
-                  className="page-pill-btn btn-ripple"
-                >
-                  Cài đặt ngoài giờ
-                </Button>
-              )}
-            </Space>
-          </Col>
-        </Row>
-      </Card>
+          </div>
         )}
 
         <MaintenanceFilterDrawer
@@ -3368,6 +2852,7 @@ const Reports = () => {
             fetchReportData()
           }}
         >
+          <div className="ws-filter-section-head" style={{ marginBottom: 8 }}>Ưu tiên</div>
           <div className="mnt-m-filter-field">
             <label>Khoảng thời gian</label>
             <RangePicker
@@ -3388,45 +2873,7 @@ const Reports = () => {
             />
           </div>
           <div className="mnt-m-filter-field">
-            <label>Danh mục</label>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Chọn danh mục"
-              allowClear
-              value={selectedCategory}
-              onChange={setSelectedCategory}
-              showSearch
-              optionFilterProp="children"
-            >
-              <Select.Option value={null}>Tất cả</Select.Option>
-              {getCategories().map((category) => (
-                <Select.Option key={category.id} value={category.id}>
-                  {category.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </div>
-          <div className="mnt-m-filter-field">
-            <label>Khu vực</label>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Chọn khu vực"
-              allowClear
-              value={selectedZone}
-              onChange={setSelectedZone}
-              showSearch
-              optionFilterProp="children"
-            >
-              <Select.Option value={null}>Tất cả</Select.Option>
-              {(selectedCategory ? getZonesByCategory(selectedCategory) : getZones()).map((zone) => (
-                <Select.Option key={zone.id} value={zone.id}>
-                  {zone.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </div>
-          <div className="mnt-m-filter-field">
-            <label>Công trình</label>
+            <label style={{ color: '#0958d9' }}>Công trình</label>
             <Select
               style={{ width: '100%' }}
               placeholder="Chọn công trình"
@@ -3447,7 +2894,7 @@ const Reports = () => {
             </Select>
           </div>
           <div className="mnt-m-filter-field">
-            <label>Nhân viên</label>
+            <label style={{ color: '#237804' }}>Nhân viên</label>
             <Select
               style={{ width: '100%' }}
               placeholder="Chọn nhân viên"
@@ -3466,24 +2913,6 @@ const Reports = () => {
               {users.map((user) => (
                 <Select.Option key={user.id} value={user.id}>
                   {user.full_name}
-                </Select.Option>
-              ))}
-            </Select>
-          </div>
-          <div className="mnt-m-filter-field">
-            <label>Hệ thống</label>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Chọn hệ thống"
-              allowClear
-              value={selectedSystem}
-              onChange={setSelectedSystem}
-              showSearch
-            >
-              <Select.Option value={null}>Tất cả</Select.Option>
-              {systemTypes.map((system) => (
-                <Select.Option key={system.id} value={system.id}>
-                  {system.name}
                 </Select.Option>
               ))}
             </Select>
@@ -3508,6 +2937,71 @@ const Reports = () => {
               <Select.Option value="project">Dự án</Select.Option>
             </Select>
           </div>
+
+          <div className="ws-filter-section-head" style={{ margin: '12px 0 8px' }}>Tinh chỉnh</div>
+          <div className="mnt-m-filter-field">
+            <label>Danh mục</label>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn danh mục"
+              allowClear
+              value={selectedCategory}
+              onChange={(value) => {
+                setSelectedCategory(value)
+                setSelectedZone(null)
+                setSelectedBuilding(null)
+              }}
+              showSearch
+              optionFilterProp="children"
+            >
+              <Select.Option value={null}>Tất cả</Select.Option>
+              {getCategories().map((category) => (
+                <Select.Option key={category.id} value={category.id}>
+                  {category.name}
+                </Select.Option>
+              ))}
+            </Select>
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Khu vực</label>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn khu vực"
+              allowClear
+              value={selectedZone}
+              onChange={(value) => {
+                setSelectedZone(value)
+                setSelectedBuilding(null)
+              }}
+              showSearch
+              optionFilterProp="children"
+            >
+              <Select.Option value={null}>Tất cả</Select.Option>
+              {(selectedCategory ? getZonesByCategory(selectedCategory) : getZones()).map((zone) => (
+                <Select.Option key={zone.id} value={zone.id}>
+                  {zone.name}
+                </Select.Option>
+              ))}
+            </Select>
+          </div>
+          <div className="mnt-m-filter-field">
+            <label>Hệ thống</label>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn hệ thống"
+              allowClear
+              value={selectedSystem}
+              onChange={setSelectedSystem}
+              showSearch
+            >
+              <Select.Option value={null}>Tất cả</Select.Option>
+              {systemTypes.map((system) => (
+                <Select.Option key={system.id} value={system.id}>
+                  {system.name}
+                </Select.Option>
+              ))}
+            </Select>
+          </div>
           <div className="mnt-m-filter-field">
             <label>Ngoài giờ</label>
             <Select
@@ -3529,163 +3023,143 @@ const Reports = () => {
         bodyStyle={{ padding: isMobile ? 12 : 24 }}
       >
         <div>
-          {displayReportData.length > 0 ? (
+          {(displayReportData.length > 0
+            || (activeTab === 'employee'
+              && viewMode === WORK_SCHEDULE_VIEW_MODES.CARD
+              && [3, 7, 30].includes(activeQuickDateDays))) ? (
             <>
-              {!isMobile && activeTab === 'employee' && selectedRowKeys.length > 0 && (() => {
-                const selectedRows = (Array.isArray(displayReportData) ? displayReportData : []).filter((r) => r && selectedRowKeys.includes(r.id))
-                const canPauseSelection = selectionCanPause(selectedRows)
-                const canUnpauseSelection = selectionCanUnpause(selectedRows)
-                return (
-                <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <span style={{ color: '#666', fontSize: 13 }}>Đã chọn {selectedRowKeys.length} dòng</span>
-                  {canPauseSelection && (
-                  <Popconfirm
-                    title="Xác nhận tạm ngưng"
-                    description="Bạn có chắc muốn tạm ngưng các dòng đã chọn? Các ngày này sẽ không hiển thị trên In, Xuất PDF/Excel và Card Dashboard."
-                    onConfirm={handlePauseSelected}
-                    okText="Xác nhận"
-                    cancelText="Hủy"
-                    okButtonProps={{ loading: pauseLoading }}
-                    overlayStyle={{ maxWidth: '350px', textAlign: 'center' }}
-                    placement="top"
-                    overlayClassName="pause-confirm-popup"
-                  >
-                    <Button
-                      type="primary"
-                      icon={<PauseCircleOutlined />}
-                      loading={pauseLoading}
-                      className="page-pill-btn page-pill-btn-warning btn-ripple"
-                    >
-                      Tạm ngưng
-                    </Button>
-                  </Popconfirm>
-                  )}
-                  {canUnpauseSelection && (
-                  <Popconfirm
-                    title="Xác nhận xóa tạm ngừng"
-                    description="Các dòng đã chọn sẽ hiển thị lại bình thường trên Lịch công tác."
-                    onConfirm={handleUnpauseSelected}
-                    okText="Xác nhận"
-                    cancelText="Hủy"
-                    okButtonProps={{ loading: pauseLoading }}
-                    overlayStyle={{ maxWidth: '350px', textAlign: 'center' }}
-                    placement="top"
-                    overlayClassName="pause-confirm-popup"
-                  >
-                    <Button
-                      type="primary"
-                      icon={<PauseCircleOutlined />}
-                      loading={pauseLoading}
-                      className="page-pill-btn page-pill-btn-warning btn-ripple"
-                    >
-                      Xóa tạm ngừng
-                    </Button>
-                  </Popconfirm>
-                  )}
-                  {canEditOvertime && (
-                    <>
-                      <Button
-                        icon={<FieldTimeOutlined />}
-                        loading={overtimeLoading}
-                        className="page-pill-btn btn-ripple"
-                        onClick={openOvertimeNoteModal}
-                      >
-                        Ghi chú ngoài giờ
-                      </Button>
-                      <Popconfirm
-                        title="Xóa OT / ghi chú ngoài giờ"
-                        description="Xóa mọi OT trên dòng đã chọn — gồm ghi chú thủ công và OT tự động (CN / sau giờ HC). Ngày đó sẽ không còn gắn OT."
-                        onConfirm={handleCancelOvertimeSelected}
-                        okText="Xác nhận xóa"
-                        cancelText="Hủy"
-                        okButtonProps={{ danger: true, loading: overtimeLoading }}
-                      >
-                        <Button danger loading={overtimeLoading} className="page-pill-btn btn-ripple">
-                          Xóa ghi chú
-                        </Button>
-                      </Popconfirm>
-                    </>
-                  )}
-                  <span style={{ fontSize: 12, color: '#999' }}>
-                    Tạm ngừng / Xóa tạm ngừng: Bảo trì · Sự cố · Thi công · Sửa chữa · Dự án · Ghi chú TG + nghỉ linh động · CN: ngày nghỉ · T2–T7: tự nhận &lt;{scheduleConfig.businessHourStart}h hoặc ≥ ngưỡng sau HC · Đội ngoài: không gắn OT
-                  </span>
+              {activeTab === 'employee' && (
+                <ScheduleKpiRow stats={stats} isMobile={isMobile} />
+              )}
+              {activeTab === 'employee' && (
+                <div className="ws-view-toolbar">
+                  <span className="ws-view-toolbar-label">Hiển thị</span>
+                  <Segmented
+                    size="small"
+                    value={viewMode}
+                    onChange={setViewMode}
+                    options={[
+                      {
+                        label: 'Thẻ',
+                        value: WORK_SCHEDULE_VIEW_MODES.CARD,
+                        icon: <AppstoreOutlined />,
+                      },
+                      {
+                        label: 'Danh sách',
+                        value: WORK_SCHEDULE_VIEW_MODES.LIST,
+                        icon: <UnorderedListOutlined />,
+                      },
+                    ]}
+                  />
                 </div>
+              )}
+              {!isMobile && activeTab === 'employee' && selectedRowKeys.length > 0 && canEditOvertime && (
+                <div className="ws-selection-bar">
+                  <span style={{ color: '#666', fontSize: 13 }}>Đã chọn {selectedRowKeys.length} dòng</span>
+                  <Button
+                    icon={<FieldTimeOutlined />}
+                    loading={overtimeLoading}
+                    className="page-pill-btn btn-ripple"
+                    onClick={openOvertimeNoteModal}
+                  >
+                    Ghi chú ngoài giờ
+                  </Button>
+                  <Popconfirm
+                    title="Xóa OT / ghi chú ngoài giờ"
+                    description="Xóa mọi OT trên dòng đã chọn — gồm ghi chú thủ công và OT tự động (CN / sau giờ HC). Ngày đó sẽ không còn gắn OT."
+                    onConfirm={handleCancelOvertimeSelected}
+                    okText="Xác nhận xóa"
+                    cancelText="Hủy"
+                    okButtonProps={{ danger: true, loading: overtimeLoading }}
+                  >
+                    <Button danger loading={overtimeLoading} className="page-pill-btn btn-ripple">
+                      Xóa ghi chú
+                    </Button>
+                  </Popconfirm>
+                </div>
+              )}
+              {(() => {
+                const isCardView = viewMode === WORK_SCHEDULE_VIEW_MODES.CARD
+                // Card nhiều ngày: lấy toàn bộ dữ liệu trong khoảng — không cắt theo trang (tránh chỉ còn ~3 ngày)
+                const sortedEmployee = activeTab === 'employee'
+                  ? [...displayReportData].sort(
+                    (a, b) => (dayjs(b.execution_date).valueOf() || 0) - (dayjs(a.execution_date).valueOf() || 0),
+                  )
+                  : null
+                const fillDayGroups = isCardView
+                  && activeTab === 'employee'
+                  && [3, 7, 30].includes(activeQuickDateDays)
+                const pageItems = activeTab === 'employee'
+                  ? (isCardView
+                    ? sortedEmployee
+                    : sortedEmployee.slice(
+                      (pagination.current - 1) * pagination.pageSize,
+                      pagination.current * pagination.pageSize,
+                    ))
+                  : displayReportData.slice(
+                    (pagination.current - 1) * pagination.pageSize,
+                    pagination.current * pagination.pageSize,
+                  )
+
+                if (activeTab === 'employee' && isCardView) {
+                  if (isMobile) {
+                    return (
+                      <ScheduleMobileList
+                        items={pageItems}
+                        loading={loading}
+                        onView={handleViewScheduleMobile}
+                        onEdit={handleEditEmployees}
+                      />
+                    )
+                  }
+                  return (
+                    <ScheduleDesktopList
+                      items={pageItems}
+                      loading={loading}
+                      selectedRowKeys={canEditOvertime ? selectedRowKeys : []}
+                      onSelectionChange={canEditOvertime ? setSelectedRowKeys : undefined}
+                      onView={handleViewScheduleMobile}
+                      onEdit={handleEditEmployees}
+                      dateRange={dateRange}
+                      fillEmptyDays={fillDayGroups}
+                    />
+                  )
+                }
+
+                // Danh sách (table) — desktop & mobile
+                return (
+                  <Table
+                    className="work-schedule-table"
+                    columns={getReportColumns()}
+                    dataSource={pageItems}
+                    rowKey="id"
+                    loading={loading}
+                    sticky={isMobile ? false : { offsetHeader: 64 }}
+                    pagination={false}
+                    tableLayout="fixed"
+                    size="small"
+                    scroll={isMobile ? { x: 980 } : undefined}
+                    onRow={(record) => ({
+                      onClick: () => handleViewScheduleMobile(record),
+                      style: { cursor: 'pointer' },
+                    })}
+                    rowSelection={
+                      !isMobile && activeTab === 'employee' && canEditOvertime
+                        ? {
+                            selectedRowKeys,
+                            onChange: setSelectedRowKeys,
+                          }
+                        : null
+                    }
+                  />
                 )
               })()}
-              {activeTab === 'employee' && (
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: 16,
-                    marginBottom: 12,
-                    fontSize: 13,
-                    color: 'rgba(0,0,0,0.65)',
-                  }}
-                >
-                  <span>Tổng lịch: <strong>{stats.totalSchedules ?? 0}</strong></span>
-                  <span>Ngoài giờ: <strong style={{ color: '#722ed1' }}>{stats.totalOvertime ?? 0}</strong></span>
-                  <span>Nhân viên: <strong>{stats.totalEmployees ?? 0}</strong></span>
-                  <span>Công trình: <strong>{stats.totalBuildings ?? 0}</strong></span>
-                  <span>Hệ thống: <strong>{stats.totalSystems ?? 0}</strong></span>
-                </div>
-              )}
-              {isMobile ? (
-                <ScheduleMobileList
-                  items={
-                    activeTab === 'employee'
-                      ? [...displayReportData]
-                          .sort((a, b) => (dayjs(b.execution_date).valueOf() || 0) - (dayjs(a.execution_date).valueOf() || 0))
-                          .slice(
-                            (pagination.current - 1) * pagination.pageSize,
-                            pagination.current * pagination.pageSize
-                          )
-                      : displayReportData.slice(
-                          (pagination.current - 1) * pagination.pageSize,
-                          pagination.current * pagination.pageSize
-                        )
-                  }
-                  loading={loading}
-                  onView={handleViewScheduleMobile}
-                  onEdit={handleEditEmployees}
-                />
-              ) : (
-              <Table
-                className="work-schedule-table"
-                columns={getReportColumns()}
-                dataSource={
-                  activeTab === 'employee'
-                    ? [...displayReportData]
-                        .sort((a, b) => (dayjs(b.execution_date).valueOf() || 0) - (dayjs(a.execution_date).valueOf() || 0))
-                        .slice(
-                          (pagination.current - 1) * pagination.pageSize,
-                          pagination.current * pagination.pageSize
-                        )
-                    : displayReportData.slice(
-                        (pagination.current - 1) * pagination.pageSize,
-                        pagination.current * pagination.pageSize
-                      )
-                }
-                rowKey="id"
-                loading={loading}
-                sticky={{ offsetHeader: 64 }}
-                pagination={false}
-                tableLayout="fixed"
-                size="small"
-                rowSelection={
-                  activeTab === 'employee'
-                    ? {
-                        selectedRowKeys,
-                        onChange: setSelectedRowKeys,
-                        getCheckboxProps: (record) => ({
-                          disabled: record.source === 'repair', // Không cho xóa repair từ đây
-                        }),
-                      }
-                    : null
-                }
-              />
-              )}
-              {/* Thanh phân trang tùy chỉnh */}
+              {/* Thanh phân trang — ẩn khi card nhóm theo ngày (đã hiện đủ khoảng 3/7/30) */}
+              {!(
+                activeTab === 'employee'
+                && viewMode === WORK_SCHEDULE_VIEW_MODES.CARD
+                && [3, 7, 30].includes(activeQuickDateDays)
+              ) && (
               <div
                 style={{
                   display: 'flex',
@@ -3737,6 +3211,14 @@ const Reports = () => {
                   </Button>
                 </Space>
               </div>
+              )}
+              {activeTab === 'employee'
+                && viewMode === WORK_SCHEDULE_VIEW_MODES.CARD
+                && [3, 7, 30].includes(activeQuickDateDays) && (
+                <div style={{ marginTop: 12, textAlign: 'right', color: 'rgba(0,0,0,0.55)', fontSize: 13 }}>
+                  {activeQuickDateDays} ngày · {displayReportData.length} lịch
+                </div>
+              )}
             </>
           ) : (
             <Empty

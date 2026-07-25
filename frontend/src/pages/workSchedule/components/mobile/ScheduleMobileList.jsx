@@ -7,93 +7,24 @@ import {
   TeamOutlined,
   ToolOutlined,
 } from '@ant-design/icons'
-import dayjs from 'dayjs'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
-import { formatNameWithShift } from '../../../assignments/staffingUtils'
-import { formatDateRange } from '../../../../utils/constructionWorkDisplayUtils'
 import {
   STATUS_COLORS,
   STATUS_LABELS,
   WORK_TYPE_COLORS,
   WORK_TYPE_LABELS,
 } from '../../constants'
-
-const STATUS_BORDER = {
-  completed: '#52c41a',
-  done: '#52c41a',
-  returned: '#52c41a',
-  accepted: '#52c41a',
-  in_progress: '#1677ff',
-  active: '#1677ff',
-  received: '#13c2c2',
-  pending: '#faad14',
-  paused: '#fa8c16',
-  cancelled: '#bfbfbf',
-  planning: '#d9d9d9',
-  pending_acceptance: '#faad14',
-  closed: '#bfbfbf',
-}
-
-/** Extract employee display names — mirrors getReportColumns extractEmployeeNames */
-function extractEmployeeNames(record) {
-  const userNamesArray = record.user_names || []
-  if (Array.isArray(userNamesArray) && userNamesArray.length > 0) {
-    return userNamesArray
-      .map((u) => {
-        if (typeof u === 'object' && u !== null && u.user_name) {
-          return formatNameWithShift(u.user_name, u.shift)
-        }
-        if (typeof u === 'string' && u.trim()) return u.trim()
-        return null
-      })
-      .filter(Boolean)
-  }
-  if (record.user_name && typeof record.user_name === 'string') {
-    return record.user_name.split(',').map((n) => n.trim()).filter(Boolean)
-  }
-  return []
-}
-
-/** Date label — mirrors Thời gian column in getReportColumns */
-function formatScheduleDate(record) {
-  const date = record.execution_date
-  if (!date) return '—'
-  const showTime =
-    record.work_type === 'incident'
-    || record.work_type === 'repair'
-    || record.work_type === 'maintenance'
-    || record.work_type === 'construction'
-    || record.work_type === 'project'
-  const startDt = record.incident_execution_datetime || (showTime ? record.execution_date : null)
-  const endDt = record.incident_end_datetime || (showTime ? record.end_date : null)
-  const hasTime =
-    showTime
-    && (startDt || endDt)
-    && (String(startDt || '').includes('T') || String(endDt || '').includes('T'))
-  if (hasTime) return formatDateRange(startDt || date, endDt)
-  return dayjs(date).format('DD/MM/YYYY')
-}
-
-function systemsLabel(record) {
-  const systems =
-    Array.isArray(record.system_type_names) && record.system_type_names.length
-      ? record.system_type_names
-      : (record.system_type_name ? [record.system_type_name] : [])
-  return systems.length ? systems.join(', ') : null
-}
-
-function dotsLabel(record) {
-  const dots =
-    Array.isArray(record.so_thu_tu_dot_list) && record.so_thu_tu_dot_list.length > 0
-      ? record.so_thu_tu_dot_list
-      : (record.so_thu_tu_dot != null ? [record.so_thu_tu_dot] : [])
-  if (!dots.length) return null
-  return dots.length === 1 ? `Đợt ${dots[0]}` : `Đợt ${dots.join(',')}`
-}
+import {
+  STATUS_BORDER,
+  dotsLabel,
+  extractEmployeeNames,
+  formatScheduleDate,
+  systemsLabel,
+} from '../../utils/scheduleDisplayHelpers'
 
 /**
  * Mobile card list for Lịch công tác (employee report rows).
- * Field mapping aligned with displayReportData / getReportColumns.
+ * Field mapping aligned with displayReportData / ScheduleDesktopList.
  */
 const ScheduleMobileList = ({
   items = [],
@@ -106,7 +37,7 @@ const ScheduleMobileList = ({
   }
 
   return (
-    <div className="mnt-m-card-list">
+    <div className="mnt-m-card-list ws-mobile-list">
       {items.map((record) => {
         const names = extractEmployeeNames(record)
         const status = record.status || 'pending'
@@ -141,8 +72,15 @@ const ScheduleMobileList = ({
                 {STATUS_LABELS[status] || status}
               </Tag>
             </div>
-            <div className="mnt-m-card-subtitle">
-              <TeamOutlined /> {names.length ? names.join(', ') : 'Chưa phân công'}
+            <div className="mnt-m-card-subtitle ws-mobile-staff">
+              <TeamOutlined />
+              <span>
+                {names.length
+                  ? names.length <= 3
+                    ? names.join(', ')
+                    : `${names.slice(0, 3).join(', ')} +${names.length - 3}`
+                  : 'Chưa phân công'}
+              </span>
             </div>
             <div className="mnt-m-card-meta">
               <span>
