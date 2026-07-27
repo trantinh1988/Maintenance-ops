@@ -3771,12 +3771,13 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         # Hỗ trợ alias param ngày cho FE cũ/mới
         # - start_date/end_date (chuẩn)
         # - receive_date_from/receive_date_to (legacy)
+        # Dùng __date: FE gửi YYYY-MM-DD; so sánh DateTime trực tiếp sẽ cắt tại 00:00.
         start_date = self.request.query_params.get('start_date') or self.request.query_params.get('receive_date_from')
         end_date = self.request.query_params.get('end_date') or self.request.query_params.get('receive_date_to')
         if start_date:
-            queryset = queryset.filter(receive_date__gte=start_date)
+            queryset = queryset.filter(receive_date__date__gte=start_date)
         if end_date:
-            queryset = queryset.filter(receive_date__lte=end_date)
+            queryset = queryset.filter(receive_date__date__lte=end_date)
 
         status_param = self.request.query_params.get('status')
         if status_param:
