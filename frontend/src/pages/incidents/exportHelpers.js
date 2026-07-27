@@ -3,6 +3,7 @@ import dayjs from 'dayjs'
 import {
   openStyledListReportPrint,
   exportStyledListExcel,
+  exportStyledDetailExcel,
   buildSummaryTablesHtml,
 } from '../../utils/listReportKit'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../../utils/reportLogo'
@@ -227,49 +228,86 @@ export async function printIncidentDetail(incident) {
   message.success('Đang mở cửa sổ in')
 }
 
-/** Xuất Excel (CSV) nhanh cho 1 phiếu sự cố. */
+/** Xuất Excel phiếu sự cố — bố cục section giống In/PDF. */
 export async function exportIncidentDetailExcel(incident) {
   if (!incident) return
-  const handlerName = incident.leader_name || resolveIncidentHandlerName(incident) || ''
-  const assigneeNames = Array.isArray(incident.assignee_names) ? incident.assignee_names : []
-  const headers = [
-    'Mã Sự Cố', 'Công trình', 'Địa chỉ', 'Hệ thống', 'Mô tả lỗi',
-    'Người liên hệ', 'Số điện thoại', 'Người phụ trách', 'Nhân viên',
-    'Thời gian bắt đầu', 'Thời gian kết thúc', 'Trạng thái', 'Mức độ',
-    'Nguyên nhân', 'Giải pháp',
+  const handlerName = incident.leader_name || resolveIncidentHandlerName(incident) || '—'
+  const assigneeNames = Array.isArray(incident.assignee_names)
+    ? incident.assignee_names.filter(Boolean)
+    : []
+  const isCompleted = ['resolved', 'closed'].includes(incident.status)
+  const executionRange = incident.execution_start
+    ? `${formatDateTime(incident.execution_start)}${
+      incident.execution_end ? ` — ${formatDateTime(incident.execution_end)}` : ''
+    }`
+    : '—'
+
+  const sections = [
+    {
+      title: 'Thông tin chung',
+      fields: [
+        ['Mã Sự Cố', incident.title || `#${incident.id}`],
+        ['Trạng thái', labelIncidentStatus(incident.status) || '—'],
+        ['Mức độ', labelIncidentPriority(incident.priority) || '—'],
+        ['Báo lúc', formatDateTime(incident.reported_at)],
+      ],
+    },
+    {
+      title: 'Thông tin sự cố',
+      fields: [
+        ['Công trình', incident.building_name || '—'],
+        ['Hệ thống', incident.system_type_name || '—'],
+        ['Địa chỉ', incident.address || '—'],
+        ['Người liên hệ', incident.contact_person || '—'],
+        ['Số điện thoại', incident.contact_phone || '—'],
+        ['Mô tả lỗi', incident.error_description || '—'],
+      ],
+    },
+    {
+      title: 'Phân công thực hiện',
+      fields: [
+        ['Người phụ trách', handlerName],
+        ['Nhân viên', assigneeNames.join(', ') || '—'],
+        ['Thời gian thực hiện', executionRange],
+      ],
+    },
   ]
-  const row = [
-    incident.title || `#${incident.id}`,
-    incident.building_name || '',
-    incident.address || '',
-    incident.system_type_name || '',
-    incident.error_description || '',
-    incident.contact_person || '',
-    incident.contact_phone || '',
-    handlerName,
-    assigneeNames.join(', '),
-    incident.execution_start ? dayjs(incident.execution_start).format('DD/MM/YYYY HH:mm') : '',
-    incident.execution_end ? dayjs(incident.execution_end).format('DD/MM/YYYY HH:mm') : '',
-    labelIncidentStatus(incident.status),
-    labelIncidentPriority(incident.priority),
-    incident.root_cause || '',
-    incident.solution || '',
-  ]
-  const csvContent = [
-    '"CHI TIẾT SỰ CỐ"',
-    headers.join(','),
-    row.map((cell) => `"${String(cell).replace(/"/g, '""').replace(/\n/g, ' ')}"`).join(','),
-  ].join('\n')
-  const blob = new Blob([`\ufeff${csvContent}`], { type: 'text/csv;charset=utf-8;' })
-  const link = document.createElement('a')
-  const url = URL.createObjectURL(blob)
-  link.setAttribute('href', url)
-  link.setAttribute(
-    'download',
-    `Chi_tiet_su_co_${incident.id}_${dayjs().format('YYYYMMDD_HHmmss')}.csv`,
-  )
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  message.success('Xuất file Excel thành công!')
+
+  if (isCompleted) {
+    sections.push({
+      title: 'Kết quả xử lý',
+      fields: [
+        ...(incident.root_cause
+          ? [['Nguyên nhân', incident.root_cause]]
+          : []),
+        ['Giải pháp', incident.solution || '—'],
+      ],
+    })
+  }
+
+  sections.push({
+    title: 'Chữ ký xác nhận',
+    fields: [
+      ['Người báo sự cố', ''],
+      ['Người phụ trách', ''],
+      ['Khách hàng xác nhận', ''],
+    ],
+  })
+
+  try {
+    const codeSafe = String(incident.title || incident.id || 'su_co')
+      .replace(/[^\w\-]+/g, '_')
+      .slice(0, 40)
+    await exportStyledDetailExcel({
+      title: `PHIẾU SỰ CỐ — ${incident.title || `#${incident.id}`}`,
+      filenamePrefix: `Phieu_Su_Co_${codeSafe}`,
+      sections,
+      footnote:
+        'Phiếu xuất từ hệ thống — không thay thế biên bản bàn giao pháp lý khi có yêu cầu riêng.',
+    })
+    message.success('Đã xuất Excel phiếu sự cố')
+  } catch (error) {
+    console.error(error)
+    message.error('Lỗi khi xuất file Excel')
+  }
 }

@@ -12,7 +12,9 @@ import {
 } from 'antd'
 import {
   EditOutlined,
+  FileExcelOutlined,
   FilePdfOutlined,
+  PrinterOutlined,
   TeamOutlined,
   ToolOutlined,
   UserOutlined,
@@ -26,6 +28,7 @@ import {
 } from '../../../constants/incidentRepairLabels'
 import { formatDateTime, resolveIncidentHandlerName } from '../utils'
 import { openIncidentConfirmationPdf } from '../openConfirmationPdf'
+import { printIncidentDetail, exportIncidentDetailExcel } from '../exportHelpers'
 import IncidentAssignmentTimeline from './IncidentAssignmentTimeline'
 import IncidentTransferHistory from './IncidentTransferHistory'
 
@@ -131,7 +134,32 @@ export default function IncidentDetailDrawer({
       width={isMobile ? '100%' : 640}
       className="incident-detail-drawer mnt-form-drawer"
       extra={(
-        <Space>
+        <Space wrap>
+          {isCompleted && incident && (
+            <>
+              <Button
+                size="small"
+                icon={<PrinterOutlined />}
+                onClick={() => printIncidentDetail(incident)}
+              >
+                In
+              </Button>
+              <Button
+                size="small"
+                icon={<FileExcelOutlined />}
+                onClick={() => exportIncidentDetailExcel(incident)}
+              >
+                Excel
+              </Button>
+              <Button
+                size="small"
+                icon={<FilePdfOutlined />}
+                onClick={() => printIncidentDetail(incident)}
+              >
+                PDF
+              </Button>
+            </>
+          )}
           {canEdit && incident && (
             <Tooltip title="Sửa">
               <Button icon={<EditOutlined />} onClick={() => onEdit?.(incident)}>
