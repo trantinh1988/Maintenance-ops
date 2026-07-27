@@ -97,7 +97,7 @@ export const NAVIGATION_TREE = [
       },
       {
         key: 'equipment',
-        label: 'Danh sách thiết bị',
+        label: 'Thiết bị bảo trì',
         path: '/equipment',
         iconName: 'ToolOutlined',
         module: 'equipment',
@@ -115,7 +115,7 @@ export const NAVIGATION_TREE = [
       },
       {
         key: 'maintenance_reports',
-        label: 'Quản lý Biên Bản',
+        label: 'Biên bản bảo trì',
         path: '/maintenance/reports',
         iconName: 'FileOutlined',
         module: 'maintenance_reports',

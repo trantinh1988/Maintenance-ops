@@ -40,9 +40,9 @@ TYPE_EMPLOYEE = 'Nhân viên'
 TYPE_LEAVE = 'Nghỉ phép'
 TYPE_SCHEDULE = 'Lịch công tác'
 TYPE_MAINT_HISTORY = 'Lịch sử bảo trì'
-TYPE_MAINT_REPORT = 'Quản lý biên bản'
+TYPE_MAINT_REPORT = 'Biên bản bảo trì'
 TYPE_MAINT_BUILDING = 'Công trình bảo trì'
-TYPE_EQUIPMENT = 'Thiết bị'
+TYPE_EQUIPMENT = 'Thiết bị bảo trì'
 TYPE_WARRANTY = 'Công trình bảo hành'
 TYPE_INCIDENT_TASK = 'Công việc sự cố'
 TYPE_MATERIAL = 'Vật tư'
@@ -752,7 +752,7 @@ def _collect_maint_history(user, since: Optional[datetime]) -> list[dict]:
 
 
 def _collect_maint_reports(user, since: Optional[datetime]) -> list[dict]:
-    """Quản lý biên bản — MaintenanceReport."""
+    """Biên bản bảo trì — MaintenanceReport."""
     qs = MaintenanceReport.objects.select_related(
         'plan_item__plan__schedule__building',
         'plan_item__plan__schedule__system_type',
@@ -830,7 +830,7 @@ def _collect_maint_buildings(user, since: Optional[datetime]) -> list[dict]:
 
 
 def _collect_equipment(user, since: Optional[datetime]) -> list[dict]:
-    """Danh sách thiết bị."""
+    """Thiết bị bảo trì."""
     qs = Equipment.objects.select_related('building', 'system_type')
     qs = _filter_updated(qs, since)
     qs = qs.annotate(

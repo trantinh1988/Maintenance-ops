@@ -58,7 +58,7 @@ export function resolvePageTitle(pathname) {
 const ROUTE_ENTRIES = [
   { path: '/maintenance/warranty-projects', title: 'Công Trình Bảo Hành' },
   { path: '/maintenance/history', title: 'Lịch Sử Bảo Trì' },
-  { path: '/maintenance/reports', title: 'Quản lý Biên Bản' },
+  { path: '/maintenance/reports', title: 'Biên bản bảo trì' },
   { path: '/maintenance/overview', title: 'Tổng quan bảo trì' },
   { path: '/maintenance/projects', title: 'Kế hoạch bảo trì' },
   { path: '/maintenance', title: 'Quản Lý Bảo Trì' },
@@ -94,7 +94,7 @@ const ROUTE_ENTRIES = [
   { path: '/buildings/list', title: 'Công Trình Bảo Trì' },
   { path: '/buildings', title: 'Công Trình Bảo Trì' },
   { path: '/projects', title: 'Dự án' },
-  { path: '/equipment', title: 'Danh sách thiết bị' },
+  { path: '/equipment', title: 'Thiết bị bảo trì' },
   { path: '/backup', title: 'Backup' },
   { path: '/log', title: 'Log' },
 ].sort((a, b) => b.path.length - a.path.length)

@@ -2886,7 +2886,7 @@ const MaintenancePage = () => {
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-buildings btn-ripple">
                   <HomeOutlined />
-                  <span>Danh sách công trình</span>
+                  <span>Thời hạn hợp đồng</span>
                   <Badge count={uniqueBuildingsCount} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
                 </div>
               ),
