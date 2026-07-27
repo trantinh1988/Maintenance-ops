@@ -136,9 +136,18 @@ export function canAccessPath(user, pathname) {
     if (pathname.startsWith('/projects')) {
       return hasPermission(user, 'projects', 'view')
     }
+    // Sửa chữa + tab Doanh thu: vào /repairs nếu có quyền repairs hoặc repairs_revenue
+    if (pathname === '/repairs' || pathname.startsWith('/repairs/')) {
+      return canViewModule(user, 'repairs') || canViewModule(user, 'repairs_revenue')
+    }
     const module = resolveModuleForPath(pathname)
     if (!module) return true
-    return canViewModule(user, module)
+    if (canViewModule(user, module)) return true
+    // Legacy: role chỉ có module Công việc sự cố cũ → vẫn vào trang Sự cố
+    if (module === 'incidents' && canViewModule(user, 'assignments_incidents')) {
+      return true
+    }
+    return false
   }
 
   if (FULL_ACCESS_ROLES.includes(user.role)) return true

@@ -144,7 +144,7 @@ export const NAVIGATION_TREE = [
   },
   {
     key: 'incidents-group',
-    label: 'Sự cố - Sửa chữa',
+    label: 'Bảo trì & Sửa chữa',
     iconName: 'AlertOutlined',
     menuKey: '/incidents-repairs',
     children: [
@@ -158,13 +158,22 @@ export const NAVIGATION_TREE = [
         routes: ['/incidents-repairs', '/incidents-repairs/overview'],
       },
       {
+        key: 'assignments_maintenance',
+        label: 'Bảo trì',
+        path: '/assignments/add',
+        iconName: 'CalendarOutlined',
+        module: 'assignments_maintenance',
+        actions: CRUD_ACTIONS,
+        routes: ['/assignments', '/assignments/add'],
+      },
+      {
         key: 'incidents',
         label: 'Sự cố',
         path: '/incidents',
         iconName: 'AlertOutlined',
         module: 'incidents',
         actions: CRUD_ACTIONS,
-        routes: ['/incidents', '/incidents/list'],
+        routes: ['/incidents', '/incidents/list', '/assignments/list'],
       },
       {
         key: 'repairs',
@@ -175,40 +184,16 @@ export const NAVIGATION_TREE = [
         actions: CRUD_ACTIONS,
         routes: ['/repairs'],
       },
+      // Tab "Doanh thu" trong trang Sửa chữa — giữ module quyền, ẩn khỏi sidebar
       {
         key: 'repairs_revenue',
-        label: 'Doanh thu sửa chữa',
-        path: '/repairs/revenue',
+        label: 'Doanh thu',
+        path: '/repairs?tab=revenue',
         iconName: 'BarChartOutlined',
         module: 'repairs_revenue',
         actions: CRUD_ACTIONS,
         routes: ['/repairs/revenue'],
-      },
-    ],
-  },
-  {
-    key: 'assignments-group',
-    label: 'Điều phối công việc',
-    iconName: 'TeamOutlined',
-    menuKey: '/assignments',
-    children: [
-      {
-        key: 'assignments_maintenance',
-        label: 'Công việc bảo trì',
-        path: '/assignments/add',
-        iconName: 'CalendarOutlined',
-        module: 'assignments_maintenance',
-        actions: CRUD_ACTIONS,
-        routes: ['/assignments', '/assignments/add'],
-      },
-      {
-        key: 'assignments_incidents',
-        label: 'Công việc sự cố',
-        path: '/assignments/list',
-        iconName: 'UnorderedListOutlined',
-        module: 'assignments_incidents',
-        actions: CRUD_ACTIONS,
-        routes: ['/assignments/list'],
+        menuHidden: true,
       },
     ],
   },
@@ -429,7 +414,7 @@ export function flattenPermissionModules(tree = derivePermissionMatrixTree()) {
 export function buildSidebarMenuItems(nodes = NAVIGATION_TREE, opts = {}) {
   const { includeAdminOnly = true, resolveIcon } = opts
   return nodes
-    .filter((node) => !node.hidden)
+    .filter((node) => !node.hidden && !node.menuHidden)
     .filter((node) => includeAdminOnly || !node.adminOnly)
     .map((node) => {
       if (node.children?.length) {

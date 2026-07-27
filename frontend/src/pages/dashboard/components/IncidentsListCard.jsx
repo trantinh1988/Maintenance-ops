@@ -7,6 +7,7 @@ import {
   INCIDENT_PRIORITY_COLORS,
   getIncidentStatusLabel,
   getIncidentPriorityLabel,
+  getScheduleTaskStatusDisplay,
 } from '../utils/statusLabels'
 
 const IncidentsListCard = ({ items = [], loading, onItemClick }) => {
@@ -37,12 +38,13 @@ const IncidentsListCard = ({ items = [], loading, onItemClick }) => {
           dataSource={items}
           renderItem={(item) => {
             const createdAt = item?.created_at || item?.reported_at || null
+            const { borderColor } = getScheduleTaskStatusDisplay('incident', item.status)
             return (
               <List.Item
                 className="dashboard-list-item"
                 style={{
-                  borderLeft: '4px solid #ff4d4f',
-                  background: 'linear-gradient(90deg, #ff4d4f08 0%, #fff 100%)',
+                  borderLeft: `4px solid ${borderColor}`,
+                  background: `linear-gradient(90deg, ${borderColor}08 0%, #fff 100%)`,
                 }}
                 onClick={() => onItemClick?.(item.id)}
               >
@@ -57,6 +59,19 @@ const IncidentsListCard = ({ items = [], loading, onItemClick }) => {
                       <div style={{ fontSize: 13, color: '#666', marginBottom: 4 }}>
                         {item.building_name || '-'}
                         {item.system_type_name ? ` • ${item.system_type_name}` : ''}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: '#555',
+                          marginBottom: 4,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                        title={item.error_description || item.description || undefined}
+                      >
+                        Mô tả: {item.error_description || item.description || '-'}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         {item.status && (
@@ -81,7 +96,7 @@ const IncidentsListCard = ({ items = [], loading, onItemClick }) => {
           }}
         />
       ) : (
-        <Empty description="Không có sự cố đang mở / đang xử lý" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        <Empty description="Không có sự cố" image={Empty.PRESENTED_IMAGE_SIMPLE} />
       )}
     </Card>
   )

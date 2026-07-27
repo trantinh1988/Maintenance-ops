@@ -7,10 +7,15 @@ export const LOGIN_FORM_SUBTITLE = 'Vui lòng đăng nhập vào hệ thống'
 /**
  * Text hiển thị trên header app (không có dấu |).
  * @param {string} pathname
+ * @param {string} [search]
  * @returns {string}
  */
-export function resolvePageHeading(pathname) {
+export function resolvePageHeading(pathname, search = '') {
   if (!pathname || pathname === '/') return HOME_PAGE_HEADING
+  if (pathname === '/repairs' || pathname.startsWith('/repairs/')) {
+    const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
+    if (params.get('tab') === 'revenue') return 'Doanh thu'
+  }
   return resolvePageTitle(pathname) ?? APP_TITLE
 }
 
@@ -57,18 +62,17 @@ const ROUTE_ENTRIES = [
   { path: '/maintenance/overview', title: 'Tổng quan bảo trì' },
   { path: '/maintenance/projects', title: 'Kế hoạch bảo trì' },
   { path: '/maintenance', title: 'Quản Lý Bảo Trì' },
-  { path: '/incidents-repairs/overview', title: 'Tổng quan Sự cố - Sửa chữa' },
-  { path: '/incidents-repairs', title: 'Tổng quan Sự cố - Sửa chữa' },
+  { path: '/incidents-repairs/overview', title: 'Tổng quan Bảo trì & Sửa chữa' },
+  { path: '/incidents-repairs', title: 'Tổng quan Bảo trì & Sửa chữa' },
   { path: '/incidents/list', title: 'Sự cố' },
   { path: '/incidents', title: 'Sự cố' },
-  { path: '/repairs/revenue', title: 'Doanh thu sửa chữa' },
+  { path: '/repairs/revenue', title: 'Doanh thu' },
   { path: '/repairs', title: 'Sửa chữa' },
   { path: '/construction-mgmt/overview', title: 'Tổng quan công trình' },
   { path: '/construction-mgmt', title: 'Tổng quan công trình' },
   { path: '/assignments/construction', title: 'Hạng mục nhỏ' },
-  { path: '/assignments/list', title: 'Công việc đột xuất (sự cố)' },
-  { path: '/assignments/add', title: 'Công việc định kỳ (bảo trì)' },
-  { path: '/assignments', title: 'Điều phối công việc' },
+  { path: '/assignments/add', title: 'Bảo trì' },
+  { path: '/assignments', title: 'Bảo trì' },
   { path: '/reports/maintenance-completed', title: 'Lịch công tác' },
   { path: '/reports/maintenance-pending', title: 'Lịch công tác' },
   { path: '/reports/equipment', title: 'Lịch công tác' },

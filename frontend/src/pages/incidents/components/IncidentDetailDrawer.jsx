@@ -1,16 +1,20 @@
+import { useMemo, useState } from 'react'
 import {
   Alert,
   Button,
+  Collapse,
   Descriptions,
   Drawer,
   Space,
   Spin,
   Tag,
   Tooltip,
+  message,
 } from 'antd'
 import {
   EditOutlined,
-  SwapOutlined,
+  FilePdfOutlined,
+  TeamOutlined,
   ToolOutlined,
   UserOutlined,
 } from '@ant-design/icons'
@@ -22,8 +26,23 @@ import {
   labelIncidentStatus,
 } from '../../../constants/incidentRepairLabels'
 import { formatDateTime, resolveIncidentHandlerName } from '../utils'
+import { openIncidentConfirmationPdf } from '../openConfirmationPdf'
 import IncidentAssignmentTimeline from './IncidentAssignmentTimeline'
 import IncidentTransferHistory from './IncidentTransferHistory'
+
+function staffNamesFromDailyPool(incident) {
+  // Nhân viên = người thực hiện trên lưới Phân công theo ngày (có thể trùng Người phụ trách)
+  const ids = Array.isArray(incident?.assigned_user_ids) ? incident.assigned_user_ids : []
+  const names = Array.isArray(incident?.assignee_names) ? incident.assignee_names : []
+
+  if (ids.length && names.length) {
+    return ids
+      .map((uid, i) => names[i] || null)
+      .filter((name) => Boolean(name && String(name).trim()))
+  }
+
+  return names.filter((n) => Boolean(n && String(n).trim()))
+}
 
 export default function IncidentDetailDrawer({
   open,
@@ -37,12 +56,75 @@ export default function IncidentDetailDrawer({
   onClearTransferNotice,
 }) {
   const isMobile = useIsMobile()
+  const [openingPdf, setOpeningPdf] = useState(false)
   const equipmentList = incident?.equipment_list || []
   const handlerName = resolveIncidentHandlerName(incident)
+    || incident?.leader_name
+  const assigneeNames = useMemo(
+    () => staffNamesFromDailyPool(incident),
+    [incident],
+  )
   const isCompleted =
     ['resolved', 'closed'].includes(incident?.status)
     || incident?.urgent_work_status === 'completed'
-  const canTransfer = canEdit && incident && onTransfer && !isCompleted
+  const canAssign = canEdit && incident && onTransfer && !isCompleted
+  const hasConfirmationPdf = Boolean(
+    incident?.customer_confirmation_pdf
+    || incident?.customer_confirmation_pdf_url
+    || incident?.customer_confirmation_pdf_name,
+  )
+
+  const handleOpenPdf = async () => {
+    setOpeningPdf(true)
+    try {
+      await openIncidentConfirmationPdf(incident, message)
+    } finally {
+      setOpeningPdf(false)
+    }
+  }
+
+  const contactPanel = (
+    <Descriptions bordered size="small" column={1}>
+      <Descriptions.Item label="Người liên hệ">
+        {incident?.contact_person || '-'}
+      </Descriptions.Item>
+      <Descriptions.Item label="Số điện thoại">
+        {incident?.contact_phone || '-'}
+      </Descriptions.Item>
+      <Descriptions.Item label="Địa chỉ">
+        {incident?.address || '-'}
+      </Descriptions.Item>
+    </Descriptions>
+  )
+
+  const resultPanel = (
+    <Descriptions bordered size="small" column={1}>
+      <Descriptions.Item label="Mô tả lỗi">
+        {incident?.error_description || '-'}
+      </Descriptions.Item>
+      <Descriptions.Item label="Nguyên nhân">
+        {incident?.root_cause || '-'}
+      </Descriptions.Item>
+      <Descriptions.Item label="Kết quả / Giải pháp">
+        {incident?.solution || '-'}
+      </Descriptions.Item>
+      <Descriptions.Item label="Biên bản xác nhận">
+        {hasConfirmationPdf ? (
+          <Button
+            type="link"
+            icon={<FilePdfOutlined />}
+            loading={openingPdf}
+            onClick={handleOpenPdf}
+            style={{ padding: 0, height: 'auto' }}
+          >
+            {incident.customer_confirmation_pdf_name || 'Xem biên bản PDF'}
+          </Button>
+        ) : (
+          '—'
+        )}
+      </Descriptions.Item>
+    </Descriptions>
+  )
 
   return (
     <Drawer
@@ -60,10 +142,10 @@ export default function IncidentDetailDrawer({
               </Button>
             </Tooltip>
           )}
-          {canTransfer && (
-            <Tooltip title="Chuyển giao cho nhân viên khác">
-              <Button icon={<SwapOutlined />} onClick={() => onTransfer?.(incident)}>
-                Chuyển giao
+          {canAssign && (
+            <Tooltip title="Phân công người phụ trách và lịch theo ngày">
+              <Button icon={<TeamOutlined />} onClick={() => onTransfer?.(incident)}>
+                Phân công
               </Button>
             </Tooltip>
           )}
@@ -80,12 +162,11 @@ export default function IncidentDetailDrawer({
                 closable
                 onClose={onClearTransferNotice}
                 className="incident-transfer-notice"
-                message={`Đã chuyển cho ${transferNotice.toUserName}`}
+                message={`Đã phân công cho ${transferNotice.toUserName}`}
                 description={(
                   <div>
-                    Task đã đồng bộ sang <strong>Điều phối → Công việc sự cố</strong> (có Thời gian thực hiện).
-                    Đồng thời vẫn ở <strong>Sự cố - Sửa chữa → Sự cố</strong>, trạng thái{' '}
-                    <Tag color="blue" style={{ marginInline: 4 }}>Đang xử lý</Tag>.
+                    Đã đồng bộ sang <strong>Lịch công tác</strong>. Trạng thái{' '}
+                    <Tag color="blue" style={{ marginInline: 4 }}>Đã phân công</Tag>.
                   </div>
                 )}
               />
@@ -100,7 +181,7 @@ export default function IncidentDetailDrawer({
               </Tag>
               {handlerName ? (
                 <Tag icon={<UserOutlined />} color={isCompleted ? 'success' : 'processing'}>
-                  {isCompleted ? `Đã xử lý bởi: ${handlerName}` : `Đang giữ: ${handlerName}`}
+                  {isCompleted ? `Đã xử lý bởi: ${handlerName}` : `Phụ trách: ${handlerName}`}
                 </Tag>
               ) : (
                 <Tag icon={<UserOutlined />}>Chưa phân công</Tag>
@@ -119,8 +200,11 @@ export default function IncidentDetailDrawer({
               <Descriptions.Item label="Mã Sự Cố">
                 {incident.title || '-'}
               </Descriptions.Item>
-              <Descriptions.Item label={isCompleted ? 'Người xử lý' : 'Người đang xử lý'}>
-                {handlerName || '— (chưa có người nhận)'}
+              <Descriptions.Item label="Người phụ trách">
+                {handlerName || '— (chưa phân công)'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Nhân viên">
+                {assigneeNames.length ? assigneeNames.join(', ') : '—'}
               </Descriptions.Item>
               <Descriptions.Item label="Công trình">
                 {incident.building_name || '-'}
@@ -147,23 +231,36 @@ export default function IncidentDetailDrawer({
                   </Space>
                 )}
               </Descriptions.Item>
-              <Descriptions.Item label="Mô tả lỗi">
-                {incident.error_description || '-'}
+              <Descriptions.Item label="Thời gian thực hiện">
+                {incident.execution_start
+                  ? `${formatDateTime(incident.execution_start)}${
+                    incident.execution_end ? ` → ${formatDateTime(incident.execution_end)}` : ''
+                  }`
+                  : '—'}
               </Descriptions.Item>
-              {incident.root_cause ? (
-                <Descriptions.Item label="Nguyên nhân">
-                  {incident.root_cause}
-                </Descriptions.Item>
-              ) : null}
-              {incident.solution ? (
-                <Descriptions.Item label="Giải pháp">
-                  {incident.solution}
-                </Descriptions.Item>
-              ) : null}
             </Descriptions>
 
+            <Collapse
+              className="incident-detail-collapse incident-detail-section"
+              defaultActiveKey={[]}
+              items={[
+                {
+                  key: 'contact',
+                  label: 'Thông tin liên hệ',
+                  children: contactPanel,
+                },
+                {
+                  key: 'result',
+                  label: 'Lỗi và kết quả xử lý',
+                  children: resultPanel,
+                },
+              ]}
+            />
+
             <IncidentTransferHistory transfers={incident.transfers || []} />
-            <IncidentAssignmentTimeline assignments={incident.assignments || []} />
+            <IncidentAssignmentTimeline
+              assignments={incident.assignments || []}
+            />
           </div>
         )}
       </Spin>

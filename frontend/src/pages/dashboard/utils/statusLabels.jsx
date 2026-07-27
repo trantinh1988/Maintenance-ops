@@ -74,6 +74,31 @@ export const getScheduleTaskStatusDisplay = (workType, status) => {
           : 'default'
     return { label, tagColor, borderColor: '#52c41a' }
   }
+  // Sự cố: dùng nhãn tiếng Việt chuẩn (Ghi nhận / Chờ thực hiện / Đang xử lý / Đã xử lý…)
+  if (workType === 'incident') {
+    const label = INCIDENT_STATUS_LABELS[status] || status || '-'
+    const tagColor = {
+      open: 'red',
+      pending: 'orange',
+      transferred: 'orange',
+      in_progress: 'blue',
+      resolved: 'green',
+      closed: 'default',
+    }[status] || 'default'
+    const borderColors = {
+      open: '#cf1322',
+      pending: '#d46b08',
+      transferred: '#d46b08',
+      in_progress: '#0958d9',
+      resolved: '#389e0d',
+      closed: '#8c8c8c',
+    }
+    return {
+      label,
+      tagColor,
+      borderColor: borderColors[status] || '#666',
+    }
+  }
   const label =
     status === 'completed' || status === 'done'
       ? 'Hoàn thành'
@@ -87,8 +112,12 @@ export const getScheduleTaskStatusDisplay = (workType, status) => {
               ? 'Đã trả'
               : status === 'cancelled'
                 ? 'Đã hủy'
-                : status || '-'
-  const tagColor = ['completed', 'done'].includes(status)
+                : status === 'resolved'
+                  ? 'Đã xử lý'
+                  : status === 'closed'
+                    ? 'Đã đóng'
+                    : status || '-'
+  const tagColor = ['completed', 'done', 'resolved'].includes(status)
     ? 'success'
     : ['in_progress', 'active'].includes(status)
       ? 'processing'
@@ -96,6 +125,8 @@ export const getScheduleTaskStatusDisplay = (workType, status) => {
   const borderColors = {
     completed: '#52c41a',
     done: '#52c41a',
+    resolved: '#389e0d',
+    closed: '#8c8c8c',
     in_progress: '#1890ff',
     active: '#1890ff',
     pending: '#faad14',
@@ -122,6 +153,7 @@ export const WORK_TYPE_LABELS = {
 
 export const INCIDENT_STATUS_COLORS = {
   open: 'red',
+  pending: 'orange',
   in_progress: 'blue',
   resolved: 'green',
   closed: 'default',

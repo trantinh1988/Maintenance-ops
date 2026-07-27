@@ -49,6 +49,26 @@ export const LIFECYCLE_GROUP_EXPORTED = 'exported'
 
 export const EXCEPTION_STATUSES = ['under_repair', 'pending_replacement']
 
+/**
+ * Ưu tiên hiển thị trong danh sách thiết bị theo thao tác khả dụng:
+ * Thao tác (xử lý ngoại lệ) → Xuất (trong kho) → Trả (đã xuất / đang mượn).
+ */
+export function assetActionSortRank(asset) {
+  const status = asset?.lifecycle_status
+  if (EXCEPTION_STATUSES.includes(status)) return 0
+  if (status === 'in_stock') return 1
+  if (ALLOCATED_STATUSES.includes(status)) return 2
+  return 3
+}
+
+export function compareAssetsByActionPriority(a, b) {
+  const rankDiff = assetActionSortRank(a) - assetActionSortRank(b)
+  if (rankDiff !== 0) return rankDiff
+  const nameDiff = String(a?.name || '').localeCompare(String(b?.name || ''), 'vi')
+  if (nameDiff !== 0) return nameDiff
+  return (a?.id || 0) - (b?.id || 0)
+}
+
 export const MOVEMENT_STATUS_LABELS = {
   open: 'Đang mượn',
   closed: 'Đã trả',

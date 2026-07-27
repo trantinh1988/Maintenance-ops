@@ -12,23 +12,25 @@ import dayjs from 'dayjs'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 
 const STATUS_META = {
-  pending: { color: 'default', border: '#bfbfbf', label: 'Chờ' },
+  pending: { color: 'default', border: '#bfbfbf', label: 'Chưa làm' },
   in_progress: { color: 'processing', border: '#1677ff', label: 'Đang làm' },
   active: { color: 'processing', border: '#1677ff', label: 'Đang làm' },
   completed: { color: 'success', border: '#52c41a', label: 'Hoàn thành' },
   cancelled: { color: 'default', border: '#d9d9d9', label: 'Hủy' },
 }
 
-const statusLabelForMode = (status, mode) => {
+const statusLabel = (status) => {
   if (status === 'in_progress' || status === 'active') {
-    return mode === 'incident' ? 'Đang sửa chữa' : 'Đang bảo trì'
+    return 'Đang bảo trì'
+  }
+  if (status === 'pending') {
+    return 'Chưa làm'
   }
   return (STATUS_META[status] || STATUS_META.pending).label
 }
 
 const AssignmentsMobileList = ({
   items = [],
-  mode = 'maintenance',
   canEdit,
   canDelete,
   onView,
@@ -39,9 +41,7 @@ const AssignmentsMobileList = ({
   if (!items.length) {
     return (
       <Empty
-        description={
-          mode === 'incident' ? 'Chưa có công việc sự cố' : 'Chưa có công việc bảo trì'
-        }
+        description="Chưa có công việc bảo trì"
         image={Empty.PRESENTED_IMAGE_SIMPLE}
       />
     )
@@ -91,12 +91,12 @@ const AssignmentsMobileList = ({
                 <HomeOutlined /> {record.building_name || '—'}
               </span>
               <Tag color={meta.color} style={{ margin: 0 }}>
-                {statusLabelForMode(rawStatus, mode)}
+                {statusLabel(rawStatus)}
               </Tag>
             </div>
             <div className="mnt-m-card-subtitle">
               <ToolOutlined /> {record.system_type_name || '—'}
-              {mode === 'maintenance' && record.so_thu_tu_dot != null ? (
+              {record.so_thu_tu_dot != null ? (
                 <Tag style={{ marginLeft: 6 }}>Đợt {record.so_thu_tu_dot}</Tag>
               ) : null}
             </div>

@@ -5,14 +5,14 @@ import { formatDateTime } from '../utils'
 export default function IncidentTransferHistory({ transfers = [] }) {
   if (!transfers.length) {
     return (
-      <Card size="small" title="Lịch sử chuyển giao" className="incident-detail-section">
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có lần chuyển giao nào" />
+      <Card size="small" title="Lịch sử phân công" className="incident-detail-section">
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có lần phân công nào" />
       </Card>
     )
   }
 
   return (
-    <Card size="small" title="Lịch sử chuyển giao" className="incident-detail-section">
+    <Card size="small" title="Lịch sử phân công" className="incident-detail-section">
       <Timeline>
         {transfers.map((item) => (
           <Timeline.Item key={item.id} color="orange" dot={<SwapOutlined />}>
@@ -20,7 +20,7 @@ export default function IncidentTransferHistory({ transfers = [] }) {
               <strong>{item.from_user_name || '—'}</strong>
               <span className="incident-transfer-arrow"> → </span>
               <strong>{item.to_user_name || '—'}</strong>
-              <Tag color="orange" style={{ marginLeft: 8 }}>Đã chuyển</Tag>
+              <Tag color="orange" style={{ marginLeft: 8 }}>Đã phân công</Tag>
               <div className="incident-timeline-meta">
                 {formatDateTime(item.transferred_at)}
                 {item.reason ? ` · ${item.reason}` : ''}

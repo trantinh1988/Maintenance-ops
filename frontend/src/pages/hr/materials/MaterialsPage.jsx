@@ -20,6 +20,7 @@ import SlipModal from './components/modals/SlipModal'
 import AssetHistoryModal from './components/modals/AssetHistoryModal'
 import { exportAssetListExcel, exportAssetListPdf } from './utils/exportMaterials'
 import { clampExpectedReturn } from './utils/expectedReturnRules'
+import { compareAssetsByActionPriority } from './constants'
 import './materialsPage.css'
 
 const MATERIALS_TABS = new Set(['assets', 'history', 'overdue'])
@@ -79,11 +80,13 @@ const MaterialsPage = () => {
       treeData.map((cat) => ({
         ...cat,
         key: cat.key || cat.id,
-        children: (cat.children || []).map((a) => ({
-          ...a,
-          key: `asset-${a.id}`,
-          is_category: false,
-        })),
+        children: [...(cat.children || [])]
+          .sort(compareAssetsByActionPriority)
+          .map((a) => ({
+            ...a,
+            key: `asset-${a.id}`,
+            is_category: false,
+          })),
       })),
     [treeData]
   )

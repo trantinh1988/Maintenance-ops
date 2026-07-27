@@ -530,13 +530,22 @@ def apply_days_or_seed_from_user_ids(
     - Nếu không có days nhưng có user_ids → sync pool + auto-seed khi chưa có daily.
     """
     if days is not None:
-        pool = list(user_ids) if user_ids is not None else None
-        if pool is None:
-            pool = sorted({
-                int(uid)
-                for entry in days
-                for uid, _shift in _parse_day_assignments(entry, default_shift='full')
-            })
+        # NV trên lưới ngày phải nằm trong pool UBA — nếu không,
+        # sync_task_personnel_pool(empty/partial) sẽ xóa sạch daily staffing vừa ghi.
+        # (Gồm cả Người phụ trách nếu họ cũng được gán trên lưới thực hiện.)
+        days_uids: set = set()
+        for entry in days or []:
+            try:
+                for uid, _shift in _parse_day_assignments(entry, default_shift='full'):
+                    days_uids.add(int(uid))
+            except (TypeError, ValueError, ValidationError):
+                continue
+        if user_ids is not None:
+            pool = sorted(
+                {int(u) for u in user_ids if u is not None} | days_uids
+            )
+        else:
+            pool = sorted(days_uids)
         bulk_set_task_daily_staffing(
             task,
             days=days,

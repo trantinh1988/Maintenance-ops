@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Tag, Space, Timeline } from 'antd'
+import { Tag, Space, Timeline, Button } from 'antd'
 import { AlertOutlined, UserOutlined } from '@ant-design/icons'
+import { useNavigate } from 'react-router-dom'
 import api from '../../../utils/api'
 import {
   INCIDENT_STATUS_COLORS,
@@ -8,6 +9,7 @@ import {
   getIncidentStatusLabel,
   getIncidentPriorityLabel,
 } from '../utils/statusLabels'
+import { getIncidentScheduleTaskNav } from '../utils/scheduleAssignmentNav'
 import DashboardDetailModalShell from './detailModal/DashboardDetailModalShell'
 import DetailFields, { DetailSection, DetailNote } from './detailModal/DetailFields'
 import { formatDateTime } from './detailModal/formatters'
@@ -19,6 +21,7 @@ const assignmentStatusMeta = (status) => {
 }
 
 const IncidentDetailModal = ({ open, incidentId, onClose }) => {
+  const navigate = useNavigate()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
 
@@ -77,6 +80,8 @@ const IncidentDetailModal = ({ open, incidentId, onClose }) => {
       ]
     : []
 
+  const scheduleTaskNav = data ? getIncidentScheduleTaskNav(data) : null
+
   return (
     <DashboardDetailModalShell
       open={open}
@@ -103,6 +108,19 @@ const IncidentDetailModal = ({ open, incidentId, onClose }) => {
       loading={loading && !data}
       empty={!loading && !data && open && !!incidentId}
       emptyDescription="Không tải được chi tiết sự cố"
+      footerExtra={
+        scheduleTaskNav ? (
+          <Button
+            type="primary"
+            onClick={() => {
+              onClose?.()
+              navigate(scheduleTaskNav.path)
+            }}
+          >
+            {scheduleTaskNav.label}
+          </Button>
+        ) : null
+      }
     >
       {data ? (
         <>

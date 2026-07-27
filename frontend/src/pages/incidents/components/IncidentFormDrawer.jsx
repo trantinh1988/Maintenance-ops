@@ -1,188 +1,669 @@
+import { useEffect, useMemo, useState } from 'react'
 import {
   Button,
   Col,
-  Divider,
+  DatePicker,
   Drawer,
   Form,
   Input,
   Row,
   Select,
   Space,
+  Steps,
+  Tag,
+  Typography,
+  Upload,
+  message,
+  Spin,
 } from 'antd'
-import { SaveOutlined } from '@ant-design/icons'
+import {
+  SaveOutlined,
+  ArrowRightOutlined,
+  PrinterOutlined,
+  FileExcelOutlined,
+  FilePdfOutlined,
+  UploadOutlined,
+  CheckCircleOutlined,
+} from '@ant-design/icons'
+import dayjs from 'dayjs'
 import useIsMobile from '../../../hooks/useIsMobile'
-import { PRIORITY_OPTIONS } from '../utils'
+import api from '../../../utils/api'
+import {
+  colorIncidentStatus,
+  labelIncidentStatus,
+} from '../../../constants/incidentRepairLabels'
+import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
+import {
+  enumerateTaskDates,
+  gridToDaysPayload,
+  daysToCheckedMap,
+  seedCheckedForRange,
+  unionUserIdsFromChecked,
+  hasAnyDailyAssignment,
+  pruneCheckedToDates,
+  inferShiftForWorkDate,
+} from '../../assignments/staffingUtils'
+import {
+  mergeAssigneeSelectOptions,
+  nameHintsFromIdsAndNames,
+} from '../../../utils/assigneeSelectOptions'
+import { printIncidentDetail, exportIncidentDetailExcel } from '../exportHelpers'
+import { openIncidentConfirmationPdf } from '../openConfirmationPdf'
+import {
+  INCIDENT_STATUS_STEP,
+  INCIDENT_STEP_TITLES,
+  PRIORITY_OPTIONS,
+  buildIncidentPayload,
+  digitsOnlyPhone,
+  getApiErrorMessage,
+  getEquipmentIds,
+} from '../utils'
+import { INCIDENT_ASSIGN_STATUS_OPTIONS } from '../../../constants/incidentRepairLabels'
 
 const { TextArea } = Input
+const { Text } = Typography
+
+function statusToStep(status) {
+  return INCIDENT_STATUS_STEP[status] ?? 0
+}
+
+const RESULT_STATUS_OPTIONS = [
+  { value: 'resolved', label: 'Đã xử lý' },
+  { value: 'closed', label: 'Đã đóng' },
+]
 
 export default function IncidentFormDrawer({
   open,
   form,
   selectedIncident,
-  categories = [],
-  formFilteredZones = [],
-  formFilteredBuildings = [],
+  loadingDetail = false,
+  buildings = [],
   formSystemTypeOptions = [],
   equipmentOptions = [],
-  selectedCategory,
-  selectedZone,
+  users = [],
+  canEdit = true,
   selectedBuildingInForm,
   selectedSystemTypeInForm,
   onClose,
-  onSubmit,
-  onCategoryChange,
-  onZoneChange,
   onBuildingChange,
   onSystemChange,
+  saveIntake,
+  saveAssign,
+  saveComplete,
+  onSaved,
 }) {
   const isMobile = useIsMobile()
-  const isEdit = !!selectedIncident?.id
-  const title = isEdit ? 'Sửa sự cố' : 'Ghi nhận sự cố mới'
+  const [saving, setSaving] = useState(false)
+  const [activeStep, setActiveStep] = useState(0)
+  const [currentIncident, setCurrentIncident] = useState(null)
+  const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
+  const [pdfFile, setPdfFile] = useState(null)
+
+  const executionStart = Form.useWatch('execution_start', form)
+  const executionEnd = Form.useWatch('execution_end', form)
+  const leaderId = Form.useWatch('leader_id', form)
+
+  const isCreate = !currentIncident?.id
+  const status = currentIncident?.status || 'open'
+  const workflowStep = isCreate ? 0 : statusToStep(status)
+  const isCompleted = ['resolved', 'closed'].includes(status)
+
+  const fillFormFromIncident = (source) => {
+    form.setFieldsValue({
+      title: source.title || '',
+      building_id: source.building || source.building_id || null,
+      system_type_id: source.system_type || source.system_type_id || null,
+      equipment_ids: getEquipmentIds(source),
+      address: source.address || source.building_address || '',
+      contact_person: source.contact_person || '',
+      contact_phone: source.contact_phone || '',
+      error_description: source.error_description || '',
+      priority: source.priority || 'medium',
+      leader_id: source.leader || source.leader_id || undefined,
+      execution_start: source.execution_start ? dayjs(source.execution_start) : undefined,
+      execution_end: source.execution_end ? dayjs(source.execution_end) : undefined,
+      user_ids: Array.isArray(source.assigned_user_ids) ? source.assigned_user_ids : [],
+      assign_status: source.status === 'in_progress'
+        ? 'in_progress'
+        : 'pending',
+      solution: source.solution || '',
+      root_cause: source.root_cause || '',
+      result_status: ['resolved', 'closed'].includes(source.status) ? source.status : 'resolved',
+    })
+  }
+
+  useEffect(() => {
+    if (!open) return
+    setPdfFile(null)
+    if (!selectedIncident?.id) {
+      setCurrentIncident(null)
+      form.resetFields()
+      form.setFieldsValue({ priority: 'medium', result_status: 'resolved' })
+      setActiveStep(0)
+      setDailyStaffingChecked(new Map())
+      return
+    }
+    setCurrentIncident(selectedIncident)
+    fillFormFromIncident(selectedIncident)
+    setActiveStep(statusToStep(selectedIncident.status))
+
+    const execStart = selectedIncident.execution_start ? dayjs(selectedIncident.execution_start) : null
+    const execEnd = selectedIncident.execution_end ? dayjs(selectedIncident.execution_end) : execStart
+    if (execStart) {
+      const cols = enumerateTaskDates(execStart, execEnd || execStart)
+      setDailyStaffingChecked(
+        seedCheckedForRange(selectedIncident.assigned_user_ids || [], cols, (d) =>
+          inferShiftForWorkDate(d, execStart, execEnd),
+        ),
+      )
+      api
+        .get(`/incidents/${selectedIncident.id}/daily-staffing/`)
+        .then((res) => {
+          const days = res?.data?.days
+          const hasDaily = Array.isArray(days) && days.some(
+            (d) => (d.assignments || []).length > 0 || (d.user_ids || []).length > 0,
+          )
+          if (hasDaily) {
+            setDailyStaffingChecked(daysToCheckedMap(days, { rangeStart: execStart, rangeEnd: execEnd }))
+          }
+        })
+        .catch(() => {})
+    } else {
+      setDailyStaffingChecked(new Map())
+    }
+    // Chỉ đồng bộ lại từ selectedIncident khi drawer vừa mở — tránh việc onSaved cập nhật
+    // selectedIncident ở component cha (sau khi lưu) làm effect này chạy lại và ghi đè
+    // activeStep / dữ liệu form đang thao tác dở trong lúc drawer vẫn đang mở.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  // Giữ ca trong giao khoảng ngày mới khi đổi thời gian thực hiện
+  useEffect(() => {
+    if (!open) return
+    const cols = enumerateTaskDates(executionStart, executionEnd || executionStart)
+    if (!cols.length) return
+    setDailyStaffingChecked((prev) => pruneCheckedToDates(prev, cols))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, executionStart, executionEnd])
+
+  const stepItems = useMemo(
+    () => INCIDENT_STEP_TITLES.map((title) => ({ title })),
+    [],
+  )
+
+  const buildingOptions = useMemo(
+    () => buildings.map((b) => ({ value: b.id, label: b.name })),
+    [buildings],
+  )
+
+  const runSaveIntake = async ({ advance = false } = {}) => {
+    const fields = [
+      'building_id', 'system_type_id', 'title', 'error_description', 'priority',
+      'equipment_ids', 'address', 'contact_person', 'contact_phone',
+    ]
+    try {
+      const values = await form.validateFields(fields)
+      setSaving(true)
+      const payload = buildIncidentPayload(values)
+      const saved = await saveIntake(currentIncident?.id || null, payload)
+      setCurrentIncident(saved)
+      onSaved?.(saved)
+      message.success(isCreate ? 'Đã ghi nhận sự cố' : 'Đã cập nhật thông tin sự cố')
+      if (advance) {
+        setActiveStep(1)
+      } else {
+        onClose?.()
+      }
+    } catch (error) {
+      if (error?.errorFields) return
+      console.error('[IncidentFormDrawer] saveIntake:', error)
+      message.error(getApiErrorMessage(error, 'Có lỗi xảy ra khi lưu sự cố'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const runSaveAssign = async ({ advance = false } = {}) => {
+    if (!currentIncident?.id) return
+    try {
+      const values = await form.validateFields(['leader_id', 'execution_start', 'execution_end', 'assign_status'])
+      setSaving(true)
+      // Nhân viên = toàn bộ người trên lưới Phân công theo ngày (kể cả trùng Người phụ trách)
+      const userIds = unionUserIdsFromChecked(dailyStaffingChecked)
+      const payload = {
+        leader_id: values.leader_id,
+        execution_start: values.execution_start
+          ? values.execution_start.format('YYYY-MM-DDTHH:mm:ss')
+          : null,
+        execution_end: values.execution_end
+          ? values.execution_end.format('YYYY-MM-DDTHH:mm:ss')
+          : null,
+        user_ids: userIds,
+        status: values.assign_status || 'pending',
+      }
+      // Luôn gửi days để backend ghi đúng lưới (kể cả khi chỉ có Người phụ trách trên lưới)
+      const dateCols = enumerateTaskDates(
+        values.execution_start,
+        values.execution_end || values.execution_start,
+      )
+      const rowIds = unionUserIdsFromChecked(dailyStaffingChecked)
+      payload.days = gridToDaysPayload(dateCols, rowIds, dailyStaffingChecked)
+        .filter((d) => (d.user_ids || []).length > 0)
+
+      const result = await saveAssign(currentIncident.id, payload)
+      const updated = result?.incident || result
+      setCurrentIncident(updated)
+      onSaved?.(updated)
+
+      // Reload lưới từ API để xác nhận đã ghi (tránh state lệch sau lưu)
+      try {
+        const start = values.execution_start
+        const end = values.execution_end || values.execution_start
+        const res = await api.get(`/incidents/${currentIncident.id}/daily-staffing/`)
+        const days = res?.data?.days
+        const hasDaily = Array.isArray(days) && days.some(
+          (d) => (d.assignments || []).length > 0 || (d.user_ids || []).length > 0,
+        )
+        if (hasDaily) {
+          setDailyStaffingChecked(daysToCheckedMap(days, { rangeStart: start, rangeEnd: end }))
+        } else if (!hasAnyDailyAssignment(dailyStaffingChecked)) {
+          setDailyStaffingChecked(new Map())
+        }
+      } catch {
+        // giữ state local nếu reload fail
+      }
+
+      message.success('Đã phân công xử lý sự cố')
+      if (advance) {
+        setActiveStep(2)
+      } else {
+        onClose?.()
+      }
+    } catch (error) {
+      if (error?.errorFields) return
+      console.error('[IncidentFormDrawer] saveAssign:', error)
+      message.error(getApiErrorMessage(error, 'Có lỗi xảy ra khi phân công'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const runSaveComplete = async () => {
+    if (!currentIncident?.id) return
+    try {
+      const values = await form.validateFields(['solution', 'root_cause', 'result_status'])
+      setSaving(true)
+      let payload
+      if (pdfFile) {
+        payload = new FormData()
+        payload.append('solution', values.solution || '')
+        if (values.root_cause) payload.append('root_cause', values.root_cause)
+        payload.append('status', values.result_status || 'resolved')
+        payload.append('customer_confirmation_pdf', pdfFile)
+      } else {
+        payload = {
+          solution: values.solution || '',
+          root_cause: values.root_cause || '',
+          status: values.result_status || 'resolved',
+        }
+      }
+      const updated = await saveComplete(currentIncident.id, payload)
+      setCurrentIncident(updated)
+      onSaved?.(updated)
+      message.success('Đã hoàn tất xử lý sự cố')
+      onClose?.()
+    } catch (error) {
+      if (error?.errorFields) return
+      console.error('[IncidentFormDrawer] saveComplete:', error)
+      message.error(getApiErrorMessage(error, 'Có lỗi xảy ra khi lưu kết quả'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const titleNode = (
+    <Space wrap>
+      <span>{isCreate ? 'Ghi nhận sự cố mới' : (currentIncident?.title || 'Sửa sự cố')}</span>
+      {!isCreate && (
+        <Tag color={colorIncidentStatus(status)}>{labelIncidentStatus(status)}</Tag>
+      )}
+    </Space>
+  )
+
+  const footer = (
+    <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+      <Button onClick={onClose} disabled={saving}>Hủy</Button>
+      {canEdit && activeStep === 0 && (
+        <>
+          <Button
+            type={isCreate ? 'default' : 'primary'}
+            icon={<SaveOutlined />}
+            loading={saving}
+            onClick={() => runSaveIntake({ advance: false })}
+          >
+            {isCreate ? 'Ghi nhận' : 'Lưu'}
+          </Button>
+          <Button
+            type="primary"
+            icon={<ArrowRightOutlined />}
+            loading={saving}
+            onClick={() => runSaveIntake({ advance: true })}
+          >
+            Lưu &amp; sang Phân công
+          </Button>
+        </>
+      )}
+      {canEdit && activeStep === 1 && (
+        <>
+          <Button
+            icon={<SaveOutlined />}
+            loading={saving}
+            onClick={() => runSaveAssign({ advance: false })}
+          >
+            Lưu phân công
+          </Button>
+          <Button
+            type="primary"
+            icon={<ArrowRightOutlined />}
+            loading={saving}
+            onClick={() => runSaveAssign({ advance: true })}
+          >
+            Lưu &amp; sang Kết quả
+          </Button>
+        </>
+      )}
+      {canEdit && activeStep === 2 && (
+        <Button
+          type="primary"
+          icon={<CheckCircleOutlined />}
+          loading={saving}
+          onClick={runSaveComplete}
+        >
+          Hoàn tất
+        </Button>
+      )}
+    </Space>
+  )
 
   return (
     <Drawer
-      title={title}
+      title={titleNode}
       open={open}
       onClose={onClose}
-      width={isMobile ? '100%' : 560}
-      destroyOnClose={false}
+      width={isMobile ? '100%' : 620}
+      destroyOnClose
       className="incident-form-drawer mnt-form-drawer"
-      footer={(
-        <div className="incident-drawer-footer">
+      footer={footer}
+      extra={
+        currentIncident?.id ? (
           <Space>
-            <Button onClick={onClose}>Hủy</Button>
-            <Button type="primary" icon={<SaveOutlined />} onClick={() => form.submit()}>
-              {isEdit ? 'Cập nhật' : 'Ghi nhận'}
+            <Button
+              size="small"
+              icon={<PrinterOutlined />}
+              onClick={() => printIncidentDetail(currentIncident)}
+            >
+              In
+            </Button>
+            <Button
+              size="small"
+              icon={<FileExcelOutlined />}
+              onClick={() => exportIncidentDetailExcel(currentIncident)}
+            >
+              Excel
+            </Button>
+            <Button
+              size="small"
+              icon={<FilePdfOutlined />}
+              onClick={() => printIncidentDetail(currentIncident)}
+            >
+              PDF
             </Button>
           </Space>
-        </div>
-      )}
+        ) : null
+      }
     >
-      <Form form={form} layout="vertical" onFinish={onSubmit} className="incident-form">
-        <div className="incident-drawer-section">
-          <div className="incident-drawer-section-title">Vị trí & hệ thống</div>
-          <Row gutter={12}>
-            <Col span={12}>
-              <Form.Item
-                name="category_id"
-                label="Danh mục"
-                rules={[{ required: true, message: 'Vui lòng chọn danh mục' }]}
-              >
-                <Select
-                  placeholder="Chọn danh mục"
-                  onChange={onCategoryChange}
-                  showSearch
-                  optionFilterProp="label"
-                  options={categories.map((c) => ({ value: c.id, label: c.name }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="zone_id"
-                label="Khu vực"
-                rules={[{ required: true, message: 'Vui lòng chọn khu vực' }]}
-              >
-                <Select
-                  placeholder="Chọn khu vực"
-                  onChange={onZoneChange}
-                  disabled={!selectedCategory}
-                  showSearch
-                  optionFilterProp="label"
-                  options={formFilteredZones.map((z) => ({ value: z.id, label: z.name }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="building_id"
-                label="Công trình"
-                rules={[{ required: true, message: 'Vui lòng chọn công trình' }]}
-              >
-                <Select
-                  placeholder="Chọn công trình"
-                  onChange={onBuildingChange}
-                  disabled={!selectedZone}
-                  showSearch
-                  optionFilterProp="label"
-                  options={formFilteredBuildings.map((b) => ({ value: b.id, label: b.name }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="system_type_id"
-                label="Hệ thống"
-                rules={[{ required: true, message: 'Vui lòng chọn hệ thống' }]}
-              >
-                <Select
-                  placeholder="Chọn hệ thống"
-                  onChange={onSystemChange}
-                  disabled={formSystemTypeOptions.length === 0}
-                  showSearch
-                  optionFilterProp="label"
-                  options={formSystemTypeOptions.map((s) => ({ value: s.id, label: s.name }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={24}>
-              <Form.Item name="equipment_ids" label="Thiết bị (nếu có)">
-                <Select
-                  mode="multiple"
-                  placeholder={
-                    !selectedBuildingInForm || !selectedSystemTypeInForm
-                      ? 'Chọn công trình và hệ thống trước'
-                      : equipmentOptions.length === 0
-                        ? 'Không có thiết bị cho hệ thống này'
-                        : 'Chọn thiết bị liên quan'
-                  }
-                  disabled={
-                    !selectedBuildingInForm
-                    || !selectedSystemTypeInForm
-                    || equipmentOptions.length === 0
-                  }
-                  options={equipmentOptions.map((eq) => ({
-                    value: eq.id,
-                    label: `${eq.name} - ${eq.model || 'N/A'}`,
-                  }))}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-        </div>
+      <Spin spinning={loadingDetail || saving}>
+        <Steps
+          size="small"
+          current={Math.min(activeStep, 2)}
+          items={stepItems}
+          style={{ marginBottom: 20 }}
+          onChange={(step) => {
+            if (step <= workflowStep) setActiveStep(step)
+          }}
+        />
 
-        <Divider style={{ margin: '8px 0 16px' }} />
+        <Form form={form} layout="vertical" className="incident-form" disabled={!canEdit}>
+          {activeStep === 0 && (
+            <div className="incident-drawer-section">
+              <Form.Item
+                name="title"
+                label="Mã Sự Cố"
+                rules={[{ required: true, message: 'Vui lòng chọn công trình để tạo mã sự cố' }]}
+                extra={
+                  !isCreate
+                    ? 'Mã sự cố đã được tạo khi ghi nhận.'
+                    : 'Mã tự động theo công trình: [Viết tắt]-[Năm]-[STT].'
+                }
+              >
+                <Input
+                  placeholder="Chọn công trình để tự tạo mã"
+                  readOnly
+                  disabled={isCreate && !selectedBuildingInForm}
+                />
+              </Form.Item>
 
-        <div className="incident-drawer-section">
-          <div className="incident-drawer-section-title">Thông tin sự cố</div>
-          <Form.Item
-            name="title"
-            label="Mã Sự Cố"
-            rules={[{ required: true, message: 'Vui lòng chọn công trình để tạo mã sự cố' }]}
-            extra={
-              isEdit
-                ? 'Mã sự cố đã được tạo khi ghi nhận.'
-                : 'Mã tự động theo công trình: [Viết tắt]-[Năm]-[STT].'
-            }
-          >
-            <Input
-              placeholder="Chọn công trình để tự tạo mã"
-              readOnly
-              disabled={!isEdit && !selectedBuildingInForm}
-            />
-          </Form.Item>
-          <Form.Item
-            name="error_description"
-            label="Mô tả lỗi"
-            rules={[{ required: true, message: 'Vui lòng mô tả lỗi' }]}
-          >
-            <TextArea rows={4} placeholder="Mô tả chi tiết lỗi gặp phải" />
-          </Form.Item>
-          <Form.Item name="priority" label="Mức độ" initialValue="medium">
-            <Select options={PRIORITY_OPTIONS} />
-          </Form.Item>
-        </div>
-      </Form>
+              <Row gutter={12}>
+                <Col span={12}>
+                  <Form.Item
+                    name="building_id"
+                    label="Công trình"
+                    rules={[{ required: true, message: 'Vui lòng chọn công trình' }]}
+                  >
+                    <Select
+                      placeholder="Chọn công trình"
+                      onChange={onBuildingChange}
+                      showSearch
+                      optionFilterProp="label"
+                      options={buildingOptions}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name="system_type_id"
+                    label="Hệ thống"
+                    rules={[{ required: true, message: 'Vui lòng chọn hệ thống' }]}
+                  >
+                    <Select
+                      placeholder="Chọn hệ thống"
+                      onChange={onSystemChange}
+                      disabled={formSystemTypeOptions.length === 0}
+                      showSearch
+                      optionFilterProp="label"
+                      options={formSystemTypeOptions.map((s) => ({ value: s.id, label: s.name }))}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={24}>
+                  <Form.Item name="equipment_ids" label="Thiết bị (nếu có)">
+                    <Select
+                      mode="multiple"
+                      placeholder={
+                        !selectedBuildingInForm || !selectedSystemTypeInForm
+                          ? 'Chọn công trình và hệ thống trước'
+                          : equipmentOptions.length === 0
+                            ? 'Không có thiết bị cho hệ thống này'
+                            : 'Chọn thiết bị liên quan'
+                      }
+                      disabled={
+                        !selectedBuildingInForm
+                        || !selectedSystemTypeInForm
+                        || equipmentOptions.length === 0
+                      }
+                      options={equipmentOptions.map((eq) => ({
+                        value: eq.id,
+                        label: `${eq.name} - ${eq.model || 'N/A'}`,
+                      }))}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={24}>
+                  <Form.Item name="address" label="Địa chỉ">
+                    <Input placeholder="Địa chỉ hiện trường" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item name="contact_person" label="Người liên hệ">
+                    <Input placeholder="Tên người liên hệ" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name="contact_phone"
+                    label="Số điện thoại"
+                    normalize={(value) => digitsOnlyPhone(value)}
+                  >
+                    <Input placeholder="Số điện thoại liên hệ" inputMode="numeric" />
+                  </Form.Item>
+                </Col>
+              </Row>
+
+              <Form.Item
+                name="error_description"
+                label="Mô tả lỗi"
+                rules={[{ required: true, message: 'Vui lòng mô tả lỗi' }]}
+              >
+                <TextArea rows={4} placeholder="Mô tả chi tiết lỗi gặp phải" />
+              </Form.Item>
+              <Form.Item name="priority" label="Mức độ" initialValue="medium">
+                <Select options={PRIORITY_OPTIONS} />
+              </Form.Item>
+            </div>
+          )}
+
+          {activeStep === 1 && (
+            <div className="incident-drawer-section">
+              <Form.Item
+                name="leader_id"
+                label="Người phụ trách"
+                rules={[{ required: true, message: 'Vui lòng chọn người phụ trách' }]}
+              >
+                <Select
+                  placeholder="Chọn người phụ trách"
+                  showSearch
+                  optionFilterProp="label"
+                  options={mergeAssigneeSelectOptions(
+                    users,
+                    leaderId != null ? [leaderId] : [],
+                    nameHintsFromIdsAndNames(
+                      currentIncident?.leader ? [currentIncident.leader] : [],
+                      currentIncident?.leader_name ? [currentIncident.leader_name] : [],
+                    ),
+                  )}
+                />
+              </Form.Item>
+
+              <Form.Item
+                name="assign_status"
+                label="Trạng thái"
+                rules={[{ required: true, message: 'Vui lòng chọn trạng thái' }]}
+                initialValue="pending"
+              >
+                <Select options={INCIDENT_ASSIGN_STATUS_OPTIONS} placeholder="Chọn trạng thái" />
+              </Form.Item>
+
+              <Row gutter={12}>
+                <Col span={12}>
+                  <Form.Item
+                    name="execution_start"
+                    label="Thời gian thực hiện"
+                    rules={[{ required: true, message: 'Vui lòng chọn thời gian thực hiện' }]}
+                  >
+                    <DatePicker
+                      showTime={{ format: 'HH:mm' }}
+                      format="DD/MM/YYYY HH:mm"
+                      style={{ width: '100%' }}
+                      placeholder="Bắt đầu"
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item name="execution_end" label="Thời gian kết thúc (tuỳ chọn)">
+                    <DatePicker
+                      showTime={{ format: 'HH:mm' }}
+                      format="DD/MM/YYYY HH:mm"
+                      style={{ width: '100%' }}
+                      placeholder="Kết thúc"
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+
+              <AssignmentDailyStaffingGrid
+                startDate={executionStart}
+                endDate={executionEnd || executionStart}
+                users={users}
+                checked={dailyStaffingChecked}
+                onChange={setDailyStaffingChecked}
+                canEdit={canEdit}
+                defaultShiftForDate={(d) => inferShiftForWorkDate(d, executionStart, executionEnd || executionStart)}
+              />
+            </div>
+          )}
+
+          {activeStep === 2 && (
+            <div className="incident-drawer-section">
+              <Form.Item
+                name="solution"
+                label="Kết quả / Giải pháp"
+                rules={[{ required: true, message: 'Vui lòng nhập kết quả xử lý' }]}
+              >
+                <TextArea rows={4} placeholder="Mô tả cách xử lý / kết quả" />
+              </Form.Item>
+              <Form.Item name="root_cause" label="Nguyên nhân (tuỳ chọn)">
+                <TextArea rows={3} placeholder="Nguyên nhân gây ra sự cố" />
+              </Form.Item>
+              <Form.Item name="result_status" label="Trạng thái kết quả" initialValue="resolved">
+                <Select options={RESULT_STATUS_OPTIONS} />
+              </Form.Item>
+              <Form.Item label="Biên bản xác nhận (PDF, tuỳ chọn)">
+                <Upload
+                  accept="application/pdf"
+                  maxCount={1}
+                  beforeUpload={(file) => {
+                    setPdfFile(file)
+                    return false
+                  }}
+                  onRemove={() => setPdfFile(null)}
+                  fileList={pdfFile ? [{ uid: 'pdf', name: pdfFile.name }] : []}
+                >
+                  <Button icon={<UploadOutlined />}>Chọn file PDF</Button>
+                </Upload>
+                {(currentIncident?.customer_confirmation_pdf_url
+                  || currentIncident?.customer_confirmation_pdf_name
+                  || currentIncident?.customer_confirmation_pdf) && !pdfFile && (
+                  <div style={{ marginTop: 8 }}>
+                    <Button
+                      type="link"
+                      icon={<FilePdfOutlined />}
+                      style={{ padding: 0, height: 'auto' }}
+                      onClick={() => openIncidentConfirmationPdf(currentIncident, message)}
+                    >
+                      {currentIncident.customer_confirmation_pdf_name || 'Xem PDF đã tải lên'}
+                    </Button>
+                  </div>
+                )}
+              </Form.Item>
+              {isCompleted && (
+                <Text type="secondary">
+                  Sự cố đã {status === 'closed' ? 'đóng' : 'xử lý xong'} — có thể cập nhật lại kết quả nếu cần.
+                </Text>
+              )}
+            </div>
+          )}
+        </Form>
+      </Spin>
     </Drawer>
   )
 }

@@ -187,6 +187,7 @@ export function buildInventoryColumns({
       title: 'Thao tác',
       key: 'actions',
       width: 260,
+      fixed: 'right',
       render: (_, row) => {
         if (row.is_category) {
           return (
@@ -217,44 +218,7 @@ export function buildInventoryColumns({
         }
         return (
           <Space size="small" wrap>
-            {row.lifecycle_status === 'in_stock' && canEdit && (
-              <Button
-                size="small"
-                type="primary"
-                icon={<ExportOutlined />}
-                onClick={() => onOpenCheckout(row)}
-              >
-                Xuất
-              </Button>
-            )}
-            {ALLOCATED_STATUSES.includes(row.lifecycle_status) && canEdit && (
-              <>
-                <Button
-                  size="small"
-                  icon={<ImportOutlined />}
-                  onClick={() => onOpenCheckin(row)}
-                >
-                  Trả
-                </Button>
-                <Button
-                  size="small"
-                  icon={<SwapOutlined />}
-                  onClick={() => onOpenTransfer(row)}
-                >
-                  Chuyển
-                </Button>
-              </>
-            )}
-            {/* Xuất kho → SC: under_repair nhưng vẫn còn phiếu mở → cho phép Trả */}
-            {row.lifecycle_status === 'under_repair' && row.current_movement && canEdit && (
-              <Button
-                size="small"
-                icon={<ImportOutlined />}
-                onClick={() => onOpenCheckin(row)}
-              >
-                Trả
-              </Button>
-            )}
+            {/* Ưu tiên nút: Thao tác (xử lý) → Xuất → Trả */}
             {EXCEPTION_STATUSES.includes(row.lifecycle_status) && canEdit && (
               <Dropdown
                 menu={{
@@ -292,6 +256,44 @@ export function buildInventoryColumns({
                   Xử lý tiếp <DownOutlined />
                 </Button>
               </Dropdown>
+            )}
+            {row.lifecycle_status === 'in_stock' && canEdit && (
+              <Button
+                size="small"
+                type="primary"
+                icon={<ExportOutlined />}
+                onClick={() => onOpenCheckout(row)}
+              >
+                Xuất
+              </Button>
+            )}
+            {ALLOCATED_STATUSES.includes(row.lifecycle_status) && canEdit && (
+              <>
+                <Button
+                  size="small"
+                  icon={<ImportOutlined />}
+                  onClick={() => onOpenCheckin(row)}
+                >
+                  Trả
+                </Button>
+                <Button
+                  size="small"
+                  icon={<SwapOutlined />}
+                  onClick={() => onOpenTransfer(row)}
+                >
+                  Chuyển
+                </Button>
+              </>
+            )}
+            {/* Xuất kho → SC: under_repair nhưng vẫn còn phiếu mở → cho phép Trả */}
+            {row.lifecycle_status === 'under_repair' && row.current_movement && canEdit && (
+              <Button
+                size="small"
+                icon={<ImportOutlined />}
+                onClick={() => onOpenCheckin(row)}
+              >
+                Trả
+              </Button>
             )}
             <Button
               size="small"

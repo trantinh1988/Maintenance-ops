@@ -6,8 +6,25 @@ import {
 
 export const VALID_INCIDENT_STATUSES = Object.keys(INCIDENT_STATUS_LABELS)
 
+/** Bước wizard: Ghi nhận → Phân công → Kết quả */
+export const INCIDENT_STATUS_STEP = {
+  open: 0,
+  pending: 1,
+  in_progress: 1,
+  transferred: 1,
+  resolved: 2,
+  closed: 2,
+}
+
+export const INCIDENT_STEP_TITLES = [
+  'Ghi nhận sự cố',
+  'Phân công',
+  'Kết quả',
+]
+
 export const INCIDENT_STATUS_HEX = {
   open: '#cf1322',
+  pending: '#d46b08',
   in_progress: '#0958d9',
   resolved: '#389e0d',
   closed: '#434343',
@@ -19,10 +36,12 @@ export const PRIORITY_OPTIONS = Object.entries(INCIDENT_PRIORITY_LABELS).map(([v
   label,
 }))
 
-export const STATUS_OPTIONS = Object.entries(INCIDENT_STATUS_LABELS).map(([value, label]) => ({
-  value,
-  label,
-}))
+export const STATUS_OPTIONS = Object.entries(INCIDENT_STATUS_LABELS)
+  .filter(([value]) => value !== 'transferred') // legacy — map về pending
+  .map(([value, label]) => ({
+    value,
+    label,
+  }))
 
 export const EMPTY_FILTERS = {
   dateRange: null,
@@ -285,7 +304,14 @@ export function buildIncidentPayload(values) {
     error_description: values.error_description || null,
     priority: values.priority || 'medium',
     equipment_ids: values.equipment_ids || [],
+    address: values.address || null,
+    contact_person: values.contact_person || null,
+    contact_phone: values.contact_phone || null,
   }
+}
+
+export function digitsOnlyPhone(value) {
+  return String(value || '').replace(/\D/g, '')
 }
 
 export function getEquipmentIds(incident) {

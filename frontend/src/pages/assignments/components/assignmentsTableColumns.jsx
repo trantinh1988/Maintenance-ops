@@ -45,7 +45,6 @@ const renderEllipsisCell = (text) => {
 
 export const buildAssignmentsColumns = ({
   isMaintenancePage,
-  isIncidentPage,
   tableCurrent,
   tablePageSize,
   sortState,
@@ -390,101 +389,6 @@ export const buildAssignmentsColumns = ({
     },
   ]
 
-  // --- Cột trang Công việc sự cố: width cố định, cân đối 1 hàng ---
-  const incidentColumns = [
-    {
-      title: 'STT',
-      key: 'stt',
-      width: 52,
-      align: 'center',
-      fixed: 'left',
-      render: (_, __, index) => (tableCurrent - 1) * tablePageSize + index + 1,
-    },
-    {
-      title: 'Thời gian',
-      key: 'date_range',
-      width: 130,
-      className: 'assignments-col-date',
-      sorter: true,
-      sortOrder: sortState.field === 'date_range' || sortState.field === 'execution_date' ? sortState.order : null,
-      render: renderDateRangeCell,
-    },
-    {
-      title: 'Khu vực',
-      key: 'zone',
-      width: 110,
-      ellipsis: true,
-      render: (_, record) => renderEllipsisCell(resolveZoneName(record, buildings, buildingsTree)),
-    },
-    {
-      title: 'Công trình',
-      dataIndex: 'building_name',
-      key: 'building_name',
-      width: 160,
-      ellipsis: true,
-      render: (text) => renderEllipsisCell(text),
-    },
-    {
-      title: 'Hệ thống',
-      dataIndex: 'system_type_name',
-      key: 'system_type_name',
-      width: 130,
-      ellipsis: true,
-      render: (name) => renderEllipsisCell(name),
-    },
-    {
-      title: 'Người phụ trách',
-      dataIndex: 'leader_name',
-      key: 'leader_name',
-      width: 140,
-      ellipsis: true,
-      render: (text) => renderEllipsisCell(text),
-    },
-    {
-      title: 'Nhân viên',
-      key: 'assignments',
-      width: 120,
-      ellipsis: true,
-      render: (_, record) => {
-        const userNames = (record.assignments || [])
-          .map((a) => a.user_name)
-          .filter(Boolean)
-        if (userNames.length === 0) {
-          return <span style={{ color: '#999' }}>-</span>
-        }
-        const full = userNames.join(', ')
-        const label = userNames.length === 1 ? userNames[0] : `${userNames.length} người`
-        return (
-          <Tooltip title={full}>
-            <span style={ELLIPSIS_STYLE}>{label}</span>
-          </Tooltip>
-        )
-      },
-    },
-    {
-      title: 'Trạng thái',
-      dataIndex: 'status',
-      key: 'status',
-      width: 118,
-      render: (status, record) => (
-        <Tag color={getStatusColor?.(status) || 'default'} style={{ margin: 0 }}>
-          {getStatusLabel(status, record.work_type)}
-        </Tag>
-      ),
-    },
-    {
-      title: 'Thao tác',
-      key: 'action',
-      width: 140,
-      fixed: 'right',
-      align: 'center',
-      render: (_, record) =>
-        renderActionButtons(record, {
-          completeDescription: 'Đánh dấu công việc sự cố này là hoàn thành?',
-        }),
-    },
-  ]
-
   const defaultColumns = [
     createdAtColumn,
     zoneColumn,
@@ -500,6 +404,5 @@ export const buildAssignmentsColumns = ({
   ]
 
   if (isMaintenancePage) return maintenanceColumns
-  if (isIncidentPage) return incidentColumns
   return defaultColumns
 }

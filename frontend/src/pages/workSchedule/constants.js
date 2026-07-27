@@ -19,6 +19,10 @@ export const STATUS_LABELS = {
   pending_acceptance: 'Chờ nghiệm thu',
   accepted: 'Đã nghiệm thu',
   closed: 'Đã đóng',
+  // Sự cố
+  open: 'Ghi nhận',
+  transferred: 'Chờ thực hiện',
+  resolved: 'Đã xử lý',
 }
 
 export const STATUS_COLORS = {
@@ -34,6 +38,9 @@ export const STATUS_COLORS = {
   pending_acceptance: 'gold',
   accepted: 'success',
   closed: 'default',
+  open: 'error',
+  transferred: 'orange',
+  resolved: 'success',
 }
 
 export const WORK_TYPE_LABELS = {

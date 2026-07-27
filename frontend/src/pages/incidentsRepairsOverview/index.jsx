@@ -2,6 +2,7 @@ import { Card, Select, Button, Typography } from 'antd'
 import {
   AlertOutlined,
   ToolOutlined,
+  CalendarOutlined,
   BarChartOutlined,
   SyncOutlined,
   CheckCircleOutlined,
@@ -15,16 +16,19 @@ import {
 import { useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import {
-  INCIDENT_STATUS_LABELS,
-  REPAIR_STATUS_LABELS,
-} from '../../constants/incidentRepairLabels'
+import { REPAIR_STATUS_LABELS } from '../../constants/incidentRepairLabels'
 import OverviewPanel from './components/OverviewPanel'
 import { useIncidentsRepairsOverview } from './hooks/useIncidentsRepairsOverview'
 import '../constructionOverview/constructionOverview.css'
 import './incidentsRepairsOverview.css'
 
 const { Text } = Typography
+
+const MAINTENANCE_STATUS_HEX = {
+  planned: '#8c8c8c',
+  in_progress: '#0958d9',
+  done: '#389e0d',
+}
 
 const INCIDENT_STATUS_HEX = {
   open: '#cf1322',
@@ -43,6 +47,31 @@ const REPAIR_STATUS_HEX = {
 }
 
 const RANK_COLORS = ['#0958d9', '#08979c', '#d48806', '#d4380d', '#531dab']
+
+const MAINTENANCE_CARD_DEFS = [
+  { key: 'all', title: 'Tổng', color: '#0958d9', icon: CalendarOutlined, status: null },
+  {
+    key: 'planned',
+    title: 'Chưa làm',
+    color: MAINTENANCE_STATUS_HEX.planned,
+    icon: ClockCircleOutlined,
+    status: 'planned',
+  },
+  {
+    key: 'in_progress',
+    title: 'Đang BT',
+    color: MAINTENANCE_STATUS_HEX.in_progress,
+    icon: SyncOutlined,
+    status: 'in_progress',
+  },
+  {
+    key: 'done',
+    title: 'Hoàn thành',
+    color: MAINTENANCE_STATUS_HEX.done,
+    icon: CheckCircleOutlined,
+    status: 'done',
+  },
+]
 
 const INCIDENT_CARD_DEFS = [
   { key: 'all', title: 'Tổng', color: '#0958d9', icon: AlertOutlined, status: null },
@@ -79,13 +108,27 @@ function monthDateRange(year, month) {
   }
 }
 
-function buildIncidentChartItems(kpi) {
-  return Object.keys(INCIDENT_STATUS_LABELS).map((key) => ({
-    key,
-    label: INCIDENT_STATUS_LABELS[key],
-    value: kpi?.by_status?.[key] ?? 0,
-    color: INCIDENT_STATUS_HEX[key] || '#8c8c8c',
-  }))
+function buildMaintenanceChartItems(kpi) {
+  return [
+    {
+      key: 'planned',
+      label: 'Chưa làm',
+      value: kpi?.by_status?.planned ?? 0,
+      color: MAINTENANCE_STATUS_HEX.planned,
+    },
+    {
+      key: 'in_progress',
+      label: 'Đang bảo trì',
+      value: kpi?.by_status?.in_progress ?? 0,
+      color: MAINTENANCE_STATUS_HEX.in_progress,
+    },
+    {
+      key: 'done',
+      label: 'Hoàn thành',
+      value: kpi?.by_status?.done ?? 0,
+      color: MAINTENANCE_STATUS_HEX.done,
+    },
+  ]
 }
 
 function buildRepairChartItems(kpi) {
@@ -128,14 +171,32 @@ const IncidentsRepairsOverviewPage = () => {
     yearOptions,
     monthOptions,
     loading,
+    maintenanceKpi,
     incidentKpi,
     repairKpi,
     revenueKpi,
+    canViewMaintenance,
     canViewIncidents,
     canViewRepairs,
     canViewRevenue,
     refresh,
   } = useIncidentsRepairsOverview()
+
+  const goMaintenance = ({ status } = {}) => {
+    const params = new URLSearchParams()
+    params.set('tab', 'plan')
+    if (year) params.set('operating_year', String(year))
+    // Khớp Tổng quan bảo trì: lọc CT theo tháng + trạng thái đợt
+    if (month) {
+      params.set('month', String(month))
+      params.set('all_dots', '1')
+    }
+    if (status) {
+      params.set('trang_thai', status)
+      params.set('all_dots', '1')
+    }
+    navigate(`/maintenance/projects?${params.toString()}`)
+  }
 
   const goIncidents = ({ status, buildingId } = {}) => {
     const params = new URLSearchParams()
@@ -166,10 +227,18 @@ const IncidentsRepairsOverviewPage = () => {
 
   const goRevenue = ({ buildingName } = {}) => {
     const params = new URLSearchParams()
+    params.set('tab', 'revenue')
     if (buildingName) params.set('building_name', buildingName)
-    const qs = params.toString()
-    navigate(qs ? `/repairs/revenue?${qs}` : '/repairs/revenue')
+    navigate(`/repairs?${params.toString()}`)
   }
+
+  const maintenanceCards = MAINTENANCE_CARD_DEFS.map((def) => ({
+    ...def,
+    value:
+      def.key === 'all'
+        ? (maintenanceKpi?.total ?? 0)
+        : (maintenanceKpi?.by_status?.[def.key] ?? 0),
+  }))
 
   const incidentCards = INCIDENT_CARD_DEFS.map((def) => ({
     ...def,
@@ -214,24 +283,31 @@ const IncidentsRepairsOverviewPage = () => {
     },
   ]
 
-  const visiblePanels = [canViewIncidents, canViewRepairs, canViewRevenue].filter(Boolean).length
-  const hasTopPair = canViewIncidents && canViewRepairs
+  const visiblePanels = [
+    canViewMaintenance,
+    canViewIncidents,
+    canViewRepairs,
+    canViewRevenue,
+  ].filter(Boolean).length
   const monthLabel = month ? `tháng ${month}` : 'năm'
   const panelsClass = [
     'construction-overview-panels',
     'ir-overview-panels',
-    hasTopPair && canViewRevenue ? 'is-ir-grid' : '',
-    hasTopPair && !canViewRevenue ? 'is-ir-pair' : '',
-    !hasTopPair && visiblePanels >= 2 ? 'is-stacked' : '',
+    visiblePanels === 4 ? 'is-ir-quad' : '',
+    visiblePanels === 3 ? 'is-ir-triple' : '',
+    visiblePanels === 2 ? 'is-ir-pair' : '',
     visiblePanels === 1 ? 'is-single' : '',
     isMobile ? 'is-mobile' : '',
   ].filter(Boolean).join(' ')
+
+  const canViewAny =
+    canViewMaintenance || canViewIncidents || canViewRepairs || canViewRevenue
 
   return (
     <div className={`construction-overview-page ir-overview-page fade-in${isMobile ? ' is-mobile' : ''}`}>
       <div className={`construction-overview-toolbar${isMobile ? ' is-mobile' : ''}`}>
         <Text strong className="construction-overview-title ir-overview-title">
-          Tổng quan Sự cố - Sửa chữa
+          Tổng quan Bảo trì & Sửa chữa
         </Text>
         <div className="construction-overview-toolbar-filters">
           <Select
@@ -265,13 +341,31 @@ const IncidentsRepairsOverviewPage = () => {
         </div>
       </div>
 
-      {!canViewIncidents && !canViewRepairs && !canViewRevenue && (
+      {!canViewAny && (
         <Card size="small">
-          <Text type="secondary">Bạn chưa có quyền xem Sự cố, Sửa chữa hoặc Doanh thu sửa chữa.</Text>
+          <Text type="secondary">
+            Bạn chưa có quyền xem Bảo trì, Sự cố, Sửa chữa hoặc Doanh thu sửa chữa.
+          </Text>
         </Card>
       )}
 
       <div className={panelsClass}>
+        {canViewMaintenance && (
+          <OverviewPanel
+            title="Bảo trì"
+            icon={CalendarOutlined}
+            cards={maintenanceCards}
+            chartItems={buildMaintenanceChartItems(maintenanceKpi)}
+            centerLabel="Công trình"
+            centerValue={maintenanceKpi?.total ?? 0}
+            loading={loading}
+            onOpenList={() => goMaintenance()}
+            onCardClick={(card) => goMaintenance({ status: card.status })}
+            statsCols={4}
+            isMobile={isMobile}
+          />
+        )}
+
         {canViewIncidents && (
           <OverviewPanel
             title="Sự cố"

@@ -47,20 +47,20 @@ function getOperatingYear() {
   return null
 }
 
+/** Top 5 Dashboard: mọi trạng thái — ưu tiên Ghi nhận (open) trước */
 function normalizeIncidents(rawList) {
-  let incidents = Array.isArray(rawList) ? rawList : []
-  incidents = incidents.sort(sortByFieldsDesc(['created_at', 'reported_at']))
-  // Chỉ ẩn khi đã hoàn thành — giữ open / in_progress / transferred
-  const completedStatuses = ['resolved', 'closed']
+  const incidents = (Array.isArray(rawList) ? rawList : []).filter(Boolean)
+  // Ưu tiên "Ghi nhận" (open) trên cùng, sau đó theo thời gian mới nhất
+  const byDateDesc = sortByFieldsDesc(['created_at', 'reported_at'])
   return incidents
-    .filter(
-      (i) => i && !completedStatuses.includes(i.status) && i.urgent_work_status !== 'completed',
-    )
+    .sort((a, b) => {
+      const aOpen = a?.status === 'open' ? 1 : 0
+      const bOpen = b?.status === 'open' ? 1 : 0
+      if (bOpen !== aOpen) return bOpen - aOpen
+      return byDateDesc(a, b)
+    })
     .slice(0, 5)
 }
-
-/** Fast path: sự cố chưa hoàn thành (kể cả Đang xử lý) */
-const UNFINISHED_INCIDENT_STATUSES = 'open,in_progress,transferred'
 
 function normalizeRepairs(rawList) {
   let repairsList = Array.isArray(rawList) ? rawList : []
@@ -75,7 +75,7 @@ function normalizeRepairs(rawList) {
 
 /** Soft-realtime: poll nhẹ endpoint đã cache (không spam full=1). */
 const SCHEDULE_POLL_MS = 45 * 1000
-/** Soft-realtime sự cố: cùng nhịp lịch — API list page_size=5. */
+/** Soft-realtime sự cố: cùng nhịp lịch — ưu tiên open rồi top 5 mọi trạng thái. */
 const INCIDENTS_POLL_MS = 45 * 1000
 
 export function useDashboardData() {
@@ -137,7 +137,7 @@ export function useDashboardData() {
   }, [])
 
   /**
-   * Fast path + soft-realtime: list sự cố chưa hoàn thành.
+   * Fast path + soft-realtime: top 5 mọi trạng thái, Ghi nhận luôn trước.
    * silent=true: không bật spinner (poll / visibility) — giữ list cũ nếu lỗi.
    */
   const fetchIncidentsFast = useCallback(async ({ silent = false } = {}) => {
@@ -145,19 +145,28 @@ export function useDashboardData() {
     if (shouldSkipFetchDueToBackoff(incidentsBackoffUntilRef.current)) return
     incidentsFetchingRef.current = true
     try {
-      const res = await api.get('/incidents/', {
-        params: {
-          status_in: UNFINISHED_INCIDENT_STATUSES,
-          page: 1,
-          page_size: 5,
-          ordering: '-created_at',
-          // Poll dùng TTL ngắn hơn để thấy đổi trạng thái sớm hơn cache lần đầu
-          cache_ttl: silent ? 20 : 30,
-        },
-        timeout: 15000,
-      })
-      const list = getResponseData(res) || []
-      setRecentIncidents(normalizeIncidents(list))
+      const cacheTtl = silent ? 20 : 30
+      const common = {
+        page: 1,
+        ordering: '-created_at',
+        cache_ttl: cacheTtl,
+      }
+      // Song song: lấy Ghi nhận (ưu tiên) + gần đây nhất để đủ top 5 mọi trạng thái
+      const [openRes, recentRes] = await Promise.all([
+        api.get('/incidents/', {
+          params: { ...common, status: 'open', page_size: 5 },
+          timeout: 15000,
+        }),
+        api.get('/incidents/', {
+          params: { ...common, page_size: 10 },
+          timeout: 15000,
+        }),
+      ])
+      const openList = getResponseData(openRes) || []
+      const recentList = getResponseData(recentRes) || []
+      const openIds = new Set(openList.map((i) => i?.id).filter((id) => id != null))
+      const rest = recentList.filter((i) => i && !openIds.has(i.id))
+      setRecentIncidents(normalizeIncidents([...openList, ...rest]))
       incidentsFastPaintedRef.current = true
       setIncidentsLoading(false)
     } catch (err) {

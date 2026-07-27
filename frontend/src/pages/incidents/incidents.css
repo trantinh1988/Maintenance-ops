@@ -162,6 +162,29 @@
   margin-bottom: 16px;
 }
 
+.incident-detail-collapse {
+  background: #fff;
+  border: 1px solid var(--incidents-border, #f0f0f0);
+  border-radius: 8px;
+}
+
+.incident-detail-collapse .ant-collapse-item {
+  border-bottom: 1px solid var(--incidents-border, #f0f0f0);
+}
+
+.incident-detail-collapse .ant-collapse-item:last-child {
+  border-bottom: none;
+}
+
+.incident-detail-collapse .ant-collapse-header {
+  font-weight: 600;
+  color: var(--incidents-title, #141414);
+}
+
+.incident-detail-collapse .ant-collapse-content-box {
+  padding-top: 8px !important;
+}
+
 .incident-status-tag {
   font-weight: 600;
 }

@@ -1,109 +1,261 @@
 import { useEffect, useState } from 'react'
-import { Alert, DatePicker, Form, Input, Modal, Select } from 'antd'
+import {
+  Alert,
+  Button,
+  Col,
+  DatePicker,
+  Drawer,
+  Form,
+  Input,
+  Row,
+  Select,
+  Spin,
+  message,
+} from 'antd'
+import { SaveOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import useIsMobile from '../../../hooks/useIsMobile'
+import api from '../../../utils/api'
+import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
+import {
+  enumerateTaskDates,
+  gridToDaysPayload,
+  daysToCheckedMap,
+  seedCheckedForRange,
+  unionUserIdsFromChecked,
+  pruneCheckedToDates,
+  inferShiftForWorkDate,
+} from '../../assignments/staffingUtils'
+import {
+  mergeAssigneeSelectOptions,
+  nameHintsFromIdsAndNames,
+} from '../../../utils/assigneeSelectOptions'
+import { INCIDENT_ASSIGN_STATUS_OPTIONS } from '../../../constants/incidentRepairLabels'
+import { getApiErrorMessage } from '../utils'
 
 const { TextArea } = Input
 
+/**
+ * Drawer Phân công sự cố — đồng bộ với bước 2 của IncidentFormDrawer
+ * (Người phụ trách + thời gian + Phân công theo ngày).
+ * Nhân viên lấy từ lưới ngày (không còn field riêng).
+ */
 export default function IncidentTransferModal({
   open,
   users = [],
   form,
+  incident = null,
   confirming = false,
   onCancel,
   onSubmit,
 }) {
+  const isMobile = useIsMobile()
   const [submitting, setSubmitting] = useState(false)
+  const [loadingStaffing, setLoadingStaffing] = useState(false)
+  const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
+
   const busy = confirming || submitting
+  const executionStart = Form.useWatch('execution_start', form)
+  const executionEnd = Form.useWatch('execution_end', form)
+  const leaderId = Form.useWatch('leader_id', form)
 
   useEffect(() => {
     if (!open) return
-    if (!form.getFieldValue('execution_date')) {
-      form.setFieldsValue({
-        execution_date: dayjs().hour(8).minute(0).second(0).millisecond(0),
+
+    const start = incident?.execution_start
+      ? dayjs(incident.execution_start)
+      : dayjs().hour(8).minute(0).second(0).millisecond(0)
+    const end = incident?.execution_end ? dayjs(incident.execution_end) : null
+    const userIds = Array.isArray(incident?.assigned_user_ids)
+      ? incident.assigned_user_ids
+      : (incident?.leader ? [incident.leader] : [])
+
+    form.setFieldsValue({
+      leader_id: incident?.leader || incident?.leader_id || undefined,
+      execution_start: start,
+      execution_end: end || undefined,
+      reason: undefined,
+      status: ['pending', 'in_progress', 'transferred'].includes(incident?.status)
+        ? (incident.status === 'transferred' ? 'pending' : incident.status)
+        : 'pending',
+    })
+
+    const cols = enumerateTaskDates(start, end || start)
+    setDailyStaffingChecked(
+      seedCheckedForRange(userIds, cols, (d) => inferShiftForWorkDate(d, start, end || start)),
+    )
+
+    if (!incident?.id) return
+    setLoadingStaffing(true)
+    api
+      .get(`/incidents/${incident.id}/daily-staffing/`)
+      .then((res) => {
+        const days = res?.data?.days
+        const hasDaily = Array.isArray(days) && days.some(
+          (d) => (d.assignments || []).length > 0 || (d.user_ids || []).length > 0,
+        )
+        if (hasDaily) {
+          setDailyStaffingChecked(daysToCheckedMap(days, { rangeStart: start, rangeEnd: end || start }))
+        }
       })
-    }
-  }, [open, form])
+      .catch(() => {})
+      .finally(() => setLoadingStaffing(false))
+  }, [open, incident, form])
+
+  useEffect(() => {
+    if (!open) return
+    const cols = enumerateTaskDates(executionStart, executionEnd || executionStart)
+    if (!cols.length) return
+    setDailyStaffingChecked((prev) => pruneCheckedToDates(prev, cols))
+  }, [open, executionStart, executionEnd])
 
   const handleFinish = async (values) => {
     setSubmitting(true)
     try {
-      await onSubmit?.(values)
+      // Nhân viên = toàn bộ người trên lưới Phân công theo ngày (kể cả trùng Người phụ trách)
+      const userIds = unionUserIdsFromChecked(dailyStaffingChecked)
+
+      const payload = {
+        leader_id: values.leader_id,
+        execution_start: values.execution_start
+          ? values.execution_start.format('YYYY-MM-DDTHH:mm:ss')
+          : null,
+        execution_end: values.execution_end
+          ? values.execution_end.format('YYYY-MM-DDTHH:mm:ss')
+          : null,
+        user_ids: userIds,
+        reason: values.reason || '',
+        status: values.status || 'pending',
+      }
+      // Luôn gửi days để backend ghi đúng lưới (kể cả khi chỉ có Người phụ trách trên lưới)
+      const dateCols = enumerateTaskDates(
+        values.execution_start,
+        values.execution_end || values.execution_start,
+      )
+      const rowIds = unionUserIdsFromChecked(dailyStaffingChecked)
+      payload.days = gridToDaysPayload(dateCols, rowIds, dailyStaffingChecked)
+        .filter((d) => (d.user_ids || []).length > 0)
+      await onSubmit?.(payload)
+    } catch (error) {
+      if (!error?.errorFields) {
+        message.error(getApiErrorMessage(error, 'Lỗi khi phân công'))
+      }
+      throw error
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <Modal
-      title="Chuyển giao sự cố"
+    <Drawer
+      title="Phân công sự cố"
       open={open}
-      onCancel={busy ? undefined : onCancel}
-      onOk={() => form.submit()}
-      okText="Chuyển giao"
-      cancelText="Hủy"
-      confirmLoading={busy}
-      width={560}
+      onClose={busy ? undefined : onCancel}
+      width={isMobile ? '100%' : 620}
       destroyOnClose
-      zIndex={1200}
-      maskClosable={!busy}
-      getContainer={() => document.body}
+      className="incident-assign-drawer mnt-form-drawer"
+      footer={(
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <Button onClick={onCancel} disabled={busy}>Hủy</Button>
+          <Button
+            type="primary"
+            icon={<SaveOutlined />}
+            loading={busy}
+            onClick={() => form.submit()}
+          >
+            Phân công
+          </Button>
+        </div>
+      )}
     >
-      <Form form={form} layout="vertical" onFinish={handleFinish} disabled={busy}>
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message="Đồng bộ Công việc sự cố"
-          description="Cần chọn Thời gian thực hiện. Sau khi chuyển, task sẽ hiện ở Điều phối công việc → Công việc sự cố (và vẫn ở trang Sự cố)."
-        />
-        {users.length === 0 ? (
-          <Alert
-            type="warning"
-            showIcon
-            style={{ marginBottom: 16 }}
-            message="Không có nhân viên kỹ thuật khả dụng để chuyển giao"
-            description="Cần có tài khoản role technician đang hoạt động."
+      <Spin spinning={loadingStaffing}>
+        <Form form={form} layout="vertical" onFinish={handleFinish} disabled={busy}>
+          {users.length === 0 ? (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="Không có nhân viên kỹ thuật khả dụng để phân công"
+              description="Cần có tài khoản role technician đang hoạt động."
+            />
+          ) : null}
+
+          <Form.Item
+            name="leader_id"
+            label="Người phụ trách"
+            rules={[{ required: true, message: 'Vui lòng chọn người phụ trách' }]}
+          >
+            <Select
+              placeholder="Chọn người phụ trách"
+              showSearch
+              optionFilterProp="label"
+              options={mergeAssigneeSelectOptions(
+                users,
+                leaderId != null ? [leaderId] : [],
+                nameHintsFromIdsAndNames(
+                  incident?.leader ? [incident.leader] : [],
+                  incident?.leader_name ? [incident.leader_name] : [],
+                ),
+              )}
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="status"
+            label="Trạng thái"
+            rules={[{ required: true, message: 'Vui lòng chọn trạng thái' }]}
+            initialValue="pending"
+          >
+            <Select
+              placeholder="Chọn trạng thái"
+              options={INCIDENT_ASSIGN_STATUS_OPTIONS}
+            />
+          </Form.Item>
+
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item
+                name="execution_start"
+                label="Thời gian thực hiện"
+                rules={[{ required: true, message: 'Vui lòng chọn thời gian thực hiện' }]}
+              >
+                <DatePicker
+                  showTime={{ format: 'HH:mm' }}
+                  format="DD/MM/YYYY HH:mm"
+                  style={{ width: '100%' }}
+                  placeholder="Bắt đầu"
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="execution_end" label="Thời gian kết thúc (tuỳ chọn)">
+                <DatePicker
+                  showTime={{ format: 'HH:mm' }}
+                  format="DD/MM/YYYY HH:mm"
+                  style={{ width: '100%' }}
+                  placeholder="Kết thúc"
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <AssignmentDailyStaffingGrid
+            startDate={executionStart}
+            endDate={executionEnd || executionStart}
+            users={users}
+            checked={dailyStaffingChecked}
+            onChange={setDailyStaffingChecked}
+            canEdit={!busy}
+            defaultShiftForDate={(d) =>
+              inferShiftForWorkDate(d, executionStart, executionEnd || executionStart)
+            }
           />
-        ) : null}
-        <Form.Item
-          name="to_user_id"
-          label="Chuyển cho nhân viên"
-          rules={[{ required: true, message: 'Vui lòng chọn nhân viên' }]}
-        >
-          <Select
-            placeholder="Chọn nhân viên nhận sự cố"
-            showSearch
-            optionFilterProp="label"
-            options={users.map((user) => ({
-              value: user.id,
-              label: user.full_name || user.username || `User #${user.id}`,
-            }))}
-          />
-        </Form.Item>
-        <Form.Item
-          name="execution_date"
-          label="Thời gian thực hiện"
-          rules={[{ required: true, message: 'Vui lòng chọn thời gian thực hiện' }]}
-          extra="Bắt buộc để task hiện trên trang Công việc sự cố"
-        >
-          <DatePicker
-            showTime={{ format: 'HH:mm' }}
-            format="DD/MM/YYYY HH:mm"
-            style={{ width: '100%' }}
-            placeholder="Chọn ngày giờ thực hiện"
-          />
-        </Form.Item>
-        <Form.Item
-          name="reason"
-          label="Lý do chuyển giao"
-          rules={[{ required: true, message: 'Vui lòng nhập lý do' }]}
-        >
-          <TextArea rows={3} placeholder="Lý do chuyển giao sự cố" />
-        </Form.Item>
-        <Form.Item name="work_progress" label="Tiến độ đã làm">
-          <TextArea rows={3} placeholder="Mô tả công việc đã thực hiện (tuỳ chọn)" />
-        </Form.Item>
-      </Form>
-    </Modal>
+
+          <Form.Item name="reason" label="Ghi chú phân công" style={{ marginTop: 16 }}>
+            <TextArea rows={2} placeholder="Ghi chú phân công (tuỳ chọn)" />
+          </Form.Item>
+        </Form>
+      </Spin>
+    </Drawer>
   )
 }

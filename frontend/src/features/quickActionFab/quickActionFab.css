@@ -1,0 +1,215 @@
+/* Quick Action FAB — Speed Dial góc dưới phải */
+
+.qaf-root {
+  position: fixed;
+  right: 20px;
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  z-index: 1250;
+  width: 44px;
+  height: 44px;
+  pointer-events: none;
+}
+
+.qaf-root * {
+  pointer-events: auto;
+}
+
+.qaf-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1240;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: default;
+}
+
+.qaf-main {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: #531dab;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(83, 29, 171, 0.36);
+  transition:
+    background 0.2s ease,
+    transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.2s ease;
+  z-index: 2;
+}
+
+.qaf-main:hover,
+.qaf-main:focus-visible {
+  background: #391085;
+  box-shadow: 0 6px 16px rgba(83, 29, 171, 0.42);
+  outline: none;
+}
+
+.qaf-main.is-open {
+  background: #391085;
+  transform: rotate(45deg);
+}
+
+.qaf-main-icon {
+  font-size: 18px;
+  line-height: 1;
+  display: flex;
+}
+
+.qaf-satellites {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  z-index: 1;
+}
+
+.qaf-sat {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  margin: 0;
+  opacity: 0;
+  transform: translate(0, 0) scale(0.4);
+  transition:
+    opacity 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.28s cubic-bezier(0.34, 1.4, 0.64, 1);
+  transition-delay: 0ms;
+  pointer-events: none;
+}
+
+.qaf-root.is-open .qaf-sat {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/*
+ * Fan vòng cung 12h → 8h (bán kính ~86px):
+ * 0 Sự cố   ≈ 12h (trên)
+ * 1 Sửa chữa ≈ 10h
+ * 2 Bảo trì  ≈ 8h (trái-dưới)
+ */
+.qaf-root.is-open .qaf-sat[data-i='0'] {
+  transform: translate(-15px, -85px) scale(1);
+  transition-delay: 40ms;
+}
+
+.qaf-root.is-open .qaf-sat[data-i='1'] {
+  transform: translate(-78px, -36px) scale(1);
+  transition-delay: 80ms;
+}
+
+.qaf-root.is-open .qaf-sat[data-i='2'] {
+  transform: translate(-75px, 40px) scale(1);
+  transition-delay: 120ms;
+}
+
+.qaf-sat-btn {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 15px;
+  box-shadow: 0 4px 12px var(--qaf-shadow, rgba(0, 0, 0, 0.22));
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.qaf-sat-btn:hover,
+.qaf-sat-btn:focus-visible {
+  transform: scale(1.06);
+  filter: brightness(1.06);
+  outline: none;
+}
+
+.qaf-sat-label {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  transition-delay: 0ms;
+  pointer-events: none;
+}
+
+.qaf-root.is-open .qaf-sat-label {
+  opacity: 1;
+  transition-delay: 100ms;
+}
+
+@media (max-width: 768px) {
+  .qaf-root {
+    right: 16px;
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    width: 42px;
+    height: 42px;
+  }
+
+  .qaf-main {
+    width: 42px;
+    height: 42px;
+  }
+
+  .qaf-main-icon {
+    font-size: 17px;
+  }
+
+  .qaf-satellites {
+    width: 42px;
+    height: 42px;
+  }
+
+  .qaf-sat-btn {
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
+  }
+
+  .qaf-root.is-open .qaf-sat[data-i='0'] {
+    transform: translate(-14px, -78px) scale(1);
+  }
+
+  .qaf-root.is-open .qaf-sat[data-i='1'] {
+    transform: translate(-72px, -32px) scale(1);
+  }
+
+  .qaf-root.is-open .qaf-sat[data-i='2'] {
+    transform: translate(-70px, 36px) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qaf-main,
+  .qaf-main-icon,
+  .qaf-sat,
+  .qaf-sat-btn,
+  .qaf-sat-label {
+    transition: none !important;
+  }
+}

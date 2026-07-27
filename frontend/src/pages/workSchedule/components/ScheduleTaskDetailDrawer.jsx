@@ -71,12 +71,11 @@ export default function ScheduleTaskDetailDrawer({
 
   const openSource = () => {
     onClose?.()
-    if (workType === 'incident' && r.task_id) {
-      navigate(`/assignments/list?id=${r.task_id}`)
-      return
-    }
-    if (workType === 'incident' && r.incident_id) {
-      navigate(`/assignments/list?incident_id=${r.incident_id}`)
+    if (workType === 'incident') {
+      const incidentId = r.incident_id || r.source_id || r.task_id
+      if (incidentId) {
+        navigate(`/incidents?id=${incidentId}`)
+      }
       return
     }
     if (workType === 'maintenance' && r.task_id) {
@@ -97,7 +96,7 @@ export default function ScheduleTaskDetailDrawer({
   }
 
   const canOpenSource =
-    (workType === 'incident' && (r.task_id || r.incident_id))
+    (workType === 'incident' && (r.incident_id || r.source_id || r.task_id))
     || (workType === 'maintenance' && r.task_id)
     || (workType === 'repair' && r.task_id)
     || (workType === 'construction' && r.task_id)
@@ -124,7 +123,7 @@ export default function ScheduleTaskDetailDrawer({
           <Button onClick={onClose}>Đóng</Button>
           {canOpenSource ? (
             <Button type="primary" icon={<LinkOutlined />} onClick={openSource}>
-              {workType === 'incident' && 'Mở công việc sự cố'}
+              {workType === 'incident' && 'Mở chi tiết sự cố'}
               {workType === 'maintenance' && 'Mở công việc bảo trì'}
               {workType === 'repair' && 'Mở sửa chữa'}
               {workType === 'construction' && 'Mở hạng mục'}

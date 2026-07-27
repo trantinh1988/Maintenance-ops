@@ -1,19 +1,47 @@
-/* Layout 2+1 — Sự cố | Sửa chữa / Doanh thu — khóa 1 viewport (desktop) */
+/* Layout 2×2 — Bảo trì | Sự cố / Sửa chữa | Doanh thu — khóa 1 viewport (desktop) */
 .ir-overview-page .ir-overview-title {
   color: #141414;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
-.ir-overview-panels.is-ir-grid {
+.ir-overview-panels.is-ir-quad {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1.15fr) minmax(0, 0.95fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--overview-gap, 6px);
+}
+
+.ir-overview-panels.is-ir-quad .ir-overview-revenue {
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.ir-overview-panels.is-ir-quad .ir-overview-revenue .construction-overview-section {
+  height: 100%;
 }
 
 .ir-overview-panels.is-ir-pair {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+  gap: var(--overview-gap, 6px);
+}
+
+.ir-overview-panels.is-ir-triple {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--overview-gap, 6px);
+}
+
+.ir-overview-panels.is-ir-triple .ir-overview-revenue,
+.ir-overview-panels.is-ir-triple > .construction-overview-section:last-child {
+  grid-column: 1 / -1;
+}
+
+.ir-overview-panels.is-ir-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1.15fr) minmax(0, 0.95fr);
   gap: var(--overview-gap, 6px);
 }
 
@@ -163,7 +191,18 @@
   align-items: stretch;
 }
 
+.ir-overview-page .construction-overview-stats.is-row-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  align-items: stretch;
+}
+
 @media (max-width: 768px) {
+  .ir-overview-panels.is-ir-quad,
+  .ir-overview-panels.is-ir-quad.is-mobile,
+  .ir-overview-panels.is-ir-triple,
+  .ir-overview-panels.is-ir-triple.is-mobile,
   .ir-overview-panels.is-ir-grid,
   .ir-overview-panels.is-ir-grid.is-mobile,
   .ir-overview-panels.is-ir-pair,
@@ -174,6 +213,8 @@
     overflow: visible;
   }
 
+  .ir-overview-panels.is-ir-quad .ir-overview-revenue,
+  .ir-overview-panels.is-ir-triple .ir-overview-revenue,
   .ir-overview-panels.is-ir-grid .ir-overview-revenue {
     grid-column: auto;
     height: auto;
@@ -186,5 +227,9 @@
 
   .ir-overview-page .construction-overview-stats.is-row-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ir-overview-page .construction-overview-stats.is-row-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

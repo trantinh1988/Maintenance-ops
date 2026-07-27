@@ -15,6 +15,7 @@ from django.utils import timezone
 from app.models import (
     ConstructionWork,
     ConstructionWorkDailyStaffing,
+    Incident,
     PersonnelTask,
     PersonnelTaskDailyStaffing,
     Repair,
@@ -146,10 +147,11 @@ def _load_user_names(user_ids: Iterable[int]) -> Dict[int, str]:
 def _collect_personnel_items(day: date) -> List[dict]:
     day_str = day.isoformat()
 
+    # Chỉ bảo trì — sự cố lấy từ phiếu Incident (tránh double-count với Công việc sự cố)
     qs = (
         PersonnelTask.objects.filter(
             from_execution_plan=False,
-            work_type__in=['maintenance', 'incident'],
+            work_type='maintenance',
             execution_date__isnull=False,
         )
         .exclude(status__in=SKIP_STATUSES)
@@ -251,6 +253,153 @@ def _collect_personnel_items(day: date) -> List[dict]:
                 'work_type': task.work_type,
                 'building_name': building_name,
                 'status': task.status,
+            }],
+        })
+    return items
+
+
+def _collect_incident_ticket_items(day: date) -> List[dict]:
+    """
+    Lịch sự cố từ phiếu Incident (nguồn sự thật).
+    Staffing ngày lấy từ PersonnelTask linked (proxy), nhưng item gắn source=incident.
+    """
+    day_str = day.isoformat()
+    qs = (
+        Incident.objects.filter(execution_start__isnull=False)
+        .exclude(status__in=['closed', 'cancelled'])
+        .filter(
+            Q(execution_end__isnull=True, execution_start__date=day)
+            | Q(
+                execution_end__isnull=False,
+                execution_start__date__lte=day,
+                execution_end__date__gte=day,
+            )
+        )
+        .select_related('building', 'system_type', 'leader')
+        .order_by('-execution_start')[:500]
+    )
+    incidents = list(qs)
+    if not incidents:
+        return []
+
+    incident_ids = [i.id for i in incidents]
+    task_by_incident: Dict[int, PersonnelTask] = {}
+    for task in (
+        PersonnelTask.objects.filter(
+            incident_id__in=incident_ids,
+            work_type='incident',
+        )
+        .exclude(status__in=SKIP_STATUSES)
+        .order_by('-id')
+    ):
+        if task.incident_id not in task_by_incident:
+            task_by_incident[task.incident_id] = task
+
+    task_ids = [t.id for t in task_by_incident.values()]
+    tasks_with_daily: Set[int] = set()
+    today_staffing: Dict[int, List[dict]] = defaultdict(list)
+    pool: Dict[int, List[dict]] = defaultdict(list)
+
+    if task_ids:
+        tasks_with_daily = set(
+            PersonnelTaskDailyStaffing.objects.filter(personnel_task_id__in=task_ids)
+            .values_list('personnel_task_id', flat=True)
+            .distinct()
+        )
+        for row in PersonnelTaskDailyStaffing.objects.filter(
+            personnel_task_id__in=task_ids,
+            work_date=day,
+        ).select_related('user'):
+            name = ''
+            if row.user_id and row.user:
+                name = (row.user.full_name or row.user.username or '').strip()
+            today_staffing[row.personnel_task_id].append({
+                'user_id': row.user_id,
+                'user_name': name or f'User {row.user_id}',
+                'shift': row.shift or 'full',
+            })
+        for a in UserBuildingAssignment.objects.filter(
+            personnel_task_id__in=task_ids,
+            status='active',
+        ).select_related('user'):
+            name = ''
+            if a.user_id and a.user:
+                name = (a.user.full_name or a.user.username or '').strip()
+            pool[a.personnel_task_id].append({
+                'user_id': a.user_id,
+                'user_name': name or f'User {a.user_id}',
+                'shift': None,
+            })
+
+    # Fallback names for assigned_user_ids without PT pool
+    fallback_ids: Set[int] = set()
+    for inc in incidents:
+        for uid in (inc.assigned_user_ids or []):
+            try:
+                fallback_ids.add(int(uid))
+            except (TypeError, ValueError):
+                pass
+        if inc.leader_id:
+            fallback_ids.add(inc.leader_id)
+    name_map = _load_user_names(fallback_ids)
+
+    items: List[dict] = []
+    for inc in incidents:
+        task = task_by_incident.get(inc.id)
+        users: List[dict] = []
+        if task:
+            if task.id in tasks_with_daily:
+                users = today_staffing.get(task.id) or []
+            else:
+                users = pool.get(task.id) or []
+        # Ngày trống trên lưới (hoặc chưa có NV) → fallback Người phụ trách / assigned pool
+        if not users:
+            ids = list(inc.assigned_user_ids or [])
+            if inc.leader_id and inc.leader_id not in ids:
+                ids = [inc.leader_id] + ids
+            users = [
+                {
+                    'user_id': uid,
+                    'user_name': name_map.get(uid) or f'User {uid}',
+                    'shift': None,
+                }
+                for uid in ids
+            ]
+        if not users:
+            continue
+
+        building_name = (inc.building.name if inc.building_id and inc.building else '') or ''
+        system_name = (
+            inc.system_type.name if inc.system_type_id and inc.system_type else None
+        )
+        start_iso, end_iso = _day_window(day, inc.execution_start, inc.execution_end)
+        items.append({
+            'id': f'{day_str}|{_building_key(inc.building_id, building_name)}|incident|inc:{inc.id}',
+            'execution_date': day_str,
+            'end_date': _iso(inc.execution_end) if inc.execution_end else day_str,
+            'incident_execution_datetime': start_iso,
+            'incident_end_datetime': end_iso,
+            'building_name': building_name,
+            'building_id': inc.building_id,
+            'work_type': 'incident',
+            'status': inc.status,
+            'so_thu_tu_dot': None,
+            'system_type_names': [system_name] if system_name else [],
+            'user_names': users,
+            'user_name': _users_display(users),
+            'leader_id': inc.leader_id,
+            'leader_name': (
+                inc.leader.full_name if inc.leader_id and inc.leader else None
+            ),
+            'incident_error_description': inc.error_description,
+            'task_refs': [{
+                'source': 'incident',
+                'task_id': inc.id,
+                'incident_id': inc.id,
+                'personnel_task_id': task.id if task else None,
+                'work_type': 'incident',
+                'building_name': building_name,
+                'status': inc.status,
             }],
         })
     return items
@@ -627,6 +776,7 @@ def build_dashboard_schedule_today(*, user, day: Optional[date] = None) -> dict:
     target = day or timezone.localdate()
     raw: List[dict] = []
     raw.extend(_collect_personnel_items(target))
+    raw.extend(_collect_incident_ticket_items(target))
     raw.extend(_collect_construction_items(target))
     raw.extend(_collect_repair_items(target))
     raw.extend(_collect_project_items(target, user))

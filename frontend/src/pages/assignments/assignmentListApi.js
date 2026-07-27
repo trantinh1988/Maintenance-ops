@@ -126,6 +126,82 @@ export const checkMaintenanceDuplicate = async ({
   return response?.data || { exists: false }
 }
 
+const VALID_MAINTENANCE_STATUSES = ['pending', 'in_progress', 'completed', 'active']
+
+/** Hydrate list filters from Tổng quan deep-link (?status=&start_date=&end_date=&building=). */
+export function parseMaintenanceFiltersFromSearchParams(searchParams) {
+  const next = {
+    status: null,
+    building: null,
+    date_range: null,
+  }
+  const statusParam = searchParams.get('status')
+  if (statusParam && VALID_MAINTENANCE_STATUSES.includes(statusParam)) {
+    next.status = statusParam === 'active' ? 'in_progress' : statusParam
+  }
+  const buildingParam = searchParams.get('building') || searchParams.get('building_ids')
+  if (buildingParam) {
+    const firstId = parseInt(String(buildingParam).split(',')[0], 10)
+    if (Number.isFinite(firstId)) next.building = firstId
+  }
+  const startDateParam = searchParams.get('start_date') || searchParams.get('execution_date_after')
+  const endDateParam = searchParams.get('end_date') || searchParams.get('execution_date_before')
+  if (startDateParam && endDateParam) {
+    const start = dayjs(startDateParam)
+    const end = dayjs(endDateParam)
+    if (start.isValid() && end.isValid()) next.date_range = [start.startOf('day'), end.startOf('day')]
+  }
+  return next
+}
+
+export function parseOperatingYearFromSearchParams(searchParams, fallback) {
+  const yearParam = searchParams.get('operating_year')
+  if (yearParam) {
+    const y = parseInt(yearParam, 10)
+    if (Number.isFinite(y)) return y
+  }
+  return fallback
+}
+
+function sameDayRange(a, b) {
+  if (!a && !b) return true
+  if (!a || !b || a.length !== 2 || b.length !== 2) return false
+  return a[0].isSame(b[0], 'day') && a[1].isSame(b[1], 'day')
+}
+
+/** Merge URL deep-link into filters; return prev when unchanged to avoid extra fetches. */
+export function mergeMaintenanceFiltersFromSearchParams(prev, searchParams) {
+  const parsed = parseMaintenanceFiltersFromSearchParams(searchParams)
+  const hasStatus = searchParams.has('status')
+  const hasBuilding = searchParams.has('building') || searchParams.has('building_ids')
+  const hasDates =
+    (searchParams.has('start_date') && searchParams.has('end_date'))
+    || (searchParams.has('execution_date_after') && searchParams.has('execution_date_before'))
+  const clearDates = ['1', 'true', 'yes'].includes(
+    String(searchParams.get('clear_dates') || '').toLowerCase()
+  )
+
+  let changed = false
+  const next = { ...prev }
+  if (hasStatus && next.status !== parsed.status) {
+    next.status = parsed.status
+    changed = true
+  }
+  if (hasBuilding && next.building !== parsed.building) {
+    next.building = parsed.building
+    changed = true
+  }
+  if (hasDates && !sameDayRange(next.date_range, parsed.date_range)) {
+    next.date_range = parsed.date_range
+    changed = true
+  } else if (clearDates && next.date_range != null) {
+    next.date_range = null
+    changed = true
+  }
+  if (changed) next.task_id = null
+  return changed ? next : prev
+}
+
 /** Chỉ gọi khi user bấm Export/In — không load sẵn khi mở trang. */
 export const fetchPersonnelTasksForExport = async (baseParams, {
   pageSize = 100,

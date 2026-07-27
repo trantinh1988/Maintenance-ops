@@ -354,11 +354,30 @@ const RepairsPage = () => {
     }
   }
 
+  // Deep-link: /repairs?create=1 → mở drawer thêm sửa chữa (Quick Action FAB)
+  useEffect(() => {
+    if (searchParams.get('create') !== '1') return
+    if (searchParams.has('id')) return
+    if (!canCreate) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('create')
+      setSearchParams(next, { replace: true })
+      return
+    }
+    if (deepLinkHandledRef.current === 'create') return
+    deepLinkHandledRef.current = 'create'
+    openCreate()
+    const next = new URLSearchParams(searchParams)
+    next.delete('create')
+    setSearchParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, canCreate])
+
   // Deep-link: /repairs?id=123 → mở drawer + lọc đúng 1 phiếu
   useEffect(() => {
     const raw = searchParams.get('id')
     if (!raw) {
-      deepLinkHandledRef.current = null
+      if (searchParams.get('create') !== '1') deepLinkHandledRef.current = null
       return
     }
     const id = Number(raw)

@@ -384,6 +384,23 @@
   z-index: 6 !important;
 }
 
+/* Cột Thao tác cố định bên phải — nền đặc khi cuộn ngang */
+.materials-table .ant-table-cell-fix-right {
+  background: #fff !important;
+}
+
+.materials-table .ant-table-thead > tr > th.ant-table-cell-fix-right {
+  background: #e8eef5 !important;
+}
+
+.materials-table .ant-table-tbody > tr:hover > td.ant-table-cell-fix-right {
+  background: #f8fafc !important;
+}
+
+.materials-table .ant-table-tbody > tr.materials-row-category > td.ant-table-cell-fix-right {
+  background: #f1f5f9 !important;
+}
+
 .materials-table .ant-table-tbody > tr > td {
   padding: 11px 14px !important;
   border-bottom: 1px solid #f1f5f9 !important;

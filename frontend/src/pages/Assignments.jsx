@@ -35,7 +35,6 @@ import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hoo
 import AssignmentsActionBar from './assignments/components/AssignmentsActionBar'
 import ExportMenuButton from './Maintenance/components/ExportMenuButton'
 import PeriodicFiltersCard from './assignments/components/PeriodicFiltersCard'
-import IncidentFiltersCard from './assignments/components/IncidentFiltersCard'
 import { buildAssignmentsColumns } from './assignments/components/assignmentsTableColumns'
 import AssignmentDetailModal from './assignments/components/AssignmentDetailModal'
 import AssignmentDailyStaffingGrid from './assignments/components/AssignmentDailyStaffingGrid'
@@ -88,6 +87,8 @@ import {
   fetchPersonnelTasksFilterMeta,
   fetchPersonnelTasksForExport,
   checkMaintenanceDuplicate,
+  mergeMaintenanceFiltersFromSearchParams,
+  parseOperatingYearFromSearchParams,
 } from './assignments/assignmentListApi'
 import { useAssignmentLookups } from './assignments/hooks/useAssignmentLookups'
 import { useMaintenanceDuplicateWarning } from './assignments/hooks/useMaintenanceDuplicateWarning'
@@ -101,8 +102,8 @@ import './Maintenance/maintenance.css'
 
 const { TextArea } = Input
 
-const buildDefaultFiltersByRoute = ({ isMaintenancePage, isIncidentPage }) => ({
-  work_type: isMaintenancePage ? 'maintenance' : isIncidentPage ? 'incident' : null,
+const buildDefaultFiltersByRoute = ({ isMaintenancePage }) => ({
+  work_type: isMaintenancePage ? 'maintenance' : null,
   category: null,
   zone: null,
   building: null,
@@ -122,12 +123,7 @@ const Assignments = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const isMaintenancePage = location.pathname === '/assignments/add'
-  const isIncidentPage = location.pathname === '/assignments/list'
-  const permissionModule = isMaintenancePage
-    ? 'assignments_maintenance'
-    : isIncidentPage
-      ? 'assignments_incidents'
-      : 'assignments_maintenance'
+  const permissionModule = 'assignments_maintenance'
   const { canCreate, canEdit, canDelete } = useModulePermission(permissionModule)
   const isMobile = useIsMobile()
   const [filterOpen, setFilterOpen] = useState(false)
@@ -137,11 +133,10 @@ const Assignments = () => {
     buildings,
     buildingsTree,
     users,
-    incidents,
     systemTypes,
     allBuildings,
     setAllBuildings,
-  } = useAssignmentLookups({ isIncidentPage })
+  } = useAssignmentLookups()
   const [listTotal, setListTotal] = useState(0)
   const [availableDots, setAvailableDots] = useState([])
   const [maintenanceSchedules, setMaintenanceSchedules] = useState([])
@@ -150,8 +145,6 @@ const Assignments = () => {
   const [modalVisible, setModalVisible] = useState(false)
   const [editingAssignment, setEditingAssignment] = useState(null)
   const [selectedWorkType, setSelectedWorkType] = useState(null)
-  const [selectedCategoryInModal, setSelectedCategoryInModal] = useState(null)
-  const [selectedZoneInModal, setSelectedZoneInModal] = useState(null)
   const [selectedBuildingInModal, setSelectedBuildingInModal] = useState(null)
   const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
   const [form] = Form.useForm()
@@ -196,7 +189,7 @@ const Assignments = () => {
       soThuTuDot: watchedDot,
       excludeTaskId: watchedTaskId || editingAssignment?.id,
     })
-  const [filters, setFilters] = useState(() => buildDefaultFiltersByRoute({ isMaintenancePage, isIncidentPage }))
+  const [filters, setFilters] = useState(() => buildDefaultFiltersByRoute({ isMaintenancePage }))
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [viewingAssignment, setViewingAssignment] = useState(null)
   const [exportOptions, setExportOptions] = useState({ open: false, mode: 'pdf', scope: 'list', record: null })
@@ -241,12 +234,12 @@ const Assignments = () => {
   useEffect(() => {
     // Đồng bộ filter theo route để tránh "lọc sót" do giữ lại filter của trang trước.
     // Đây là nguyên nhân chính gây thiếu task khi chuyển /assignments/add -> /assignments/list mà không F5.
-    const newWorkType = isMaintenancePage ? 'maintenance' : isIncidentPage ? 'incident' : null
+    const newWorkType = isMaintenancePage ? 'maintenance' : null
     setFilters(prev => {
       if (prev.work_type === newWorkType) return prev
-      return buildDefaultFiltersByRoute({ isMaintenancePage, isIncidentPage })
+      return buildDefaultFiltersByRoute({ isMaintenancePage })
     })
-  }, [location.pathname, isMaintenancePage, isIncidentPage])
+  }, [location.pathname, isMaintenancePage])
 
   const filtersKey = useMemo(() => JSON.stringify({
     work_type: filters.work_type,
@@ -464,68 +457,39 @@ const Assignments = () => {
     form,
   ])
 
-  // Các sự cố đã được phân công hoặc đã hoàn thành - ẩn khỏi dropdown khi tạo mới
-  // Gồm: (1) có personnel task, (2) task trạng thái Hoàn thành, (3) incident đã resolved/closed
-  // Khi sửa: vẫn hiển thị sự cố đang được sửa (editingAssignment.incident_id)
-  const assignedIncidentIds = useMemo(() => {
-    // Dùng assignments trang hiện tại + meta trên incidents (list) để ẩn sự cố đã phân công
-    const ids = new Set()
-    assignments.forEach(t => {
-      if (t.work_type === 'incident') {
-        const incId = t.incident_id || (t.incident && (typeof t.incident === 'object' ? t.incident.id : t.incident))
-        if (incId) ids.add(incId)
-      }
-    })
-    ;(incidents || []).forEach((inc) => {
-      if (inc?.urgent_work_status || (inc?.urgent_work_employees && inc.urgent_work_employees.length > 0)) {
-        if (inc.id) ids.add(inc.id)
-      }
-    })
-    return ids
-  }, [assignments, incidents])
-
-  // Sự cố đã xử lý xong — không cho chọn khi tạo phân công mới
-  const completedIncidentStatuses = ['resolved', 'closed']
-  // Chưa hoàn thành: vẫn hiện trong danh sách chọn tiêu đề
-  const unfinishedIncidentStatuses = ['open', 'in_progress', 'transferred']
-
-  // Danh sách Hệ thống: ưu tiên từ API, fallback từ incidents/assignments khi rỗng
+  // Danh sách Hệ thống: ưu tiên từ API, fallback từ assignments khi rỗng
   const effectiveSystemTypes = useMemo(() => {
     if (systemTypes && systemTypes.length > 0) return systemTypes
-    // Lấy từ incidents (mỗi incident có system_type + system_type_name)
-    const fromIncidents = (incidents || [])
-      .filter(inc => inc.system_type || inc.system_type_id)
-      .map(inc => ({
-        id: inc.system_type || inc.system_type_id,
-        name: inc.system_type_name || `Hệ thống ${inc.system_type || inc.system_type_id}`,
-      }))
-    const seen = new Set()
-    const unique = fromIncidents.filter(st => {
-      if (seen.has(st.id)) return false
-      seen.add(st.id)
-      return true
-    })
-    if (unique.length > 0) return unique
-    // Lấy từ assignments (task đã có system_type)
     const fromAssignments = (assignments || [])
       .filter(a => a.system_type || a.system_type_id || a.system_type_name)
       .map(a => ({
         id: a.system_type || a.system_type_id,
         name: a.system_type_name || `Hệ thống ${a.system_type || a.system_type_id}`,
       }))
-    const seen2 = new Set()
+    const seen = new Set()
     return fromAssignments.filter(st => {
-      if (!st.id || seen2.has(st.id)) return false
-      seen2.add(st.id)
+      if (!st.id || seen.has(st.id)) return false
+      seen.add(st.id)
       return true
     })
-  }, [systemTypes, incidents, assignments])
+  }, [systemTypes, assignments])
 
   const getEditingTaskId = (values, editingRecord) => {
     const fromForm = values?.task_id ?? form.getFieldValue('task_id')
     const fromRecord = editingRecord?.id ?? editingRecord?.personnel_task_id
     const id = fromForm ?? fromRecord
     return id != null && id !== '' ? id : null
+  }
+
+  const navigateToIncident = (record) => {
+    const incidentId =
+      record?.incident_id
+      || (record?.incident && (typeof record.incident === 'object' ? record.incident.id : record.incident))
+    if (incidentId) {
+      navigate(`/incidents?id=${incidentId}`)
+    } else {
+      navigate('/incidents')
+    }
   }
 
   const handleCreate = () => {
@@ -536,8 +500,6 @@ const Assignments = () => {
     let defaultWorkType = null
     if (isMaintenancePage) {
       defaultWorkType = 'maintenance'
-    } else if (isIncidentPage) {
-      defaultWorkType = 'incident'
     }
     setSelectedWorkType(defaultWorkType)
     form.resetFields()
@@ -548,19 +510,19 @@ const Assignments = () => {
         execution_date: dayjs().hour(8).minute(0).second(0).millisecond(0),
         end_date: dayjs().hour(17).minute(0).second(0).millisecond(0),
       })
-    } else if (isIncidentPage) {
-      form.setFieldsValue({ work_type: 'incident', task_id: undefined })
     } else {
       form.setFieldsValue({ task_id: undefined })
     }
-    setSelectedCategoryInModal(null)
-    setSelectedZoneInModal(null)
     setSelectedBuildingInModal(null)
     setModalVisible(true)
     fetchModalData()
   }
 
   const handleEdit = (record) => {
+    if (record.work_type === 'incident') {
+      navigateToIncident(record)
+      return
+    }
     setEditingAssignment(record)
     setSelectedWorkType(record.work_type)
     
@@ -575,9 +537,6 @@ const Assignments = () => {
         zoneId = result.zoneId
       }
     }
-    
-    setSelectedCategoryInModal(categoryId)
-    setSelectedZoneInModal(zoneId)
     
     // Get assigned user IDs
     const assignedUserIds = record.assignments?.map(a => a.user_id) || []
@@ -714,6 +673,10 @@ const Assignments = () => {
   }
 
   const handleView = (record) => {
+    if (record.work_type === 'incident') {
+      navigateToIncident(record)
+      return
+    }
     setViewingAssignment(record)
     viewForm.setFieldsValue({
       phuong_an_khac_phuc: record.phuong_an_khac_phuc || ''
@@ -747,10 +710,48 @@ const Assignments = () => {
     }
   }
 
+  // Deep-link từ Tổng quan: ?status=&building=&start_date=&end_date=&operating_year=
+  useEffect(() => {
+    if (!isMaintenancePage) return
+    const hasOverviewLink =
+      searchParams.has('status')
+      || searchParams.has('building')
+      || searchParams.has('building_ids')
+      || (searchParams.has('start_date') && searchParams.has('end_date'))
+      || (searchParams.has('execution_date_after') && searchParams.has('execution_date_before'))
+      || searchParams.has('operating_year')
+      || searchParams.has('clear_dates')
+    if (!hasOverviewLink || searchParams.has('id') || searchParams.has('incident_id')) return
+
+    setFilters((prev) => mergeMaintenanceFiltersFromSearchParams(prev, searchParams))
+    const yearFromUrl = parseOperatingYearFromSearchParams(searchParams, null)
+    if (yearFromUrl != null) setActiveOperatingYear(yearFromUrl)
+  }, [isMaintenancePage, searchParams])
+
+  // Deep-link: /assignments/add?create=1 → mở form thêm phân công bảo trì (Quick Action FAB)
+  useEffect(() => {
+    if (!isMaintenancePage) return
+    if (searchParams.get('create') !== '1') return
+    if (searchParams.has('id') || searchParams.has('incident_id')) return
+    if (!canCreate) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('create')
+      setSearchParams(next, { replace: true })
+      return
+    }
+    if (deepLinkHandledRef.current === 'create') return
+    deepLinkHandledRef.current = 'create'
+    handleCreate()
+    const next = new URLSearchParams(searchParams)
+    next.delete('create')
+    setSearchParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMaintenancePage, searchParams, canCreate])
+
   // Deep-link: /assignments/add|list?id=123 → lọc đúng 1 task + mở drawer chi tiết
   // Hỗ trợ ?incident_id= (FAB Sự cố theo mã Incident → resolve PersonnelTask)
   useEffect(() => {
-    if (!isMaintenancePage && !isIncidentPage) return
+    if (!isMaintenancePage) return
 
     const searchQ = searchParams.get('search')
     const raw = searchParams.get('id')
@@ -761,7 +762,7 @@ const Assignments = () => {
     }
 
     if (!raw && !rawIncident) {
-      deepLinkHandledRef.current = null
+      if (searchParams.get('create') !== '1') deepLinkHandledRef.current = null
       return
     }
     const id = raw ? Number(raw) : null
@@ -810,12 +811,17 @@ const Assignments = () => {
           navigate(`/assignments/add?${q.toString()}`, { replace: true })
           return
         }
-        if (wantIncident && !isIncidentPage) {
-          const q = new URLSearchParams({ id: String(taskId) })
-          if (searchQ) q.set('search', searchQ)
-          else if (data.incident_title) q.set('search', data.incident_title)
-          else if (data.building_name) q.set('search', data.building_name)
-          navigate(`/assignments/list?${q.toString()}`, { replace: true })
+        if (wantIncident) {
+          // Trang Công việc sự cố đã gỡ — mở phiếu Sự cố
+          const incidentId = data.incident_id || data.incident || null
+          if (incidentId) {
+            const q = new URLSearchParams({ id: String(incidentId) })
+            if (searchQ) q.set('search', searchQ)
+            else if (data.incident_title) q.set('search', data.incident_title)
+            navigate(`/incidents?${q.toString()}`, { replace: true })
+          } else {
+            navigate('/incidents', { replace: true })
+          }
           return
         }
 
@@ -862,7 +868,7 @@ const Assignments = () => {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMaintenancePage, isIncidentPage, searchParams])
+  }, [isMaintenancePage, searchParams])
 
   const handleInspectionImageInputChange = (e) => {
     const files = e.target.files
@@ -985,23 +991,6 @@ const Assignments = () => {
   }
 
   const buildListExportRows = (data) => {
-    if (isIncidentPage) {
-      return data.map((item, index) => {
-        const labor = getLaborExportValues(item)
-        return [
-          index + 1,
-          formatExportDateRange(item.execution_date, item.end_date),
-          getZoneForItem(item),
-          item.building_name || '-',
-          item.system_type_name || '-',
-          item.leader_name || '-',
-          item.assignments?.map((a) => a.user_name).join(', ') || '-',
-          labor.personDaysCell,
-          labor.headcountCell,
-          getStatusLabel(item.status, item.work_type),
-        ]
-      })
-    }
     if (isMaintenancePage) {
       return data.map((item, index) => {
         const labor = getLaborExportValues(item)
@@ -1043,20 +1032,6 @@ const Assignments = () => {
   }
 
   const getListExportHeaders = () => {
-    if (isIncidentPage) {
-      return [
-        'STT',
-        'Thời gian',
-        'Khu vực',
-        'Công trình',
-        'Hệ thống',
-        'Người phụ trách',
-        'Nhân viên',
-        'Tổng ngày công',
-        'Nhân sự/ngày',
-        'Trạng thái',
-      ]
-    }
     if (isMaintenancePage) {
       return [
         'STT',
@@ -1092,12 +1067,6 @@ const Assignments = () => {
   }
 
   const getListExportMeta = () => {
-    if (isIncidentPage) {
-      return {
-        title: 'DANH SÁCH CÔNG VIỆC ĐỘT XUẤT (SỰ CỐ)',
-        filename: 'DanhSachCongViecDotXuat',
-      }
-    }
     if (isMaintenancePage) {
       return {
         title: 'DANH SÁCH CÔNG VIỆC ĐỊNH KỲ (BẢO TRÌ)',
@@ -1111,7 +1080,7 @@ const Assignments = () => {
   }
 
   const getSingleExportMeta = (assignment) => {
-    if (assignment.work_type === 'incident' || isIncidentPage) {
+    if (assignment.work_type === 'incident') {
       return {
         title: 'CHI TIẾT CÔNG VIỆC ĐỘT XUẤT (SỰ CỐ)',
         filename: 'ChiTietCongViecDotXuat',
@@ -1140,7 +1109,7 @@ const Assignments = () => {
       ['Nhân sự/ngày', labor.headcountDisplay],
     ]
 
-    if (assignment.work_type === 'incident' || isIncidentPage) {
+    if (assignment.work_type === 'incident') {
       return [
         {
           title: 'Thông tin công việc',
@@ -1353,7 +1322,7 @@ const Assignments = () => {
         title,
         headerHtml,
         metaItems: [
-          { label: 'Loại báo cáo', value: isIncidentPage ? 'Sự cố' : isMaintenancePage ? 'Bảo trì' : 'Phân công' },
+          { label: 'Loại báo cáo', value: isMaintenancePage ? 'Bảo trì' : 'Phân công' },
           { label: 'Ngày xuất', value: exportDate },
           ...(includeDailyDetail ? [{ label: 'Tùy chọn', value: 'Kèm chi tiết ngày công' }] : []),
         ],
@@ -1479,8 +1448,6 @@ const Assignments = () => {
     setModalVisible(false)
     setEditingAssignment(null)
     setSelectedWorkType(null)
-    setSelectedCategoryInModal(null)
-    setSelectedZoneInModal(null)
     setSelectedBuildingInModal(null)
     setDailyStaffingChecked(new Map())
     form.resetFields()
@@ -1496,8 +1463,6 @@ const Assignments = () => {
     }
     form.resetFields()
     form.setFieldsValue(keepValues)
-    setSelectedCategoryInModal(values.category || null)
-    setSelectedZoneInModal(values.zone || null)
     setSelectedBuildingInModal(values.building || null)
     setSelectedWorkType(values.work_type || null)
     setDailyStaffingChecked(new Map())
@@ -1562,15 +1527,8 @@ const Assignments = () => {
     }
     
     // Đảm bảo work_type luôn có giá trị dựa trên route
-    const workType = values.work_type || (isMaintenancePage ? 'maintenance' : isIncidentPage ? 'incident' : null)
-    
-    // Lấy system_type từ sự cố đã chọn (cho công việc đột xuất)
-    const selectedIncident = isIncidentPage && values.incident_id
-      ? incidents.find(inc => inc.id === values.incident_id)
-      : null
-    const incidentSystemTypeId = selectedIncident
-      ? (selectedIncident.system_type || selectedIncident.system_type_id || null)
-      : null
+    const workType = values.work_type || (isMaintenancePage ? 'maintenance' : null)
+    const useDateTimeFormat = isMaintenancePage
     
     // Xử lý system_type_ids (có thể là array hoặc single value)
     // Ưu tiên system_type_ids (multiple selection) nếu có
@@ -1595,18 +1553,15 @@ const Assignments = () => {
         user_ids: staffingUserIds,
         days: staffingDays,
         execution_date: values.execution_date
-          ? (isIncidentPage || isMaintenancePage ? dayjs(values.execution_date).format('YYYY-MM-DDTHH:mm:ss') : dayjs(values.execution_date).format('YYYY-MM-DD'))
+          ? (useDateTimeFormat ? dayjs(values.execution_date).format('YYYY-MM-DDTHH:mm:ss') : dayjs(values.execution_date).format('YYYY-MM-DD'))
           : null,
         end_date: endDate
-          ? (isIncidentPage || isMaintenancePage ? dayjs(endDate).format('YYYY-MM-DDTHH:mm:ss') : dayjs(endDate).format('YYYY-MM-DD'))
+          ? (useDateTimeFormat ? dayjs(endDate).format('YYYY-MM-DDTHH:mm:ss') : dayjs(endDate).format('YYYY-MM-DD'))
           : null,
         so_thu_tu_dot: values.so_thu_tu_dot || null,
-        system_type: isIncidentPage
-          ? (incidentSystemTypeId || systemTypeIdsArray[0] || editingAssignment?.system_type || editingAssignment?.system_type_id)
-          : (systemTypeIdsArray[0] || null),
+        system_type: systemTypeIdsArray[0] || null,
         description: values.description || null,
         status: values.status || 'active',
-        incident_id: isIncidentPage ? (values.incident_id || null) : null,
       }
 
       console.log('Submitting payload (edit):', payload)
@@ -1665,9 +1620,8 @@ const Assignments = () => {
     console.log('[handleSubmit] systemTypeIdsArray.length:', systemTypeIdsArray.length)
     console.log('[handleSubmit] isMultipleSystemTypes:', isMultipleSystemTypes)
     console.log('[handleSubmit] editingAssignment:', editingAssignment)
-    console.log('[handleSubmit] isIncidentPage:', isIncidentPage)
     
-    if (!isEditing && isMultipleSystemTypes && !isIncidentPage) {
+    if (!isEditing && isMultipleSystemTypes) {
       console.log('[handleSubmit] ✓ Creating multiple tasks for system types:', systemTypeIdsArray)
       
       try {
@@ -1683,10 +1637,10 @@ const Assignments = () => {
             user_ids: staffingUserIds,
             days: staffingDays,
             execution_date: values.execution_date
-              ? (isIncidentPage || isMaintenancePage ? dayjs(values.execution_date).format('YYYY-MM-DDTHH:mm:ss') : dayjs(values.execution_date).format('YYYY-MM-DD'))
+              ? (useDateTimeFormat ? dayjs(values.execution_date).format('YYYY-MM-DDTHH:mm:ss') : dayjs(values.execution_date).format('YYYY-MM-DD'))
               : null,
             end_date: endDate
-              ? (isIncidentPage || isMaintenancePage ? dayjs(endDate).format('YYYY-MM-DDTHH:mm:ss') : dayjs(endDate).format('YYYY-MM-DD'))
+              ? (useDateTimeFormat ? dayjs(endDate).format('YYYY-MM-DDTHH:mm:ss') : dayjs(endDate).format('YYYY-MM-DD'))
               : null,
             so_thu_tu_dot: values.so_thu_tu_dot || null,
             system_type: systemTypeId,
@@ -1757,16 +1711,15 @@ const Assignments = () => {
       user_ids: staffingUserIds,
       days: staffingDays,
       execution_date: values.execution_date
-        ? (isIncidentPage || isMaintenancePage ? dayjs(values.execution_date).format('YYYY-MM-DDTHH:mm:ss') : dayjs(values.execution_date).format('YYYY-MM-DD'))
+        ? (useDateTimeFormat ? dayjs(values.execution_date).format('YYYY-MM-DDTHH:mm:ss') : dayjs(values.execution_date).format('YYYY-MM-DD'))
         : null,
       end_date: endDate
-        ? (isIncidentPage || isMaintenancePage ? dayjs(endDate).format('YYYY-MM-DDTHH:mm:ss') : dayjs(endDate).format('YYYY-MM-DD'))
+        ? (useDateTimeFormat ? dayjs(endDate).format('YYYY-MM-DDTHH:mm:ss') : dayjs(endDate).format('YYYY-MM-DD'))
         : null,
       so_thu_tu_dot: values.so_thu_tu_dot || null,
-      system_type: isIncidentPage ? incidentSystemTypeId : (systemTypeIdsArray[0] || null),
+      system_type: systemTypeIdsArray[0] || null,
       description: values.description || null,
       status: values.status || 'active',
-      incident_id: isIncidentPage ? (values.incident_id || null) : null,
     }
 
     console.log('Submitting payload:', payload)
@@ -1829,6 +1782,7 @@ const Assignments = () => {
   const getStatusOptions = (workType) => {
     if (workType === 'maintenance') {
       return [
+        { value: 'pending', label: 'Chưa làm' },
         { value: 'in_progress', label: 'Đang bảo trì' },
         { value: 'completed', label: 'Hoàn thành' },
       ]
@@ -1852,7 +1806,7 @@ const Assignments = () => {
   const getStatusLabel = (status, workType = null) => {
     // Nếu có work_type, dùng mapping theo work_type (active = đang làm, legacy)
     if (workType) {
-      const normalized = status === 'active' ? 'in_progress' : status
+      const normalized = status === 'active' ? 'in_progress' : (status || 'pending')
       const options = getStatusOptions(workType)
       const option = options.find(opt => opt.value === normalized)
       if (option) return option.label
@@ -1860,6 +1814,7 @@ const Assignments = () => {
     
     // Fallback cho các status cũ
     const labels = {
+      pending: 'Chưa làm',
       active: 'Đang thực hiện',
       'in_progress': 'Đang thực hiện',
       completed: 'Hoàn thành',
@@ -1869,6 +1824,7 @@ const Assignments = () => {
 
   const getStatusColor = (status) => {
     const colors = {
+      pending: 'default',
       'in_progress': 'processing',
       completed: 'success',
       active: 'processing',
@@ -1884,7 +1840,6 @@ const Assignments = () => {
 
   const columns = buildAssignmentsColumns({
     isMaintenancePage,
-    isIncidentPage,
     tableCurrent,
     tablePageSize,
     sortState,
@@ -1922,11 +1877,9 @@ const Assignments = () => {
 
   const emptyStateTitle = isMaintenancePage
     ? 'Chưa có công việc định kỳ phù hợp bộ lọc'
-    : isIncidentPage
-      ? 'Chưa có công việc đột xuất phù hợp bộ lọc'
-      : 'Chưa có dữ liệu điều phối công việc'
+    : 'Chưa có dữ liệu điều phối công việc'
 
-  const usePlainTableCard = isMaintenancePage || isIncidentPage
+  const usePlainTableCard = isMaintenancePage
   const showMobileList = isMobile && usePlainTableCard
 
   const activeFilterCount = useMemo(() => {
@@ -1956,7 +1909,7 @@ const Assignments = () => {
   }, [operatingYearsList, activeOperatingYear])
 
   const handleClearFilters = () => {
-    setFilters(buildDefaultFiltersByRoute({ isMaintenancePage, isIncidentPage }))
+    setFilters(buildDefaultFiltersByRoute({ isMaintenancePage }))
   }
 
   const handleOperatingYearChange = (y) => {
@@ -2040,21 +1993,6 @@ const Assignments = () => {
                 availableDots={availableDots}
               />
             )}
-            {isIncidentPage && (
-              <IncidentFiltersCard
-                bare
-                filters={filters}
-                users={users}
-                onFiltersChange={patchFilters}
-                getCategories={getCategories}
-                getZones={getZones}
-                getZonesByCategory={getZonesByCategory}
-                getBuildingsByZone={getBuildingsByZone}
-                getBuildingsByCategory={getBuildingsByCategory}
-                allBuildings={allBuildings}
-                effectiveSystemTypes={effectiveSystemTypes}
-              />
-            )}
           </MaintenanceFilterDrawer>
         </>
       ) : (
@@ -2068,7 +2006,6 @@ const Assignments = () => {
       >
         <AssignmentsActionBar
           isMaintenancePage={isMaintenancePage}
-          isIncidentPage={isIncidentPage}
           filterVisible={filterVisible}
           onToggleFilter={() => setFilterVisible(!filterVisible)}
           onCreate={handleCreate}
@@ -2098,21 +2035,6 @@ const Assignments = () => {
       />
       )}
 
-      {/* Advanced Filters - Chỉ hiển thị cho Công việc đột xuất */}
-      {isIncidentPage && filterVisible && (
-        <IncidentFiltersCard
-          filters={filters}
-          users={users}
-          onFiltersChange={patchFilters}
-          getCategories={getCategories}
-          getZones={getZones}
-          getZonesByCategory={getZonesByCategory}
-          getBuildingsByZone={getBuildingsByZone}
-          getBuildingsByCategory={getBuildingsByCategory}
-          allBuildings={allBuildings}
-          effectiveSystemTypes={effectiveSystemTypes}
-        />
-      )}
       </Card>
       )}
 
@@ -2122,7 +2044,6 @@ const Assignments = () => {
           <Spin spinning={loading}>
             <AssignmentsMobileList
               items={sortedAssignments}
-              mode={isIncidentPage ? 'incident' : 'maintenance'}
               canEdit={canEdit}
               canDelete={canDelete}
               onView={handleView}
@@ -2313,28 +2234,33 @@ const Assignments = () => {
         <Form
           form={form}
           layout="vertical"
-          size="small"
           onFinish={(values) => handleSubmit(values)}
         >
           <Form.Item name="task_id" hidden>
             <Input />
           </Form.Item>
-          {/* Loại thực hiện cố định theo route — ẩn trên trang bảo trì/sự cố */}
+          {/* Danh mục / Khu vực ẩn — vẫn resolve từ công trình khi chọn (giữ logic submit / keepOpen) */}
+          {isMaintenancePage && (
+            <>
+              <Form.Item name="category" hidden>
+                <Input />
+              </Form.Item>
+              <Form.Item name="zone" hidden>
+                <Input />
+              </Form.Item>
+            </>
+          )}
+          {/* Loại thực hiện cố định theo route — ẩn trên trang bảo trì */}
           <Form.Item
             name="work_type"
-            label={isMaintenancePage || isIncidentPage ? undefined : 'Loại thực hiện'}
+            label={isMaintenancePage ? undefined : 'Loại thực hiện'}
             rules={[{ required: true, message: 'Vui lòng chọn loại thực hiện' }]}
-            initialValue={
-              isMaintenancePage ? 'maintenance' :
-              isIncidentPage ? 'incident' :
-              undefined
-            }
-            hidden={isMaintenancePage || isIncidentPage}
+            initialValue={isMaintenancePage ? 'maintenance' : undefined}
+            hidden={isMaintenancePage}
           >
-            <Select placeholder="Chọn loại thực hiện" disabled={isMaintenancePage || isIncidentPage}>
+            <Select placeholder="Chọn loại thực hiện" disabled={isMaintenancePage}>
               {isMaintenancePage && <Select.Option value="maintenance">Bảo trì</Select.Option>}
-              {isIncidentPage && <Select.Option value="incident">Sự cố</Select.Option>}
-              {!isMaintenancePage && !isIncidentPage && (
+              {!isMaintenancePage && (
                 <>
                   <Select.Option value="maintenance">Bảo trì</Select.Option>
                   <Select.Option value="incident">Sự cố</Select.Option>
@@ -2344,67 +2270,6 @@ const Assignments = () => {
             </Select>
           </Form.Item>
 
-          {isMaintenancePage && (
-            <Row gutter={12}>
-              <Col span={12}>
-                <Form.Item
-                  name="category"
-                  label="Danh mục"
-                  rules={[{ required: true, message: 'Vui lòng chọn danh mục' }]}
-                >
-                  <Select
-                    placeholder="Chọn danh mục"
-                    onChange={(value) => {
-                      setSelectedCategoryInModal(value)
-                      setSelectedZoneInModal(null)
-                      setSelectedBuildingInModal(null)
-                      form.setFieldsValue({ zone: undefined, building: undefined, system_type_ids: undefined, system_type_id: undefined })
-                    }}
-                    showSearch
-                    filterOption={(input, option) =>
-                      (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
-                    }
-                  >
-                    {getCategories().map(category => (
-                      <Select.Option key={category.id} value={category.id} label={category.name}>
-                        {category.name}
-                      </Select.Option>
-                    ))}
-                  </Select>
-                </Form.Item>
-              </Col>
-              <Col span={12}>
-                <Form.Item
-                  name="zone"
-                  label="Khu vực"
-                  rules={[{ required: true, message: 'Vui lòng chọn khu vực' }]}
-                >
-                  <Select
-                    placeholder={selectedCategoryInModal ? 'Chọn khu vực' : 'Chọn danh mục trước'}
-                    disabled={!selectedCategoryInModal}
-                    onChange={(value) => {
-                      setSelectedZoneInModal(value)
-                      setSelectedBuildingInModal(null)
-                      form.setFieldsValue({ building: undefined, system_type_ids: undefined, system_type_id: undefined })
-                    }}
-                    showSearch
-                    filterOption={(input, option) =>
-                      (option?.label || option?.children || '').toLowerCase().indexOf(input.toLowerCase()) >= 0
-                    }
-                  >
-                    {selectedCategoryInModal
-                      ? getZonesByCategory(selectedCategoryInModal).map(zone => (
-                          <Select.Option key={zone.id} value={zone.id} label={zone.name}>
-                            {zone.name}
-                          </Select.Option>
-                        ))
-                      : null}
-                  </Select>
-                </Form.Item>
-              </Col>
-            </Row>
-          )}
-
           <Row gutter={12}>
             <Col span={isMaintenancePage ? 12 : 24}>
               <Form.Item
@@ -2413,16 +2278,7 @@ const Assignments = () => {
                 rules={[{ required: true, message: 'Vui lòng chọn công trình' }]}
               >
                 <Select
-                  placeholder={
-                    isIncidentPage
-                      ? 'Chọn công trình từ danh sách sự cố'
-                      : isMaintenancePage && selectedZoneInModal
-                      ? 'Chọn công trình'
-                      : isMaintenancePage
-                      ? 'Chọn khu vực trước'
-                      : 'Chọn công trình'
-                  }
-                  disabled={isMaintenancePage && !selectedZoneInModal}
+                  placeholder="Chọn công trình"
                   showSearch
                   optionFilterProp="children"
                   filterOption={(input, option) => {
@@ -2432,8 +2288,19 @@ const Assignments = () => {
                   }}
                   onChange={async (value) => {
                     setSelectedBuildingInModal(value)
-                    form.setFieldsValue({ system_type_ids: undefined, system_type_id: undefined })
-                    
+
+                    if (isMaintenancePage) {
+                      const result = value ? getCategoryAndZoneForBuilding(value) : null
+                      form.setFieldsValue({
+                        category: result?.categoryId,
+                        zone: result?.zoneId,
+                        system_type_ids: undefined,
+                        system_type_id: undefined,
+                      })
+                    } else {
+                      form.setFieldsValue({ system_type_ids: undefined, system_type_id: undefined })
+                    }
+
                     // Fetch building details để lấy system_types nếu chưa có
                     if (value) {
                       const building = allBuildings.find(b => b.id === value)
@@ -2478,31 +2345,14 @@ const Assignments = () => {
                     }
                   }}
                 >
-                  {isIncidentPage
-                    ? (() => {
-                        // Chỉ hiển thị công trình từ incidents có status = 'open'
-                        const openIncidents = incidents.filter(incident => incident.status === 'open')
-                        // Loại bỏ duplicate buildings (nhiều incidents có thể cùng một building)
-                        const uniqueBuildings = new Map()
-                        openIncidents.forEach(incident => {
-                          const buildingId = incident.building || incident.building_id
-                          const buildingName = incident.building_name
-                          if (buildingId && !uniqueBuildings.has(buildingId)) {
-                            uniqueBuildings.set(buildingId, buildingName)
-                          }
-                        })
-                        return Array.from(uniqueBuildings.entries()).map(([buildingId, buildingName]) => (
-                          <Select.Option key={buildingId} value={buildingId}>
-                            {buildingName}
+                  {isMaintenancePage
+                    ? [...buildings]
+                        .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'vi'))
+                        .map((building) => (
+                          <Select.Option key={building.id} value={building.id}>
+                            {building.name}
                           </Select.Option>
                         ))
-                      })()
-                    : isMaintenancePage && selectedZoneInModal
-                    ? getBuildingsByZone(selectedZoneInModal).map(building => (
-                        <Select.Option key={building.id} value={building.id}>
-                          {building.name}
-                        </Select.Option>
-                      ))
                     : null}
                 </Select>
               </Form.Item>
@@ -2586,81 +2436,6 @@ const Assignments = () => {
             )}
           </Row>
 
-          {/* Tiêu đề - Chỉ hiển thị khi loại thực hiện là sự cố - ĐẶT SAU CÔNG TRÌNH */}
-          {selectedWorkType === 'incident' && (
-            <Form.Item
-              noStyle
-              shouldUpdate={(prevValues, currentValues) => 
-                prevValues.building !== currentValues.building
-              }
-            >
-              {({ getFieldValue }) => {
-                const buildingId = getFieldValue('building') || selectedBuildingInModal
-                const currentIncidentId = editingAssignment?.incident_id || (editingAssignment?.incident && (typeof editingAssignment.incident === 'object' ? editingAssignment.incident.id : editingAssignment.incident))
-                // Lọc incidents theo building, loại trừ:
-                // - Sự cố đã được phân công (có task)
-                // - Sự cố đã hoàn thành (resolved/closed)
-                // Giữ lại sự cố chưa hoàn thành (open / in_progress / transferred)
-                const byBuilding = buildingId 
-                  ? incidents.filter(incident => incident.building === buildingId || incident.building_id === buildingId)
-                  : []
-                const filteredIncidents = byBuilding.filter(inc => {
-                  // Khi sửa: vẫn hiển thị incident đang được sửa (bất kể status)
-                  if (inc.id === currentIncidentId) return true
-                  // Chỉ ẩn khi đã hoàn thành — chưa hoàn thành vẫn hiện
-                  if (completedIncidentStatuses.includes(inc.status)) return false
-                  if (!unfinishedIncidentStatuses.includes(inc.status)) return false
-                  // Loại trừ incidents đã được phân công
-                  if (assignedIncidentIds.has(inc.id)) return false
-                  return true
-                })
-                
-                return (
-                  <Form.Item
-                    name="incident_id"
-                    label="Tiêu đề"
-                    rules={[{ required: true, message: 'Vui lòng chọn tiêu đề' }]}
-                  >
-                    <Select
-                      placeholder={
-                        !buildingId 
-                          ? "Vui lòng chọn công trình trước" 
-                          : byBuilding.length === 0 
-                            ? "Công trình này chưa có sự cố nào" 
-                            : filteredIncidents.length === 0
-                              ? "Tất cả sự cố đã được phân công hoặc đã hoàn thành"
-                              : "Chọn tiêu đề sự cố"
-                      }
-                      disabled={!buildingId || filteredIncidents.length === 0}
-                      showSearch
-                      filterOption={(input, option) =>
-                        option?.children?.toLowerCase().indexOf(input.toLowerCase()) >= 0
-                      }
-                      notFoundContent={
-                        filteredIncidents.length === 0 && buildingId
-                          ? (byBuilding.length === 0 ? "Công trình này chưa có sự cố nào" : "Tất cả sự cố đã được phân công hoặc đã hoàn thành")
-                          : "Không tìm thấy"
-                      }
-                      onChange={(value) => {
-                        // Tự động điền description từ incident đã chọn
-                        const selectedIncident = incidents.find(inc => inc.id === value)
-                        if (selectedIncident && selectedIncident.description) {
-                          form.setFieldsValue({ description: selectedIncident.description })
-                        }
-                      }}
-                    >
-                      {filteredIncidents.map(incident => (
-                        <Select.Option key={incident.id} value={incident.id}>
-                          {incident.title}
-                        </Select.Option>
-                      ))}
-                    </Select>
-                  </Form.Item>
-                )
-              }}
-            </Form.Item>
-          )}
-
           <Row gutter={12}>
             <Col span={24}>
               <Form.Item
@@ -2704,14 +2479,12 @@ const Assignments = () => {
                 <DatePicker
                   style={{ width: '100%' }}
                   showTime={
-                    isIncidentPage
-                      ? { format: 'HH:mm' }
-                      : isMaintenancePage
-                        ? { format: 'HH:mm', defaultValue: dayjs('08:00', 'HH:mm') }
-                        : false
+                    isMaintenancePage
+                      ? { format: 'HH:mm', defaultValue: dayjs('08:00', 'HH:mm') }
+                      : false
                   }
-                  format={isIncidentPage || isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'DD/MM/YYYY'}
-                  placeholder={isIncidentPage || isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'Chọn ngày bắt đầu'}
+                  format={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'DD/MM/YYYY'}
+                  placeholder={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'Chọn ngày bắt đầu'}
                 />
               </Form.Item>
             </Col>
@@ -2723,14 +2496,12 @@ const Assignments = () => {
                 <DatePicker
                   style={{ width: '100%' }}
                   showTime={
-                    isIncidentPage
-                      ? { format: 'HH:mm' }
-                      : isMaintenancePage
-                        ? { format: 'HH:mm', defaultValue: dayjs('17:00', 'HH:mm') }
-                        : false
+                    isMaintenancePage
+                      ? { format: 'HH:mm', defaultValue: dayjs('17:00', 'HH:mm') }
+                      : false
                   }
-                  format={isIncidentPage || isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'DD/MM/YYYY'}
-                  placeholder={isIncidentPage || isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'Chọn ngày kết thúc'}
+                  format={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'DD/MM/YYYY'}
+                  placeholder={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'Chọn ngày kết thúc'}
                 />
               </Form.Item>
             </Col>
@@ -2835,7 +2606,7 @@ const Assignments = () => {
             initialValue="in_progress"
           >
             <Select placeholder="Chọn trạng thái">
-              {getStatusOptions(isMaintenancePage ? 'maintenance' : isIncidentPage ? 'incident' : selectedWorkType).map(option => (
+              {getStatusOptions(isMaintenancePage ? 'maintenance' : selectedWorkType).map(option => (
                 <Select.Option key={option.value} value={option.value}>
                   {option.label}
                 </Select.Option>

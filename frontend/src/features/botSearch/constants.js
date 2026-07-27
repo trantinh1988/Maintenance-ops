@@ -64,7 +64,7 @@ export const IN_PROGRESS_STATUSES = new Set([
 
 export const TYPE_TO_PATH = {
   'Dự án': '/projects',
-  'Sự cố': '/assignments/list',
+  'Sự cố': '/incidents',
   'Sửa chữa': '/repairs',
   'Hạng mục nhỏ': '/assignments/construction',
   'Lịch công tác': '/reports/employee',

@@ -1,28 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import api, { getResponseData, getAllPaginatedData } from '../../../utils/api'
+import api, { getResponseData } from '../../../utils/api'
 import { filterTechDepartmentUsers } from '../../../utils/rolePermissions'
 import { flattenBuildingsFromTree, sortTreeByIdAsc } from '../buildingTreeUtils'
 
 /**
- * Secondary lookup data for Assignments pages (buildings / users / incidents / system types).
+ * Secondary lookup data for Assignments pages (buildings / users / system types).
  * Buildings flat list is derived from the tree — no separate `/buildings?building_type=building` call.
  */
-export function useAssignmentLookups({ isIncidentPage }) {
+export function useAssignmentLookups() {
   const [buildings, setBuildings] = useState([])
   const [buildingsTree, setBuildingsTree] = useState([])
   const [users, setUsers] = useState([])
-  const [incidents, setIncidents] = useState([])
   const [systemTypes, setSystemTypes] = useState([])
   const [allBuildings, setAllBuildings] = useState([])
 
   const buildingsTreeCacheRef = useRef({ fetchedAt: 0, data: [] })
   const usersCacheRef = useRef({ fetchedAt: 0, data: [] })
-  const incidentsCacheRef = useRef({ fetchedAt: 0, data: [] })
   const allBuildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
   const systemTypesCacheRef = useRef({ fetchedAt: 0, data: [] })
   const buildingsTreeInflightRef = useRef(null)
   const usersInflightRef = useRef(null)
-  const incidentsInflightRef = useRef(null)
   const allBuildingsInflightRef = useRef(null)
   const systemTypesInflightRef = useRef(null)
 
@@ -93,42 +90,6 @@ export function useAssignmentLookups({ isIncidentPage }) {
     }
   }, [])
 
-  const fetchIncidents = useCallback(async () => {
-    const nowMs = Date.now()
-    const ttlMs = 5 * 60 * 1000
-    const cached = incidentsCacheRef.current
-    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
-      setIncidents(cached.data)
-      return cached.data
-    }
-    if (incidentsInflightRef.current) return incidentsInflightRef.current
-
-    try {
-      const promise = getAllPaginatedData('/incidents', {
-        cache_ttl: 60,
-      }, {
-        pageSize: 100,
-        maxPages: 50,
-        maxRetries: 2,
-      }).then((list) => {
-        const normalized = (Array.isArray(list) ? list : [])
-          .slice()
-          .sort((a, b) => (b.id || 0) - (a.id || 0))
-        incidentsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
-        setIncidents(normalized)
-        return normalized
-      })
-      incidentsInflightRef.current = promise
-      return await promise
-    } catch (error) {
-      console.error('Error fetching incidents:', error)
-      setIncidents([])
-      return []
-    } finally {
-      incidentsInflightRef.current = null
-    }
-  }, [])
-
   const fetchAllBuildings = useCallback(async () => {
     const nowMs = Date.now()
     const ttlMs = 10 * 60 * 1000
@@ -193,24 +154,21 @@ export function useAssignmentLookups({ isIncidentPage }) {
       fetchBuildingsTree()
       fetchAllBuildings()
       fetchUsers()
-      if (isIncidentPage) fetchIncidents()
       fetchSystemTypes()
     }, 150)
     return () => clearTimeout(deferTimer)
-  }, [isIncidentPage, fetchBuildingsTree, fetchAllBuildings, fetchUsers, fetchIncidents, fetchSystemTypes])
+  }, [fetchBuildingsTree, fetchAllBuildings, fetchUsers, fetchSystemTypes])
 
   return {
     buildings,
     buildingsTree,
     users,
-    incidents,
     systemTypes,
     allBuildings,
     setAllBuildings,
     fetchBuildingsTree,
     fetchAllBuildings,
     fetchUsers,
-    fetchIncidents,
     fetchSystemTypes,
   }
 }

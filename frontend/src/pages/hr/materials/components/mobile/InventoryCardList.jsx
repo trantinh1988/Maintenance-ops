@@ -156,6 +156,20 @@ function AssetCard({
           )}
         </div>
         <div className="materials-m-asset-actions">
+          {EXCEPTION_STATUSES.includes(row.lifecycle_status) &&
+            canEdit &&
+            lifecycleMenuItems.length > 0 && (
+              <Dropdown menu={{ items: lifecycleMenuItems }}>
+                <Button
+                  size="small"
+                  type="primary"
+                  ghost
+                  icon={<ToolOutlined />}
+                  title="Xử lý tiếp"
+                  aria-label="Xử lý tiếp"
+                />
+              </Dropdown>
+            )}
           {row.lifecycle_status === 'in_stock' && canEdit && (
             <Button
               type="primary"
@@ -193,20 +207,6 @@ function AssetCard({
               aria-label="Trả"
             />
           )}
-          {EXCEPTION_STATUSES.includes(row.lifecycle_status) &&
-            canEdit &&
-            lifecycleMenuItems.length > 0 && (
-              <Dropdown menu={{ items: lifecycleMenuItems }}>
-                <Button
-                  size="small"
-                  type="primary"
-                  ghost
-                  icon={<ToolOutlined />}
-                  title="Xử lý tiếp"
-                  aria-label="Xử lý tiếp"
-                />
-              </Dropdown>
-            )}
           <Button
             size="small"
             icon={<HistoryOutlined />}

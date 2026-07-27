@@ -89,8 +89,13 @@ const IncidentsMobileList = ({
                   </>
                 ) : null}
               </span>
-              {record.current_handler_name || record.handler_name || record.assigned_to_name ? (
-                <span>XL: {record.current_handler_name || record.handler_name || record.assigned_to_name}</span>
+              {record.leader_name || record.current_handler_name || record.handler_name || record.assigned_to_name ? (
+                <span>
+                  PT: {record.leader_name || record.current_handler_name || record.handler_name || record.assigned_to_name}
+                </span>
+              ) : null}
+              {Array.isArray(record.assignee_names) && record.assignee_names.filter(Boolean).length ? (
+                <span>NV: {record.assignee_names.filter(Boolean).join(', ')}</span>
               ) : null}
             </div>
           </MaintenanceMobileCard>

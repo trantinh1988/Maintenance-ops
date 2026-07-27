@@ -41,8 +41,27 @@ ALLOCATED_LIFECYCLE_STATUSES = (
     EquipmentAsset.LIFECYCLE_ALLOCATED_PERSONAL,
 )
 
+EXCEPTION_LIFECYCLE_STATUSES = (
+    EquipmentAsset.LIFECYCLE_UNDER_REPAIR,
+    EquipmentAsset.LIFECYCLE_PENDING_REPLACEMENT,
+)
+
 UNCATEGORIZED_CATEGORY_ID = 'uncategorized'
 LIFECYCLE_GROUP_EXPORTED = 'exported'
+
+
+def _asset_action_sort_key(asset):
+    """Thao tác (ngoại lệ) → Xuất (trong kho) → Trả (đã xuất)."""
+    status = asset.lifecycle_status
+    if status in EXCEPTION_LIFECYCLE_STATUSES:
+        rank = 0
+    elif status == EquipmentAsset.LIFECYCLE_IN_STOCK:
+        rank = 1
+    elif status in ALLOCATED_LIFECYCLE_STATUSES:
+        rank = 2
+    else:
+        rank = 3
+    return (rank, (asset.name or '').lower(), asset.id or 0)
 
 
 class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
@@ -196,7 +215,7 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
             )
 
             for cat in cat_qs:
-                assets = list(cat.filtered_assets)
+                assets = sorted(list(cat.filtered_assets), key=_asset_action_sort_key)
                 children = _enrich_children(assets)
                 if search and not children and search.lower() not in (cat.name or '').lower():
                     continue
@@ -216,7 +235,10 @@ class EquipmentAssetCategoryViewSet(OptionalPaginationMixin, viewsets.ModelViewS
 
         # Thiết bị chưa gắn loại — hiện khi không lọc loại cụ thể, hoặc lọc uncategorized
         if uncategorized_only or not category_id:
-            uncategorized = list(asset_qs.filter(category__isnull=True))
+            uncategorized = sorted(
+                list(asset_qs.filter(category__isnull=True)),
+                key=_asset_action_sort_key,
+            )
             if uncategorized or uncategorized_only:
                 children = _enrich_children(uncategorized)
                 in_stock_count, exported_count = _stock_counts(uncategorized)

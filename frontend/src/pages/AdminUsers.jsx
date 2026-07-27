@@ -11,7 +11,7 @@ const MODULES = [
   { key: 'buildings', label: 'Công Trình Bảo Trì', permissions: ['view', 'create', 'edit', 'delete'], icon: <HomeOutlined /> },
   { key: 'equipment', label: 'Thiết bị', permissions: ['view', 'create', 'edit', 'delete'], icon: <ToolOutlined /> },
   { key: 'maintenance', label: 'Bảo trì', permissions: ['view', 'create', 'edit', 'delete'], icon: <SettingOutlined /> },
-  { key: 'incidents', label: 'Sự cố - Sửa chữa', permissions: ['view', 'create', 'edit', 'delete'], icon: <AlertOutlined /> },
+  { key: 'incidents', label: 'Bảo trì & Sửa chữa', permissions: ['view', 'create', 'edit', 'delete'], icon: <AlertOutlined /> },
   { key: 'assignments', label: 'Điều phối công việc', permissions: ['view', 'create', 'edit', 'delete'], icon: <TeamOutlined /> },
   { key: 'reports', label: 'Báo Cáo', permissions: ['view'], icon: <BarChartOutlined /> },
   { key: 'users_admin', label: 'Quản trị', permissions: ['view', 'create', 'edit', 'delete'], icon: <SafetyOutlined /> },

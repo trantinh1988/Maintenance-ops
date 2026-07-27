@@ -897,6 +897,27 @@ class IncidentListSerializer(serializers.ModelSerializer):
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
     urgent_work_status = serializers.CharField(read_only=True, required=False, allow_null=True)
     current_handler_name = serializers.CharField(read_only=True, required=False, allow_null=True)
+    leader_name = serializers.CharField(source='leader.full_name', read_only=True, allow_null=True)
+    assignee_names = serializers.SerializerMethodField()
+
+    def get_assignee_names(self, obj):
+        names = getattr(obj, 'assignee_names_annot', None)
+        if names is not None:
+            return names
+        # List nhẹ: tên đã gắn sẵn trên page context (nếu có)
+        cache = (self.context or {}).get('assignee_name_cache') or {}
+        if not cache:
+            return []
+        out = []
+        for uid in (obj.assigned_user_ids or []):
+            try:
+                uid_int = int(uid)
+            except (TypeError, ValueError):
+                continue
+            name = cache.get(uid_int)
+            if name:
+                out.append(name)
+        return out
 
     class Meta:
         model = Incident
@@ -905,22 +926,31 @@ class IncidentListSerializer(serializers.ModelSerializer):
             'building', 'building_name', 'system_type', 'system_type_name',
             'reported_at', 'created_at', 'updated_at', 'started_at', 'resolved_at', 'closed_at',
             'error_description', 'is_chargeable', 'urgent_work_status',
-            'current_handler_name',
+            'current_handler_name', 'leader', 'leader_name',
+            'address', 'contact_person', 'contact_phone',
+            'execution_start', 'execution_end', 'assigned_user_ids', 'assignee_names',
         ]
         read_only_fields = fields
 
 
 class IncidentSerializer(serializers.ModelSerializer):
     building_name = serializers.CharField(source='building.name', read_only=True)
+    building_address = serializers.CharField(source='building.address', read_only=True, allow_null=True)
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
     equipment_list = IncidentEquipmentSerializer(many=True, read_only=True)
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    leader_name = serializers.CharField(source='leader.full_name', read_only=True, allow_null=True)
     # Trạng thái và nhân viên từ Công việc đột xuất (PersonnelTask work_type='incident') nếu có
     urgent_work_status = serializers.SerializerMethodField()
     urgent_work_employees = serializers.SerializerMethodField()
     assignments = serializers.SerializerMethodField()
     transfers = serializers.SerializerMethodField()
     current_handler_name = serializers.SerializerMethodField()
+    linked_personnel_task_id = serializers.SerializerMethodField()
+    daily_staffing = serializers.SerializerMethodField()
+    assignee_names = serializers.SerializerMethodField()
+    customer_confirmation_pdf_url = serializers.SerializerMethodField()
+    customer_confirmation_pdf_name = serializers.SerializerMethodField()
 
     def get_urgent_work_status(self, obj):
         # Trạng thái từ Công việc đột xuất (PersonnelTask work_type='incident') nếu có
@@ -936,7 +966,81 @@ class IncidentSerializer(serializers.ModelSerializer):
         return [a.user.full_name for a in task.assignments.all() if a.user]
 
     def get_current_handler_name(self, obj):
+        if obj.leader_id and getattr(obj, 'leader', None):
+            return obj.leader.full_name or obj.leader.username
         return _incident_active_handler_name(obj)
+
+    def get_linked_personnel_task_id(self, obj):
+        tasks = list(obj.personnel_tasks.all()) if hasattr(obj, 'personnel_tasks') else []
+        task = next((t for t in tasks if getattr(t, 'work_type', None) == 'incident'), None)
+        return task.id if task else None
+
+    def get_daily_staffing(self, obj):
+        request = self.context.get('request')
+        if request is not None:
+            full = str(request.query_params.get('full') or '').strip().lower()
+            if full not in ('1', 'true', 'yes'):
+                # Chi tiết phiếu (retrieve) vẫn trả staffing; list cần ?full=1
+                if getattr(self.context.get('view'), 'action', None) == 'list':
+                    return []
+        tasks = list(obj.personnel_tasks.all()) if hasattr(obj, 'personnel_tasks') else []
+        task = next((t for t in tasks if getattr(t, 'work_type', None) == 'incident'), None)
+        if not task:
+            return []
+        rows = list(getattr(task, 'daily_staffing', []).all()) if hasattr(task, 'daily_staffing') else []
+        out = []
+        for row in rows:
+            out.append({
+                'id': row.id,
+                'user_id': row.user_id,
+                'user_name': (
+                    getattr(row.user, 'full_name', None)
+                    or getattr(row.user, 'username', None)
+                    or f'User #{row.user_id}'
+                ) if row.user_id else None,
+                'work_date': row.work_date.isoformat() if row.work_date else None,
+                'shift': row.shift or 'full',
+                'notes': row.notes,
+            })
+        return out
+
+    def get_assignee_names(self, obj):
+        # Nhân viên = người thực hiện trên lưới Phân công theo ngày (có thể trùng Người phụ trách)
+        ids = []
+        for uid in list(obj.assigned_user_ids or []):
+            try:
+                ids.append(int(uid))
+            except (TypeError, ValueError):
+                continue
+        if not ids:
+            return self.get_urgent_work_employees(obj)
+        name_by_id = {}
+        for a in obj.assignments.all() if hasattr(obj, 'assignments') else []:
+            if a.user_id and a.user:
+                name_by_id[a.user_id] = a.user.full_name or a.user.username
+        # Bổ sung tên từ cache list nếu có
+        cache = (self.context or {}).get('assignee_name_cache') or {}
+        out = []
+        for uid in ids:
+            out.append(name_by_id.get(uid) or cache.get(uid) or f'User #{uid}')
+        return out
+
+    def get_customer_confirmation_pdf_url(self, obj):
+        """API path có JWT — FE mở qua blob, không dùng /media/ trực tiếp."""
+        f = getattr(obj, 'customer_confirmation_pdf', None)
+        if not f:
+            return None
+        return f'/api/incidents/{obj.id}/confirmation-pdf/?inline=1'
+
+    def get_customer_confirmation_pdf_name(self, obj):
+        f = getattr(obj, 'customer_confirmation_pdf', None)
+        if not f:
+            return None
+        try:
+            name = os.path.basename(f.name)
+        except Exception:
+            return None
+        return name or 'bien-ban-xac-nhan.pdf'
 
     def get_assignments(self, obj):
         rows = list(obj.assignments.all())

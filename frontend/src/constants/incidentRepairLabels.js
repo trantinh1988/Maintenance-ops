@@ -1,18 +1,26 @@
 export const INCIDENT_STATUS_LABELS = {
-  open: 'Mở',
+  open: 'Ghi nhận',
+  pending: 'Chờ thực hiện',
   in_progress: 'Đang xử lý',
   resolved: 'Đã xử lý',
   closed: 'Đã đóng',
-  transferred: 'Đã chuyển',
+  transferred: 'Chờ thực hiện', // legacy
 }
 
 export const INCIDENT_STATUS_COLORS = {
   open: 'red',
+  pending: 'orange',
   in_progress: 'blue',
   resolved: 'green',
   closed: 'default',
   transferred: 'orange',
 }
+
+/** Trạng thái chọn được ở bước Phân công */
+export const INCIDENT_ASSIGN_STATUS_OPTIONS = [
+  { value: 'pending', label: 'Chờ thực hiện' },
+  { value: 'in_progress', label: 'Đang xử lý' },
+]
 
 export const INCIDENT_PRIORITY_LABELS = {
   low: 'Thấp',

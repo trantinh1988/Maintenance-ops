@@ -167,6 +167,8 @@ export default function BellNotifications({ user, isMobile }) {
     ...bodyItems,
   ]
 
+  const hasUnread = badgeCount > 0
+
   return (
     <Dropdown
       menu={{
@@ -181,19 +183,8 @@ export default function BellNotifications({ user, isMobile }) {
     >
       <Badge count={badgeCount} showZero={false} style={{ cursor: 'pointer' }}>
         <div
-          style={{
-            padding: isMobile ? '6px' : '8px',
-            borderRadius: '50%',
-            transition: 'all 0.3s ease',
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.background = 'rgba(102, 126, 234, 0.1)'
-            e.currentTarget.style.transform = 'scale(1.1)'
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.background = 'transparent'
-            e.currentTarget.style.transform = 'scale(1)'
-          }}
+          className={`app-header-bell${hasUnread ? ' has-unread' : ''}`}
+          aria-label={hasUnread ? `Thông báo (${badgeCount})` : 'Thông báo'}
         >
           <BellOutlined style={{ fontSize: isMobile ? 18 : 20 }} />
         </div>

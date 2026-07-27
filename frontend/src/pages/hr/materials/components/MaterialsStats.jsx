@@ -6,7 +6,7 @@ import {
 } from '../constants'
 
 /**
- * Strip card theo loại thiết bị — mỗi card lồng 2 ô: Trong kho | Đã xuất.
+ * Strip card theo loại thiết bị — mỗi card lồng 2 ô: Kho | Đã xuất.
  * Click card / ô nhỏ → lọc danh sách (toggle nếu chọn lại cùng phạm vi).
  */
 const MaterialsStats = ({ categories, stats, filters, onFilterChange }) => {
@@ -15,22 +15,28 @@ const MaterialsStats = ({ categories, stats, filters, onFilterChange }) => {
       .filter((c) => c.status !== 'inactive')
       .map((c, index) => {
         const palette = getCategoryColor(c.id, index)
+        const inStock = c.in_stock_count ?? 0
+        const exported = c.exported_count ?? 0
         return {
           id: c.id,
           name: c.name,
-          inStock: c.in_stock_count ?? 0,
-          exported: c.exported_count ?? 0,
+          total: c.asset_count ?? inStock + exported,
+          inStock,
+          exported,
           color: palette?.ink || '#0f766e',
         }
       })
 
     const uncTotal = stats?.uncategorized_total ?? 0
     if (uncTotal > 0) {
+      const inStock = stats?.uncategorized_in_stock ?? 0
+      const exported = stats?.uncategorized_exported ?? 0
       list.push({
         id: UNCATEGORIZED_CATEGORY_ID,
         name: 'Chưa phân loại',
-        inStock: stats?.uncategorized_in_stock ?? 0,
-        exported: stats?.uncategorized_exported ?? 0,
+        total: uncTotal,
+        inStock,
+        exported,
         color: '#64748b',
         uncategorized: true,
       })
@@ -73,7 +79,7 @@ const MaterialsStats = ({ categories, stats, filters, onFilterChange }) => {
             }}
           >
             <div className={`materials-cat-stat-title${scopeAll ? ' is-selected' : ''}`}>
-              {card.name}
+              {card.name} ({card.total})
             </div>
             <div className="materials-cat-stat-minis">
               <button
@@ -84,7 +90,7 @@ const MaterialsStats = ({ categories, stats, filters, onFilterChange }) => {
                   onFilterChange?.(card.id, 'in_stock')
                 }}
               >
-                <span className="materials-cat-mini-label">Trong kho</span>
+                <span className="materials-cat-mini-label">Kho</span>
                 <span className="materials-cat-mini-value">{card.inStock}</span>
               </button>
               <button

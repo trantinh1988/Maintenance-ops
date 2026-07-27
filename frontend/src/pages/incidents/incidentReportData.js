@@ -113,7 +113,7 @@ export const buildIncidentReportPayload = ({ items, filterLabels = {} } = {}) =>
     metaItems,
     kpis: [
       { label: 'Tổng sự cố', value: String(rows.length) },
-      { label: 'Mở/Đang XL', value: String(rows.filter((r) => r.status === 'open' || r.status === 'in_progress').length) },
+      { label: 'Mở/Chờ/Đang XL', value: String(rows.filter((r) => ['open', 'pending', 'in_progress', 'transferred'].includes(r.status)).length) },
       { label: 'Đã xử lý', value: String(rows.filter((r) => r.status === 'resolved' || r.status === 'closed').length) },
     ],
     summarySheets: [

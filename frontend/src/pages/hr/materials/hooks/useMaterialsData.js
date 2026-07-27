@@ -202,7 +202,7 @@ export default function useMaterialsData() {
       }
       let incidentData = getResponseData(iRes)
       incidentData = Array.isArray(incidentData) ? incidentData : incidentData?.results || []
-      incidentData = incidentData.filter((i) => ['open', 'in_progress'].includes(i.status))
+      incidentData = incidentData.filter((i) => ['open', 'pending', 'in_progress', 'transferred'].includes(i.status))
       setUsers(Array.isArray(usersData) ? usersData : usersData?.results || [])
       setProjects(projectsData)
       setConstructionWorks(cwData)

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   Layout,
@@ -9,6 +9,7 @@ import {
   Drawer,
   Button,
   Input,
+  Tooltip,
 } from 'antd'
 import {
   DashboardOutlined,
@@ -49,6 +50,7 @@ import useAdminActivityFeed from '../../hooks/useAdminActivityFeed'
 import { APP_TITLE, APP_BRAND_SHORT, resolvePageHeading } from '../../utils/pageTitle'
 import ProfileModal from '../ProfileModal'
 import BotSearchWidget from '../../features/botSearch/BotSearchWidget'
+import QuickActionFAB from '../../features/quickActionFab'
 import BellNotifications from './BellNotifications'
 import './appLayoutMobile.css'
 
@@ -89,7 +91,6 @@ const MOBILE_SHORTCUT_CANDIDATES = [
   { path: '/repairs', label: 'Sửa chữa', iconName: 'ToolOutlined' },
   { path: '/maintenance/projects', label: 'Bảo trì', iconName: 'SettingOutlined' },
   { path: '/buildings/list', label: 'Công trình', iconName: 'HomeOutlined' },
-  { path: '/assignments/list', label: 'CV sự cố', iconName: 'UnorderedListOutlined' },
   { path: '/reports/employee', label: 'Lịch CT', iconName: 'ScheduleOutlined' },
   { path: '/equipment', label: 'Thiết bị', iconName: 'ToolOutlined' },
 ]
@@ -105,13 +106,12 @@ function getOpenMenuGroups(pathname) {
     pathname.startsWith('/assignments/construction')
   ) {
     groups.push('/construction-mgmt')
-  } else if (pathname.startsWith('/assignments')) {
-    groups.push('/assignments')
   }
   if (
     pathname.startsWith('/incidents') ||
     pathname.startsWith('/repairs') ||
-    pathname.startsWith('/incidents-repairs')
+    pathname.startsWith('/incidents-repairs') ||
+    (pathname.startsWith('/assignments') && !pathname.startsWith('/assignments/construction'))
   ) {
     groups.push('/incidents-repairs')
   }
@@ -141,10 +141,12 @@ function getSelectedMenuKeys(pathname, search = '') {
   if (
     pathname.startsWith('/incidents') ||
     pathname.startsWith('/repairs') ||
-    pathname.startsWith('/incidents-repairs')
+    pathname.startsWith('/incidents-repairs') ||
+    (pathname.startsWith('/assignments') && !pathname.startsWith('/assignments/construction'))
   ) {
     keys.push('/incidents-repairs')
   }
+  if (pathname.startsWith('/repairs')) keys.push('/repairs')
   if (pathname.startsWith('/hr')) keys.push('/hr-menu')
   return keys
 }
@@ -206,7 +208,17 @@ const AppLayout = () => {
   useAutoLogout()
   useDocumentTitle()
   useAdminActivityFeed(user)
-  const pageHeading = resolvePageHeading(location.pathname)
+  const pageHeading = resolvePageHeading(location.pathname, location.search)
+
+  const openIncidentModal = useCallback(() => {
+    navigate('/incidents?create=1')
+  }, [navigate])
+  const openRepairModal = useCallback(() => {
+    navigate('/repairs?create=1')
+  }, [navigate])
+  const openMaintenanceModal = useCallback(() => {
+    navigate('/assignments/add?create=1')
+  }, [navigate])
 
   const [siderWidth, setSiderWidth] = useState(250)
   const [siderCollapsedWidth, setSiderCollapsedWidth] = useState(80)
@@ -545,17 +557,19 @@ const AppLayout = () => {
               {pageHeading}
             </div>
           </div>
-          <Space size={isMobile ? 4 : 'large'} style={{ flexShrink: 0 }}>
-            {isMobile && (
-              <Button
-                type="text"
-                icon={<SearchOutlined />}
-                className="app-mobile-header-search-btn"
-                aria-label="Tìm kiếm nhanh"
-                onClick={() => setBotSearchOpen(true)}
-              />
-            )}
-            <BellNotifications user={user} isMobile={isMobile} />
+          <Space size={isMobile ? 8 : 16} style={{ flexShrink: 0 }}>
+            <Space size={2} className="app-header-quick-actions" align="center">
+              <Tooltip title="Tìm kiếm nhanh (Ctrl+K)" placement="bottom">
+                <Button
+                  type="text"
+                  icon={<SearchOutlined style={{ fontSize: isMobile ? 18 : 20 }} />}
+                  className="app-header-search-btn"
+                  aria-label="Tìm kiếm nhanh"
+                  onClick={() => setBotSearchOpen(true)}
+                />
+              </Tooltip>
+              <BellNotifications user={user} isMobile={isMobile} />
+            </Space>
             <Dropdown
               menu={{
                 items: userMenuItems,
@@ -633,7 +647,13 @@ const AppLayout = () => {
       <BotSearchWidget
         open={botSearchOpen}
         onOpenChange={setBotSearchOpen}
-        showFab={!isMobile}
+        showFab={false}
+      />
+      <QuickActionFAB
+        openIncidentModal={openIncidentModal}
+        openRepairModal={openRepairModal}
+        openMaintenanceModal={openMaintenanceModal}
+        visible={!botSearchOpen}
       />
     </Layout>
   )

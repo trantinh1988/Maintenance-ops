@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useSearchParams } from 'react-router-dom'
 import { useEffect, lazy, Suspense } from 'react'
 import { Spin } from 'antd'
 import AppLayout from './components/Layout/AppLayout'
@@ -11,10 +11,10 @@ import Equipment from './pages/Equipment'
 import Reports from './pages/Reports'
 import Personnel from './pages/Personnel'
 import Assignments from './pages/Assignments'
+import AssignmentsIncidentRedirect from './pages/assignments/AssignmentsIncidentRedirect'
 import ConstructionWork from './pages/ConstructionWork'
 import Incidents from './pages/Incidents'
 import Repairs from './pages/Repairs'
-import RepairRevenue from './pages/RepairRevenue'
 import Users from './pages/Users'
 import AdminUsers from './pages/AdminUsers'
 import EmployeeUsers from './pages/EmployeeUsers'
@@ -47,6 +47,14 @@ const PageLoader = () => (
     <Spin size="large" />
   </div>
 )
+
+/** Legacy /repairs/revenue → /repairs?tab=revenue (giữ query). */
+function RepairRevenueRedirect() {
+  const [searchParams] = useSearchParams()
+  const next = new URLSearchParams(searchParams)
+  next.set('tab', 'revenue')
+  return <Navigate to={`/repairs?${next.toString()}`} replace />
+}
 
 function App() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
@@ -138,10 +146,12 @@ function App() {
           <Route path="incidents" element={<Incidents />} />
           <Route path="incidents/list" element={<Incidents />} />
           
-          {/* Repairs Routes - Module độc lập */}
+          {/* Repairs Routes - Module độc lập (+ tab Doanh thu) */}
           <Route path="repairs" element={<Repairs />} />
-          <Route path="repairs/revenue" element={<RepairRevenue />} />
-          
+          <Route
+            path="repairs/revenue"
+            element={<RepairRevenueRedirect />}
+          />          
           {/* Reports Routes */}
           <Route path="reports" element={<Reports />} />
           <Route path="reports/employee" element={<Reports />} />
@@ -185,7 +195,7 @@ function App() {
           {/* Assignments Routes */}
           <Route path="assignments" element={<Assignments />} />
           <Route path="assignments/add" element={<Assignments />} />
-          <Route path="assignments/list" element={<Assignments />} />
+          <Route path="assignments/list" element={<AssignmentsIncidentRedirect />} />
           <Route path="assignments/construction" element={<ConstructionWork />} />
           {/* Legacy Lịch công tác URL dưới Điều phối → redirect sang báo cáo */}
           <Route path="assignments/schedule" element={<Navigate to="/reports/employee" replace />} />

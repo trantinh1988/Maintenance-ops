@@ -1,25 +1,24 @@
-import { Card, Tag, Timeline } from 'antd'
-import { assignmentTimelineColor, formatDateTime, labelAssignmentStatus } from '../utils'
+import { Card, Timeline } from 'antd'
+import { formatDateTime } from '../utils'
 
-export default function IncidentAssignmentTimeline({ assignments = [] }) {
-  if (!assignments.length) return null
+/** Lịch sử phân công NV — không gắn tag trạng thái sau tên. */
+export default function IncidentAssignmentTimeline({ assignments = [], excludeUserId = null }) {
+  const rows = (assignments || []).filter((a) => {
+    if (excludeUserId == null) return true
+    const uid = a?.user ?? a?.user_id
+    if (uid == null) return true
+    return Number(uid) !== Number(excludeUserId)
+  })
+
+  if (!rows.length) return null
 
   return (
     <Card size="small" title="Lịch sử phân công" className="incident-detail-section">
       <Timeline>
-        {assignments.map((assignment) => (
-          <Timeline.Item
-            key={assignment.id}
-            color={assignmentTimelineColor(assignment.status)}
-          >
+        {rows.map((assignment) => (
+          <Timeline.Item key={assignment.id} color="blue">
             <div>
               <strong>{assignment.user_name || 'N/A'}</strong>
-              <Tag
-                color={assignment.status === 'completed' ? 'green' : 'blue'}
-                style={{ marginLeft: 8 }}
-              >
-                {labelAssignmentStatus(assignment.status)}
-              </Tag>
               <div className="incident-timeline-meta">
                 Phân công: {formatDateTime(assignment.assigned_at)}
                 {assignment.started_at && ` | Bắt đầu: ${formatDateTime(assignment.started_at)}`}

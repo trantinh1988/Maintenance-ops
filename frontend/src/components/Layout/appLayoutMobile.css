@@ -151,7 +151,12 @@
   color: #4c5fd7;
 }
 
-.app-mobile-header-search-btn.ant-btn {
+.app-header-quick-actions {
+  display: inline-flex;
+  align-items: center;
+}
+
+.app-header-search-btn.ant-btn {
   width: 40px;
   height: 40px;
   min-width: 40px;
@@ -161,4 +166,68 @@
   justify-content: center;
   font-size: 18px;
   color: #595959;
+  border-radius: 50%;
+  transition: all 0.3s ease;
+}
+
+.app-header-search-btn.ant-btn:hover {
+  color: #1677ff;
+  background: rgba(102, 126, 234, 0.1) !important;
+}
+
+.app-header-bell {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #595959;
+  transition: background 0.3s ease, color 0.3s ease;
+}
+
+.app-header-bell:hover {
+  color: #1677ff;
+  background: rgba(102, 126, 234, 0.1);
+}
+
+.app-header-bell .anticon {
+  display: inline-block;
+  transform-origin: top center;
+}
+
+/* Lắc chuông định kỳ khi còn thông báo chưa xem */
+@keyframes app-header-bell-ring {
+  0%,
+  12% {
+    transform: rotate(0deg);
+  }
+  2% {
+    transform: rotate(14deg);
+  }
+  4% {
+    transform: rotate(-12deg);
+  }
+  6% {
+    transform: rotate(10deg);
+  }
+  8% {
+    transform: rotate(-8deg);
+  }
+  10% {
+    transform: rotate(4deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.app-header-bell.has-unread .anticon {
+  animation: app-header-bell-ring 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-header-bell.has-unread .anticon {
+    animation: none;
+  }
 }

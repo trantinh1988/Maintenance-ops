@@ -16,17 +16,13 @@ export function getEntityPath(item) {
   const tab = item?.tab
   const search = item?.search || item?.title || ''
 
-  // Sự cố → Công việc sự cố (PersonnelTask); ưu tiên task_id, fallback incident_id
-  if (type === 'Sự cố' && (taskId != null || id != null)) {
+  // Sự cố → trang Sự cố (Incident id = entity_id)
+  if (type === 'Sự cố' && id != null) {
     const params = new URLSearchParams()
     const q = (item?.search || search || '').trim()
     if (q) params.set('search', q)
-    if (taskId != null) {
-      params.set('id', String(taskId))
-    } else {
-      params.set('incident_id', String(id))
-    }
-    return `/assignments/list?${params.toString()}`
+    params.set('id', String(id))
+    return `/incidents?${params.toString()}`
   }
 
   // Sửa chữa → mở modal + lọc đúng mã

@@ -17,6 +17,15 @@
   cursor: pointer;
 }
 
+/* Hub: chỉ dùng Tabs làm thanh chuyển Sửa chữa / Doanh thu */
+.repairs-hub-tabs .ant-tabs-content-holder {
+  display: none;
+}
+
+.repairs-hub > .repairs-hub-tabs {
+  margin-bottom: 4px;
+}
+
 .repairs-page-table .ant-table-thead > tr > th {
   font-weight: 650;
   color: #262626;

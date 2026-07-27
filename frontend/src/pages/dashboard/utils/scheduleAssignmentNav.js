@@ -15,13 +15,14 @@ const WORK_TYPE_NAV = {
     },
   },
   incident: {
-    label: 'Mở Chi tiết phân công',
-    build: ({ taskId, search }) => {
+    label: 'Mở chi tiết sự cố',
+    build: ({ taskId, sourceId, search }) => {
       const params = new URLSearchParams()
-      if (taskId != null) params.set('id', String(taskId))
+      const id = sourceId ?? taskId
+      if (id != null) params.set('id', String(id))
       if (search) params.set('search', search)
       const qs = params.toString()
-      return qs ? `/assignments/list?${qs}` : '/assignments/list'
+      return qs ? `/incidents?${qs}` : '/incidents'
     },
   },
   construction: {
@@ -70,6 +71,29 @@ function toPositiveInt(v) {
 }
 
 /**
+ * Deep-link từ modal Chi tiết sự cố (Dashboard) → trang Sự cố:
+ * lọc đúng 1 phiếu + mở modal chi tiết.
+ *
+ * @param {object} incident — payload `/incidents/:id/` hoặc item list dashboard
+ * @returns {{ path: string, label: string } | null}
+ */
+export function getIncidentScheduleTaskNav(incident) {
+  const incidentId = toPositiveInt(incident?.id)
+  if (incidentId == null) return null
+
+  const params = new URLSearchParams()
+  params.set('id', String(incidentId))
+
+  const search = String(incident.title || incident.incident_title || '').trim()
+  if (search) params.set('search', search)
+
+  return {
+    path: `/incidents?${params.toString()}`,
+    label: 'Mở Task sự cố',
+  }
+}
+
+/**
  * @param {object} record — item từ Dashboard schedule-today
  * @returns {{ path: string, label: string } | null}
  */
@@ -85,9 +109,13 @@ export function getScheduleAssignmentNav(record) {
   const projectId = toPositiveInt(ref?.project_id ?? record.project_id)
 
   let path = null
-  if (record.work_type === 'maintenance' || record.work_type === 'incident') {
+  if (record.work_type === 'maintenance') {
     if (taskId == null) return null
     path = nav.build({ taskId, search })
+  } else if (record.work_type === 'incident') {
+    const incidentId = toPositiveInt(ref?.incident_id ?? ref?.task_id ?? taskId)
+    if (incidentId == null) return null
+    path = nav.build({ taskId: incidentId, sourceId: incidentId, search })
   } else if (record.work_type === 'construction' || record.work_type === 'repair') {
     if (sourceId == null) return null
     path = nav.build({ sourceId, search })

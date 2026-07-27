@@ -29,6 +29,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getAllPaginatedData } from '../../utils/api'
+import { reportsCacheManager } from '../../utils/reportsCacheManager'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
 import ModuleActionBar from '../../components/incidentsRepairs/ModuleActionBar'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
@@ -43,8 +44,6 @@ import {
   getZonesByCategory,
   getBuildingsByCategory,
   getBuildingsByZone,
-  findCategoryForBuilding,
-  findZoneForBuilding,
 } from '../Maintenance/utils'
 import { useBuildingsTree, useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../Maintenance/hooks'
 import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
@@ -70,12 +69,10 @@ import {
   EMPTY_FILTERS,
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
-  buildIncidentPayload,
   buildYearOptions,
   collectZonesFromTree,
   formatDateTime,
   getApiErrorMessage,
-  getEquipmentIds,
   mergeIncidentFiltersFromSearchParams,
   parseIncidentFiltersFromSearchParams,
   parseOperatingYearFromSearchParams,
@@ -113,9 +110,6 @@ const IncidentsPage = () => {
   const selectedSystemTypeInForm = Form.useWatch('system_type_id', form)
 
   const { buildingsTree } = useBuildingsTree()
-  const [selectedCategory, setSelectedCategory] = useState(null)
-  const [selectedZone, setSelectedZone] = useState(null)
-  const [pendingEditIncident, setPendingEditIncident] = useState(null)
 
   // Hydrate from URL on first render so the first fetch already applies month/status from Tổng quan
   const [filters, setFilters] = useState(() => parseIncidentFiltersFromSearchParams(searchParams))
@@ -287,21 +281,83 @@ const IncidentsPage = () => {
     if (yearFromUrl != null) setActiveOperatingYear(yearFromUrl)
   }, [searchParams])
 
-  // Deep-link: /incidents?id=123 → mở drawer chi tiết
+  // Deep-link: /incidents?create=1 → mở form ghi nhận sự cố (Quick Action FAB)
+  useEffect(() => {
+    if (searchParams.get('create') !== '1') return
+    if (searchParams.has('id')) return
+    if (!canCreate) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('create')
+      setSearchParams(next, { replace: true })
+      return
+    }
+    if (deepLinkHandledRef.current === 'create') return
+    deepLinkHandledRef.current = 'create'
+    handleCreate()
+    const next = new URLSearchParams(searchParams)
+    next.delete('create')
+    setSearchParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, canCreate])
+
+  // Deep-link: /incidents?id=123 → lọc đúng 1 phiếu + mở drawer chi tiết
   useEffect(() => {
     const raw = searchParams.get('id')
     if (!raw) {
-      deepLinkHandledRef.current = null
+      if (searchParams.get('create') !== '1') deepLinkHandledRef.current = null
       return
     }
     const id = Number(raw)
     if (!Number.isFinite(id) || id <= 0) return
     if (deepLinkHandledRef.current === id) return
     deepLinkHandledRef.current = id
-    handleViewDetail({ id })
-    const next = new URLSearchParams(searchParams)
-    next.delete('id')
-    setSearchParams(next, { replace: true })
+
+    const searchQ = (searchParams.get('search') || '').trim()
+    let cancelled = false
+
+    ;(async () => {
+      try {
+        // Pin list: bỏ lọc ngày/năm/status để không loại nhầm phiếu
+        setActiveOperatingYear(null)
+        setFilters({
+          ...EMPTY_FILTERS,
+          search: searchQ,
+        })
+        setPagination((p) => ({ ...p, current: 1 }))
+
+        const response = await api.get(`/incidents/${id}/`)
+        if (cancelled) return
+        const data = response?.data
+        const hint = searchQ || data?.title || ''
+        if (hint && hint !== searchQ) {
+          setFilters({
+            ...EMPTY_FILTERS,
+            search: hint,
+          })
+        }
+        setSelectedIncident(data || { id })
+        setDetailOpen(true)
+        setDetailLoading(false)
+      } catch (err) {
+        if (cancelled) return
+        console.warn('[Incidents] deep-link failed:', err)
+        message.error('Không tải được chi tiết sự cố')
+        // Vẫn mở drawer với id — handleViewDetail sẽ báo lỗi chi tiết nếu cần
+        handleViewDetail({ id })
+      } finally {
+        if (!cancelled) {
+          const next = new URLSearchParams(searchParams)
+          next.delete('id')
+          // search đã gắn vào filters — bỏ khỏi URL
+          next.delete('search')
+          setSearchParams(next, { replace: true })
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
@@ -328,16 +384,6 @@ const IncidentsPage = () => {
     if (!buildingsTree) return []
     return getCategories(buildingsTree)
   }, [buildingsTree])
-
-  const formFilteredZones = useMemo(() => {
-    if (!buildingsTree || !selectedCategory) return []
-    return getZonesByCategory(buildingsTree, selectedCategory)
-  }, [buildingsTree, selectedCategory])
-
-  const formFilteredBuildings = useMemo(() => {
-    if (!buildingsTree || !selectedZone) return []
-    return getBuildingsByZone(buildingsTree, selectedZone)
-  }, [buildingsTree, selectedZone])
 
   useEffect(() => {
     if (!formOpen) return
@@ -391,9 +437,6 @@ const IncidentsPage = () => {
 
   const resetFormState = () => {
     setSelectedIncident(null)
-    setSelectedCategory(null)
-    setSelectedZone(null)
-    setPendingEditIncident(null)
     clearFormLookups()
     form.resetFields()
   }
@@ -428,33 +471,26 @@ const IncidentsPage = () => {
     }
   }
 
-  const handleTransfer = async (values) => {
+  const handleTransfer = async (payload) => {
     const incidentId = selectedIncident?.id
     if (!incidentId) {
-      message.error('Không tìm thấy sự cố để chuyển giao')
+      message.error('Không tìm thấy sự cố để phân công')
       return
     }
-    const toUser = users.find((u) => u.id === values.to_user_id)
-    const fallbackName = toUser?.full_name || toUser?.username || `User #${values.to_user_id}`
+    const toUser = users.find((u) => u.id === payload.leader_id)
+    const fallbackName = toUser?.full_name || toUser?.username || `User #${payload.leader_id}`
     try {
-      // DRF action: POST /incidents/:id/transfer/
-      const res = await api.post(`/incidents/${incidentId}/transfer/`, {
-        to_user_id: values.to_user_id,
-        reason: values.reason || '',
-        work_progress: values.work_progress || '',
-        execution_date: values.execution_date
-          ? dayjs(values.execution_date).format('YYYY-MM-DDTHH:mm:ss')
-          : dayjs().format('YYYY-MM-DDTHH:mm:ss'),
-      })
-      const toUserName = res?.data?.to_user_name || fallbackName
+      const res = await api.post(`/incidents/${incidentId}/assign-work/`, payload)
+      const toUserName = res?.data?.leader_name || fallbackName
+      const updated = res?.data?.incident
       setTransferOpen(false)
       transferForm.resetFields()
       setTransferNotice({ toUserName, incidentId })
+      try { reportsCacheManager.clear() } catch (_) {}
       message.success({
-        content: `Đã chuyển cho ${toUserName}. Xem tại Công việc sự cố (có Thời gian) và trang Sự cố.`,
+        content: `Đã phân công cho ${toUserName}. Đã đồng bộ Lịch công tác.`,
         duration: 6,
       })
-      // Giữ danh sách hiện mọi sự cố chưa hoàn thành (không khóa chip "Đang XL")
       bypassCacheOnceRef.current = true
       setFilters((prev) => (
         prev.status && ['resolved', 'closed'].includes(prev.status)
@@ -463,33 +499,43 @@ const IncidentsPage = () => {
       ))
       await refreshIncidentsList(1)
       refreshKpi()
-      await handleViewDetail({ id: incidentId })
+      if (updated?.id) {
+        setSelectedIncident(updated)
+        setDetailOpen(true)
+      } else {
+        await handleViewDetail({ id: incidentId })
+      }
     } catch (error) {
-      console.error('Error transferring incident:', error)
-      message.error(getApiErrorMessage(error, 'Lỗi khi chuyển giao'))
+      console.error('Error assigning incident:', error)
+      message.error(getApiErrorMessage(error, 'Lỗi khi phân công'))
       throw error
     }
   }
 
-  const openTransfer = (incident) => {
+  const openTransfer = async (incident) => {
     if (!incident?.id) {
-      message.error('Không tìm thấy sự cố để chuyển giao')
+      message.error('Không tìm thấy sự cố để phân công')
       return
     }
     if (
       ['resolved', 'closed'].includes(incident.status)
       || incident.urgent_work_status === 'completed'
     ) {
-      message.warning('Sự cố đã hoàn thành — không thể chuyển giao')
+      message.warning('Sự cố đã hoàn thành — không thể phân công')
       return
     }
-    setSelectedIncident(incident)
-    // Đóng drawer trước để Modal không bị che bởi mask Drawer
+
+    let fullIncident = incident
+    try {
+      const response = await api.get(`/incidents/${incident.id}/`)
+      fullIncident = response.data
+    } catch (error) {
+      console.warn('Could not refresh incident before assign:', error)
+    }
+
+    setSelectedIncident(fullIncident)
     setDetailOpen(false)
     transferForm.resetFields()
-    transferForm.setFieldsValue({
-      execution_date: dayjs().hour(8).minute(0).second(0).millisecond(0),
-    })
     setTransferOpen(true)
   }
 
@@ -510,66 +556,8 @@ const IncidentsPage = () => {
 
     setDetailOpen(false)
     setSelectedIncident(fullIncident)
-    setPendingEditIncident(fullIncident)
-    const buildingId = fullIncident.building || fullIncident.building_id
-    const systemTypeId = fullIncident.system_type || fullIncident.system_type_id
-    const equipmentIds = getEquipmentIds(fullIncident)
-
-    let categoryId = null
-    let zoneId = null
-    if (buildingId && buildingsTree) {
-      const category = findCategoryForBuilding(buildingsTree, buildingId)
-      const zone = findZoneForBuilding(buildingsTree, buildingId)
-      categoryId = category?.id || null
-      zoneId = zone || null
-    }
-
-    setSelectedCategory(categoryId)
-    setSelectedZone(zoneId)
-    form.setFieldsValue({
-      category_id: categoryId,
-      zone_id: zoneId,
-      building_id: buildingId,
-      system_type_id: systemTypeId,
-      title: fullIncident.title,
-      error_description: fullIncident.error_description || null,
-      priority: fullIncident.priority || 'medium',
-      equipment_ids: equipmentIds,
-    })
     setFormOpen(true)
   }
-
-  useEffect(() => {
-    if (!formOpen) return
-    const incident = pendingEditIncident || selectedIncident
-    if (!incident || !buildingsTree) return
-
-    const buildingId = incident.building || incident.building_id
-    if (!buildingId) return
-
-    const category = findCategoryForBuilding(buildingsTree, buildingId)
-    const zoneId = findZoneForBuilding(buildingsTree, buildingId)
-    const categoryId = category?.id || null
-
-    const currentCategory = form.getFieldValue('category_id')
-    const currentZone = form.getFieldValue('zone_id')
-    const currentBuilding = form.getFieldValue('building_id')
-
-    const shouldUpdateCascade =
-      (currentCategory == null && categoryId != null)
-      || (currentZone == null && zoneId != null)
-      || (currentBuilding == null && buildingId != null)
-
-    if (!shouldUpdateCascade) return
-
-    setSelectedCategory(categoryId)
-    setSelectedZone(zoneId)
-    form.setFieldsValue({
-      category_id: categoryId,
-      zone_id: zoneId,
-      building_id: buildingId,
-    })
-  }, [formOpen, pendingEditIncident, selectedIncident, buildingsTree, form])
 
   const handleDelete = async (incidentId) => {
     try {
@@ -583,79 +571,75 @@ const IncidentsPage = () => {
     }
   }
 
-  const handleSubmit = async (values) => {
-    try {
-      const incidentData = buildIncidentPayload(values)
-      const isEdit = !!selectedIncident?.id
-
-      if (isEdit) {
-        await api.put(`/incidents/${selectedIncident.id}/`, incidentData)
-        message.success('Cập nhật thành công')
-      } else {
-        await api.post('/incidents/', {
-          ...incidentData,
-          status: 'open',
-          is_chargeable: false,
-        })
-        message.success('Tạo sự cố thành công')
-      }
-
-      closeForm()
-      // Tạo mới: về trang 1 + bỏ cache để thấy ngay; sửa: refresh trang hiện tại
-      if (!isEdit) {
-        // Bỏ lọc trạng thái khác "open" để bản ghi mới không bị ẩn
-        bypassCacheOnceRef.current = true
-        setFilters((prev) => (
-          prev.status && prev.status !== 'all' && prev.status !== 'open'
-            ? { ...prev, status: null }
-            : prev
-        ))
-        await refreshIncidentsList(1)
-      } else {
-        await refreshIncidentsList(pagination.current)
-      }
-      refreshKpi()
-    } catch (error) {
-      console.error('Submit error:', error)
-      message.error(getApiErrorMessage(error, 'Có lỗi xảy ra'))
+  // Bước 1 (Ghi nhận): tạo mới hoặc cập nhật thông tin cơ bản của sự cố
+  const saveIncidentIntake = async (incidentId, payload) => {
+    if (incidentId) {
+      const response = await api.put(`/incidents/${incidentId}/`, payload)
+      return response.data
     }
+    const response = await api.post('/incidents/', {
+      ...payload,
+      status: 'open',
+      is_chargeable: false,
+    })
+    return response.data
   }
 
-  const handleCategoryChange = (categoryId) => {
-    setSelectedCategory(categoryId)
-    setSelectedZone(null)
-    form.setFieldsValue({
-      zone_id: null,
-      building_id: null,
-      equipment_ids: [],
-      title: selectedIncident?.id ? form.getFieldValue('title') : undefined,
-    })
-    setEquipment([])
+  // Bước 2 (Phân công): giao người phụ trách + nhân viên + lịch theo ngày
+  const saveIncidentAssign = async (incidentId, payload) => {
+    const response = await api.post(`/incidents/${incidentId}/assign-work/`, payload)
+    return response.data?.incident || response.data
   }
 
-  const handleZoneChange = (zoneId) => {
-    setSelectedZone(zoneId)
-    form.setFieldsValue({
-      building_id: null,
-      equipment_ids: [],
-      title: selectedIncident?.id ? form.getFieldValue('title') : undefined,
-    })
-    setEquipment([])
+  // Bước 3 (Kết quả): ghi nhận giải pháp, có thể kèm biên bản PDF
+  const saveIncidentComplete = async (incidentId, payload) => {
+    const isFormData = typeof FormData !== 'undefined' && payload instanceof FormData
+    const response = await api.post(
+      `/incidents/${incidentId}/complete/`,
+      payload,
+      isFormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined,
+    )
+    return response.data
+  }
+
+  const handleIncidentSaved = async (savedIncident) => {
+    if (!savedIncident) return
+    try { reportsCacheManager.clear() } catch (_) {}
+    const isNew = !selectedIncident?.id
+    setSelectedIncident(savedIncident)
+    bypassCacheOnceRef.current = true
+    if (isNew) {
+      // Bỏ lọc trạng thái khác "open" để bản ghi mới không bị ẩn
+      setFilters((prev) => (
+        prev.status && prev.status !== 'all' && prev.status !== 'open'
+          ? { ...prev, status: null }
+          : prev
+      ))
+      await refreshIncidentsList(1)
+    } else {
+      await refreshIncidentsList(pagination.current)
+    }
+    refreshKpi()
   }
 
   const handleBuildingChange = async (buildingId) => {
     form.setFieldsValue({ equipment_ids: [] })
     setEquipment([])
 
-    // Chỉ tự tạo mã khi ghi nhận mới — giữ nguyên mã khi sửa
-    if (selectedIncident?.id) return
-
     if (!buildingId) {
-      form.setFieldsValue({ title: undefined })
+      form.setFieldsValue({ address: undefined })
+      if (!selectedIncident?.id) form.setFieldsValue({ title: undefined })
       return
     }
 
-    const building = formFilteredBuildings.find((b) => b.id === buildingId)
+    const building = buildings.find((b) => b.id === buildingId)
+    if (building?.address) {
+      form.setFieldsValue({ address: building.address })
+    }
+
+    // Chỉ tự tạo mã khi ghi nhận mới — giữ nguyên mã khi sửa
+    if (selectedIncident?.id) return
+
     const buildingName = building?.name
     if (!buildingName) {
       form.setFieldsValue({ title: undefined })
@@ -802,12 +786,27 @@ const IncidentsPage = () => {
       render: (v) => v || '-',
     },
     {
-      title: 'Người xử lý',
-      dataIndex: 'current_handler_name',
-      key: 'current_handler_name',
+      title: 'Người phụ trách',
+      key: 'leader_name',
       width: 140,
       ellipsis: true,
-      render: (name) => name || <span style={{ color: '#8c8c8c' }}>—</span>,
+      render: (_, record) => (
+        record.leader_name || record.current_handler_name
+          ? record.leader_name || record.current_handler_name
+          : <span style={{ color: '#8c8c8c' }}>—</span>
+      ),
+    },
+    {
+      title: 'Nhân viên',
+      key: 'assignee_names',
+      width: 160,
+      ellipsis: true,
+      render: (_, record) => {
+        const names = Array.isArray(record.assignee_names) ? record.assignee_names.filter(Boolean) : []
+        return names.length
+          ? <span title={names.join(', ')}>{names.join(', ')}</span>
+          : <span style={{ color: '#8c8c8c' }}>—</span>
+      },
     },
     {
       title: 'Trạng thái',
@@ -1161,7 +1160,7 @@ const IncidentsPage = () => {
               sticky={{ offsetHeader: 64 }}
               pagination={false}
               tableLayout="fixed"
-              scroll={{ x: 960 }}
+              scroll={{ x: 1120 }}
               onRow={(record) => ({
                 onClick: () => handleViewDetail(record),
               })}
@@ -1176,21 +1175,20 @@ const IncidentsPage = () => {
         open={formOpen}
         form={form}
         selectedIncident={selectedIncident}
-        categories={categories}
-        formFilteredZones={formFilteredZones}
-        formFilteredBuildings={formFilteredBuildings}
+        buildings={buildings}
         formSystemTypeOptions={formSystemTypeOptions}
         equipmentOptions={equipmentOptions}
-        selectedCategory={selectedCategory}
-        selectedZone={selectedZone}
+        users={users}
+        canEdit={canEdit}
         selectedBuildingInForm={selectedBuildingInForm}
         selectedSystemTypeInForm={selectedSystemTypeInForm}
         onClose={closeForm}
-        onSubmit={handleSubmit}
-        onCategoryChange={handleCategoryChange}
-        onZoneChange={handleZoneChange}
         onBuildingChange={handleBuildingChange}
         onSystemChange={handleSystemChange}
+        saveIntake={saveIncidentIntake}
+        saveAssign={saveIncidentAssign}
+        saveComplete={saveIncidentComplete}
+        onSaved={handleIncidentSaved}
       />
 
       <IncidentDetailDrawer
@@ -1217,6 +1215,7 @@ const IncidentsPage = () => {
         open={transferOpen}
         users={users}
         form={transferForm}
+        incident={selectedIncident}
         onCancel={() => {
           const id = selectedIncident?.id
           setTransferOpen(false)

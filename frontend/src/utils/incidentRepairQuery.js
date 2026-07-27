@@ -21,7 +21,7 @@ export const DASHBOARD_INCIDENT_COUNT_PARAMS = {
 }
 
 export const DASHBOARD_INCIDENT_RECENT_PARAMS = {
-  status: 'open',
+  status_in: 'open,pending,in_progress,transferred',
   page: 1,
   page_size: 5,
   cache_ttl: 120,

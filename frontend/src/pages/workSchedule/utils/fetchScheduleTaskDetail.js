@@ -79,6 +79,69 @@ function fromPersonnelTask(task, incident, workType) {
   }
 }
 
+/** Phiếu Sự cố là nguồn lịch (không còn lấy qua PersonnelTask). */
+function fromIncidentTicket(inc) {
+  const leaderId = inc.leader ?? inc.leader_id ?? null
+  const ids = Array.isArray(inc.assigned_user_ids) ? inc.assigned_user_ids : []
+  const names = Array.isArray(inc.assignee_names) ? inc.assignee_names : []
+  const staffIds = ids.filter((uid) => leaderId == null || Number(uid) !== Number(leaderId))
+  const user_names = staffIds.map((uid, i) => {
+    const idx = ids.indexOf(uid)
+    return {
+      user_id: uid,
+      user_name: (idx >= 0 ? names[idx] : null)
+        || names[i]
+        || `User #${uid}`,
+    }
+  }).filter((u) => u.user_name)
+
+  // Fallback: daily_staffing flat rows
+  if (!user_names.length && Array.isArray(inc.daily_staffing)) {
+    const seen = new Set()
+    inc.daily_staffing.forEach((row) => {
+      const uid = row?.user_id
+      if (uid == null || seen.has(uid)) return
+      if (leaderId != null && Number(uid) === Number(leaderId)) return
+      seen.add(uid)
+      user_names.push({
+        user_id: uid,
+        user_name: row.user_name || `User #${uid}`,
+      })
+    })
+  }
+
+  return {
+    work_type: 'incident',
+    source: 'incident',
+    task_id: inc.id,
+    source_id: inc.id,
+    status: inc.status,
+    execution_date: inc.execution_start,
+    end_date: inc.execution_end,
+    incident_execution_datetime: inc.execution_start,
+    incident_end_datetime: inc.execution_end,
+    building_name: inc.building_name || null,
+    building_id: inc.building || inc.building_id || null,
+    system_type_names: inc.system_type_name ? [inc.system_type_name] : [],
+    so_thu_tu_dot: null,
+    leader_name: inc.leader_name || null,
+    leader_id: leaderId,
+    user_names,
+    description: inc.title || null,
+    incident_id: inc.id,
+    incident_title: inc.title || null,
+    incident_error_description: inc.error_description || null,
+    incident_description: inc.description || null,
+    incident_root_cause: inc.root_cause || null,
+    incident_solution: inc.solution || null,
+    incident_status: inc.status || null,
+    incident_priority: inc.priority || null,
+    incident_reported_at: inc.reported_at || null,
+    incident_resolved_at: inc.resolved_at || null,
+    linked_personnel_task_id: inc.linked_personnel_task_id || null,
+  }
+}
+
 function fromConstruction(cw) {
   const ids = Array.isArray(cw.employee_ids) ? cw.employee_ids : []
   const names = Array.isArray(cw.employee_names) ? cw.employee_names : []
@@ -172,19 +235,35 @@ export async function fetchScheduleTaskDetail(workType, taskId, options = {}) {
   const wt = workType || 'maintenance'
   const focusDate = options.date ? String(options.date).slice(0, 10) : ''
 
-  if (wt === 'maintenance' || wt === 'incident') {
-    const { data: task } = await api.get(`/personnel/tasks/${id}/`)
-    let incident = null
-    const incidentId = task?.incident_id
-    if (wt === 'incident' && incidentId) {
+  if (wt === 'incident') {
+    // Nguồn lịch sự cố = phiếu Incident (id trên lịch là incident id)
+    try {
+      const { data: inc } = await api.get(`/incidents/${id}/`)
+      return fromIncidentTicket(inc)
+    } catch (err) {
+      // Fallback legacy: một số deep-link cũ còn trỏ personnel task id
       try {
-        const res = await api.get(`/incidents/${incidentId}/`)
-        incident = res?.data || null
+        const { data: task } = await api.get(`/personnel/tasks/${id}/`)
+        let incident = null
+        const incidentId = task?.incident_id
+        if (incidentId) {
+          try {
+            const res = await api.get(`/incidents/${incidentId}/`)
+            incident = res?.data || null
+          } catch {
+            incident = null
+          }
+        }
+        return fromPersonnelTask(task, incident, 'incident')
       } catch {
-        incident = null
+        throw err
       }
     }
-    return fromPersonnelTask(task, incident, wt)
+  }
+
+  if (wt === 'maintenance') {
+    const { data: task } = await api.get(`/personnel/tasks/${id}/`)
+    return fromPersonnelTask(task, null, wt)
   }
 
   if (wt === 'construction') {

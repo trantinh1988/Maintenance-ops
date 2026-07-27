@@ -166,6 +166,32 @@ const CELL_NOWRAP = {
   maxWidth: '100%',
 }
 
+/** Incident.daily_staffing (flat rows) → shape {days:[{work_date, user_ids, assignments, users}]} như PersonnelTask. */
+function buildIncidentDailyStaffingDays(flatRows) {
+  const byDate = new Map()
+  ;(Array.isArray(flatRows) ? flatRows : []).forEach((row) => {
+    const workDate = row?.work_date ? String(row.work_date).slice(0, 10) : null
+    if (!workDate || row?.user_id == null) return
+    if (!byDate.has(workDate)) byDate.set(workDate, [])
+    byDate.get(workDate).push(row)
+  })
+  return Array.from(byDate.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([workDate, dayRows]) => {
+      const assignments = dayRows.map((r) => ({
+        user_id: r.user_id,
+        shift: r.shift || 'full',
+        name: r.user_name || null,
+      }))
+      return {
+        work_date: workDate,
+        user_ids: dayRows.map((r) => r.user_id),
+        assignments,
+        users: assignments.map((a) => ({ id: a.user_id, name: a.name, shift: a.shift })),
+      }
+    })
+}
+
 /** Ghi nhân viên dòng lịch xuống DB — đồng bộ Tổng quan / Ngoài công trình. */
 async function persistRowEmployeesToBackend(record, userIds) {
   const normalizedIds = (Array.isArray(userIds) ? userIds : [])
@@ -208,6 +234,13 @@ async function persistRowEmployeesToBackend(record, userIds) {
       if (id == null || seen.has(`rp:${id}`)) return
       seen.add(`rp:${id}`)
       patches.push(api.patch(`/repairs/${id}/`, { assigned_to_ids: normalizedIds }))
+      return
+    }
+    if (source === 'incident') {
+      const id = tr.source_id ?? tr.task_id
+      if (id == null || seen.has(`inc:${id}`)) return
+      seen.add(`inc:${id}`)
+      patches.push(api.patch(`/incidents/${id}/`, { assigned_user_ids: normalizedIds }))
       return
     }
     if (source === 'project_task') {
@@ -728,18 +761,21 @@ const Reports = () => {
         if (selectedBuilding) params.building = selectedBuilding
         if (selectedSystem) params.system_type = selectedSystem
         
-        // Fetch personnel tasks từ 2 nguồn: maintenance và incident
-        // Chỉ fetch nếu không filter theo construction hoặc repair
+        // Fetch dữ liệu từ nhiều nguồn:
+        // 1. Công việc định kỳ (PersonnelTask work_type='maintenance')
+        // 2. Sự cố (Incident = nguồn sự thật lịch — KHÔNG còn lấy qua PersonnelTask work_type='incident'
+        //    để tránh đụng dữ liệu cũ / trùng lặp với PT liên kết)
+        // 3. Công việc thi công (ConstructionWork)
         let data = []
         const summary = {}
-        if (selectedWorkType !== 'construction' && selectedWorkType !== 'repair' && selectedWorkType !== 'project') {
-          // Nếu có selectedWorkType, chỉ fetch loại đó
-          // Nếu không có, fetch cả maintenance và incident
-          if (selectedWorkType) {
-            params.work_type = selectedWorkType
-          }
-          // Nếu không có selectedWorkType, fetch tất cả (maintenance và incident)
-          // Không set work_type trong params để lấy tất cả
+        if (
+          selectedWorkType !== 'construction'
+          && selectedWorkType !== 'repair'
+          && selectedWorkType !== 'project'
+          && selectedWorkType !== 'incident'
+        ) {
+          // Chỉ còn 'maintenance' (hoặc không chọn loại) đi qua nhánh PersonnelTask này
+          params.work_type = 'maintenance'
           // Cache-bust: tránh browser cache khi Refresh trang
           // GIAI ĐOẠN 2: Use request caching + AbortController
           const cacheBust = { _t: Date.now() }
@@ -754,18 +790,10 @@ const Reports = () => {
             60000 // 60s TTL
           )
           const result = { data: allTasks }
-          
-          // Nếu không có selectedWorkType, lọc để chỉ lấy maintenance và incident
-          if (!selectedWorkType) {
-            data = allTasks.filter(task => 
-              (task.work_type === 'maintenance' || task.work_type === 'incident') &&
-              !task.from_execution_plan
-            )
-          } else {
-            // Dù đã gửi exclude_from_execution_plan=1 ở backend,
-            // vẫn lọc lại trên client để đảm bảo an toàn.
-            data = allTasks.filter(task => !task.from_execution_plan)
-          }
+
+          // Dù đã gửi exclude_from_execution_plan=1 ở backend,
+          // vẫn lọc lại trên client để đảm bảo an toàn.
+          data = allTasks.filter(task => task.work_type === 'maintenance' && !task.from_execution_plan)
 
           // Bỏ OT Thứ 7 ảo từ dữ liệu cũ (T7 là ngày HC trừ khi có Khoản TG)
           data = data.map((task) => {
@@ -780,6 +808,82 @@ const Reports = () => {
           })
           
           Object.assign(summary, result?.summary || {})
+        }
+
+        // Fetch Sự cố (Incident = nguồn sự thật lịch/dashboard) — thay cho PT work_type='incident'
+        if (!selectedWorkType || selectedWorkType === 'incident') {
+          try {
+            const incidentParams = { full: 1, page_size: 100 }
+            if (dateRange && dateRange.length === 2) {
+              incidentParams.execution_from = dateRange[0].format('YYYY-MM-DD')
+              incidentParams.execution_to = dateRange[1].format('YYYY-MM-DD')
+            }
+            if (selectedBuilding) incidentParams.building_ids = String(selectedBuilding)
+            if (selectedSystem) incidentParams.system_type = selectedSystem
+
+            const fetchIncidentsList = () => getAllPaginatedData(
+              '/incidents/',
+              incidentParams,
+              { pageSize: 100, maxPages: 50, signal },
+            )
+            // Không cache client — phân công sự cố phải hiện ngay trên lịch
+            let incidentsList = await fetchIncidentsList()
+            if (!Array.isArray(incidentsList)) incidentsList = []
+
+            const transformedIncidents = incidentsList
+              .filter((inc) => inc.execution_start)
+              .map((inc) => {
+                const dailyDays = buildIncidentDailyStaffingDays(inc.daily_staffing)
+                const hasDailyUsers = dailyDays.some((d) => (d.user_ids || []).length > 0)
+                const poolIds = Array.isArray(inc.assigned_user_ids) ? [...inc.assigned_user_ids] : []
+                const leaderId = inc.leader ?? inc.leader_id ?? null
+                // Lịch cần ≥1 NV để hiện dòng. Chưa có NV/lưới ngày → hiện Người phụ trách.
+                const scheduleIds = poolIds.length
+                  ? poolIds
+                  : (!hasDailyUsers && leaderId != null ? [leaderId] : poolIds)
+                const assigneeNames = Array.isArray(inc.assignee_names) ? inc.assignee_names : []
+                const assignments = scheduleIds.map((uid, i) => {
+                  const isLeader = leaderId != null && Number(uid) === Number(leaderId)
+                  return {
+                    user_id: uid,
+                    user_name: (isLeader && inc.leader_name)
+                      || assigneeNames[i]
+                      || users.find((u) => u.id === uid)?.full_name
+                      || users.find((u) => u.id === uid)?.username
+                      || `User ${uid}`,
+                  }
+                })
+                return {
+                  id: `incident_${inc.id}`,
+                  execution_date: inc.execution_start,
+                  end_date: inc.execution_end,
+                  incident_execution_datetime: inc.execution_start,
+                  incident_end_datetime: inc.execution_end,
+                  building_name: inc.building_name || null,
+                  system_type_name: inc.system_type_name || null,
+                  so_thu_tu_dot: null,
+                  assignments,
+                  status: inc.status,
+                  work_type: 'incident',
+                  building: inc.building || null,
+                  building_id: inc.building || inc.building_id || null,
+                  system_type_id: inc.system_type || null,
+                  source: 'incident',
+                  leader_id: leaderId,
+                  leader_name: inc.leader_name || null,
+                  description: inc.title || inc.error_description || null,
+                  daily_staffing: dailyDays.length ? { days: dailyDays } : null,
+                  overtime_dates: [],
+                  overtime_date_notes: {},
+                  excluded_dates: [],
+                  excluded_date_notes: {},
+                }
+              })
+
+            data = [...data, ...transformedIncidents]
+          } catch (error) {
+            console.error('Error fetching incidents for schedule:', error)
+          }
         }
         
         // Fetch ConstructionWork data (Công việc thi công)
@@ -1079,9 +1183,12 @@ const Reports = () => {
         // Filter data theo building IDs nếu có filter category/zone/building
         if (filteredBuildingIds && filteredBuildingIds.length > 0) {
           data = data.filter(task => {
-            // For PersonnelTask, use building (ID)
-            if (task.building) {
-              return filteredBuildingIds.includes(task.building)
+            // For PersonnelTask / Incident, use building (ID)
+            if (task.building || task.building_id) {
+              return filteredBuildingIds.includes(task.building || task.building_id)
+            }
+            if (task.source === 'incident') {
+              return false
             }
             // For ConstructionWork, use building_name và tìm building ID từ buildings list
             if (task.source === 'construction_work' && task.building_name) {
@@ -1124,10 +1231,11 @@ const Reports = () => {
         
         data.forEach(task => {
           // Filter by work_type nếu chọn (client-side filter)
-          let workType = task.work_type || (task.source === 'construction_work' ? 'construction' : (task.source === 'repair' ? 'repair' : (task.source === 'project_task' ? 'project' : null)))
+          let workType = task.work_type || (task.source === 'construction_work' ? 'construction' : (task.source === 'repair' ? 'repair' : (task.source === 'project_task' ? 'project' : (task.source === 'incident' ? 'incident' : null))))
           if (!workType && task.source === 'construction_work') workType = 'construction'
           if (task.source === 'repair') workType = 'repair'
           if (task.source === 'project_task') workType = 'project'
+          if (task.source === 'incident') workType = 'incident'
           if (selectedWorkType && workType !== selectedWorkType) {
             return
           }
@@ -1189,6 +1297,36 @@ const Reports = () => {
                   },
                 ]
               }
+            } else if (task.source === 'incident' || workType === 'incident') {
+              const inLeader = matchUid(task.leader_id || task.leader)
+              let inDaily = false
+              const dayStr = task.execution_date
+                ? dayjs(task.execution_date).format('YYYY-MM-DD')
+                : ''
+              const dailyDays = Array.isArray(task.daily_staffing?.days)
+                ? task.daily_staffing.days
+                : (Array.isArray(task.daily_staffing) ? task.daily_staffing : [])
+              if (dailyDays.length) {
+                inDaily = dailyDays.some((d) => {
+                  const dDay = d.work_date ? String(d.work_date).slice(0, 10) : ''
+                  if (dayStr && dDay && dDay !== dayStr) return false
+                  const uids = d.user_ids || (d.users || []).map((u) => u.id || u.user_id)
+                  return (uids || []).some((u) => matchUid(u))
+                })
+              }
+              if (!inLeader && !inDaily) {
+                return
+              }
+              if (inLeader && !assignments.some((a) => matchUid(a.user_id || a.user))) {
+                const userObj = users.find((u) => matchUid(u.id))
+                assignments = [
+                  ...assignments,
+                  {
+                    user_id: Number(selectedUser),
+                    user_name: userObj?.full_name || userObj?.username || task.leader_name || null,
+                  },
+                ]
+              }
             } else if (matchedAssignments.length === 0) {
               return
             }
@@ -1225,11 +1363,14 @@ const Reports = () => {
               ? 'repair'
               : task.source === 'project_task'
                 ? 'project_task'
-                : 'personnel_task'
+                : task.source === 'incident'
+                  ? 'incident'
+                  : 'personnel_task'
 
           const sourceIdValue = task.original_task_id ?? task.id
           const constructionId = source === 'construction_work' ? parseIdFromPrefixed(sourceIdValue, 'construction_') : null
           const repairId = source === 'repair' ? parseIdFromPrefixed(sourceIdValue, 'repair_') : null
+          const incidentSourceId = source === 'incident' ? parseIdFromPrefixed(sourceIdValue, 'incident_') : null
           const projectTaskId = source === 'project_task'
             ? (typeof task.original_task_id === 'number'
               ? task.original_task_id
@@ -1247,6 +1388,7 @@ const Reports = () => {
           const baseKey =
             source === 'construction_work' ? `cw:${constructionId}`
             : source === 'repair' ? `rp:${repairId}`
+            : source === 'incident' ? `inc:${incidentSourceId}`
             : source === 'project_task' ? `ptask:${projectTaskId}`
             : `pt:${personnelTaskId}`
 
@@ -1278,14 +1420,14 @@ const Reports = () => {
             source,
             source_id: source === 'construction_work'
               ? constructionId
-              : (source === 'repair' ? repairId : (source === 'project_task' ? projectTaskId : null)),
+              : (source === 'repair' ? repairId : (source === 'incident' ? incidentSourceId : (source === 'project_task' ? projectTaskId : null))),
             task_id: source === 'personnel_task'
               ? personnelTaskId
               : (source === 'project_task'
                 ? projectTaskId
                 : (source === 'construction_work'
                   ? constructionId
-                  : (source === 'repair' ? repairId : null))),
+                  : (source === 'repair' ? repairId : (source === 'incident' ? incidentSourceId : null)))),
 
             execution_date: datePart,
               end_date: task.end_date,
@@ -1309,7 +1451,11 @@ const Reports = () => {
                 ? task.overtime_date_notes
                 : {},
               work_type: workType
-                || (source === 'construction_work' ? 'construction' : source === 'repair' ? 'repair' : source === 'project_task' ? 'project' : 'maintenance'),
+                || (source === 'construction_work' ? 'construction'
+                  : source === 'repair' ? 'repair'
+                    : source === 'project_task' ? 'project'
+                      : source === 'incident' ? 'incident'
+                        : 'maintenance'),
               building_id: task.building || task.building_id,
               system_type_id: task.system_type_id || task.system_type,
               leader_name: leaderName,
@@ -1324,13 +1470,17 @@ const Reports = () => {
         const groupedMap = new Map()
         const statusRank = {
           cancelled: 0,
+          open: 1,
           pending: 1,
+          transferred: 1,
           received: 1,
           active: 2,
           in_progress: 2,
           returned: 3,
+          resolved: 4,
           completed: 4,
           done: 4,
+          closed: 4,
           paused: 10, // Đang tạm ngừng: ưu tiên hiển thị khi có bất kỳ task_ref nào paused
         }
 
@@ -1360,8 +1510,8 @@ const Reports = () => {
 
           const taskRef = {
             id: r.id, // per-task-per-day key
-            source: r.source, // 'personnel_task' | 'construction_work' | 'repair' | 'project_task'
-            source_id: r.source_id || null, // for construction/repair
+            source: r.source, // 'personnel_task' | 'construction_work' | 'repair' | 'project_task' | 'incident'
+            source_id: r.source_id || null, // for construction/repair/incident
             task_id: r.task_id || null, // for personnel_task
             execution_date: r.execution_date,
             building_name: r.building_name,
@@ -2301,7 +2451,10 @@ const Reports = () => {
     const refs = Array.isArray(record.task_refs) ? record.task_refs : []
     const first = refs[0]
     const workType = record.work_type || first?.work_type
-    const taskId = first?.task_id || first?.source_id || record.task_id || record.source_id
+    // Sự cố: ưu tiên source_id (incident id); bảo trì: task_id (personnel task)
+    const taskId = workType === 'incident'
+      ? (first?.source_id || first?.task_id || record.source_id || record.task_id)
+      : (first?.task_id || first?.source_id || record.task_id || record.source_id)
     if (!workType || !taskId) {
       message.warning('Không xác định được nguồn lịch để xem chi tiết')
       return

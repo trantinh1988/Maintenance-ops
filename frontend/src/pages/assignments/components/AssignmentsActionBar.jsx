@@ -11,7 +11,6 @@ import dayjs from 'dayjs'
 
 const AssignmentsActionBar = ({
   isMaintenancePage,
-  isIncidentPage,
   filterVisible,
   onToggleFilter,
   onCreate,
@@ -33,9 +32,9 @@ const AssignmentsActionBar = ({
     .map((y) => ({ label: String(y), value: y }))
 
   return (
-    <div className={`dispatch-modern-actionbar page-action-bar${(isMaintenancePage || isIncidentPage) ? ' page-action-bar-with-year' : ''}`}>
+    <div className={`dispatch-modern-actionbar page-action-bar${isMaintenancePage ? ' page-action-bar-with-year' : ''}`}>
       <div className="dispatch-modern-actionbar-section dispatch-modern-actionbar-left page-pill-toolbar page-pill-toolbar-left">
-        {(isMaintenancePage || isIncidentPage) && canCreate && (
+        {isMaintenancePage && canCreate && (
           <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -46,7 +45,7 @@ const AssignmentsActionBar = ({
           </Button>
         )}
 
-        {(isMaintenancePage || isIncidentPage) ? null : (
+        {isMaintenancePage ? null : (
           <Select
             value={activeOperatingYear}
             onChange={onOperatingYearChange}
@@ -71,7 +70,7 @@ const AssignmentsActionBar = ({
           Làm mới
         </Button>
 
-        {!isMaintenancePage && !isIncidentPage && canCreate && (
+        {!isMaintenancePage && canCreate && (
           <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -83,7 +82,7 @@ const AssignmentsActionBar = ({
         )}
       </div>
 
-      {(isMaintenancePage || isIncidentPage) && (
+      {isMaintenancePage && (
         <div className="dispatch-modern-actionbar-section dispatch-modern-actionbar-center page-pill-toolbar page-pill-toolbar-center">
           <span className="dispatch-modern-year-label">Năm vận hành</span>
           <Select
@@ -96,7 +95,7 @@ const AssignmentsActionBar = ({
         </div>
       )}
 
-      {(isMaintenancePage || isIncidentPage) && (
+      {isMaintenancePage && (
         <div className="dispatch-modern-actionbar-section dispatch-modern-actionbar-right page-pill-toolbar page-pill-toolbar-right">
           <Button
             className="dispatch-modern-btn dispatch-modern-btn-export page-pill-btn page-pill-btn-export btn-ripple"

@@ -707,13 +707,14 @@ body {
   transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1) !important;
 }
 
-/* Trang pill tabs: Thiết bị, Quản lý bảo trì, Lịch sử bảo trì, Công trình bảo hành */
+/* Trang pill tabs: Thiết bị, Quản lý bảo trì, Lịch sử bảo trì, Công trình bảo hành, Sửa chữa */
 .equipment-page-tabs,
 .maintenance-page-tabs,
 .maintenance-history-page-tabs,
 .warranty-page-tabs,
 .users-page-tabs,
-.reports-page-tabs {
+.reports-page-tabs,
+.repairs-page-tabs {
   --pill-tab-accent: #1890ff;
 }
 
@@ -722,7 +723,8 @@ body {
 .maintenance-history-page-tabs .ant-tabs-nav,
 .warranty-page-tabs .ant-tabs-nav,
 .users-page-tabs .ant-tabs-nav,
-.reports-page-tabs .ant-tabs-nav {
+.reports-page-tabs .ant-tabs-nav,
+.repairs-page-tabs .ant-tabs-nav {
   margin-bottom: 16px;
 }
 
@@ -731,7 +733,8 @@ body {
 .maintenance-history-page-tabs .ant-tabs-nav::before,
 .warranty-page-tabs .ant-tabs-nav::before,
 .users-page-tabs .ant-tabs-nav::before,
-.reports-page-tabs .ant-tabs-nav::before {
+.reports-page-tabs .ant-tabs-nav::before,
+.repairs-page-tabs .ant-tabs-nav::before {
   border-bottom: none !important;
 }
 
@@ -740,7 +743,8 @@ body {
 .maintenance-history-page-tabs .ant-tabs-ink-bar,
 .warranty-page-tabs .ant-tabs-ink-bar,
 .users-page-tabs .ant-tabs-ink-bar,
-.reports-page-tabs .ant-tabs-ink-bar {
+.reports-page-tabs .ant-tabs-ink-bar,
+.repairs-page-tabs .ant-tabs-ink-bar {
   display: none !important;
 }
 
@@ -749,7 +753,8 @@ body {
 .maintenance-history-page-tabs .ant-tabs-tab,
 .warranty-page-tabs .ant-tabs-tab,
 .users-page-tabs .ant-tabs-tab,
-.reports-page-tabs .ant-tabs-tab {
+.reports-page-tabs .ant-tabs-tab,
+.repairs-page-tabs .ant-tabs-tab {
   padding: 0 !important;
   margin: 0 5px !important;
   border: none !important;
@@ -761,7 +766,8 @@ body {
 .maintenance-history-page-tabs .ant-tabs-tab .ant-tabs-tab-btn,
 .warranty-page-tabs .ant-tabs-tab .ant-tabs-tab-btn,
 .users-page-tabs .ant-tabs-tab .ant-tabs-tab-btn,
-.reports-page-tabs .ant-tabs-tab .ant-tabs-tab-btn {
+.reports-page-tabs .ant-tabs-tab .ant-tabs-tab-btn,
+.repairs-page-tabs .ant-tabs-tab .ant-tabs-tab-btn {
   padding: 0 !important;
   width: auto !important;
   text-align: center;
@@ -772,7 +778,8 @@ body {
 .maintenance-history-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn,
 .warranty-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn,
 .users-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn,
-.reports-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
+.reports-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn,
+.repairs-page-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
   color: inherit !important;
   font-weight: inherit !important;
 }

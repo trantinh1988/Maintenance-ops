@@ -280,10 +280,11 @@ def _incident_list_queryset():
         status='completed',
     ).order_by('-completed_at', '-assigned_at', '-id').values('user__full_name')[:1]
     return Incident.objects.select_related(
-        'building', 'building__parent', 'system_type',
+        'building', 'building__parent', 'system_type', 'leader',
     ).annotate(
         urgent_work_status=Subquery(urgent_status_sq),
         current_handler_name=Coalesce(
+            F('leader__full_name'),
             Subquery(active_handler_sq),
             Subquery(completed_handler_sq),
         ),
@@ -309,10 +310,11 @@ def _construction_work_status_order():
 
 
 def _personnel_task_status_rank():
-    """Ưu tiên hiển thị: Đang làm (in_progress/active) → Hoàn thành → còn lại."""
+    """Ưu tiên hiển thị: Đang làm → Chưa làm → Hoàn thành → còn lại."""
     return Case(
         When(status__in=['in_progress', 'active'], then=Value(0)),
-        When(status='completed', then=Value(1)),
+        When(status__in=['pending', 'planned'], then=Value(1)),
+        When(status='completed', then=Value(2)),
         default=Value(99),
         output_field=IntegerField(),
     )
@@ -3170,17 +3172,24 @@ class MaintenanceLogViewSet(viewsets.ModelViewSet):
 
 
 class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
-    queryset = Incident.objects.select_related('building', 'system_type').prefetch_related(
+    queryset = Incident.objects.select_related('building', 'system_type', 'leader').prefetch_related(
         'assignments__user',
         'transfers__from_user',
         'transfers__to_user',
         'equipment_list__equipment',
-        Prefetch('personnel_tasks', queryset=PersonnelTask.objects.filter(work_type='incident').prefetch_related('assignments__user')),
+        Prefetch(
+            'personnel_tasks',
+            queryset=PersonnelTask.objects.filter(work_type='incident').prefetch_related(
+                'assignments__user',
+                'daily_staffing__user',
+            ),
+        ),
     )
     serializer_class = IncidentSerializer
     permission_classes = [IsAuthenticated]
-    filterset_fields = ['building', 'system_type', 'status', 'priority']
-    search_fields = ['title', 'description', 'error_description']
+    parser_classes = (JSONParser, MultiPartParser, FormParser)
+    filterset_fields = ['building', 'system_type', 'status', 'priority', 'leader']
+    search_fields = ['title', 'description', 'error_description', 'contact_person', 'contact_phone', 'address']
     pagination_class = LargeResultsPagination
 
     def get_serializer_class(self):
@@ -3219,13 +3228,43 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         if end_date:
             qs = qs.filter(reported_at__date__lte=end_date)
 
+        # Lịch công tác: lọc theo cửa sổ thực hiện (?execution_from=&execution_to=)
+        exec_from = self.request.query_params.get('execution_from')
+        exec_to = self.request.query_params.get('execution_to')
+        if exec_from or exec_to:
+            qs = qs.filter(execution_start__isnull=False)
+            if exec_from and exec_to:
+                qs = qs.filter(
+                    Q(execution_end__isnull=True, execution_start__date__lte=exec_to)
+                    | Q(execution_end__isnull=False, execution_start__date__lte=exec_to, execution_end__date__gte=exec_from)
+                ).filter(
+                    Q(execution_end__isnull=True, execution_start__date__gte=exec_from)
+                    | Q(execution_start__date__lte=exec_to)
+                )
+            elif exec_from:
+                qs = qs.filter(
+                    Q(execution_end__isnull=True, execution_start__date__gte=exec_from)
+                    | Q(execution_end__date__gte=exec_from)
+                )
+            elif exec_to:
+                qs = qs.filter(execution_start__date__lte=exec_to)
+
         return qs
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        # Gắn cache tên NV cho list nhẹ (tránh N+1)
+        if getattr(self, 'action', None) == 'list' and not _wants_full_payload(self.request):
+            context['assignee_name_cache'] = getattr(self, '_assignee_name_cache', {}) or {}
+        return context
 
     def list(self, request, *args, **kwargs):
         try:
             cache_ttl = int(request.query_params.get('cache_ttl') or 0)
         except Exception:
             cache_ttl = 0
+
+        cache_key = None
         if cache_ttl > 0:
             try:
                 full_path = request.get_full_path()
@@ -3235,10 +3274,34 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             cached = _cache_get_safe(cache_key)
             if cached is not None:
                 return Response(cached)
-            resp = super().list(request, *args, **kwargs)
+
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        rows = page if page is not None else list(queryset)
+
+        # Bulk load tên NV từ assigned_user_ids của trang hiện tại
+        uid_set = set()
+        for row in rows:
+            for uid in (getattr(row, 'assigned_user_ids', None) or []):
+                try:
+                    uid_set.add(int(uid))
+                except (TypeError, ValueError):
+                    pass
+        name_cache = {}
+        if uid_set:
+            for u in User.objects.filter(id__in=uid_set).only('id', 'full_name', 'username'):
+                name_cache[u.id] = (u.full_name or u.username or f'User #{u.id}').strip()
+        self._assignee_name_cache = name_cache
+
+        serializer = self.get_serializer(rows, many=True)
+        if page is not None:
+            resp = self.get_paginated_response(serializer.data)
+        else:
+            resp = Response(serializer.data)
+
+        if cache_key and cache_ttl > 0:
             _cache_set_safe(cache_key, resp.data, timeout=cache_ttl)
-            return resp
-        return super().list(request, *args, **kwargs)
+        return resp
 
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):
@@ -3266,14 +3329,23 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         })
 
     def create(self, request, *args, **kwargs):
-        """Create incident with equipment associations"""
+        """Create incident with equipment associations + snapshot address từ công trình."""
         data = dict(request.data)
         equipment_ids = data.pop('equipment_ids', [])
-        
+
+        # Auto-fill address from building when missing
+        if not data.get('address') and data.get('building'):
+            try:
+                b = Building.objects.filter(pk=data.get('building')).only('address').first()
+                if b and b.address:
+                    data['address'] = b.address
+            except Exception:
+                pass
+
         serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
         incident = serializer.save()
-        
+
         # Create equipment associations
         if equipment_ids:
             for equipment_id in equipment_ids:
@@ -3281,7 +3353,7 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                     incident=incident,
                     equipment_id=equipment_id
                 )
-        
+
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=http_status.HTTP_201_CREATED, headers=headers)
 
@@ -3393,185 +3465,237 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 'error_type': type(e).__name__
             }, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @action(detail=True, methods=['post'])
-    def transfer(self, request, pk=None):
-        """Transfer incident to another user + đồng bộ Công việc sự cố (PersonnelTask + Thời gian)."""
-        from django.db import transaction
+    @action(detail=True, methods=['post'], url_path='assign-work')
+    def assign_work(self, request, pk=None):
+        """Bước 2 — Phân công: Người phụ trách + thời gian + NV + (optional) daily staffing."""
+        from app.services.incident_workflow import assign_incident_work
+        from rest_framework.exceptions import ValidationError as DRFValidationError
 
-        def _parse_execution_datetime(raw):
-            if not raw:
-                return timezone.now()
-            if isinstance(raw, datetime):
-                return timezone.make_aware(raw) if timezone.is_naive(raw) else raw
-            try:
-                dt = datetime.fromisoformat(str(raw).replace('Z', '+00:00'))
-            except (TypeError, ValueError):
-                return timezone.now()
-            if timezone.is_naive(dt):
-                dt = timezone.make_aware(dt, timezone.get_current_timezone())
-            return dt
+        incident = self.get_object()
+        leader_id = request.data.get('leader_id') or request.data.get('to_user_id')
+        if not leader_id:
+            return Response({'detail': 'leader_id is required'}, status=http_status.HTTP_400_BAD_REQUEST)
 
         try:
-            incident = self.get_object()
-            if incident.status in ('resolved', 'closed'):
+            result = assign_incident_work(
+                incident,
+                leader_id=leader_id,
+                execution_start=request.data.get('execution_start') or request.data.get('execution_date'),
+                execution_end=request.data.get('execution_end') or request.data.get('end_date'),
+                user_ids=request.data.get('user_ids') or request.data.get('assigned_user_ids'),
+                days=request.data.get('days'),
+                reason=request.data.get('reason') or '',
+                work_progress=request.data.get('work_progress') or '',
+                status=request.data.get('status') or 'pending',
+                actor=request.user if getattr(request.user, 'is_authenticated', False) else None,
+            )
+        except DRFValidationError as exc:
+            detail = exc.detail
+            if isinstance(detail, dict):
+                msg = next(iter(detail.values()), str(detail))
+                if isinstance(msg, list):
+                    msg = msg[0] if msg else str(detail)
+            else:
+                msg = str(detail)
+            return Response({'detail': msg}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        _bump_incidents_cache_version()
+        incident.refresh_from_db()
+        return Response({
+            **result,
+            'incident': IncidentSerializer(incident, context={'request': request}).data,
+        }, status=http_status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='complete')
+    def complete(self, request, pk=None):
+        """Bước 3 — Kết quả xử lý. PDF xác nhận optional."""
+        from app.services.incident_workflow import complete_incident_work
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+
+        incident = self.get_object()
+        pdf = request.FILES.get('customer_confirmation_pdf') or request.FILES.get('confirmation_pdf')
+        try:
+            complete_incident_work(
+                incident,
+                solution=request.data.get('solution') or '',
+                root_cause=request.data.get('root_cause') or '',
+                status=request.data.get('status') or 'resolved',
+                confirmation_pdf=pdf,
+                actor=request.user if getattr(request.user, 'is_authenticated', False) else None,
+            )
+        except DRFValidationError as exc:
+            detail = exc.detail
+            if isinstance(detail, dict):
+                msg = next(iter(detail.values()), str(detail))
+                if isinstance(msg, list):
+                    msg = msg[0] if msg else str(detail)
+            else:
+                msg = str(detail)
+            return Response({'detail': msg}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        _bump_incidents_cache_version()
+        incident.refresh_from_db()
+        return Response(
+            IncidentSerializer(incident, context={'request': request}).data,
+            status=http_status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=['get'], url_path='confirmation-pdf')
+    def confirmation_pdf(self, request, pk=None):
+        """Serve biên bản PDF qua JWT — ổn định hơn mở /media/ trực tiếp."""
+        import mimetypes
+        from django.http import FileResponse, Http404
+
+        incident = self.get_object()
+        pdf_file = getattr(incident, 'customer_confirmation_pdf', None)
+        if not pdf_file:
+            raise Http404('Chưa có biên bản xác nhận')
+
+        try:
+            file_path = pdf_file.path
+        except Exception as exc:
+            raise Http404('Chưa có biên bản xác nhận') from exc
+
+        if not os.path.isfile(file_path):
+            logger.warning(
+                'Incident confirmation PDF missing on disk: incident=%s path=%s',
+                pk, file_path,
+            )
+            raise Http404('Không tìm thấy file trên server')
+
+        content_type, _ = mimetypes.guess_type(file_path)
+        inline = str(request.query_params.get('inline') or '1').lower() in ('1', 'true', 'yes')
+        response = FileResponse(
+            open(file_path, 'rb'),
+            content_type=content_type or 'application/pdf',
+        )
+        filename = os.path.basename(file_path) or 'bien-ban-xac-nhan.pdf'
+        disposition = 'inline' if inline else 'attachment'
+        response['Content-Disposition'] = f'{disposition}; filename="{filename}"'
+        response['Cache-Control'] = 'private, max-age=3600'
+        return response
+
+    @action(detail=True, methods=['get', 'put'], url_path='daily-staffing')
+    def daily_staffing(self, request, pk=None):
+        """Proxy Phân công theo ngày → linked PersonnelTask (reuse staffing service)."""
+        from app.services.incident_workflow import get_linked_personnel_task, upsert_personnel_task_from_incident
+        from app.services.personnel_task_daily_staffing import (
+            bulk_set_task_daily_staffing,
+            get_task_daily_staffing,
+        )
+
+        incident = self.get_object()
+        task = get_linked_personnel_task(incident)
+        if task is None:
+            if request.method.lower() == 'get':
+                return Response({
+                    'days': [],
+                    'summary': {
+                        'staffing_mode': 'assignment_only',
+                        'min_headcount': None,
+                        'max_headcount': None,
+                        'total_person_days': 0,
+                        'by_date': {},
+                        'by_date_person_days': {},
+                    },
+                })
+            # PUT trước khi có PT: tạo PT tối thiểu nếu đã có leader
+            if not incident.leader_id and not incident.execution_start:
                 return Response(
-                    {'detail': 'Sự cố đã hoàn thành/đóng — không thể chuyển giao'},
+                    {'detail': 'Cần phân công Người phụ trách trước khi lưu lưới ngày'},
                     status=http_status.HTTP_400_BAD_REQUEST,
                 )
+            task = upsert_personnel_task_from_incident(
+                incident,
+                created_by=request.user if getattr(request.user, 'is_authenticated', False) else None,
+            )
 
-            to_user_id = request.data.get('to_user_id')
-            reason = request.data.get('reason', '')
-            work_progress = request.data.get('work_progress', '')
-            execution_date = _parse_execution_datetime(request.data.get('execution_date'))
+        if request.method.lower() == 'get':
+            date_from = request.query_params.get('date_from')
+            date_to = request.query_params.get('date_to')
+            parsed_from = None
+            parsed_to = None
+            if date_from:
+                try:
+                    from datetime import date as date_cls
+                    parsed_from = date_cls.fromisoformat(str(date_from)[:10])
+                except ValueError:
+                    pass
+            if date_to:
+                try:
+                    from datetime import date as date_cls
+                    parsed_to = date_cls.fromisoformat(str(date_to)[:10])
+                except ValueError:
+                    pass
+            return Response(get_task_daily_staffing(task, date_from=parsed_from, date_to=parsed_to))
 
-            if not to_user_id:
-                return Response({'detail': 'to_user_id is required'}, status=http_status.HTTP_400_BAD_REQUEST)
+        days = request.data.get('days')
+        if days is None:
+            return Response({'detail': 'days is required'}, status=http_status.HTTP_400_BAD_REQUEST)
+        payload = bulk_set_task_daily_staffing(
+            task,
+            days=days if isinstance(days, list) else [],
+            created_by=request.user if getattr(request.user, 'is_authenticated', False) else None,
+        )
+        try:
+            from app.services.dashboard_schedule_cache import bump_dashboard_schedule_cache_version
+            bump_dashboard_schedule_cache_version()
+        except Exception:
+            pass
+        return Response(payload)
 
-            try:
-                to_user_id = int(to_user_id)
-            except (ValueError, TypeError):
-                return Response({'detail': 'to_user_id must be a valid integer'}, status=http_status.HTTP_400_BAD_REQUEST)
+    @action(detail=True, methods=['post'])
+    def transfer(self, request, pk=None):
+        """
+        Legacy chuyển giao — map sang bước Phân công (assign_work).
+        Giữ endpoint để tương thích UI/API cũ.
+        """
+        from app.services.incident_workflow import assign_incident_work
+        from rest_framework.exceptions import ValidationError as DRFValidationError
 
-            try:
-                to_user = User.objects.get(id=to_user_id)
-            except User.DoesNotExist:
-                return Response({'detail': 'Target user not found'}, status=http_status.HTTP_404_NOT_FOUND)
+        incident = self.get_object()
+        to_user_id = request.data.get('to_user_id') or request.data.get('leader_id')
+        if not to_user_id:
+            return Response({'detail': 'to_user_id is required'}, status=http_status.HTTP_400_BAD_REQUEST)
 
-            from app.services.terminate_assignment_cutover import assert_users_assignable
-            from rest_framework.exceptions import ValidationError as DRFValidationError
-            try:
-                assert_users_assignable([to_user.id], field='to_user_id')
-            except DRFValidationError as exc:
-                detail = exc.detail
-                if isinstance(detail, dict):
-                    msg = detail.get('to_user_id') or next(iter(detail.values()), str(detail))
-                else:
-                    msg = str(detail)
-                return Response({'detail': msg}, status=http_status.HTTP_400_BAD_REQUEST)
+        try:
+            result = assign_incident_work(
+                incident,
+                leader_id=to_user_id,
+                execution_start=request.data.get('execution_date') or request.data.get('execution_start'),
+                execution_end=request.data.get('execution_end') or request.data.get('end_date'),
+                user_ids=request.data.get('user_ids') or [to_user_id],
+                days=request.data.get('days'),
+                reason=request.data.get('reason') or '',
+                work_progress=request.data.get('work_progress') or '',
+                status=request.data.get('status') or 'pending',
+                actor=request.user if getattr(request.user, 'is_authenticated', False) else None,
+            )
+        except DRFValidationError as exc:
+            detail = exc.detail
+            if isinstance(detail, dict):
+                msg = next(iter(detail.values()), str(detail))
+                if isinstance(msg, list):
+                    msg = msg[0] if msg else str(detail)
+            else:
+                msg = str(detail)
+            return Response({'detail': msg}, status=http_status.HTTP_400_BAD_REQUEST)
 
-            with transaction.atomic():
-                current_assignment = IncidentAssignment.objects.filter(
-                    incident=incident,
-                    status__in=['assigned', 'in_progress']
-                ).order_by('-assigned_at', '-id').first()
-
-                if current_assignment and current_assignment.user_id == to_user_id:
-                    return Response(
-                        {'detail': 'Không thể chuyển giao cho cùng nhân viên đang giữ sự cố'},
-                        status=http_status.HTTP_400_BAD_REQUEST,
-                    )
-
-                from_user = None
-                if current_assignment and current_assignment.user:
-                    from_user = current_assignment.user
-                elif request.user and request.user.is_authenticated:
-                    from_user = request.user
-                else:
-                    return Response({'detail': 'Unable to determine source user'}, status=http_status.HTTP_400_BAD_REQUEST)
-
-                transfer = IncidentTransfer.objects.create(
-                    incident=incident,
-                    from_user=from_user,
-                    to_user=to_user,
-                    reason=reason or None,
-                    work_progress=work_progress or None
-                )
-
-                if current_assignment:
-                    current_assignment.status = 'completed'
-                    current_assignment.completed_at = timezone.now()
-                    current_assignment.save(update_fields=['status', 'completed_at'])
-
-                IncidentAssignment.objects.create(
-                    incident=incident,
-                    user=to_user,
-                    status='assigned'
-                )
-
-                if not incident.started_at:
-                    incident.started_at = timezone.now()
-                incident.status = 'in_progress'
-                incident.save(update_fields=['status', 'started_at', 'updated_at'])
-
-                # Đồng bộ Công việc sự cố — bắt buộc có execution_date để hiện trên danh sách (lọc theo năm)
-                task = (
-                    PersonnelTask.objects.filter(incident=incident, work_type='incident')
-                    .exclude(status__in=['completed', 'cancelled', 'deleted', 'inactive'])
-                    .order_by('-id')
-                    .first()
-                )
-                desc_parts = [incident.title or 'Sự cố']
-                if reason:
-                    desc_parts.append(f'Chuyển giao: {reason}')
-                if work_progress:
-                    desc_parts.append(f'Tiến độ: {work_progress}')
-                task_description = ' | '.join(desc_parts)
-
-                if task:
-                    task.leader = to_user
-                    task.execution_date = execution_date
-                    task.status = 'in_progress'
-                    task.system_type = incident.system_type or task.system_type
-                    task.building = incident.building or task.building
-                    if task_description:
-                        task.description = task_description
-                    task.save()
-                    UserBuildingAssignment.objects.filter(
-                        personnel_task=task, status='active'
-                    ).exclude(user_id=to_user_id).update(status='inactive')
-                    existing_uba = UserBuildingAssignment.objects.filter(
-                        personnel_task=task, user=to_user
-                    ).order_by('-id').first()
-                    if existing_uba:
-                        existing_uba.status = 'active'
-                        existing_uba.building = task.building
-                        existing_uba.save(update_fields=['status', 'building'])
-                    else:
-                        UserBuildingAssignment.objects.create(
-                            personnel_task=task,
-                            user=to_user,
-                            building=task.building,
-                            status='active',
-                        )
-                else:
-                    task = PersonnelTask.objects.create(
-                        building=incident.building,
-                        incident=incident,
-                        work_type='incident',
-                        system_type=incident.system_type,
-                        execution_date=execution_date,
-                        leader=to_user,
-                        description=task_description,
-                        status='in_progress',
-                        from_execution_plan=False,
-                    )
-                    UserBuildingAssignment.objects.create(
-                        personnel_task=task,
-                        user=to_user,
-                        building=incident.building,
-                        status='active',
-                    )
-
-            from_name = getattr(from_user, 'full_name', None) or getattr(from_user, 'username', None)
-            to_name = getattr(to_user, 'full_name', None) or getattr(to_user, 'username', None) or f'User #{to_user.id}'
-            return Response({
-                'message': 'Transfer successful',
-                'transfer_id': transfer.id,
-                'incident_id': incident.id,
-                'personnel_task_id': task.id if task else None,
-                'execution_date': execution_date.isoformat() if execution_date else None,
-                'from_user_id': from_user.id if from_user else None,
-                'from_user_name': from_name,
-                'to_user_id': to_user.id,
-                'to_user_name': to_name,
-                'status': incident.status,
-                'stays_on': 'incidents',
-                'also_visible_on': 'assignments_incidents',
-            }, status=http_status.HTTP_201_CREATED)
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            return Response({'detail': str(e)}, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+        _bump_incidents_cache_version()
+        return Response({
+            'message': 'Transfer successful',
+            'transfer_id': None,
+            'incident_id': result['incident_id'],
+            'personnel_task_id': result.get('personnel_task_id'),
+            'execution_date': result.get('execution_start'),
+            'from_user_id': None,
+            'from_user_name': None,
+            'to_user_id': result.get('leader_id'),
+            'to_user_name': result.get('leader_name'),
+            'status': result.get('status'),
+            'stays_on': 'incidents',
+            'also_visible_on': 'assignments_incidents',
+        }, status=http_status.HTTP_201_CREATED)
 
 
 # =====================================================
@@ -5689,7 +5813,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             queryset = PersonnelTask.objects.select_related(
                 'building', 'building__parent', 'building__parent__parent', 'leader', 'system_type', 'incident'
             ).prefetch_related(*list_prefetch)
-        elif self.action in ('filter_meta', 'check_duplicate'):
+        elif self.action in ('filter_meta', 'check_duplicate', 'kpi_summary'):
             queryset = PersonnelTask.objects.select_related(
                 'building', 'building__parent', 'building__parent__parent', 'leader', 'system_type', 'incident'
             )
@@ -5939,6 +6063,62 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             .distinct()
         )
         return Response({'dots': dots})
+
+    @action(detail=False, methods=['get'], url_path='kpi-summary')
+    def kpi_summary(self, request):
+        """
+        KPI nhẹ Tổng quan Bảo trì (PersonnelTask).
+        Đếm unique: cùng tên công trình + cùng ngày thực hiện = 1.
+        Trạng thái: Chưa làm / Đang bảo trì / Hoàn thành.
+        Trùng key mà khác trạng thái: ưu tiên Đang bảo trì > Hoàn thành > Chưa làm.
+        """
+        qs = PersonnelTask.objects.filter(
+            work_type='maintenance',
+            from_execution_plan=False,
+        )
+        qs = _apply_year_month_on_field(qs, request, 'execution_date')
+
+        rows = qs.annotate(exec_day=TruncDate('execution_date')).values(
+            'building_id', 'building__name', 'exec_day', 'status'
+        )
+
+        def _norm_status(raw):
+            s = str(raw or '').lower().strip()
+            if s in ('in_progress', 'active'):
+                return 'in_progress'
+            if s == 'completed':
+                return 'completed'
+            # pending / planned / rỗng / khác → Chưa làm
+            return 'pending'
+
+        status_rank = {'in_progress': 2, 'completed': 1, 'pending': 0}
+        unique_by_key = {}
+        for row in rows:
+            name = str(row.get('building__name') or '').strip().lower()
+            if name:
+                name_key = name
+            elif row.get('building_id') is not None:
+                name_key = f"id:{row['building_id']}"
+            else:
+                continue
+            day = row.get('exec_day')
+            if day is None:
+                continue
+            status = _norm_status(row.get('status'))
+            key = (name_key, day)
+            prev = unique_by_key.get(key)
+            if prev is None or status_rank[status] > status_rank.get(prev, -1):
+                unique_by_key[key] = status
+
+        by_status = {'pending': 0, 'in_progress': 0, 'completed': 0}
+        for status in unique_by_key.values():
+            by_status[status] += 1
+        total = sum(by_status.values())
+
+        return Response({
+            'total': total,
+            'by_status': by_status,
+        })
 
     @action(detail=False, methods=['get'], url_path='check-duplicate')
     def check_duplicate(self, request):
@@ -6243,6 +6423,16 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             created_by=request.user if getattr(request.user, 'is_authenticated', False) else None,
             role=role or '',
         )
+
+        # Đồng bộ ngược Người phụ trách / Nhân viên → trang Sự cố
+        if task.work_type == 'incident' and task.incident_id:
+            try:
+                from app.services.incident_workflow import sync_incident_from_personnel_task
+                sync_incident_from_personnel_task(task)
+                _bump_incidents_cache_version()
+            except Exception as sync_exc:
+                import logging
+                logging.getLogger(__name__).warning('[CREATE] incident reverse sync skipped: %s', sync_exc)
         
         # Nếu là phân công bảo trì, cập nhật MaintenancePlanItem (kể cả task từ trang Kế hoạch thực hiện)
         import logging
@@ -6676,6 +6866,15 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                         created_by=request.user if getattr(request.user, 'is_authenticated', False) else None,
                         role=role or '',
                     )
+
+                # Đồng bộ ngược Người phụ trách / Nhân viên → trang Sự cố
+                if task.work_type == 'incident' and task.incident_id:
+                    try:
+                        from app.services.incident_workflow import sync_incident_from_personnel_task
+                        sync_incident_from_personnel_task(task)
+                        _bump_incidents_cache_version()
+                    except Exception as sync_exc:
+                        logger.warning('[UPDATE] incident reverse sync skipped: %s', sync_exc)
                 
                 # Nếu là phân công bảo trì, cập nhật MaintenancePlanItem (kể cả task từ Kế hoạch thực hiện)
                 logger.info(f'[UPDATE] Checking sync condition: work_type={task.work_type}, building={task.building}, system_type={task.system_type}, building_id={task.building_id}, system_type_id={task.system_type_id}')
@@ -9243,10 +9442,16 @@ class DashboardView(viewsets.ViewSet):
                 'status': schedule.status,
             })
 
-        # Recent incidents — giữ Đang xử lý đến khi hoàn thành
-        recent_incidents = Incident.objects.filter(
-            status__in=['open', 'in_progress', 'transferred']
-        ).select_related('building', 'system_type').order_by('-reported_at')[:10]
+        # Recent incidents — mọi trạng thái; ưu tiên Ghi nhận
+        recent_incidents = Incident.objects.select_related(
+            'building', 'system_type'
+        ).annotate(
+            status_priority=Case(
+                When(status='open', then=Value(0)),
+                default=Value(1),
+                output_field=IntegerField(),
+            )
+        ).order_by('status_priority', '-reported_at')[:10]
 
         incidents_data = []
         for incident in recent_incidents:
@@ -9259,6 +9464,8 @@ class DashboardView(viewsets.ViewSet):
                 'status': incident.status,
                 'priority': incident.priority,
                 'reported_at': incident.reported_at,
+                'error_description': incident.error_description,
+                'description': incident.description,
                 'assigned_to': assignment.user.full_name if assignment else None,
             })
 
@@ -9315,14 +9522,17 @@ class DashboardView(viewsets.ViewSet):
         total_buildings = building_qs.count()
         active_buildings = building_qs.filter(status='active').count()
 
-        # Sự cố chưa hoàn thành (Mở + Đang xử lý + Chuyển) — chỉ mất khi resolved/closed
-        unfinished_incidents_qs = Incident.objects.filter(
-            status__in=['open', 'in_progress', 'transferred']
-        )
-        open_incidents_count = unfinished_incidents_qs.count()
+        # Top 5 mọi trạng thái — ưu tiên Ghi nhận (open) trên cùng
+        open_incidents_count = Incident.objects.filter(status='open').count()
         recent_incidents = []
-        for inc in unfinished_incidents_qs.select_related('building', 'system_type').order_by(
-            '-created_at', '-reported_at'
+        for inc in Incident.objects.select_related('building', 'system_type').annotate(
+            status_priority=Case(
+                When(status='open', then=Value(0)),
+                default=Value(1),
+                output_field=IntegerField(),
+            )
+        ).order_by(
+            'status_priority', '-created_at', '-reported_at'
         )[:5]:
             recent_incidents.append({
                 'id': inc.id,
@@ -9334,6 +9544,8 @@ class DashboardView(viewsets.ViewSet):
                 'urgent_work_status': getattr(inc, 'urgent_work_status', None),
                 'building_name': inc.building.name if inc.building_id else None,
                 'system_type_name': inc.system_type.name if inc.system_type_id else None,
+                'error_description': inc.error_description,
+                'description': inc.description,
             })
 
         repairs_qs = Repair.objects.select_related(

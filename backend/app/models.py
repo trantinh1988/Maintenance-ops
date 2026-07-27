@@ -736,10 +736,11 @@ class MaintenanceLog(models.Model):
 class Incident(models.Model):
     STATUS_CHOICES = [
         ('open', 'Open'),
-        ('in_progress', 'In Progress'),
+        ('pending', 'Pending'),  # Chờ thực hiện (sau phân công)
+        ('in_progress', 'In Progress'),  # Đang xử lý
         ('resolved', 'Resolved'),
         ('closed', 'Closed'),
-        ('transferred', 'Transferred'),
+        ('transferred', 'Transferred'),  # legacy → coi như chờ thực hiện
     ]
     
     PRIORITY_CHOICES = [
@@ -760,6 +761,36 @@ class Incident(models.Model):
     is_chargeable = models.BooleanField(default=False)
     status = models.CharField(max_length=50, default='open', db_index=True, choices=STATUS_CHOICES)
     priority = models.CharField(max_length=50, default='medium', db_index=True, choices=PRIORITY_CHOICES)
+
+    # Bước 1 — Ghi nhận
+    address = models.CharField(max_length=500, blank=True, null=True, help_text='Địa chỉ (snapshot từ công trình)')
+    contact_person = models.CharField(max_length=255, blank=True, null=True, help_text='Người liên hệ')
+    contact_phone = models.CharField(max_length=50, blank=True, null=True, help_text='Số điện thoại liên hệ')
+
+    # Bước 2 — Phân công (Incident = nguồn sự thật; PT linked đồng bộ phụ)
+    leader = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='led_incidents',
+        help_text='Người phụ trách',
+    )
+    execution_start = models.DateTimeField(null=True, blank=True, db_index=True, help_text='Thời gian bắt đầu thực hiện')
+    execution_end = models.DateTimeField(null=True, blank=True, db_index=True, help_text='Thời gian kết thúc thực hiện')
+    assigned_user_ids = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Pool nhân viên được phân công (id), phục vụ lưới ngày / list',
+    )
+
+    # Bước 3 — Kết quả
+    customer_confirmation_pdf = models.FileField(
+        upload_to='incidents/confirmations/',
+        blank=True,
+        null=True,
+        help_text='PDF khách hàng xác nhận (optional)',
+    )
     
     reported_at = models.DateTimeField(auto_now_add=True, db_index=True)
     started_at = models.DateTimeField(null=True, blank=True)
@@ -780,6 +811,9 @@ class Incident(models.Model):
             models.Index(fields=['system_type_id', 'status'], name='incidents_system_status_idx'),
             models.Index(fields=['priority', 'status'], name='incidents_priority_status_idx'),
             models.Index(fields=['created_at'], name='incidents_created_at_idx'),
+            models.Index(fields=['leader_id'], name='incidents_leader_idx'),
+            models.Index(fields=['execution_start'], name='incidents_exec_start_idx'),
+            models.Index(fields=['status', 'execution_start'], name='incidents_status_exec_idx'),
         ]
 
     def __str__(self):

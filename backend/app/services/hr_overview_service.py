@@ -6,6 +6,7 @@ Công thức Kỹ thuật (theo ngày):
   OnLeave  = distinct NV nghỉ phép trong ngày
   AtOffice = |Total| − |OnSite ∪ OnLeave|
              (lịch đã Hoàn thành trong ngày không còn tính Ngoài CT)
+  Dự án    = status lấy từ Project (khớp Lịch công tác), không dùng ProjectTask.status
 """
 from __future__ import annotations
 
@@ -656,15 +657,21 @@ class HROverviewService:
                 for uid in emp_ids:
                     _add_assignment(result, day, uid, building_name, repair.status, is_ot=is_ot)
 
-        # 4) Project daily staffing
+        # 4) Project daily staffing — khớp Lịch công tác (work_schedule_project):
+        # status lấy từ *dự án* (không phải task). Task có thể đã completed trong khi
+        # project vẫn in_progress và NV vẫn hiện trên lịch hôm nay.
         try:
             from app.services.project_schema import project_daily_staffing_table_ready
             if project_daily_staffing_table_ready():
                 from app.models import ProjectTaskDailyStaffing
+                from app.services.work_schedule_project import EXCLUDED_PROJECT_STATUSES
+
                 staffing = ProjectTaskDailyStaffing.objects.filter(
                     work_date__gte=day_start,
                     work_date__lte=day_end,
                     user_id__in=ky_thuat_ids,
+                ).exclude(
+                    task__project__status__in=list(EXCLUDED_PROJECT_STATUSES),
                 ).select_related('task', 'task__project', 'task__project__building')
                 for row in staffing.iterator(chunk_size=500):
                     task = row.task
@@ -681,6 +688,12 @@ class HROverviewService:
                             building_name = (building.name or '').strip()
                         if not building_name:
                             building_name = (getattr(project, 'name', None) or '').strip()
+                    # Giống build_work_schedule_project_entries: dùng project.status
+                    site_status = (
+                        getattr(project, 'status', None)
+                        if project is not None
+                        else getattr(task, 'status', None)
+                    )
                     is_ot = _day_marked_ot(
                         row.work_date,
                         getattr(task, 'overtime_dates', None),
@@ -688,7 +701,7 @@ class HROverviewService:
                     )
                     _add_assignment(
                         result, row.work_date, row.user_id,
-                        building_name or 'Dự án', getattr(task, 'status', None),
+                        building_name or 'Dự án', site_status,
                         is_ot=is_ot,
                     )
         except Exception:
