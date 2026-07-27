@@ -111,10 +111,15 @@ const ConstructionWorkList = ({
                 </div>
               }
             >
-              <span style={CELL_STYLE}>
+              <button
+                type="button"
+                className="construction-work-building-link"
+                style={CELL_STYLE}
+                onClick={() => onView?.(record)}
+              >
                 <HomeOutlined style={{ color: '#1677ff', flexShrink: 0 }} />
                 <span className="construction-work-cell-ellipsis">{text || '-'}</span>
-              </span>
+              </button>
             </Tooltip>
           )
         },
@@ -175,7 +180,8 @@ const ConstructionWorkList = ({
             record.start_date,
             record.end_date,
             record.status,
-            record.excluded_dates
+            record.excluded_dates,
+            record.daily_staffing
           )
           const strokeColor = getConstructionTimelineColor(
             record.start_date,
@@ -186,7 +192,8 @@ const ConstructionWorkList = ({
             record.start_date,
             record.end_date,
             record.status,
-            record.excluded_dates
+            record.excluded_dates,
+            record.daily_staffing
           )
           return (
             <Tooltip title={tooltip}>

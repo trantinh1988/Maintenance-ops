@@ -43,6 +43,7 @@ export function calcProgress(item) {
       item.end_date,
       item.status,
       item.excluded_dates || [],
+      item.daily_staffing || null,
     )
     return {
       percent: pct,

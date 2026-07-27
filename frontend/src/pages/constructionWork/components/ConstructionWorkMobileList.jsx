@@ -151,9 +151,21 @@ const MobileConstructionWorkCard = ({
   onOpenDocuments,
 }) => {
   const statusColor = CONSTRUCTION_STATUS_BORDER_COLORS[work.status] || '#d9d9d9'
-  const percent = getConstructionTimelineProgress(work.start_date, work.end_date, work.status)
+  const percent = getConstructionTimelineProgress(
+    work.start_date,
+    work.end_date,
+    work.status,
+    work.excluded_dates,
+    work.daily_staffing
+  )
   const strokeColor = getConstructionTimelineColor(work.start_date, work.end_date, work.status)
-  const timelineTip = getConstructionTimelineTooltip(work.start_date, work.end_date, work.status)
+  const timelineTip = getConstructionTimelineTooltip(
+    work.start_date,
+    work.end_date,
+    work.status,
+    work.excluded_dates,
+    work.daily_staffing
+  )
   const employeeNames = collectEmployeeNames(work, users)
   const startLabel = formatMetaDate(work.start_date)
   const endLabel = formatMetaDate(work.end_date, true)
@@ -261,7 +273,13 @@ const MobileConstructionWorkListRow = ({
   onOpenDocuments,
 }) => {
   const statusColor = CONSTRUCTION_STATUS_BORDER_COLORS[work.status] || '#d9d9d9'
-  const percent = getConstructionTimelineProgress(work.start_date, work.end_date, work.status)
+  const percent = getConstructionTimelineProgress(
+    work.start_date,
+    work.end_date,
+    work.status,
+    work.excluded_dates,
+    work.daily_staffing
+  )
   const strokeColor = getConstructionTimelineColor(work.start_date, work.end_date, work.status)
   const startShort = formatMetaDate(work.start_date)
   const endShort = formatMetaDate(work.end_date, true)

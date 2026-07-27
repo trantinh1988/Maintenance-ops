@@ -104,6 +104,8 @@ const Projects = () => {
   const [detailOpen, setDetailOpen] = useState(false)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailProject, setDetailProject] = useState(null)
+  const [detailFiles, setDetailFiles] = useState([])
+  const [detailFilesLoading, setDetailFilesLoading] = useState(false)
   const [buildingsTree, setBuildingsTree] = useState([])
   const [users, setUsers] = useState([])
   const [selectedCategoryId, setSelectedCategoryId] = useState(null)
@@ -407,14 +409,35 @@ const Projects = () => {
     if (!id) return
     setDetailOpen(true)
     setDetailLoading(true)
+    setDetailFiles([])
+    setDetailFilesLoading(true)
     try {
-      const response = await api.get(`/projects/${id}/`)
+      const [response, docs] = await Promise.all([
+        api.get(`/projects/${id}/`),
+        getAllPaginatedData(
+          '/project-files/',
+          { project: id },
+          { maxPages: 20 }
+        ).catch(() => {
+          message.warning('Không tải được danh sách tài liệu đính kèm')
+          return []
+        }),
+      ])
       setDetailProject(getResponseObject(response) || (typeof recordOrId === 'object' ? recordOrId : null))
+      setDetailFiles(
+        docs.map((doc) => ({
+          ...doc,
+          doc_type: 'file',
+          _downloadEndpoint: 'project-files',
+        }))
+      )
     } catch {
       message.error('Không tải được chi tiết dự án')
       setDetailProject(typeof recordOrId === 'object' ? recordOrId : null)
+      setDetailFiles([])
     } finally {
       setDetailLoading(false)
+      setDetailFilesLoading(false)
     }
   }, [])
 
@@ -1663,9 +1686,12 @@ const Projects = () => {
         open={detailOpen}
         project={detailProject}
         loading={detailLoading}
+        files={detailFiles}
+        filesLoading={detailFilesLoading}
         onClose={() => {
           setDetailOpen(false)
           setDetailProject(null)
+          setDetailFiles([])
         }}
         canEdit={detailProject ? !!projectAccessFor(detailProject).canEditProject : false}
         onEdit={(p) => handleEdit(p)}

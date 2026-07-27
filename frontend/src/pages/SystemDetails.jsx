@@ -24,9 +24,6 @@ import {
   UserOutlined,
   ToolOutlined,
   CalendarOutlined,
-  PrinterOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
   SaveOutlined,
   DeleteOutlined,
 } from '@ant-design/icons'
@@ -34,6 +31,8 @@ import api, { getResponseData } from '../utils/api'
 import dayjs from 'dayjs'
 import { OPERATING_YEAR_STORAGE_KEY } from './Maintenance/hooks'
 import { formatMaintenanceContractPeriod, isMaintenanceContractExpired } from './Maintenance/utils'
+import ExportMenuButton from './Maintenance/components/ExportMenuButton'
+import { exportSystemDetailExcel } from './Maintenance/export/systemDetailReportExcel'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import BuildingsPageShell from './buildings/components/BuildingsPageShell'
 import DrilldownToolbar from './buildings/components/DrilldownToolbar'
@@ -274,114 +273,21 @@ const SystemDetails = () => {
     return labels[status] || status
   }
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (!systemDetail) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
     try {
-      // Tạo nhiều sheets cho Excel (simplified - chỉ một sheet với tất cả thông tin)
-      const sections = []
-
-      // Section 1: Thông tin hệ thống
-      sections.push(['THÔNG TIN HỆ THỐNG'])
-      sections.push(['Tên hệ thống', systemDetail.system_name || ''])
-      sections.push(['Mã hệ thống', systemDetail.system_code || ''])
-      sections.push(['Công trình', systemDetail.building_name || ''])
-      sections.push(['Chu kỳ bảo trì', systemDetail.maintenance_cycle_months ? `${systemDetail.maintenance_cycle_months} tháng` : 'Chưa thiết lập'])
-      sections.push(['Bảo trì gần nhất', formatDate(systemDetail.last_maintenance_date)])
-      sections.push(['Bảo trì kế tiếp', 
-        systemDetail.is_expired && systemDetail.plan_end_date 
-          ? `Hết hạn từ ngày ${formatDate(systemDetail.plan_end_date)}`
-          : systemDetail.contract_batches_completed
-            ? 'Đã hoàn thành'
-            : formatDate(systemDetail.next_maintenance_date)
-      ])
-      sections.push(['Trạng thái bảo trì', getStatusText(systemDetail.maintenance_status)])
-      sections.push([]) // Empty row
-
-      // Section 2: Danh sách thiết bị
-      sections.push(['DANH SÁCH THIẾT BỊ'])
-      sections.push(['Tên thiết bị', 'Model', 'Số lượng', 'Trạng thái'])
-      if (systemDetail.equipment && systemDetail.equipment.length > 0) {
-        systemDetail.equipment.forEach(eq => {
-          sections.push([
-            eq.name || '',
-            eq.model || '',
-            eq.quantity || 1,
-            getStatusLabelForExport(eq.status),
-          ])
-        })
-        const totalQuantity = systemDetail.equipment.reduce((sum, eq) => sum + (eq.quantity || 1), 0)
-        sections.push(['Tổng số thiết bị', '', '', totalQuantity])
-      } else {
-        sections.push(['Không có thiết bị'])
-      }
-      sections.push([]) // Empty row
-
-      // Section 3: Danh sách đợt bảo trì
-      sections.push(['DANH SÁCH ĐỢT BẢO TRÌ'])
-      sections.push(['Đợt', 'Ngày bắt đầu', 'Trạng thái'])
-      if (systemDetail.maintenance_batches && systemDetail.maintenance_batches.length > 0) {
-        systemDetail.maintenance_batches.forEach(batch => {
-          sections.push([
-            batch.so_thu_tu_dot,
-            batch.start_date != null ? formatDate(batch.start_date) : 'Chưa có ngày',
-            batch.is_completed ? 'Đã thực hiện' : 'Chưa thực hiện',
-          ])
-        })
-      } else {
-        sections.push(['Chưa có đợt bảo trì'])
-      }
-      sections.push([]) // Empty row
-
-      // Section 4: Lịch sử bảo trì
-      sections.push(['LỊCH SỬ BẢO TRÌ'])
-      sections.push(['Ngày bắt đầu', 'Ngày hoàn thành', 'Trạng thái', 'Người thực hiện', 'Mô tả công việc', 'Ngày tạo'])
-      if (systemDetail.maintenance_history && systemDetail.maintenance_history.length > 0) {
-        systemDetail.maintenance_history.forEach(history => {
-          const personnelNames =
-            history.personnel_list && history.personnel_list.length > 0
-              ? history.personnel_list.map(p => p.user_name).join(', ')
-              : (history.user_name || '')
-          sections.push([
-            formatDate(history.start_date),
-            formatDate(history.completion_date),
-            getStatusLabel(history.status),
-            personnelNames,
-            history.work_description || '',
-            formatDateTime(history.created_at),
-          ])
-        })
-      } else {
-        sections.push(['Chưa có lịch sử bảo trì'])
-      }
-
-      const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
-      const hotline = '028 6264 8569'
-      
-      // Convert to CSV format
-      const csvContent = [
-        `"${companyName}"`,
-        `"Hotline: ${hotline}"`,
-        `"CHI TIẾT HỆ THỐNG - ${systemDetail.system_name || systemDetail.system_code}"`,
-        `"Ngày xuất: ${dayjs().format('DD/MM/YYYY HH:mm')}"`,
-        '',
-        ...sections.map(row => 
-          row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')
-        )
-      ].join('\n')
-
-      const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' })
-      const link = document.createElement('a')
-      const url = URL.createObjectURL(blob)
-      link.setAttribute('href', url)
-      link.setAttribute('download', `Chi_tiet_he_thong_${systemDetail.system_code || systemDetail.system_name}_${dayjs().format('YYYYMMDD_HHmmss')}.csv`)
-      link.style.visibility = 'hidden'
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
+      await exportSystemDetailExcel({
+        systemDetail,
+        formatDate,
+        formatDateTime,
+        getStatusText,
+        getStatusLabel,
+        getStatusLabelForExport,
+      })
       message.success('Xuất file Excel thành công!')
     } catch (error) {
       message.error('Lỗi khi xuất file Excel')
@@ -389,66 +295,155 @@ const SystemDetails = () => {
     }
   }
 
-  const handleExportPDF = async () => {
+  const openSystemDetailReport = async ({ mode = 'pdf' } = {}) => {
     if (!systemDetail) {
       message.warning('Không có dữ liệu để xuất')
       return
     }
 
+    const isPrint = mode === 'print'
+
     try {
       const printWindow = window.open('', '_blank')
       const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
       const hotline = '028 6264 8569'
-      
-      // Load logo và generate header
+
       const logoHtml = await loadLogoHTML()
       const headerHtml = await generateHeaderHTML({
         companyName,
         hotline,
         title: 'CHI TIẾT HỆ THỐNG',
         subtitle: `Hệ thống: ${systemDetail.system_name || ''}`,
-        exportDate: dayjs().format('DD/MM/YYYY HH:mm')
+        exportDate: dayjs().format('DD/MM/YYYY HH:mm'),
       })
-      
-      printWindow.document.write(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <title>Chi tiết Hệ thống - ${systemDetail.system_name}</title>
-          <style>
+
+      const accent = '#667eea'
+      const nextMaintenanceHtml =
+        systemDetail.is_expired && systemDetail.plan_end_date
+          ? `Hết hạn từ ngày <span class="status-alert">${formatDate(systemDetail.plan_end_date)}</span>`
+          : systemDetail.contract_batches_completed
+            ? '<span class="status-done">Đã hoàn thành</span>'
+            : `<span class="status-alert">${formatDate(systemDetail.next_maintenance_date)}</span>`
+
+      const styleCss = isPrint
+        ? `
             @page { margin: 15mm; }
-            html, body { margin: 0; padding: 0; font-size: 11px; font-family: Arial, sans-serif; min-height: 100vh; box-sizing: border-box; }
+            html, body {
+              margin: 0; padding: 0; font-size: 12px; font-family: Arial, sans-serif;
+              color: #000; box-sizing: border-box; min-height: 100vh;
+            }
+            body { padding-bottom: 40px; }
+            ${getHeaderCSS(!!logoHtml)}
+            .header { margin-bottom: 8px !important; padding-bottom: 10px !important; border-bottom: 2px solid #000 !important; }
+            .header .company-name, .header h1 { color: #000 !important; font-weight: 800 !important; }
+            .header .hotline, .header p { color: #000 !important; font-weight: 700 !important; }
+            .header h1 { font-size: 20px; }
+            .header p { font-size: 12px; }
+            .section { margin-bottom: 16px; }
+            .section-title {
+              background: none !important;
+              color: #000 !important;
+              padding: 6px 0;
+              margin-bottom: 8px;
+              font-size: 13px;
+              font-weight: 800;
+              border-bottom: 2px solid #000;
+            }
+            .report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; page-break-inside: avoid; }
+            .info-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-bottom: 10px; }
+            .info-label { font-weight: 800; color: #000; }
+            .info-value { color: #000; font-weight: 700; }
+            table { width: 100%; border-collapse: collapse; font-size: 11px; color: #000; }
+            th, td {
+              border: 1px solid #000; padding: 6px; text-align: left; white-space: nowrap;
+              background: none !important; color: #000 !important;
+            }
+            th { font-weight: 800; }
+            td { max-width: 280px; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+            tr:nth-child(even), tr.total-row { background: none !important; }
+            .timeline-item { border-left: 2px solid #000; padding-left: 15px; margin-bottom: 15px; padding-bottom: 10px; }
+            .timeline-date { font-weight: 800; color: #000; font-size: 12px; }
+            .timeline-meta, .timeline-desc { font-size: 11px; color: #000; font-weight: 700; margin-top: 5px; }
+            .empty-note { text-align: center; padding: 20px; color: #000; font-weight: 700; }
+            .status-done, .status-pending, .status-alert { color: #000 !important; font-weight: 800; }
+            .status-alert { text-decoration: underline; }
+            .footer {
+              position: fixed; bottom: 0; left: 0; right: 0; width: 100%;
+              text-align: center; color: #000; font-size: 11px; font-weight: 700;
+              border-top: 1.5px solid #000; padding: 6px 15px; background: #fff; z-index: 1000;
+            }
+            @media print {
+              .report-grid { grid-template-columns: 1fr 1fr !important; }
+              .footer { position: fixed; bottom: 0; padding: 4px 0; }
+              th, td, .section-title, tr, tr.total-row {
+                background: none !important;
+                background-color: transparent !important;
+                color: #000 !important;
+                -webkit-print-color-adjust: economy;
+                print-color-adjust: economy;
+              }
+              body, .info-value, .timeline-meta, .timeline-desc, td, .header p, .header .hotline {
+                color: #000 !important; font-weight: 700 !important;
+              }
+              .info-label, .timeline-date, th, .section-title, .header h1, .header .company-name, .footer {
+                color: #000 !important; font-weight: 800 !important;
+              }
+            }
+          `
+        : `
+            @page { margin: 15mm; }
+            html, body {
+              margin: 0; padding: 0; font-size: 11px; font-family: Arial, sans-serif;
+              min-height: 100vh; box-sizing: border-box;
+              -webkit-print-color-adjust: exact; print-color-adjust: exact;
+            }
             body { padding-bottom: 40px; }
             ${getHeaderCSS(!!logoHtml)}
             .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
             .header h1 { font-size: 20px; }
             .header p { font-size: 12px; }
             .section { margin-bottom: 20px; page-break-inside: avoid; }
-            .section-title { background-color: #667eea; color: white; padding: 8px 12px; font-weight: bold; margin-bottom: 10px; font-size: 12px; }
+            .section-title {
+              background-color: ${accent}; color: white; padding: 8px 12px;
+              font-weight: bold; margin-bottom: 10px; font-size: 12px;
+            }
             .report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
-            @media print { .report-grid { grid-template-columns: 1fr; } }
+            @media print { .report-grid { grid-template-columns: 1fr 1fr; } }
             .info-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-bottom: 10px; }
             .info-label { font-weight: bold; color: #333; }
             .info-value { color: #666; }
             table { width: 100%; border-collapse: collapse; margin-top: 0; table-layout: auto; font-size: 10px; }
             th, td { border: 1px solid #ddd; padding: 6px; text-align: left; white-space: nowrap; }
-            th { background-color: #667eea; color: white; font-weight: bold; }
+            th { background-color: ${accent}; color: white; font-weight: bold; }
             td { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
             tr:nth-child(even) { background-color: #f9f9f9; }
-            .batch-list { margin: 0; padding-left: 0; list-style: none; }
-            .batch-list li { padding: 6px 0; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-            .batch-list li:last-child { border-bottom: none; }
-            .timeline-item { border-left: 2px solid #667eea; padding-left: 15px; margin-bottom: 15px; padding-bottom: 10px; }
+            tr.total-row { background-color: #f0f0f0; font-weight: bold; }
+            .timeline-item { border-left: 2px solid ${accent}; padding-left: 15px; margin-bottom: 15px; padding-bottom: 10px; }
             .timeline-date { font-weight: bold; color: #333; }
             .timeline-meta { font-size: 10px; color: #666; margin-top: 5px; }
-            .footer { position: fixed; bottom: 0; left: 0; right: 0; width: 100%; text-align: center; color: #666; font-size: 10px; border-top: 1px solid #ddd; padding: 6px 15px; background: #fff; z-index: 1000; }
+            .timeline-desc { margin-top: 5px; font-size: 10px; color: #666; }
+            .empty-note { text-align: center; padding: 20px; color: #999; }
+            .status-done { color: #52c41a; font-weight: 600; }
+            .status-pending { color: #666; font-weight: 600; }
+            .status-alert { color: #ff0000; font-weight: 600; }
+            .footer {
+              position: fixed; bottom: 0; left: 0; right: 0; width: 100%;
+              text-align: center; color: #666; font-size: 10px;
+              border-top: 1px solid #ddd; padding: 6px 15px; background: #fff; z-index: 1000;
+            }
             @media print { .footer { position: fixed; bottom: 0; padding: 4px 0; } }
-          </style>
+          `
+
+      printWindow.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>Chi tiết Hệ thống - ${systemDetail.system_name}</title>
+          <style>${styleCss}</style>
         </head>
         <body>
           ${headerHtml}
-          
-          <!-- Thông tin hệ thống -->
+
           <div class="section">
             <div class="section-title">THÔNG TIN HỆ THỐNG</div>
             <div class="info-grid">
@@ -457,19 +452,18 @@ const SystemDetails = () => {
               <div class="info-label">Mã hệ thống:</div>
               <div class="info-value">${systemDetail.system_code || ''}</div>
               <div class="info-label">Công trình:</div>
-              <div class="info-value" style="font-weight: bold; color: #000;">${systemDetail.building_name || ''}</div>
+              <div class="info-value"${isPrint ? '' : ' style="font-weight: bold; color: #000;"'}>${systemDetail.building_name || ''}</div>
               <div class="info-label">Chu kỳ bảo trì:</div>
               <div class="info-value">${systemDetail.maintenance_cycle_months ? `${systemDetail.maintenance_cycle_months} tháng` : 'Chưa thiết lập'}</div>
               <div class="info-label">Bảo trì gần nhất:</div>
               <div class="info-value">${formatDate(systemDetail.last_maintenance_date)}</div>
               <div class="info-label">Bảo trì kế tiếp:</div>
-              <div class="info-value">${systemDetail.is_expired && systemDetail.plan_end_date ? `Hết hạn từ ngày <span style="color: #ff0000;">${formatDate(systemDetail.plan_end_date)}</span>` : systemDetail.contract_batches_completed ? '<span style="color: #52c41a;">Đã hoàn thành</span>' : `<span style="color: #ff0000;">${formatDate(systemDetail.next_maintenance_date)}</span>`}</div>
+              <div class="info-value">${nextMaintenanceHtml}</div>
               <div class="info-label">Trạng thái bảo trì:</div>
               <div class="info-value">${getStatusText(systemDetail.maintenance_status)}</div>
             </div>
           </div>
 
-          <!-- Layout 2 cột: Danh sách thiết bị | Danh sách đợt bảo trì -->
           <div class="report-grid">
             <div class="section">
               <div class="section-title">DANH SÁCH THIẾT BỊ (${systemDetail.equipment?.length || 0} thiết bị)</div>
@@ -483,29 +477,35 @@ const SystemDetails = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  ${systemDetail.equipment && systemDetail.equipment.length > 0 
-                    ? systemDetail.equipment.map(eq => `
+                  ${
+                    systemDetail.equipment && systemDetail.equipment.length > 0
+                      ? systemDetail.equipment
+                          .map(
+                            (eq) => `
                       <tr>
                         <td>${eq.name || ''}</td>
                         <td>${eq.model || '-'}</td>
                         <td style="text-align: center;">${eq.quantity || 1}</td>
                         <td>${getStatusLabelForExport(eq.status)}</td>
-                      </tr>
-                    `).join('') + `
-                  <tr style="background-color: #f0f0f0; font-weight: bold;">
+                      </tr>`,
+                          )
+                          .join('') +
+                        `
+                  <tr class="total-row">
                     <td colspan="2" style="text-align: center;">Tổng số thiết bị</td>
                     <td style="text-align: center;">${systemDetail.equipment.reduce((sum, eq) => sum + (eq.quantity || 1), 0)}</td>
                     <td></td>
                   </tr>`
-                    : '<tr><td colspan="4" style="text-align: center;">Không có thiết bị</td></tr>'
+                      : '<tr><td colspan="4" style="text-align: center;">Không có thiết bị</td></tr>'
                   }
                 </tbody>
               </table>
             </div>
             <div class="section">
               <div class="section-title">DANH SÁCH ĐỢT BẢO TRÌ (${systemDetail.maintenance_batches?.length || 0} đợt)</div>
-              ${systemDetail.maintenance_batches && systemDetail.maintenance_batches.length > 0
-                ? `<table>
+              ${
+                systemDetail.maintenance_batches && systemDetail.maintenance_batches.length > 0
+                  ? `<table>
                 <thead>
                   <tr>
                     <th style="width: 25%; text-align: center;">Đợt</th>
@@ -514,64 +514,69 @@ const SystemDetails = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  ${systemDetail.maintenance_batches.map(batch => `
+                  ${systemDetail.maintenance_batches
+                    .map(
+                      (batch) => `
                     <tr>
                       <td style="text-align: center;">Bảo trì đợt ${batch.so_thu_tu_dot}</td>
                       <td>${batch.start_date != null ? formatDate(batch.start_date) : 'Chưa có ngày'}</td>
-                      <td style="text-align: center; font-weight: 600; color: ${batch.is_completed ? '#52c41a' : '#666'};">${batch.is_completed ? 'Đã thực hiện' : 'Chưa thực hiện'}</td>
-                    </tr>`).join('')}
+                      <td style="text-align: center;" class="${batch.is_completed ? 'status-done' : 'status-pending'}">${batch.is_completed ? 'Đã thực hiện' : 'Chưa thực hiện'}</td>
+                    </tr>`,
+                    )
+                    .join('')}
                 </tbody>
               </table>`
-                : '<div style="text-align: center; padding: 20px; color: #999;">Chưa có đợt bảo trì</div>'
+                  : '<div class="empty-note">Chưa có đợt bảo trì</div>'
               }
             </div>
           </div>
 
-          <!-- Lịch sử bảo trì - full width -->
           <div class="section">
             <div class="section-title">LỊCH SỬ BẢO TRÌ (${systemDetail.maintenance_history?.length || 0} bản ghi)</div>
-            ${systemDetail.maintenance_history && systemDetail.maintenance_history.length > 0
-              ? systemDetail.maintenance_history.map(history => {
-                  const personnelNames =
-                    history.personnel_list && history.personnel_list.length > 0
-                      ? history.personnel_list.map(p => p.user_name).join(', ')
-                      : (history.user_name || 'N/A')
-                  return `
+            ${
+              systemDetail.maintenance_history && systemDetail.maintenance_history.length > 0
+                ? systemDetail.maintenance_history
+                    .map((history) => {
+                      const personnelNames =
+                        history.personnel_list && history.personnel_list.length > 0
+                          ? history.personnel_list.map((p) => p.user_name).join(', ')
+                          : history.user_name || 'N/A'
+                      return `
                 <div class="timeline-item">
                   <div class="timeline-date">${formatDate(history.start_date)}</div>
                   <div class="timeline-meta">
-                    <strong>Trạng thái:</strong> ${getStatusLabel(history.status)} | 
-                    <strong>Người thực hiện:</strong> ${personnelNames} | 
+                    <strong>Trạng thái:</strong> ${getStatusLabel(history.status)} |
+                    <strong>Người thực hiện:</strong> ${personnelNames} |
                     ${history.completion_date ? `<strong>Hoàn thành:</strong> ${formatDate(history.completion_date)}` : ''}
                   </div>
-                  ${history.work_description ? `<div style="margin-top: 5px; font-size: 10px; color: #666;">${history.work_description}</div>` : ''}
+                  ${history.work_description ? `<div class="timeline-desc">${history.work_description}</div>` : ''}
                 </div>`
-                }).join('')
-              : '<div style="text-align: center; padding: 20px; color: #999;">Chưa có lịch sử bảo trì</div>'
+                    })
+                    .join('')
+                : '<div class="empty-note">Chưa có lịch sử bảo trì</div>'
             }
           </div>
-          
+
           <div class="footer">
-            <p style="margin: 0;">Trang 1 | Chi tiết hệ thống | Công trình: ${systemDetail.building_name || ''}</p>
+            <p style="margin: 0;">Chi tiết hệ thống | Công trình: ${systemDetail.building_name || ''}</p>
           </div>
         </body>
         </html>
       `)
-      
+
       printWindow.document.close()
       setTimeout(() => {
         printWindow.print()
       }, 250)
-      message.success('Đang mở cửa sổ in PDF...')
+      message.success(isPrint ? 'Đang mở cửa sổ in...' : 'Đang mở cửa sổ in PDF...')
     } catch (error) {
-      message.error('Lỗi khi xuất file PDF')
+      message.error(isPrint ? 'Lỗi khi in' : 'Lỗi khi xuất file PDF')
       console.error(error)
     }
   }
 
-  const handlePrint = () => {
-    handleExportPDF()
-  }
+  const handleExportPDF = () => openSystemDetailReport({ mode: 'pdf' })
+  const handlePrint = () => openSystemDetailReport({ mode: 'print' })
 
   const columns = [
     {
@@ -716,33 +721,13 @@ const SystemDetails = () => {
           )}
         </>
       )}
-      <Button
-        className="export-button-hover"
+      <ExportMenuButton
         size="small"
-        icon={<PrinterOutlined />}
-        onClick={handlePrint}
         disabled={!systemDetail}
-      >
-        In
-      </Button>
-      <Button
-        className="export-button-hover"
-        size="small"
-        icon={<FileExcelOutlined />}
-        onClick={handleExportExcel}
-        disabled={!systemDetail}
-      >
-        Xuất Excel
-      </Button>
-      <Button
-        className="export-button-hover"
-        size="small"
-        icon={<FilePdfOutlined />}
-        onClick={handleExportPDF}
-        disabled={!systemDetail}
-      >
-        Xuất PDF
-      </Button>
+        onPrint={handlePrint}
+        onExcel={handleExportExcel}
+        onPdf={handleExportPDF}
+      />
     </Space>
   )
 

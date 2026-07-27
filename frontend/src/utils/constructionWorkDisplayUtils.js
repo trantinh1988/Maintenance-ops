@@ -145,24 +145,71 @@ export function getConstructionWorkingDays(startDate, endDate, excludedDates = [
   return days
 }
 
+/** Ngày đã phân công NV từ daily_staffing.days (YYYY-MM-DD, tăng dần). */
+export function getAssignedStaffingDates(dailyStaffing) {
+  const days = dailyStaffing?.days
+  if (!Array.isArray(days) || !days.length) return []
+
+  const keys = new Set()
+  days.forEach((d) => {
+    const hasStaff =
+      (Array.isArray(d?.user_ids) && d.user_ids.length > 0) ||
+      (Array.isArray(d?.assignments) && d.assignments.length > 0) ||
+      (Number(d?.headcount) > 0)
+    if (!hasStaff) return
+    const parsed = dayjs(d.work_date)
+    if (parsed.isValid()) keys.add(parsed.format('YYYY-MM-DD'))
+  })
+  return [...keys].sort()
+}
+
 /**
- * Timeline theo ngày thực hiện (bỏ qua ngày tạm ngưng).
- * Ví dụ CV 2 ngày làm: ngày 1 = 50%, ngày 2 = 100%.
+ * Ngày dùng để tính timeline:
+ * - Ưu tiên ngày đã phân công NV (daily_staffing)
+ * - Đã lập lịch theo ngày nhưng chưa tick → []
+ * - Legacy (chưa có lịch theo ngày) → [start, end] trừ tạm ngưng
  */
-export function getConstructionTimelineProgress(startDate, endDate, status, excludedDates = []) {
+export function getConstructionTimelineDays(
+  startDate,
+  endDate,
+  excludedDates = [],
+  dailyStaffing = null,
+) {
+  const assigned = getAssignedStaffingDates(dailyStaffing)
+  if (assigned.length) return assigned
+  if (dailyStaffing?.staffing_summary?.staffing_mode === 'daily') return []
+  return getConstructionWorkingDays(startDate, endDate, excludedDates)
+}
+
+function countPassedTimelineDays(working, todayKey) {
+  if (!working.length) return 0
+  if (todayKey < working[0]) return 0
+  if (todayKey > working[working.length - 1]) return working.length
+  let completedCount = 0
+  for (const d of working) {
+    if (d <= todayKey) completedCount += 1
+    else break
+  }
+  return completedCount
+}
+
+/**
+ * Timeline theo ngày được phân công (fallback khoảng start–end khi chưa lập lịch ngày).
+ * Ví dụ 2 ngày phân công: ngày 1 = 50%, ngày 2 = 100%.
+ */
+export function getConstructionTimelineProgress(
+  startDate,
+  endDate,
+  status,
+  excludedDates = [],
+  dailyStaffing = null,
+) {
   if (status === 'completed') return 100
-  const working = getConstructionWorkingDays(startDate, endDate, excludedDates)
+  const working = getConstructionTimelineDays(startDate, endDate, excludedDates, dailyStaffing)
   if (!working.length) return 0
 
   const today = dayjs().startOf('day').format('YYYY-MM-DD')
-  if (today < working[0]) return 0
-  if (today > working[working.length - 1]) return 100
-
-  let completedCount = 0
-  for (const d of working) {
-    if (d <= today) completedCount += 1
-    else break
-  }
+  const completedCount = countPassedTimelineDays(working, today)
   return Math.min(100, Math.max(0, Math.round((completedCount / working.length) * 100)))
 }
 
@@ -182,19 +229,38 @@ export function getConstructionTimelineColor(startDate, endDate, status) {
   return '#8c8c8c'
 }
 
-export function getConstructionTimelineTooltip(startDate, endDate, status, excludedDates = []) {
+export function getConstructionTimelineTooltip(
+  startDate,
+  endDate,
+  status,
+  excludedDates = [],
+  dailyStaffing = null,
+) {
   if (status === 'cancelled') return 'Đã hủy'
   if (status === 'completed') return 'Hoàn thành'
 
-  const working = getConstructionWorkingDays(startDate, endDate, excludedDates)
-  if (!working.length) return 'Chưa có thời gian'
+  const assigned = getAssignedStaffingDates(dailyStaffing)
+  const usingAssigned = assigned.length > 0
+  const working = getConstructionTimelineDays(startDate, endDate, excludedDates, dailyStaffing)
+  if (!working.length) {
+    return dailyStaffing?.staffing_summary?.staffing_mode === 'daily'
+      ? 'Chưa có ngày phân công'
+      : 'Chưa có thời gian'
+  }
 
   const today = dayjs().startOf('day')
   const todayKey = today.format('YYYY-MM-DD')
   const totalDays = working.length
-  const percent = getConstructionTimelineProgress(startDate, endDate, status, excludedDates)
-  const pauseCount = normalizeExcludedDateSet(excludedDates).size
+  const percent = getConstructionTimelineProgress(
+    startDate,
+    endDate,
+    status,
+    excludedDates,
+    dailyStaffing,
+  )
+  const pauseCount = usingAssigned ? 0 : normalizeExcludedDateSet(excludedDates).size
   const pauseNote = pauseCount > 0 ? ` · tạm ngưng ${pauseCount} ngày` : ''
+  const dayLabel = usingAssigned ? 'Ngày phân công' : 'Ngày làm'
 
   if (todayKey < working[0]) {
     const days = dayjs(working[0]).diff(today, 'day')
@@ -214,7 +280,7 @@ export function getConstructionTimelineTooltip(startDate, endDate, status, exclu
     currentDay += 1
     if (d >= todayKey) break
   }
-  return `Ngày làm ${currentDay}/${totalDays} · ${percent}%${pauseNote}`
+  return `${dayLabel} ${currentDay}/${totalDays} · ${percent}%${pauseNote}`
 }
 
 export function countByStatus(items, statusKey = 'status') {

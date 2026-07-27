@@ -15,16 +15,27 @@ import {
  * @param {Function} onExcel  Handler Xuất Excel
  * @param {Function} onPdf    Handler Xuất PDF
  * @param {boolean}  loading  Trạng thái đang xuất
+ * @param {boolean}  disabled Vô hiệu hóa nút
+ * @param {string}   size     Kích thước Button Ant Design
  * @param {boolean}  iconOnly Chỉ hiện icon (mobile toolbar)
  */
-export default function ExportMenuButton({ onPrint, onExcel, onPdf, loading, iconOnly = false }) {
+export default function ExportMenuButton({
+  onPrint,
+  onExcel,
+  onPdf,
+  loading,
+  disabled = false,
+  size,
+  iconOnly = false,
+}) {
   const items = [
-    { key: 'print', icon: <PrinterOutlined />, label: 'In' },
-    { key: 'excel', icon: <FileExcelOutlined />, label: 'Xuất Excel' },
-    { key: 'pdf', icon: <FilePdfOutlined />, label: 'Xuất PDF' },
+    { key: 'print', icon: <PrinterOutlined />, label: 'In', disabled },
+    { key: 'excel', icon: <FileExcelOutlined />, label: 'Xuất Excel', disabled },
+    { key: 'pdf', icon: <FilePdfOutlined />, label: 'Xuất PDF', disabled },
   ]
 
   const handleClick = ({ key }) => {
+    if (disabled) return
     if (key === 'print') onPrint?.()
     else if (key === 'excel') onExcel?.()
     else if (key === 'pdf') onPdf?.()
@@ -34,6 +45,8 @@ export default function ExportMenuButton({ onPrint, onExcel, onPdf, loading, ico
     <Button
       icon={<ExportOutlined />}
       loading={loading}
+      disabled={disabled}
+      size={size}
       className={
         iconOnly
           ? 'mnt-m-btn-icon mnt-m-btn-export'
@@ -50,7 +63,7 @@ export default function ExportMenuButton({ onPrint, onExcel, onPdf, loading, ico
   )
 
   const dropdown = (
-    <Dropdown menu={{ items, onClick: handleClick }} trigger={['click']}>
+    <Dropdown menu={{ items, onClick: handleClick }} trigger={['click']} disabled={disabled}>
       {button}
     </Dropdown>
   )

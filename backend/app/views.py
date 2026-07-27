@@ -758,6 +758,21 @@ def _count_maintenance_dots_in_contract(start_date, end_date, cycle_months):
     return count
 
 
+def _candidate_batch_start_in_contract(candidate, plan_start, plan_end):
+    """
+    Ngày neo đợt hợp lệ cho HĐ hiện hành.
+    Cho phép TH sớm (candidate < plan_start); loại ngày sau ngày hết HĐ.
+    """
+    candidate = _to_date(candidate)
+    plan_start = _to_date(plan_start)
+    plan_end = _to_date(plan_end)
+    if not candidate:
+        return None
+    if plan_end and candidate > plan_end:
+        return None
+    return candidate
+
+
 def _build_contract_maintenance_batches(plan_start, plan_end, cycle_months, plan_item_by_dot, contract_tasks_dot_map):
     """
     Sinh danh sách đợt bảo trì trong HĐ — cùng logic tab Đợt bảo trì / from_schedules.
@@ -779,20 +794,26 @@ def _build_contract_maintenance_batches(plan_start, plan_end, cycle_months, plan
         existing_item = plan_item_by_dot.get(dot_num)
         personnel_task = _task_for_dot(contract_tasks_dot_map, dot_num)
 
+        ngay_du_kien = None
         if personnel_task and personnel_task.execution_date:
-            ngay_du_kien = _to_date(personnel_task.execution_date)
+            ngay_du_kien = _candidate_batch_start_in_contract(
+                personnel_task.execution_date, plan_start, plan_end
+            )
             if ngay_du_kien:
                 custom_chain_mode = True
-        elif existing_item and existing_item.ngay_du_kien:
-            ngay_du_kien = _to_date(existing_item.ngay_du_kien)
+        if not ngay_du_kien and existing_item and existing_item.ngay_du_kien:
+            ngay_du_kien = _candidate_batch_start_in_contract(
+                existing_item.ngay_du_kien, plan_start, plan_end
+            )
             if ngay_du_kien:
                 custom_chain_mode = True
-        elif dot_num == 1:
-            ngay_du_kien = plan_start
-        elif custom_chain_mode and prev_dot_end_date:
-            ngay_du_kien = _to_date(prev_dot_end_date) + timedelta(days=1)
-        else:
-            ngay_du_kien = plan_start + relativedelta(months=cycle_months * (dot_num - 1))
+        if not ngay_du_kien:
+            if dot_num == 1:
+                ngay_du_kien = plan_start
+            elif custom_chain_mode and prev_dot_end_date:
+                ngay_du_kien = _to_date(prev_dot_end_date) + timedelta(days=1)
+            else:
+                ngay_du_kien = plan_start + relativedelta(months=cycle_months * (dot_num - 1))
 
         ngay_du_kien = _to_date(ngay_du_kien)
         if not personnel_task and prev_dot_end_date and ngay_du_kien and ngay_du_kien <= _to_date(prev_dot_end_date):
@@ -1185,10 +1206,10 @@ def _build_system_maintenance_history(building, system_type, contract_start=None
     return records
 
 
-def _task_in_other_schedule_period(building, system_type, task, exclude_schedule):
-    """Task có ngày TH thuộc kỳ HĐ active khác (không phải exclude_schedule)."""
+def _date_in_other_schedule_period(building, system_type, exec_d, exclude_schedule):
+    """Ngày thuộc kỳ HĐ active khác (cùng building + hệ thống, không phải exclude_schedule)."""
     from .models import MaintenanceSchedule, MaintenancePlan
-    exec_d = _to_date(task.execution_date)
+    exec_d = _to_date(exec_d)
     if not exec_d:
         return False
     building_id = building.id if hasattr(building, 'id') else building
@@ -1210,8 +1231,15 @@ def _task_in_other_schedule_period(building, system_type, task, exclude_schedule
     return False
 
 
+def _task_in_other_schedule_period(building, system_type, task, exclude_schedule):
+    """Task có ngày TH thuộc kỳ HĐ active khác (không phải exclude_schedule)."""
+    return _date_in_other_schedule_period(
+        building, system_type, getattr(task, 'execution_date', None), exclude_schedule
+    )
+
+
 def _task_in_other_schedule_period_memory(exec_d, exclude_schedule_id, contract_periods):
-    """Phiên bản in-memory của _task_in_other_schedule_period (dùng trong from_schedules)."""
+    """Phiên bản in-memory của _date_in_other_schedule_period (dùng trong from_schedules)."""
     exec_d = _to_date(exec_d)
     if not exec_d or not contract_periods:
         return False
@@ -1241,6 +1269,83 @@ def _build_schedule_contract_period_index(schedules, plan_map):
             'end': _to_date(end),
         })
     return index
+
+
+def _expand_schedule_contract_period_index(schedules, plan_map):
+    """
+    Index kỳ HĐ gồm cả HĐ chị em (cùng building+hệ thống) ngoài tập đã lọc operating_year.
+    Tránh gắn nhầm task/đợt của HĐ cũ vào HĐ gia hạn khi year-filter loại HĐ cũ.
+    """
+    from .models import MaintenanceSchedule, MaintenancePlan
+
+    index = _build_schedule_contract_period_index(schedules, plan_map)
+    pair_keys = {(s.building_id, s.system_type_id) for s in (schedules or []) if s.building_id and s.system_type_id}
+    if not pair_keys:
+        return index
+
+    building_ids = {b for b, _ in pair_keys}
+    known_ids = {s.id for s in (schedules or [])}
+    sisters = list(
+        MaintenanceSchedule.objects.filter(
+            status='active',
+            building_id__in=building_ids,
+        ).defer('operating_year')
+    )
+    missing = [
+        s for s in sisters
+        if s.id not in known_ids and (s.building_id, s.system_type_id) in pair_keys
+    ]
+    if not missing:
+        return index
+
+    missing_ids = [s.id for s in missing]
+    sister_plans = {
+        p.schedule_id: p
+        for p in MaintenancePlan.objects.filter(schedule_id__in=missing_ids)
+    }
+    for schedule in missing:
+        plan = sister_plans.get(schedule.id) or (plan_map.get(schedule.id) if plan_map else None)
+        start, end = _resolve_contract_dates(schedule, plan)
+        key = (schedule.building_id, schedule.system_type_id)
+        index.setdefault(key, []).append({
+            'schedule_id': schedule.id,
+            'start': _to_date(start),
+            'end': _to_date(end),
+        })
+    return index
+
+
+def _plan_item_usable_for_contract_batches(
+    plan_item, plan_start, plan_end, schedule=None, building=None, system_type=None,
+    max_dots=None, sister_periods=None,
+):
+    """
+    Plan item có thể neo ngày đợt trong HĐ hiện hành.
+    Loại item có ngay_du_kien thuộc kỳ HĐ khác (dữ liệu bị nhiễm sau gia hạn).
+    """
+    if not plan_item:
+        return False
+    try:
+        dot = int(plan_item.so_thu_tu_dot)
+    except (TypeError, ValueError):
+        return False
+    if dot <= 0:
+        return False
+    if max_dots is not None and dot > max_dots:
+        return False
+    if not _plan_item_in_contract_period(plan_item, plan_start, plan_end):
+        return False
+    ngay = _to_date(plan_item.ngay_du_kien)
+    plan_start = _to_date(plan_start)
+    if ngay and plan_start and ngay < plan_start:
+        exclude_id = schedule.id if schedule else None
+        if sister_periods is not None:
+            if _task_in_other_schedule_period_memory(ngay, exclude_id, sister_periods):
+                return False
+        elif schedule is not None and building is not None and system_type is not None:
+            if _date_in_other_schedule_period(building, system_type, ngay, schedule):
+                return False
+    return True
 
 
 def _build_schedule_tasks_dot_map(
@@ -2062,27 +2167,32 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         )
 
                         # Nếu không tìm thấy với so_thu_tu_dot, thử tìm theo ngày dự kiến gần nhất
+                        # (chỉ trong phạm vi HĐ hiện hành — tránh kéo task HĐ cũ sau gia hạn)
                         if not matching_task and plan_item.ngay_du_kien:
-                            from .models import PersonnelTask
-                            all_tasks = PersonnelTask.objects.filter(
-                                building=maintenance.building,
-                                system_type=maintenance.system_type,
-                                work_type='maintenance',
-                            ).exclude(status__in=['cancelled', 'deleted', 'inactive']).order_by('execution_date')
+                            item_ngay = _to_date(plan_item.ngay_du_kien)
+                            if item_ngay and _plan_item_in_contract_period(
+                                plan_item, contract_start, contract_end, allow_early_done=False
+                            ):
+                                contract_tasks = _batch_lookup_tasks_in_contract_qs(
+                                    maintenance.building,
+                                    maintenance.system_type,
+                                    contract_start,
+                                    contract_end,
+                                ).order_by('execution_date')
 
-                            closest_task = None
-                            min_days_diff = float('inf')
-                            for task in all_tasks:
-                                exec_date = _to_date(task.execution_date)
-                                if not exec_date or not plan_item.ngay_du_kien:
-                                    continue
-                                days_diff = abs((exec_date - plan_item.ngay_du_kien).days)
-                                if days_diff <= 30 and days_diff < min_days_diff:
-                                    closest_task = task
-                                    min_days_diff = days_diff
+                                closest_task = None
+                                min_days_diff = float('inf')
+                                for task in contract_tasks:
+                                    exec_date = _to_date(task.execution_date)
+                                    if not exec_date:
+                                        continue
+                                    days_diff = abs((exec_date - item_ngay).days)
+                                    if days_diff <= 30 and days_diff < min_days_diff:
+                                        closest_task = task
+                                        min_days_diff = days_diff
 
-                            if closest_task:
-                                matching_task = closest_task
+                                if closest_task:
+                                    matching_task = closest_task
 
                         if matching_task:
                             # Cập nhật trạng thái từ PersonnelTask (chỉ trong memory, không save)
@@ -2098,16 +2208,26 @@ class BuildingViewSet(viewsets.ModelViewSet):
                                 if exec_d and exec_d <= today_local:
                                     plan_item.trang_thai = 'in_progress'
                             exec_d = _to_date(matching_task.execution_date)
-                            if exec_d:
-                                plan_item.ngay_du_kien = exec_d
+                            if exec_d and _candidate_batch_start_in_contract(exec_d, contract_start, contract_end):
+                                if not (
+                                    contract_start
+                                    and exec_d < _to_date(contract_start)
+                                    and _date_in_other_schedule_period(
+                                        maintenance.building, maintenance.system_type, exec_d, maintenance
+                                    )
+                                ):
+                                    plan_item.ngay_du_kien = exec_d
                             # Nếu không match, giữ nguyên trang_thai từ database
 
                     contract_plan_items = [
                         item for item in plan_items
-                        if item.so_thu_tu_dot and int(item.so_thu_tu_dot) > 0
-                        and (
-                            _plan_item_in_contract_period(item, contract_start, contract_end)
-                            or item.trang_thai in ('done', 'in_progress')
+                        if _plan_item_usable_for_contract_batches(
+                            item,
+                            contract_start,
+                            contract_end,
+                            schedule=maintenance,
+                            building=building,
+                            system_type=system,
                         )
                     ]
                     # Tìm đợt bảo trì gần nhất (đã hoàn thành hoặc đang làm)
@@ -2355,27 +2475,33 @@ class BuildingViewSet(viewsets.ModelViewSet):
                         )
                         
                         # Nếu không tìm thấy với so_thu_tu_dot, thử tìm theo ngày dự kiến gần nhất
+                        # (chỉ trong phạm vi HĐ hiện hành — tránh kéo task HĐ cũ sau gia hạn)
                         if not matching_task and plan_item.ngay_du_kien:
                             from .models import PersonnelTask
-                            all_tasks = PersonnelTask.objects.filter(
-                                building=maintenance.building,
-                                system_type=maintenance.system_type,
-                                work_type='maintenance',
-                            ).exclude(status__in=['cancelled', 'deleted', 'inactive']).order_by('execution_date')
-                            
-                            closest_task = None
-                            min_days_diff = float('inf')
-                            for task in all_tasks:
-                                exec_date = _to_date(task.execution_date)
-                                if not exec_date or not plan_item.ngay_du_kien:
-                                    continue
-                                days_diff = abs((exec_date - plan_item.ngay_du_kien).days)
-                                if days_diff <= 30 and days_diff < min_days_diff:
-                                    closest_task = task
-                                    min_days_diff = days_diff
-                            
-                            if closest_task:
-                                matching_task = closest_task
+                            item_ngay = _to_date(plan_item.ngay_du_kien)
+                            if item_ngay and _plan_item_in_contract_period(
+                                plan_item, contract_start, contract_end, allow_early_done=False
+                            ):
+                                contract_tasks = _batch_lookup_tasks_in_contract_qs(
+                                    maintenance.building,
+                                    maintenance.system_type,
+                                    contract_start,
+                                    contract_end,
+                                ).order_by('execution_date')
+                                
+                                closest_task = None
+                                min_days_diff = float('inf')
+                                for task in contract_tasks:
+                                    exec_date = _to_date(task.execution_date)
+                                    if not exec_date:
+                                        continue
+                                    days_diff = abs((exec_date - item_ngay).days)
+                                    if days_diff <= 30 and days_diff < min_days_diff:
+                                        closest_task = task
+                                        min_days_diff = days_diff
+                                
+                                if closest_task:
+                                    matching_task = closest_task
                         
                         if matching_task:
                             # Cập nhật trạng thái từ PersonnelTask (chỉ trong memory, không save)
@@ -2391,18 +2517,29 @@ class BuildingViewSet(viewsets.ModelViewSet):
                                 if exec_d and exec_d <= today:
                                     plan_item.trang_thai = 'in_progress'
                             exec_d = _to_date(matching_task.execution_date)
-                            if exec_d:
-                                plan_item.ngay_du_kien = exec_d
+                            # Chỉ ghi đè ngày nếu task thuộc HĐ hiện hành (không nhiễm HĐ cũ)
+                            if exec_d and _candidate_batch_start_in_contract(exec_d, contract_start, contract_end):
+                                if not (
+                                    contract_start
+                                    and exec_d < _to_date(contract_start)
+                                    and _date_in_other_schedule_period(
+                                        maintenance.building, maintenance.system_type, exec_d, maintenance
+                                    )
+                                ):
+                                    plan_item.ngay_du_kien = exec_d
                             # Nếu không match, giữ nguyên trang_thai từ database
                     
                     # Tìm đợt bảo trì gần nhất: đợt đã hoàn thành (trang_thai = 'done') hoặc đang làm (trang_thai = 'in_progress')
                     # Lấy ngay_du_kien của đợt đó
                     contract_plan_items = [
                         item for item in plan_items
-                        if item.so_thu_tu_dot and int(item.so_thu_tu_dot) > 0
-                        and (
-                            _plan_item_in_contract_period(item, contract_start, contract_end)
-                            or item.trang_thai in ('done', 'in_progress')
+                        if _plan_item_usable_for_contract_batches(
+                            item,
+                            contract_start,
+                            contract_end,
+                            schedule=maintenance,
+                            building=building,
+                            system_type=system_type,
                         )
                     ]
                     completed_or_in_progress_items = [
@@ -2430,12 +2567,19 @@ class BuildingViewSet(viewsets.ModelViewSet):
                     max_dots_in_contract = _count_maintenance_dots_in_contract(plan_start, plan_end, cycle_months)
                     plan_item_by_dot = {}
                     for item in plan_items:
-                        try:
-                            dot = int(item.so_thu_tu_dot)
-                        except (TypeError, ValueError):
-                            continue
-                        if dot > 0 and dot <= max_dots_in_contract:
-                            plan_item_by_dot[dot] = item
+                        if _plan_item_usable_for_contract_batches(
+                            item,
+                            plan_start,
+                            plan_end,
+                            schedule=maintenance,
+                            building=building,
+                            system_type=system_type,
+                            max_dots=max_dots_in_contract,
+                        ):
+                            try:
+                                plan_item_by_dot[int(item.so_thu_tu_dot)] = item
+                            except (TypeError, ValueError):
+                                continue
                     contract_active_tasks, contract_tasks_dot_map = _merge_contract_batch_tasks(
                         building,
                         system_type,
@@ -8188,7 +8332,8 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         
         batches_data = []
         today = date.today()
-        schedule_contract_index = _build_schedule_contract_period_index(schedules, plan_map)
+        # Gồm cả HĐ chị em ngoài operating_year để không gắn nhầm task/đợt HĐ cũ vào HĐ gia hạn
+        schedule_contract_index = _expand_schedule_contract_period_index(schedules, plan_map)
         
         for schedule in schedules:
             existing_items_dirty = {}
@@ -8346,6 +8491,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             )
 
             pair_key = (building.id, schedule.system_type_id)
+            sister_periods = schedule_contract_index.get(pair_key, [])
             schedule_tasks_dot_map = _build_schedule_tasks_dot_map(
                 pair_key,
                 active_tasks_map,
@@ -8353,32 +8499,53 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 schedule,
                 start_date_hd,
                 end_date_hd,
-                schedule_contract_index.get(pair_key, []),
+                sister_periods,
             )
 
             while dot_num <= max_iter and dot_num <= max_dots_in_contract:
                 # Tìm existing item nếu có (để giữ lại dữ liệu đã lập kế hoạch)
                 # CHỈ tìm các đợt có so_thu_tu_dot > 0 (đợt trong hợp đồng), bỏ qua đợt cũ (so_thu_tu_dot < 0)
                 existing_item = existing_contract_items_by_dot.get(dot_num) if existing_contract_items_by_dot else None
-                
+                # Bỏ item bị nhiễm ngày từ HĐ cũ sau gia hạn
+                if existing_item and not _plan_item_usable_for_contract_batches(
+                    existing_item,
+                    anchor_start_date,
+                    anchor_end_date,
+                    schedule=schedule,
+                    building=building,
+                    system_type=schedule.system_type,
+                    max_dots=max_dots_in_contract,
+                    sister_periods=sister_periods,
+                ):
+                    # Không dùng ngày/trạng thái nhiễm từ HĐ cũ; tính lại theo neo HĐ mới
+                    existing_item = None
+
                 # PersonnelTask cho đợt này — tra cứu in-memory (kể cả TH sớm)
                 personnel_task = _task_for_dot(schedule_tasks_dot_map, dot_num)
 
                 # Tính ngày dự kiến (ngày bắt đầu) cho đợt này
                 if personnel_task and personnel_task.execution_date:
-                    ngay_du_kien = _to_date(personnel_task.execution_date)
+                    ngay_du_kien = _candidate_batch_start_in_contract(
+                        personnel_task.execution_date, anchor_start_date, anchor_end_date
+                    )
                     if ngay_du_kien:
                         custom_chain_mode = True
                     logger.debug(
                         f'[FROM_SCH] dot={dot_num} schedule={schedule.id}: '
                         f'task={personnel_task.id} execution_date={ngay_du_kien} prev_dot_end={prev_dot_end_date}'
                     )
-                elif existing_item:
+                else:
+                    ngay_du_kien = None
+
+                if not ngay_du_kien and existing_item:
                     # Nếu đã có đợt này trong database, ưu tiên dùng dữ liệu từ database
-                    ngay_du_kien = _to_date(existing_item.ngay_du_kien)
+                    ngay_du_kien = _candidate_batch_start_in_contract(
+                        existing_item.ngay_du_kien, anchor_start_date, anchor_end_date
+                    )
                     if ngay_du_kien:
                         custom_chain_mode = True
-                else:
+
+                if not ngay_du_kien:
                     # Nếu chưa có trong database, tính tự động theo chu kỳ:
                     # - Mặc định: bám theo anchor = start_date_hd (đợt N bắt đầu = start_date_hd + (N-1)*cycle)
                     # - Nếu đã gặp đợt custom trước đó: chain liên tục theo prev_end + 1 ngày để tránh lệch do chỉnh tay
@@ -8396,6 +8563,30 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 if not personnel_task and prev_dot_end_date and ngay_du_kien and _to_date(ngay_du_kien) <= _to_date(prev_dot_end_date):
                     ngay_du_kien = _to_date(prev_dot_end_date) + timedelta(days=1)
                     custom_chain_mode = True
+
+                # Sửa plan item bị nhiễm ngày HĐ cũ (sau gia hạn) về neo HĐ mới
+                polluted_item = existing_contract_items_by_dot.get(dot_num) if existing_contract_items_by_dot else None
+                if (
+                    polluted_item
+                    and existing_item is None
+                    and ngay_du_kien
+                    and not _plan_item_usable_for_contract_batches(
+                        polluted_item,
+                        anchor_start_date,
+                        anchor_end_date,
+                        schedule=schedule,
+                        building=building,
+                        system_type=schedule.system_type,
+                        max_dots=max_dots_in_contract,
+                        sister_periods=sister_periods,
+                    )
+                ):
+                    polluted_item.ngay_du_kien = ngay_du_kien
+                    polluted_item.trang_thai = 'planned'
+                    polluted_item.ngay_thuc_hien = None
+                    existing_items_dirty[polluted_item.id] = polluted_item
+                    existing_item = polluted_item
+                    existing_contract_items_by_dot[dot_num] = polluted_item
                 
                 # Không sinh đợt khi ngày bắt đầu vượt quá ngày kết thúc HĐ (kể cả có PersonnelTask)
                 if not ngay_du_kien or _to_date(ngay_du_kien) > anchor_end_date:
@@ -8516,28 +8707,36 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                             logger.debug(f'[BATCHES] Keeping existing_item {existing_item.id} (dot={dot_num}) trang_thai={trang_thai} (no PersonnelTask, not old cycle, already planned)')
                 elif plan and personnel_task:
                     # Nếu không có existing_item nhưng có plan và PersonnelTask, tạo plan item
+                    # Không ghi ngày thuộc kỳ HĐ khác (tránh nhiễm dữ liệu sau gia hạn)
                     try:
                         execution_date = _to_date(personnel_task.execution_date) or date.today()
-                        task_ngay_du_kien = execution_date
-                        new_plan_item, created = MaintenancePlanItem.objects.get_or_create(
-                            plan=plan,
-                            so_thu_tu_dot=dot_num,
-                            defaults={
-                                'chu_ky_thang': cycle_months,
-                                'ngay_du_kien': task_ngay_du_kien,
-                                'ngay_thuc_hien': personnel_task.end_date if personnel_task.end_date else execution_date,
-                                'trang_thai': trang_thai
-                            }
+                        task_ngay_du_kien = _candidate_batch_start_in_contract(
+                            execution_date, anchor_start_date, anchor_end_date
                         )
-                        # Nếu đã tồn tại, cập nhật trạng thái + ngày bắt đầu từ task
-                        if not created:
-                            new_plan_item.trang_thai = trang_thai
-                            new_plan_item.ngay_du_kien = task_ngay_du_kien
-                            new_plan_item.ngay_thuc_hien = personnel_task.end_date if personnel_task.end_date else execution_date
-                            existing_items_dirty[new_plan_item.id] = new_plan_item
-                        ngay_du_kien = task_ngay_du_kien
-                        existing_item = new_plan_item
-                        logger.debug(f'[BATCHES] {"Created" if created else "Updated"} plan_item {new_plan_item.id} (dot={dot_num}) with trang_thai={trang_thai} from PersonnelTask {personnel_task.id}')
+                        if not task_ngay_du_kien:
+                            task_ngay_du_kien = ngay_du_kien
+                        if task_ngay_du_kien and not _task_in_other_schedule_period_memory(
+                            task_ngay_du_kien, schedule.id, sister_periods
+                        ):
+                            new_plan_item, created = MaintenancePlanItem.objects.get_or_create(
+                                plan=plan,
+                                so_thu_tu_dot=dot_num,
+                                defaults={
+                                    'chu_ky_thang': cycle_months,
+                                    'ngay_du_kien': task_ngay_du_kien,
+                                    'ngay_thuc_hien': personnel_task.end_date if personnel_task.end_date else execution_date,
+                                    'trang_thai': trang_thai
+                                }
+                            )
+                            # Nếu đã tồn tại, cập nhật trạng thái + ngày bắt đầu từ task
+                            if not created:
+                                new_plan_item.trang_thai = trang_thai
+                                new_plan_item.ngay_du_kien = task_ngay_du_kien
+                                new_plan_item.ngay_thuc_hien = personnel_task.end_date if personnel_task.end_date else execution_date
+                                existing_items_dirty[new_plan_item.id] = new_plan_item
+                            ngay_du_kien = task_ngay_du_kien
+                            existing_item = new_plan_item
+                            logger.debug(f'[BATCHES] {"Created" if created else "Updated"} plan_item {new_plan_item.id} (dot={dot_num}) with trang_thai={trang_thai} from PersonnelTask {personnel_task.id}')
                     except Exception as e:
                         import logging
                         logger = logging.getLogger(__name__)

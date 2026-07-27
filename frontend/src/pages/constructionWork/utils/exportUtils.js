@@ -37,13 +37,17 @@ function formatDateLines(startDate, endDate, separator = '\n') {
 
 function formatTimelineLabel(item) {
   if (item.status === 'completed') return '100%'
-  if (!item.start_date || !item.end_date) return '-'
-  return `${getConstructionTimelineProgress(
+  const percent = getConstructionTimelineProgress(
     item.start_date,
     item.end_date,
     item.status,
-    item.excluded_dates
-  )}%`
+    item.excluded_dates,
+    item.daily_staffing
+  )
+  if (!item.start_date || !item.end_date) {
+    return percent > 0 ? `${percent}%` : '-'
+  }
+  return `${percent}%`
 }
 
 function laborForWork(item) {

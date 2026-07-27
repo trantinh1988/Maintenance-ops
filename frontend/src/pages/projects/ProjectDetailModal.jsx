@@ -1,6 +1,8 @@
-import { Button, Descriptions, Drawer, Space, Spin, Tag, Typography } from 'antd'
-import { EditOutlined, ProjectOutlined } from '@ant-design/icons'
+import { Button, Descriptions, Drawer, Space, Spin, Table, Tag, Typography, message } from 'antd'
+import { EditOutlined, LinkOutlined, ProjectOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import api from '../../utils/api'
+import { canOpenProjectDocument, openProjectDocument } from '../../utils/documentUrl'
 import {
   PROJECT_STATUS_OPTIONS,
   SCHEDULE_STATUS_OPTIONS,
@@ -23,6 +25,8 @@ export default function ProjectDetailModal({
   open,
   project,
   loading = false,
+  files = [],
+  filesLoading = false,
   onClose,
   onEdit,
   onOpenWorkspace,
@@ -79,26 +83,61 @@ export default function ProjectDetailModal({
         {!project && !loading ? (
           <Text type="secondary">Không có dữ liệu dự án.</Text>
         ) : (
-          <Descriptions column={1} size="small" bordered labelStyle={{ width: 160 }}>
-            <Descriptions.Item label="Mã dự án">{project?.code || '—'}</Descriptions.Item>
-            <Descriptions.Item label="Tên dự án">{project?.name || '—'}</Descriptions.Item>
-            <Descriptions.Item label="Trạng thái">
-              {project?.status ? <Tag color={statusColor}>{statusLabel}</Tag> : '—'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Tiến độ lịch">
-              {project?.schedule_status ? <Tag color={scheduleColor}>{scheduleLabel}</Tag> : '—'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Công trình">{buildingName}</Descriptions.Item>
-            <Descriptions.Item label="QL dự án">{managerName}</Descriptions.Item>
-            <Descriptions.Item label="Ngày bắt đầu">{fmtDate(project?.start_date)}</Descriptions.Item>
-            <Descriptions.Item label="Kết thúc dự kiến">{fmtDate(project?.planned_end_date)}</Descriptions.Item>
-            <Descriptions.Item label="Phạm vi công việc">
-              <div style={{ whiteSpace: 'pre-wrap' }}>{project?.work_scope || '—'}</div>
-            </Descriptions.Item>
-            <Descriptions.Item label="Mô tả">
-              <div style={{ whiteSpace: 'pre-wrap' }}>{project?.description || '—'}</div>
-            </Descriptions.Item>
-          </Descriptions>
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <Descriptions column={1} size="small" bordered labelStyle={{ width: 160 }}>
+              <Descriptions.Item label="Mã dự án">{project?.code || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Tên dự án">{project?.name || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Trạng thái">
+                {project?.status ? <Tag color={statusColor}>{statusLabel}</Tag> : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Tiến độ lịch">
+                {project?.schedule_status ? <Tag color={scheduleColor}>{scheduleLabel}</Tag> : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Công trình">{buildingName}</Descriptions.Item>
+              <Descriptions.Item label="QL dự án">{managerName}</Descriptions.Item>
+              <Descriptions.Item label="Ngày bắt đầu">{fmtDate(project?.start_date)}</Descriptions.Item>
+              <Descriptions.Item label="Kết thúc dự kiến">{fmtDate(project?.planned_end_date)}</Descriptions.Item>
+              <Descriptions.Item label="Phạm vi công việc">
+                <div style={{ whiteSpace: 'pre-wrap' }}>{project?.work_scope || '—'}</div>
+              </Descriptions.Item>
+              <Descriptions.Item label="Mô tả">
+                <div style={{ whiteSpace: 'pre-wrap' }}>{project?.description || '—'}</div>
+              </Descriptions.Item>
+            </Descriptions>
+
+            <div>
+              <div style={{ fontWeight: 600, marginBottom: 8 }}>Tài liệu đính kèm</div>
+              <Table
+                size="small"
+                rowKey="id"
+                loading={filesLoading}
+                dataSource={files}
+                pagination={files.length > 5 ? { pageSize: 5 } : false}
+                locale={{ emptyText: 'Chưa có tài liệu' }}
+                columns={[
+                  { title: 'Tên file', dataIndex: 'name', ellipsis: true },
+                  {
+                    title: 'Mở',
+                    width: 80,
+                    render: (_, row) =>
+                      canOpenProjectDocument(row) ? (
+                        <Button
+                          type="link"
+                          size="small"
+                          icon={<LinkOutlined />}
+                          style={{ padding: 0 }}
+                          onClick={() => openProjectDocument(row, api, message)}
+                        >
+                          Mở
+                        </Button>
+                      ) : (
+                        '—'
+                      ),
+                  },
+                ]}
+              />
+            </div>
+          </Space>
         )}
       </Spin>
     </Drawer>
