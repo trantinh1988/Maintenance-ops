@@ -3521,6 +3521,10 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 root_cause=request.data.get('root_cause') or '',
                 status=request.data.get('status') or 'resolved',
                 confirmation_pdf=pdf,
+                execution_end=request.data.get('execution_end'),
+                set_execution_end_now=str(
+                    request.data.get('set_execution_end_now') or ''
+                ).lower() in ('1', 'true', 'yes'),
                 actor=request.user if getattr(request.user, 'is_authenticated', False) else None,
             )
         except DRFValidationError as exc:

@@ -1,8 +1,8 @@
 import { Button, Empty, Popconfirm, Tag } from 'antd'
 import {
+  CheckOutlined,
   DeleteOutlined,
   EditOutlined,
-  EyeOutlined,
   HomeOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
@@ -22,6 +22,7 @@ const IncidentsMobileList = ({
   onView,
   onEdit,
   onDelete,
+  onQuickResolve,
 }) => {
   if (!items.length) {
     return <Empty description="Không có dữ liệu sự cố" image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -45,9 +46,25 @@ const IncidentsMobileList = ({
             onClick={() => onView?.(record)}
             actions={
               <>
-                <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => onView?.(record)}>
-                  Chi tiết
-                </Button>
+                {canEdit && status === 'in_progress' && (
+                  <Popconfirm
+                    title="Xác nhận đã xử lý?"
+                    description="Trạng thái → Đã xử lý. Thời gian kết thúc = lúc xác nhận."
+                    onConfirm={() => onQuickResolve?.(record)}
+                    okText="Xác nhận"
+                    cancelText="Hủy"
+                  >
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={<CheckOutlined />}
+                      style={{ color: '#52c41a' }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      Đã xử lý
+                    </Button>
+                  </Popconfirm>
+                )}
                 {canEdit && (
                   <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit?.(record)}>
                     Sửa

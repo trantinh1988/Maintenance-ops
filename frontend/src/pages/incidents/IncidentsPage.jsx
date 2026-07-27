@@ -19,8 +19,8 @@ import {
 import {
   PlusOutlined,
   DeleteOutlined,
-  EyeOutlined,
   EditOutlined,
+  CheckOutlined,
   FilterOutlined,
   ReloadOutlined,
   PrinterOutlined,
@@ -102,7 +102,6 @@ const IncidentsPage = () => {
   const [detailOpen, setDetailOpen] = useState(false)
   const [detailLoading, setDetailLoading] = useState(false)
   const [transferOpen, setTransferOpen] = useState(false)
-  const [transferNotice, setTransferNotice] = useState(null)
   const [selectedIncident, setSelectedIncident] = useState(null)
   const [form] = Form.useForm()
   const [transferForm] = Form.useForm()
@@ -485,7 +484,6 @@ const IncidentsPage = () => {
       const updated = res?.data?.incident
       setTransferOpen(false)
       transferForm.resetFields()
-      setTransferNotice({ toUserName, incidentId })
       try { reportsCacheManager.clear() } catch (_) {}
       message.success({
         content: `Đã phân công cho ${toUserName}. Đã đồng bộ Lịch công tác.`,
@@ -568,6 +566,34 @@ const IncidentsPage = () => {
     } catch (error) {
       console.error('Delete error:', error)
       message.error(getApiErrorMessage(error, 'Lỗi khi xóa sự cố'))
+    }
+  }
+
+  /** Xác nhận nhanh Đã xử lý (bước 3) — ghi thời gian kết thúc = lúc nhấn */
+  const handleQuickResolve = async (incident) => {
+    const incidentId = incident?.id
+    if (!incidentId) {
+      message.error('Không tìm thấy sự cố')
+      return
+    }
+    if (incident.status !== 'in_progress') {
+      message.warning('Chỉ xác nhận được sự cố đang xử lý')
+      return
+    }
+    try {
+      await api.post(`/incidents/${incidentId}/complete/`, {
+        status: 'resolved',
+        solution: incident.solution || 'Đã xử lý',
+        set_execution_end_now: true,
+      })
+      message.success('Đã xác nhận xử lý xong')
+      try { reportsCacheManager.clear() } catch (_) {}
+      bypassCacheOnceRef.current = true
+      await refreshIncidentsList(pagination.current)
+      refreshKpi()
+    } catch (error) {
+      console.error('Quick resolve error:', error)
+      message.error(getApiErrorMessage(error, 'Lỗi khi xác nhận đã xử lý'))
     }
   }
 
@@ -829,18 +855,28 @@ const IncidentsPage = () => {
     {
       title: '',
       key: 'action',
-      width: 110,
+      width: 100,
       align: 'center',
       render: (_, record) => (
         <Space size={0} onClick={(e) => e.stopPropagation()}>
-          <Tooltip title="Chi tiết">
-            <Button
-              type="link"
-              size="small"
-              icon={<EyeOutlined />}
-              onClick={() => handleViewDetail(record)}
-            />
-          </Tooltip>
+          {canEdit && record.status === 'in_progress' && (
+            <Popconfirm
+              title="Xác nhận đã xử lý?"
+              description="Trạng thái → Đã xử lý. Thời gian kết thúc = lúc xác nhận."
+              onConfirm={() => handleQuickResolve(record)}
+              okText="Xác nhận"
+              cancelText="Hủy"
+            >
+              <Tooltip title="Xác nhận đã xử lý">
+                <Button
+                  type="link"
+                  size="small"
+                  icon={<CheckOutlined />}
+                  style={{ color: '#52c41a' }}
+                />
+              </Tooltip>
+            </Popconfirm>
+          )}
           {canEdit && (
             <Tooltip title="Sửa">
               <Button
@@ -1065,6 +1101,7 @@ const IncidentsPage = () => {
                 onView={handleViewDetail}
                 onEdit={handleEdit}
                 onDelete={handleDelete}
+                onQuickResolve={handleQuickResolve}
               />
             </Spin>
             {paginationBar}
@@ -1196,15 +1233,8 @@ const IncidentsPage = () => {
         incident={selectedIncident}
         loading={detailLoading}
         canEdit={canEdit}
-        transferNotice={
-          transferNotice && selectedIncident?.id === transferNotice.incidentId
-            ? transferNotice
-            : null
-        }
-        onClearTransferNotice={() => setTransferNotice(null)}
         onClose={() => {
           setDetailOpen(false)
-          setTransferNotice(null)
           if (!transferOpen) setSelectedIncident(null)
         }}
         onEdit={handleEdit}

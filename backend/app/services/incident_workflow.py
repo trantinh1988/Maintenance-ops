@@ -72,7 +72,12 @@ def get_linked_personnel_task(incident: Incident) -> Optional[PersonnelTask]:
     )
 
 
-def _ensure_incident_assignments(incident: Incident, user_ids: Sequence[int]) -> None:
+def _ensure_incident_assignments(
+    incident: Incident,
+    user_ids: Sequence[int],
+    *,
+    force_completed: bool = False,
+) -> None:
     """Keep IncidentAssignment in sync with pool (active = assigned/in_progress)."""
     ids = list(user_ids or [])
     if not ids:
@@ -87,24 +92,42 @@ def _ensure_incident_assignments(incident: Incident, user_ids: Sequence[int]) ->
         status__in=['assigned', 'in_progress'],
     ).exclude(user_id__in=ids).update(status='completed', completed_at=timezone.now())
 
+    target_status = 'completed' if force_completed else 'assigned'
+    now = timezone.now()
+
     for uid in ids:
         existing = (
             IncidentAssignment.objects.filter(incident=incident, user_id=uid)
             .order_by('-id')
             .first()
         )
+        if force_completed:
+            if existing:
+                if existing.status != 'completed':
+                    existing.status = 'completed'
+                    existing.completed_at = existing.completed_at or now
+                    existing.save(update_fields=['status', 'completed_at'])
+                continue
+            IncidentAssignment.objects.create(
+                incident=incident,
+                user_id=uid,
+                status='completed',
+                completed_at=now,
+            )
+            continue
+
         if existing and existing.status in ('assigned', 'in_progress'):
             continue
         if existing and existing.status == 'completed':
             existing.status = 'assigned'
             existing.completed_at = None
-            existing.assigned_at = timezone.now()
+            existing.assigned_at = now
             existing.save(update_fields=['status', 'completed_at', 'assigned_at'])
             continue
         IncidentAssignment.objects.create(
             incident=incident,
             user_id=uid,
-            status='assigned',
+            status=target_status,
         )
 
 
@@ -162,6 +185,7 @@ def upsert_personnel_task_from_incident(
     task_description = ' | '.join(desc_parts)
 
     task = get_linked_personnel_task(incident)
+    keep_completed = incident.status in TERMINAL_INCIDENT
     if task:
         task.leader = leader
         task.execution_date = start
@@ -169,7 +193,10 @@ def upsert_personnel_task_from_incident(
         task.system_type = incident.system_type or task.system_type
         task.building = incident.building or task.building
         task.description = task_description
-        if task.status in ('completed', 'cancelled'):
+        if keep_completed:
+            if task.status not in ('completed', 'cancelled'):
+                task.status = 'completed'
+        elif task.status in ('completed', 'cancelled'):
             task.status = 'in_progress'
         elif task.status not in ACTIVE_PT_STATUSES:
             task.status = 'in_progress'
@@ -184,7 +211,7 @@ def upsert_personnel_task_from_incident(
             end_date=end,
             leader=leader,
             description=task_description,
-            status='in_progress',
+            status='completed' if keep_completed else 'in_progress',
             from_execution_plan=False,
         )
 
@@ -221,9 +248,12 @@ def assign_incident_work(
     status: str = 'pending',
     actor: Optional[User] = None,
 ) -> dict:
-    """Bước 2 — Phân công: set leader/dates/pool + trạng thái chờ/đang xử lý."""
-    if incident.status in TERMINAL_INCIDENT:
-        raise ValidationError({'detail': 'Sự cố đã hoàn thành/đóng — không thể phân công'})
+    """Bước 2 — Phân công: set leader/dates/pool + trạng thái chờ/đang xử lý.
+
+    Cho phép cập nhật lại thông tin phân công khi sự cố đã resolved/closed
+    (sửa sau khi hoàn tất) — khi đó giữ nguyên trạng thái hoàn thành/đóng.
+    """
+    is_terminal = incident.status in TERMINAL_INCIDENT
 
     try:
         leader = User.objects.get(id=int(leader_id))
@@ -255,13 +285,17 @@ def assign_incident_work(
     if pool:
         assert_users_assignable(pool, field='user_ids')
 
-    next_status = str(status or 'pending').strip()
-    if next_status == 'transferred':
-        next_status = 'pending'
-    if next_status not in ASSIGN_STATUSES:
-        raise ValidationError({
-            'status': 'Trạng thái phân công phải là "Chờ thực hiện" hoặc "Đang xử lý"',
-        })
+    if is_terminal:
+        # Không mở lại phiếu đã hoàn thành/đóng khi chỉ sửa phân công
+        next_status = incident.status
+    else:
+        next_status = str(status or 'pending').strip()
+        if next_status == 'transferred':
+            next_status = 'pending'
+        if next_status not in ASSIGN_STATUSES:
+            raise ValidationError({
+                'status': 'Trạng thái phân công phải là "Chờ thực hiện" hoặc "Đang xử lý"',
+            })
 
     prev_leader_id = incident.leader_id
     incident.leader = leader
@@ -283,7 +317,7 @@ def assign_incident_work(
         ]
     )
 
-    _ensure_incident_assignments(incident, pool)
+    _ensure_incident_assignments(incident, pool, force_completed=is_terminal)
 
     # Audit trail (tái dụng IncidentTransfer làm lịch sử phân công)
     if prev_leader_id != leader.id or reason or work_progress:
@@ -344,15 +378,21 @@ def complete_incident_work(
     root_cause: str = '',
     status: str = 'resolved',
     confirmation_pdf=None,
+    execution_end=None,
+    set_execution_end_now: bool = False,
     actor: Optional[User] = None,
 ) -> Incident:
-    """Bước 3 — Kết quả. PDF optional; solution khuyến nghị."""
+    """Bước 3 — Kết quả. PDF optional; solution khuyến nghị.
+
+    set_execution_end_now / execution_end: ghi Thời gian kết thúc (vd. xác nhận nhanh từ danh sách).
+    """
     if status not in ('resolved', 'closed'):
         raise ValidationError({'status': 'Trạng thái kết quả phải là resolved hoặc closed'})
 
     notes = (solution or '').strip()
     if not notes and not (incident.solution or '').strip():
-        raise ValidationError({'solution': 'Vui lòng nhập kết quả xử lý'})
+        # Cho phép hoàn tất nhanh — mặc định ngắn nếu chưa có kết quả
+        notes = 'Đã xử lý'
 
     if notes:
         incident.solution = notes
@@ -374,6 +414,16 @@ def complete_incident_work(
         'closed_at',
         'updated_at',
     ]
+
+    end_dt = None
+    if execution_end is not None:
+        end_dt = parse_execution_datetime(execution_end, default_now=False)
+    elif set_execution_end_now:
+        end_dt = now
+    if end_dt is not None:
+        incident.execution_end = end_dt
+        update_fields.append('execution_end')
+
     if confirmation_pdf is not None:
         incident.customer_confirmation_pdf = confirmation_pdf
         update_fields.append('customer_confirmation_pdf')
@@ -387,10 +437,15 @@ def complete_incident_work(
 
     task = get_linked_personnel_task(incident)
     if task and task.status not in ('completed', 'cancelled'):
+        task_update = ['status', 'updated_at']
         if notes:
             task.phuong_an_khac_phuc = notes
+            task_update.append('phuong_an_khac_phuc')
         task.status = 'completed'
-        task.save(update_fields=['phuong_an_khac_phuc', 'status', 'updated_at'])
+        if end_dt is not None:
+            task.end_date = end_dt
+            task_update.append('end_date')
+        task.save(update_fields=task_update)
 
     try:
         from app.services.dashboard_schedule_cache import bump_dashboard_schedule_cache_version

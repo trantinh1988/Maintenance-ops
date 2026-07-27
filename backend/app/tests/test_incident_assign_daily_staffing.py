@@ -124,3 +124,85 @@ class IncidentAssignDailyStaffingTests(TestCase):
                 personnel_task=task, user_id=self.staff.id,
             ).exists()
         )
+
+    def test_assign_after_resolved_keeps_terminal_status(self):
+        """Sửa phân công sau khi Đã xử lý — không 400, giữ resolved."""
+        from app.services.incident_workflow import complete_incident_work
+
+        assign_incident_work(
+            self.incident,
+            leader_id=self.leader.id,
+            execution_start='2026-07-27T08:00:00',
+            execution_end='2026-07-27T14:00:00',
+            user_ids=[self.leader.id],
+            days=[{
+                'work_date': '2026-07-27',
+                'assignments': [{'user_id': self.leader.id, 'shift': 'full'}],
+            }],
+            status='in_progress',
+            actor=self.leader,
+        )
+        complete_incident_work(
+            self.incident,
+            solution='Đã xử lý xong',
+            status='resolved',
+            actor=self.leader,
+        )
+        self.incident.refresh_from_db()
+        self.assertEqual(self.incident.status, 'resolved')
+
+        assign_incident_work(
+            self.incident,
+            leader_id=self.staff.id,
+            execution_start='2026-07-27T08:00:00',
+            execution_end='2026-07-27T16:00:00',
+            user_ids=[self.staff.id],
+            days=[{
+                'work_date': '2026-07-27',
+                'assignments': [{'user_id': self.staff.id, 'shift': 'full'}],
+            }],
+            status='pending',  # FE cũ có thể gửi pending — backend phải bỏ qua
+            actor=self.leader,
+        )
+
+        self.incident.refresh_from_db()
+        self.assertEqual(self.incident.status, 'resolved')
+        self.assertEqual(self.incident.leader_id, self.staff.id)
+        self.assertEqual(list(self.incident.assigned_user_ids or []), [self.staff.id])
+
+        task = get_linked_personnel_task(self.incident)
+        self.assertIsNotNone(task)
+        self.assertEqual(task.status, 'completed')
+        self.assertEqual(task.leader_id, self.staff.id)
+
+    def test_quick_complete_sets_execution_end_now(self):
+        """Xác nhận Đã xử lý nhanh — ghi execution_end = lúc hoàn tất."""
+        from django.utils import timezone
+        from app.services.incident_workflow import complete_incident_work
+
+        assign_incident_work(
+            self.incident,
+            leader_id=self.leader.id,
+            execution_start='2026-07-27T08:00:00',
+            user_ids=[self.leader.id],
+            status='in_progress',
+            actor=self.leader,
+        )
+        before = timezone.now()
+        complete_incident_work(
+            self.incident,
+            solution='Đã xử lý',
+            status='resolved',
+            set_execution_end_now=True,
+            actor=self.leader,
+        )
+        after = timezone.now()
+        self.incident.refresh_from_db()
+        self.assertEqual(self.incident.status, 'resolved')
+        self.assertIsNotNone(self.incident.execution_end)
+        self.assertGreaterEqual(self.incident.execution_end, before)
+        self.assertLessEqual(self.incident.execution_end, after)
+
+        task = get_linked_personnel_task(self.incident)
+        self.assertEqual(task.status, 'completed')
+        self.assertIsNotNone(task.end_date)

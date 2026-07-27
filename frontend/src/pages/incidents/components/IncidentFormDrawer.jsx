@@ -123,9 +123,11 @@ export default function IncidentFormDrawer({
       execution_start: source.execution_start ? dayjs(source.execution_start) : undefined,
       execution_end: source.execution_end ? dayjs(source.execution_end) : undefined,
       user_ids: Array.isArray(source.assigned_user_ids) ? source.assigned_user_ids : [],
-      assign_status: source.status === 'in_progress'
-        ? 'in_progress'
-        : 'pending',
+      assign_status: ['resolved', 'closed'].includes(source.status)
+        ? source.status
+        : source.status === 'in_progress'
+          ? 'in_progress'
+          : 'pending',
       solution: source.solution || '',
       root_cause: source.root_cause || '',
       result_status: ['resolved', 'closed'].includes(source.status) ? source.status : 'resolved',
@@ -226,7 +228,10 @@ export default function IncidentFormDrawer({
   const runSaveAssign = async ({ advance = false } = {}) => {
     if (!currentIncident?.id) return
     try {
-      const values = await form.validateFields(['leader_id', 'execution_start', 'execution_end', 'assign_status'])
+      const fieldsToValidate = isCompleted
+        ? ['leader_id', 'execution_start', 'execution_end']
+        : ['leader_id', 'execution_start', 'execution_end', 'assign_status']
+      const values = await form.validateFields(fieldsToValidate)
       setSaving(true)
       // Nhân viên = toàn bộ người trên lưới Phân công theo ngày (kể cả trùng Người phụ trách)
       const userIds = unionUserIdsFromChecked(dailyStaffingChecked)
@@ -239,7 +244,10 @@ export default function IncidentFormDrawer({
           ? values.execution_end.format('YYYY-MM-DDTHH:mm:ss')
           : null,
         user_ids: userIds,
-        status: values.assign_status || 'pending',
+        // Sự cố đã hoàn thành/đóng: không gửi status để backend giữ nguyên resolved/closed
+        ...(isCompleted
+          ? {}
+          : { status: values.assign_status || 'pending' }),
       }
       // Luôn gửi days để backend ghi đúng lưới (kể cả khi chỉ có Người phụ trách trên lưới)
       const dateCols = enumerateTaskDates(
@@ -273,8 +281,8 @@ export default function IncidentFormDrawer({
         // giữ state local nếu reload fail
       }
 
-      message.success('Đã phân công xử lý sự cố')
-      if (advance) {
+      message.success(isCompleted ? 'Đã cập nhật thông tin phân công' : 'Đã phân công xử lý sự cố')
+      if (advance && !isCompleted) {
         setActiveStep(2)
       } else {
         onClose?.()
@@ -356,20 +364,23 @@ export default function IncidentFormDrawer({
       {canEdit && activeStep === 1 && (
         <>
           <Button
+            type="primary"
             icon={<SaveOutlined />}
             loading={saving}
             onClick={() => runSaveAssign({ advance: false })}
           >
-            Lưu phân công
+            {isCompleted ? 'Lưu' : 'Lưu phân công'}
           </Button>
-          <Button
-            type="primary"
-            icon={<ArrowRightOutlined />}
-            loading={saving}
-            onClick={() => runSaveAssign({ advance: true })}
-          >
-            Lưu &amp; sang Kết quả
-          </Button>
+          {!isCompleted && (
+            <Button
+              type="primary"
+              icon={<ArrowRightOutlined />}
+              loading={saving}
+              onClick={() => runSaveAssign({ advance: true })}
+            >
+              Lưu &amp; sang Kết quả
+            </Button>
+          )}
         </>
       )}
       {canEdit && activeStep === 2 && (
@@ -564,14 +575,23 @@ export default function IncidentFormDrawer({
                 />
               </Form.Item>
 
-              <Form.Item
-                name="assign_status"
-                label="Trạng thái"
-                rules={[{ required: true, message: 'Vui lòng chọn trạng thái' }]}
-                initialValue="pending"
-              >
-                <Select options={INCIDENT_ASSIGN_STATUS_OPTIONS} placeholder="Chọn trạng thái" />
-              </Form.Item>
+              {isCompleted ? (
+                <Form.Item label="Trạng thái">
+                  <Tag color={colorIncidentStatus(status)}>{labelIncidentStatus(status)}</Tag>
+                  <Text type="secondary" style={{ display: 'block', marginTop: 4, fontSize: 12 }}>
+                    Sự cố đã hoàn tất — lưu phân công sẽ không đổi trạng thái này.
+                  </Text>
+                </Form.Item>
+              ) : (
+                <Form.Item
+                  name="assign_status"
+                  label="Trạng thái"
+                  rules={[{ required: true, message: 'Vui lòng chọn trạng thái' }]}
+                  initialValue="pending"
+                >
+                  <Select options={INCIDENT_ASSIGN_STATUS_OPTIONS} placeholder="Chọn trạng thái" />
+                </Form.Item>
+              )}
 
               <Row gutter={12}>
                 <Col span={12}>

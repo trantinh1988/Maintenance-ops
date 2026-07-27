@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import {
-  Alert,
   Button,
   Collapse,
   Descriptions,
@@ -49,11 +48,9 @@ export default function IncidentDetailDrawer({
   incident,
   loading = false,
   canEdit = false,
-  transferNotice = null,
   onClose,
   onEdit,
   onTransfer,
-  onClearTransferNotice,
 }) {
   const isMobile = useIsMobile()
   const [openingPdf, setOpeningPdf] = useState(false)
@@ -155,23 +152,6 @@ export default function IncidentDetailDrawer({
       <Spin spinning={loading}>
         {incident && (
           <div className="incident-detail-body">
-            {transferNotice ? (
-              <Alert
-                type="success"
-                showIcon
-                closable
-                onClose={onClearTransferNotice}
-                className="incident-transfer-notice"
-                message={`Đã phân công cho ${transferNotice.toUserName}`}
-                description={(
-                  <div>
-                    Đã đồng bộ sang <strong>Lịch công tác</strong>. Trạng thái{' '}
-                    <Tag color="blue" style={{ marginInline: 4 }}>Đã phân công</Tag>.
-                  </div>
-                )}
-              />
-            ) : null}
-
             <div className="incident-detail-status-row">
               <Tag color={colorIncidentStatus(incident.status)} className="incident-status-tag">
                 {labelIncidentStatus(incident.status)}

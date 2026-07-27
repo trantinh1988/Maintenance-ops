@@ -74,24 +74,36 @@ export const getScheduleTaskStatusDisplay = (workType, status) => {
           : 'default'
     return { label, tagColor, borderColor: '#52c41a' }
   }
-  // Sự cố: dùng nhãn tiếng Việt chuẩn (Ghi nhận / Chờ thực hiện / Đang xử lý / Đã xử lý…)
+  // Sự cố: đồng bộ nhãn/icon với các loại khác trên Lịch công tác
+  // (Đang thực hiện → SyncOutlined, Hoàn thành → CheckCircleOutlined)
   if (workType === 'incident') {
-    const label = INCIDENT_STATUS_LABELS[status] || status || '-'
-    const tagColor = {
-      open: 'red',
-      pending: 'orange',
-      transferred: 'orange',
-      in_progress: 'blue',
-      resolved: 'green',
-      closed: 'default',
-    }[status] || 'default'
+    const done = ['resolved', 'closed', 'completed', 'done'].includes(status)
+    const inProgress = ['in_progress', 'active'].includes(status)
+    const pending = ['pending', 'open', 'transferred'].includes(status)
+    const label = done
+      ? 'Hoàn thành'
+      : inProgress
+        ? 'Đang thực hiện'
+        : pending
+          ? 'Chờ xử lý'
+          : (INCIDENT_STATUS_LABELS[status] || status || '-')
+    const tagColor = done
+      ? 'success'
+      : inProgress
+        ? 'processing'
+        : pending
+          ? 'warning'
+          : 'default'
     const borderColors = {
       open: '#cf1322',
       pending: '#d46b08',
       transferred: '#d46b08',
-      in_progress: '#0958d9',
-      resolved: '#389e0d',
+      in_progress: '#1890ff',
+      active: '#1890ff',
+      resolved: '#52c41a',
       closed: '#8c8c8c',
+      completed: '#52c41a',
+      done: '#52c41a',
     }
     return {
       label,
@@ -182,11 +194,11 @@ export const renderCompactIconTag = (title, tagColor, icon) => (
 )
 
 export const renderScheduleStatusTag = (label, tagColor) => {
-  if (label === 'Hoàn thành') {
-    return renderCompactIconTag('Hoàn thành', tagColor, <CheckCircleOutlined />)
+  if (label === 'Hoàn thành' || label === 'Đã xử lý' || label === 'Đã đóng') {
+    return renderCompactIconTag(label, tagColor, <CheckCircleOutlined />)
   }
-  if (label === 'Đang thực hiện') {
-    return renderCompactIconTag('Đang thực hiện', tagColor, <SyncOutlined spin />)
+  if (label === 'Đang thực hiện' || label === 'Đang xử lý') {
+    return renderCompactIconTag(label, tagColor, <SyncOutlined spin />)
   }
   return (
     <Tag color={tagColor} style={{ margin: 0 }}>
