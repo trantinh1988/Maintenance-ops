@@ -94,6 +94,7 @@ const ConstructionWorkPage = () => {
     users,
     loading,
     pagination,
+    isProjectManager,
     onPaginationChange: setPagination,
     onView: handleView,
     onEdit: handleEdit,

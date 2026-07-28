@@ -290,3 +290,10 @@ export function countByStatus(items, statusKey = 'status') {
     return acc
   }, {})
 }
+
+/** project_manager không được sửa hạng mục đã hoàn thành */
+export function canMutateConstructionWork(work, { canEdit = true, isProjectManager = false } = {}) {
+  if (!canEdit || !work) return false
+  if (isProjectManager && work.status === 'completed') return false
+  return true
+}

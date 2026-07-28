@@ -37,6 +37,9 @@ def can_edit_construction_work(user, work: ConstructionWork) -> bool:
     if is_elevated_project_role(user):
         return True
     if is_project_manager_role(user):
+        # Sau khi xác nhận hoàn thành, QL dự án không còn quyền chỉnh sửa
+        if work.status == 'completed':
+            return False
         return work.leader_id == user.id
     return True
 

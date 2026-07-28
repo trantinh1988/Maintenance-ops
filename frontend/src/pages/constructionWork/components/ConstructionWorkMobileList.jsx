@@ -24,6 +24,7 @@ import {
 import dayjs from 'dayjs'
 import {
   CONSTRUCTION_STATUS_BORDER_COLORS,
+  canMutateConstructionWork,
   collectEmployeeNames,
   formatEmployeeCountLabel,
   getConstructionStatusColor,
@@ -62,6 +63,7 @@ const MobileActions = ({
   work,
   canEdit,
   canDelete,
+  canMutate,
   onView,
   onEdit,
   onDelete,
@@ -82,7 +84,7 @@ const MobileActions = ({
             <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => onView(work)} />
           </Tooltip>
         )}
-        {canEdit && (
+        {canMutate && (
           <Tooltip title="Chỉnh sửa">
             <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit(work)} />
           </Tooltip>
@@ -114,7 +116,7 @@ const MobileActions = ({
           Tài liệu
         </Button>
       )}
-      {canEdit && work.status === 'completed' && !work.converted_to_warranty && (
+      {canMutate && work.status === 'completed' && !work.converted_to_warranty && (
         <Button
           type="text"
           size="small"
@@ -125,7 +127,7 @@ const MobileActions = ({
           Bảo hành
         </Button>
       )}
-      {canEdit && (
+      {canMutate && (
         <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit(work)} />
       )}
       {canDelete && (
@@ -148,6 +150,7 @@ const MobileConstructionWorkCard = ({
   users,
   canEdit,
   canDelete,
+  canMutate,
   onView,
   onEdit,
   onDelete,
@@ -254,6 +257,7 @@ const MobileConstructionWorkCard = ({
         work={work}
         canEdit={canEdit}
         canDelete={canDelete}
+        canMutate={canMutate}
         onView={onView}
         onEdit={onEdit}
         onDelete={onDelete}
@@ -270,6 +274,7 @@ const MobileConstructionWorkListRow = ({
   users,
   canEdit,
   canDelete,
+  canMutate,
   onView,
   onEdit,
   onDelete,
@@ -330,6 +335,7 @@ const MobileConstructionWorkListRow = ({
         work={work}
         canEdit={canEdit}
         canDelete={canDelete}
+        canMutate={canMutate}
         onView={onView}
         onEdit={onEdit}
         onDelete={onDelete}
@@ -348,6 +354,7 @@ const ConstructionWorkMobileList = ({
   loading,
   pagination,
   listView = false,
+  isProjectManager = false,
   onPaginationChange,
   onView,
   onEdit,
@@ -403,6 +410,7 @@ const ConstructionWorkMobileList = ({
             users={users}
             canEdit={canEdit}
             canDelete={canDelete}
+            canMutate={canMutateConstructionWork(work, { canEdit, isProjectManager })}
             onView={onView}
             onEdit={onEdit}
             onDelete={onDelete}

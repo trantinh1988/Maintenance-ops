@@ -18,6 +18,7 @@ import {
   collectEmployeeNames,
   formatDateRange,
   formatEmployeeCountLabel,
+  canMutateConstructionWork,
   getConstructionStatusColor,
   getConstructionStatusLabel,
   getConstructionTimelineColor,
@@ -36,6 +37,7 @@ const ConstructionWorkList = ({
   loading,
   pagination,
   stickyOffsetHeader = 0,
+  isProjectManager = false,
   onPaginationChange,
   onView,
   onEdit,
@@ -287,7 +289,9 @@ const ConstructionWorkList = ({
                 </Tooltip>
               </Popconfirm>
             )}
-            {canEdit && record.status === 'completed' && !record.converted_to_warranty && (
+            {canMutateConstructionWork(record, { canEdit, isProjectManager }) &&
+              record.status === 'completed' &&
+              !record.converted_to_warranty && (
               <Tooltip title="Chuyển bảo hành">
                 <Button
                   type="link"
@@ -298,7 +302,7 @@ const ConstructionWorkList = ({
                 />
               </Tooltip>
             )}
-            {canEdit && (
+            {canMutateConstructionWork(record, { canEdit, isProjectManager }) && (
             <Tooltip title="Chỉnh sửa">
               <Button type="link" size="small" icon={<EditOutlined />} onClick={() => onEdit(record)} />
             </Tooltip>
@@ -320,7 +324,7 @@ const ConstructionWorkList = ({
         ),
       },
     ],
-    [users, pagination.current, pagination.pageSize, onView, onEdit, onDelete, onComplete, onConvertToWarranty, onOpenDocuments, canEdit, canDelete]
+    [users, pagination.current, pagination.pageSize, onView, onEdit, onDelete, onComplete, onConvertToWarranty, onOpenDocuments, canEdit, canDelete, isProjectManager]
   )
 
   const pageData = useMemo(() => {

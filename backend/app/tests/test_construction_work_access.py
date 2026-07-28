@@ -59,6 +59,13 @@ class ConstructionWorkAccessServiceTests(TestCase):
         self.assertFalse(can_edit_construction_work(self.pm, self.other))
         self.assertFalse(can_view_construction_work(self.pm, self.other))
 
+    def test_cannot_edit_own_after_completed(self):
+        self.own.status = 'completed'
+        self.own.save(update_fields=['status'])
+        self.assertFalse(can_edit_construction_work(self.pm, self.own))
+        self.assertTrue(can_view_construction_work(self.pm, self.own))
+        self.assertTrue(can_edit_construction_work(self.admin, self.own))
+
     def test_cannot_delete(self):
         self.assertFalse(can_delete_construction_work(self.pm, self.own))
         self.assertTrue(can_delete_construction_work(self.admin, self.other))
@@ -116,6 +123,28 @@ class ConstructionWorkManagerAPITests(TestCase):
         self.own.refresh_from_db()
         self.assertEqual(self.own.building_name, 'Updated Site')
         self.assertEqual(self.own.leader_id, self.pm.id)
+
+    def test_can_complete_own(self):
+        response = self.client.patch(
+            f'/api/construction-works/{self.own.id}/',
+            {'status': 'completed'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.own.refresh_from_db()
+        self.assertEqual(self.own.status, 'completed')
+
+    def test_cannot_patch_own_after_completed(self):
+        self.own.status = 'completed'
+        self.own.save(update_fields=['status'])
+        response = self.client.patch(
+            f'/api/construction-works/{self.own.id}/',
+            {'building_name': 'Should Fail'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.own.refresh_from_db()
+        self.assertEqual(self.own.building_name, 'Site A')
 
     def test_cannot_patch_other(self):
         response = self.client.patch(

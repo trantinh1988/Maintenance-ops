@@ -446,6 +446,10 @@ export function useConstructionWork() {
   }
 
   const handleEdit = async (record) => {
+    if (isProjectManager && record?.status === 'completed') {
+      message.warning('Hạng mục đã hoàn thành — không thể chỉnh sửa')
+      return
+    }
     setEditingWork(record)
     resetFileState()
     fillConstructionWorkForm(record)
@@ -493,6 +497,10 @@ export function useConstructionWork() {
 
   const openWarrantyModal = (record) => {
     if (!record || record.status !== 'completed' || record.converted_to_warranty) return
+    if (isProjectManager) {
+      message.warning('Không có quyền chuyển bảo hành sau khi hoàn thành')
+      return
+    }
     setWarrantyTargetWork(record)
     warrantyForm.setFieldsValue({
       address: record.building_name || '',
