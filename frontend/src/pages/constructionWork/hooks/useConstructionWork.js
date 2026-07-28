@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../../../utils/api'
 import { filterTechnicianUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
-import { isProjectManagerRole } from '../../../utils/permissions'
+import { isProjectManagerRole, hasPermission } from '../../../utils/permissions'
 import { useAuthStore } from '../../../store/authStore'
 import {
   useOperatingYears,
@@ -446,7 +446,11 @@ export function useConstructionWork() {
   }
 
   const handleEdit = async (record) => {
-    if (isProjectManager && record?.status === 'completed') {
+    const lockCompleted =
+      isProjectManager ||
+      (hasPermission(user, 'assignments_construction', 'edit') &&
+        !hasPermission(user, 'assignments_construction', 'delete'))
+    if (lockCompleted && record?.status === 'completed') {
       message.warning('Hạng mục đã hoàn thành — không thể chỉnh sửa')
       return
     }
@@ -478,7 +482,8 @@ export function useConstructionWork() {
   }
 
   const handleComplete = async (record) => {
-    if (!record?.id || record.status !== 'in_progress') return
+    if (!record?.id) return
+    if (record.status !== 'in_progress' && record.status !== 'pending') return
     try {
       await api.patch(`/construction-works/${record.id}/`, { status: 'completed' })
       message.success('Đã xác nhận hoàn thành công việc thi công')
@@ -497,7 +502,11 @@ export function useConstructionWork() {
 
   const openWarrantyModal = (record) => {
     if (!record || record.status !== 'completed' || record.converted_to_warranty) return
-    if (isProjectManager) {
+    const lockCompleted =
+      isProjectManager ||
+      (hasPermission(user, 'assignments_construction', 'edit') &&
+        !hasPermission(user, 'assignments_construction', 'delete'))
+    if (lockCompleted) {
       message.warning('Không có quyền chuyển bảo hành sau khi hoàn thành')
       return
     }

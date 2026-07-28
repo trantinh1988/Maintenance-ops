@@ -24,7 +24,15 @@ export const MODULE_MENU_MAP = _MODULE_MENU_MAP
 const RESTRICTED_ADMIN_MODULE_SET = new Set(ADMIN_ONLY_MODULES)
 
 export function isProjectManagerRole(user) {
-  return user?.role === PROJECT_MANAGER_ROLE
+  const role = user?.role
+  if (!role) return false
+  if (typeof role === 'string') {
+    return role === PROJECT_MANAGER_ROLE || role.toLowerCase() === PROJECT_MANAGER_ROLE
+  }
+  if (typeof role === 'object') {
+    return role.code === PROJECT_MANAGER_ROLE || role.role === PROJECT_MANAGER_ROLE
+  }
+  return false
 }
 
 export function isWarehouseKeeperRole(user) {

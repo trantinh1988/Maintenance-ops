@@ -13,7 +13,6 @@ import {
   CheckOutlined,
   DeleteOutlined,
   EditOutlined,
-  EyeOutlined,
   HomeOutlined,
   PaperClipOutlined,
   SafetyCertificateOutlined,
@@ -24,6 +23,7 @@ import {
 import dayjs from 'dayjs'
 import {
   CONSTRUCTION_STATUS_BORDER_COLORS,
+  canCompleteConstructionWork,
   canMutateConstructionWork,
   collectEmployeeNames,
   formatEmployeeCountLabel,
@@ -34,6 +34,7 @@ import {
   getConstructionTimelineTooltip,
 } from '../../../utils/constructionWorkDisplayUtils'
 import { useModulePermission } from '../../../hooks/useModulePermission'
+import { isProjectManagerRole } from '../../../utils/permissions'
 import ListPaginationBar from '../../../components/incidentsRepairs/ListPaginationBar'
 
 const { Text } = Typography
@@ -45,7 +46,7 @@ const formatMetaDate = (value, full = false) => {
   return dayjs(value).format(full ? DATE_FULL : DATE_SHORT)
 }
 
-const CompleteConfirmButton = ({ work, onComplete }) => (
+const CompleteConfirmButton = ({ work, onComplete, compact = false }) => (
   <Popconfirm
     title="Xác nhận hoàn thành"
     description="Đánh dấu công việc thi công này là hoàn thành?"
@@ -53,18 +54,23 @@ const CompleteConfirmButton = ({ work, onComplete }) => (
     okText="Hoàn thành"
     cancelText="Hủy"
   >
-    <Tooltip title="Xác nhận hoàn thành">
-      <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: '#52c41a' }} />
-    </Tooltip>
+    {compact ? (
+      <Tooltip title="Xác nhận hoàn thành">
+        <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: '#52c41a' }} />
+      </Tooltip>
+    ) : (
+      <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: '#52c41a', fontWeight: 600 }}>
+        Hoàn thành
+      </Button>
+    )}
   </Popconfirm>
 )
 
 const MobileActions = ({
   work,
-  canEdit,
   canDelete,
+  canComplete,
   canMutate,
-  onView,
   onEdit,
   onDelete,
   onComplete,
@@ -72,18 +78,10 @@ const MobileActions = ({
   onOpenDocuments,
   compact = false,
 }) => {
-  const canComplete = canEdit && work.status === 'in_progress'
-
   if (compact) {
     return (
       <div className="cw-mobile-row-actions">
-        {canComplete ? (
-          <CompleteConfirmButton work={work} onComplete={onComplete} />
-        ) : (
-          <Tooltip title="Xem chi tiết">
-            <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => onView(work)} />
-          </Tooltip>
-        )}
+        {canComplete && <CompleteConfirmButton work={work} onComplete={onComplete} compact />}
         {canMutate && (
           <Tooltip title="Chỉnh sửa">
             <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit(work)} />
@@ -148,8 +146,8 @@ const MobileActions = ({
 const MobileConstructionWorkCard = ({
   work,
   users,
-  canEdit,
   canDelete,
+  canComplete,
   canMutate,
   onView,
   onEdit,
@@ -255,10 +253,9 @@ const MobileConstructionWorkCard = ({
 
       <MobileActions
         work={work}
-        canEdit={canEdit}
         canDelete={canDelete}
+        canComplete={canComplete}
         canMutate={canMutate}
-        onView={onView}
         onEdit={onEdit}
         onDelete={onDelete}
         onComplete={onComplete}
@@ -272,8 +269,8 @@ const MobileConstructionWorkCard = ({
 const MobileConstructionWorkListRow = ({
   work,
   users,
-  canEdit,
   canDelete,
+  canComplete,
   canMutate,
   onView,
   onEdit,
@@ -333,10 +330,9 @@ const MobileConstructionWorkListRow = ({
       </div>
       <MobileActions
         work={work}
-        canEdit={canEdit}
         canDelete={canDelete}
+        canComplete={canComplete}
         canMutate={canMutate}
-        onView={onView}
         onEdit={onEdit}
         onDelete={onDelete}
         onComplete={onComplete}
@@ -363,7 +359,9 @@ const ConstructionWorkMobileList = ({
   onConvertToWarranty,
   onOpenDocuments,
 }) => {
-  const { canEdit, canDelete } = useModulePermission('assignments_construction')
+  const { canEdit, canDelete, user } = useModulePermission('assignments_construction')
+  // Tự xác định PM từ auth (không chỉ dựa prop) để tránh lệch sau deploy/cache
+  const isPm = isProjectManager || isProjectManagerRole(user)
 
   const pageData = useMemo(() => {
     const start = (pagination.current - 1) * pagination.pageSize
@@ -408,9 +406,13 @@ const ConstructionWorkMobileList = ({
             key={work.id}
             work={work}
             users={users}
-            canEdit={canEdit}
             canDelete={canDelete}
-            canMutate={canMutateConstructionWork(work, { canEdit, isProjectManager })}
+            canComplete={canCompleteConstructionWork(work, { canEdit })}
+            canMutate={canMutateConstructionWork(work, {
+              canEdit,
+              canDelete,
+              isProjectManager: isPm,
+            })}
             onView={onView}
             onEdit={onEdit}
             onDelete={onDelete}

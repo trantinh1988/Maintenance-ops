@@ -23,7 +23,7 @@ const cardStyle = {
 
 const ConstructionWorkPage = () => {
   const isMobile = useIsMobile()
-  const [mobileListView, setMobileListView] = useState(true) // true = danh sách (mặc định mobile)
+  const [mobileListView, setMobileListView] = useState(false) // false = dạng thẻ (mặc định mobile)
   const { canCreate } = useModulePermission('assignments_construction')
   const {
     loading,

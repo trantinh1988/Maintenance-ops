@@ -18,6 +18,7 @@ import {
   collectEmployeeNames,
   formatDateRange,
   formatEmployeeCountLabel,
+  canCompleteConstructionWork,
   canMutateConstructionWork,
   getConstructionStatusColor,
   getConstructionStatusLabel,
@@ -26,6 +27,7 @@ import {
   getConstructionTimelineTooltip,
 } from '../../../utils/constructionWorkDisplayUtils'
 import { useModulePermission } from '../../../hooks/useModulePermission'
+import { isProjectManagerRole } from '../../../utils/permissions'
 import ListPaginationBar from '../../../components/incidentsRepairs/ListPaginationBar'
 
 const CELL_STYLE = { display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: '100%' }
@@ -46,7 +48,8 @@ const ConstructionWorkList = ({
   onConvertToWarranty,
   onOpenDocuments,
 }) => {
-  const { canEdit, canDelete } = useModulePermission('assignments_construction')
+  const { canEdit, canDelete, user } = useModulePermission('assignments_construction')
+  const isPm = isProjectManager || isProjectManagerRole(user)
   const columns = useMemo(
     () => [
       {
@@ -271,7 +274,7 @@ const ConstructionWorkList = ({
             <Tooltip title="Xem chi tiết">
               <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => onView(record)} />
             </Tooltip>
-            {canEdit && record.status === 'in_progress' && (
+            {canCompleteConstructionWork(record, { canEdit }) && (
               <Popconfirm
                 title="Xác nhận hoàn thành"
                 description="Đánh dấu công việc thi công này là hoàn thành?"
@@ -289,7 +292,7 @@ const ConstructionWorkList = ({
                 </Tooltip>
               </Popconfirm>
             )}
-            {canMutateConstructionWork(record, { canEdit, isProjectManager }) &&
+            {canMutateConstructionWork(record, { canEdit, canDelete, isProjectManager: isPm }) &&
               record.status === 'completed' &&
               !record.converted_to_warranty && (
               <Tooltip title="Chuyển bảo hành">
@@ -302,7 +305,7 @@ const ConstructionWorkList = ({
                 />
               </Tooltip>
             )}
-            {canMutateConstructionWork(record, { canEdit, isProjectManager }) && (
+            {canMutateConstructionWork(record, { canEdit, canDelete, isProjectManager: isPm }) && (
             <Tooltip title="Chỉnh sửa">
               <Button type="link" size="small" icon={<EditOutlined />} onClick={() => onEdit(record)} />
             </Tooltip>
@@ -324,7 +327,7 @@ const ConstructionWorkList = ({
         ),
       },
     ],
-    [users, pagination.current, pagination.pageSize, onView, onEdit, onDelete, onComplete, onConvertToWarranty, onOpenDocuments, canEdit, canDelete, isProjectManager]
+    [users, pagination.current, pagination.pageSize, onView, onEdit, onDelete, onComplete, onConvertToWarranty, onOpenDocuments, canEdit, canDelete, isPm]
   )
 
   const pageData = useMemo(() => {

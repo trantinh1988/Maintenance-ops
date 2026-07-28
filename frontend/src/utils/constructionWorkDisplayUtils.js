@@ -291,9 +291,19 @@ export function countByStatus(items, statusKey = 'status') {
   }, {})
 }
 
-/** project_manager không được sửa hạng mục đã hoàn thành */
-export function canMutateConstructionWork(work, { canEdit = true, isProjectManager = false } = {}) {
+/** project_manager (hoặc role edit nhưng không delete) không được sửa hạng mục đã hoàn thành */
+export function canMutateConstructionWork(
+  work,
+  { canEdit = true, canDelete = true, isProjectManager = false } = {}
+) {
   if (!canEdit || !work) return false
-  if (isProjectManager && work.status === 'completed') return false
+  const lockAfterComplete = isProjectManager || (canEdit && !canDelete)
+  if (lockAfterComplete && work.status === 'completed') return false
   return true
+}
+
+/** Cho phép xác nhận hoàn thành khi còn pending / in_progress */
+export function canCompleteConstructionWork(work, { canEdit = true } = {}) {
+  if (!canEdit || !work) return false
+  return work.status === 'pending' || work.status === 'in_progress'
 }
