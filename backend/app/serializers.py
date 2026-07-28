@@ -1314,6 +1314,25 @@ class PersonnelTaskSerializer(serializers.ModelSerializer):
             existing_leader = getattr(self.instance, 'leader_id', None) if self.instance else None
             if leader_id and leader_id != existing_leader:
                 assert_users_assignable([leader_id], field='leader')
+
+        # Công việc sự cố phải gắn phiếu Incident (tránh orphan lệch Tổng quan / Lịch).
+        work_type = attrs.get('work_type')
+        if work_type is None and self.instance is not None:
+            work_type = self.instance.work_type
+        if work_type == 'incident':
+            if 'incident' in attrs:
+                incident = attrs.get('incident')
+            elif self.instance is not None:
+                incident = self.instance.incident_id
+            else:
+                incident = None
+            if not incident:
+                raise serializers.ValidationError({
+                    'incident': (
+                        'Công việc sự cố phải gắn phiếu Sự cố. '
+                        'Hãy phân công từ trang Sự cố, không tạo task sự cố độc lập.'
+                    ),
+                })
         return attrs
 
     class Meta:

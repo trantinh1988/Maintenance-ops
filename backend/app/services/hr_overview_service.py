@@ -524,10 +524,13 @@ class HROverviewService:
         )
 
         # 1) PersonnelTask
+        # Sự cố: chỉ PT gắn phiếu Incident (khớp Lịch công tác). Orphan/test
+        # work_type=incident không có incident_id không được đếm vào Ngoài CT.
         pt_list = list(
             PersonnelTask.objects
             .filter(from_execution_plan=False)
             .exclude(status__in=['cancelled', 'deleted', 'inactive', 'paused'])
+            .exclude(work_type='incident', incident_id__isnull=True)
             .filter(execution_date__isnull=False)
             .filter(
                 Q(execution_date__lte=pad_end)
@@ -627,27 +630,52 @@ class HROverviewService:
                 for uid in day_emps:
                     _add_assignment(result, day, uid, building_name, cw.status, is_ot=is_ot)
 
-        # 3) Repair at_site
-        repair_qs = Repair.objects.filter(repair_location='at_site').exclude(
-            status__in=['cancelled', 'paused'],
-        ).filter(
-            Q(receive_date__isnull=False)
-            & Q(receive_date__lte=pad_end)
-            & (Q(actual_return_date__isnull=True) | Q(actual_return_date__gte=pad_start))
-        ).select_related('equipment', 'equipment__building')
+        # 3) Repair at_site — khớp Lịch: ưu tiên RepairDailyStaffing theo ngày;
+        # fallback assigned_to_ids khi chưa có lưới ngày.
+        repair_qs = list(
+            Repair.objects.filter(repair_location='at_site').exclude(
+                status__in=['cancelled', 'paused'],
+            ).filter(
+                Q(receive_date__isnull=False)
+                & Q(receive_date__lte=pad_end)
+                & (
+                    Q(actual_return_date__isnull=True, expected_return_date__isnull=True)
+                    | Q(actual_return_date__gte=pad_start)
+                    | Q(expected_return_date__gte=pad_start)
+                )
+            ).select_related('equipment', 'equipment__building')
+        )
+        repair_ids = [r.id for r in repair_qs]
+        from app.services.repair_daily_staffing import load_daily_user_ids_by_repair_date
+        daily_by_repair = load_daily_user_ids_by_repair_date(repair_ids)
 
-        for repair in repair_qs.iterator(chunk_size=200):
-            emp_ids = [uid for uid in _extract_user_ids(repair.assigned_to_ids) if uid in ky_thuat_ids]
-            if not emp_ids:
+        for repair in repair_qs:
+            pool_ids = [uid for uid in _extract_user_ids(repair.assigned_to_ids) if uid in ky_thuat_ids]
+            day_map = daily_by_repair.get(repair.id) or {}
+            has_daily = bool(day_map)
+            if not pool_ids and not has_daily:
                 continue
             building_name = _repair_building_name(repair) or 'Công trình'
+            range_end = (
+                repair.actual_return_date
+                or repair.expected_return_date
+                or repair.receive_date
+            )
             for day in _iter_days(day_start, day_end):
                 if not _date_in_span(
-                    day, repair.receive_date,
-                    repair.actual_return_date or repair.receive_date,
+                    day, repair.receive_date, range_end,
                     getattr(repair, 'excluded_dates', None),
                     skip_excluded=True,
                 ):
+                    continue
+                if has_daily:
+                    emp_ids = [
+                        uid for uid in day_map.get(day.isoformat(), set())
+                        if uid in ky_thuat_ids
+                    ]
+                else:
+                    emp_ids = pool_ids
+                if not emp_ids:
                     continue
                 is_ot = _day_marked_ot(
                     day,

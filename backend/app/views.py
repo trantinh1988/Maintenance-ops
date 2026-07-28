@@ -6394,6 +6394,16 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         incident_id = data.pop('incident_id', None)
         if incident_id:
             data['incident'] = incident_id
+        if data.get('work_type') == 'incident' and not data.get('incident') and not incident_id:
+            return Response(
+                {
+                    'incident': (
+                        'Công việc sự cố phải gắn phiếu Sự cố. '
+                        'Hãy phân công từ trang Sự cố, không tạo task sự cố độc lập.'
+                    ),
+                },
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
         # Lấy system_type từ sự cố khi tạo task đột xuất (nếu chưa có)
         if incident_id and data.get('work_type') == 'incident' and not data.get('system_type'):
             try:
@@ -6794,6 +6804,21 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         incident_id = data.pop('incident_id', None)
         if incident_id is not None:
             data['incident'] = incident_id
+        effective_work_type = data.get('work_type') or instance.work_type
+        effective_incident = (
+            data['incident'] if 'incident' in data
+            else (incident_id if incident_id is not None else instance.incident_id)
+        )
+        if effective_work_type == 'incident' and not effective_incident:
+            return Response(
+                {
+                    'incident': (
+                        'Công việc sự cố phải gắn phiếu Sự cố. '
+                        'Hãy phân công từ trang Sự cố, không tạo task sự cố độc lập.'
+                    ),
+                },
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
         # Lấy system_type từ sự cố khi cập nhật task đột xuất (nếu chưa có)
         if incident_id and (data.get('work_type') == 'incident' or instance.work_type == 'incident'):
             if not data.get('system_type') and not instance.system_type_id:

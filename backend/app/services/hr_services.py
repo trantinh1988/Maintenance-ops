@@ -981,6 +981,7 @@ class OTSyncService:
             PersonnelTask.objects
             .filter(from_execution_plan=False)
             .exclude(status__in=['cancelled', 'deleted', 'inactive'])
+            .exclude(work_type='incident', incident_id__isnull=True)
             .select_related('building')
             .order_by('pk')
         )
