@@ -2,7 +2,6 @@ import { Drawer, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload
 import { PaperClipOutlined } from '@ant-design/icons'
 import { useMemo } from 'react'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
-import { inferShiftForWorkDate } from '../../assignments/staffingUtils'
 import { mergeAssigneeSelectOptions } from '../../../utils/assigneeSelectOptions'
 
 const { TextArea } = Input
@@ -196,9 +195,6 @@ const ConstructionWorkFormModal = ({
           checked={dailyStaffingChecked}
           onChange={onDailyStaffingChange}
           canEdit
-          defaultShiftForDate={(d) =>
-            inferShiftForWorkDate(d, watchedStartDate, watchedEndDate || watchedStartDate)
-          }
         />
 
         <Form.Item label="Tài liệu đính kèm" style={{ marginBottom: 4, marginTop: 12 }}>

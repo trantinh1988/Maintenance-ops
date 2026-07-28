@@ -292,7 +292,9 @@ def _incident_list_queryset():
 
 
 def _repair_list_queryset():
-    return Repair.objects.select_related('created_by').defer(
+    return Repair.objects.select_related('created_by', 'leader').prefetch_related(
+        'daily_staffing__user',
+    ).defer(
         *REPAIR_LIST_DEFER_FIELDS,
     ).order_by('-receive_date', '-created_at')
 
@@ -3709,8 +3711,8 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     queryset = Repair.objects.select_related(
         'equipment', 'equipment__building', 'equipment__system_type',
-        'created_by', 'linked_incident', 'linked_maintenance'
-    ).all().order_by('-receive_date', '-created_at')
+        'created_by', 'linked_incident', 'linked_maintenance', 'leader',
+    ).prefetch_related('daily_staffing__user').all().order_by('-receive_date', '-created_at')
     serializer_class = RepairSerializer
     permission_classes = [IsAuthenticated]
     parser_classes = (JSONParser, MultiPartParser, FormParser)
@@ -3993,6 +3995,29 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 sync_asset_after_repair_completed(repair)
             except Exception as exc:
                 logger.warning('[repair] sync warehouse asset skipped: %s', exc)
+
+        # Phân công theo ngày (days) + đồng bộ assigned_to_ids
+        if 'days' in request_data or 'assigned_to_ids' in request_data:
+            from app.services.repair_daily_staffing import (
+                apply_days_or_seed_from_assigned_ids,
+                parse_days_payload,
+            )
+            days_raw = request_data.get('days') if 'days' in request_data else None
+            if isinstance(days_raw, list) and len(days_raw) == 1 and isinstance(days_raw[0], str):
+                days_raw = days_raw[0]
+            days_payload = parse_days_payload(days_raw) if 'days' in request_data else None
+            assigned_ids = repair.assigned_to_ids if 'assigned_to_ids' in request_data else None
+            apply_days_or_seed_from_assigned_ids(
+                repair,
+                days=days_payload,
+                assigned_ids=assigned_ids,
+                created_by=self.request.user if getattr(self.request.user, 'is_authenticated', False) else None,
+            )
+            repair.refresh_from_db()
+            # Prefetch cũ sẽ lệch sau khi ghi lại daily staffing
+            cache = getattr(repair, '_prefetched_objects_cache', None)
+            if isinstance(cache, dict):
+                cache.pop('daily_staffing', None)
 
     @action(detail=True, methods=['get'], url_path=r'image/(?P<field>[^/.]+)')
     def serve_image(self, request, pk=None, field=None):

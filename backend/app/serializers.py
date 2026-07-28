@@ -1811,6 +1811,8 @@ class RepairListSerializer(serializers.ModelSerializer):
     """Serializer nhẹ cho list — không trả ảnh / báo cáo kỹ thuật."""
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
     assigned_to_names = serializers.SerializerMethodField()
+    leader_name = serializers.CharField(source='leader.full_name', read_only=True, allow_null=True)
+    daily_staffing = serializers.SerializerMethodField()
 
     class Meta:
         model = Repair
@@ -1823,7 +1825,10 @@ class RepairListSerializer(serializers.ModelSerializer):
             'excluded_dates', 'excluded_date_notes',
             'overtime_dates', 'overtime_date_notes',
             'linked_incident', 'linked_maintenance', 'description', 'status',
-            'assigned_to_ids', 'assigned_to_names', 'created_at', 'updated_at', 'created_by',
+            'assigned_to_ids', 'assigned_to_names',
+            'leader', 'leader_name',
+            'daily_staffing',
+            'created_at', 'updated_at', 'created_by',
             'created_by_name',
         ]
         read_only_fields = fields
@@ -1831,6 +1836,13 @@ class RepairListSerializer(serializers.ModelSerializer):
     def get_assigned_to_names(self, obj):
         users_map = self.context.get('users_map') or {}
         return _names_from_users_map(users_map, obj.assigned_to_ids or [])
+
+    def get_daily_staffing(self, obj):
+        from app.services.repair_daily_staffing import serialize_daily_staffing_compact
+        rows = None
+        if hasattr(obj, '_prefetched_objects_cache') and 'daily_staffing' in obj._prefetched_objects_cache:
+            rows = list(obj.daily_staffing.all())
+        return serialize_daily_staffing_compact(obj, rows=rows)
 
 
 REPAIR_IMAGE_FIELD_NAMES = (
@@ -1854,6 +1866,8 @@ def _repair_image_file_exists(instance, field_name):
 class RepairSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
     assigned_to_names = serializers.SerializerMethodField()
+    leader_name = serializers.CharField(source='leader.full_name', read_only=True, allow_null=True)
+    daily_staffing = serializers.SerializerMethodField()
 
     class Meta:
         model = Repair
@@ -1871,6 +1885,13 @@ class RepairSerializer(serializers.ModelSerializer):
         User = get_user_model()
         users = User.objects.filter(id__in=ids)
         return [u.full_name for u in users]
+
+    def get_daily_staffing(self, obj):
+        from app.services.repair_daily_staffing import serialize_daily_staffing_compact
+        rows = None
+        if hasattr(obj, '_prefetched_objects_cache') and 'daily_staffing' in obj._prefetched_objects_cache:
+            rows = list(obj.daily_staffing.all())
+        return serialize_daily_staffing_compact(obj, rows=rows)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -1969,6 +1990,23 @@ class RepairSerializer(serializers.ModelSerializer):
                     data['assigned_to_ids'] = [int(val)]
                 except (ValueError, TypeError):
                     data['assigned_to_ids'] = []
+
+        # FormData: leader rỗng → null; alias leader_id
+        if hasattr(data, 'get'):
+            if 'leader' in data or 'leader_id' in data:
+                if not hasattr(data, '_mutable') or not data._mutable:
+                    data = data.copy()
+                    if hasattr(data, '_mutable'):
+                        data._mutable = True
+                raw_leader = data.get('leader', data.get('leader_id'))
+                if raw_leader is None or raw_leader == '' or (
+                    isinstance(raw_leader, list) and (not raw_leader or raw_leader[0] in (None, ''))
+                ):
+                    data['leader'] = None
+                elif isinstance(raw_leader, list):
+                    data['leader'] = raw_leader[0]
+                else:
+                    data['leader'] = raw_leader
         
         return super().to_internal_value(data)
 

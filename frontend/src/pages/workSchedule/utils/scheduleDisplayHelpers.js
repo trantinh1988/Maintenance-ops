@@ -69,9 +69,19 @@ export function getScheduleTimeParts(record) {
   const end = endDt ? dayjs(endDt) : null
   const timeLabel =
     start?.isValid()
-      ? `${start.format('HH:mm')}${end?.isValid() ? `–${end.format('HH:mm')}` : ''}`
+      ? `${start.format('HH:mm')}${end?.isValid() ? `-${end.format('HH:mm')}` : ''}`
       : null
-  const fullLabel = formatDateRange(startDt || date, endDt)
+
+  let fullLabel = dateLabel
+  if (hasTime && start?.isValid()) {
+    if (end?.isValid() && start.isSame(end, 'day')) {
+      fullLabel = `${start.format('DD/MM/YYYY')} | ${start.format('HH:mm')}-${end.format('HH:mm')}`
+    } else if (end?.isValid()) {
+      fullLabel = formatDateRange(startDt, endDt)
+    } else {
+      fullLabel = start.format('DD/MM/YYYY HH:mm')
+    }
+  }
   return { dateLabel, timeLabel, fullLabel }
 }
 

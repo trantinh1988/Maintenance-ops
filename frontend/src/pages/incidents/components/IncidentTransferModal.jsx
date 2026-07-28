@@ -24,7 +24,6 @@ import {
   seedCheckedForRange,
   unionUserIdsFromChecked,
   pruneCheckedToDates,
-  inferShiftForWorkDate,
 } from '../../assignments/staffingUtils'
 import {
   mergeAssigneeSelectOptions,
@@ -82,7 +81,7 @@ export default function IncidentTransferModal({
 
     const cols = enumerateTaskDates(start, end || start)
     setDailyStaffingChecked(
-      seedCheckedForRange(userIds, cols, (d) => inferShiftForWorkDate(d, start, end || start)),
+      seedCheckedForRange(userIds, cols),
     )
 
     if (!incident?.id) return
@@ -246,9 +245,6 @@ export default function IncidentTransferModal({
             checked={dailyStaffingChecked}
             onChange={setDailyStaffingChecked}
             canEdit={!busy}
-            defaultShiftForDate={(d) =>
-              inferShiftForWorkDate(d, executionStart, executionEnd || executionStart)
-            }
           />
 
           <Form.Item name="reason" label="Ghi chú phân công" style={{ marginTop: 16 }}>

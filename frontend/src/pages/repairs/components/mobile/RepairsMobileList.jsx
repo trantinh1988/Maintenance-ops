@@ -1,10 +1,18 @@
 import { Button, Empty, Popconfirm, Tag } from 'antd'
-import { DeleteOutlined, HomeOutlined, ToolOutlined } from '@ant-design/icons'
+import { CheckOutlined, DeleteOutlined, HomeOutlined, ToolOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { colorRepairStatus, labelRepairStatus } from '../../../../constants/incidentRepairLabels'
 
-const RepairsMobileList = ({ items = [], canDelete, onOpen, onDelete, getTitle }) => {
+const RepairsMobileList = ({
+  items = [],
+  canEdit = false,
+  canDelete,
+  onOpen,
+  onComplete,
+  onDelete,
+  getTitle,
+}) => {
   if (!items.length) {
     return <Empty description="Không có dữ liệu sửa chữa" image={Empty.PRESENTED_IMAGE_SIMPLE} />
   }
@@ -30,6 +38,19 @@ const RepairsMobileList = ({ items = [], canDelete, onOpen, onDelete, getTitle }
                 <Button type="text" size="small" onClick={() => onOpen?.(record)}>
                   Mở phiếu
                 </Button>
+                {canEdit && status === 'in_progress' && (
+                  <Popconfirm
+                    title="Xác nhận hoàn thành"
+                    description="Đánh dấu phiếu sửa chữa này là hoàn thành?"
+                    onConfirm={() => onComplete?.(record)}
+                    okText="Hoàn thành"
+                    cancelText="Hủy"
+                  >
+                    <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: '#52c41a' }}>
+                      Hoàn thành
+                    </Button>
+                  </Popconfirm>
+                )}
                 {canDelete && (
                   <Popconfirm title="Xóa phiếu sửa chữa?" onConfirm={() => onDelete?.(record)} okType="danger">
                     <Button type="text" size="small" danger icon={<DeleteOutlined />}>
@@ -62,6 +83,11 @@ const RepairsMobileList = ({ items = [], canDelete, onOpen, onDelete, getTitle }
                     : ''}
               </span>
             </div>
+            {Array.isArray(record.assigned_to_names) && record.assigned_to_names.filter(Boolean).length > 0 && (
+              <div className="mnt-m-card-subtitle" style={{ marginTop: 4 }}>
+                NV: {record.assigned_to_names.filter(Boolean).join(', ')}
+              </div>
+            )}
           </MaintenanceMobileCard>
         )
       })}

@@ -317,24 +317,29 @@ const WorkSchedule = () => {
           const names = r.assigned_to_names || []
           const assignments = ids.map((userId, i) => ({
             user_id: userId,
-            user_name: names[i] || null
+            user_name: names[i] || null,
+            shift: null,
           }))
           
           const buildingName = r.building_name || (r.equipment?.building_name) || (r.equipment?.building?.name) || null
+          const rangeEnd = r.actual_return_date || r.expected_return_date || r.receive_date
           
           return {
             id: `repair_${r.id}`,
-            execution_date: r.actual_return_date || r.receive_date,
-            end_date: r.actual_return_date || r.receive_date,
+            execution_date: r.receive_date,
+            end_date: rangeEnd,
+            incident_execution_datetime: r.receive_date,
+            incident_end_datetime: rangeEnd,
             building_name: buildingName,
             system_type_name: r.system_type_name || (r.equipment?.system_type_name) || (r.equipment?.system_type?.name) || null,
             so_thu_tu_dot: null,
             assignments,
+            daily_staffing: r.daily_staffing || null,
             status: r.status,
             work_type: 'repair',
             source: 'repair',
-            leader_name: null,
-            leader_id: null,
+            leader_name: r.leader_name || null,
+            leader_id: r.leader || r.leader_id || null,
           }
         })
         

@@ -79,6 +79,11 @@ export function formatScheduleExportCell(col, item, rowIndex) {
       (startDt || endDt) &&
       (String(startDt || '').includes('T') || String(endDt || '').includes('T'))
     if (hasTime) {
+      const start = startDt ? dayjs(startDt) : null
+      const end = endDt ? dayjs(endDt) : null
+      if (start?.isValid() && end?.isValid() && start.isSame(end, 'day')) {
+        return `${start.format('DD/MM/YYYY')} | ${start.format('HH:mm')}-${end.format('HH:mm')}`
+      }
       return formatDateRange(startDt || value, endDt)
     }
     return value ? dayjs(value).format('DD/MM/YYYY') : '—'

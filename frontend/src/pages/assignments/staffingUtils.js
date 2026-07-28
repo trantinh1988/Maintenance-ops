@@ -185,21 +185,26 @@ export const daysToCheckedMap = (days = [], { rangeStart, rangeEnd } = {}) => {
 }
 
 /**
- * Seed ca mặc định cho mọi ngày trong khoảng.
- * defaultShiftOrFn: string | (dateStr) => shift
+ * Seed hàng NV trên lưới.
+ * - Không truyền defaultShiftOrFn / truyền null: ô ngày để trống.
+ * - Truyền string | (dateStr) => shift: gán ca cho mọi ngày trong khoảng.
  */
-export const seedCheckedForRange = (userIds, dateColumns, defaultShiftOrFn = SHIFT_FULL) => {
+export const seedCheckedForRange = (userIds, dateColumns, defaultShiftOrFn = null) => {
   const map = new Map()
   ;(userIds || []).forEach((uid) => {
     const id = Number(uid)
+    if (!Number.isFinite(id)) return
     const dateMap = new Map()
-    ;(dateColumns || []).forEach((d) => {
-      const shift =
-        typeof defaultShiftOrFn === 'function'
-          ? normalizeShift(defaultShiftOrFn(d))
-          : normalizeShift(defaultShiftOrFn)
-      dateMap.set(d, shift)
-    })
+    if (defaultShiftOrFn != null) {
+      ;(dateColumns || []).forEach((d) => {
+        const raw =
+          typeof defaultShiftOrFn === 'function'
+            ? defaultShiftOrFn(d)
+            : defaultShiftOrFn
+        const shift = normalizeShift(raw, null)
+        if (shift) dateMap.set(d, shift)
+      })
+    }
     map.set(id, dateMap)
   })
   return map

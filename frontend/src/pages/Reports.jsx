@@ -1089,7 +1089,8 @@ const Reports = () => {
               const names = r.assigned_to_names || []
               const assignments = ids.map((userId, i) => ({
                 user_id: userId,
-                user_name: names[i] || (users.find(u => u.id === userId)?.full_name) || null
+                user_name: names[i] || (users.find(u => u.id === userId)?.full_name) || null,
+                shift: null,
               }))
               const buildingName = r.building_name || (r.equipment?.building_name) || (r.equipment?.building?.name) || null
               const repairNotes = r.overtime_date_notes && typeof r.overtime_date_notes === 'object'
@@ -1100,24 +1101,27 @@ const Reports = () => {
                 repairNotes,
                 scheduleConfig,
               )
+              const rangeEnd = r.actual_return_date || r.expected_return_date || r.receive_date
               return {
                 id: `repair_${r.id}`,
                 execution_date: r.receive_date,
-                end_date: r.actual_return_date || r.receive_date,
+                end_date: rangeEnd,
                 incident_execution_datetime: r.receive_date,
-                incident_end_datetime: r.actual_return_date || r.receive_date,
+                incident_end_datetime: rangeEnd,
                 building_name: buildingName,
                 system_type_name: r.system_type_name || (r.equipment?.system_type_name) || (r.equipment?.system_type?.name) || null,
                 so_thu_tu_dot: null,
+                repair_description: r.description || null,
                 assignments,
+                daily_staffing: r.daily_staffing || null,
                 status: r.status,
                 work_type: 'repair',
                 building: null,
                 building_id: r.equipment?.building || null,
                 system_type_id: r.equipment?.system_type || null,
                 source: 'repair',
-                leader_name: null,
-                leader_id: null,
+                leader_name: r.leader_name || null,
+                leader_id: r.leader || r.leader_id || null,
                 overtime_dates: repairOvertimeDates,
                 overtime_date_notes: repairNotes,
                 excluded_dates: r.excluded_dates || [],
@@ -2095,9 +2099,20 @@ const Reports = () => {
             const startDt = record.incident_execution_datetime || (showTime ? record.execution_date : null)
             const endDt = record.incident_end_datetime || (showTime ? record.end_date : null)
             const hasTime = showTime && (startDt || endDt) && (String(startDt || '').includes('T') || String(endDt || '').includes('T'))
-            const dateLabel = hasTime
-              ? formatDateRange(startDt || date, endDt)
-              : dayjs(date).format('DD/MM/YYYY')
+            let dateLabel
+            if (!hasTime) {
+              dateLabel = dayjs(date).format('DD/MM/YYYY')
+            } else {
+              const start = startDt ? dayjs(startDt) : null
+              const end = endDt ? dayjs(endDt) : null
+              if (start?.isValid() && end?.isValid() && start.isSame(end, 'day')) {
+                dateLabel = `${start.format('DD/MM/YYYY')} | ${start.format('HH:mm')}-${end.format('HH:mm')}`
+              } else if (start?.isValid() || end?.isValid()) {
+                dateLabel = formatDateRange(startDt || date, endDt)
+              } else {
+                dateLabel = dayjs(date).format('DD/MM/YYYY')
+              }
+            }
             const content = hasManualOvertimeAssignment(record) ? (
               <Space size={4}>
                 <span style={CELL_NOWRAP}>{dateLabel}</span>

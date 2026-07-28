@@ -2045,11 +2045,19 @@ class Repair(models.Model):
     # Trạng thái
     status = models.CharField(max_length=50, default='received', db_index=True, choices=STATUS_CHOICES)
     
-    # Người xử lý (1 hoặc nhiều người)
+    # Người xử lý (1 hoặc nhiều người) — pool đồng bộ từ phân công theo ngày
     assigned_to_ids = models.JSONField(
         default=list, 
         blank=True, 
         help_text='Danh sách ID người xử lý [1, 2, 3]'
+    )
+    leader = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='led_repairs',
+        help_text='Người phụ trách (tuỳ chọn)',
     )
     
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
@@ -2072,6 +2080,7 @@ class Repair(models.Model):
             models.Index(fields=['status', 'receive_date'], name='repairs_status_receive_idx'),
             models.Index(fields=['status', 'warranty_status'], name='repairs_status_warranty_idx'),
             models.Index(fields=['created_by_id'], name='repairs_created_by_idx'),
+            models.Index(fields=['leader_id'], name='repairs_leader_idx'),
         ]
         ordering = ['-receive_date', '-created_at']
 
@@ -2114,6 +2123,62 @@ class Repair(models.Model):
             self.warranty_status = self.calculate_warranty_status()
         
         super().save(*args, **kwargs)
+
+
+# =====================================================
+# REPAIR DAILY STAFFING – Phân công NV theo ngày (Sửa chữa)
+# =====================================================
+class RepairDailyStaffing(models.Model):
+    SHIFT_FULL = 'full'
+    SHIFT_AM = 'am'
+    SHIFT_PM = 'pm'
+    SHIFT_CHOICES = [
+        (SHIFT_FULL, 'Full'),
+        (SHIFT_AM, 'Sáng'),
+        (SHIFT_PM, 'Chiều'),
+    ]
+
+    repair = models.ForeignKey(
+        Repair,
+        on_delete=models.CASCADE,
+        related_name='daily_staffing',
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='repair_daily_staffing',
+    )
+    work_date = models.DateField(db_index=True, help_text='Ngày làm việc trên phiếu sửa chữa')
+    shift = models.CharField(
+        max_length=8,
+        choices=SHIFT_CHOICES,
+        default=SHIFT_FULL,
+        db_index=True,
+        help_text='Ca làm: full=1.0, am/pm=0.5',
+    )
+    notes = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_repair_daily_staffing',
+    )
+
+    class Meta:
+        db_table = 'repair_daily_staffing'
+        unique_together = [['repair', 'user', 'work_date']]
+        indexes = [
+            models.Index(fields=['repair_id', 'work_date'], name='rp_daily_repair_date_idx'),
+            models.Index(fields=['user_id', 'work_date'], name='rp_daily_user_date_idx'),
+            models.Index(fields=['repair_id', 'user_id'], name='rp_daily_repair_user_idx'),
+        ]
+        ordering = ['work_date', 'user_id']
+
+    def __str__(self):
+        return f"SC#{self.repair_id} - {self.user.full_name} @ {self.work_date}"
 
 
 # =====================================================

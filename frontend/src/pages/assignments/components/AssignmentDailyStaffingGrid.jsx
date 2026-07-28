@@ -26,7 +26,6 @@ const AssignmentDailyStaffingGrid = ({
   checked,
   onChange,
   canEdit = true,
-  defaultShiftForDate,
 }) => {
   const [extraUserIds, setExtraUserIds] = useState([])
   const [removedUserIds, setRemovedUserIds] = useState([])
@@ -276,18 +275,10 @@ const AssignmentDailyStaffingGrid = ({
               if (id && !extraUserIds.includes(id) && !rowUserIds.includes(id)) {
                 setRemovedUserIds((prev) => prev.filter((x) => x !== id))
                 setExtraUserIds((prev) => [...prev, id])
-                // Seed ca mặc định cho NV mới trên mọi cột ngày
+                // Hàng NV mới: các ô ngày để trống — user tự chọn ca (F/S/C)
                 setChecked((prev) => {
                   const next = new Map(prev)
-                  const dateMap = new Map()
-                  dateColumns.forEach((d) => {
-                    const shift =
-                      typeof defaultShiftForDate === 'function'
-                        ? defaultShiftForDate(d)
-                        : 'full'
-                    dateMap.set(d, shift || 'full')
-                  })
-                  next.set(id, dateMap)
+                  next.set(Number(id), new Map())
                   return next
                 })
               }

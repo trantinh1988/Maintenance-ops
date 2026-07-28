@@ -27,9 +27,6 @@ import {
   EditOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import SundayOvertimeFields from '../../../components/SundayOvertimeFields'
-import { canManageOvertime, normalizeDateList } from '../../../utils/sundayOvertimeUtils'
-import { useAuthStore } from '../../../store/authStore'
 import useIsMobile from '../../../hooks/useIsMobile'
 import {
   colorRepairStatus,
@@ -56,12 +53,43 @@ import {
   mergeAssigneeSelectOptions,
   nameHintsFromIdsAndNames,
 } from '../../../utils/assigneeSelectOptions'
+import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
+import {
+  daysToCheckedMap,
+  enumerateTaskDates,
+  gridToDaysPayload,
+  pruneCheckedToDates,
+  seedCheckedForRange,
+  unionUserIdsFromChecked,
+} from '../../assignments/staffingUtils'
 
 const { TextArea } = Input
 const { Text } = Typography
 
 function statusToStep(status) {
   return STATUS_STEP[status] ?? 0
+}
+
+function hydrateRepairDailyStaffing(source, setChecked) {
+  const start = source?.receive_date ? dayjs(source.receive_date) : null
+  const end = source?.actual_return_date
+    ? dayjs(source.actual_return_date)
+    : source?.expected_return_date
+      ? dayjs(source.expected_return_date)
+      : start
+  const dateCols = enumerateTaskDates(start, end || start)
+  const dailyDays = source?.daily_staffing?.days
+  const hasDaily = Array.isArray(dailyDays) && dailyDays.some(
+    (d) => (d.assignments || []).length > 0 || (d.user_ids || []).length > 0,
+  )
+  if (hasDaily) {
+    setChecked(daysToCheckedMap(dailyDays, { rangeStart: start, rangeEnd: end || start }))
+    return
+  }
+  const ids = Array.isArray(source?.assigned_to_ids) ? source.assigned_to_ids : []
+  setChecked(
+    seedCheckedForRange(ids, dateCols),
+  )
 }
 
 export default function RepairDrawer({
@@ -78,15 +106,16 @@ export default function RepairDrawer({
   saveIntake,
   saveExecution,
 }) {
-  const user = useAuthStore((s) => s.user)
-  const canEditOvertime = canManageOvertime(user)
   const isMobile = useIsMobile()
   const [form] = Form.useForm()
   const isChargeable = Form.useWatch('is_chargeable', form)
-  const repairLocation = Form.useWatch('repair_location', form)
+  const receiveDate = Form.useWatch('receive_date', form)
+  const expectedReturnDate = Form.useWatch('expected_return_date', form)
+  const actualReturnDate = Form.useWatch('actual_return_date', form)
   const [saving, setSaving] = useState(false)
   const [activeStep, setActiveStep] = useState(0)
   const [currentRepair, setCurrentRepair] = useState(null)
+  const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
   // Cho phép mở khóa để sửa phiếu đã trả (status = returned) khi có sai sót
   const [editingReturned, setEditingReturned] = useState(false)
   const beforeInputRef = useRef(null)
@@ -101,6 +130,39 @@ export default function RepairDrawer({
   // Phiếu đã trả: chỉ mở khóa form khi người dùng bấm "Chỉnh sửa"
   const readOnly = !canEdit || isCancelled || (isReturned && !editingReturned)
   const workflowStep = isCreate ? 0 : statusToStep(status)
+
+  const staffingEndDate = actualReturnDate || expectedReturnDate || receiveDate
+
+  const leaderSelectedId =
+    currentRepair?.leader ??
+    currentRepair?.leader_id ??
+    repair?.leader ??
+    repair?.leader_id ??
+    null
+  const leaderSelectedName = currentRepair?.leader_name || repair?.leader_name || ''
+
+  const formUsers = useMemo(() => {
+    const byId = new Map((users || []).map((u) => [Number(u.id), u]))
+    const addGhost = (id, name) => {
+      const uid = Number(id)
+      if (!Number.isFinite(uid) || byId.has(uid)) return
+      byId.set(uid, {
+        id: uid,
+        full_name: `${name || `NV #${uid}`} (Đã nghỉ)`,
+        is_terminated: true,
+        status: 'inactive',
+      })
+    }
+    const ids = currentRepair?.assigned_to_ids || repair?.assigned_to_ids || []
+    const names = currentRepair?.assigned_to_names || repair?.assigned_to_names || []
+    ids.forEach((id, idx) => addGhost(id, names[idx]))
+    const leaderId = currentRepair?.leader || currentRepair?.leader_id || repair?.leader || repair?.leader_id
+    if (leaderId != null) {
+      addGhost(leaderId, currentRepair?.leader_name || repair?.leader_name)
+    }
+    ;(dailyStaffingChecked || new Map()).forEach((_, uid) => addGhost(uid))
+    return Array.from(byId.values())
+  }, [users, currentRepair, repair, dailyStaffingChecked])
 
   const fillFormFromRepair = (source) => {
     const { title, details } = splitRepairDescription(source.description || '')
@@ -123,14 +185,14 @@ export default function RepairDrawer({
       expected_return_date: source.expected_return_date
         ? dayjs(source.expected_return_date)
         : null,
-      overtime_dates: normalizeDateList(source.overtime_dates),
-      assigned_to_ids: Array.isArray(source.assigned_to_ids) ? source.assigned_to_ids : [],
+      leader_id: source.leader || source.leader_id || undefined,
       technical_report: source.technical_report || '',
       actual_return_date: source.actual_return_date
         ? dayjs(source.actual_return_date)
         : null,
       actual_cost: source.actual_cost != null ? parseFloat(source.actual_cost) : null,
     })
+    hydrateRepairDailyStaffing(source, setDailyStaffingChecked)
   }
 
   const cancelEditingReturned = () => {
@@ -144,6 +206,7 @@ export default function RepairDrawer({
     images.clearImages()
     if (!repair) {
       setCurrentRepair(null)
+      setDailyStaffingChecked(new Map())
       form.resetFields()
       form.setFieldsValue({
         warranty_status: 'unknown',
@@ -159,6 +222,14 @@ export default function RepairDrawer({
     if (repair.id) images.loadServerImages(repair)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, repair])
+
+  // Đổi khoảng ngày → giữ tick trong giao khoảng mới
+  useEffect(() => {
+    if (!open || isCreate) return
+    const cols = enumerateTaskDates(receiveDate, staffingEndDate || receiveDate)
+    if (!cols.length) return
+    setDailyStaffingChecked((prev) => pruneCheckedToDates(prev, cols))
+  }, [open, isCreate, receiveDate, staffingEndDate])
 
   const stepItems = useMemo(
     () => [
@@ -194,14 +265,6 @@ export default function RepairDrawer({
       description: joinRepairDescription(values.title, values.description),
     }
     if (statusOverride) payload.status = statusOverride
-    // Chỉ gửi estimated lúc tiếp nhận — không ghi đè actual_cost
-    if (
-      canEditOvertime &&
-      values.repair_location === 'at_site' &&
-      Array.isArray(values.overtime_dates)
-    ) {
-      payload.overtime_dates = normalizeDateList(values.overtime_dates)
-    }
     return payload
   }
 
@@ -213,8 +276,20 @@ export default function RepairDrawer({
         values.actual_return_date.format('YYYY-MM-DDTHH:mm:ss'),
       )
     }
-    const ids = values.assigned_to_ids || []
-    formData.append('assigned_to_ids', JSON.stringify(Array.isArray(ids) ? ids : []))
+    const leaderId = values.leader_id
+    formData.append('leader', leaderId != null && leaderId !== '' ? String(leaderId) : '')
+
+    const staffingStart = values.receive_date || receiveDate
+    const staffingEnd =
+      values.actual_return_date || values.expected_return_date || staffingEndDate || staffingStart
+    const dateCols = enumerateTaskDates(staffingStart, staffingEnd || staffingStart)
+    const staffingUserIds = unionUserIdsFromChecked(dailyStaffingChecked)
+    const staffingDays = gridToDaysPayload(dateCols, staffingUserIds, dailyStaffingChecked)
+      .filter((day) => (day.user_ids || []).length > 0)
+
+    formData.append('assigned_to_ids', JSON.stringify(staffingUserIds))
+    formData.append('days', JSON.stringify(staffingDays))
+
     if (currentRepair?.is_chargeable || values.is_chargeable) {
       const actualCost = parseCost(values.actual_cost)
       if (actualCost != null) formData.append('actual_cost', String(actualCost))
@@ -268,7 +343,10 @@ export default function RepairDrawer({
         const updated = await saveExecution(currentRepair.id, formData)
         images.revokeLocalPreviews(beforeFilesToSend, afterFilesToSend)
         setCurrentRepair(updated)
-        if (updated) await images.loadServerImages(updated)
+        if (updated) {
+          hydrateRepairDailyStaffing(updated, setDailyStaffingChecked)
+          await images.loadServerImages(updated)
+        }
         if (nextStatus) {
           message.success(
             cancel
@@ -516,14 +594,6 @@ export default function RepairDrawer({
                 </Col>
               </Row>
 
-              {repairLocation === 'at_site' && (
-                <SundayOvertimeFields
-                  canEdit={canEditOvertime && !readOnly}
-                  startField="receive_date"
-                  endField="expected_return_date"
-                />
-              )}
-
               <Row gutter={12} align="middle">
                 <Col span={8}>
                   <Form.Item name="is_chargeable" label="Tính phí" valuePropName="checked">
@@ -597,24 +667,34 @@ export default function RepairDrawer({
               <Text strong style={{ display: 'block', marginBottom: 12 }}>
                 ② Thực hiện sửa chữa
               </Text>
-              <Form.Item name="assigned_to_ids" label="Người xử lý">
+              <Form.Item name="leader_id" label="Người phụ trách">
                 <Select
-                  mode="multiple"
                   allowClear
                   showSearch
                   optionFilterProp="label"
-                  placeholder="Chọn kỹ thuật viên"
+                  placeholder="Chọn người phụ trách (tuỳ chọn)"
                   options={mergeAssigneeSelectOptions(
                     users,
-                    repair?.assigned_to_ids || [],
+                    leaderSelectedId != null ? [leaderSelectedId] : [],
                     nameHintsFromIdsAndNames(
-                      repair?.assigned_to_ids || [],
-                      repair?.assigned_to_names || [],
+                      leaderSelectedId != null ? [leaderSelectedId] : [],
+                      leaderSelectedName ? [leaderSelectedName] : [],
                     ),
                   )}
                 />
               </Form.Item>
-              <Form.Item name="technical_report" label="Báo cáo kỹ thuật">
+
+              <AssignmentDailyStaffingGrid
+                key={currentRepair?.id ? `repair-${currentRepair.id}` : 'repair-new'}
+                startDate={receiveDate}
+                endDate={staffingEndDate || receiveDate}
+                users={formUsers}
+                checked={dailyStaffingChecked}
+                onChange={setDailyStaffingChecked}
+                canEdit={!readOnly}
+              />
+
+              <Form.Item name="technical_report" label="Báo cáo kỹ thuật" style={{ marginTop: 16 }}>
                 <TextArea rows={4} placeholder="Nguyên nhân / cách xử lý" />
               </Form.Item>
               <RepairImagesSection

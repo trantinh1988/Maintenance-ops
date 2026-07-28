@@ -19,6 +19,7 @@ from app.models import (
     PersonnelTask,
     PersonnelTaskDailyStaffing,
     Repair,
+    RepairDailyStaffing,
     User,
     UserBuildingAssignment,
 )
@@ -529,19 +530,53 @@ def _collect_construction_items(day: date) -> List[dict]:
 
 def _collect_repair_items(day: date) -> List[dict]:
     day_start, day_end = _day_bounds(day)
+    day_str = day.isoformat()
+
+    # Khoảng hiệu lực: receive → actual_return | expected_return | receive
+    from django.db.models.functions import Coalesce
+
     qs = (
-        Repair.objects.filter(
-            repair_location='at_site',
-            receive_date__gte=day_start,
-            receive_date__lte=day_end,
-        )
+        Repair.objects.filter(repair_location='at_site')
         .exclude(status__in=['cancelled'])
-        .select_related('equipment', 'equipment__building', 'equipment__system_type')
-        .order_by('-receive_date')[:100]
+        .annotate(
+            effective_end=Coalesce(
+                'actual_return_date',
+                'expected_return_date',
+                'receive_date',
+            )
+        )
+        .filter(receive_date__lte=day_end, effective_end__gte=day_start)
+        .select_related(
+            'equipment',
+            'equipment__building',
+            'equipment__system_type',
+            'leader',
+        )
+        .order_by('-receive_date')[:300]
     )
     repairs = list(qs)
     if not repairs:
         return []
+
+    repair_ids = [r.id for r in repairs]
+    from app.services.repair_daily_staffing import load_daily_user_ids_by_repair_date
+
+    daily_by_repair = load_daily_user_ids_by_repair_date(repair_ids)
+    repairs_with_daily = {rid for rid, days in daily_by_repair.items() if days}
+
+    today_staffing: Dict[int, List[dict]] = defaultdict(list)
+    for row in RepairDailyStaffing.objects.filter(
+        repair_id__in=repair_ids,
+        work_date=day,
+    ).select_related('user'):
+        name = ''
+        if row.user_id and row.user:
+            name = (row.user.full_name or row.user.username or '').strip()
+        today_staffing[row.repair_id].append({
+            'user_id': row.user_id,
+            'user_name': name or f'User {row.user_id}',
+            'shift': row.shift or 'full',
+        })
 
     needed_ids: Set[int] = set()
     for r in repairs:
@@ -551,23 +586,43 @@ def _collect_repair_items(day: date) -> List[dict]:
             except (TypeError, ValueError):
                 pass
     names = _load_user_names(needed_ids)
-    day_str = day.isoformat()
     items: List[dict] = []
 
     for r in repairs:
-        ids = []
-        for uid in (r.assigned_to_ids or []):
-            try:
-                ids.append(int(uid))
-            except (TypeError, ValueError):
-                pass
-        if not ids:
+        excluded = _excluded_set(getattr(r, 'excluded_dates', None))
+        if day_str in excluded:
             continue
 
-        users = [
-            {'user_id': uid, 'user_name': names.get(uid) or f'User {uid}', 'shift': None}
-            for uid in ids
-        ]
+        start_d = _to_local_date(r.receive_date)
+        end_d = (
+            _to_local_date(r.actual_return_date)
+            or _to_local_date(r.expected_return_date)
+            or start_d
+        )
+        if not start_d or day < start_d or (end_d and day > end_d):
+            continue
+
+        if r.id in repairs_with_daily:
+            users = list(today_staffing.get(r.id) or [])
+        else:
+            ids = []
+            for uid in (r.assigned_to_ids or []):
+                try:
+                    ids.append(int(uid))
+                except (TypeError, ValueError):
+                    pass
+            users = [
+                {
+                    'user_id': uid,
+                    'user_name': names.get(uid) or f'User {uid}',
+                    'shift': None,
+                }
+                for uid in ids
+            ]
+
+        if not users:
+            continue
+
         building_name = (
             r.building_name
             or (r.equipment.building.name if r.equipment_id and r.equipment and r.equipment.building_id else None)
@@ -581,13 +636,13 @@ def _collect_repair_items(day: date) -> List[dict]:
                 else None
             )
         )
-        start_iso = _iso(r.receive_date)
-        end_iso = _iso(r.actual_return_date or r.receive_date)
+        range_end = r.actual_return_date or r.expected_return_date or r.receive_date
+        start_iso, end_iso = _day_window(day, r.receive_date, range_end)
         building_id = r.equipment.building_id if r.equipment_id and r.equipment else None
         items.append({
             'id': f'{day_str}|{_building_key(building_id, building_name)}|repair|rp:{r.id}',
             'execution_date': day_str,
-            'end_date': end_iso,
+            'end_date': _iso(range_end) if range_end else day_str,
             'incident_execution_datetime': start_iso,
             'incident_end_datetime': end_iso,
             'building_name': building_name,
@@ -598,8 +653,8 @@ def _collect_repair_items(day: date) -> List[dict]:
             'system_type_names': [system_name] if system_name else [],
             'user_names': users,
             'user_name': _users_display(users),
-            'leader_id': None,
-            'leader_name': None,
+            'leader_id': r.leader_id,
+            'leader_name': r.leader.full_name if r.leader_id and r.leader else None,
             'repair_description': r.description or None,
             'task_refs': [{
                 'source': 'repair',

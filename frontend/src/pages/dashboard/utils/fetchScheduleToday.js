@@ -147,18 +147,20 @@ export async function fetchScheduleToday({ backoffUntilRef } = {}) {
       const assignments = ids.map((userId, i) => ({
         user_id: userId,
         user_name: names[i] || null,
+        shift: null,
       }))
       const buildingName =
         r.building_name ||
         r.equipment?.building_name ||
         r.equipment?.building?.name ||
         null
+      const rangeEnd = r.actual_return_date || r.expected_return_date || r.receive_date
       return {
         id: `repair_${r.id}`,
         execution_date: r.receive_date,
-        end_date: r.actual_return_date || r.receive_date,
+        end_date: rangeEnd,
         incident_execution_datetime: r.receive_date,
-        incident_end_datetime: r.actual_return_date || r.receive_date,
+        incident_end_datetime: rangeEnd,
         building_name: buildingName,
         system_type_name:
           r.system_type_name ||
@@ -168,14 +170,15 @@ export async function fetchScheduleToday({ backoffUntilRef } = {}) {
         so_thu_tu_dot: null,
         repair_description: r.description || null,
         assignments,
+        daily_staffing: r.daily_staffing || null,
         status: r.status,
         work_type: 'repair',
         building: null,
         building_id: r.equipment?.building || null,
         system_type_id: r.equipment?.system_type || null,
         source: 'repair',
-        leader_name: null,
-        leader_id: null,
+        leader_name: r.leader_name || null,
+        leader_id: r.leader || r.leader_id || null,
         overtime_dates: r.overtime_dates || [],
         overtime_date_notes: r.overtime_date_notes || {},
         excluded_dates: r.excluded_dates || [],

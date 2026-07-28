@@ -80,3 +80,11 @@
 .repairs-page-table .col-actions {
   white-space: nowrap;
 }
+
+.repairs-handlers-cell {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}

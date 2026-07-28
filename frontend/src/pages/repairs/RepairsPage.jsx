@@ -26,6 +26,7 @@ import {
   PrinterOutlined,
   FileExcelOutlined,
   FilePdfOutlined,
+  CheckOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseData, getAllPaginatedData } from '../../utils/api'
@@ -411,6 +412,22 @@ const RepairsPage = () => {
     }
   }
 
+  const handleComplete = async (record) => {
+    const id = record?.id
+    if (!id || record.status !== 'in_progress') return
+    try {
+      await api.patch(`/repairs/${id}/`, { status: 'completed' })
+      message.success('Đã xác nhận hoàn thành sửa chữa')
+      fetchRepairs(true, pagination.current, pagination.pageSize, true)
+    } catch (error) {
+      message.error(
+        error.response?.data?.detail ||
+          error.response?.data?.message ||
+          'Lỗi khi xác nhận hoàn thành',
+      )
+    }
+  }
+
   const saveIntake = async (id, payload) => {
     if (id) {
       const res = await api.patch(`/repairs/${id}/`, payload)
@@ -467,7 +484,7 @@ const RepairsPage = () => {
     {
       title: 'STT',
       key: 'stt',
-      width: 52,
+      width: 48,
       align: 'center',
       className: 'col-stt',
       render: (_, __, index) =>
@@ -477,13 +494,14 @@ const RepairsPage = () => {
       title: 'Ngày nhận',
       dataIndex: 'receive_date',
       key: 'receive_date',
-      width: 118,
+      width: 112,
       className: 'col-date',
       render: (d) => (d ? dayjs(d).format('DD/MM/YY HH:mm') : '-'),
     },
     {
       title: 'Phiếu sửa chữa',
       key: 'title',
+      width: '28%',
       ellipsis: true,
       className: 'col-title',
       render: (_, record) => (
@@ -502,7 +520,7 @@ const RepairsPage = () => {
     {
       title: 'Thiết bị',
       key: 'equipment',
-      width: '18%',
+      width: '16%',
       ellipsis: true,
       className: 'col-equipment',
       render: (_, record) => {
@@ -520,7 +538,7 @@ const RepairsPage = () => {
       title: 'Nơi SC',
       dataIndex: 'repair_location',
       key: 'repair_location',
-      width: 108,
+      width: 96,
       align: 'center',
       className: 'col-location',
       render: (loc) => {
@@ -534,10 +552,29 @@ const RepairsPage = () => {
       },
     },
     {
+      title: 'Người xử lý',
+      key: 'handlers',
+      width: '18%',
+      ellipsis: true,
+      className: 'col-handlers',
+      render: (_, record) => {
+        const names = Array.isArray(record.assigned_to_names)
+          ? record.assigned_to_names.filter(Boolean)
+          : []
+        if (!names.length) return <span className="repairs-muted">—</span>
+        const text = names.join(', ')
+        return (
+          <span title={text} className="repairs-handlers-cell">
+            {text}
+          </span>
+        )
+      },
+    },
+    {
       title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
-      width: 128,
+      width: 118,
       align: 'center',
       className: 'col-status',
       render: (status) => (
@@ -547,32 +584,58 @@ const RepairsPage = () => {
     {
       title: '',
       key: 'actions',
-      width: 48,
+      width: 72,
       align: 'center',
       className: 'col-actions',
-      render: (_, record) =>
-        canDelete ? (
-          <Popconfirm
-            title="Xóa phiếu sửa chữa này?"
-            onConfirm={(e) => {
-              e?.stopPropagation?.()
-              handleDelete(record.id)
-            }}
-            onCancel={(e) => e?.stopPropagation?.()}
-            okText="Xóa"
-            cancelText="Hủy"
-          >
-            <Tooltip title="Xóa">
-              <Button
-                type="link"
-                danger
-                icon={<DeleteOutlined />}
-                size="small"
-                onClick={(e) => e.stopPropagation()}
-              />
-            </Tooltip>
-          </Popconfirm>
-        ) : null,
+      render: (_, record) => (
+        <Space size={0} onClick={(e) => e.stopPropagation()}>
+          {canEdit && record.status === 'in_progress' && (
+            <Popconfirm
+              title="Xác nhận hoàn thành"
+              description="Đánh dấu phiếu sửa chữa này là hoàn thành?"
+              onConfirm={(e) => {
+                e?.stopPropagation?.()
+                handleComplete(record)
+              }}
+              onCancel={(e) => e?.stopPropagation?.()}
+              okText="Hoàn thành"
+              cancelText="Hủy"
+            >
+              <Tooltip title="Hoàn thành">
+                <Button
+                  type="link"
+                  size="small"
+                  icon={<CheckOutlined />}
+                  style={{ color: '#52c41a' }}
+                  onClick={(e) => e.stopPropagation()}
+                />
+              </Tooltip>
+            </Popconfirm>
+          )}
+          {canDelete ? (
+            <Popconfirm
+              title="Xóa phiếu sửa chữa này?"
+              onConfirm={(e) => {
+                e?.stopPropagation?.()
+                handleDelete(record.id)
+              }}
+              onCancel={(e) => e?.stopPropagation?.()}
+              okText="Xóa"
+              cancelText="Hủy"
+            >
+              <Tooltip title="Xóa">
+                <Button
+                  type="link"
+                  danger
+                  icon={<DeleteOutlined />}
+                  size="small"
+                  onClick={(e) => e.stopPropagation()}
+                />
+              </Tooltip>
+            </Popconfirm>
+          ) : null}
+        </Space>
+      ),
     },
   ]
 
@@ -747,9 +810,11 @@ const RepairsPage = () => {
             <Spin spinning={loading}>
               <RepairsMobileList
                 items={repairs}
+                canEdit={canEdit}
                 canDelete={canDelete}
                 getTitle={getRepairTitle}
                 onOpen={openRepair}
+                onComplete={handleComplete}
                 onDelete={(record) => handleDelete(record?.id ?? record)}
               />
             </Spin>

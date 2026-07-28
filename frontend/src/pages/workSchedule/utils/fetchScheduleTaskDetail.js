@@ -165,22 +165,55 @@ function fromConstruction(cw) {
   }
 }
 
-function fromRepair(r) {
+function fromRepair(r, scheduleDay = null) {
   const ids = Array.isArray(r.assigned_to_ids) ? r.assigned_to_ids : []
   const names = Array.isArray(r.assigned_to_names) ? r.assigned_to_names : []
-  const user_names = names.length
-    ? names.map((n, i) => ({ user_id: ids[i], user_name: typeof n === 'string' ? n : n?.full_name || '' }))
-    : []
+  const dayKey = scheduleDay
+    ? String(scheduleDay).slice(0, 10)
+    : null
+  const dailyDays = r?.daily_staffing?.days
+  let user_names = []
+  if (Array.isArray(dailyDays) && dailyDays.length) {
+    const dayRow = dayKey
+      ? dailyDays.find((d) => String(d.work_date || '').slice(0, 10) === dayKey)
+      : null
+    const pick = dayRow || dailyDays.find((d) => (d.assignments || []).length || (d.user_ids || []).length)
+    if (pick) {
+      if (Array.isArray(pick.assignments) && pick.assignments.length) {
+        user_names = pick.assignments.map((a) => ({
+          user_id: a.user_id ?? a.id,
+          user_name: a.name || '',
+          shift: a.shift || null,
+        }))
+      } else if (Array.isArray(pick.users) && pick.users.length) {
+        user_names = pick.users.map((u) => ({
+          user_id: u.id,
+          user_name: u.name || '',
+          shift: u.shift || null,
+        }))
+      }
+    }
+  }
+  if (!user_names.length && names.length) {
+    user_names = names.map((n, i) => ({
+      user_id: ids[i],
+      user_name: typeof n === 'string' ? n : n?.full_name || '',
+      shift: null,
+    }))
+  }
+  const rangeEnd = r.actual_return_date || r.expected_return_date || r.receive_date
   return {
     work_type: 'repair',
     source: 'repair',
     task_id: r.id,
     status: r.status,
     execution_date: r.receive_date,
-    end_date: r.actual_return_date || r.expected_return_date,
+    end_date: rangeEnd,
+    incident_execution_datetime: r.receive_date,
+    incident_end_datetime: rangeEnd,
     building_name: r.building_name || null,
-    system_type_names: [],
-    leader_name: null,
+    system_type_names: r.system_type_name ? [r.system_type_name] : [],
+    leader_name: r.leader_name || null,
     user_names,
     repair_code: firstLine(r.description) || r.equipment_name || `#${r.id}`,
     repair_description: r.description || null,
@@ -273,7 +306,7 @@ export async function fetchScheduleTaskDetail(workType, taskId, options = {}) {
 
   if (wt === 'repair') {
     const { data } = await api.get(`/repairs/${id}/`)
-    return fromRepair(data)
+    return fromRepair(data, focusDate || null)
   }
 
   if (wt === 'project') {

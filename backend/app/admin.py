@@ -9,7 +9,7 @@ from .models import (
     ProjectAssignment, ProjectAcceptance,
     UserBuildingAssignment, Alert, PersonnelTask, PersonnelTaskDailyStaffing, WorkLog,
     MaintenanceCycle, MaintenancePlan, MaintenancePlanItem, MaintenanceHistory,
-    Repair, ConstructionWork, ConstructionWorkDailyStaffing,
+    Repair, ConstructionWork, ConstructionWorkDailyStaffing, RepairDailyStaffing,
 )
 
 
@@ -207,6 +207,17 @@ class ConstructionWorkDailyStaffingAdmin(admin.ModelAdmin):
     readonly_fields = ['created_at', 'updated_at']
     show_full_result_count = False
     list_select_related = ['construction_work', 'user']
+
+
+@admin.register(RepairDailyStaffing)
+class RepairDailyStaffingAdmin(admin.ModelAdmin):
+    list_display = ['repair', 'user', 'work_date', 'shift', 'created_at']
+    search_fields = ['user__full_name', 'repair__equipment_name', 'repair__building_name']
+    list_filter = ['work_date', 'shift']
+    raw_id_fields = ['repair', 'user', 'created_by']
+    readonly_fields = ['created_at', 'updated_at']
+    show_full_result_count = False
+    list_select_related = ['repair', 'user']
 
 
 @admin.register(WorkLog)

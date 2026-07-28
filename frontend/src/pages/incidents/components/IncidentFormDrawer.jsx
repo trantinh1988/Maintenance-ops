@@ -41,7 +41,6 @@ import {
   unionUserIdsFromChecked,
   hasAnyDailyAssignment,
   pruneCheckedToDates,
-  inferShiftForWorkDate,
 } from '../../assignments/staffingUtils'
 import {
   mergeAssigneeSelectOptions,
@@ -154,9 +153,7 @@ export default function IncidentFormDrawer({
     if (execStart) {
       const cols = enumerateTaskDates(execStart, execEnd || execStart)
       setDailyStaffingChecked(
-        seedCheckedForRange(selectedIncident.assigned_user_ids || [], cols, (d) =>
-          inferShiftForWorkDate(d, execStart, execEnd),
-        ),
+        seedCheckedForRange(selectedIncident.assigned_user_ids || [], cols),
       )
       api
         .get(`/incidents/${selectedIncident.id}/daily-staffing/`)
@@ -627,7 +624,6 @@ export default function IncidentFormDrawer({
                 checked={dailyStaffingChecked}
                 onChange={setDailyStaffingChecked}
                 canEdit={canEdit}
-                defaultShiftForDate={(d) => inferShiftForWorkDate(d, executionStart, executionEnd || executionStart)}
               />
             </div>
           )}
