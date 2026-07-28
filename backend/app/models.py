@@ -1045,6 +1045,10 @@ class ProjectPhase(models.Model):
     description = models.TextField(blank=True, null=True, help_text='Mô tả giai đoạn')
     order = models.IntegerField(default=0, db_index=True, help_text='Thứ tự giai đoạn')
     weight = models.IntegerField(default=0, help_text='Trọng số (%) để tính tiến độ tổng thể')
+    weight_override = models.BooleanField(
+        default=False,
+        help_text='PM đã sửa trọng số thủ công — các giai đoạn còn lại tự chia phần còn lại',
+    )
     
     start_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày bắt đầu')
     planned_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc dự kiến')
@@ -1113,6 +1117,10 @@ class ProjectItem(models.Model):
     description = models.TextField(blank=True, null=True, help_text='Mô tả hạng mục')
     order = models.IntegerField(default=0, db_index=True, help_text='Thứ tự hạng mục')
     weight = models.IntegerField(default=0, help_text='Trọng số (%) để tính tiến độ giai đoạn')
+    weight_override = models.BooleanField(
+        default=False,
+        help_text='PM đã sửa trọng số thủ công — các hạng mục còn lại tự chia phần còn lại',
+    )
     
     start_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày bắt đầu')
     planned_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc dự kiến')

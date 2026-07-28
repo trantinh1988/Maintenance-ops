@@ -4,7 +4,6 @@ import {
   Drawer,
   Empty,
   InputNumber,
-  Modal,
   Popconfirm,
   Progress,
   Slider,
@@ -352,15 +351,26 @@ const PhaseDetailDrawer = ({
         </div>
       </Drawer>
 
-      {/* ── Progress modal ── */}
-      <Modal
+      {/* ── Progress drawer ── */}
+      <Drawer
         title={progressModal.node ? `Tiến độ — ${progressModal.node.name}` : 'Cập nhật tiến độ'}
         open={progressModal.open}
-        onCancel={() => setProgressModal({ open: false, node: null, value: 0, saving: false })}
-        onOk={saveProgress}
-        okButtonProps={{ loading: progressModal.saving }}
-        okText="Lưu"
-        cancelText="Hủy"
+        onClose={() => setProgressModal({ open: false, node: null, value: 0, saving: false })}
+        width={typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches ? '100%' : 400}
+        destroyOnClose
+        footer={
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button
+              onClick={() => setProgressModal({ open: false, node: null, value: 0, saving: false })}
+              disabled={progressModal.saving}
+            >
+              Hủy
+            </Button>
+            <Button type="primary" loading={progressModal.saving} onClick={saveProgress}>
+              Lưu
+            </Button>
+          </Space>
+        }
       >
         <Slider
           min={0}
@@ -375,7 +385,7 @@ const PhaseDetailDrawer = ({
           value={progressModal.value}
           onChange={(v) => setProgressModal((p) => ({ ...p, value: typeof v === 'number' ? v : 0 }))}
         />
-      </Modal>
+      </Drawer>
     </>
   )
 }

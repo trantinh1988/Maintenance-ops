@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import { formatDateFilterLabel } from '../../components/incidentsRepairs/dateFilterUtils'
 import {
   labelRepairStatus,
   REPAIR_STATUS_LABELS,
@@ -57,12 +58,7 @@ export const normalizeRepairRows = (items = []) => {
 }
 
 export const resolveRepairFilterLabels = ({ filters = {}, operatingYear } = {}) => {
-  let dateRange = null
-  if (filters.start_date || filters.end_date) {
-    const from = filters.start_date ? dayjs(filters.start_date).format('DD/MM/YYYY') : '…'
-    const to = filters.end_date ? dayjs(filters.end_date).format('DD/MM/YYYY') : '…'
-    dateRange = `${from} → ${to}`
-  }
+  const dateRange = formatDateFilterLabel(filters)
   return {
     operatingYear: operatingYear || null,
     dateRange,

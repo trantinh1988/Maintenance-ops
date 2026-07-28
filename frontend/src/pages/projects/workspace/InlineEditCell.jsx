@@ -123,7 +123,6 @@ const InlineEditCell = forwardRef(({
         onClick={(e) => {
           if (quickEdit && isFocused) beginEdit(e)
         }}
-        title="Double-click hoặc Enter để sửa"
       >
         {displayValue ?? value ?? '—'}
       </span>

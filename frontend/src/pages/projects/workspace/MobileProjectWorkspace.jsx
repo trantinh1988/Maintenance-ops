@@ -6,7 +6,6 @@ import {
   FloatButton,
   Input,
   InputNumber,
-  Modal,
   Popconfirm,
   Progress,
   Skeleton,
@@ -14,6 +13,7 @@ import {
   Slider,
   Space,
   Tag,
+  Tooltip,
   message,
 } from 'antd'
 import {
@@ -29,7 +29,7 @@ import {
 } from '@ant-design/icons'
 import { VariableSizeList as List } from 'react-window'
 import dayjs from 'dayjs'
-import { collectExpandableKeys, NODE_TYPES } from './buildWbsTree'
+import { collectExpandableKeys, getNodeNoteTooltip, NODE_TYPES } from './buildWbsTree'
 import {
   ITEM_STATUS_OPTIONS,
   TASK_STATUS_OPTIONS,
@@ -259,6 +259,7 @@ const MobileNodeCard = ({
     ? (node.raw?.assignments?.length
       || (node.assignees ? node.assignees.split(',').filter((s) => s.trim()).length : 0))
     : 0
+  const noteTip = getNodeNoteTooltip(node)
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 
@@ -398,7 +399,18 @@ const MobileNodeCard = ({
             </Space>
           </div>
 
-          <div className="mobile-node-card-name">{node.name}</div>
+          <div className="mobile-node-card-name">
+            {noteTip ? (
+              <Tooltip
+                title={<div style={{ whiteSpace: 'pre-wrap', maxWidth: 280 }}>{noteTip}</div>}
+                trigger={['click', 'hover']}
+              >
+                <span>{node.name}</span>
+              </Tooltip>
+            ) : (
+              node.name
+            )}
+          </div>
 
           <div className="mobile-node-card-meta">
             <span>
@@ -1031,14 +1043,25 @@ const MobileProjectWorkspace = ({
         </FloatButton.Group>
       )}
 
-      <Modal
+      <Drawer
         title={progressModal.node ? `Cập nhật tiến độ - ${progressModal.node.name}` : 'Cập nhật tiến độ'}
         open={progressModal.open}
-        onCancel={() => setProgressModal({ open: false, node: null, value: 0, saving: false })}
-        onOk={saveProgress}
-        okButtonProps={{ loading: progressModal.saving }}
-        okText="Lưu"
-        cancelText="Hủy"
+        onClose={() => setProgressModal({ open: false, node: null, value: 0, saving: false })}
+        width="100%"
+        destroyOnClose
+        footer={
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button
+              onClick={() => setProgressModal({ open: false, node: null, value: 0, saving: false })}
+              disabled={progressModal.saving}
+            >
+              Hủy
+            </Button>
+            <Button type="primary" loading={progressModal.saving} onClick={saveProgress}>
+              Lưu
+            </Button>
+          </Space>
+        }
       >
         <Slider
           min={0}
@@ -1056,7 +1079,7 @@ const MobileProjectWorkspace = ({
             setProgressModal((prev) => ({ ...prev, value: safeValue }))
           }}
         />
-      </Modal>
+      </Drawer>
 
       <Drawer
         title={actionSheet.node ? `Thao tác nhanh - ${actionSheet.node.name}` : 'Thao tác nhanh'}

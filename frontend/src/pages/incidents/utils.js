@@ -1,5 +1,9 @@
 import dayjs from 'dayjs'
 import {
+  hydrateDateFiltersFromRange,
+  sameDateFilterState,
+} from '../../components/incidentsRepairs/dateFilterUtils'
+import {
   INCIDENT_PRIORITY_LABELS,
   INCIDENT_STATUS_LABELS,
 } from '../../constants/incidentRepairLabels'
@@ -44,7 +48,9 @@ export const STATUS_OPTIONS = Object.entries(INCIDENT_STATUS_LABELS)
   }))
 
 export const EMPTY_FILTERS = {
-  dateRange: null,
+  dateMode: 'day', // 'day' | 'month'
+  filterDate: null,
+  filterMonth: null,
   category: null,
   zone: null,
   building: null,
@@ -198,13 +204,11 @@ export function parseIncidentFiltersFromSearchParams(searchParams) {
     const firstId = parseInt(String(buildingIdsParam).split(',')[0], 10)
     if (Number.isFinite(firstId)) next.building = firstId
   }
-  const startDateParam = searchParams.get('start_date')
-  const endDateParam = searchParams.get('end_date')
-  if (startDateParam && endDateParam) {
-    const start = dayjs(startDateParam)
-    const end = dayjs(endDateParam)
-    if (start.isValid() && end.isValid()) next.dateRange = [start, end]
-  }
+  const dateHydrated = hydrateDateFiltersFromRange(
+    searchParams.get('start_date'),
+    searchParams.get('end_date'),
+  )
+  if (dateHydrated) Object.assign(next, dateHydrated)
   const searchParam = searchParams.get('search')
   if (searchParam) next.search = searchParam
   return next
@@ -217,12 +221,6 @@ export function parseOperatingYearFromSearchParams(searchParams, fallback) {
     if (Number.isFinite(y)) return y
   }
   return fallback
-}
-
-function sameDayRange(a, b) {
-  if (!a && !b) return true
-  if (!a || !b || a.length !== 2 || b.length !== 2) return false
-  return a[0].isSame(b[0], 'day') && a[1].isSame(b[1], 'day')
 }
 
 /** Merge URL deep-link into filters; return prev when unchanged to avoid extra fetches. */
@@ -243,8 +241,24 @@ export function mergeIncidentFiltersFromSearchParams(prev, searchParams) {
     next.building = parsed.building
     changed = true
   }
-  if (hasDates && !sameDayRange(next.dateRange, parsed.dateRange)) {
-    next.dateRange = parsed.dateRange
+  if (
+    hasDates &&
+    !sameDateFilterState(
+      {
+        dateMode: next.dateMode,
+        filterDate: next.filterDate,
+        filterMonth: next.filterMonth,
+      },
+      {
+        dateMode: parsed.dateMode,
+        filterDate: parsed.filterDate,
+        filterMonth: parsed.filterMonth,
+      },
+    )
+  ) {
+    next.dateMode = parsed.dateMode
+    next.filterDate = parsed.filterDate
+    next.filterMonth = parsed.filterMonth
     changed = true
   }
   if (hasSearch && next.search !== parsed.search) {

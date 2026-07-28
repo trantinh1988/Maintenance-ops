@@ -13,7 +13,6 @@ import {
   Empty,
   message,
   Badge,
-  DatePicker,
   Spin,
 } from 'antd'
 import {
@@ -33,6 +32,13 @@ import { reportsCacheManager } from '../../utils/reportsCacheManager'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
 import ModuleActionBar from '../../components/incidentsRepairs/ModuleActionBar'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
+import FilterDateModeControl from '../../components/incidentsRepairs/FilterDateModeControl'
+import FilterKeywordSuggest from '../../components/incidentsRepairs/FilterKeywordSuggest'
+import {
+  applyDateModeFilterChange,
+  resolveDateFilterBounds,
+  resolveDateFilterMonthNumber,
+} from '../../components/incidentsRepairs/dateFilterUtils'
 import {
   colorIncidentPriority,
   colorIncidentStatus,
@@ -40,8 +46,6 @@ import {
   labelIncidentStatus,
 } from '../../constants/incidentRepairLabels'
 import {
-  getCategories,
-  getZonesByCategory,
   getBuildingsByCategory,
   getBuildingsByZone,
 } from '../Maintenance/utils'
@@ -79,8 +83,6 @@ import {
 } from './utils'
 import './incidents.css'
 import '../Maintenance/maintenance.css'
-
-const { RangePicker } = DatePicker
 
 const getStoredOperatingYear = () => {
   try {
@@ -135,12 +137,10 @@ const IncidentsPage = () => {
     clearFormLookups,
   } = useIncidentLookups()
 
-  const kpiMonth = useMemo(() => {
-    if (!filters.dateRange || filters.dateRange.length !== 2) return null
-    const [start, end] = filters.dateRange
-    if (start.isSame(end, 'month')) return start.month() + 1
-    return null
-  }, [filters.dateRange])
+  const kpiMonth = useMemo(
+    () => resolveDateFilterMonthNumber(filters),
+    [filters.dateMode, filters.filterDate, filters.filterMonth],
+  )
 
   const { kpi, loading: kpiLoading, refresh: refreshKpi } = useIncidentKpi({
     operatingYear: activeOperatingYear,
@@ -189,9 +189,10 @@ const IncidentsPage = () => {
     if (f.priority && f.priority !== 'all') params.priority = f.priority
     const buildingIds = resolveBuildingIdsForFilters()
     if (buildingIds.length > 0) params.building_ids = buildingIds.join(',')
-    if (f.dateRange && f.dateRange.length === 2) {
-      params.start_date = f.dateRange[0].format('YYYY-MM-DD')
-      params.end_date = f.dateRange[1].format('YYYY-MM-DD')
+    const dateBounds = resolveDateFilterBounds(f)
+    if (dateBounds) {
+      params.start_date = dateBounds.start
+      params.end_date = dateBounds.end
     }
     if (f.search?.trim()) params.search = f.search.trim()
     return params
@@ -360,29 +361,64 @@ const IncidentsPage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
-  const filteredZones = useMemo(() => {
-    if (!buildingsTree) return []
-    if (!filters.category || filters.category === 'all') {
-      return collectZonesFromTree(buildingsTree)
-    }
-    return getZonesByCategory(buildingsTree, filters.category)
-  }, [buildingsTree, filters.category])
+  const [titleOptionsFromList, setTitleOptionsFromList] = useState([])
+  const [buildingOptionsFromList, setBuildingOptionsFromList] = useState([])
+  const [peopleOptionsFromList, setPeopleOptionsFromList] = useState([])
 
-  const filteredBuildings = useMemo(() => {
-    if (!buildingsTree) return buildings
-    if (filters.zone && filters.zone !== 'all') {
-      return getBuildingsByZone(buildingsTree, filters.zone)
-    }
-    if (filters.category && filters.category !== 'all') {
-      return getBuildingsByCategory(buildingsTree, filters.category)
-    }
-    return buildings
-  }, [buildingsTree, filters.category, filters.zone, buildings])
+  useEffect(() => {
+    if (!incidents?.length) return
+    setTitleOptionsFromList((prev) => {
+      const names = new Set(prev)
+      incidents.forEach((row) => {
+        if (row.title && String(row.title).trim()) names.add(String(row.title).trim())
+      })
+      return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
+    })
+    setBuildingOptionsFromList((prev) => {
+      const names = new Set(prev)
+      incidents.forEach((row) => {
+        if (row.building_name && String(row.building_name).trim()) {
+          names.add(String(row.building_name).trim())
+        }
+      })
+      return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
+    })
+    setPeopleOptionsFromList((prev) => {
+      const names = new Set(prev)
+      incidents.forEach((row) => {
+        const leader = row.leader_name || row.current_handler_name
+        if (leader && String(leader).trim()) names.add(String(leader).trim())
+        const assignees = Array.isArray(row.assignee_names) ? row.assignee_names : []
+        assignees.forEach((name) => {
+          if (name && String(name).trim()) names.add(String(name).trim())
+        })
+      })
+      return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
+    })
+  }, [incidents])
 
-  const categories = useMemo(() => {
-    if (!buildingsTree) return []
-    return getCategories(buildingsTree)
-  }, [buildingsTree])
+  const keywordSuggestOptions = useMemo(() => {
+    const names = new Set([
+      ...titleOptionsFromList,
+      ...buildingOptionsFromList,
+      ...peopleOptionsFromList,
+    ])
+    ;(buildings || []).forEach((b) => {
+      const name = b?.name && String(b.name).trim()
+      if (name) names.add(name)
+    })
+    ;(users || []).forEach((u) => {
+      const name = (u.full_name || u.username || '').trim()
+      if (name) names.add(name)
+    })
+    return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
+  }, [
+    titleOptionsFromList,
+    buildingOptionsFromList,
+    peopleOptionsFromList,
+    buildings,
+    users,
+  ])
 
   useEffect(() => {
     if (!formOpen) return
@@ -686,17 +722,7 @@ const IncidentsPage = () => {
   }
 
   const handleFilterChange = (key, value) => {
-    setFilters((prev) => {
-      const next = { ...prev, [key]: value }
-      if (key === 'category' && value !== 'all' && value !== null) {
-        next.zone = null
-        next.building = null
-      }
-      if (key === 'zone' && value !== 'all' && value !== null) {
-        next.building = null
-      }
-      return next
-    })
+    setFilters((prev) => applyDateModeFilterChange(prev, key, value))
   }
 
   const handleResetFilters = () => {
@@ -711,23 +737,13 @@ const IncidentsPage = () => {
   }
 
   const buildIncidentFilterLabels = () => {
-    const categoryName =
-      filters.category && filters.category !== 'all'
-        ? categories.find((c) => String(c.id) === String(filters.category))?.name
-        : null
-    const zoneName =
-      filters.zone && filters.zone !== 'all'
-        ? filteredZones.find((z) => String(z.id) === String(filters.zone))?.name
-        : null
     const buildingNames =
       filters.building && filters.building !== 'all'
-        ? [filteredBuildings.find((b) => String(b.id) === String(filters.building))?.name].filter(Boolean)
+        ? [(buildings || []).find((b) => String(b.id) === String(filters.building))?.name].filter(Boolean)
         : []
     return resolveIncidentFilterLabels({
       filters,
       operatingYear: activeOperatingYear,
-      categoryName,
-      zoneName,
       buildingNames,
     })
   }
@@ -912,13 +928,11 @@ const IncidentsPage = () => {
 
   const activeFilterCount = useMemo(() => {
     let n = 0
-    if (filters.dateRange?.length === 2) n += 1
-    if (filters.category && filters.category !== 'all') n += 1
-    if (filters.zone && filters.zone !== 'all') n += 1
-    if (filters.building && filters.building !== 'all') n += 1
+    if (resolveDateFilterBounds(filters)) n += 1
     if (filters.priority && filters.priority !== 'all') n += 1
     if (filters.status && filters.status !== 'all') n += 1
     if (filters.search?.trim()) n += 1
+    if (filters.building && filters.building !== 'all') n += 1
     return n
   }, [filters])
 
@@ -1004,69 +1018,23 @@ const IncidentsPage = () => {
               onClear={handleResetFilters}
             >
               <div className="mnt-m-filter-field">
-                <label>Khoảng thời gian</label>
-                <RangePicker
-                  value={filters.dateRange}
-                  onChange={(dates) => {
-                    if (dates?.length === 2) {
-                      const [startDate, endDate] = dates
-                      if (startDate && endDate && startDate.isAfter(endDate)) {
-                        message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
-                        return
-                      }
-                    }
-                    handleFilterChange('dateRange', dates)
-                  }}
-                  format="DD/MM/YYYY"
-                  style={{ width: '100%' }}
+                <label>Thời gian</label>
+                <FilterDateModeControl
+                  compact
+                  size="middle"
+                  dateMode={filters.dateMode || 'day'}
+                  filterDate={filters.filterDate}
+                  filterMonth={filters.filterMonth}
+                  onChange={handleFilterChange}
                 />
               </div>
               <div className="mnt-m-filter-field">
-                <label>Danh mục</label>
-                <Select
-                  style={{ width: '100%' }}
-                  placeholder="Chọn danh mục"
-                  allowClear
-                  value={filters.category}
-                  onChange={(value) => handleFilterChange('category', value)}
-                  showSearch
-                  optionFilterProp="label"
-                  options={[
-                    { value: 'all', label: 'Tất cả' },
-                    ...categories.map((c) => ({ value: c.id, label: c.name })),
-                  ]}
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Khu vực</label>
-                <Select
-                  style={{ width: '100%' }}
-                  placeholder="Chọn khu vực"
-                  allowClear
-                  value={filters.zone}
-                  onChange={(value) => handleFilterChange('zone', value)}
-                  showSearch
-                  optionFilterProp="label"
-                  options={[
-                    { value: 'all', label: 'Tất cả' },
-                    ...filteredZones.map((z) => ({ value: z.id, label: z.name })),
-                  ]}
-                />
-              </div>
-              <div className="mnt-m-filter-field">
-                <label>Công trình</label>
-                <Select
-                  style={{ width: '100%' }}
-                  placeholder="Chọn công trình"
-                  allowClear
-                  value={filters.building}
-                  onChange={(value) => handleFilterChange('building', value)}
-                  showSearch
-                  optionFilterProp="label"
-                  options={[
-                    { value: 'all', label: 'Tất cả' },
-                    ...filteredBuildings.map((b) => ({ value: b.id, label: b.name })),
-                  ]}
+                <label>Từ khóa</label>
+                <FilterKeywordSuggest
+                  value={filters.search}
+                  options={keywordSuggestOptions}
+                  placeholder="Mã sự cố / công trình / người phụ trách / nhân viên"
+                  onCommit={(value) => handleFilterChange('search', value || '')}
                 />
               </div>
               <div className="mnt-m-filter-field">
@@ -1181,9 +1149,7 @@ const IncidentsPage = () => {
             <IncidentFilters
               visible={filterVisible}
               filters={filters}
-              categories={categories}
-              zones={filteredZones}
-              buildings={filteredBuildings}
+              keywordOptions={keywordSuggestOptions}
               onFilterChange={handleFilterChange}
               onReset={handleResetFilters}
             />

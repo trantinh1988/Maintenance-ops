@@ -92,6 +92,7 @@ import OverdueTab from './components/OverdueTab'
 import CyclesTab from './components/CyclesTab'
 import ScheduleDrawer from './components/ScheduleDrawer'
 import EditBatchDrawer from './components/EditBatchDrawer'
+import DueOverdueDetailDrawer from './components/DueOverdueDetailDrawer'
 import CycleDrawer from './components/CycleDrawer'
 import TablePagination from './components/TablePagination'
 import { createBuildingColumns } from './components/columns/buildingColumns'
@@ -185,6 +186,8 @@ const MaintenancePage = () => {
   const [activeBatchTab, setActiveBatchTab] = useState(1) // Tab đợt hiện tại
   const [editBatchModalVisible, setEditBatchModalVisible] = useState(false)
   const [editingBatch, setEditingBatch] = useState(null)
+  const [dueOverdueDetailVisible, setDueOverdueDetailVisible] = useState(false)
+  const [dueOverdueDetailItem, setDueOverdueDetailItem] = useState(null)
   const [batchSaveLoading, setBatchSaveLoading] = useState(false)
   const [batchForm] = Form.useForm()
   const [editingSchedule, setEditingSchedule] = useState(null)
@@ -2166,9 +2169,14 @@ const MaintenancePage = () => {
   }
 
   const handleViewDetail = (item) => {
-    // Navigate to maintenance plan detail page
-    // You may need to adjust the route based on your routing structure
-    navigate(`/maintenance/plans?schedule_id=${item.schedule_id}&dot=${item.so_thu_tu_dot}`)
+    if (!item) return
+    setDueOverdueDetailItem(item)
+    setDueOverdueDetailVisible(true)
+  }
+
+  const closeDueOverdueDetailDrawer = () => {
+    setDueOverdueDetailVisible(false)
+    setDueOverdueDetailItem(null)
   }
 
   const handleViewSystemDetails = (record) => {
@@ -2684,6 +2692,7 @@ const MaintenancePage = () => {
     canEdit,
     clearAllDotsSearchParam,
     closeCycleDrawer,
+    closeDueOverdueDetailDrawer,
     closeScheduleDrawer,
     currentBatches,
     currentTime,
@@ -2698,6 +2707,8 @@ const MaintenancePage = () => {
     dueItems,
     dueItemsFiltered,
     dueItemsStatsBase,
+    dueOverdueDetailItem,
+    dueOverdueDetailVisible,
     duePagination,
     dueStats,
     dueStatsFilter,
@@ -2908,7 +2919,7 @@ const MaintenancePage = () => {
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-due btn-ripple">
                   <WarningOutlined />
-                  <span>Bảo tới hạn</span>
+                  <span>Bảo trì tới hạn</span>
                   <Badge count={dueStats.total} overflowCount={999999} style={{ backgroundColor: '#faad14' }} />
                 </div>
               ),
@@ -2943,6 +2954,8 @@ const MaintenancePage = () => {
       <ScheduleDrawer />
 
       <EditBatchDrawer />
+
+      <DueOverdueDetailDrawer />
 
       <CycleDrawer />
     </div>

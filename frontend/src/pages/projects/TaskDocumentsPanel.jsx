@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Table, Button, Space, Modal, Form, Input, Select, Upload, message, Popconfirm, Tag } from 'antd'
+import { Table, Button, Space, Drawer, Form, Input, Select, Upload, message, Popconfirm, Tag } from 'antd'
 import { PlusOutlined, LinkOutlined, DeleteOutlined, PaperClipOutlined } from '@ant-design/icons'
 import api, { getResponseData } from '../../utils/api'
 import { canOpenProjectDocument, openProjectDocument } from '../../utils/documentUrl'
@@ -136,12 +136,20 @@ const TaskDocumentsPanel = ({ taskId, canEdit = true }) => {
         ]}
       />
 
-      <Modal
+      <Drawer
         title="Thêm tài liệu"
         open={modalOpen}
-        onCancel={() => setModalOpen(false)}
-        onOk={() => form.submit()}
+        onClose={() => setModalOpen(false)}
+        width={400}
         destroyOnClose
+        footer={
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button onClick={() => setModalOpen(false)}>Hủy</Button>
+            <Button type="primary" onClick={() => form.submit()}>
+              Lưu
+            </Button>
+          </Space>
+        }
       >
         <Form form={form} layout="vertical" onFinish={handleAddLink} initialValues={{ doc_type: 'link' }}>
           <Form.Item name="doc_type" label="Loại" rules={[{ required: true }]}>
@@ -157,7 +165,7 @@ const TaskDocumentsPanel = ({ taskId, canEdit = true }) => {
             <Input.TextArea rows={2} />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
     </div>
   )
 }

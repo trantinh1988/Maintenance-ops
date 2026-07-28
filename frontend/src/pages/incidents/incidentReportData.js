@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import { formatDateFilterLabel } from '../../components/incidentsRepairs/dateFilterUtils'
 import {
   labelIncidentPriority,
   labelIncidentStatus,
@@ -55,13 +56,7 @@ export const resolveIncidentFilterLabels = ({
   zoneName,
   buildingNames,
 } = {}) => {
-  let dateRange = null
-  if (filters.dateRange?.length === 2) {
-    const [a, b] = filters.dateRange
-    const from = a && dayjs(a).isValid() ? dayjs(a).format('DD/MM/YYYY') : null
-    const to = b && dayjs(b).isValid() ? dayjs(b).format('DD/MM/YYYY') : null
-    if (from || to) dateRange = `${from || '…'} → ${to || '…'}`
-  }
+  const dateRange = formatDateFilterLabel(filters)
   return {
     operatingYear: operatingYear || null,
     dateRange,
@@ -100,7 +95,7 @@ export const buildIncidentReportPayload = ({ items, filterLabels = {} } = {}) =>
       { key: 'buildings', label: 'Công trình' },
       { key: 'status', label: 'Trạng thái' },
       { key: 'priority', label: 'Mức độ' },
-      { key: 'search', label: 'Từ khóa' },
+      { key: 'search', label: 'Từ khóa (mã SC / công trình / PT / NV)' },
     ],
   )
   return {

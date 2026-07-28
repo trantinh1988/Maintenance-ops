@@ -1,17 +1,15 @@
-import { Button, Col, DatePicker, Row, Select, message } from 'antd'
+import { Button, Col, Row, Select } from 'antd'
 import {
-  AppstoreOutlined,
   CalendarOutlined,
   ClockCircleOutlined,
-  EnvironmentOutlined,
-  HomeOutlined,
   ReloadOutlined,
+  SearchOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
 import AdvancedFilterPanel from '../../../components/incidentsRepairs/AdvancedFilterPanel'
+import FilterDateModeControl from '../../../components/incidentsRepairs/FilterDateModeControl'
+import FilterKeywordSuggest from '../../../components/incidentsRepairs/FilterKeywordSuggest'
 import { PRIORITY_OPTIONS, STATUS_OPTIONS } from '../utils'
-
-const { RangePicker } = DatePicker
 
 function FilterLabel({ icon: Icon, children }) {
   return (
@@ -25,86 +23,32 @@ function FilterLabel({ icon: Icon, children }) {
 export default function IncidentFilters({
   visible,
   filters,
-  categories = [],
-  zones = [],
-  buildings = [],
+  keywordOptions = [],
   onFilterChange,
   onReset,
 }) {
   return (
     <AdvancedFilterPanel visible={visible}>
       <Row gutter={[12, 12]} align="bottom" wrap>
-        <Col xs={24} sm={12} md={8} lg={4} xl={4}>
-          <FilterLabel icon={CalendarOutlined}>Khoảng thời gian</FilterLabel>
-          <RangePicker
-            value={filters.dateRange}
-            onChange={(dates) => {
-              if (dates?.length === 2) {
-                const [startDate, endDate] = dates
-                if (startDate && endDate && startDate.isAfter(endDate)) {
-                  message.error('Ngày bắt đầu không được lớn hơn ngày kết thúc')
-                  return
-                }
-              }
-              onFilterChange('dateRange', dates)
-            }}
-            disabledDate={(current) => {
-              if (!filters.dateRange?.[0] || filters.dateRange?.[1]) return false
-              return current && current.isBefore(filters.dateRange[0], 'day')
-            }}
-            format="DD/MM/YYYY"
-            style={{ width: '100%' }}
+        <Col xs={24} sm={24} md={10} lg={8} xl={8}>
+          <FilterLabel icon={CalendarOutlined}>Thời gian</FilterLabel>
+          <FilterDateModeControl
+            dateMode={filters.dateMode || 'day'}
+            filterDate={filters.filterDate}
+            filterMonth={filters.filterMonth}
+            onChange={onFilterChange}
+          />
+        </Col>
+        <Col xs={24} sm={12} md={14} lg={8} xl={8}>
+          <FilterLabel icon={SearchOutlined}>Từ khóa</FilterLabel>
+          <FilterKeywordSuggest
+            value={filters.search}
+            options={keywordOptions}
+            placeholder="Mã sự cố / công trình / người phụ trách / nhân viên"
+            onCommit={(value) => onFilterChange('search', value || '')}
           />
         </Col>
         <Col xs={12} sm={8} md={6} lg={3} xl={3}>
-          <FilterLabel icon={AppstoreOutlined}>Danh mục</FilterLabel>
-          <Select
-            style={{ width: '100%' }}
-            placeholder="Chọn danh mục"
-            allowClear
-            value={filters.category}
-            onChange={(value) => onFilterChange('category', value)}
-            showSearch
-            optionFilterProp="label"
-            options={[
-              { value: 'all', label: 'Tất cả' },
-              ...categories.map((c) => ({ value: c.id, label: c.name })),
-            ]}
-          />
-        </Col>
-        <Col xs={12} sm={8} md={6} lg={3} xl={3}>
-          <FilterLabel icon={EnvironmentOutlined}>Khu vực</FilterLabel>
-          <Select
-            style={{ width: '100%' }}
-            placeholder="Chọn khu vực"
-            allowClear
-            value={filters.zone}
-            onChange={(value) => onFilterChange('zone', value)}
-            showSearch
-            optionFilterProp="label"
-            options={[
-              { value: 'all', label: 'Tất cả' },
-              ...zones.map((z) => ({ value: z.id, label: z.name })),
-            ]}
-          />
-        </Col>
-        <Col xs={12} sm={8} md={6} lg={4} xl={4}>
-          <FilterLabel icon={HomeOutlined}>Công trình</FilterLabel>
-          <Select
-            style={{ width: '100%' }}
-            placeholder="Chọn công trình"
-            allowClear
-            value={filters.building}
-            onChange={(value) => onFilterChange('building', value)}
-            showSearch
-            optionFilterProp="label"
-            options={[
-              { value: 'all', label: 'Tất cả' },
-              ...buildings.map((b) => ({ value: b.id, label: b.name })),
-            ]}
-          />
-        </Col>
-        <Col xs={12} sm={8} md={5} lg={3} xl={3}>
           <FilterLabel icon={WarningOutlined}>Mức độ</FilterLabel>
           <Select
             style={{ width: '100%' }}
@@ -115,7 +59,7 @@ export default function IncidentFilters({
             options={[{ value: 'all', label: 'Tất cả' }, ...PRIORITY_OPTIONS]}
           />
         </Col>
-        <Col xs={12} sm={8} md={5} lg={3} xl={3}>
+        <Col xs={12} sm={8} md={6} lg={3} xl={3}>
           <FilterLabel icon={ClockCircleOutlined}>Trạng thái</FilterLabel>
           <Select
             style={{ width: '100%' }}

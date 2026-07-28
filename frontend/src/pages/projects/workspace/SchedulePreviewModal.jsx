@@ -1,4 +1,4 @@
-import { Modal, Descriptions, Table, Tag, Typography } from 'antd'
+import { Button, Drawer, Descriptions, Space, Table, Tag, Typography } from 'antd'
 
 const { Text } = Typography
 
@@ -22,16 +22,22 @@ const SchedulePreviewModal = ({ open, preview, onConfirm, onCancel, loading }) =
   ]
 
   return (
-    <Modal
+    <Drawer
       title="Xem trước thay đổi lịch (Auto Schedule)"
       open={open}
-      onOk={onConfirm}
-      onCancel={onCancel}
-      okText="Áp dụng"
-      cancelText="Hủy"
-      width={820}
-      confirmLoading={loading}
+      onClose={loading ? undefined : onCancel}
+      width={typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches ? '100%' : 820}
       destroyOnClose
+      footer={
+        <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Button onClick={onCancel} disabled={loading}>
+            Hủy
+          </Button>
+          <Button type="primary" onClick={onConfirm} loading={loading}>
+            Áp dụng
+          </Button>
+        </Space>
+      }
     >
       <Descriptions size="small" column={2} bordered style={{ marginBottom: 16 }}>
         <Descriptions.Item label="Task ảnh hưởng">{summary.tasks_affected ?? 0}</Descriptions.Item>
@@ -58,10 +64,10 @@ const SchedulePreviewModal = ({ open, preview, onConfirm, onCancel, loading }) =
           columns={columns}
           dataSource={changes}
           pagination={false}
-          scroll={{ y: 280 }}
+          scroll={{ y: 'calc(100vh - 320px)' }}
         />
       )}
-    </Modal>
+    </Drawer>
   )
 }
 

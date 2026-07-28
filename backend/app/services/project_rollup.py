@@ -10,7 +10,10 @@ from django.db import transaction
 from django.utils import timezone
 
 from app.models import Project, ProjectItem, ProjectPhase, ProjectTask
-from app.services.project_effort_weight import recalculate_sibling_task_weights
+from app.services.project_effort_weight import (
+    recalculate_sibling_task_weights,
+    recalculate_sibling_weights,
+)
 from app.services.project_planned_progress import (
     calc_duration_days,
     calc_planned_progress,
@@ -235,6 +238,15 @@ def _collect_weight_updates(tasks: List[ProjectTask]) -> List[dict]:
     return updates
 
 
+def _recalculate_phase_item_weights(project: Project) -> None:
+    """Auto-split remaining weight among phases (project) and items (per phase)."""
+    phases = list(project.phases.all())
+    recalculate_sibling_weights(phases, preserve_legacy_manual=True)
+    for phase in phases:
+        items = list(phase.items.all())
+        recalculate_sibling_weights(items, preserve_legacy_manual=True)
+
+
 @transaction.atomic
 def recalculate_project(project_id: int, as_of: Optional[date] = None) -> RollupResult:
     as_of = as_of or date.today()
@@ -273,6 +285,9 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
 
     for group_tasks in weight_groups.values():
         recalculate_sibling_task_weights(group_tasks)
+
+    # Phase / item sibling weights (remaining % after manual overrides)
+    _recalculate_phase_item_weights(project)
 
     weight_updates = _collect_weight_updates(tasks)
 
@@ -385,7 +400,7 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
             mutated_items,
             [
                 'progress_percent', 'planned_progress', 'status',
-                'start_date', 'planned_end_date', 'updated_at',
+                'start_date', 'planned_end_date', 'weight', 'updated_at',
             ],
         )
 
@@ -397,7 +412,7 @@ def recalculate_project(project_id: int, as_of: Optional[date] = None) -> Rollup
             phases,
             [
                 'progress_percent', 'planned_progress', 'status',
-                'start_date', 'planned_end_date', 'updated_at',
+                'start_date', 'planned_end_date', 'weight', 'updated_at',
             ],
         )
 

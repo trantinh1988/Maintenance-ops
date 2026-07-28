@@ -102,6 +102,10 @@
   gap: 4px;
 }
 
+.ir-filter-date-toggle .ant-btn {
+  padding-inline: 10px;
+}
+
 .incidents-page-table .ant-table-row {
   cursor: pointer;
 }

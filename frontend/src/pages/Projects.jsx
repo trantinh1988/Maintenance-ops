@@ -21,6 +21,7 @@ import {
   Typography,
   Upload,
   FloatButton,
+  Dropdown,
 } from 'antd'
 import {
   PlusOutlined,
@@ -42,6 +43,7 @@ import {
   EyeOutlined,
   PushpinOutlined,
   PushpinFilled,
+  SwapOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseObject, getAllPaginatedData } from '../utils/api'
@@ -482,6 +484,25 @@ const Projects = () => {
     }
   }
 
+  const handleQuickStatusChange = async (project, status) => {
+    if (!project?.id || !status || project.status === status) return
+    const prevStatus = project.status
+    setProjects((list) =>
+      list.map((p) => (p.id === project.id ? { ...p, status } : p)),
+    )
+    try {
+      await api.patch(`/projects/${project.id}/`, { status })
+      message.success('Đã cập nhật trạng thái')
+      fetchProjects()
+      fetchSummary()
+    } catch (error) {
+      setProjects((list) =>
+        list.map((p) => (p.id === project.id ? { ...p, status: prevStatus } : p)),
+      )
+      message.error(error.response?.data?.detail || error.response?.data?.status?.[0] || 'Không thể cập nhật trạng thái')
+    }
+  }
+
   const handleSubmit = async (values) => {
     try {
       const payload = {
@@ -708,6 +729,15 @@ const Projects = () => {
         }}
         bodyStyle={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}
         actions={[
+          <Tooltip title="Mở Workspace" key="workspace">
+            <Button
+              type="link"
+              icon={<ProjectOutlined />}
+              onClick={() => navigate(`/projects/${project.id}`)}
+            >
+              Workspace
+            </Button>
+          </Tooltip>,
           <Tooltip title={project.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu'} key="pin">
             <Button
               type="link"
@@ -923,6 +953,14 @@ const Projects = () => {
           <Button
             type="text"
             size="small"
+            icon={<ProjectOutlined />}
+            onClick={() => navigate(`/projects/${proj.id}`)}
+          >
+            Workspace
+          </Button>
+          <Button
+            type="text"
+            size="small"
             icon={proj.is_pinned ? <PushpinFilled style={{ color: '#fa8c16' }} /> : <PushpinOutlined />}
             onClick={() => handleTogglePin(proj)}
           >
@@ -1022,6 +1060,14 @@ const Projects = () => {
           </div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
+          <Tooltip title="Mở Workspace">
+            <Button
+              type="text"
+              size="small"
+              icon={<ProjectOutlined />}
+              onClick={() => navigate(`/projects/${proj.id}`)}
+            />
+          </Tooltip>
           <Tooltip title={proj.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu'}>
             <Button
               type="text"
@@ -1152,17 +1198,33 @@ const Projects = () => {
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 150,
+      width: 180,
       fixed: 'right',
       render: (_, record) => (
         <Space size="small">
-          {record.file_count > 0 && (
-            <Tooltip title="Tài liệu dự án">
-              <Button
-                type="text"
-                icon={<PaperClipOutlined />}
-                onClick={() => openProjectDocuments(record)}
-              />
+          <Tooltip title="Mở Workspace">
+            <Button
+              type="text"
+              icon={<ProjectOutlined />}
+              onClick={() => navigate(`/projects/${record.id}`)}
+            />
+          </Tooltip>
+          {projectAccessFor(record).canEditProject && (
+            <Tooltip title="Đổi trạng thái">
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  selectable: true,
+                  selectedKeys: [record.status],
+                  items: PROJECT_STATUS_OPTIONS.map((opt) => ({
+                    key: opt.value,
+                    label: <Tag color={opt.color} style={{ margin: 0 }}>{opt.label}</Tag>,
+                  })),
+                  onClick: ({ key }) => handleQuickStatusChange(record, key),
+                }}
+              >
+                <Button type="text" icon={<SwapOutlined />} />
+              </Dropdown>
             </Tooltip>
           )}
           <Tooltip title="Xuất báo cáo PDF">

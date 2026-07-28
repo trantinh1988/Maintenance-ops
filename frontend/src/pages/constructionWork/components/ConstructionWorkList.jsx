@@ -6,7 +6,6 @@ import {
   HomeOutlined,
   ToolOutlined,
   UserOutlined,
-  EyeOutlined,
   TeamOutlined,
   CheckCircleFilled,
   CheckOutlined,
@@ -271,9 +270,6 @@ const ConstructionWorkList = ({
         align: 'center',
         render: (_, record) => (
           <Space size={0}>
-            <Tooltip title="Xem chi tiết">
-              <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => onView(record)} />
-            </Tooltip>
             {canCompleteConstructionWork(record, { canEdit }) && (
               <Popconfirm
                 title="Xác nhận hoàn thành"

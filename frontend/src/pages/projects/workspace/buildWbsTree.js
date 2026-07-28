@@ -179,3 +179,26 @@ export const flattenAllRows = (nodes) => {
   walk(nodes)
   return rows
 }
+
+const NOTE_TOOLTIP_TYPES = new Set([
+  NODE_TYPES.PHASE,
+  NODE_TYPES.ITEM,
+  NODE_TYPES.TASK,
+  NODE_TYPES.SUBTASK,
+])
+
+/**
+ * Mô tả / ghi chú để hiện tooltip khi rê chuột vào dòng giai đoạn / hạng mục / công việc.
+ * Trả về chuỗi (có thể nhiều dòng) hoặc null nếu không có nội dung.
+ */
+export const getNodeNoteTooltip = (node) => {
+  if (!node || !NOTE_TOOLTIP_TYPES.has(node.nodeType)) return null
+  const raw = node.raw || {}
+  const description = String(raw.description || node.description || '').trim()
+  const notes = String(raw.notes || node.notes || '').trim()
+  if (!description && !notes) return null
+  if (description && notes) return `Mô tả: ${description}\nGhi chú: ${notes}`
+  if (description) return description
+  return notes
+}
+

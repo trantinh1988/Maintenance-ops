@@ -7,10 +7,6 @@ import {
   Button,
   Card,
   Select,
-  Input,
-  DatePicker,
-  Row,
-  Col,
   Popconfirm,
   Tooltip,
   Empty,
@@ -37,8 +33,15 @@ import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
 import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import useIsMobile from '../../hooks/useIsMobile'
 import ModuleActionBar from '../../components/incidentsRepairs/ModuleActionBar'
-import AdvancedFilterPanel from '../../components/incidentsRepairs/AdvancedFilterPanel'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
+import FilterDateModeControl from '../../components/incidentsRepairs/FilterDateModeControl'
+import FilterKeywordSuggest from '../../components/incidentsRepairs/FilterKeywordSuggest'
+import {
+  applyDateModeFilterChange,
+  hydrateDateFiltersFromRange,
+  resolveDateFilterBounds,
+  sameDateFilterState,
+} from '../../components/incidentsRepairs/dateFilterUtils'
 import {
   colorRepairStatus,
   labelRepairStatus,
@@ -46,6 +49,7 @@ import {
 } from '../../constants/incidentRepairLabels'
 import { useModulePermission } from '../../hooks/useModulePermission'
 import RepairDrawer from './components/RepairDrawer'
+import RepairFilters from './components/RepairFilters'
 import RepairsMobileList from './components/mobile/RepairsMobileList'
 import {
   exportRepairsListExcel,
@@ -62,6 +66,16 @@ import '../Maintenance/maintenance.css'
 
 const VALID_REPAIR_STATUSES = Object.keys(REPAIR_STATUS_LABELS)
 
+const EMPTY_REPAIR_FILTERS = {
+  dateMode: 'day',
+  filterDate: null,
+  filterMonth: null,
+  status: null,
+  title: null,
+  repair_location: null,
+  focus_id: null,
+}
+
 const getStoredOperatingYear = () => {
   try {
     const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
@@ -71,21 +85,16 @@ const getStoredOperatingYear = () => {
 }
 
 function parseRepairFiltersFromSearchParams(searchParams) {
-  const next = {}
+  const next = { ...EMPTY_REPAIR_FILTERS }
   const statusParam = searchParams.get('status')
   if (statusParam && VALID_REPAIR_STATUSES.includes(statusParam)) {
     next.status = statusParam
   }
-  const startDateParam = searchParams.get('start_date')
-  const endDateParam = searchParams.get('end_date')
-  if (startDateParam && endDateParam) {
-    const start = dayjs(startDateParam)
-    const end = dayjs(endDateParam)
-    if (start.isValid() && end.isValid()) {
-      next.start_date = start.format('YYYY-MM-DD')
-      next.end_date = end.format('YYYY-MM-DD')
-    }
-  }
+  const dateHydrated = hydrateDateFiltersFromRange(
+    searchParams.get('start_date'),
+    searchParams.get('end_date'),
+  )
+  if (dateHydrated) Object.assign(next, dateHydrated)
   const searchParam = searchParams.get('search')
   if (searchParam) next.title = searchParam
   return next
@@ -118,7 +127,6 @@ const RepairsPage = () => {
   const [systemNames, setSystemNames] = useState([])
   const [users, setUsers] = useState([])
   const [filters, setFilters] = useState(() => parseRepairFiltersFromSearchParams(searchParams))
-  const [titleInput, setTitleInput] = useState('')
   const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
   const [totalCount, setTotalCount] = useState(0)
   const fetchingRef = useRef(false)
@@ -167,18 +175,6 @@ const RepairsPage = () => {
     loadLookups()
   }, [])
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setFilters((prev) => {
-        const nextTitle = titleInput?.trim() || null
-        if (nextTitle === prev.title) return prev
-        // Đổi ô tìm → bỏ pin FAB
-        return { ...prev, title: nextTitle, focus_id: null }
-      })
-    }, 400)
-    return () => clearTimeout(t)
-  }, [titleInput])
-
   const filtersRef = useRef(filters)
   const yearRef = useRef(activeOperatingYear)
   const paginationRef = useRef(pagination)
@@ -204,11 +200,13 @@ const RepairsPage = () => {
       cache_ttl: bypassCache ? 0 : 60,
     }
     if (yearRef.current) params.operating_year = yearRef.current
-    if (f.building_name) params.building_name = f.building_name
     if (f.title) params.search = f.title
     if (f.status) params.status = f.status
-    if (f.start_date) params.start_date = f.start_date
-    if (f.end_date) params.end_date = f.end_date
+    const dateBounds = resolveDateFilterBounds(f)
+    if (dateBounds) {
+      params.start_date = dateBounds.start
+      params.end_date = dateBounds.end
+    }
     if (f.repair_location) params.repair_location = f.repair_location
     return params
   }, [])
@@ -310,9 +308,24 @@ const RepairsPage = () => {
         next.status = parsed.status
         changed = true
       }
-      if (hasDates && (next.start_date !== parsed.start_date || next.end_date !== parsed.end_date)) {
-        next.start_date = parsed.start_date
-        next.end_date = parsed.end_date
+      if (
+        hasDates &&
+        !sameDateFilterState(
+          {
+            dateMode: next.dateMode,
+            filterDate: next.filterDate,
+            filterMonth: next.filterMonth,
+          },
+          {
+            dateMode: parsed.dateMode,
+            filterDate: parsed.filterDate,
+            filterMonth: parsed.filterMonth,
+          },
+        )
+      ) {
+        next.dateMode = parsed.dateMode
+        next.filterDate = parsed.filterDate
+        next.filterMonth = parsed.filterMonth
         changed = true
       }
       if (hasSearch && next.title !== parsed.title) {
@@ -321,9 +334,6 @@ const RepairsPage = () => {
       }
       return changed ? next : prev
     })
-    if (searchParams.has('search')) {
-      setTitleInput(searchParams.get('search') || '')
-    }
     const yearFromUrl = parseOperatingYearFromSearchParams(searchParams, null)
     if (yearFromUrl != null) setActiveOperatingYear(yearFromUrl)
   }, [searchParams])
@@ -390,11 +400,11 @@ const RepairsPage = () => {
       ...prev,
       focus_id: id,
       title: searchQ || prev.title,
-      start_date: null,
-      end_date: null,
+      dateMode: 'day',
+      filterDate: null,
+      filterMonth: null,
       status: null,
     }))
-    if (searchQ) setTitleInput(searchQ)
     openRepair({ id })
     const next = new URLSearchParams(searchParams)
     next.delete('id')
@@ -479,6 +489,25 @@ const RepairsPage = () => {
     if (selectedRepair?.system_type_name) set.add(selectedRepair.system_type_name)
     return [...set].sort((a, b) => a.localeCompare(b, 'vi'))
   }, [systemNames, repairs, selectedRepair])
+
+  const keywordSuggestOptions = useMemo(() => {
+    const names = new Set([...buildingSuggestOptions, ...systemSuggestOptions])
+    repairs.forEach((r) => {
+      const title = getRepairTitle(r)
+      if (title && String(title).trim()) names.add(String(title).trim())
+    })
+    return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
+  }, [buildingSuggestOptions, systemSuggestOptions, repairs])
+
+  const handleFilterChange = (key, value) => {
+    setFilters((prev) => {
+      const next = applyDateModeFilterChange(prev, key, value)
+      if (key !== 'focus_id' && prev.focus_id != null) {
+        next.focus_id = null
+      }
+      return next
+    })
+  }
 
   const columns = [
     {
@@ -643,18 +672,16 @@ const RepairsPage = () => {
 
   const activeFilterCount = useMemo(() => {
     let n = 0
-    if (filters.start_date && filters.end_date) n += 1
+    if (resolveDateFilterBounds(filters)) n += 1
     if (filters.status) n += 1
-    if (filters.building_name) n += 1
-    if (filters.title || titleInput?.trim()) n += 1
+    if (filters.title?.trim()) n += 1
     if (filters.repair_location) n += 1
     if (filters.focus_id != null && filters.focus_id !== '') n += 1
     return n
-  }, [filters, titleInput])
+  }, [filters])
 
   const clearRepairFilters = () => {
-    setFilters({})
-    setTitleInput('')
+    setFilters({ ...EMPTY_REPAIR_FILTERS })
   }
 
   const paginationBar = (
@@ -674,62 +701,23 @@ const RepairsPage = () => {
   const filterFields = (
     <>
       <div className="mnt-m-filter-field">
-        <label>Khoảng ngày</label>
-        <DatePicker.RangePicker
-          placeholder={['Từ ngày', 'Đến ngày']}
-          style={{ width: '100%' }}
-          value={
-            filters.start_date && filters.end_date
-              ? [dayjs(filters.start_date), dayjs(filters.end_date)]
-              : null
-          }
-          onChange={(dates) => {
-            if (dates?.[0] && dates?.[1]) {
-              setFilters((prev) => ({
-                ...prev,
-                start_date: dates[0].format('YYYY-MM-DD'),
-                end_date: dates[1].format('YYYY-MM-DD'),
-                focus_id: null,
-              }))
-            } else {
-              setFilters((prev) => ({ ...prev, start_date: null, end_date: null, focus_id: null }))
-            }
-          }}
+        <label>Thời gian</label>
+        <FilterDateModeControl
+          compact
+          size="middle"
+          dateMode={filters.dateMode || 'day'}
+          filterDate={filters.filterDate}
+          filterMonth={filters.filterMonth}
+          onChange={handleFilterChange}
         />
       </div>
       <div className="mnt-m-filter-field">
-        <label>Trạng thái</label>
-        <Select
-          placeholder="Trạng thái"
-          allowClear
-          style={{ width: '100%' }}
-          value={filters.status}
-          onChange={(v) => setFilters((prev) => ({ ...prev, status: v || null, focus_id: null }))}
-          options={statusFilterOptions}
-        />
-      </div>
-      <div className="mnt-m-filter-field">
-        <label>Công trình</label>
-        <Select
-          placeholder="Công trình"
-          allowClear
-          showSearch
-          style={{ width: '100%' }}
-          value={filters.building_name}
-          onChange={(v) => setFilters((prev) => ({ ...prev, building_name: v || null, focus_id: null }))}
-          options={buildingNames.map((name) => ({ label: name, value: name }))}
-          filterOption={(input, option) =>
-            (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-          }
-        />
-      </div>
-      <div className="mnt-m-filter-field">
-        <label>Tiêu đề</label>
-        <Input
-          placeholder="Tiêu đề"
-          allowClear
-          value={titleInput}
-          onChange={(e) => setTitleInput(e.target.value)}
+        <label>Từ khóa</label>
+        <FilterKeywordSuggest
+          value={filters.title}
+          options={keywordSuggestOptions}
+          placeholder="Tiêu đề / công trình / hệ thống"
+          onCommit={(value) => handleFilterChange('title', value)}
         />
       </div>
       <div className="mnt-m-filter-field">
@@ -739,8 +727,19 @@ const RepairsPage = () => {
           allowClear
           style={{ width: '100%' }}
           value={filters.repair_location}
-          onChange={(v) => setFilters((prev) => ({ ...prev, repair_location: v || null, focus_id: null }))}
+          onChange={(v) => handleFilterChange('repair_location', v || null)}
           options={REPAIR_LOCATION_OPTIONS}
+        />
+      </div>
+      <div className="mnt-m-filter-field">
+        <label>Trạng thái</label>
+        <Select
+          placeholder="Trạng thái"
+          allowClear
+          style={{ width: '100%' }}
+          value={filters.status}
+          onChange={(v) => handleFilterChange('status', v || null)}
+          options={statusFilterOptions}
         />
       </div>
     </>
@@ -892,80 +891,14 @@ const RepairsPage = () => {
               )}
             />
 
-            <AdvancedFilterPanel visible={filterVisible}>
-              <Row gutter={[12, 12]} align="middle">
-                <Col xs={24} sm={12} md={6}>
-                  <DatePicker.RangePicker
-                    placeholder={['Từ ngày', 'Đến ngày']}
-                    style={{ width: '100%' }}
-                    value={
-                      filters.start_date && filters.end_date
-                        ? [dayjs(filters.start_date), dayjs(filters.end_date)]
-                        : null
-                    }
-                    onChange={(dates) => {
-                      if (dates?.[0] && dates?.[1]) {
-                        setFilters((prev) => ({
-                          ...prev,
-                          start_date: dates[0].format('YYYY-MM-DD'),
-                          end_date: dates[1].format('YYYY-MM-DD'),
-                          focus_id: null,
-                        }))
-                      } else {
-                        setFilters((prev) => ({ ...prev, start_date: null, end_date: null, focus_id: null }))
-                      }
-                    }}
-                  />
-                </Col>
-                <Col xs={12} sm={8} md={4}>
-                  <Select
-                    placeholder="Trạng thái"
-                    allowClear
-                    style={{ width: '100%' }}
-                    value={filters.status}
-                    onChange={(v) => setFilters((prev) => ({ ...prev, status: v || null, focus_id: null }))}
-                    options={statusFilterOptions}
-                  />
-                </Col>
-                <Col xs={12} sm={8} md={4}>
-                  <Select
-                    placeholder="Công trình"
-                    allowClear
-                    showSearch
-                    style={{ width: '100%' }}
-                    value={filters.building_name}
-                    onChange={(v) => setFilters((prev) => ({ ...prev, building_name: v || null, focus_id: null }))}
-                    options={buildingNames.map((name) => ({ label: name, value: name }))}
-                    filterOption={(input, option) =>
-                      (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-                    }
-                  />
-                </Col>
-                <Col xs={12} sm={8} md={4}>
-                  <Input
-                    placeholder="Tiêu đề"
-                    allowClear
-                    value={titleInput}
-                    onChange={(e) => setTitleInput(e.target.value)}
-                  />
-                </Col>
-                <Col xs={12} sm={8} md={3}>
-                  <Select
-                    placeholder="Nơi SC"
-                    allowClear
-                    style={{ width: '100%' }}
-                    value={filters.repair_location}
-                    onChange={(v) => setFilters((prev) => ({ ...prev, repair_location: v || null, focus_id: null }))}
-                    options={REPAIR_LOCATION_OPTIONS}
-                  />
-                </Col>
-                <Col xs={12} sm={8} md={3}>
-                  <Button onClick={clearRepairFilters}>
-                    Xóa bộ lọc
-                  </Button>
-                </Col>
-              </Row>
-            </AdvancedFilterPanel>
+            <RepairFilters
+              visible={filterVisible}
+              filters={filters}
+              statusOptions={statusFilterOptions}
+              keywordOptions={keywordSuggestOptions}
+              onFilterChange={handleFilterChange}
+              onReset={clearRepairFilters}
+            />
 
             <Table
               className="repairs-page-table"

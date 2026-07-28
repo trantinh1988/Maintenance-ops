@@ -88,3 +88,17 @@
   white-space: nowrap;
   min-width: 0;
 }
+
+.repairs-filter-label {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #666;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ir-filter-date-toggle .ant-btn {
+  padding-inline: 10px;
+}

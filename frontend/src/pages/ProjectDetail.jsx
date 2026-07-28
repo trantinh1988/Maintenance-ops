@@ -7,6 +7,7 @@ import {
   Space,
   Tag,
   Modal,
+  Drawer,
   Form,
   Input,
   Select,
@@ -592,6 +593,7 @@ const ProjectDetail = () => {
       start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
       due_date: values.due_date ? values.due_date.format('YYYY-MM-DD') : null,
       notes: values.notes || '',
+      weight: values.weight ?? 0,
     }
     if (
       !assertEndDateNotBeforeStart(
@@ -1151,12 +1153,13 @@ const ProjectDetail = () => {
       </div>
       <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} style={{ color: '#000000' }} />
 
-      {/* Phase modal */}
-      <Modal
+      {/* Phase drawer */}
+      <Drawer
         title={editingPhase ? 'Sửa giai đoạn' : 'Thêm giai đoạn'}
         open={phaseModalOpen}
-        onCancel={() => setPhaseModalOpen(false)}
+        onClose={() => setPhaseModalOpen(false)}
         destroyOnClose
+        width={isMobile ? '100%' : 480}
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
             <div>
@@ -1215,14 +1218,15 @@ const ProjectDetail = () => {
             <TextArea rows={2} />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
 
-      {/* Item modal */}
-      <Modal
+      {/* Item drawer */}
+      <Drawer
         title={editingItem ? 'Sửa hạng mục' : 'Thêm hạng mục'}
         open={itemModalOpen}
-        onCancel={() => setItemModalOpen(false)}
+        onClose={() => setItemModalOpen(false)}
         destroyOnClose
+        width={isMobile ? '100%' : 480}
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
             <div>
@@ -1284,10 +1288,10 @@ const ProjectDetail = () => {
             <TextArea rows={2} />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
 
-      {/* Task modal */}
-      <Modal
+      {/* Task drawer */}
+      <Drawer
         title={
           editingTask
             ? 'Sửa công việc'
@@ -1296,11 +1300,11 @@ const ProjectDetail = () => {
               : 'Thêm công việc'
         }
         open={taskModalOpen}
-        onCancel={() => {
+        onClose={() => {
           setTaskModalOpen(false)
           setTaskModalParent(null)
         }}
-        width={640}
+        width={isMobile ? '100%' : 640}
         destroyOnClose
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
@@ -1408,6 +1412,9 @@ const ProjectDetail = () => {
           <Form.Item name="progress_percent" label="Tiến độ (%)">
             <InputNumber min={0} max={100} style={{ width: '100%' }} />
           </Form.Item>
+          <Form.Item name="weight" label="Trọng số (%)">
+            <InputNumber min={0} max={100} style={{ width: '100%' }} />
+          </Form.Item>
           <Form.Item name="description" label="Mô tả">
             <TextArea rows={2} />
           </Form.Item>
@@ -1418,7 +1425,7 @@ const ProjectDetail = () => {
             canEdit={canEditTask(access, editingTask, user?.id)}
           />
         )}
-      </Modal>
+      </Drawer>
 
       {/* Convert to warranty */}
       <Modal

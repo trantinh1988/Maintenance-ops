@@ -1371,6 +1371,28 @@ class ProjectItemSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at']
 
+    def _apply_weight_override(self, validated_data):
+        if 'weight' not in validated_data:
+            return
+        weight = validated_data.get('weight')
+        try:
+            weight_int = int(weight or 0)
+        except (TypeError, ValueError):
+            weight_int = 0
+        if weight_int > 0:
+            validated_data['weight_override'] = True
+        else:
+            validated_data['weight_override'] = False
+            validated_data['weight'] = 0
+
+    def create(self, validated_data):
+        self._apply_weight_override(validated_data)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        self._apply_weight_override(validated_data)
+        return super().update(instance, validated_data)
+
 
 class ProjectPhaseSerializer(serializers.ModelSerializer):
     items = ProjectItemSerializer(many=True, read_only=True)
@@ -1379,6 +1401,28 @@ class ProjectPhaseSerializer(serializers.ModelSerializer):
         model = ProjectPhase
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def _apply_weight_override(self, validated_data):
+        if 'weight' not in validated_data:
+            return
+        weight = validated_data.get('weight')
+        try:
+            weight_int = int(weight or 0)
+        except (TypeError, ValueError):
+            weight_int = 0
+        if weight_int > 0:
+            validated_data['weight_override'] = True
+        else:
+            validated_data['weight_override'] = False
+            validated_data['weight'] = 0
+
+    def create(self, validated_data):
+        self._apply_weight_override(validated_data)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        self._apply_weight_override(validated_data)
+        return super().update(instance, validated_data)
 
 
 class ProjectListSerializer(serializers.ModelSerializer):
@@ -1682,13 +1726,31 @@ class ProjectTaskSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         self._normalize_status_progress(None, validated_data)
+        if 'weight' in validated_data:
+            try:
+                weight_int = int(validated_data.get('weight') or 0)
+            except (TypeError, ValueError):
+                weight_int = 0
+            if weight_int > 0:
+                validated_data['weight_override'] = True
+            else:
+                validated_data['weight_override'] = False
+                validated_data['weight'] = 0
         return super().create(validated_data)
 
     def update(self, instance, validated_data):
         self._normalize_status_progress(instance, validated_data)
         if 'weight' in validated_data:
-            validated_data['weight_override'] = True
-        if 'planned_effort' in validated_data and 'weight_override' not in validated_data:
+            try:
+                weight_int = int(validated_data.get('weight') or 0)
+            except (TypeError, ValueError):
+                weight_int = 0
+            if weight_int > 0:
+                validated_data['weight_override'] = True
+            else:
+                validated_data['weight_override'] = False
+                validated_data['weight'] = 0
+        elif 'planned_effort' in validated_data and 'weight_override' not in validated_data:
             validated_data['weight_override'] = False
         return super().update(instance, validated_data)
 

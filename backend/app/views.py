@@ -3191,7 +3191,15 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     parser_classes = (JSONParser, MultiPartParser, FormParser)
     filterset_fields = ['building', 'system_type', 'status', 'priority', 'leader']
-    search_fields = ['title', 'description', 'error_description', 'contact_person', 'contact_phone', 'address']
+    # Từ khóa: mã SC, công trình, người phụ trách, nhân viên
+    search_fields = [
+        'title',
+        'building__name',
+        'leader__full_name',
+        'leader__username',
+        'assignments__user__full_name',
+        'assignments__user__username',
+    ]
     pagination_class = LargeResultsPagination
 
     def get_serializer_class(self):
@@ -3252,6 +3260,56 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 qs = qs.filter(execution_start__date__lte=exec_to)
 
         return qs
+
+    def filter_queryset(self, queryset):
+        """
+        Từ khóa mạnh: mã SC, công trình, người phụ trách, nhân viên (assignments + pool JSON).
+        Tự xử lý search (bỏ SearchFilter) để OR đúng các tiêu chí, rồi distinct.
+        """
+        from rest_framework.filters import SearchFilter, OrderingFilter
+
+        search = (self.request.query_params.get('search') or '').strip()
+        if not search:
+            return super().filter_queryset(queryset)
+
+        for backend_class in list(self.filter_backends):
+            if backend_class is SearchFilter or (
+                isinstance(backend_class, type) and issubclass(backend_class, SearchFilter)
+            ):
+                continue
+            if backend_class is OrderingFilter or (
+                isinstance(backend_class, type) and issubclass(backend_class, OrderingFilter)
+            ):
+                continue
+            queryset = backend_class().filter_queryset(self.request, queryset, self)
+
+        matching_user_ids = list(
+            User.objects.filter(
+                Q(full_name__icontains=search) | Q(username__icontains=search)
+            ).values_list('id', flat=True)[:80]
+        )
+        person_q = (
+            Q(leader__full_name__icontains=search)
+            | Q(leader__username__icontains=search)
+            | Q(assignments__user__full_name__icontains=search)
+            | Q(assignments__user__username__icontains=search)
+        )
+        for uid in matching_user_ids:
+            person_q |= Q(assigned_user_ids__contains=uid)
+
+        queryset = queryset.filter(
+            Q(title__icontains=search)
+            | Q(building__name__icontains=search)
+            | person_q
+        ).distinct()
+
+        for backend_class in list(self.filter_backends):
+            if backend_class is OrderingFilter or (
+                isinstance(backend_class, type) and issubclass(backend_class, OrderingFilter)
+            ):
+                queryset = backend_class().filter_queryset(self.request, queryset, self)
+
+        return queryset
 
     def get_serializer_context(self):
         context = super().get_serializer_context()

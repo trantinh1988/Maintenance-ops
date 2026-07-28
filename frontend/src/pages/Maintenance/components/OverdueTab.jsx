@@ -683,7 +683,10 @@ export default function OverdueTab() {
                             <Button
                               type="link"
                               icon={<EyeOutlined />}
-                              onClick={() => handleViewDetail(record)}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleViewDetail(record)
+                              }}
                             >
                               Chi tiết
                             </Button>

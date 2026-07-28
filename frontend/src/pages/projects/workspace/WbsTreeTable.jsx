@@ -6,6 +6,7 @@ import {
   NODE_TYPES,
   buildWbsNumberMap,
   flattenVisibleRows,
+  getNodeNoteTooltip,
   isMetricFieldEditable,
   ROW_HEIGHT,
 } from './buildWbsTree'
@@ -419,7 +420,8 @@ const WbsTreeTable = ({
         }),
         render: (_, record) => {
           const wbsPrefix = wbsNumberMap.get(record.key)
-          return (
+          const noteTip = getNodeNoteTooltip(record)
+          const cell = (
             <div className={`wbs-name-cell summary ${nameClass(record.nodeType)}`}>
               {wbsPrefix ? (
                 <span className="wbs-number-prefix" aria-hidden="true">
@@ -438,6 +440,16 @@ const WbsTreeTable = ({
               />
               {renderRowActions(record)}
             </div>
+          )
+          if (!noteTip) return cell
+          return (
+            <Tooltip
+              title={<div style={{ whiteSpace: 'pre-wrap', maxWidth: 360 }}>{noteTip}</div>}
+              placement="topLeft"
+              mouseEnterDelay={0.35}
+            >
+              {cell}
+            </Tooltip>
           )
         },
       },
@@ -709,6 +721,7 @@ const WbsTreeTable = ({
         rowClassName={(record) => {
           const classes = []
           if (record.key === focusedCell.rowKey) classes.push('wbs-row-active')
+          if (getNodeNoteTooltip(record)) classes.push('wbs-row-has-note')
           return classes.join(' ')
         }}
         expandable={{

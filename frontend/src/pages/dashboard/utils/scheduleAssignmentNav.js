@@ -94,6 +94,43 @@ export function getIncidentScheduleTaskNav(incident) {
 }
 
 /**
+ * Deep-link từ modal Chi tiết sửa chữa (Dashboard) → trang Sửa chữa:
+ * lọc đúng 1 phiếu + mở drawer chi tiết.
+ *
+ * @param {object} repair — payload `/repairs/:id/` hoặc item list dashboard
+ * @returns {{ path: string, label: string } | null}
+ */
+export function getRepairDetailNav(repair) {
+  const repairId = toPositiveInt(repair?.id)
+  if (repairId == null) return null
+
+  const params = new URLSearchParams()
+  params.set('id', String(repairId))
+
+  const fullDesc = String(repair.description || '').trim()
+  let search = ''
+  if (fullDesc) {
+    const parts = fullDesc.split('\n\n')
+    search = (parts[0] || fullDesc.split('\n')[0] || fullDesc).trim()
+  }
+  if (!search) {
+    search = [
+      repair?.equipment_name || repair?.equipment?.name || '',
+      repair?.model || repair?.serial_number || '',
+    ]
+      .filter(Boolean)
+      .join(' - ')
+      .trim()
+  }
+  if (search) params.set('search', search)
+
+  return {
+    path: `/repairs?${params.toString()}`,
+    label: 'Mở chi tiết sửa chữa',
+  }
+}
+
+/**
  * @param {object} record — item từ Dashboard schedule-today
  * @returns {{ path: string, label: string } | null}
  */

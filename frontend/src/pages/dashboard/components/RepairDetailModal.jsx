@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Tag, Space } from 'antd'
+import { Tag, Space, Button } from 'antd'
 import { ToolOutlined } from '@ant-design/icons'
+import { useNavigate } from 'react-router-dom'
 import api from '../../../utils/api'
 import {
   getRepairStatusColor,
@@ -9,6 +10,7 @@ import {
   getWarrantyStatusColor,
   getRepairTaskTitle,
 } from '../utils/statusLabels'
+import { getRepairDetailNav } from '../utils/scheduleAssignmentNav'
 import DashboardDetailModalShell from './detailModal/DashboardDetailModalShell'
 import DetailFields, { DetailSection, DetailNote, DetailPeople } from './detailModal/DetailFields'
 import {
@@ -19,6 +21,7 @@ import {
 } from './detailModal/formatters'
 
 const RepairDetailModal = ({ open, repairId, onClose }) => {
+  const navigate = useNavigate()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
 
@@ -93,6 +96,8 @@ const RepairDetailModal = ({ open, repairId, onClose }) => {
       ]
     : []
 
+  const repairDetailNav = data ? getRepairDetailNav(data) : null
+
   return (
     <DashboardDetailModalShell
       open={open}
@@ -119,6 +124,19 @@ const RepairDetailModal = ({ open, repairId, onClose }) => {
       loading={loading && !data}
       empty={!loading && !data && open && !!repairId}
       emptyDescription="Không tải được chi tiết sửa chữa"
+      footerExtra={
+        repairDetailNav ? (
+          <Button
+            type="primary"
+            onClick={() => {
+              onClose?.()
+              navigate(repairDetailNav.path)
+            }}
+          >
+            {repairDetailNav.label}
+          </Button>
+        ) : null
+      }
     >
       {data ? (
         <>

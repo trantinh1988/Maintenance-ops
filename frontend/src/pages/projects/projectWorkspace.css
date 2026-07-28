@@ -389,6 +389,11 @@
   background: #e8f4fd !important;
 }
 
+.wbs-table-wrap .ant-table-tbody > tr.wbs-row-has-note > td:first-child,
+.wbs-table-wrap .ant-table-tbody-virtual-holder-inner .ant-table-row.wbs-row-has-note .ant-table-cell:first-child {
+  cursor: help;
+}
+
 .wbs-table-wrap .ant-table-tbody > tr > td.wbs-td-focused {
   box-shadow: inset 0 0 0 2px #0078d4;
 }

@@ -90,6 +90,23 @@ class ProjectProgressTests(TestCase):
         self.assertEqual(weights[0], 67)
         self.assertEqual(weights[1], 33)
 
+    def test_distribute_integer_weights_custom_total(self):
+        weights = distribute_integer_weights([1, 1], total=70)
+        self.assertEqual(sum(weights), 70)
+        self.assertEqual(weights, [35, 35])
+
+    def test_sibling_weights_split_remaining_after_override(self):
+        tasks = [
+            ProjectTask(name='A', weight=40, weight_override=True, planned_effort=0),
+            ProjectTask(name='B', weight=0, weight_override=False, planned_effort=0),
+            ProjectTask(name='C', weight=0, weight_override=False, planned_effort=0),
+        ]
+        recalculate_sibling_task_weights(tasks)
+        self.assertEqual(tasks[0].weight, 40)
+        self.assertEqual(tasks[1].weight + tasks[2].weight, 60)
+        self.assertEqual(tasks[1].weight, 30)
+        self.assertEqual(tasks[2].weight, 30)
+
 
 class ProjectRollupIntegrationTests(TestCase):
     def setUp(self):
