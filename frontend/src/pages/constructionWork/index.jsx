@@ -82,6 +82,7 @@ const ConstructionWorkPage = () => {
     dailyStaffingChecked,
     setDailyStaffingChecked,
     handleFilterChange,
+    handleStatusCardClick,
     handleReset,
     handlePrint,
     handleExportExcel,
@@ -137,7 +138,11 @@ const ConstructionWorkPage = () => {
 
   return (
     <div className={`construction-work-page${isMobile ? ' construction-work-page-mobile' : ''}`}>
-      <ConstructionWorkStatsBar statusCounts={statusCounts} />
+      <ConstructionWorkStatsBar
+        statusCounts={statusCounts}
+        activeStatus={filters.status}
+        onStatusClick={handleStatusCardClick}
+      />
 
       {isMobile ? (
         <div className="cw-mobile-controls fade-in">

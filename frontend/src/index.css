@@ -1930,6 +1930,26 @@ body {
   min-width: 0;
 }
 
+.dispatch-status-card-clickable {
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  user-select: none;
+}
+
+.dispatch-status-card-clickable:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 28, 56, 0.1);
+}
+
+.dispatch-status-card-clickable:focus-visible {
+  outline: 2px solid #1677ff;
+  outline-offset: 2px;
+}
+
+.dispatch-status-card.is-active {
+  font-weight: 600;
+}
+
 .dispatch-status-label {
   font-size: 12px;
   color: rgba(0, 0, 0, 0.55);

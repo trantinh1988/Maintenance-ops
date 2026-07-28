@@ -257,7 +257,7 @@ export function useConstructionWork() {
     return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
   }, [nameOptionsFromWorks, buildingSuggestOptions, systemSuggestOptions])
 
-  const statusCounts = useMemo(() => countByStatus(constructionWorks), [constructionWorks])
+  const [statusCounts, setStatusCounts] = useState({})
 
   const sortedConstructionWorks = useMemo(
     () => sortConstructionWorks(constructionWorks),
@@ -274,10 +274,23 @@ export function useConstructionWork() {
 
       setConstructionWorks(data)
       setPagination((prev) => ({ ...prev, current: 1 }))
+
+      // Đếm theo status trên cùng bộ lọc (trừ status) để card thống kê không về 0 khi đang lọc
+      if (filters.status) {
+        const countParams = buildConstructionWorkQueryParams(
+          { ...filters, status: null },
+          activeOperatingYear
+        )
+        const countData = await getAllPaginatedData('/construction-works/', countParams)
+        setStatusCounts(countByStatus(countData))
+      } else {
+        setStatusCounts(countByStatus(data))
+      }
     } catch (error) {
       console.error('[ConstructionWork] Error fetching construction works:', error)
       message.error('Lỗi khi tải danh sách công việc thi công')
       setConstructionWorks([])
+      setStatusCounts({})
     } finally {
       setLoading(false)
     }
@@ -755,6 +768,19 @@ export function useConstructionWork() {
     })
   }
 
+  /** Click card thống kê → lọc theo status (bấm lại để bỏ lọc) */
+  const handleStatusCardClick = (statusKey) => {
+    setFilters((prev) => {
+      const next = {
+        ...prev,
+        status: prev.status === statusKey ? null : statusKey,
+      }
+      if (prev.focus_id != null) next.focus_id = null
+      return next
+    })
+    setPagination((prev) => ({ ...prev, current: 1 }))
+  }
+
   const handleReset = () => {
     setFilters(INITIAL_FILTERS)
   }
@@ -854,6 +880,7 @@ export function useConstructionWork() {
     dailyStaffingChecked,
     setDailyStaffingChecked,
     handleFilterChange,
+    handleStatusCardClick,
     handleReset,
     handlePrint,
     handleExportExcel,
