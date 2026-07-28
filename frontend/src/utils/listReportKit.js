@@ -136,7 +136,7 @@ export async function openStyledListReportPrint({
     headerHtml,
     metaItems,
     kpis,
-    tableHeaders: columns.map((c) => c.label),
+    tableHeaders: columns.map((c) => c.label || c.title || c.key),
     tableRowsHtml,
     extraHtml,
     footnote:
@@ -219,10 +219,10 @@ export async function exportStyledListExcel({
     ...metaItems.map((item) => [metaCell(`${item.label}: ${item.value}`)]),
     [],
   ]
-  const headerRow = columns.map((col) => headerCell(col.label))
+  const headerRow = columns.map((col) => headerCell(col.label || col.title || col.key))
   const dataRows = rows.map((row, rowIndex) =>
     columns.map((col) =>
-      dataCell(row[col.key], rowIndex, {
+      dataCell(row[col.key] == null || row[col.key] === '' ? '—' : row[col.key], rowIndex, {
         align: col.align || 'left',
         fill: getCellFill?.(row, col) || undefined,
         bold: boldKeys.includes(col.key),

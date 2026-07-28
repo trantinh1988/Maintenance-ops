@@ -28,6 +28,10 @@ from .backup_views import BackupViewSet
 from .backup_schedule_views import BackupScheduleViewSet
 from .work_schedule_settings_views import WorkScheduleSettingsView
 from .work_schedule_project_views import WorkScheduleProjectEntriesView
+from .work_schedule_staff_stats_views import (
+    StaffAssignmentStatsView,
+    StaffAssignmentStatsDetailsView,
+)
 from .hr_views import (
     TimesheetViewSet, LeaveRequestViewSet,
     EmployeeKPIViewSet, LeaveBalanceViewSet, OvertimeRecordViewSet,
@@ -217,6 +221,16 @@ urlpatterns = [
     path('users/me/', UserViewSet.as_view({'get': 'me'}), name='user-me'),
     path('work-schedule/settings/', WorkScheduleSettingsView.as_view(), name='work-schedule-settings'),
     path('work-schedule/project-entries/', WorkScheduleProjectEntriesView.as_view(), name='work-schedule-project-entries'),
+    path(
+        'work-schedule/staff-assignment-stats/',
+        StaffAssignmentStatsView.as_view(),
+        name='work-schedule-staff-assignment-stats',
+    ),
+    path(
+        'work-schedule/staff-assignment-stats/details/',
+        StaffAssignmentStatsDetailsView.as_view(),
+        name='work-schedule-staff-assignment-stats-details',
+    ),
     path('hr/overview/', HROverviewView.as_view(), name='hr-overview'),
     path('', include(router.urls)),
 ]

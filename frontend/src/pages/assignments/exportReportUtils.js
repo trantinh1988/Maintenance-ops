@@ -525,7 +525,10 @@ export const buildListReportHtml = ({
     : ''
 
   const headCells = tableHeaders
-    .map((h) => `<th>${escapeHtml(typeof h === 'string' ? h : h.label)}</th>`)
+    .map((h) => {
+      const text = typeof h === 'string' ? h : (h?.label || h?.title || '')
+      return `<th>${escapeHtml(text)}</th>`
+    })
     .join('')
 
   return `<!DOCTYPE html>

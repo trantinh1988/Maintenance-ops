@@ -50,6 +50,7 @@ import {
   FieldTimeOutlined,
   SettingOutlined,
   UnorderedListOutlined,
+  BarChartOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
 import { filterTechDepartmentUsers, filterTechnicianUsers } from '../utils/rolePermissions'
@@ -95,6 +96,7 @@ import {
   WORK_SCHEDULE_VIEW_MODES,
 } from './workSchedule/constants'
 import { matchesOvertimeFilter } from './workSchedule/filters'
+import StaffAssignmentStatsPage from './workSchedule/staffAssignmentStats/StaffAssignmentStatsPage'
 import {
   exportWorkScheduleExcel,
   exportWorkSchedulePdf,
@@ -408,13 +410,27 @@ const Reports = () => {
   const [viewMode, setViewMode] = useState(() => {
     try {
       const saved = localStorage.getItem(WORK_SCHEDULE_VIEW_MODE_KEY)
-      if (saved === WORK_SCHEDULE_VIEW_MODES.LIST || saved === WORK_SCHEDULE_VIEW_MODES.CARD) {
+      if (
+        saved === WORK_SCHEDULE_VIEW_MODES.LIST
+        || saved === WORK_SCHEDULE_VIEW_MODES.CARD
+        || saved === WORK_SCHEDULE_VIEW_MODES.STATS
+      ) {
         return saved
       }
     } catch (_) {}
     return WORK_SCHEDULE_VIEW_MODES.CARD
   })
-
+  const isStatsView = activeTab === 'employee' && viewMode === WORK_SCHEDULE_VIEW_MODES.STATS
+  const staffStatsUserOptions = useMemo(
+    () => (users || []).map((u) => ({
+      value: u.id,
+      department: u.department || '',
+      label: u.employee_code
+        ? `${u.employee_code} — ${u.full_name || u.username || u.id}`
+        : (u.full_name || u.username || String(u.id)),
+    })),
+    [users],
+  )
   useEffect(() => {
     try {
       localStorage.setItem(WORK_SCHEDULE_VIEW_MODE_KEY, viewMode)
@@ -2860,7 +2876,8 @@ const Reports = () => {
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {/* Bộ lọc + Actions */}
+      {/* Bộ lọc + Actions — ẩn khi tab Thống kê (có filter riêng) */}
+      {!isStatsView && (
       <Card
         className="fade-in glass"
         style={{
@@ -3181,6 +3198,7 @@ const Reports = () => {
           </div>
         </MaintenanceFilterDrawer>
       </Card>
+      )}
 
       <Card
         className="fade-in glass"
@@ -3191,35 +3209,46 @@ const Reports = () => {
         bodyStyle={{ padding: isMobile ? 12 : 24 }}
       >
         <div>
-          {(displayReportData.length > 0
+          {activeTab === 'employee' && (
+            <div className="ws-view-toolbar">
+              <span className="ws-view-toolbar-label">Hiển thị</span>
+              <Segmented
+                size="small"
+                value={viewMode}
+                onChange={setViewMode}
+                options={[
+                  {
+                    label: 'Thẻ',
+                    value: WORK_SCHEDULE_VIEW_MODES.CARD,
+                    icon: <AppstoreOutlined />,
+                  },
+                  {
+                    label: 'Danh sách',
+                    value: WORK_SCHEDULE_VIEW_MODES.LIST,
+                    icon: <UnorderedListOutlined />,
+                  },
+                  {
+                    label: 'Thống kê',
+                    value: WORK_SCHEDULE_VIEW_MODES.STATS,
+                    icon: <BarChartOutlined />,
+                  },
+                ]}
+              />
+            </div>
+          )}
+
+          {isStatsView ? (
+            <StaffAssignmentStatsPage
+              userOptions={staffStatsUserOptions}
+              isMobile={isMobile}
+            />
+          ) : (displayReportData.length > 0
             || (activeTab === 'employee'
               && viewMode === WORK_SCHEDULE_VIEW_MODES.CARD
               && [3, 7, 30].includes(activeQuickDateDays))) ? (
             <>
               {activeTab === 'employee' && (
                 <ScheduleKpiRow stats={stats} isMobile={isMobile} />
-              )}
-              {activeTab === 'employee' && (
-                <div className="ws-view-toolbar">
-                  <span className="ws-view-toolbar-label">Hiển thị</span>
-                  <Segmented
-                    size="small"
-                    value={viewMode}
-                    onChange={setViewMode}
-                    options={[
-                      {
-                        label: 'Thẻ',
-                        value: WORK_SCHEDULE_VIEW_MODES.CARD,
-                        icon: <AppstoreOutlined />,
-                      },
-                      {
-                        label: 'Danh sách',
-                        value: WORK_SCHEDULE_VIEW_MODES.LIST,
-                        icon: <UnorderedListOutlined />,
-                      },
-                    ]}
-                  />
-                </div>
               )}
               {!isMobile && activeTab === 'employee' && selectedRowKeys.length > 0 && canEditOvertime && (
                 <div className="ws-selection-bar">
