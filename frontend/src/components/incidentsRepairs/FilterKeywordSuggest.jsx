@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AutoComplete, Input } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
+import './filterKeywordSuggest.css'
 
 export const filterSuggestOption = (inputValue, option) =>
   String(option?.value ?? '')
@@ -9,6 +10,9 @@ export const filterSuggestOption = (inputValue, option) =>
 
 /**
  * Debounced keyword autocomplete — same UX as Hạng mục nhỏ.
+ *
+ * Icon is outside AutoComplete: antd AutoComplete + Input.prefix
+ * collapses left padding so the placeholder overlaps the magnifier.
  */
 const FilterKeywordSuggest = ({
   value,
@@ -44,23 +48,22 @@ const FilterKeywordSuggest = ({
   }
 
   return (
-    <AutoComplete
-      style={{ width: '100%' }}
-      value={draft}
-      options={(options || []).map((name) => ({ value: name }))}
-      placeholder={placeholder}
-      filterOption={filterSuggestOption}
-      size={size}
-      onChange={handleChange}
-      onSelect={commit}
-      onBlur={() => commit(draft)}
-    >
-      <Input
-        prefix={<SearchOutlined style={{ color: '#bbb' }} />}
-        allowClear={allowClear}
+    <div className="filter-keyword-suggest">
+      <SearchOutlined className="filter-keyword-suggest__icon" aria-hidden />
+      <AutoComplete
+        className="filter-keyword-suggest__control"
+        style={{ width: '100%' }}
+        value={draft}
+        options={(options || []).map((name) => ({ value: name }))}
+        filterOption={filterSuggestOption}
         size={size}
-      />
-    </AutoComplete>
+        onChange={handleChange}
+        onSelect={commit}
+        onBlur={() => commit(draft)}
+      >
+        <Input placeholder={placeholder} allowClear={allowClear} size={size} />
+      </AutoComplete>
+    </div>
   )
 }
 

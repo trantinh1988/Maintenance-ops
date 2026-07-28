@@ -1,56 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { AutoComplete, Button, Col, DatePicker, Input, Row, Select, Space, Tooltip } from 'antd'
+import { Button, Col, DatePicker, Row, Select, Space, Tooltip } from 'antd'
 import {
   CalendarOutlined,
   ReloadOutlined,
   ScheduleOutlined,
-  SearchOutlined,
 } from '@ant-design/icons'
-
-const filterSuggestOption = (inputValue, option) =>
-  String(option?.value ?? '')
-    .toLowerCase()
-    .includes(String(inputValue || '').toLowerCase().trim())
-
-const KeywordSuggest = ({ value, options, placeholder, onCommit, size = 'middle' }) => {
-  const [draft, setDraft] = useState(value || '')
-  const debounceRef = useRef(null)
-
-  useEffect(() => {
-    setDraft(value || '')
-  }, [value])
-
-  useEffect(() => () => {
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-  }, [])
-
-  const commit = (next) => {
-    const normalized = (next || '').trim() || null
-    onCommit(normalized)
-  }
-
-  const handleChange = (next) => {
-    setDraft(next)
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => commit(next), 350)
-  }
-
-  return (
-    <AutoComplete
-      style={{ width: '100%' }}
-      value={draft}
-      options={(options || []).map((name) => ({ value: name }))}
-      placeholder={placeholder}
-      filterOption={filterSuggestOption}
-      size={size}
-      onChange={handleChange}
-      onSelect={commit}
-      onBlur={() => commit(draft)}
-    >
-      <Input prefix={<SearchOutlined style={{ color: '#bbb' }} />} allowClear size={size} />
-    </AutoComplete>
-  )
-}
+import FilterKeywordSuggest from '../../../components/incidentsRepairs/FilterKeywordSuggest'
 
 const STATUS_OPTIONS = [
   { label: 'Chưa bắt đầu', value: 'pending' },
@@ -121,7 +75,7 @@ const ConstructionWorkFilters = ({
     )
 
   const keyword = (
-    <KeywordSuggest
+    <FilterKeywordSuggest
       value={filters.keyword}
       options={keywordOptions}
       placeholder={isMobile ? 'Mã CT / công trình / hệ thống' : 'Mã CT / Tên công trình / Hệ thống'}

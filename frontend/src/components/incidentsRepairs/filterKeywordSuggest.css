@@ -1,0 +1,26 @@
+/* Search icon outside AutoComplete so placeholder never overlaps the magnifier. */
+.filter-keyword-suggest {
+  position: relative;
+  width: 100%;
+}
+
+.filter-keyword-suggest__icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  z-index: 1;
+  transform: translateY(-50%);
+  color: #bbb;
+  font-size: 14px;
+  pointer-events: none;
+  line-height: 1;
+}
+
+.filter-keyword-suggest__control.ant-select-auto-complete .ant-input-affix-wrapper,
+.filter-keyword-suggest__control.ant-select-auto-complete .ant-input {
+  padding-inline-start: 32px !important;
+}
+
+.filter-keyword-suggest__control.ant-select-auto-complete .ant-input-affix-wrapper > input.ant-input {
+  padding-inline-start: 0 !important;
+}
