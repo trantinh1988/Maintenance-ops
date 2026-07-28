@@ -58,6 +58,7 @@ import {
   daysToCheckedMap,
   enumerateTaskDates,
   gridToDaysPayload,
+  inferShiftForWorkDate,
   pruneCheckedToDates,
   seedCheckedForRange,
   unionUserIdsFromChecked,
@@ -88,7 +89,7 @@ function hydrateRepairDailyStaffing(source, setChecked) {
   }
   const ids = Array.isArray(source?.assigned_to_ids) ? source.assigned_to_ids : []
   setChecked(
-    seedCheckedForRange(ids, dateCols),
+    seedCheckedForRange(ids, dateCols, (d) => inferShiftForWorkDate(d, start, end || start)),
   )
 }
 

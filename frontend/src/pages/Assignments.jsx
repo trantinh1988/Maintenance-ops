@@ -48,6 +48,7 @@ import {
   pruneCheckedToDates,
   hasAnyDailyAssignment,
   formatPersonDaysNumber,
+  inferShiftForWorkDate,
 } from './assignments/staffingUtils'
 import {
   COMPANY_NAME,
@@ -578,7 +579,9 @@ const Assignments = () => {
     const rangeEnd = normEndDate || normExecDate
     // List API không còn embed daily_staffing — seed tạm từ assignments, rồi hydrate từ endpoint riêng
     setDailyStaffingChecked(
-      seedCheckedForRange(assignedUserIds, dateCols),
+      seedCheckedForRange(assignedUserIds, dateCols, (d) =>
+        inferShiftForWorkDate(d, rangeStart, rangeEnd),
+      ),
     )
 
     setSelectedBuildingInModal(record.building)

@@ -24,6 +24,7 @@ import {
   seedCheckedForRange,
   unionUserIdsFromChecked,
   pruneCheckedToDates,
+  inferShiftForWorkDate,
 } from '../../assignments/staffingUtils'
 import {
   mergeAssigneeSelectOptions,
@@ -81,7 +82,9 @@ export default function IncidentTransferModal({
 
     const cols = enumerateTaskDates(start, end || start)
     setDailyStaffingChecked(
-      seedCheckedForRange(userIds, cols),
+      seedCheckedForRange(userIds, cols, (d) =>
+        inferShiftForWorkDate(d, start, end || start),
+      ),
     )
 
     if (!incident?.id) return

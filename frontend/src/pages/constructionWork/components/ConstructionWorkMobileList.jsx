@@ -44,6 +44,20 @@ const formatMetaDate = (value, full = false) => {
   return dayjs(value).format(full ? DATE_FULL : DATE_SHORT)
 }
 
+const CompleteConfirmButton = ({ work, onComplete }) => (
+  <Popconfirm
+    title="Xác nhận hoàn thành"
+    description="Đánh dấu công việc thi công này là hoàn thành?"
+    onConfirm={() => onComplete?.(work)}
+    okText="Hoàn thành"
+    cancelText="Hủy"
+  >
+    <Tooltip title="Xác nhận hoàn thành">
+      <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: '#52c41a' }} />
+    </Tooltip>
+  </Popconfirm>
+)
+
 const MobileActions = ({
   work,
   canEdit,
@@ -56,12 +70,18 @@ const MobileActions = ({
   onOpenDocuments,
   compact = false,
 }) => {
+  const canComplete = canEdit && work.status === 'in_progress'
+
   if (compact) {
     return (
       <div className="cw-mobile-row-actions">
-        <Tooltip title="Xem chi tiết">
-          <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => onView(work)} />
-        </Tooltip>
+        {canComplete ? (
+          <CompleteConfirmButton work={work} onComplete={onComplete} />
+        ) : (
+          <Tooltip title="Xem chi tiết">
+            <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => onView(work)} />
+          </Tooltip>
+        )}
         {canEdit && (
           <Tooltip title="Chỉnh sửa">
             <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit(work)} />
@@ -83,9 +103,7 @@ const MobileActions = ({
 
   return (
     <div className="cw-mobile-card-actions">
-      <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => onView(work)}>
-        Chi tiết
-      </Button>
+      {canComplete && <CompleteConfirmButton work={work} onComplete={onComplete} />}
       {work.file_count > 0 && (
         <Button
           type="text"
@@ -95,19 +113,6 @@ const MobileActions = ({
         >
           Tài liệu
         </Button>
-      )}
-      {canEdit && work.status === 'in_progress' && (
-        <Popconfirm
-          title="Xác nhận hoàn thành"
-          description="Đánh dấu công việc thi công này là hoàn thành?"
-          onConfirm={() => onComplete?.(work)}
-          okText="Hoàn thành"
-          cancelText="Hủy"
-        >
-          <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: '#52c41a' }}>
-            Hoàn thành
-          </Button>
-        </Popconfirm>
       )}
       {canEdit && work.status === 'completed' && !work.converted_to_warranty && (
         <Button
