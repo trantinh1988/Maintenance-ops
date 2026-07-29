@@ -127,6 +127,7 @@ class StaffAssignmentStatsServiceTests(TestCase):
         self.assertEqual(data['metrics']['worker_count'], 1)
 
     def test_project_manager_lead_and_task_workers(self):
+        """Dự án: chỉ đếm NV có trên lưới Phân công trong khoảng lọc."""
         project = Project.objects.create(
             code='PRJ-ST1',
             name='Dự án Stats',
@@ -146,17 +147,36 @@ class StaffAssignmentStatsServiceTests(TestCase):
             status='in_progress',
         )
         ProjectTaskAssignment.objects.create(task=task, user=self.worker)
+        from app.models import ProjectTaskDailyStaffing
+        ProjectTaskDailyStaffing.objects.create(
+            task=task,
+            user=self.worker,
+            work_date=self.day,
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=task,
+            user=self.pm,
+            work_date=self.day,
+        )
 
         data = StaffAssignmentStatsService.build_summary(
-            date_from=self.range[0],
-            date_to=self.range[1],
+            date_from=self.day,
+            date_to=self.day,
             sources={'project'},
         )
-        self.assertEqual(data['metrics']['lead_count'], 1)
-        self.assertEqual(data['metrics']['worker_count'], 1)
         by_name = {e['full_name']: e for e in data['employees']}
         self.assertEqual(by_name['Phạm PM']['lead_count'], 1)
         self.assertEqual(by_name['Trần Worker']['worker_count'], 1)
+
+        # PM không có lưới hôm nay → không vào thống kê “Hôm nay”
+        other_day = self.day + timedelta(days=2)
+        empty = StaffAssignmentStatsService.build_summary(
+            date_from=other_day,
+            date_to=other_day,
+            sources={'project'},
+        )
+        self.assertEqual(empty['metrics']['total_assignments'], 0)
+        self.assertNotIn('Phạm PM', {e['full_name'] for e in empty['employees']})
 
     def test_role_filter_lead_only(self):
         ConstructionWork.objects.create(
@@ -194,6 +214,52 @@ class StaffAssignmentStatsServiceTests(TestCase):
             sources={'construction'},
         )
         self.assertEqual(data['metrics']['total_assignments'], 0)
+
+    def test_maintenance_same_site_multi_system_counts_once(self):
+        """Cùng công trình, nhiều hệ thống, cùng ngày → đếm 1 (khớp Lịch công tác)."""
+        sys2 = SystemType.objects.create(name='Cơ', code='CO')
+        for st in (self.system, sys2):
+            pt = PersonnelTask.objects.create(
+                building=self.building,
+                work_type='maintenance',
+                system_type=st,
+                execution_date=self._tz(self.day),
+                end_date=self._tz(self.day),
+                leader=self.lead,
+                status='active',
+                so_thu_tu_dot=1,
+            )
+            UserBuildingAssignment.objects.create(
+                personnel_task=pt,
+                user=self.worker,
+                building=self.building,
+            )
+
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=self.day,
+            date_to=self.day,
+            sources={'maintenance'},
+        )
+        # 1 cluster / người: lead + worker = 2 lượt (không phải 4)
+        self.assertEqual(data['metrics']['total_assignments'], 2)
+        self.assertEqual(data['metrics']['lead_count'], 1)
+        self.assertEqual(data['metrics']['worker_count'], 1)
+        by_name = {e['full_name']: e for e in data['employees']}
+        self.assertEqual(by_name['Nguyễn Lead']['lead_count'], 1)
+        self.assertEqual(by_name['Nguyễn Lead']['by_source']['maintenance'], 1)
+        self.assertEqual(by_name['Trần Worker']['worker_count'], 1)
+        self.assertEqual(by_name['Trần Worker']['by_source']['maintenance'], 1)
+
+        details = StaffAssignmentStatsService.build_details(
+            date_from=self.day,
+            date_to=self.day,
+            user_id=self.worker.id,
+            role='worker',
+            sources={'maintenance'},
+        )
+        self.assertEqual(details['total'], 1)
+        self.assertIn('Điện', details['items'][0]['title'])
+        self.assertIn('Cơ', details['items'][0]['title'])
 
     def test_maintenance_and_incident(self):
         pt = PersonnelTask.objects.create(
@@ -492,3 +558,140 @@ class StaffAssignmentStatsServiceTests(TestCase):
         )
         self.assertEqual(as_lead['total'], 1)
         self.assertEqual(as_lead['items'][0]['role'], 'both')
+
+    def test_terminated_employee_visibility_by_filter_range(self):
+        """
+        Nghỉ từ 15/06/2026:
+        - Năm 2026 / khoảng còn giao trước nghỉ → vẫn hiện
+        - Tháng/ngày bắt đầu sau ngày nghỉ → ẩn
+        - Năm sau → ẩn
+        """
+        self.worker.is_terminated = True
+        self.worker.termination_date = date(2026, 6, 15)
+        self.worker.status = 'inactive'
+        self.worker.save(update_fields=[
+            'is_terminated', 'termination_date', 'status',
+        ])
+        ConstructionWork.objects.create(
+            name='Trước nghỉ',
+            building_name='Site A',
+            leader=self.lead,
+            employee_ids=[self.worker.id],
+            start_date=self._tz(date(2026, 6, 1)),
+            end_date=self._tz(date(2026, 6, 10)),
+            status='completed',
+        )
+        ConstructionWork.objects.create(
+            name='Sau nghỉ (lệch)',
+            building_name='Site A',
+            leader=self.lead,
+            employee_ids=[self.worker.id],
+            start_date=self._tz(date(2026, 7, 1)),
+            end_date=self._tz(date(2026, 7, 5)),
+            status='in_progress',
+        )
+
+        year_2026 = StaffAssignmentStatsService.build_summary(
+            date_from=date(2026, 1, 1),
+            date_to=date(2026, 12, 31),
+            sources={'construction'},
+        )
+        names_year = {e['full_name'] for e in year_2026['employees']}
+        self.assertIn('Trần Worker', names_year)
+
+        july = StaffAssignmentStatsService.build_summary(
+            date_from=date(2026, 7, 1),
+            date_to=date(2026, 7, 31),
+            sources={'construction'},
+        )
+        names_july = {e['full_name'] for e in july['employees']}
+        self.assertNotIn('Trần Worker', names_july)
+
+        year_2027 = StaffAssignmentStatsService.build_summary(
+            date_from=date(2027, 1, 1),
+            date_to=date(2027, 12, 31),
+            sources={'construction'},
+        )
+        names_2027 = {e['full_name'] for e in year_2027['employees']}
+        self.assertNotIn('Trần Worker', names_2027)
+
+    def test_kpi_non_project_weights_and_roles(self):
+        """KPI = W×R theo lượt; both trên cùng CV dùng hệ số 1.35."""
+        ConstructionWork.objects.create(
+            name='HM KPI',
+            building_name='Site A',
+            leader=self.lead,
+            employee_ids=[self.worker.id],
+            start_date=self._tz(self.day),
+            end_date=self._tz(self.day + timedelta(days=1)),
+            status='in_progress',
+        )
+        # Lead vừa PT vừa TH trên cùng sửa chữa
+        Repair.objects.create(
+            building_name='Site A',
+            equipment_name='Máy bơm KPI',
+            repair_location='at_site',
+            receive_date=self._tz(self.day),
+            expected_return_date=self._tz(self.day),
+            assigned_to_ids=[self.lead.id],
+            leader=self.lead,
+            status='in_progress',
+        )
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=self.range[0],
+            date_to=self.range[1],
+            sources={'construction', 'repair'},
+        )
+        by_name = {e['full_name']: e for e in data['employees']}
+        # Lead: HM PT 1.0×1.2 + SC both 1.3×1.35 = 1.2 + 1.755 = 2.955 → 2.96
+        self.assertAlmostEqual(by_name['Nguyễn Lead']['kpi_score'], 2.96, places=2)
+        # Worker: HM TH 1.0×1.0
+        self.assertAlmostEqual(by_name['Trần Worker']['kpi_score'], 1.0, places=2)
+        self.assertAlmostEqual(data['metrics']['total_kpi'], 3.96, places=2)
+
+    def test_kpi_project_lead_once_per_project_worker_per_task(self):
+        """Dự án: PT 1.44/project; TH 1.2/Công việc — không nhân PT theo số task."""
+        project = Project.objects.create(
+            code='PRJ-KPI',
+            name='Dự án KPI',
+            building=self.building,
+            status='in_progress',
+            start_date=self.day,
+            planned_end_date=self.day + timedelta(days=30),
+            project_manager=self.pm,
+        )
+        phase = ProjectPhase.objects.create(project=project, name='P1', order=1)
+        from app.models import ProjectTaskDailyStaffing
+
+        tasks = []
+        for name in ('Task A', 'Task B'):
+            task = ProjectTask.objects.create(
+                project=project,
+                phase=phase,
+                name=name,
+                start_date=self.day,
+                due_date=self.day + timedelta(days=5),
+                status='in_progress',
+            )
+            tasks.append(task)
+            ProjectTaskDailyStaffing.objects.create(
+                task=task,
+                user=self.pm,
+                work_date=self.day,
+            )
+            ProjectTaskDailyStaffing.objects.create(
+                task=task,
+                user=self.worker,
+                work_date=self.day,
+            )
+
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=self.day,
+            date_to=self.day,
+            sources={'project'},
+        )
+        by_name = {e['full_name']: e for e in data['employees']}
+        # PM lead+worker trên 2 task: 1.44 + 1.2×2 = 3.84
+        self.assertAlmostEqual(by_name['Phạm PM']['kpi_score'], 3.84, places=2)
+        # Worker 2 Công việc: 1.2×2 = 2.4
+        self.assertAlmostEqual(by_name['Trần Worker']['kpi_score'], 2.4, places=2)

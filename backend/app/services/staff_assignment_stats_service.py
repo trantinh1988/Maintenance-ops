@@ -8,9 +8,13 @@ Quy tắc (đã chốt):
   - Overlap khoảng ngày filter với khoảng CV
   - Thiếu ngày kết thúc → chỉ tính ngày bắt đầu (khớp expand Lịch công tác)
   - Đã lập daily staffing → chỉ NV có mặt trong khoảng; ngày trống ẩn cả lead
+  - Bảo trì / Sự cố: cùng công trình + khoảng ngày chồng lấn (nhiều hệ thống) đếm 1
+  - NV đã nghỉ việc: ẩn khi date_from > termination_date (tháng/ngày sau nghỉ);
+    năm nghỉ vẫn hiện nếu khoảng lọc còn giao trước/ngày nghỉ
   - Repair chỉ at_site
-  - Project: worker từ ProjectTaskAssignment hoặc daily staffing trong khoảng;
-    lead = Project.project_manager (+ ProjectAssignment manager/chief)
+  - Project: chỉ NV có trên lưới Phân công (daily staffing) trong khoảng lọc;
+    PM/lead chỉ đếm khi chính họ có mặt trên lưới
+  - KPI: W×R theo lượt thống kê; Dự án: PT 1 lần/project + TH theo từng Công việc
 """
 from __future__ import annotations
 
@@ -49,6 +53,22 @@ SOURCE_LABELS = {
     'incident': 'Sự cố',
     'maintenance': 'Bảo trì',
 }
+
+# Nguồn đếm theo công trình (không nhân theo từng hệ thống/task)
+# Khớp Lịch công tác: group Ngày + Công trình + Loại
+SITE_CLUSTER_SOURCES = frozenset({'maintenance', 'incident'})
+
+# Hệ số KPI (đã chốt)
+KPI_SOURCE_WEIGHT = {
+    'incident': 1.5,
+    'repair': 1.3,
+    'project': 1.2,
+    'construction': 1.0,
+    'maintenance': 0.9,
+}
+KPI_ROLE_WORKER = 1.0
+KPI_ROLE_LEAD = 1.2
+KPI_ROLE_BOTH = 1.35
 
 ROLE_LABELS = {
     'lead': 'Người phụ trách',
@@ -181,6 +201,20 @@ def _users_in_daily_map(
     return out
 
 
+def _kpi_role_factor(roles: set) -> float:
+    has_lead = 'lead' in roles
+    has_worker = 'worker' in roles
+    if has_lead and has_worker:
+        return KPI_ROLE_BOTH
+    if has_lead:
+        return KPI_ROLE_LEAD
+    return KPI_ROLE_WORKER
+
+
+def _round_kpi(value: float) -> float:
+    return round(float(value) + 1e-9, 2)
+
+
 def _has_daily_staffing(day_map: dict | None) -> bool:
     if not day_map:
         return False
@@ -234,6 +268,87 @@ def _merge_worker_ids(*groups) -> list[int]:
             seen.add(uid)
             out.append(uid)
     return out
+
+
+def _normalize_text_key(value) -> str:
+    try:
+        return ' '.join(str(value or '').split()).casefold()
+    except Exception:
+        return str(value or '').strip().casefold()
+
+
+def _site_cluster_key(row: dict) -> str:
+    """Khóa công trình — ưu tiên building id, fallback tên (khớp Lịch công tác)."""
+    site_id = row.get('site_id')
+    if site_id is not None and site_id != '':
+        try:
+            return f'id:{int(site_id)}'
+        except (TypeError, ValueError):
+            return f'id:{site_id}'
+    name = _normalize_text_key(row.get('site_name'))
+    if name:
+        return f'name:{name}'
+    return f"fallback:{row.get('source')}:{row.get('source_id')}"
+
+
+def _clip_interval(
+    start_d: date | None,
+    end_d: date | None,
+    range_from: date | None,
+    range_to: date | None,
+) -> tuple[date, date] | None:
+    if not start_d:
+        return None
+    end = end_d or start_d
+    if end < start_d:
+        end = start_d
+    if range_from and end < range_from:
+        return None
+    if range_to and start_d > range_to:
+        return None
+    clipped_start = max(start_d, range_from) if range_from else start_d
+    clipped_end = min(end, range_to) if range_to else end
+    if clipped_end < clipped_start:
+        return None
+    return clipped_start, clipped_end
+
+
+def _merge_dated_role_intervals(items: list[dict]) -> list[dict]:
+    """
+    Gộp khoảng ngày chồng lấn; giữ union role.
+    items: [{start, end, role, ...}]
+    """
+    if not items:
+        return []
+    ordered = sorted(items, key=lambda x: (x['start'], x['end'], x.get('role') or ''))
+    merged: list[dict] = []
+    for item in ordered:
+        if not merged or item['start'] > merged[-1]['end']:
+            merged.append({
+                'start': item['start'],
+                'end': item['end'],
+                'roles': {item.get('role')} if item.get('role') else set(),
+                'titles': [item.get('title')] if item.get('title') else [],
+                'system_names': (
+                    [item.get('system_type_name')]
+                    if item.get('system_type_name') else []
+                ),
+                'source_ids': [item.get('source_id')] if item.get('source_id') is not None else [],
+                'sample': item.get('sample') or item,
+            })
+            continue
+        cur = merged[-1]
+        cur['end'] = max(cur['end'], item['end'])
+        if item.get('role'):
+            cur['roles'].add(item['role'])
+        if item.get('title') and item['title'] not in cur['titles']:
+            cur['titles'].append(item['title'])
+        sys_name = item.get('system_type_name')
+        if sys_name and sys_name not in cur['system_names']:
+            cur['system_names'].append(sys_name)
+        if item.get('source_id') is not None and item['source_id'] not in cur['source_ids']:
+            cur['source_ids'].append(item['source_id'])
+    return merged
 
 
 def _status_bucket(status: str | None) -> str:
@@ -313,6 +428,59 @@ def _resolve_department_user_ids(department_group: str | None) -> set[int] | Non
     return ids
 
 
+def _filter_rows_for_terminated_users(rows: list[dict], date_from: date) -> list[dict]:
+    """
+    NV đã xác nhận nghỉ việc:
+    - Khoảng lọc bắt đầu sau ngày nghỉ (ngày/tháng từ sau nghỉ, hoặc năm sau)
+      → bỏ khỏi thống kê / xuất.
+    - Khoảng vẫn giao trước hoặc đúng ngày nghỉ (vd. cả năm nghỉ)
+      → vẫn hiện; bỏ các dòng CV bắt đầu sau ngày nghỉ.
+    """
+    if not rows:
+        return rows
+    from app.models import User
+
+    uids = sorted({r['user_id'] for r in rows if r.get('user_id') is not None})
+    if not uids:
+        return rows
+
+    term_by_uid: dict[int, date | None] = {}
+    for uid, is_term, term_date, updated_at in User.objects.filter(
+        id__in=uids,
+        is_terminated=True,
+    ).values_list('id', 'is_terminated', 'termination_date', 'updated_at'):
+        if not is_term:
+            continue
+        term = _to_date(term_date)
+        if term is None:
+            term = _to_date(updated_at)
+        term_by_uid[uid] = term
+
+    if not term_by_uid:
+        return rows
+
+    out: list[dict] = []
+    for row in rows:
+        uid = row.get('user_id')
+        if uid not in term_by_uid:
+            out.append(row)
+            continue
+        term = term_by_uid[uid]
+        if term is None:
+            # Đã nghỉ nhưng không suy ra được ngày → ẩn khi lọc từ năm sau năm hiện tại
+            if date_from.year > timezone.localdate().year:
+                continue
+            out.append(row)
+            continue
+        if date_from > term:
+            continue
+        row_start = _to_date(row.get('date_from'))
+        if row_start and row_start > term:
+            continue
+        out.append(row)
+    return out
+
+
 def _merge_dual_role_rows(rows: list[dict]) -> list[dict]:
     """
     Cùng user + nguồn + bản ghi mà vừa lead vừa worker → 1 dòng (role=both).
@@ -341,6 +509,15 @@ def _merge_dual_role_rows(rows: list[dict]) -> list[dict]:
         if (row.get('date_to') or '') > (existing.get('date_to') or ''):
             if row.get('date_to'):
                 existing['date_to'] = row['date_to']
+        # Union hệ thống nếu có
+        sys_name = row.get('system_type_name')
+        if sys_name:
+            names = list(existing.get('system_type_names') or [])
+            if existing.get('system_type_name') and existing['system_type_name'] not in names:
+                names.append(existing['system_type_name'])
+            if sys_name not in names:
+                names.append(sys_name)
+            existing['system_type_names'] = names
 
     merged: list[dict] = []
     for key in order:
@@ -360,6 +537,103 @@ def _merge_dual_role_rows(rows: list[dict]) -> list[dict]:
             row['roles'] = ['worker']
         merged.append(row)
     return merged
+
+
+def _merge_site_cluster_detail_rows(
+    rows: list[dict],
+    date_from: date,
+    date_to: date,
+) -> list[dict]:
+    """
+    Bảo trì / Sự cố: cùng NV + công trình + khoảng ngày chồng lấn
+    (nhiều hệ thống) → 1 dòng chi tiết.
+    """
+    passthrough: list[dict] = []
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    group_order: list[tuple] = []
+
+    for row in rows:
+        src = row.get('source')
+        if src not in SITE_CLUSTER_SOURCES:
+            passthrough.append(row)
+            continue
+        clipped = _clip_interval(
+            _to_date(row.get('date_from')),
+            _to_date(row.get('date_to')),
+            date_from,
+            date_to,
+        )
+        if not clipped:
+            continue
+        gkey = (row.get('user_id'), src, _site_cluster_key(row))
+        if gkey not in groups:
+            group_order.append(gkey)
+        groups[gkey].append({
+            'start': clipped[0],
+            'end': clipped[1],
+            'role': row.get('role'),
+            'title': row.get('title'),
+            'system_type_name': row.get('system_type_name'),
+            'source_id': row.get('source_id'),
+            'sample': row,
+        })
+
+    out: list[dict] = list(passthrough)
+    for gkey in group_order:
+        uid, src, _site = gkey
+        for block in _merge_dated_role_intervals(groups[gkey]):
+            sample = dict(block['sample'])
+            sample['user_id'] = uid
+            sample['source'] = src
+            sample['date_from'] = block['start'].isoformat()
+            sample['date_to'] = block['end'].isoformat()
+            roles = set()
+            for r in (block.get('roles') or set()):
+                if r == 'both':
+                    roles.update({'lead', 'worker'})
+                elif r in ('lead', 'worker'):
+                    roles.add(r)
+            sample_roles = sample.get('roles') or []
+            for r in sample_roles:
+                if r == 'both':
+                    roles.update({'lead', 'worker'})
+                elif r in ('lead', 'worker'):
+                    roles.add(r)
+            if sample.get('role') == 'both':
+                roles.update({'lead', 'worker'})
+            elif sample.get('role') in ('lead', 'worker'):
+                roles.add(sample['role'])
+
+            if 'lead' in roles and 'worker' in roles:
+                sample['role'] = 'both'
+                sample['role_label'] = ROLE_LABELS['both']
+                sample['roles'] = ['lead', 'worker']
+            elif 'lead' in roles:
+                sample['role'] = 'lead'
+                sample['role_label'] = ROLE_LABELS['lead']
+                sample['roles'] = ['lead']
+            else:
+                sample['role'] = 'worker'
+                sample['role_label'] = ROLE_LABELS['worker']
+                sample['roles'] = ['worker']
+
+            sys_names = [s for s in (block.get('system_names') or []) if s]
+            if not sys_names and sample.get('system_type_name'):
+                sys_names = [sample['system_type_name']]
+            sample['system_type_names'] = sys_names
+            if len(sys_names) > 1:
+                site_name = (sample.get('site_name') or '').strip()
+                label = SOURCE_LABELS.get(src, src)
+                base = f'{label} — {site_name}' if site_name else label
+                sample['title'] = f"{base} — {', '.join(sys_names)}"
+                sample['system_type_name'] = ', '.join(sys_names)
+            elif sys_names:
+                sample['system_type_name'] = sys_names[0]
+            if block.get('source_ids'):
+                sample['source_id'] = block['source_ids'][0]
+                sample['source_ids'] = block['source_ids']
+            out.append(sample)
+    return out
 
 
 def _make_row(
@@ -464,7 +738,7 @@ class StaffAssignmentStatsService:
                 continue
             seen.add(key)
             unique.append(row)
-        return unique
+        return _filter_rows_for_terminated_users(unique, date_from)
 
     @classmethod
     def build_summary(
@@ -485,7 +759,7 @@ class StaffAssignmentStatsService:
             sources=sources,
             department_group=department_group,
         )
-        return cls._aggregate(rows)
+        return cls._aggregate(rows, date_from=date_from, date_to=date_to)
 
     @classmethod
     def build_details(
@@ -525,6 +799,8 @@ class StaffAssignmentStatsService:
             rows = [r for r in rows if 'lead' in (r.get('roles') or [])]
         elif role_filter == 'worker':
             rows = [r for r in rows if 'worker' in (r.get('roles') or [])]
+
+        rows = _merge_site_cluster_detail_rows(rows, date_from, date_to)
 
         for row in rows:
             uid = row.get('user_id')
@@ -595,7 +871,7 @@ class StaffAssignmentStatsService:
         return user_map, id_to_canonical, linked
 
     @classmethod
-    def _aggregate(cls, rows: list[dict]) -> dict:
+    def _aggregate(cls, rows: list[dict], date_from: date | None = None, date_to: date | None = None) -> dict:
         raw_user_ids = sorted({row['user_id'] for row in rows if row.get('user_id')})
         user_map, id_to_canonical, linked = cls._canonical_user_map(raw_user_ids)
 
@@ -605,24 +881,66 @@ class StaffAssignmentStatsService:
         worker_keys: set[tuple] = set()
         sites: set[str] = set()
 
+        cluster_items: dict[tuple, list[dict]] = defaultdict(list)
+        plain_rows: list[dict] = []
+
         for row in rows:
             raw_uid = row['user_id']
             uid = id_to_canonical.get(raw_uid, raw_uid)
             src = row['source']
-            sid = row['source_id']
             role = row['role']
-            # Dedup theo người (canonical) + nguồn + bản ghi
-            key = (uid, src, sid)
-            assignment_keys.add(key)
-            if role == 'lead':
-                lead_keys.add(key)
+            site_key = _site_cluster_key(row)
+            display_site = row.get('site_name') or (
+                f"id:{row['site_id']}" if row.get('site_id') is not None else None
+            )
+            if display_site:
+                sites.add(
+                    display_site.casefold() if isinstance(display_site, str) else str(display_site)
+                )
+
+            clipped = _clip_interval(
+                _to_date(row.get('date_from')),
+                _to_date(row.get('date_to')),
+                date_from,
+                date_to,
+            )
+            if not clipped:
+                # Không clip được vẫn giữ bản ghi theo source_id (fallback)
+                plain_rows.append({
+                    'uid': uid,
+                    'src': src,
+                    'sid': row.get('source_id'),
+                    'role': role,
+                    'site_key': site_key,
+                    'display_site': display_site,
+                    'assign_key': (src, row.get('source_id')),
+                    'project_id': row.get('project_id'),
+                })
+                continue
+
+            if src in SITE_CLUSTER_SOURCES:
+                cluster_items[(uid, src, site_key)].append({
+                    'start': clipped[0],
+                    'end': clipped[1],
+                    'role': role,
+                    'title': row.get('title'),
+                    'system_type_name': row.get('system_type_name'),
+                    'source_id': row.get('source_id'),
+                    'display_site': display_site,
+                })
             else:
-                worker_keys.add(key)
+                plain_rows.append({
+                    'uid': uid,
+                    'src': src,
+                    'sid': row.get('source_id'),
+                    'role': role,
+                    'site_key': site_key,
+                    'display_site': display_site,
+                    'assign_key': (src, row.get('source_id')),
+                    'project_id': row.get('project_id'),
+                })
 
-            site_key = row.get('site_name') or (f"id:{row['site_id']}" if row.get('site_id') else None)
-            if site_key:
-                sites.add(site_key.casefold() if isinstance(site_key, str) else str(site_key))
-
+        def ensure_bucket(uid: int) -> dict:
             bucket = by_user.get(uid)
             if bucket is None:
                 bucket = {
@@ -636,23 +954,131 @@ class StaffAssignmentStatsService:
                     '_sites': set(),
                 }
                 by_user[uid] = bucket
+            return bucket
 
-            assign_key = (src, sid)
-            if assign_key not in bucket['_assign_keys']:
-                bucket['_assign_keys'].add(assign_key)
+        def apply_key(uid: int, src: str, key: tuple, role: str, display_site):
+            assignment_keys.add((uid, *key))
+            if role == 'lead':
+                lead_keys.add((uid, *key))
+            else:
+                worker_keys.add((uid, *key))
+
+            bucket = ensure_bucket(uid)
+            if key not in bucket['_assign_keys']:
+                bucket['_assign_keys'].add(key)
                 bucket['by_source'][src] = bucket['by_source'].get(src, 0) + 1
             if role == 'lead':
-                if assign_key not in bucket['_lead_keys']:
-                    bucket['_lead_keys'].add(assign_key)
+                if key not in bucket['_lead_keys']:
+                    bucket['_lead_keys'].add(key)
                     bucket['lead_count'] += 1
             else:
-                if assign_key not in bucket['_worker_keys']:
-                    bucket['_worker_keys'].add(assign_key)
+                if key not in bucket['_worker_keys']:
+                    bucket['_worker_keys'].add(key)
                     bucket['worker_count'] += 1
-            if site_key:
+            if display_site:
                 bucket['_sites'].add(
-                    site_key.casefold() if isinstance(site_key, str) else str(site_key)
+                    display_site.casefold() if isinstance(display_site, str) else str(display_site)
                 )
+
+        kpi_by_user: dict[int, float] = defaultdict(float)
+        # Dự án: PT 1 lần/project; TH theo từng Công việc (task_id)
+        project_kpi: dict[int, dict] = defaultdict(
+            lambda: {'lead_projects': set(), 'worker_tasks': set()}
+        )
+
+        # Gom dual-role cùng CV trước khi đếm / chấm KPI
+        plain_grouped: dict[tuple, dict] = {}
+        for item in plain_rows:
+            gkey = (item['uid'], item['assign_key'])
+            group = plain_grouped.get(gkey)
+            if group is None:
+                group = {
+                    'uid': item['uid'],
+                    'src': item['src'],
+                    'assign_key': item['assign_key'],
+                    'roles': set(),
+                    'display_site': item.get('display_site'),
+                    'project_id': item.get('project_id'),
+                }
+                plain_grouped[gkey] = group
+            group['roles'].add(item['role'])
+            if item.get('display_site'):
+                group['display_site'] = item['display_site']
+            if item.get('project_id') is not None:
+                group['project_id'] = item['project_id']
+
+        for group in plain_grouped.values():
+            roles = {r for r in group['roles'] if r}
+            if not roles:
+                roles = {'worker'}
+            for role in roles:
+                apply_key(
+                    group['uid'],
+                    group['src'],
+                    group['assign_key'],
+                    role,
+                    group.get('display_site'),
+                )
+
+            src = group['src']
+            weight = KPI_SOURCE_WEIGHT.get(src, 1.0)
+            if src == 'project':
+                pid = group.get('project_id')
+                task_id = group['assign_key'][1] if group.get('assign_key') else None
+                pk = project_kpi[group['uid']]
+                if 'lead' in roles and pid is not None:
+                    pk['lead_projects'].add(pid)
+                if 'worker' in roles and task_id is not None:
+                    pk['worker_tasks'].add(task_id)
+            else:
+                kpi_by_user[group['uid']] += weight * _kpi_role_factor(roles)
+
+        for (uid, src, site_key), items in cluster_items.items():
+            for block in _merge_dated_role_intervals(items):
+                key = (
+                    src,
+                    site_key,
+                    block['start'].isoformat(),
+                    block['end'].isoformat(),
+                )
+                display_site = next(
+                    (i.get('display_site') for i in items if i.get('display_site')),
+                    site_key,
+                )
+                roles = {r for r in (block.get('roles') or set()) if r}
+                # Dual-role trên cùng cluster: vẫn 1 assign, đếm cả lead & worker
+                if not roles:
+                    roles = {'worker'}
+                # Ghi assign 1 lần
+                assignment_keys.add((uid, *key))
+                bucket = ensure_bucket(uid)
+                if key not in bucket['_assign_keys']:
+                    bucket['_assign_keys'].add(key)
+                    bucket['by_source'][src] = bucket['by_source'].get(src, 0) + 1
+                if display_site:
+                    bucket['_sites'].add(
+                        display_site.casefold()
+                        if isinstance(display_site, str) else str(display_site)
+                    )
+                if 'lead' in roles:
+                    lead_keys.add((uid, *key))
+                    if key not in bucket['_lead_keys']:
+                        bucket['_lead_keys'].add(key)
+                        bucket['lead_count'] += 1
+                if 'worker' in roles:
+                    worker_keys.add((uid, *key))
+                    if key not in bucket['_worker_keys']:
+                        bucket['_worker_keys'].add(key)
+                        bucket['worker_count'] += 1
+                weight = KPI_SOURCE_WEIGHT.get(src, 1.0)
+                kpi_by_user[uid] += weight * _kpi_role_factor(roles)
+
+        w_project = KPI_SOURCE_WEIGHT['project']
+        for uid, pk in project_kpi.items():
+            if pk['lead_projects']:
+                kpi_by_user[uid] += len(pk['lead_projects']) * w_project * KPI_ROLE_LEAD
+            if pk['worker_tasks']:
+                kpi_by_user[uid] += len(pk['worker_tasks']) * w_project * KPI_ROLE_WORKER
 
         employees = []
         for uid, bucket in by_user.items():
@@ -671,18 +1097,25 @@ class StaffAssignmentStatsService:
                 'total_assignments': len(bucket['_assign_keys']),
                 'distinct_sites': len(bucket['_sites']),
                 'by_source': dict(bucket['by_source']),
+                'kpi_score': _round_kpi(kpi_by_user.get(uid, 0.0)),
             })
 
         employees.sort(
-            key=lambda e: (-e['total_assignments'], (e['full_name'] or '').casefold()),
+            key=lambda e: (
+                -e['kpi_score'],
+                -e['total_assignments'],
+                (e['full_name'] or '').casefold(),
+            ),
         )
 
+        total_kpi = _round_kpi(sum(kpi_by_user.values()))
         return {
             'metrics': {
                 'total_assignments': len(assignment_keys),
                 'lead_count': len(lead_keys),
                 'worker_count': len(worker_keys),
                 'distinct_sites': len(sites),
+                'total_kpi': total_kpi,
             },
             'employees': employees,
         }
@@ -756,9 +1189,14 @@ class StaffAssignmentStatsService:
                 title = f"{title} — {task.system_type.name}"
 
             detail = f'/assignments/add?id={task.id}'
+            system_name = (
+                task.system_type.name.strip()
+                if getattr(task, 'system_type', None) and task.system_type.name
+                else None
+            )
 
             if task.leader_id and (user_filter is None or task.leader_id in user_filter):
-                rows.append(_make_row(
+                lead_row = _make_row(
                     user_id=task.leader_id,
                     role='lead',
                     source='maintenance',
@@ -770,7 +1208,9 @@ class StaffAssignmentStatsService:
                     date_to=end_d,
                     status=task.status,
                     detail_path=detail,
-                ))
+                )
+                lead_row['system_type_name'] = system_name
+                rows.append(lead_row)
 
             worker_ids = _resolve_worker_ids(
                 assign_map.get(task.id, []),
@@ -781,7 +1221,7 @@ class StaffAssignmentStatsService:
             for uid in worker_ids:
                 if user_filter is not None and uid not in user_filter:
                     continue
-                rows.append(_make_row(
+                worker_row = _make_row(
                     user_id=uid,
                     role='worker',
                     source='maintenance',
@@ -793,7 +1233,9 @@ class StaffAssignmentStatsService:
                     date_to=end_d,
                     status=task.status,
                     detail_path=detail,
-                ))
+                )
+                worker_row['system_type_name'] = system_name
+                rows.append(worker_row)
         return rows
 
     @classmethod
@@ -880,9 +1322,14 @@ class StaffAssignmentStatsService:
                 site_name = (inc.building.name or '').strip()
             title = (inc.title or '').strip() or f'Sự cố #{inc.id}'
             detail = f'/incidents?id={inc.id}'
+            system_name = (
+                inc.system_type.name.strip()
+                if getattr(inc, 'system_type', None) and inc.system_type.name
+                else None
+            )
 
             if inc.leader_id and (user_filter is None or inc.leader_id in user_filter):
-                rows.append(_make_row(
+                lead_row = _make_row(
                     user_id=inc.leader_id,
                     role='lead',
                     source='incident',
@@ -895,7 +1342,9 @@ class StaffAssignmentStatsService:
                     status=inc.status,
                     detail_path=detail,
                     source_code=str(inc.id),
-                ))
+                )
+                lead_row['system_type_name'] = system_name
+                rows.append(lead_row)
 
             worker_ids = _resolve_worker_ids(
                 _merge_worker_ids(
@@ -909,7 +1358,7 @@ class StaffAssignmentStatsService:
             for uid in worker_ids:
                 if user_filter is not None and uid not in user_filter:
                     continue
-                rows.append(_make_row(
+                worker_row = _make_row(
                     user_id=uid,
                     role='worker',
                     source='incident',
@@ -922,7 +1371,9 @@ class StaffAssignmentStatsService:
                     status=inc.status,
                     detail_path=detail,
                     source_code=str(inc.id),
-                ))
+                )
+                worker_row['system_type_name'] = system_name
+                rows.append(worker_row)
         return rows
 
     @classmethod
@@ -1137,255 +1588,118 @@ class StaffAssignmentStatsService:
         date_to: date,
         user_filter: set[int] | None,
     ) -> list[dict]:
-        from app.models import Project, ProjectAssignment, ProjectTask, ProjectTaskAssignment
+        """
+        Khớp Lịch công tác / Tab Phân công:
+        chỉ tính NV có mặt trên ProjectTaskDailyStaffing trong khoảng lọc.
+        Không đếm PM / team theo cả vòng đời dự án (tránh lệch “Hôm nay”).
+        """
+        from app.models import Project, ProjectAssignment
 
         PROJECT_LEAD_ROLES = frozenset({'manager', 'chief_commander'})
 
-        projects = list(
-            Project.objects
-            .exclude(status__in=list(EXCLUDED_PROJECT_STATUSES))
-            .select_related('building', 'project_manager')
-        )
-        if not projects:
+        try:
+            from app.services.project_schema import project_daily_staffing_table_ready
+            if not project_daily_staffing_table_ready():
+                return []
+            from app.models import ProjectTaskDailyStaffing
+        except Exception:
+            logger.exception('[StaffAssignmentStats] project daily staffing unavailable')
             return []
 
-        project_ids = [p.id for p in projects]
+        staffing_qs = (
+            ProjectTaskDailyStaffing.objects
+            .filter(work_date__gte=date_from, work_date__lte=date_to)
+            .exclude(task__project__status__in=list(EXCLUDED_PROJECT_STATUSES))
+            .select_related('task', 'task__project', 'task__project__building')
+        )
+        if user_filter is not None:
+            staffing_qs = staffing_qs.filter(user_id__in=user_filter)
 
-        task_span: dict[int, tuple[date | None, date | None]] = {}
-        for pid, t_start, t_due, t_done in ProjectTask.objects.filter(
-            project_id__in=project_ids,
-        ).values_list('project_id', 'start_date', 'due_date', 'completed_date'):
-            s = _to_date(t_start) or _to_date(t_due)
-            e = _to_date(t_done) or _to_date(t_due) or s
-            if not s:
+        # Lead roles theo ProjectAssignment (manager / chief)
+        lead_by_project: dict[int, set[int]] = defaultdict(set)
+        project_ids_seen: set[int] = set()
+        task_rows: dict[int, list] = defaultdict(list)
+
+        for row in staffing_qs.iterator(chunk_size=500):
+            task = row.task
+            if not task or not row.user_id or not row.work_date:
                 continue
-            prev = task_span.get(pid)
-            if not prev:
-                task_span[pid] = (s, e or s)
-            else:
-                ps, pe = prev
-                task_span[pid] = (
-                    min(ps, s) if ps else s,
-                    max(pe, e or s) if pe else (e or s),
-                )
+            project = getattr(task, 'project', None)
+            if project is None:
+                continue
+            project_ids_seen.add(project.id)
+            task_rows[task.id].append(row)
+
+        if not task_rows:
+            return []
+
+        if project_ids_seen:
+            for pid, uid, role_code in ProjectAssignment.objects.filter(
+                project_id__in=project_ids_seen,
+                status='active',
+            ).values_list('project_id', 'user_id', 'role'):
+                if (role_code or '').strip().lower() in PROJECT_LEAD_ROLES:
+                    lead_by_project[pid].add(uid)
+
+        # PM mặc định là lead dự án
+        for pid, pm_id in Project.objects.filter(
+            id__in=project_ids_seen,
+        ).values_list('id', 'project_manager_id'):
+            if pm_id:
+                lead_by_project[pid].add(pm_id)
 
         rows: list[dict] = []
-        project_meta: dict[int, dict] = {}
+        # Dedup (user, role, task) trong khoảng
+        seen: set[tuple] = set()
 
-        for project in projects:
-            start_d = _to_date(project.start_date)
-            raw_end = (
-                _to_date(project.actual_end_date)
-                or _to_date(project.planned_end_date)
-            )
-            if not start_d and project.id in task_span:
-                start_d, span_end = task_span[project.id]
-                raw_end = raw_end or span_end
-            end_d = _effective_end(start_d, raw_end, project.status, date_to)
-            if not _ranges_overlap(start_d, end_d, date_from, date_to):
+        for task_id, day_rows in task_rows.items():
+            task = day_rows[0].task
+            project = task.project
+            if project is None:
                 continue
-
-            site_name = ''
+            pid = project.id
             site_id = project.building_id
+            site_name = ''
             if getattr(project, 'building', None):
                 site_name = (project.building.name or '').strip()
             if not site_name:
                 site_name = (project.name or '').strip()
-            title = (project.name or '').strip() or f'Dự án {project.code}'
-            detail = f'/projects?id={project.id}'
-            project_meta[project.id] = {
-                'site_id': site_id,
-                'site_name': site_name,
-                'date_from': start_d,
-                'date_to': end_d,
-                'status': project.status,
-                'title': title,
-                'code': project.code,
-            }
-
-            pm_id = project.project_manager_id
-            if pm_id and (user_filter is None or pm_id in user_filter):
-                rows.append(_make_row(
-                    user_id=pm_id,
-                    role='lead',
-                    source='project',
-                    source_id=project.id,
-                    title=title,
-                    site_id=site_id,
-                    site_name=site_name,
-                    date_from=start_d,
-                    date_to=end_d,
-                    status=project.status,
-                    detail_path=detail,
-                    source_code=project.code,
-                    project_id=project.id,
-                ))
-
-        for row in ProjectAssignment.objects.filter(
-            project_id__in=list(project_meta.keys()),
-            status='active',
-        ).values('project_id', 'user_id', 'role', 'participation_from', 'participation_to'):
-            meta = project_meta.get(row['project_id'])
-            if not meta:
+            title = (task.name or '').strip() or f'Task #{task.id}'
+            detail = f'/projects?id={pid}'
+            # Ngày có mặt trong khoảng lọc
+            work_dates = sorted({r.work_date for r in day_rows if r.work_date})
+            if not work_dates:
                 continue
-            uid = row['user_id']
-            if user_filter is not None and uid not in user_filter:
-                continue
-            p_start = _to_date(row.get('participation_from')) or meta['date_from']
-            p_end = _effective_end(
-                p_start,
-                _to_date(row.get('participation_to')),
-                'active',
-                date_to,
-            )
-            if not _ranges_overlap(p_start, p_end, date_from, date_to):
-                continue
-            role_code = (row.get('role') or '').strip().lower()
-            is_lead = role_code in PROJECT_LEAD_ROLES
-            pid = row['project_id']
-            rows.append(_make_row(
-                user_id=uid,
-                role='lead' if is_lead else 'worker',
-                source='project',
-                source_id=pid,
-                title=meta['title'],
-                site_id=meta['site_id'],
-                site_name=meta['site_name'],
-                date_from=p_start,
-                date_to=p_end,
-                status=meta['status'],
-                detail_path=f'/projects?id={pid}',
-                source_code=meta.get('code'),
-                project_id=pid,
-            ))
+            d_from = work_dates[0]
+            d_to = work_dates[-1]
+            lead_ids = lead_by_project.get(pid, set())
 
-        tasks = list(
-            ProjectTask.objects
-            .filter(project_id__in=list(project_meta.keys()))
-            .filter(Q(start_date__isnull=False) | Q(due_date__isnull=False))
-            .select_related('project', 'project__building')
-        )
-
-        task_ids = []
-        task_meta: dict[int, dict] = {}
-        for task in tasks:
-            start_d = _to_date(task.start_date) or _to_date(task.due_date)
-            end_d = _effective_end(
-                start_d,
-                _to_date(task.completed_date) or _to_date(task.due_date),
-                task.status,
-                date_to,
-            )
-            if not _ranges_overlap(start_d, end_d, date_from, date_to):
-                continue
-            task_ids.append(task.id)
-            project = task.project
-            site_name = ''
-            site_id = None
-            if project is not None:
-                site_id = project.building_id
-                if getattr(project, 'building', None):
-                    site_name = (project.building.name or '').strip()
-                if not site_name:
-                    site_name = (project.name or '').strip()
-            task_meta[task.id] = {
-                'title': (task.name or '').strip() or f'Task #{task.id}',
-                'site_id': site_id,
-                'site_name': site_name,
-                'date_from': start_d,
-                'date_to': end_d,
-                'status': task.status,
-                'project_id': project.id if project else None,
-                'project_code': getattr(project, 'code', None) if project else None,
-            }
-
-        assign_by_task: dict[int, list[int]] = defaultdict(list)
-        if task_ids:
-            for task_id, uid in ProjectTaskAssignment.objects.filter(
-                task_id__in=task_ids,
-            ).values_list('task_id', 'user_id'):
-                assign_by_task[task_id].append(uid)
-
-        daily_by_task: dict[int, dict] = {}
-        try:
-            from app.services.project_schema import project_daily_staffing_table_ready
-            if project_daily_staffing_table_ready():
-                from app.models import ProjectTaskDailyStaffing
-
-                # Mọi lưới của task overlap + task có staffing trong khoảng (kể cả lệch span)
-                staffing_qs = ProjectTaskDailyStaffing.objects.filter(
-                    Q(task_id__in=task_ids)
-                    | Q(work_date__gte=date_from, work_date__lte=date_to)
-                ).exclude(
-                    task__project__status__in=list(EXCLUDED_PROJECT_STATUSES),
-                ).select_related('task', 'task__project', 'task__project__building')
-
-                for row in staffing_qs.iterator(chunk_size=500):
-                    task = row.task
-                    if not task or not row.user_id or not row.work_date:
-                        continue
-                    day_str = row.work_date.isoformat()
-                    daily_by_task.setdefault(task.id, {}).setdefault(day_str, set()).add(row.user_id)
-                    if task.id not in task_meta and date_from <= row.work_date <= date_to:
-                        project = getattr(task, 'project', None)
-                        if project is None or project.id not in project_meta:
-                            continue
-                        site_name = ''
-                        site_id = project.building_id
-                        if getattr(project, 'building', None):
-                            site_name = (project.building.name or '').strip()
-                        if not site_name:
-                            site_name = (project.name or '').strip()
-                        start_d = _to_date(task.start_date) or row.work_date
-                        end_d = _effective_end(
-                            start_d,
-                            _to_date(task.completed_date) or _to_date(task.due_date),
-                            task.status,
-                            date_to,
-                        )
-                        task_meta[task.id] = {
-                            'title': (task.name or '').strip() or f'Task #{task.id}',
-                            'site_id': site_id,
-                            'site_name': site_name,
-                            'date_from': start_d,
-                            'date_to': end_d,
-                            'status': task.status,
-                            'project_id': project.id,
-                            'project_code': getattr(project, 'code', None),
-                        }
-        except Exception:
-            logger.exception('[StaffAssignmentStats] project daily staffing failed')
-
-        for task_id, meta in list(task_meta.items()):
-            day_map = daily_by_task.get(task_id)
-            if not _visible_with_daily(day_map, date_from, date_to):
-                task_meta.pop(task_id, None)
-                continue
-            worker_ids = _resolve_worker_ids(
-                assign_by_task.get(task_id, []),
-                day_map,
-                date_from,
-                date_to,
-            )
-            pid = meta['project_id']
-            for uid in worker_ids:
+            users_in_range = sorted({int(r.user_id) for r in day_rows if r.user_id})
+            for uid in users_in_range:
                 if user_filter is not None and uid not in user_filter:
                     continue
-                rows.append(_make_row(
-                    user_id=uid,
-                    role='worker',
-                    source='project',
-                    source_id=task_id,
-                    title=meta['title'],
-                    site_id=meta['site_id'],
-                    site_name=meta['site_name'],
-                    date_from=meta['date_from'],
-                    date_to=meta['date_to'],
-                    status=meta['status'],
-                    detail_path=f'/projects?id={pid}' if pid else '/projects',
-                    source_code=meta.get('project_code'),
-                    project_id=pid,
-                ))
+                is_lead = uid in lead_ids
+                roles = ['lead', 'worker'] if is_lead else ['worker']
+                for role in roles:
+                    key = (uid, role, task_id)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    rows.append(_make_row(
+                        user_id=uid,
+                        role=role,
+                        source='project',
+                        source_id=task_id,
+                        title=title,
+                        site_id=site_id,
+                        site_name=site_name,
+                        date_from=d_from,
+                        date_to=d_to,
+                        status=task.status,
+                        detail_path=detail,
+                        source_code=getattr(project, 'code', None),
+                        project_id=pid,
+                    ))
 
         return rows
 

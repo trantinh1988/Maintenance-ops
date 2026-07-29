@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { DatePicker, Select, Segmented, Space, Button } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
+import ExportMenuButton from '../../Maintenance/components/ExportMenuButton'
 import {
   STAFF_STATS_DATE_PRESETS,
   STAFF_STATS_ROLE_OPTIONS,
@@ -32,6 +33,11 @@ function StaffAssignFilterBar({
   onSourcesChange,
   onRefresh,
   loading = false,
+  exporting = false,
+  canExport = false,
+  onPrint,
+  onExcel,
+  onPdf,
   isMobile = false,
 }) {
   return (
@@ -97,6 +103,15 @@ function StaffAssignFilterBar({
           >
             Làm mới
           </Button>
+          <ExportMenuButton
+            size="middle"
+            iconOnly={isMobile}
+            loading={exporting}
+            disabled={!canExport || loading}
+            onPrint={onPrint}
+            onExcel={onExcel}
+            onPdf={onPdf}
+          />
         </Space>
       </div>
     </div>

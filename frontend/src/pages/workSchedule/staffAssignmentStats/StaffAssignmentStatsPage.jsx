@@ -16,8 +16,14 @@ import {
   DEFAULT_STAFF_STATS_DEPT,
   STAFF_STATS_DEPT_TABS,
   STAFF_STATS_SOURCES,
+  STAFF_STATS_SOURCE_LABELS,
   matchStaffStatsDepartment,
 } from './constants'
+import {
+  printStaffStatsSummary,
+  exportStaffStatsSummaryExcel,
+  exportStaffStatsSummaryPdf,
+} from './summaryExport'
 import './staffAssignmentStats.css'
 
 const ALL_SOURCES = STAFF_STATS_SOURCES.map((s) => s.value)
@@ -49,9 +55,11 @@ export default function StaffAssignmentStatsPage({
   const [detailRole, setDetailRole] = useState('all')
   const [detailUserId, setDetailUserId] = useState(null)
   const [detailUserIds, setDetailUserIds] = useState(null)
+  const [detailSources, setDetailSources] = useState(null)
 
   const [timelineOpen, setTimelineOpen] = useState(false)
   const [timelineEmployee, setTimelineEmployee] = useState(null)
+  const [exporting, setExporting] = useState(false)
 
   const fetchSeqRef = useRef(0)
   const debounceRef = useRef(null)
@@ -134,6 +142,7 @@ export default function StaffAssignmentStatsPage({
   const openRoleDetail = (roleKey, employee = null) => {
     const roleLabel = roleKey === 'lead' ? 'Người phụ trách' : 'Nhân sự thực hiện'
     setDetailRole(roleKey)
+    setDetailSources(null)
     if (employee) {
       const linked = Array.isArray(employee.linked_user_ids) && employee.linked_user_ids.length
         ? employee.linked_user_ids
@@ -147,6 +156,41 @@ export default function StaffAssignmentStatsPage({
       setDetailTitle(`Tất cả — ${roleLabel}`)
     }
     setDetailOpen(true)
+  }
+
+  const openSourceDetail = (employee, sourceKey) => {
+    const sourceLabel = STAFF_STATS_SOURCE_LABELS[sourceKey] || sourceKey
+    const linked = Array.isArray(employee.linked_user_ids) && employee.linked_user_ids.length
+      ? employee.linked_user_ids
+      : [employee.user_id]
+    setDetailRole('all')
+    setDetailSources([sourceKey])
+    setDetailUserId(null)
+    setDetailUserIds(linked)
+    setDetailTitle(`${sourceLabel} — ${employee.full_name}`)
+    setDetailOpen(true)
+  }
+
+  const exportOptions = useMemo(() => ({
+    dateFrom: dateFromStr,
+    dateTo: dateToStr,
+    departmentGroup: deptTab,
+    role,
+    sources,
+    metrics,
+  }), [dateFromStr, dateToStr, deptTab, role, sources, metrics])
+
+  const runExport = async (fn) => {
+    if (!employees.length) {
+      message.warning('Không có dữ liệu để xuất')
+      return
+    }
+    setExporting(true)
+    try {
+      await fn(employees, exportOptions)
+    } finally {
+      setExporting(false)
+    }
   }
 
   return (
@@ -173,6 +217,11 @@ export default function StaffAssignmentStatsPage({
         onSourcesChange={handleSourcesChange}
         onRefresh={loadData}
         loading={loading}
+        exporting={exporting}
+        canExport={employees.length > 0}
+        onPrint={() => runExport(printStaffStatsSummary)}
+        onExcel={() => runExport(exportStaffStatsSummaryExcel)}
+        onPdf={() => runExport(exportStaffStatsSummaryPdf)}
         isMobile={isMobile}
       />
 
@@ -194,6 +243,7 @@ export default function StaffAssignmentStatsPage({
           isMobile={isMobile}
           onOpenLead={(row) => openRoleDetail('lead', row)}
           onOpenWorker={(row) => openRoleDetail('worker', row)}
+          onOpenSource={openSourceDetail}
           onOpenTimeline={(row) => {
             setTimelineEmployee(row)
             setTimelineOpen(true)
@@ -210,7 +260,7 @@ export default function StaffAssignmentStatsPage({
         userId={detailUserId}
         userIds={detailUserIds}
         role={detailRole}
-        sources={sources}
+        sources={detailSources || sources}
         departmentGroup={deptTab}
       />
 

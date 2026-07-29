@@ -289,6 +289,71 @@
   cursor: pointer;
 }
 
+.sas-source-cols-th > .ant-table-cell,
+.sas-summary-table td.sas-source-cols-th,
+.sas-summary-table th.sas-source-cols-th {
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+}
+
+.sas-source-cols {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  width: 100%;
+  min-width: 340px;
+  align-items: center;
+}
+
+.sas-source-cols--head {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.65);
+  line-height: 1.25;
+}
+
+.sas-source-cols__cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 22px;
+  padding: 0 4px;
+  margin: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.sas-source-cols--head .sas-source-cols__cell {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sas-source-cols__cell.is-empty {
+  color: rgba(0, 0, 0, 0.25);
+}
+
+.sas-source-cols__cell.is-link {
+  color: #1677ff;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 4px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sas-source-cols__cell.is-link:hover {
+  background: rgba(22, 119, 255, 0.08);
+}
+
+.sas-source-cols__cell.is-link:focus-visible {
+  outline: 2px solid #1677ff;
+  outline-offset: 1px;
+}
+
 @media (max-width: 768px) {
   .sas-filter-row .ant-segmented {
     max-width: 100%;
