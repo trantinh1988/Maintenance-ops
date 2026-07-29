@@ -596,5 +596,22 @@ def load_daily_user_ids_by_task_date(
     return result
 
 
+def load_daily_user_weights_by_task_date(
+    task_ids: Iterable[int],
+) -> Dict[int, Dict[str, Dict[int, float]]]:
+    """{task_id: {YYYY-MM-DD: {user_id: day_weight}}} — full=1.0, am/pm=0.5."""
+    result: Dict[int, Dict[str, Dict[int, float]]] = defaultdict(
+        lambda: defaultdict(dict)
+    )
+    ids = list(task_ids)
+    if not ids:
+        return result
+    for task_id, user_id, work_date, shift in PersonnelTaskDailyStaffing.objects.filter(
+        personnel_task_id__in=ids,
+    ).values_list('personnel_task_id', 'user_id', 'work_date', 'shift'):
+        result[task_id][work_date.isoformat()][user_id] = weight_from_shift(shift)
+    return result
+
+
 def task_has_daily_staffing(task_id: int) -> bool:
     return PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task_id).exists()

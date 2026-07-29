@@ -137,6 +137,18 @@ export default function StaffAssignSummaryTable({
       ),
     },
     {
+      title: 'Ngày PC',
+      dataIndex: 'assigned_days',
+      key: 'assigned_days',
+      width: 90,
+      align: 'center',
+      sorter: (a, b) => (Number(a.assigned_days) || 0) - (Number(b.assigned_days) || 0),
+      render: (days) => {
+        const value = Number(days) || 0
+        return value ? value.toFixed(1) : '—'
+      },
+    },
+    {
       title: 'Điểm KPI',
       dataIndex: 'kpi_score',
       key: 'kpi_score',
@@ -184,7 +196,7 @@ export default function StaffAssignSummaryTable({
         showSizeChanger: true,
         showTotal: (total) => `${total} nhân viên`,
       }}
-      scroll={{ x: isMobile ? 1060 : 1200 }}
+      scroll={{ x: isMobile ? 1150 : 1290 }}
       locale={{
         emptyText: (
           <Empty

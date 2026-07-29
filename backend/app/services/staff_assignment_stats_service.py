@@ -14,7 +14,9 @@ Quy tắc (đã chốt):
   - Repair chỉ at_site
   - Project: chỉ NV có trên lưới Phân công (daily staffing) trong khoảng lọc;
     PM/lead chỉ đếm khi chính họ có mặt trên lưới
-  - KPI: W×R theo lượt thống kê; Dự án: PT 1 lần/project + TH theo từng Công việc
+  - KPI: tách hệ số nguồn PT (theo giá trị gói) và TH (theo khối lượng);
+    nhân với số ngày phân công (ca full=1, am/pm=0.5; chưa có lưới → span clip);
+    Dự án: PT theo union ngày trên project + TH theo từng Công việc
 """
 from __future__ import annotations
 
@@ -25,6 +27,8 @@ from typing import Iterable
 
 from django.db.models import Q
 from django.utils import timezone
+
+from app.services.shift_day_weight import weight_from_shift
 
 logger = logging.getLogger(__name__)
 
@@ -58,17 +62,24 @@ SOURCE_LABELS = {
 # Khớp Lịch công tác: group Ngày + Công trình + Loại
 SITE_CLUSTER_SOURCES = frozenset({'maintenance', 'incident'})
 
-# Hệ số KPI (đã chốt)
-KPI_SOURCE_WEIGHT = {
-    'incident': 1.5,
-    'repair': 1.3,
-    'project': 1.2,
+# Hệ số nguồn KPI — Phụ trách theo giá trị gói / doanh thu
+KPI_LEAD_SOURCE_WEIGHT = {
+    'project': 2.0,        # Gói thu cao nhất
+    'construction': 1.5,   # Thứ nhì
+    'repair': 1.2,         # Thứ 3
+    'incident': 0.85,      # Đã thu trong gói bảo trì
+    'maintenance': 0.7,    # Định kỳ theo gói
+}
+# Hệ số nguồn KPI — Thực hiện theo khối lượng / độ nặng vận hành
+KPI_WORKER_SOURCE_WEIGHT = {
+    'incident': 1.3,
+    'repair': 1.15,
+    'project': 1.1,
     'construction': 1.0,
-    'maintenance': 0.9,
+    'maintenance': 0.85,
 }
 KPI_ROLE_WORKER = 1.0
 KPI_ROLE_LEAD = 1.2
-KPI_ROLE_BOTH = 1.35
 
 ROLE_LABELS = {
     'lead': 'Người phụ trách',
@@ -201,14 +212,18 @@ def _users_in_daily_map(
     return out
 
 
-def _kpi_role_factor(roles: set) -> float:
-    has_lead = 'lead' in roles
-    has_worker = 'worker' in roles
-    if has_lead and has_worker:
-        return KPI_ROLE_BOTH
-    if has_lead:
-        return KPI_ROLE_LEAD
-    return KPI_ROLE_WORKER
+def _kpi_points_for_roles(source: str, roles: set) -> float:
+    """
+    Cộng điểm theo vai trò trên cùng lượt CV.
+    PT dùng W_lead (giá trị gói); TH dùng W_worker (khối lượng).
+    """
+    score = 0.0
+    role_set = {r for r in (roles or set()) if r}
+    if 'lead' in role_set:
+        score += KPI_LEAD_SOURCE_WEIGHT.get(source, 1.0) * KPI_ROLE_LEAD
+    if 'worker' in role_set:
+        score += KPI_WORKER_SOURCE_WEIGHT.get(source, 1.0) * KPI_ROLE_WORKER
+    return score
 
 
 def _round_kpi(value: float) -> float:
@@ -236,6 +251,137 @@ def _visible_with_daily(
     if not _has_daily_staffing(day_map):
         return True
     return bool(_users_in_daily_map(day_map, date_from, date_to))
+
+
+def _day_map_from_weights(weight_map: dict | None) -> dict:
+    """{day: {uid: w}} → {day: set(uid)} cho resolve/visibility."""
+    if not weight_map:
+        return {}
+    out: dict = {}
+    for day_str, users in weight_map.items():
+        out[day_str] = set(users.keys()) if users else set()
+    return out
+
+
+def _span_assigned_days(
+    start_d: date | None,
+    end_d: date | None,
+    date_from: date,
+    date_to: date,
+) -> float:
+    clipped = _clip_interval(start_d, end_d, date_from, date_to)
+    if not clipped:
+        return 1.0
+    return float((clipped[1] - clipped[0]).days + 1)
+
+
+def _user_day_weights_in_range(
+    weight_by_day_user: dict | None,
+    user_id: int,
+    date_from: date,
+    date_to: date,
+) -> dict[str, float]:
+    """Lấy {YYYY-MM-DD: weight} của user trong khoảng lọc."""
+    out: dict[str, float] = {}
+    if not weight_by_day_user or user_id is None:
+        return out
+    uid = int(user_id)
+    for day_str, users in weight_by_day_user.items():
+        try:
+            d = date.fromisoformat(str(day_str)[:10])
+        except ValueError:
+            continue
+        if d < date_from or d > date_to:
+            continue
+        if not users:
+            continue
+        w = users.get(uid)
+        if w is None:
+            continue
+        out[str(day_str)[:10]] = float(w)
+    return out
+
+
+def _assigned_days_for_user(
+    user_id: int,
+    weight_by_day_user: dict | None,
+    start_d: date | None,
+    end_d: date | None,
+    date_from: date,
+    date_to: date,
+) -> tuple[float, dict[str, float]]:
+    """
+    Ngày phân công để nhân KPI.
+    - Đã lập lưới «Phân công theo ngày» → chỉ ngày user được tick
+      (full=1, am/pm=0.5). Ngày trống trên lưới (0/0) không tính.
+    - User không có ngày tick trên lưới đã lập → 0 (không tính).
+    - Chưa lập lưới → số ngày lịch clip khoảng CV (thiếu end = 1).
+    """
+    day_weights = _user_day_weights_in_range(
+        weight_by_day_user, user_id, date_from, date_to,
+    )
+    if day_weights:
+        total = round(sum(day_weights.values()), 2)
+        return total, day_weights
+    if _has_daily_staffing(_day_map_from_weights(weight_by_day_user)):
+        return 0.0, {}
+    return _span_assigned_days(start_d, end_d, date_from, date_to), {}
+
+
+def _should_emit_assignment_row(
+    *,
+    day_map: dict | None,
+    assigned_days: float,
+) -> bool:
+    """Đã lập lưới mà user không có ngày phân công → bỏ qua (kể cả lead)."""
+    if _has_daily_staffing(day_map) and float(assigned_days or 0) <= 0:
+        return False
+    return True
+
+
+def _append_stats_row(
+    rows: list,
+    row: dict,
+    *,
+    day_map: dict | None,
+    assigned_days: float,
+    day_weights: dict | None,
+) -> None:
+    if not _should_emit_assignment_row(day_map=day_map, assigned_days=assigned_days):
+        return
+    row['assigned_days'] = assigned_days
+    row['day_weights'] = day_weights or {}
+    rows.append(row)
+
+
+def _merge_day_weights(*maps: dict | None) -> dict[str, float]:
+    """Union ngày: cùng ngày lấy max (tránh nhân đôi khi nhiều hệ thống)."""
+    out: dict[str, float] = {}
+    for m in maps:
+        if not m:
+            continue
+        for day_str, w in m.items():
+            key = str(day_str)[:10]
+            try:
+                val = float(w)
+            except (TypeError, ValueError):
+                continue
+            if val <= 0:
+                continue
+            out[key] = max(out.get(key, 0.0), val)
+    return out
+
+
+def _days_factor(assigned_days: float | None, day_weights: dict | None = None) -> float:
+    """Hệ số ngày nhân KPI. 0 = không tính (ngày trống trên lưới)."""
+    if day_weights:
+        return round(sum(float(w) for w in day_weights.values() if w), 2)
+    if assigned_days is None:
+        return 1.0
+    try:
+        return max(0.0, float(assigned_days))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _resolve_worker_ids(
@@ -334,6 +480,7 @@ def _merge_dated_role_intervals(items: list[dict]) -> list[dict]:
                     if item.get('system_type_name') else []
                 ),
                 'source_ids': [item.get('source_id')] if item.get('source_id') is not None else [],
+                'day_weights': dict(item.get('day_weights') or {}),
                 'sample': item.get('sample') or item,
             })
             continue
@@ -348,6 +495,10 @@ def _merge_dated_role_intervals(items: list[dict]) -> list[dict]:
             cur['system_names'].append(sys_name)
         if item.get('source_id') is not None and item['source_id'] not in cur['source_ids']:
             cur['source_ids'].append(item['source_id'])
+        cur['day_weights'] = _merge_day_weights(
+            cur.get('day_weights'),
+            item.get('day_weights'),
+        )
     return merged
 
 
@@ -904,6 +1055,11 @@ class StaffAssignmentStatsService:
                 date_from,
                 date_to,
             )
+            day_weights = dict(row.get('day_weights') or {})
+            assigned_days = row.get('assigned_days')
+            if assigned_days is None:
+                assigned_days = _days_factor(None, day_weights) if day_weights else 1.0
+
             if not clipped:
                 # Không clip được vẫn giữ bản ghi theo source_id (fallback)
                 plain_rows.append({
@@ -915,6 +1071,8 @@ class StaffAssignmentStatsService:
                     'display_site': display_site,
                     'assign_key': (src, row.get('source_id')),
                     'project_id': row.get('project_id'),
+                    'assigned_days': assigned_days,
+                    'day_weights': day_weights,
                 })
                 continue
 
@@ -927,6 +1085,8 @@ class StaffAssignmentStatsService:
                     'system_type_name': row.get('system_type_name'),
                     'source_id': row.get('source_id'),
                     'display_site': display_site,
+                    'day_weights': day_weights,
+                    'assigned_days': assigned_days,
                 })
             else:
                 plain_rows.append({
@@ -938,6 +1098,8 @@ class StaffAssignmentStatsService:
                     'display_site': display_site,
                     'assign_key': (src, row.get('source_id')),
                     'project_id': row.get('project_id'),
+                    'assigned_days': assigned_days,
+                    'day_weights': day_weights,
                 })
 
         def ensure_bucket(uid: int) -> dict:
@@ -952,6 +1114,7 @@ class StaffAssignmentStatsService:
                     '_worker_keys': set(),
                     '_assign_keys': set(),
                     '_sites': set(),
+                    'assigned_days': 0.0,
                 }
                 by_user[uid] = bucket
             return bucket
@@ -981,9 +1144,12 @@ class StaffAssignmentStatsService:
                 )
 
         kpi_by_user: dict[int, float] = defaultdict(float)
-        # Dự án: PT 1 lần/project; TH theo từng Công việc (task_id)
+        # Dự án: PT theo union ngày / project; TH theo ngày từng Công việc
         project_kpi: dict[int, dict] = defaultdict(
-            lambda: {'lead_projects': set(), 'worker_tasks': set()}
+            lambda: {
+                'lead_day_weights': defaultdict(dict),  # pid -> {day: w}
+                'worker_task_days': {},  # task_id -> days
+            }
         )
 
         # Gom dual-role cùng CV trước khi đếm / chấm KPI
@@ -999,6 +1165,8 @@ class StaffAssignmentStatsService:
                     'roles': set(),
                     'display_site': item.get('display_site'),
                     'project_id': item.get('project_id'),
+                    'day_weights': {},
+                    'assigned_days': 0.0,
                 }
                 plain_grouped[gkey] = group
             group['roles'].add(item['role'])
@@ -1006,6 +1174,14 @@ class StaffAssignmentStatsService:
                 group['display_site'] = item['display_site']
             if item.get('project_id') is not None:
                 group['project_id'] = item['project_id']
+            group['day_weights'] = _merge_day_weights(
+                group.get('day_weights'),
+                item.get('day_weights'),
+            )
+            group['assigned_days'] = max(
+                float(group.get('assigned_days') or 0),
+                float(item.get('assigned_days') or 0),
+            )
 
         for group in plain_grouped.values():
             roles = {r for r in group['roles'] if r}
@@ -1020,18 +1196,27 @@ class StaffAssignmentStatsService:
                     group.get('display_site'),
                 )
 
+            days = _days_factor(group.get('assigned_days'), group.get('day_weights'))
+            if days > 0:
+                ensure_bucket(group['uid'])['assigned_days'] += days
+
             src = group['src']
-            weight = KPI_SOURCE_WEIGHT.get(src, 1.0)
             if src == 'project':
                 pid = group.get('project_id')
                 task_id = group['assign_key'][1] if group.get('assign_key') else None
                 pk = project_kpi[group['uid']]
-                if 'lead' in roles and pid is not None:
-                    pk['lead_projects'].add(pid)
-                if 'worker' in roles and task_id is not None:
-                    pk['worker_tasks'].add(task_id)
-            else:
-                kpi_by_user[group['uid']] += weight * _kpi_role_factor(roles)
+                if days > 0 and 'lead' in roles and pid is not None:
+                    pk['lead_day_weights'][pid] = _merge_day_weights(
+                        pk['lead_day_weights'].get(pid),
+                        group.get('day_weights'),
+                    )
+                    if not pk['lead_day_weights'][pid]:
+                        pk['lead_day_weights'][pid] = {'_span': days}
+                if days > 0 and 'worker' in roles and task_id is not None:
+                    prev = float(pk['worker_task_days'].get(task_id) or 0)
+                    pk['worker_task_days'][task_id] = max(prev, days)
+            elif days > 0:
+                kpi_by_user[group['uid']] += _kpi_points_for_roles(src, roles) * days
 
         for (uid, src, site_key), items in cluster_items.items():
             for block in _merge_dated_role_intervals(items):
@@ -1070,15 +1255,29 @@ class StaffAssignmentStatsService:
                     if key not in bucket['_worker_keys']:
                         bucket['_worker_keys'].add(key)
                         bucket['worker_count'] += 1
-                weight = KPI_SOURCE_WEIGHT.get(src, 1.0)
-                kpi_by_user[uid] += weight * _kpi_role_factor(roles)
+                day_weights = block.get('day_weights') or {}
+                if day_weights:
+                    days = _days_factor(None, day_weights)
+                else:
+                    days = _span_assigned_days(
+                        block['start'], block['end'], date_from, date_to,
+                    ) if date_from and date_to else float(
+                        (block['end'] - block['start']).days + 1
+                    )
+                if days > 0:
+                    bucket['assigned_days'] += days
+                    kpi_by_user[uid] += _kpi_points_for_roles(src, roles) * days
 
-        w_project = KPI_SOURCE_WEIGHT['project']
+        w_project_lead = KPI_LEAD_SOURCE_WEIGHT['project']
+        w_project_worker = KPI_WORKER_SOURCE_WEIGHT['project']
         for uid, pk in project_kpi.items():
-            if pk['lead_projects']:
-                kpi_by_user[uid] += len(pk['lead_projects']) * w_project * KPI_ROLE_LEAD
-            if pk['worker_tasks']:
-                kpi_by_user[uid] += len(pk['worker_tasks']) * w_project * KPI_ROLE_WORKER
+            for _pid, day_map in pk['lead_day_weights'].items():
+                lead_days = _days_factor(None, day_map)
+                kpi_by_user[uid] += w_project_lead * KPI_ROLE_LEAD * lead_days
+            for _tid, task_days in pk['worker_task_days'].items():
+                kpi_by_user[uid] += (
+                    w_project_worker * KPI_ROLE_WORKER * _days_factor(task_days)
+                )
 
         employees = []
         for uid, bucket in by_user.items():
@@ -1097,6 +1296,7 @@ class StaffAssignmentStatsService:
                 'total_assignments': len(bucket['_assign_keys']),
                 'distinct_sites': len(bucket['_sites']),
                 'by_source': dict(bucket['by_source']),
+                'assigned_days': _round_kpi(bucket.get('assigned_days', 0.0)),
                 'kpi_score': _round_kpi(kpi_by_user.get(uid, 0.0)),
             })
 
@@ -1109,6 +1309,9 @@ class StaffAssignmentStatsService:
         )
 
         total_kpi = _round_kpi(sum(kpi_by_user.values()))
+        total_assigned_days = _round_kpi(
+            sum(float(b.get('assigned_days') or 0) for b in by_user.values())
+        )
         return {
             'metrics': {
                 'total_assignments': len(assignment_keys),
@@ -1116,6 +1319,7 @@ class StaffAssignmentStatsService:
                 'worker_count': len(worker_keys),
                 'distinct_sites': len(sites),
                 'total_kpi': total_kpi,
+                'total_assigned_days': total_assigned_days,
             },
             'employees': employees,
         }
@@ -1130,7 +1334,9 @@ class StaffAssignmentStatsService:
         user_filter: set[int] | None,
     ) -> list[dict]:
         from app.models import PersonnelTask, UserBuildingAssignment
-        from app.services.personnel_task_daily_staffing import load_daily_user_ids_by_task_date
+        from app.services.personnel_task_daily_staffing import (
+            load_daily_user_weights_by_task_date,
+        )
 
         pad_start = timezone.make_aware(
             datetime.combine(date_from - timedelta(days=1), time(0, 0)),
@@ -1162,7 +1368,7 @@ class StaffAssignmentStatsService:
         ).values_list('personnel_task_id', 'user_id'):
             assign_map[task_id].append(uid)
 
-        daily_by_task = load_daily_user_ids_by_task_date(task_ids)
+        weights_by_task = load_daily_user_weights_by_task_date(task_ids)
 
         rows: list[dict] = []
         for task in tasks:
@@ -1171,7 +1377,8 @@ class StaffAssignmentStatsService:
             if not _ranges_overlap(start_d, end_d, date_from, date_to):
                 continue
 
-            day_map = daily_by_task.get(task.id)
+            weight_map = weights_by_task.get(task.id) or {}
+            day_map = _day_map_from_weights(weight_map)
             if not _visible_with_daily(day_map, date_from, date_to):
                 continue
 
@@ -1196,6 +1403,9 @@ class StaffAssignmentStatsService:
             )
 
             if task.leader_id and (user_filter is None or task.leader_id in user_filter):
+                days, day_weights = _assigned_days_for_user(
+                    task.leader_id, weight_map, start_d, end_d, date_from, date_to,
+                )
                 lead_row = _make_row(
                     user_id=task.leader_id,
                     role='lead',
@@ -1210,7 +1420,10 @@ class StaffAssignmentStatsService:
                     detail_path=detail,
                 )
                 lead_row['system_type_name'] = system_name
-                rows.append(lead_row)
+                _append_stats_row(
+                    rows, lead_row,
+                    day_map=day_map, assigned_days=days, day_weights=day_weights,
+                )
 
             worker_ids = _resolve_worker_ids(
                 assign_map.get(task.id, []),
@@ -1221,6 +1434,9 @@ class StaffAssignmentStatsService:
             for uid in worker_ids:
                 if user_filter is not None and uid not in user_filter:
                     continue
+                days, day_weights = _assigned_days_for_user(
+                    uid, weight_map, start_d, end_d, date_from, date_to,
+                )
                 worker_row = _make_row(
                     user_id=uid,
                     role='worker',
@@ -1235,7 +1451,10 @@ class StaffAssignmentStatsService:
                     detail_path=detail,
                 )
                 worker_row['system_type_name'] = system_name
-                rows.append(worker_row)
+                _append_stats_row(
+                    rows, worker_row,
+                    day_map=day_map, assigned_days=days, day_weights=day_weights,
+                )
         return rows
 
     @classmethod
@@ -1246,7 +1465,9 @@ class StaffAssignmentStatsService:
         user_filter: set[int] | None,
     ) -> list[dict]:
         from app.models import Incident, IncidentAssignment, PersonnelTask
-        from app.services.personnel_task_daily_staffing import load_daily_user_ids_by_task_date
+        from app.services.personnel_task_daily_staffing import (
+            load_daily_user_weights_by_task_date,
+        )
 
         pad_start = timezone.make_aware(
             datetime.combine(date_from - timedelta(days=1), time(0, 0)),
@@ -1287,14 +1508,15 @@ class StaffAssignmentStatsService:
             .only('id', 'incident_id')
         )
         pt_ids = [p.id for p in pt_list]
-        daily_by_pt = load_daily_user_ids_by_task_date(pt_ids)
-        daily_maps_by_inc: dict[int, dict] = defaultdict(dict)
+        weights_by_pt = load_daily_user_weights_by_task_date(pt_ids)
+        weights_by_inc: dict[int, dict] = defaultdict(lambda: defaultdict(dict))
         for pt in pt_list:
             if not pt.incident_id:
                 continue
-            for day_str, uids in (daily_by_pt.get(pt.id) or {}).items():
-                bucket = daily_maps_by_inc[pt.incident_id].setdefault(day_str, set())
-                bucket.update(uids or [])
+            for day_str, users in (weights_by_pt.get(pt.id) or {}).items():
+                bucket = weights_by_inc[pt.incident_id].setdefault(day_str, {})
+                for uid, w in (users or {}).items():
+                    bucket[uid] = max(float(bucket.get(uid) or 0), float(w or 0))
 
         rows: list[dict] = []
         for inc in incidents:
@@ -1312,7 +1534,8 @@ class StaffAssignmentStatsService:
             if not _ranges_overlap(start_d, end_d, date_from, date_to):
                 continue
 
-            day_map = daily_maps_by_inc.get(inc.id) or None
+            weight_map = weights_by_inc.get(inc.id) or {}
+            day_map = _day_map_from_weights(weight_map)
             if not _visible_with_daily(day_map, date_from, date_to):
                 continue
 
@@ -1329,6 +1552,9 @@ class StaffAssignmentStatsService:
             )
 
             if inc.leader_id and (user_filter is None or inc.leader_id in user_filter):
+                days, day_weights = _assigned_days_for_user(
+                    inc.leader_id, weight_map, start_d, end_d, date_from, date_to,
+                )
                 lead_row = _make_row(
                     user_id=inc.leader_id,
                     role='lead',
@@ -1344,7 +1570,10 @@ class StaffAssignmentStatsService:
                     source_code=str(inc.id),
                 )
                 lead_row['system_type_name'] = system_name
-                rows.append(lead_row)
+                _append_stats_row(
+                    rows, lead_row,
+                    day_map=day_map, assigned_days=days, day_weights=day_weights,
+                )
 
             worker_ids = _resolve_worker_ids(
                 _merge_worker_ids(
@@ -1358,6 +1587,9 @@ class StaffAssignmentStatsService:
             for uid in worker_ids:
                 if user_filter is not None and uid not in user_filter:
                     continue
+                days, day_weights = _assigned_days_for_user(
+                    uid, weight_map, start_d, end_d, date_from, date_to,
+                )
                 worker_row = _make_row(
                     user_id=uid,
                     role='worker',
@@ -1373,7 +1605,10 @@ class StaffAssignmentStatsService:
                     source_code=str(inc.id),
                 )
                 worker_row['system_type_name'] = system_name
-                rows.append(worker_row)
+                _append_stats_row(
+                    rows, worker_row,
+                    day_map=day_map, assigned_days=days, day_weights=day_weights,
+                )
         return rows
 
     @classmethod
@@ -1384,7 +1619,9 @@ class StaffAssignmentStatsService:
         user_filter: set[int] | None,
     ) -> list[dict]:
         from app.models import ConstructionWork, ConstructionWorkAssignment
-        from app.services.construction_work_daily_staffing import load_daily_user_ids_by_work_date
+        from app.services.construction_work_daily_staffing import (
+            load_daily_user_weights_by_work_date,
+        )
 
         pad_start = timezone.make_aware(
             datetime.combine(date_from - timedelta(days=1), time(0, 0)),
@@ -1415,7 +1652,7 @@ class StaffAssignmentStatsService:
         ).values_list('construction_work_id', 'user_id'):
             cw_assign[cw_id].append(uid)
 
-        daily_by_cw = load_daily_user_ids_by_work_date(cw_ids)
+        weights_by_cw = load_daily_user_weights_by_work_date(cw_ids)
 
         rows: list[dict] = []
         for cw in works:
@@ -1424,7 +1661,8 @@ class StaffAssignmentStatsService:
             if not _ranges_overlap(start_d, end_d, date_from, date_to):
                 continue
 
-            day_map = daily_by_cw.get(cw.id)
+            weight_map = weights_by_cw.get(cw.id) or {}
+            day_map = _day_map_from_weights(weight_map)
             if not _visible_with_daily(day_map, date_from, date_to):
                 continue
 
@@ -1433,7 +1671,10 @@ class StaffAssignmentStatsService:
             detail = f'/assignments/construction?id={cw.id}'
 
             if cw.leader_id and (user_filter is None or cw.leader_id in user_filter):
-                rows.append(_make_row(
+                days, day_weights = _assigned_days_for_user(
+                    cw.leader_id, weight_map, start_d, end_d, date_from, date_to,
+                )
+                lead_row = _make_row(
                     user_id=cw.leader_id,
                     role='lead',
                     source='construction',
@@ -1445,7 +1686,11 @@ class StaffAssignmentStatsService:
                     date_to=end_d,
                     status=cw.status,
                     detail_path=detail,
-                ))
+                )
+                _append_stats_row(
+                    rows, lead_row,
+                    day_map=day_map, assigned_days=days, day_weights=day_weights,
+                )
 
             worker_ids = _resolve_worker_ids(
                 _merge_worker_ids(
@@ -1460,7 +1705,10 @@ class StaffAssignmentStatsService:
             for uid in worker_ids:
                 if user_filter is not None and uid not in user_filter:
                     continue
-                rows.append(_make_row(
+                days, day_weights = _assigned_days_for_user(
+                    uid, weight_map, start_d, end_d, date_from, date_to,
+                )
+                worker_row = _make_row(
                     user_id=uid,
                     role='worker',
                     source='construction',
@@ -1472,7 +1720,11 @@ class StaffAssignmentStatsService:
                     date_to=end_d,
                     status=cw.status,
                     detail_path=detail,
-                ))
+                )
+                _append_stats_row(
+                    rows, worker_row,
+                    day_map=day_map, assigned_days=days, day_weights=day_weights,
+                )
         return rows
 
     @classmethod
@@ -1483,7 +1735,9 @@ class StaffAssignmentStatsService:
         user_filter: set[int] | None,
     ) -> list[dict]:
         from app.models import Repair
-        from app.services.repair_daily_staffing import load_daily_user_ids_by_repair_date
+        from app.services.repair_daily_staffing import (
+            load_daily_user_weights_by_repair_date,
+        )
 
         pad_start = timezone.make_aware(
             datetime.combine(date_from - timedelta(days=1), time(0, 0)),
@@ -1513,7 +1767,7 @@ class StaffAssignmentStatsService:
             return []
 
         repair_ids = [r.id for r in repairs]
-        daily_by_repair = load_daily_user_ids_by_repair_date(repair_ids)
+        weights_by_repair = load_daily_user_weights_by_repair_date(repair_ids)
 
         rows: list[dict] = []
         for repair in repairs:
@@ -1526,7 +1780,8 @@ class StaffAssignmentStatsService:
             if not _ranges_overlap(start_d, end_d, date_from, date_to):
                 continue
 
-            day_map = daily_by_repair.get(repair.id)
+            weight_map = weights_by_repair.get(repair.id) or {}
+            day_map = _day_map_from_weights(weight_map)
             if not _visible_with_daily(day_map, date_from, date_to):
                 continue
 
@@ -1543,7 +1798,10 @@ class StaffAssignmentStatsService:
                 site_id = repair.equipment.building_id
 
             if repair.leader_id and (user_filter is None or repair.leader_id in user_filter):
-                rows.append(_make_row(
+                days, day_weights = _assigned_days_for_user(
+                    repair.leader_id, weight_map, start_d, end_d, date_from, date_to,
+                )
+                lead_row = _make_row(
                     user_id=repair.leader_id,
                     role='lead',
                     source='repair',
@@ -1555,7 +1813,11 @@ class StaffAssignmentStatsService:
                     date_to=end_d,
                     status=repair.status,
                     detail_path=detail,
-                ))
+                )
+                _append_stats_row(
+                    rows, lead_row,
+                    day_map=day_map, assigned_days=days, day_weights=day_weights,
+                )
 
             worker_ids = _resolve_worker_ids(
                 _extract_user_ids(repair.assigned_to_ids),
@@ -1566,7 +1828,10 @@ class StaffAssignmentStatsService:
             for uid in worker_ids:
                 if user_filter is not None and uid not in user_filter:
                     continue
-                rows.append(_make_row(
+                days, day_weights = _assigned_days_for_user(
+                    uid, weight_map, start_d, end_d, date_from, date_to,
+                )
+                worker_row = _make_row(
                     user_id=uid,
                     role='worker',
                     source='repair',
@@ -1578,7 +1843,11 @@ class StaffAssignmentStatsService:
                     date_to=end_d,
                     status=repair.status,
                     detail_path=detail,
-                ))
+                )
+                _append_stats_row(
+                    rows, worker_row,
+                    day_map=day_map, assigned_days=days, day_weights=day_weights,
+                )
         return rows
 
     @classmethod
@@ -1666,7 +1935,7 @@ class StaffAssignmentStatsService:
                 site_name = (project.name or '').strip()
             title = (task.name or '').strip() or f'Task #{task.id}'
             detail = f'/projects?id={pid}'
-            # Ngày có mặt trong khoảng lọc
+            # Ngày có mặt trong khoảng lọc (Project chưa có ca 0.5 → mỗi ngày = 1.0)
             work_dates = sorted({r.work_date for r in day_rows if r.work_date})
             if not work_dates:
                 continue
@@ -1674,10 +1943,25 @@ class StaffAssignmentStatsService:
             d_to = work_dates[-1]
             lead_ids = lead_by_project.get(pid, set())
 
-            users_in_range = sorted({int(r.user_id) for r in day_rows if r.user_id})
-            for uid in users_in_range:
+            days_by_user: dict[int, dict[str, float]] = defaultdict(dict)
+            for r in day_rows:
+                if not r.user_id or not r.work_date:
+                    continue
+                if r.work_date < date_from or r.work_date > date_to:
+                    continue
+                uid = int(r.user_id)
+                day_key = r.work_date.isoformat()
+                # ProjectTaskDailyStaffing không có shift; giữ 1.0 / ngày
+                w = weight_from_shift(getattr(r, 'shift', None))
+                days_by_user[uid][day_key] = max(
+                    float(days_by_user[uid].get(day_key) or 0),
+                    float(w),
+                )
+
+            for uid, day_weights in sorted(days_by_user.items()):
                 if user_filter is not None and uid not in user_filter:
                     continue
+                days = round(sum(day_weights.values()), 2) or 1.0
                 is_lead = uid in lead_ids
                 roles = ['lead', 'worker'] if is_lead else ['worker']
                 for role in roles:
@@ -1685,7 +1969,7 @@ class StaffAssignmentStatsService:
                     if key in seen:
                         continue
                     seen.add(key)
-                    rows.append(_make_row(
+                    row = _make_row(
                         user_id=uid,
                         role=role,
                         source='project',
@@ -1699,7 +1983,10 @@ class StaffAssignmentStatsService:
                         detail_path=detail,
                         source_code=getattr(project, 'code', None),
                         project_id=pid,
-                    ))
+                    )
+                    row['assigned_days'] = days
+                    row['day_weights'] = dict(day_weights)
+                    rows.append(row)
 
         return rows
 

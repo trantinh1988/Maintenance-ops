@@ -556,3 +556,20 @@ def load_daily_user_ids_by_work_date(
     ).values_list('construction_work_id', 'user_id', 'work_date'):
         result[work_id][work_date.isoformat()].add(user_id)
     return result
+
+
+def load_daily_user_weights_by_work_date(
+    work_ids: Iterable[int],
+) -> Dict[int, Dict[str, Dict[int, float]]]:
+    """{work_id: {YYYY-MM-DD: {user_id: day_weight}}} — full=1.0, am/pm=0.5."""
+    result: Dict[int, Dict[str, Dict[int, float]]] = defaultdict(
+        lambda: defaultdict(dict)
+    )
+    ids = list(work_ids)
+    if not ids:
+        return result
+    for work_id, user_id, work_date, shift in ConstructionWorkDailyStaffing.objects.filter(
+        construction_work_id__in=ids,
+    ).values_list('construction_work_id', 'user_id', 'work_date', 'shift'):
+        result[work_id][work_date.isoformat()][user_id] = weight_from_shift(shift)
+    return result

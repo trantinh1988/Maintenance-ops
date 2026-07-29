@@ -380,6 +380,23 @@ def load_daily_user_ids_by_repair_date(
     return result
 
 
+def load_daily_user_weights_by_repair_date(
+    repair_ids: Iterable[int],
+) -> Dict[int, Dict[str, Dict[int, float]]]:
+    """{repair_id: {YYYY-MM-DD: {user_id: day_weight}}} — full=1.0, am/pm=0.5."""
+    result: Dict[int, Dict[str, Dict[int, float]]] = defaultdict(
+        lambda: defaultdict(dict)
+    )
+    ids = list(repair_ids)
+    if not ids:
+        return result
+    for repair_id, user_id, work_date, shift in RepairDailyStaffing.objects.filter(
+        repair_id__in=ids,
+    ).values_list('repair_id', 'user_id', 'work_date', 'shift'):
+        result[repair_id][work_date.isoformat()][user_id] = weight_from_shift(shift)
+    return result
+
+
 def parse_days_payload(raw) -> Optional[List[dict]]:
     """Parse days from JSON body or FormData string."""
     if raw is None:

@@ -19,6 +19,7 @@ const COLUMNS = [
   { key: 'lead_count', label: 'CV Phụ trách', align: 'center', width: 10 },
   { key: 'worker_count', label: 'CV Thực hiện', align: 'center', width: 10 },
   { key: 'total_assignments', label: 'Tổng CV', align: 'center', width: 8 },
+  { key: 'assigned_days', label: 'Ngày PC', align: 'center', width: 9 },
   ...STAFF_STATS_SOURCES.map((s) => ({
     key: `src_${s.value}`,
     label: s.label,
@@ -33,30 +34,36 @@ const KPI_CALC_META = [
   {
     label: 'Cách tính KPI',
     value:
-      'Điểm KPI = tổng (hệ số nguồn W × hệ số vai trò R) theo từng lượt công việc đã đếm trong bảng thống kê (cùng khoảng lọc).',
+      'Điểm = Σ [(điểm PT + điểm TH) × số ngày phân công]. Vừa PT vừa TH trên cùng CV thì cộng cả hai phần rồi nhân ngày. PT ×1.2, TH ×1.0.',
   },
   {
-    label: 'Hệ số nguồn (W)',
+    label: 'Số ngày phân công',
     value:
-      'Sự cố 1.5 · Sửa chữa 1.3 · Dự án 1.2 · Hạng mục nhỏ 1.0 · Bảo trì 0.9',
+      'Có lưới «Phân công theo ngày»: chỉ ngày được tick (F/Sáng/Chiều); ngày trống (0/0) không tính. Chưa lập lưới: số ngày lịch clip khoảng CV. Bảo trì/Sự cố cùng công trình: gộp ngày (không nhân theo hệ thống).',
   },
   {
-    label: 'Hệ số vai trò (R)',
+    label: 'Hệ số nguồn — Phụ trách (theo giá trị gói)',
     value:
-      'Chỉ Thực hiện 1.0 · Chỉ Phụ trách 1.2 · Vừa PT vừa TH trên cùng CV 1.35',
+      'Dự án 2.0 (cao nhất) · Hạng mục nhỏ 1.5 · Sửa chữa 1.2 · Sự cố 0.85 (đã thu trong gói BT) · Bảo trì 0.7 (định kỳ theo gói)',
+  },
+  {
+    label: 'Hệ số nguồn — Thực hiện (khối lượng / vận hành)',
+    value:
+      'Sự cố 1.3 · Sửa chữa 1.15 · Dự án 1.1 · Hạng mục nhỏ 1.0 · Bảo trì 0.85',
   },
   {
     label: 'Riêng Dự án',
     value:
-      'Phụ trách tính 1 lần / dự án (1.2 × 1.2 = 1.44) khi lead có mặt trên lưới Phân công; Thực hiện tính theo từng Công việc (1.2 × 1.0). Không nhân điểm PT theo số Công việc.',
+      'Phụ trách: (2.0 × 1.2) × union ngày lead có trên lưới của dự án. Thực hiện: (1.1 × 1.0) × ngày từng Công việc. Không nhân điểm PT theo số Công việc.',
   },
 ]
 
 const KPI_CALC_FOOTNOTE = [
-  'Cách tính điểm KPI: Điểm = Σ (W × R) theo lượt CV đã thống kê.',
-  'W — Sự cố 1.5, Sửa chữa 1.3, Dự án 1.2, Hạng mục nhỏ 1.0, Bảo trì 0.9.',
-  'R — TH 1.0, PT 1.2, Both (cùng CV) 1.35.',
-  'Dự án: PT 1.44 / dự án (lead có trên lưới Phân công); TH 1.2 / Công việc. Không nhân PT theo số Công việc.',
+  'Cách tính điểm KPI: Σ [(điểm PT + điểm TH) × ngày phân công] (PT ×1.2, TH ×1.0).',
+  'Ngày: chỉ ngày tick trên lưới (full=1 / am·pm=0.5; ngày trống 0/0 không tính); chưa có lưới → số ngày lịch clip.',
+  'W_PT: Dự án 2.0 · Hạng mục nhỏ 1.5 · Sửa chữa 1.2 · Sự cố 0.85 · Bảo trì 0.7.',
+  'W_TH: Sự cố 1.3 · Sửa chữa 1.15 · Dự án 1.1 · Hạng mục nhỏ 1.0 · Bảo trì 0.85.',
+  'Dự án: PT theo union ngày trên lưới; TH theo ngày từng Công việc.',
 ].join(' ')
 
 function formatSourceList(sources) {
@@ -83,6 +90,7 @@ function buildSummaryRows(employees = []) {
       lead_count: Number(row.lead_count || 0),
       worker_count: Number(row.worker_count || 0),
       total_assignments: Number(row.total_assignments || 0),
+      assigned_days: Number(row.assigned_days || 0).toFixed(1),
     }
     STAFF_STATS_SOURCES.forEach(({ value }) => {
       out[`src_${value}`] = Number(row.by_source?.[value] || 0)
@@ -115,6 +123,7 @@ function buildMeta({
         `Phụ trách: ${Number(metrics?.lead_count || 0)}`,
         `Thực hiện: ${Number(metrics?.worker_count || 0)}`,
         `Site: ${Number(metrics?.distinct_sites || 0)}`,
+        `Ngày PC: ${Number(metrics?.total_assigned_days || 0).toFixed(1)}`,
         `KPI: ${Number(metrics?.total_kpi || 0).toFixed(2)}`,
       ].join(' · '),
     },
