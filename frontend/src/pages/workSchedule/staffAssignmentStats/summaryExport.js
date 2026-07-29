@@ -39,7 +39,7 @@ const KPI_CALC_META = [
   {
     label: 'Số ngày phân công',
     value:
-      'Có lưới «Phân công theo ngày»: chỉ ngày được tick (F/Sáng/Chiều); ngày trống (0/0) không tính. Chưa lập lưới: số ngày lịch clip khoảng CV. Bảo trì/Sự cố cùng công trình: gộp ngày (không nhân theo hệ thống).',
+      'Có lưới «Phân công theo ngày»: chỉ ngày được tick (F/Sáng/Chiều); ngày trống (0/0) không tính. Người phụ trách của CV đang chạy trong kỳ vẫn được đếm CV Phụ trách (nếu chưa tick thì credit 1 ngày, không lấy cả span). Chưa lập lưới: số ngày lịch clip khoảng CV.',
   },
   {
     label: 'Hệ số nguồn — Phụ trách (theo giá trị gói)',

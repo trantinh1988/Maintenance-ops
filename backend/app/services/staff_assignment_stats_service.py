@@ -309,12 +309,16 @@ def _assigned_days_for_user(
     end_d: date | None,
     date_from: date,
     date_to: date,
+    *,
+    role: str = 'worker',
 ) -> tuple[float, dict[str, float]]:
     """
     Ngày phân công để nhân KPI.
     - Đã lập lưới «Phân công theo ngày» → chỉ ngày user được tick
       (full=1, am/pm=0.5). Ngày trống trên lưới (0/0) không tính.
-    - User không có ngày tick trên lưới đã lập → 0 (không tính).
+    - Worker không tick trên lưới đã lập → 0 (không tính).
+    - Lead (Người phụ trách) của CV đang chạy trong kỳ mà chưa tick
+      → credit 1.0 (vẫn đếm CV Phụ trách; không lấy cả span lịch).
     - Chưa lập lưới → số ngày lịch clip khoảng CV (thiếu end = 1).
     """
     day_weights = _user_day_weights_in_range(
@@ -324,6 +328,8 @@ def _assigned_days_for_user(
         total = round(sum(day_weights.values()), 2)
         return total, day_weights
     if _has_daily_staffing(_day_map_from_weights(weight_by_day_user)):
+        if role == 'lead':
+            return 1.0, {}
         return 0.0, {}
     return _span_assigned_days(start_d, end_d, date_from, date_to), {}
 
@@ -332,8 +338,11 @@ def _should_emit_assignment_row(
     *,
     day_map: dict | None,
     assigned_days: float,
+    role: str = 'worker',
 ) -> bool:
-    """Đã lập lưới mà user không có ngày phân công → bỏ qua (kể cả lead)."""
+    """Worker trên lưới mà không có ngày tick → bỏ. Lead vẫn được đếm."""
+    if role == 'lead':
+        return True
     if _has_daily_staffing(day_map) and float(assigned_days or 0) <= 0:
         return False
     return True
@@ -347,7 +356,10 @@ def _append_stats_row(
     assigned_days: float,
     day_weights: dict | None,
 ) -> None:
-    if not _should_emit_assignment_row(day_map=day_map, assigned_days=assigned_days):
+    role = row.get('role') or 'worker'
+    if not _should_emit_assignment_row(
+        day_map=day_map, assigned_days=assigned_days, role=role,
+    ):
         return
     row['assigned_days'] = assigned_days
     row['day_weights'] = day_weights or {}
@@ -1405,6 +1417,7 @@ class StaffAssignmentStatsService:
             if task.leader_id and (user_filter is None or task.leader_id in user_filter):
                 days, day_weights = _assigned_days_for_user(
                     task.leader_id, weight_map, start_d, end_d, date_from, date_to,
+                    role='lead',
                 )
                 lead_row = _make_row(
                     user_id=task.leader_id,
@@ -1554,6 +1567,7 @@ class StaffAssignmentStatsService:
             if inc.leader_id and (user_filter is None or inc.leader_id in user_filter):
                 days, day_weights = _assigned_days_for_user(
                     inc.leader_id, weight_map, start_d, end_d, date_from, date_to,
+                    role='lead',
                 )
                 lead_row = _make_row(
                     user_id=inc.leader_id,
@@ -1673,6 +1687,7 @@ class StaffAssignmentStatsService:
             if cw.leader_id and (user_filter is None or cw.leader_id in user_filter):
                 days, day_weights = _assigned_days_for_user(
                     cw.leader_id, weight_map, start_d, end_d, date_from, date_to,
+                    role='lead',
                 )
                 lead_row = _make_row(
                     user_id=cw.leader_id,
@@ -1800,6 +1815,7 @@ class StaffAssignmentStatsService:
             if repair.leader_id and (user_filter is None or repair.leader_id in user_filter):
                 days, day_weights = _assigned_days_for_user(
                     repair.leader_id, weight_map, start_d, end_d, date_from, date_to,
+                    role='lead',
                 )
                 lead_row = _make_row(
                     user_id=repair.leader_id,

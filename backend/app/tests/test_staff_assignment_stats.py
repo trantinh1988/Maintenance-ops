@@ -476,11 +476,6 @@ class StaffAssignmentStatsServiceTests(TestCase):
             user=self.worker,
             work_date=self.day,
         )
-        ConstructionWorkDailyStaffing.objects.create(
-            construction_work=cw,
-            user=self.lead,
-            work_date=self.day,
-        )
         # Ngày khác trong span: có lưới nhưng trống → ẩn
         empty = StaffAssignmentStatsService.build_summary(
             date_from=self.day + timedelta(days=2),
@@ -489,7 +484,7 @@ class StaffAssignmentStatsServiceTests(TestCase):
         )
         self.assertEqual(empty['metrics']['total_assignments'], 0)
 
-        # Đúng ngày có staffing
+        # Đúng ngày có staffing: worker tick; lead vẫn đếm CV Phụ trách (credit 1 ngày)
         staffed = StaffAssignmentStatsService.build_summary(
             date_from=self.day,
             date_to=self.day,
@@ -498,6 +493,7 @@ class StaffAssignmentStatsServiceTests(TestCase):
         self.assertGreaterEqual(staffed['metrics']['total_assignments'], 2)
         by_name = {e['full_name']: e for e in staffed['employees']}
         self.assertEqual(by_name['Nguyễn Lead']['lead_count'], 1)
+        self.assertAlmostEqual(by_name['Nguyễn Lead']['assigned_days'], 1.0, places=2)
         self.assertEqual(by_name['Trần Worker']['worker_count'], 1)
 
     def test_construction_gap_days_on_grid_not_counted(self):
