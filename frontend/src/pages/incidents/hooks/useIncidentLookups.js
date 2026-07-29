@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import api, { getResponseData } from '../../../utils/api'
+import api, { getAllPaginatedData, getResponseData } from '../../../utils/api'
 import { filterTechnicianUsers } from '../../../utils/rolePermissions'
 
 const BUILDINGS_TTL_MS = 10 * 60 * 1000
@@ -35,17 +35,19 @@ export function useIncidentLookups({ deferMs = 150 } = {}) {
     if (buildingsInflightRef.current) return buildingsInflightRef.current
 
     try {
-      const promise = api
-        .get('/buildings?building_type=building', { params: { cache_ttl: 300 } })
-        .then((response) => {
-          const list = getResponseData(response) || []
-          const normalized = (Array.isArray(list) ? list : [])
-            .slice()
-            .sort((a, b) => (a.id || 0) - (b.id || 0))
-          buildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
-          setBuildings(normalized)
-          return normalized
-        })
+      // API buildings luôn phân trang (max 50/trang) — phải lấy đủ trang cho Select form
+      const promise = getAllPaginatedData(
+        '/buildings',
+        { building_type: 'building', cache_ttl: 300 },
+        { pageSize: 50, maxPages: 100 },
+      ).then((list) => {
+        const normalized = (Array.isArray(list) ? list : [])
+          .slice()
+          .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'vi'))
+        buildingsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setBuildings(normalized)
+        return normalized
+      })
       buildingsInflightRef.current = promise
       return await promise
     } catch (error) {

@@ -2,1021 +2,479 @@
 
 **Hệ thống quản lý bảo trì & dự án kỹ thuật**
 
-Hệ thống quản lý toàn diện cho việc bảo trì công trình, thiết bị kỹ thuật, sự cố và dự án của Công Ty TNHH TV TM DV Gia Bảo.
+Nền tảng nội bộ của **Công Ty TNHH TV TM DV Gia Bảo** — quản lý bảo trì công trình/thiết bị kỹ thuật, sự cố & sửa chữa, dự án thi công (WBS + Gantt), lịch công tác, nhân sự và vật tư kho.
 
 ---
 
-## 📋 Mục lục
+## Mục lục
 
-1. [Tổng quan hệ thống](#tổng-quan-hệ-thống)
+1. [Tổng quan](#tổng-quan)
 2. [Yêu cầu hệ thống](#yêu-cầu-hệ-thống)
-3. [Cài đặt và Khởi động](#cài-đặt-và-khởi-động)
-4. [Hướng dẫn vận hành](#hướng-dẫn-vận-hành)
-5. [Cấu trúc dự án](#cấu-trúc-dự án)
-6. [Tính năng chính](#tính-năng-chính)
-7. [API Documentation](#api-documentation)
-8. [Troubleshooting](#troubleshooting)
-9. [Bảo trì và Backup](#bảo-trì-và-backup)
+3. [Cài đặt và khởi động](#cài-đặt-và-khởi-động)
+4. [Tính năng chính](#tính-năng-chính)
+5. [Phân quyền](#phân-quyền)
+6. [Cấu trúc dự án](#cấu-trúc-dự-án)
+7. [API](#api)
+8. [Vận hành](#vận-hành)
+9. [Tài liệu liên quan](#tài-liệu-liên-quan)
+10. [Troubleshooting](#troubleshooting)
+11. [Changelog](#changelog)
 
 ---
 
-## 🎯 Tổng quan hệ thống
+## Tổng quan
 
 ### Mục tiêu
 
-Hệ thống được thiết kế để quản lý:
-- **Bảo trì công trình** (chuỗi Coopmart và các công trình khác)
-- **Quản lý thiết bị kỹ thuật** (Camera, Báo động, Báo cháy, PCCC, Access Control, v.v.)
-- **Quản lý sự cố** với khả năng chuyển giao và theo dõi
-- **Quản lý sửa chữa** thiết bị với bảo hành và chi phí
-- **Quản lý công việc thi công** và phân công nhân viên
-- **Báo cáo & cảnh báo** tự động với thống kê chi tiết
+| Lĩnh vực | Nội dung |
+|----------|----------|
+| **Bảo trì** | Công trình, thiết bị kỹ thuật (camera, báo cháy, PCCC, access control…), kế hoạch theo chu kỳ, biên bản & lịch sử |
+| **Sự cố & sửa chữa** | Ghi nhận, phân công, chuyển giao, ảnh trước/sau, doanh thu |
+| **Dự án thi công** | Card grid, workspace WBS + Gantt, nghiệm thu, báo cáo PDF |
+| **Điều phối & lịch công tác** | Phân công bảo trì / hạng mục nhỏ; lịch công tác đa nguồn; **thống kê phân công nhân sự** |
+| **Nhân sự & vật tư** | Nhân viên, chấm công, nghỉ phép; kho thiết bị / xuất–nhập–điều chuyển |
+| **Hệ thống** | Phân quyền theo module, backup lịch, nhật ký hoạt động |
 
-### Kiến trúc hệ thống
+### Kiến trúc
 
-#### Backend
-- **Framework**: Django 6.0 + Django REST Framework 3.14
-- **Database**: MySQL 8.0 (Production) / SQLite3 (Testing/Portable)
-- **Authentication**: JWT (djangorestframework-simplejwt)
-- **API Documentation**: Tự động tại `/api/docs` (Swagger)
+| Tầng | Công nghệ |
+|------|-----------|
+| **Backend** | Django **4.2.13** + Django REST Framework 3.14, JWT (simplejwt), Gunicorn, WhiteNoise |
+| **Database** | MySQL 8.0 (production / Docker) · SQLite (portable / test) |
+| **Cache** | Redis 7 (tùy chọn; `REDIS_URL`) — cache kế hoạch bảo trì |
+| **Frontend** | React 18 + Vite 5 + Ant Design 5 + Zustand + React Router 6 |
+| **Hạ tầng** | Docker Compose (MySQL, Redis, backend, frontend/nginx, backup-cron, plan-cache-warmer, reverse proxy) |
 
-#### Frontend
-- **Framework**: React 18 + Vite 5
-- **UI Library**: Ant Design 5
-- **State Management**: Zustand
-- **Routing**: React Router v6
-- **HTTP Client**: Axios
-
-#### Infrastructure
-- **Containerization**: Docker + Docker Compose
-- **Database**: MySQL 8.0 với UTF8MB4
-- **Portable Version**: Hỗ trợ chạy không cần Docker (SQLite)
+> **Lưu ý:** Trợ lý AI / Ollama đã được gỡ khỏi luồng sản phẩm. Tài liệu `docs/AI_*`, `docs/OLLAMA_*` chỉ còn tính lịch sử.
 
 ---
 
-## 💻 Yêu cầu hệ thống
+## Yêu cầu hệ thống
 
-### Yêu cầu tối thiểu
+### Docker (khuyến nghị)
 
-#### Cho Docker (Khuyến nghị)
-- **OS**: Windows 10/11, Linux, macOS
-- **Docker Desktop**: Version 20.10 trở lên
-- **RAM**: Tối thiểu 4GB (khuyến nghị 8GB)
-- **Disk**: Tối thiểu 10GB trống
-- **Network**: Kết nối Internet để tải Docker images
+- Windows 10/11, Linux hoặc macOS
+- Docker Desktop ≥ 20.10
+- RAM ≥ 4 GB (khuyến nghị 8 GB)
+- ≥ 10 GB ổ trống
 
-#### Cho Portable Version (SQLite)
-- **OS**: Windows 10/11
-- **Python**: 3.8 trở lên
-- **Node.js**: 18.x trở lên
-- **RAM**: Tối thiểu 2GB
-- **Disk**: Tối thiểu 5GB trống
+### Portable (không Docker)
+
+- Python ≥ 3.10 (khuyến nghị 3.12)
+- Node.js ≥ 18
+- RAM ≥ 2 GB  
+- Xem [docs/HUONG_DAN_CAI_DAT_PYTHON.md](./docs/HUONG_DAN_CAI_DAT_PYTHON.md)
 
 ---
 
-## 🚀 Cài đặt và Khởi động
+## Cài đặt và khởi động
 
-### Phương pháp 1: Docker Compose (Khuyến nghị)
+### 1. Docker Compose (khuyến nghị)
 
-#### Bước 1: Clone repository
 ```bash
 git clone <repository-url>
 cd Maintenance-ops
-```
 
-#### Bước 2: Khởi động hệ thống
-```bash
 # Windows
 start-dev.bat
 
-# Hoặc Linux/Mac
+# Linux / macOS
 docker-compose up -d
 ```
 
-Hệ thống sẽ tự động:
-1. Tải và khởi động MySQL container
-2. Tải và khởi động Backend container (Django)
-3. Tải và khởi động Frontend container (React)
-4. Chạy migrations tự động
-5. Seed dữ liệu mẫu (nếu cần)
+Stack sẽ tự: chờ MySQL/Redis → migrate → seed/`ensure_default_admin` → collectstatic → Gunicorn → build frontend.
 
-#### Bước 3: Kiểm tra trạng thái
+| Dịch vụ | URL / cổng |
+|---------|------------|
+| Frontend | http://localhost:3000 |
+| Nginx reverse proxy | http://localhost:3001 |
+| Backend API | http://localhost:8000/api/ |
+| Health check | http://localhost:8000/api/health/ |
+| Django Admin | http://localhost:8000/admin/ |
+| MySQL (host) | `localhost:3307` |
+| Redis (host) | `localhost:6379` |
+
 ```bash
 docker-compose ps
-```
-
-#### Bước 4: Truy cập hệ thống
-- **Frontend**: http://localhost:3000
-- **Backend API**: http://localhost:8000/api/
-- **Django Admin**: http://localhost:8000/admin/
-- **API Docs**: http://localhost:8000/api/docs
-
-### Phương pháp 2: Portable Version (SQLite)
-
-**⚠️ Lưu ý**: Cần cài đặt Python trước. Xem hướng dẫn chi tiết: **[HUONG_DAN_CAI_DAT_PYTHON.md](./HUONG_DAN_CAI_DAT_PYTHON.md)**
-
-#### Bước 1: Cài đặt Python dependencies
-
-**Cách 1: Sử dụng script tự động (Khuyến nghị)**
-```bash
-cd backend
-install_dependencies.bat
-```
-
-**Cách 2: Cài đặt thủ công**
-```bash
-cd backend
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-#### Bước 2: Cấu hình SQLite
-```bash
-# Set biến môi trường để dùng SQLite
-set DJANGO_SETTINGS_MODULE=maintenance_ops.settings_portable
-
-# Chạy migrations
-migrate_sqlite.bat
-```
-
-#### Bước 3: Khởi động Backend
-```bash
-runserver_sqlite.bat
-```
-
-Backend sẽ chạy tại: http://localhost:8000
-
-#### Bước 4: Khởi động Frontend
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Frontend sẽ chạy tại: http://localhost:5173
-
-### Tài khoản mặc định
-
-```
-Admin:
-  Username: admin
-  Password: admin123
-
-Manager:
-  Username: manager
-  Password: manager123
-
-Technician:
-  Username: tech1
-  Password: tech123
-```
-
-**⚠️ Lưu ý**: Đổi mật khẩu ngay sau lần đăng nhập đầu tiên trong môi trường production!
-
----
-
-## 🌐 Triển khai Web UI trên máy khác
-
-Để cho phép nhiều người dùng truy cập Web UI từ các máy tính khác nhau trong mạng LAN hoặc qua Internet, vui lòng tham khảo hướng dẫn chi tiết:
-
-📖 **[Xem hướng dẫn chi tiết: HUONG_DAN_TRIEN_KHAI_WEB_UI.md](./HUONG_DAN_TRIEN_KHAI_WEB_UI.md)**
-
-Hướng dẫn này bao gồm:
-- ✅ 3 phương án triển khai (Development Mode, Production với Nginx, Docker Compose)
-- ✅ Cấu hình Backend và Frontend để chấp nhận kết nối từ máy khác
-- ✅ Cấu hình Firewall cho Windows, Linux, và Router
-- ✅ Hướng dẫn cấu hình Nginx cho production
-- ✅ Troubleshooting các lỗi thường gặp
-- ✅ Khuyến nghị bảo mật cho production
-
-**Tóm tắt nhanh:**
-1. Lấy IP máy chủ: `ipconfig` (Windows) hoặc `ifconfig` (Linux/Mac)
-2. Cấu hình Backend: `ALLOWED_HOSTS = ['*']` và chạy với `0.0.0.0:8000`
-3. Tạo `frontend/.env`: `VITE_API_URL=http://IP_MÁY_CHỦ:8000/api`
-4. Mở Firewall: Port 8000 (Backend) và 3000 (Frontend)
-5. Truy cập từ máy khác: `http://IP_MÁY_CHỦ:3000`
-
----
-
-## 🔧 Hướng dẫn vận hành
-
-### 1. Quản lý Docker Services
-
-#### Xem logs
-```bash
-# Tất cả services
-docker-compose logs -f
-
-# Chỉ backend
 docker-compose logs -f backend
-
-# Chỉ frontend
-docker-compose logs -f frontend
-
-# Chỉ MySQL
-docker-compose logs -f mysql
 ```
 
-#### Dừng hệ thống
-```bash
-# Dừng nhưng giữ data
-docker-compose stop
-
-# Dừng và xóa containers (giữ data)
-docker-compose down
-
-# Dừng và xóa tất cả bao gồm volumes (XÓA DATA!)
-docker-compose down -v
-```
-
-#### Khởi động lại
-```bash
-# Khởi động lại tất cả
-docker-compose restart
-
-# Khởi động lại một service cụ thể
-docker-compose restart backend
-```
-
-#### Rebuild containers
-```bash
-# Rebuild khi có thay đổi code
-docker-compose build
-
-# Rebuild và khởi động lại
-docker-compose up -d --build
-```
-
-### 2. Quản lý Database
-
-#### Backup Database (MySQL)
-```bash
-# Backup từ container
-docker exec maintenance_ops_mysql mysqldump -u root -proot123 maintenance_ops > backup_$(date +%Y%m%d_%H%M%S).sql
-
-# Hoặc sử dụng tính năng Backup trong hệ thống (Menu: Hệ thống > Backup)
-```
-
-#### Restore Database
-```bash
-# Restore vào container
-docker exec -i maintenance_ops_mysql mysql -u root -proot123 maintenance_ops < backup_file.sql
-```
-
-#### Export dữ liệu thành SQL Seed (Dữ liệu mặc định)
-
-**Cách 1: Sử dụng Management Command (Khuyến nghị)**
+### 2. Portable / dev trên host
 
 ```bash
-# Export từ container (Docker)
-docker exec maintenance_ops_backend python manage.py export_sql_seed --output seed_data.sql
-
-# Export từ host (Windows)
+# Backend
 cd backend
-set DJANGO_SETTINGS_MODULE=maintenance_ops.settings
-python manage.py export_sql_seed --output seed_data.sql
+copy .env.example .env          # Windows
+# chỉnh USE_SQLITE=true hoặc MYSQL_* / REDIS_URL
+pip install -r requirements.txt
+# migrations + runserver (xem *.bat: migrate_sqlite.bat, runserver_sqlite.bat)
 
-# Export với cấu trúc bảng (CREATE TABLE)
-python manage.py export_sql_seed --output seed_data.sql --include-structure
-
-# Chỉ export cấu trúc, không có dữ liệu
-python manage.py export_sql_seed --output schema_only.sql --include-structure --no-data
+# Frontend
+cd frontend
+copy .env.example .env
+npm install
+npm run dev                     # thường http://localhost:5173
 ```
 
-**Cách 2: Sử dụng mysqldump trực tiếp**
+`frontend/.env`:
 
-```bash
-# Từ container MySQL
-docker exec maintenance_ops_mysql mysqldump -u root -proot123 --single-transaction --routines --triggers maintenance_ops > seed_data.sql
-
-# Từ host (nếu đã cài MySQL client)
-mysqldump -h localhost -P 3307 -u root -proot123 --single-transaction --routines --triggers maintenance_ops > seed_data.sql
-```
-
-**Cách 3: Export từ SQLite**
-
-```bash
-cd backend
-set DJANGO_SETTINGS_MODULE=maintenance_ops.settings_portable
-python manage.py export_sql_seed --output seed_data.sqlite.sql --include-structure
-```
-
-**Import lại dữ liệu từ SQL Seed:**
-
-```bash
-# Import vào MySQL container
-docker exec -i maintenance_ops_mysql mysql -u root -proot123 maintenance_ops < seed_data.sql
-
-# Hoặc từ host
-mysql -h localhost -P 3307 -u root -proot123 maintenance_ops < seed_data.sql
-```
-
-**Lưu ý:**
-- File SQL seed có thể được dùng để khởi tạo database mới với dữ liệu mặc định
-- Nên backup trước khi import để tránh mất dữ liệu hiện tại
-- File seed nên được commit vào Git để chia sẻ với team
-
-📖 **[Xem hướng dẫn chi tiết: HUONG_DAN_EXPORT_SQL_SEED.md](./docs/HUONG_DAN_EXPORT_SQL_SEED.md)**
-
-**Script tiện ích (Windows):**
-- `backend/export_sql_seed.bat` - Export dữ liệu thành SQL seed
-- `backend/import_sql_seed.bat` - Import SQL seed vào database
-
-#### Xem kết nối Database
-```bash
-# Kết nối MySQL từ host
-mysql -h localhost -P 3307 -u root -proot123 maintenance_ops
-```
-
-#### Reset Database (XÓA TẤT CẢ DATA!)
-```bash
-# Dừng containers
-docker-compose down -v
-
-# Xóa volume
-docker volume rm maintenance-ops_mysql_data
-
-# Khởi động lại
-docker-compose up -d
-```
-
-### 3. Quản lý Migrations
-
-#### Tạo migrations mới
-```bash
-# Vào backend container
-docker exec -it maintenance_ops_backend bash
-
-# Tạo migrations
-python manage.py makemigrations
-
-# Áp dụng migrations
-python manage.py migrate
-```
-
-#### Hoặc từ host (Windows)
-```bash
-cd backend
-set DJANGO_SETTINGS_MODULE=maintenance_ops.settings
-python manage.py makemigrations
-python manage.py migrate
-```
-
-### 4. Quản lý Static Files và Media
-
-#### Collect static files
-```bash
-docker exec maintenance_ops_backend python manage.py collectstatic --noinput
-```
-
-#### Media files
-- Media files được lưu tại: `backend/media/`
-- Bao gồm: ảnh sửa chữa, file backup, v.v.
-- Backup định kỳ thư mục này
-
-### 5. Monitoring và Health Check
-
-#### Kiểm tra health của services
-```bash
-# Backend health
-curl http://localhost:8000/api/
-
-# Frontend health
-curl http://localhost:3000
-
-# MySQL health
-docker exec maintenance_ops_mysql mysqladmin -u root -proot123 ping
-```
-
-#### Xem resource usage
-```bash
-docker stats
-```
-
-### 6. Cấu hình môi trường
-
-#### Backend Environment Variables
-Tạo file `.env` trong thư mục `backend/`:
-```env
-# Database
-MYSQL_HOST=mysql
-MYSQL_DATABASE=maintenance_ops
-MYSQL_USER=root
-MYSQL_ROOT_PASSWORD=root123
-MYSQL_PORT=3306
-
-# Django
-SECRET_KEY=your-secret-key-change-in-production
-DEBUG=True
-ALLOWED_HOSTS=*
-
-# Optional: Use SQLite for testing
-USE_SQLITE=False
-```
-
-#### Frontend Environment Variables
-Tạo file `.env` trong thư mục `frontend/`:
 ```env
 VITE_API_URL=http://localhost:8000/api
 ```
 
+### Tài khoản mặc định
+
+Mật khẩu lấy từ biến môi trường (xem `backend/.env.example`):
+
+| Vai trò | Username | Mật khẩu mặc định |
+|---------|----------|-------------------|
+| Admin | `admin` | `Admin123` (`DEFAULT_ADMIN_PASSWORD`) |
+| Manager | `manager` | `manager123` |
+| Technician | `tech1` (seed) | `tech123` |
+
+**Đổi mật khẩu ngay trên môi trường production.**
+
+### Triển khai mạng LAN / domain
+
+- Web UI từ máy khác: [docs/HUONG_DAN_TRIEN_KHAI_WEB_UI.md](./docs/HUONG_DAN_TRIEN_KHAI_WEB_UI.md)
+- Domain công khai: [docs/SETUP_PUBLIC_DOMAINS.md](./docs/SETUP_PUBLIC_DOMAINS.md)  
+  (`baotri.giabaosecurity.vn`, `maintenance-ops.dlez.cloud`)
+- Checklist trước deploy: [docs/PRE_DEPLOY_CHECKLIST.md](./docs/PRE_DEPLOY_CHECKLIST.md)
+
 ---
 
-## 📁 Cấu trúc dự án
+## Tính năng chính
+
+Menu theo `frontend/src/utils/navigationConfig.js`.
+
+### Dashboard
+
+KPI công trình / thiết bị / bảo trì / sự cố, lịch hôm nay, chuông thông báo (`/api/bell-feed/`), tìm kiếm nhanh.
+
+### Quản lý công trình
+
+| Mục | Đường dẫn | Mô tả |
+|-----|-----------|--------|
+| Tổng quan | `/construction-mgmt/overview` | Tổng hợp công trình / dự án |
+| **Dự án** | `/projects` | Card grid, workspace **WBS + Gantt**, phase/hạng mục/task, phân công, baseline, critical path, nghiệm thu, file, báo cáo PDF đầy đủ |
+| Hạng mục nhỏ | `/assignments/construction` | Công việc thi công ngắn, phân công & nhật ký ngày |
+
+Trạng thái dự án: Lập kế hoạch → Đang thực hiện → Chờ nghiệm thu → Đã nghiệm thu / Đã đóng / Đã hủy.
+
+### Quản lý bảo trì
+
+| Mục | Đường dẫn |
+|-----|-----------|
+| Tổng quan | `/maintenance/overview` |
+| Công trình bảo trì | `/buildings/list` |
+| Thiết bị bảo trì | `/equipment` |
+| Kế hoạch bảo trì | `/maintenance/projects` |
+| Biên bản bảo trì | `/maintenance/reports` |
+| Lịch sử bảo trì | `/maintenance/history` |
+| Công trình bảo hành | `/maintenance/warranty-projects` |
+
+Chu kỳ 3/4/6 tháng, đợt kế hoạch, cảnh báo tới hạn/quá hạn; cache Redis + service `plan-cache-warmer`.
+
+### Bảo trì & sửa chữa
+
+| Mục | Đường dẫn |
+|-----|-----------|
+| Tổng quan | `/incidents-repairs/overview` |
+| Điều phối bảo trì | `/assignments/add` |
+| Sự cố | `/incidents` |
+| Sửa chữa | `/repairs` |
+| Doanh thu | `/repairs?tab=revenue` |
+
+Sự cố: mức độ, trạng thái, chuyển giao. Sửa chữa: bảo hành, chi phí, ảnh trước/sau.
+
+### Quản lý nhân sự
+
+| Mục | Đường dẫn |
+|-----|-----------|
+| Tổng quan | `/hr/overview` |
+| Nhân viên | `/hr?tab=employees` |
+| Chấm công | `/hr/attendance` |
+| **Lịch công tác** | `/reports/employee` |
+
+**Lịch công tác** gom dữ liệu từ bảo trì, sự cố, sửa chữa, hạng mục nhỏ và dự án. Chế độ xem:
+
+- **Thẻ** / **Danh sách** — lịch theo ngày & nhân sự  
+- **Thống kê** — **Thống kê phân công nhân sự** (module mới)
+
+#### Thống kê phân công nhân sự
+
+Nằm trong **Lịch Công Tác → Thống kê**:
+
+- Tab phòng ban: **Kỹ thuật** / **Đội ngoài**
+- Nguồn công việc: Dự án, Hạng mục nhỏ, Sửa chữa, Sự cố, Bảo trì
+- Vai trò: Người phụ trách / Nhân sự thực hiện
+- Metric: tổng lượt công việc, số người phụ trách, nhân sự thực hiện, số site/công trình
+- Drawer chi tiết phân công + timeline làm việc; hỗ trợ xuất báo cáo
+
+API:
+
+- `GET /api/work-schedule/staff-assignment-stats/`
+- `GET /api/work-schedule/staff-assignment-stats/details/`
+
+### Quản lý vật tư
+
+`/materials` — danh mục tài sản thiết bị, xuất/nhập/điều chuyển kho.
+
+### Hệ thống (admin)
+
+- Quản trị viên & ma trận quyền theo module (`/users`)
+- Backup thủ công + lịch (`/backup`) — kèm service `backup-cron`
+- Nhật ký hệ thống / hoạt động / đăng nhập (`/log`)
+
+---
+
+## Phân quyền
+
+Ma trận `view | create | edit | delete` theo module (frontend `NAVIGATION_TREE` ↔ backend `MODULE_ACTIONS`).
+
+| Role code | Ghi chú |
+|-----------|---------|
+| `admin` | Toàn quyền, quản trị user/backup/log |
+| `manager` | Quản lý vận hành, báo cáo, phân công |
+| `project_manager` | Tập trung module công trình / dự án (và hạng mục nhỏ) |
+| `sale` | Xem + tạo/sửa dự án |
+| `office` | Chủ yếu xem; không vào HR/hệ thống admin |
+| `warehouse_keeper` | Dashboard + CRUD vật tư (mặc định vào `/materials`) |
+| `technician` | **Không dùng Web UI** (`NO_UI_ROLES`) |
+
+Quyền có thể tinh chỉnh trên từng user/role qua JSON permissions.
+
+---
+
+## Cấu trúc dự án
 
 ```
 Maintenance-ops/
-│
-├── backend/                           # Django Backend API
-│   ├── app/                          # Main Django application
-│   │   ├── models.py                 # Database models (User, Building, Equipment, Maintenance, etc.)
-│   │   ├── views.py                  # API ViewSets (REST endpoints)
-│   │   ├── serializers.py            # DRF Serializers (data validation)
-│   │   ├── urls.py                   # API URL routing
-│   │   ├── permissions.py            # Permission classes (role-based access)
-│   │   ├── auth_views.py              # Authentication views (JWT login)
-│   │   ├── backup_views.py           # Backup & restore API endpoints
-│   │   ├── backup_schedule_views.py  # Scheduled backup management
-│   │   ├── config.py                 # Application configuration
-│   │   ├── constants.py              # Constants và enums
-│   │   ├── admin.py                  # Django admin configuration
-│   │   ├── apps.py                   # App configuration
-│   │   │
-│   │   ├── migrations/                # Database migrations (58 files)
-│   │   │   └── *.py                  # Migration files từ 0001 đến 0057
-│   │   │
-│   │   ├── management/               # Custom Django management commands
-│   │   │   └── commands/
-│   │   │       ├── init_db.py        # Initialize database với sample data
-│   │   │       ├── restore_data.py    # Restore từ backup
-│   │   │       ├── run_scheduled_backups.py  # Chạy backup theo lịch
-│   │   │       ├── export_sql_seed.py       # Export SQL seed data
-│   │   │       ├── add_organization.py      # Thêm organization
-│   │   │       ├── reset_password.py        # Reset user password
-│   │   │       └── ...                       # Các commands khác
-│   │   │
-│   │   └── services/                  # Business logic services
-│   │       └── user_service.py       # User-related business logic
-│   │
-│   ├── maintenance_ops/               # Django project settings
-│   │   ├── __init__.py
-│   │   ├── settings.py                # Production settings (MySQL)
-│   │   ├── settings_portable.py       # Portable settings (SQLite)
-│   │   ├── urls.py                    # Root URL configuration
-│   │   └── wsgi.py                    # WSGI application entry point
-│   │
-│   ├── media/                         # Uploaded media files
-│   │   ├── backups/                   # Backup files (.zip)
-│   │   ├── maintenance_reports/       # PDF reports (theo năm/tháng)
-│   │   ├── personnel/                 # Personnel photos
-│   │   │   └── inspection/           # Inspection images
-│   │   └── repairs/                   # Repair photos
-│   │       ├── before/                # Ảnh trước sửa chữa
-│   │       └── after/                 # Ảnh sau sửa chữa
-│   │
-│   ├── logs/                          # Application logs
-│   │   └── django.log                 # Django application log
-│   │
-│   ├── management/                     # Additional management commands
-│   │   └── commands/
-│   │       └── check_db_structure.py  # Kiểm tra cấu trúc database
-│   │
-│   ├── init.sql/                      # SQL initialization scripts
-│   │
-│   ├── manage.py                      # Django management script
-│   ├── requirements.txt               # Python dependencies
-│   ├── Dockerfile                     # Backend Docker image
-│   ├── entrypoint.sh                  # Docker entrypoint script
-│   ├── db.sqlite3                     # SQLite database (portable mode)
-│   ├── seed_data.sql                  # SQL seed data file
-│   │
-│   └── *.bat                          # Windows batch scripts
-│       ├── install_dependencies.bat   # Cài đặt Python dependencies
-│       ├── migrate_sqlite.bat         # Chạy migrations SQLite
-│       ├── migrate_mysql.bat          # Chạy migrations MySQL
-│       ├── runserver_sqlite.bat       # Chạy server SQLite
-│       ├── setup.bat                  # Setup script
-│       ├── check_python.bat           # Kiểm tra Python
-│       ├── check_and_migrate.bat      # Kiểm tra và migrate
-│       ├── makemigrations_app.bat     # Tạo migrations
-│       ├── export_sql_seed.bat        # Export SQL seed
-│       └── import_sql_seed.bat        # Import SQL seed
-│
-├── frontend/                          # React Frontend UI
-│   ├── src/
-│   │   ├── pages/                     # Page components
-│   │   │   ├── Login.jsx              # Trang đăng nhập
-│   │   │   ├── Dashboard.jsx          # Dashboard tổng quan
-│   │   │   ├── Buildings.jsx          # Quản lý công trình
-│   │   │   ├── BuildingDashboard.jsx  # Dashboard công trình
-│   │   │   ├── Equipment.jsx          # Quản lý thiết bị
-│   │   │   ├── Maintenance.jsx       # Quản lý bảo trì
-│   │   │   ├── MaintenancePlan.jsx   # Kế hoạch bảo trì
-│   │   │   ├── MaintenanceExecution.jsx  # Thực hiện bảo trì
-│   │   │   ├── MaintenanceHistory.jsx    # Lịch sử bảo trì
-│   │   │   ├── MaintenanceReports.jsx     # Báo cáo bảo trì
-│   │   │   ├── Incidents.jsx          # Quản lý sự cố
-│   │   │   ├── Repairs.jsx            # Quản lý sửa chữa
-│   │   │   ├── RepairRevenue.jsx      # Doanh thu sửa chữa
-│   │   │   ├── ConstructionWork.jsx   # Công việc thi công
-│   │   │   ├── WarrantyProjects.jsx   # Dự án bảo hành
-│   │   │   ├── Reports.jsx           # Báo cáo tổng hợp
-│   │   │   ├── WorkSchedule.jsx       # Lịch công tác
-│   │   │   ├── Assignments.jsx        # Phân công công việc
-│   │   │   ├── Personnel.jsx          # Quản lý nhân sự
-│   │   │   ├── Users.jsx              # Quản lý người dùng
-│   │   │   ├── AdminUsers.jsx         # Quản lý admin
-│   │   │   ├── EmployeeUsers.jsx      # Quản lý nhân viên
-│   │   │   ├── Permissions.jsx        # Phân quyền
-│   │   │   ├── Backup.jsx             # Backup & restore
-│   │   │   └── SystemDetails.jsx      # Chi tiết hệ thống
-│   │   │
-│   │   │   └── Maintenance/           # Maintenance utilities
-│   │   │       ├── constants.js       # Constants cho maintenance
-│   │   │       ├── hooks.js           # Custom hooks
-│   │   │       └── utils.js           # Utility functions
-│   │   │
-│   │   ├── components/                # Reusable components
-│   │   │   ├── Layout/
-│   │   │   │   └── AppLayout.jsx      # Main layout với sidebar
-│   │   │   ├── ProtectedRoute.jsx    # Route protection wrapper
-│   │   │   ├── AdminRoute.jsx        # Admin-only route wrapper
-│   │   │   └── ErrorBoundary.jsx     # Error boundary component
-│   │   │
-│   │   ├── store/                     # Zustand state management
-│   │   │   └── authStore.js          # Authentication state store
-│   │   │
-│   │   ├── utils/                     # Utility functions
-│   │   │   ├── api.js                 # Axios configuration & API helpers
-│   │   │   └── reportLogo.js         # Report logo handling
-│   │   │
-│   │   ├── hooks/                     # Custom React hooks
-│   │   │   └── useAutoLogout.js      # Auto logout on token expiry
-│   │   │
-│   │   ├── App.jsx                    # Main app component (routing)
-│   │   ├── main.jsx                   # Entry point
-│   │   └── index.css                  # Global styles
-│   │
-│   ├── public/                        # Static public assets
-│   │   ├── favicon.ico                # Favicon
-│   │   ├── vite.svg                   # Vite logo
-│   │   └── img/                       # Public images
-│   │
-│   ├── assets/                        # Build assets
-│   │   ├── css/                       # Compiled CSS
-│   │   ├── js/                        # Compiled JS
-│   │   └── img/                       # Images
-│   │
-│   ├── dist/                          # Production build output
-│   ├── web/                           # Web build output
-│   │
-│   ├── package.json                   # Node.js dependencies
-│   ├── package-lock.json              # Dependency lock file
-│   ├── vite.config.js                 # Vite configuration
-│   ├── Dockerfile                     # Frontend Docker image
-│   ├── nginx.conf                     # Nginx config for production
-│   ├── index.html                     # HTML entry point
-│   │
-│   └── *.md                           # Documentation
-│       ├── HUONG_DAN_THEM_LOGO.md
-│       └── HUONG_DAN_THEM_LOGO_VAO_REPORT.md
-│
-├── docs/                              # Project documentation
-│   ├── HUONG_DAN_CAI_DAT_PYTHON.md           # Hướng dẫn cài Python
-│   ├── HUONG_DAN_TRIEN_KHAI_WEB_UI.md       # Hướng dẫn triển khai Web UI
-│   ├── HUONG_DAN_EXPORT_SQL_SEED.md          # Hướng dẫn export SQL seed
-│   ├── SETUP_DOMAIN.md                        # Cấu hình domain
-│   ├── SETUP_PUBLIC_DOMAINS.md                # Cấu hình public domains
-│   ├── QUICK_DNS_SETUP.md                     # Quick DNS setup
-│   ├── PRE_DEPLOY_CHECKLIST.md                # Checklist trước deploy
-│   ├── DEPLOY_ALL_FIXES.md                    # Tổng hợp các fix deploy
-│   ├── VERIFICATION_COMPLETE.md               # Xác minh hoàn tất
-│   ├── BACKUP_REVIEW.md                       # Review backup
-│   ├── KIEM_TRA_CONG_VIEC_DINH_KY.md         # Kiểm tra công việc định kỳ
-│   ├── PHAN_TICH_GIA_TRI_PHAN_MEM_V1.md      # Phân tích giá trị phần mềm
-│   ├── DE_XUAT_TINH_NANG_V2.md               # Đề xuất tính năng V2
-│   ├── FIX_502_ERROR.md                       # Fix lỗi 502
-│   ├── FIX_502_FRONTEND_ROUTING.md            # Fix routing frontend
-│   ├── FIX_502_MEDIA_404_FAVICON.md           # Fix media 404
-│   ├── FIX_502_CONSTRUCTION_WORK.md           # Fix construction work
-│   ├── FIX_502_HUONG_DAN.md                   # Hướng dẫn fix 502
-│   ├── FIX_504_TIMEOUT.md                     # Fix timeout 504
-│   ├── FIX_VITE_SVG_404.md                    # Fix Vite SVG 404
-│   └── DEPLOY_COMMAND.bat                     # Deploy command script
-│
-├── nginx/                             # Nginx configuration
-│   └── default.conf                    # Nginx reverse proxy config
-│
-├── docker-compose.yml                  # Docker Compose configuration
-│
-├── *.bat                              # Windows batch scripts (root)
-│   ├── start-dev.bat                  # Khởi động development environment
-│   ├── start-backend.bat              # Khởi động backend riêng
-│   ├── stop-dev.bat                   # Dừng development environment
-│   ├── restart.bat                     # Restart containers
-│   ├── migrate.bat                    # Chạy migrations
-│   ├── migrate_local.bat               # Migrate local
-│   ├── migrate_docker.bat             # Migrate trong Docker
-│   ├── fix_before_deploy.bat          # Fix trước khi deploy
-│   ├── fix_migration.bat               # Fix migrations
-│   └── deploy_public_domains.bat      # Deploy public domains
-│
-├── *.ps1                              # PowerShell scripts
-│   └── docker-build-fix.ps1           # Fix Docker build
-│
-├── *.py                               # Python utility scripts
-│   ├── fix_critical.py                # Fix critical issues
-│   ├── fix_indentation.py             # Fix indentation
-│   └── fix_views.py                   # Fix views
-│
-├── README.md                           # File này - Tài liệu chính
-├── README_FIXES.md                     # Tài liệu về các fixes
-├── DEPLOY_NOW.md                       # Hướng dẫn deploy ngay
-└── uploads/                            # Temporary uploads directory
+├── backend/                 # Django API
+│   ├── app/                 # Models, ViewSets, services, migrations, management commands
+│   │   ├── services/        # Business logic (project, HR, warehouse, staff_assignment_stats, …)
+│   │   └── management/commands/
+│   ├── maintenance_ops/     # settings.py, settings_portable.py, urls, wsgi
+│   ├── media/               # Backup, biên bản, ảnh sửa chữa, …
+│   ├── logs/
+│   ├── requirements.txt
+│   ├── Dockerfile
+│   └── .env.example
+├── frontend/                # React + Vite SPA
+│   └── src/
+│       ├── pages/           # dashboard, projects, Maintenance*, assignments, hr,
+│       │                    # workSchedule/staffAssignmentStats, materials, …
+│       ├── components/      # Layout, PermissionRoute, …
+│       ├── utils/           # api, navigationConfig, listReportKit, …
+│       └── store/           # authStore (Zustand)
+├── docs/                    # Hướng dẫn cài đặt, deploy, PM, fix ops
+├── nginx/                   # Reverse proxy (default.conf)
+├── scripts/                 # Deploy VPS, watchdog, helpers
+├── docker-compose.yml
+├── start-dev.bat / stop-dev.bat / restart.bat
+├── README.md
+├── README_FIXES.md
+└── DEPLOY_NOW.md
 ```
 
 ---
 
-## 🎨 Tính năng chính
+## API
 
-### 1. Dashboard Tổng quan
-- Thống kê tổng số công trình, thiết bị
-- Bảo trì đang làm, sắp tới hạn, quá hạn
-- Sự cố đang mở
-- Thông báo real-time qua chuông thông báo
+Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsable API (khi DEBUG) hoặc danh sách dưới đây.
 
-### 2. Quản lý Công trình
-- Quản lý thông tin công trình (tên, địa chỉ, mã)
-- Phân loại theo khu vực và danh mục
-- Trạng thái hoạt động/ngừng hoạt động
-- Dashboard chi tiết cho từng công trình
+### Auth & hệ thống
 
-### 3. Quản lý Thiết bị
-- Quản lý thiết bị theo công trình và hệ thống
-- Thông tin: Model, Serial Number, Số lượng, Kích thước
-- Tra cứu nhanh theo nhiều tiêu chí
-- Thống kê theo danh mục
+| Method | Path | Mô tả |
+|--------|------|--------|
+| POST | `/api/auth/login/` | Đăng nhập JWT |
+| POST | `/api/auth/refresh/` | Refresh token |
+| GET | `/api/users/me/` | User hiện tại |
+| GET | `/api/health/` | Health check |
+| GET | `/api/health/deep/` | Health sâu (DB/cache) |
+| GET | `/api/dashboard/` · `/dashboard/home/` · `/dashboard/schedule-today/` | Dashboard |
+| GET | `/api/bell-feed/` | Chuông thông báo |
 
-### 4. Bảo trì Định kỳ
-- Lịch bảo trì với chu kỳ: 3/4/6 tháng
-- Quản lý theo đợt (đợt 1, 2, 3...)
-- Tự động tính ngày bảo trì tiếp theo
-- Cảnh báo tới hạn và quá hạn
-- Lịch sử bảo trì chi tiết
+### Tài nguyên chính (DRF router)
 
-### 5. Quản lý Sự cố
-- Ghi nhận sự cố với mô tả chi tiết
-- Phân loại mức độ: Thấp, Trung bình, Cao, Khẩn cấp
-- Phân công và chuyển giao xử lý
-- Theo dõi trạng thái: Mở, Đang xử lý, Đã xử lý, Đã đóng
+- `buildings/`, `equipment/`, `system-types/`, `organizations/`
+- `maintenance/schedules|cycles|plans|plan-items|history|reports|logs/`
+- `incidents/`, `repairs/`
+- `projects/` + `project-phases|items|tasks|…|acceptances/` · `GET …/full-report/`
+- `personnel/assignments|tasks|work-logs/`, `construction-works/`
+- `warranty-projects/`, `reports/`
+- `roles/`, `departments/`, `users/`
+- `backups/`, `backup-schedules/`, `login-history/`, `system-logs/`, `activity-logs/`
 
-### 6. Quản lý Sửa chữa
-- Ghi nhận sửa chữa thiết bị
-- Quản lý bảo hành và chi phí
-- Upload ảnh trước/sau sửa chữa
-- Báo cáo kỹ thuật và đánh giá
+### Nhân sự · Vật tư · Lịch công tác
 
-### 7. Quản lý Công việc Thi công
-- Tạo và quản lý công việc thi công
-- Phân công nhân viên
-- Theo dõi tiến độ và trạng thái
+- `hr/overview/`, `hr/timesheets/`, `hr/leave-requests/`, `hr/overtime/`, `hr/holidays/`, `hr/leave-balances/`, `hr/kpis/`
+- `equipment-asset-categories/`, `equipment-assets/`, `equipment-movements/`
+- `work-schedule/settings/`, `work-schedule/project-entries/`
+- `work-schedule/staff-assignment-stats/` · `…/details/`
 
-### 8. Điều phối Công việc
-- Phân công công việc định kỳ (bảo trì)
-- Phân công công việc đột xuất (sự cố)
-- Quản lý nhật ký công việc
-
-### 9. Báo cáo
-- **Lịch công tác**: Xem và xuất lịch công tác theo nhiều tiêu chí
-- Xuất Excel/PDF với header công ty
-- Thống kê chi tiết theo thời gian, công trình, nhân viên
-
-### 10. Quản lý Người dùng
-- Phân quyền: Admin, Quản lý, Nhân viên
-- Quản lý thông tin người dùng
-- Backup và restore dữ liệu
+Media: `/media/…` · Admin: `/admin/`.
 
 ---
 
-## 📡 API Documentation
+## Vận hành
 
-### Truy cập API Docs
-- **Swagger UI**: http://localhost:8000/api/docs
-- **ReDoc**: http://localhost:8000/api/redoc
+### Docker thường dùng
 
-### Các nhóm API chính
+```bash
+docker-compose logs -f              # tất cả
+docker-compose logs -f backend
+docker-compose stop                 # giữ data
+docker-compose down                 # xóa container, giữ volume
+docker-compose down -v              # XÓA DATA
+docker-compose up -d --build        # rebuild + start
+docker-compose restart backend
+```
 
-#### Authentication
-- `POST /api/auth/login` - Đăng nhập
-- `POST /api/auth/login-json` - Đăng nhập (JSON)
-- `GET /api/auth/me` - Thông tin user hiện tại
+### Backup
 
-#### Buildings (Công trình)
-- `GET /api/buildings` - Danh sách công trình
-- `POST /api/buildings` - Tạo công trình
-- `GET /api/buildings/{id}` - Chi tiết công trình
-- `PUT /api/buildings/{id}` - Cập nhật
-- `DELETE /api/buildings/{id}` - Xóa
-- `GET /api/buildings/{id}/dashboard` - Dashboard công trình
+**Trong app (Admin):** Hệ thống → Backup — tạo/tải/restore `.zip`; lịch chạy qua `backup-cron`.
 
-#### Equipment (Thiết bị)
-- `GET /api/equipment` - Danh sách thiết bị
-- `POST /api/equipment` - Tạo thiết bị
-- `GET /api/equipment/{id}` - Chi tiết
-- `PUT /api/equipment/{id}` - Cập nhật
-- `DELETE /api/equipment/{id}` - Xóa
+**MySQL thủ công:**
 
-#### Maintenance (Bảo trì)
-- `GET /api/maintenance/schedules` - Lịch bảo trì
-- `POST /api/maintenance/schedules` - Tạo lịch
-- `GET /api/maintenance/plans/from_schedules/` - Kế hoạch từ schedules
-- `GET /api/maintenance/history/` - Lịch sử bảo trì
-- `POST /api/maintenance/history/` - Tạo lịch sử
+```bash
+docker exec maintenance_ops_mysql mysqldump -u root -proot123 maintenance_ops > backup.sql
+docker exec -i maintenance_ops_mysql mysql -u root -proot123 maintenance_ops < backup.sql
+```
 
-#### Incidents (Sự cố)
-- `GET /api/incidents` - Danh sách sự cố
-- `POST /api/incidents` - Tạo sự cố
-- `PUT /api/incidents/{id}` - Cập nhật
-- `POST /api/incidents/{id}/transfer` - Chuyển giao
+Export SQL seed: [docs/HUONG_DAN_EXPORT_SQL_SEED.md](./docs/HUONG_DAN_EXPORT_SQL_SEED.md)  
+(`export_sql_seed` management command / `backend/export_sql_seed.bat`)
 
-#### Repairs (Sửa chữa)
-- `GET /api/repairs` - Danh sách sửa chữa
-- `POST /api/repairs` - Tạo sửa chữa
-- `PUT /api/repairs/{id}` - Cập nhật
-- `GET /api/repairs/export` - Xuất Excel
+### Migrations
 
-#### Personnel Tasks (Phân công)
-- `GET /api/personnel/tasks` - Danh sách phân công
-- `POST /api/personnel/tasks` - Tạo phân công
-- `PUT /api/personnel/tasks/{id}` - Cập nhật
+```bash
+docker exec -it maintenance_ops_backend python manage.py makemigrations
+docker exec -it maintenance_ops_backend python manage.py migrate
+```
 
-#### Reports (Báo cáo)
-- `GET /api/reports/employee` - Báo cáo lịch công tác
+### Biến môi trường chính
 
-Xem chi tiết tại: http://localhost:8000/api/docs
+**Backend** (`backend/.env` từ `.env.example`):
 
----
+```env
+SECRET_KEY=...
+DJANGO_DEBUG=true
+USE_SQLITE=false
+MYSQL_HOST=localhost
+MYSQL_PORT=3307
+MYSQL_DATABASE=maintenance_ops
+MYSQL_ROOT_PASSWORD=root123
+REDIS_URL=redis://localhost:6379/1
+DEFAULT_ADMIN_PASSWORD=Admin123
+```
 
-## 🔐 Phân quyền
+**Frontend:**
 
-### Roles
+```env
+VITE_API_URL=http://localhost:8000/api
+```
 
-#### Admin
-- Toàn quyền CRUD trên tất cả modules
-- Quản lý người dùng và phân quyền
-- Backup và restore dữ liệu
-- Cấu hình hệ thống
+### Cập nhật code
 
-#### Quản lý (Manager)
-- Xem tất cả báo cáo và thống kê
-- Phân công công việc
-- Theo dõi tiến độ
-- Quản lý sự cố và sửa chữa
-
-#### Nhân viên kỹ thuật (Technician)
-- Xem công việc được phân công
-- Cập nhật trạng thái công việc
-- Ghi nhận sự cố
-- Cập nhật nhật ký bảo trì
+```bash
+git pull
+docker-compose build
+docker-compose up -d
+# migrate chạy trong entrypoint backend; kiểm tra:
+docker exec maintenance_ops_backend python manage.py migrate --noinput
+```
 
 ---
 
-## 🐛 Troubleshooting
+## Tài liệu liên quan
 
-### Lỗi kết nối Database
+| Tài liệu | Nội dung |
+|----------|----------|
+| [docs/HUONG_DAN_CAI_DAT_PYTHON.md](./docs/HUONG_DAN_CAI_DAT_PYTHON.md) | Cài Python / portable |
+| [docs/HUONG_DAN_TRIEN_KHAI_WEB_UI.md](./docs/HUONG_DAN_TRIEN_KHAI_WEB_UI.md) | Triển khai Web UI LAN |
+| [docs/HUONG_DAN_EXPORT_SQL_SEED.md](./docs/HUONG_DAN_EXPORT_SQL_SEED.md) | Export/import SQL seed |
+| [docs/SETUP_PUBLIC_DOMAINS.md](./docs/SETUP_PUBLIC_DOMAINS.md) | Domain công khai |
+| [docs/PRE_DEPLOY_CHECKLIST.md](./docs/PRE_DEPLOY_CHECKLIST.md) | Checklist deploy |
+| [docs/BAO_CAO_QUAN_LY_DU_AN.md](./docs/BAO_CAO_QUAN_LY_DU_AN.md) | Module dự án (WBS/Gantt) |
+| [docs/PM_IMPLEMENTATION_PLAN.md](./docs/PM_IMPLEMENTATION_PLAN.md) | Kế hoạch PM |
+| [docs/PHAN_TICH_GIA_TRI_PHAN_MEM_V1.md](./docs/PHAN_TICH_GIA_TRI_PHAN_MEM_V1.md) | Phân tích giá trị V1 |
+| [docs/DE_XUAT_TINH_NANG_V2.md](./docs/DE_XUAT_TINH_NANG_V2.md) | Roadmap V2 |
+| [docs/BACKUP_REVIEW.md](./docs/BACKUP_REVIEW.md) | Review backup |
+| [README_FIXES.md](./README_FIXES.md) | Tổng hợp fix 502/404 & domain |
+| [frontend/HUONG_DAN_THEM_LOGO.md](./frontend/HUONG_DAN_THEM_LOGO.md) | Logo UI / báo cáo |
+| [DEPLOY_NOW.md](./DEPLOY_NOW.md) | Deploy nhanh |
 
-#### Kiểm tra MySQL container
+---
+
+## Troubleshooting
+
+### MySQL không sẵn sàng
+
 ```bash
 docker-compose ps mysql
 docker-compose logs mysql
-```
-
-#### Kiểm tra kết nối
-```bash
 docker exec -it maintenance_ops_mysql mysql -u root -proot123 -e "SHOW DATABASES;"
 ```
 
-#### Giải pháp
-- Đảm bảo MySQL container đã khởi động hoàn toàn
-- Kiểm tra biến môi trường MYSQL_* trong docker-compose.yml
-- Xem logs để tìm lỗi cụ thể
+### Backend lỗi / không healthy
 
-### Backend không start
-
-#### Kiểm tra logs
 ```bash
 docker-compose logs backend
+curl http://localhost:8000/api/health/
+docker-compose build backend && docker-compose up -d backend
 ```
 
-#### Rebuild backend
+### Frontend / proxy 502
+
+Xem [README_FIXES.md](./README_FIXES.md) và các `docs/FIX_502_*.md`. Thường liên quan timeout nginx hoặc backend chưa healthy.
+
+### Port đang bị chiếm (Windows)
+
 ```bash
-docker-compose build backend
-docker-compose up -d backend
-```
-
-#### Kiểm tra migrations
-```bash
-docker exec maintenance_ops_backend python manage.py showmigrations
-```
-
-### Frontend không load
-
-#### Kiểm tra logs
-```bash
-docker-compose logs frontend
-```
-
-#### Rebuild frontend
-```bash
-docker-compose build frontend
-docker-compose up -d frontend
-```
-
-#### Kiểm tra API connection
-- Mở Developer Tools (F12)
-- Kiểm tra Network tab
-- Xem lỗi CORS hoặc 404
-
-### Lỗi Port đã được sử dụng
-
-#### Windows
-```bash
-# Tìm process đang dùng port
 netstat -ano | findstr :8000
 netstat -ano | findstr :3000
 netstat -ano | findstr :3307
-
-# Kill process (thay PID bằng process ID)
 taskkill /PID <PID> /F
 ```
 
-#### Linux/Mac
-```bash
-# Tìm và kill process
-lsof -ti:8000 | xargs kill -9
-lsof -ti:3000 | xargs kill -9
-lsof -ti:3307 | xargs kill -9
-```
-
-### Reset toàn bộ hệ thống
-
-⚠️ **CẢNH BÁO**: Thao tác này sẽ XÓA TẤT CẢ DỮ LIỆU!
+### Reset sạch (xóa toàn bộ data)
 
 ```bash
-# Dừng và xóa tất cả
 docker-compose down -v
-
-# Xóa images (optional)
-docker-compose down --rmi all
-
-# Xóa volumes
-docker volume prune
-
-# Khởi động lại từ đầu
 docker-compose up -d
 ```
 
-### Lỗi Permission (Linux/Mac)
+---
 
-```bash
-# Fix permissions cho media folder
-sudo chown -R $USER:$USER backend/media/
-chmod -R 755 backend/media/
-```
+## Changelog
+
+### Version 1.1 (cập nhật gần đây)
+
+- Module **Dự án**: workspace WBS + Gantt, báo cáo PDF, phân quyền `project_manager` / `sale`
+- **Quản lý nhân sự**: chấm công, nghỉ phép, overtime
+- **Quản lý vật tư** kho thiết bị
+- **Lịch công tác** đa nguồn; chế độ **Thống kê phân công nhân sự** (API `work-schedule/staff-assignment-stats`)
+- Redis cache kế hoạch bảo trì + `plan-cache-warmer`
+- Backup theo lịch (`backup-cron`), health checks, Gunicorn production
+- Gỡ AI chat / Ollama khỏi stack chạy thật
+- Sửa lỗi ops (502/404, media, routing) — xem `README_FIXES.md`
+
+### Version 1.0
+
+- Bảo trì công trình & thiết bị, sự cố, sửa chữa
+- Điều phối phân công, báo cáo Excel/PDF
+- Backup/restore, phân quyền cơ bản
 
 ---
 
-## 💾 Bảo trì và Backup
+## Hỗ trợ
 
-### Backup định kỳ
-
-#### 1. Backup Database (MySQL)
-```bash
-# Tạo script backup tự động
-# backup.sh (Linux/Mac) hoặc backup.bat (Windows)
-
-# Backup database
-docker exec maintenance_ops_mysql mysqldump -u root -proot123 maintenance_ops > backups/db_$(date +%Y%m%d_%H%M%S).sql
-
-# Backup media files
-tar -czf backups/media_$(date +%Y%m%d_%H%M%S).tar.gz backend/media/
-```
-
-#### 2. Sử dụng tính năng Backup trong hệ thống
-- Đăng nhập với quyền Admin
-- Vào menu: **Hệ thống > Backup**
-- Click **Tạo Backup** để tạo backup tự động
-- Download file backup về máy
-
-#### 3. Restore từ Backup
-- Vào menu: **Hệ thống > Backup**
-- Upload file backup (.zip)
-- Click **Restore** để khôi phục
-
-### Maintenance Tasks
-
-#### Hàng ngày
-- [ ] Kiểm tra logs hệ thống
-- [ ] Kiểm tra disk space
-- [ ] Kiểm tra thông báo quá hạn
-
-#### Hàng tuần
-- [ ] Backup database
-- [ ] Kiểm tra performance
-- [ ] Review logs lỗi
-
-#### Hàng tháng
-- [ ] Backup toàn bộ (DB + Media)
-- [ ] Update dependencies (nếu cần)
-- [ ] Review và cleanup logs cũ
-
-### Logs Management
-
-#### Vị trí logs
-- **Backend logs**: `backend/logs/django.log`
-- **Docker logs**: `docker-compose logs`
-- **Nginx logs**: (nếu có) `/var/log/nginx/`
-
-#### Rotate logs
-```bash
-# Tự động rotate logs Django
-# Cấu hình trong settings.py hoặc dùng logrotate
-```
+- **Công ty:** Công Ty TNHH TV TM DV Gia Bảo  
+- **Hotline:** 028 6264 8569  
+- Báo lỗi: tạo issue trên repository kèm bước tái hiện và log (`backend/logs/django.log`, `docker-compose logs`)
 
 ---
 
-## 🔄 Cập nhật hệ thống
-
-### Update code
-```bash
-# Pull code mới
-git pull origin main
-
-# Rebuild containers
-docker-compose build
-docker-compose up -d
-```
-
-### Update dependencies
-
-#### Backend
-```bash
-cd backend
-pip install -r requirements.txt --upgrade
-```
-
-#### Frontend
-```bash
-cd frontend
-npm update
-```
-
-### Database migrations
-```bash
-# Tạo migrations mới
-docker exec maintenance_ops_backend python manage.py makemigrations
-
-# Áp dụng migrations
-docker exec maintenance_ops_backend python manage.py migrate
-```
-
----
-
-## 📞 Hỗ trợ
-
-### Thông tin liên hệ
-- **Công ty**: Công Ty TNHH TV TM DV Gia Bảo
-- **Hotline**: 028 6264 8569
-
-### Báo lỗi
-- Tạo issue trên repository
-- Mô tả chi tiết lỗi và steps để reproduce
-- Đính kèm logs nếu có
-
-### Tài liệu bổ sung
-- API Documentation: http://localhost:8000/api/docs
-- Django Admin: http://localhost:8000/admin/
-
----
-
-## 📝 Changelog
-
-### Version 1.0.0
-- ✅ Hệ thống quản lý bảo trì hoàn chỉnh
-- ✅ Quản lý thiết bị và công trình
-- ✅ Quản lý sự cố và sửa chữa
-- ✅ Báo cáo và xuất file Excel/PDF
-- ✅ Thông báo real-time
-- ✅ Backup và restore tự động
-
----
-
-## 📄 License
-
-MIT License
-
----
-
-**Maintenance Ops Platform** - Hệ thống quản lý bảo trì & dự án kỹ thuật chuyên nghiệp
+**Maintenance Ops Platform** — quản lý bảo trì & dự án kỹ thuật  
 
 *Phát triển bởi Công Ty TNHH TV TM DV Gia Bảo*
