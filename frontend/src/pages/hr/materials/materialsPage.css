@@ -289,6 +289,16 @@
   border-radius: 3px 3px 0 0;
 }
 
+.materials-tabs-extra .ant-btn {
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.materials-tabs-extra .ant-btn-default:hover {
+  border-color: var(--mat-primary-soft);
+  color: var(--mat-primary);
+}
+
 /* Sub-tabs Phiếu mượn / Phiếu trả trong Lịch sử */
 .materials-history-subtabs.ant-tabs {
   overflow: visible;

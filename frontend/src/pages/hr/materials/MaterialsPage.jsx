@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Badge, Card, Form, Tabs, message } from 'antd'
-import { FolderOutlined, HistoryOutlined, WarningOutlined } from '@ant-design/icons'
+import { Badge, Button, Card, Form, Space, Tabs, message } from 'antd'
+import {
+  FileExcelOutlined,
+  FilePdfOutlined,
+  FolderOutlined,
+  HistoryOutlined,
+  WarningOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseData } from '../../../utils/api'
 import useModulePermission from '../../../hooks/useModulePermission'
+import { useIsMobile } from '../../../hooks/useIsMobile'
 import useMaterialsData from './hooks/useMaterialsData'
 import MaterialsHero from './components/MaterialsHero'
 import MaterialsStats from './components/MaterialsStats'
@@ -18,7 +25,13 @@ import TransferModal from './components/modals/TransferModal'
 import CheckinModal from './components/modals/CheckinModal'
 import SlipModal from './components/modals/SlipModal'
 import AssetHistoryModal from './components/modals/AssetHistoryModal'
-import { exportAssetListExcel, exportAssetListPdf } from './utils/exportMaterials'
+import {
+  exportAssetListExcel,
+  exportAssetListPdf,
+  exportMovementsExcel,
+  exportMovementsPdf,
+} from './utils/exportMaterials'
+import { groupHistoryTasks } from './utils/groupHistoryTasks'
 import { clampExpectedReturn } from './utils/expectedReturnRules'
 import { compareAssetsByActionPriority } from './constants'
 import './materialsPage.css'
@@ -27,11 +40,13 @@ const MATERIALS_TABS = new Set(['assets', 'history', 'overdue'])
 
 const MaterialsPage = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('materials')
+  const isMobile = useIsMobile()
   const [searchParams, setSearchParams] = useSearchParams()
   const initialTab = MATERIALS_TABS.has(searchParams.get('tab'))
     ? searchParams.get('tab')
     : 'assets'
   const [activeTab, setActiveTab] = useState(initialTab)
+  const [historySubTab, setHistorySubTab] = useState('borrow')
   const {
     stats,
     treeData,
@@ -582,6 +597,34 @@ const MaterialsPage = () => {
     setSearchParams(next, { replace: true })
   }
 
+  const historyExportRows = useMemo(() => {
+    const tasks = groupHistoryTasks(movementHistory, historySubTab)
+    return tasks.flatMap((t) => t.items || [])
+  }, [movementHistory, historySubTab])
+
+  const isBorrowHistory = historySubTab === 'borrow'
+  const historyExportPrefix = isBorrowHistory ? 'VatTu_PhieuMuon' : 'VatTu_PhieuTra'
+  const historyExportTitle = isBorrowHistory
+    ? 'LỊCH SỬ PHIẾU MƯỢN VẬT TƯ'
+    : 'LỊCH SỬ PHIẾU TRẢ VẬT TƯ'
+
+  const historyTabExtra = !isMobile && activeTab === 'history' ? (
+    <Space size={8} className="materials-tabs-extra">
+      <Button
+        icon={<FileExcelOutlined />}
+        onClick={() => exportMovementsExcel(historyExportRows, historyExportPrefix)}
+      >
+        Xuất Excel
+      </Button>
+      <Button
+        icon={<FilePdfOutlined />}
+        onClick={() => exportMovementsPdf(historyExportRows, historyExportTitle)}
+      >
+        Xuất PDF
+      </Button>
+    </Space>
+  ) : null
+
   const tabItems = [
     {
       key: 'assets',
@@ -640,6 +683,8 @@ const MaterialsPage = () => {
           onOpenSlip={openSlipModal}
           onDeleteTask={handleDeleteTask}
           onOpenCheckin={openCheckinFromMovement}
+          historySubTab={historySubTab}
+          setHistorySubTab={setHistorySubTab}
         />
       ),
     },
@@ -698,6 +743,7 @@ const MaterialsPage = () => {
           activeKey={activeTab}
           items={tabItems}
           onChange={handleTabChange}
+          tabBarExtraContent={historyTabExtra}
         />
       </Card>
 

@@ -62,11 +62,12 @@ const HistoryTab = ({
   onOpenSlip,
   onDeleteTask,
   onOpenCheckin,
+  historySubTab = 'borrow',
+  setHistorySubTab,
 }) => {
   const isMobile = useIsMobile()
   const borrowerMapRef = useRef(new Map())
   const [borrowerOptions, setBorrowerOptions] = useState([])
-  const [historySubTab, setHistorySubTab] = useState('borrow')
   const [filterOpen, setFilterOpen] = useState(false)
 
   useEffect(() => {
@@ -349,18 +350,6 @@ const HistoryTab = ({
           onClick={() => setHistoryFilters(INITIAL_HISTORY_FILTERS)}
         >
           Xóa lọc
-        </Button>
-        <Button
-          icon={<FileExcelOutlined />}
-          onClick={() => exportMovementsExcel(exportRows, exportPrefix)}
-        >
-          Xuất Excel
-        </Button>
-        <Button
-          icon={<FilePdfOutlined />}
-          onClick={() => exportMovementsPdf(exportRows, exportTitle)}
-        >
-          Xuất PDF
         </Button>
       </div>
       {subTabs}
