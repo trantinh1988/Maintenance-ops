@@ -573,6 +573,9 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         ]
         checkout_date = min(checkout_dates).isoformat() if checkout_dates else None
         open_count = sum(1 for m in items if m.status == EquipmentMovement.STATUS_OPEN)
+        issued_by_name = None
+        if first.issued_by_id:
+            issued_by_name = getattr(first.issued_by, 'full_name', None)
         return Response({
             'slip_type': 'borrow',
             'slip_code': slip_code,
@@ -580,6 +583,7 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             'borrower': first.borrower_id,
             'borrower_name': borrower_name,
             'checkout_date': checkout_date,
+            'issued_by_name': issued_by_name,
             'building_name': building_name,
             'project_name': project_name,
             'purpose_label': first.purpose_label,

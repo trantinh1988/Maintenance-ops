@@ -355,6 +355,11 @@ def _append_stats_row(
     day_map: dict | None,
     assigned_days: float,
     day_weights: dict | None,
+    weight_map: dict | None = None,
+    span_start: date | None = None,
+    span_end: date | None = None,
+    filter_from: date | None = None,
+    filter_to: date | None = None,
 ) -> None:
     role = row.get('role') or 'worker'
     if not _should_emit_assignment_row(
@@ -363,6 +368,19 @@ def _append_stats_row(
         return
     row['assigned_days'] = assigned_days
     row['day_weights'] = day_weights or {}
+    # Hiển thị / gom theo ngày thực phân công (không bung span kế hoạch đợt)
+    if filter_from and filter_to and weight_map is not None:
+        row_from, row_to = _resolve_row_dates(
+            day_weights=day_weights,
+            weight_map=weight_map,
+            start_d=span_start or _to_date(row.get('date_from')),
+            end_d=span_end or _to_date(row.get('date_to')),
+            date_from=filter_from,
+            date_to=filter_to,
+        )
+        if row_from:
+            row['date_from'] = row_from.isoformat()
+            row['date_to'] = (row_to or row_from).isoformat()
     rows.append(row)
 
 
@@ -394,6 +412,73 @@ def _days_factor(assigned_days: float | None, day_weights: dict | None = None) -
         return max(0.0, float(assigned_days))
     except (TypeError, ValueError):
         return 0.0
+
+
+def _dates_from_day_weights(day_weights: dict | None) -> tuple[date | None, date | None]:
+    """Min/max ngày từ map {YYYY-MM-DD: weight}."""
+    if not day_weights:
+        return None, None
+    days: list[date] = []
+    for key in day_weights:
+        if str(key).startswith('_'):
+            continue
+        try:
+            days.append(date.fromisoformat(str(key)[:10]))
+        except ValueError:
+            continue
+    if not days:
+        return None, None
+    return min(days), max(days)
+
+
+def _staffed_days_in_range(
+    weight_map: dict | None,
+    date_from: date,
+    date_to: date,
+) -> dict[str, float]:
+    """Mọi ngày có ≥1 NV trên lưới trong khoảng lọc (để hiển thị khoảng thực tế)."""
+    out: dict[str, float] = {}
+    if not weight_map:
+        return out
+    for day_str, users in weight_map.items():
+        if not users:
+            continue
+        try:
+            d = date.fromisoformat(str(day_str)[:10])
+        except ValueError:
+            continue
+        if d < date_from or d > date_to:
+            continue
+        out[str(day_str)[:10]] = 1.0
+    return out
+
+
+def _resolve_row_dates(
+    *,
+    day_weights: dict | None,
+    weight_map: dict | None,
+    start_d: date | None,
+    end_d: date | None,
+    date_from: date,
+    date_to: date,
+) -> tuple[date | None, date | None]:
+    """
+    Ngày hiển thị / gom cluster:
+    ưu tiên ngày user được tick → ngày có phân công trên lưới CV → span CV.
+    """
+    d0, d1 = _dates_from_day_weights(day_weights)
+    if d0:
+        return d0, d1
+    if _has_daily_staffing(_day_map_from_weights(weight_map)):
+        d0, d1 = _dates_from_day_weights(
+            _staffed_days_in_range(weight_map, date_from, date_to)
+        )
+        if d0:
+            return d0, d1
+    clipped = _clip_interval(start_d, end_d, date_from, date_to)
+    if clipped:
+        return clipped[0], clipped[1]
+    return start_d, end_d or start_d
 
 
 def _resolve_worker_ids(
@@ -493,6 +578,7 @@ def _merge_dated_role_intervals(items: list[dict]) -> list[dict]:
                 ),
                 'source_ids': [item.get('source_id')] if item.get('source_id') is not None else [],
                 'day_weights': dict(item.get('day_weights') or {}),
+                'assigned_days': float(item.get('assigned_days') or 0),
                 'sample': item.get('sample') or item,
             })
             continue
@@ -510,6 +596,10 @@ def _merge_dated_role_intervals(items: list[dict]) -> list[dict]:
         cur['day_weights'] = _merge_day_weights(
             cur.get('day_weights'),
             item.get('day_weights'),
+        )
+        cur['assigned_days'] = max(
+            float(cur.get('assigned_days') or 0),
+            float(item.get('assigned_days') or 0),
         )
     return merged
 
@@ -1270,12 +1360,15 @@ class StaffAssignmentStatsService:
                 day_weights = block.get('day_weights') or {}
                 if day_weights:
                     days = _days_factor(None, day_weights)
-                else:
+                elif block.get('assigned_days'):
+                    # Đã lập lưới / credit PT: dùng ngày đã tính — không bung theo span CV
+                    days = _days_factor(block.get('assigned_days'))
+                elif date_from and date_to:
                     days = _span_assigned_days(
                         block['start'], block['end'], date_from, date_to,
-                    ) if date_from and date_to else float(
-                        (block['end'] - block['start']).days + 1
                     )
+                else:
+                    days = float((block['end'] - block['start']).days + 1)
                 if days > 0:
                     bucket['assigned_days'] += days
                     kpi_by_user[uid] += _kpi_points_for_roles(src, roles) * days
@@ -1436,6 +1529,8 @@ class StaffAssignmentStatsService:
                 _append_stats_row(
                     rows, lead_row,
                     day_map=day_map, assigned_days=days, day_weights=day_weights,
+                    weight_map=weight_map, span_start=start_d, span_end=end_d,
+                    filter_from=date_from, filter_to=date_to,
                 )
 
             worker_ids = _resolve_worker_ids(
@@ -1467,6 +1562,8 @@ class StaffAssignmentStatsService:
                 _append_stats_row(
                     rows, worker_row,
                     day_map=day_map, assigned_days=days, day_weights=day_weights,
+                    weight_map=weight_map, span_start=start_d, span_end=end_d,
+                    filter_from=date_from, filter_to=date_to,
                 )
         return rows
 
@@ -1587,6 +1684,8 @@ class StaffAssignmentStatsService:
                 _append_stats_row(
                     rows, lead_row,
                     day_map=day_map, assigned_days=days, day_weights=day_weights,
+                    weight_map=weight_map, span_start=start_d, span_end=end_d,
+                    filter_from=date_from, filter_to=date_to,
                 )
 
             worker_ids = _resolve_worker_ids(
@@ -1622,6 +1721,8 @@ class StaffAssignmentStatsService:
                 _append_stats_row(
                     rows, worker_row,
                     day_map=day_map, assigned_days=days, day_weights=day_weights,
+                    weight_map=weight_map, span_start=start_d, span_end=end_d,
+                    filter_from=date_from, filter_to=date_to,
                 )
         return rows
 
@@ -1705,6 +1806,8 @@ class StaffAssignmentStatsService:
                 _append_stats_row(
                     rows, lead_row,
                     day_map=day_map, assigned_days=days, day_weights=day_weights,
+                    weight_map=weight_map, span_start=start_d, span_end=end_d,
+                    filter_from=date_from, filter_to=date_to,
                 )
 
             worker_ids = _resolve_worker_ids(
@@ -1739,6 +1842,8 @@ class StaffAssignmentStatsService:
                 _append_stats_row(
                     rows, worker_row,
                     day_map=day_map, assigned_days=days, day_weights=day_weights,
+                    weight_map=weight_map, span_start=start_d, span_end=end_d,
+                    filter_from=date_from, filter_to=date_to,
                 )
         return rows
 
@@ -1833,6 +1938,8 @@ class StaffAssignmentStatsService:
                 _append_stats_row(
                     rows, lead_row,
                     day_map=day_map, assigned_days=days, day_weights=day_weights,
+                    weight_map=weight_map, span_start=start_d, span_end=end_d,
+                    filter_from=date_from, filter_to=date_to,
                 )
 
             worker_ids = _resolve_worker_ids(
@@ -1863,6 +1970,8 @@ class StaffAssignmentStatsService:
                 _append_stats_row(
                     rows, worker_row,
                     day_map=day_map, assigned_days=days, day_weights=day_weights,
+                    weight_map=weight_map, span_start=start_d, span_end=end_d,
+                    filter_from=date_from, filter_to=date_to,
                 )
         return rows
 

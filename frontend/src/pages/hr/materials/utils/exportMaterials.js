@@ -122,6 +122,7 @@ export async function exportSlipExcel(slip) {
           ['PHIẾU MƯỢN VẬT TƯ'],
           ['Số phiếu mượn', slip.slip_code],
           ['Người mượn', slip.borrower_name || ''],
+          ['Người xuất kho', slip.issued_by_name || ''],
           ['Loại xuất', DEST_TYPE_LABELS[slip.destination_type] || slip.destination_type || ''],
           ['Ngày mượn', slip.checkout_date ? dayjs(slip.checkout_date).format('DD/MM/YYYY') : ''],
           ['Nơi / Dự án', slip.building_name || slip.project_name || slip.purpose_label || ''],
@@ -224,6 +225,7 @@ export function exportSlipPdf(slip) {
     : `
       <div><b>Số phiếu mượn:</b> ${slip.slip_code || ''}</div>
       <div><b>Người mượn:</b> ${slip.borrower_name || '—'}</div>
+      <div><b>Người xuất kho:</b> ${slip.issued_by_name || '—'}</div>
       <div><b>Loại xuất:</b> ${DEST_TYPE_LABELS[slip.destination_type] || slip.destination_type || '—'}</div>
       <div><b>Ngày mượn:</b> ${slip.checkout_date ? dayjs(slip.checkout_date).format('DD/MM/YYYY') : '—'}</div>
       <div><b>Nơi / Dự án:</b> ${slip.building_name || slip.project_name || slip.purpose_label || '—'}</div>

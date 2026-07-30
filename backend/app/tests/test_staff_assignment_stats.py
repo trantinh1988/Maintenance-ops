@@ -261,6 +261,54 @@ class StaffAssignmentStatsServiceTests(TestCase):
         self.assertIn('Điện', details['items'][0]['title'])
         self.assertIn('Cơ', details['items'][0]['title'])
 
+    def test_maintenance_plan_span_uses_only_staffed_day(self):
+        """Đợt BT span dài nhưng lưới chỉ 1 ngày → nhật ký/KPI theo đúng 1 ngày đó."""
+        plan_start = date(2026, 1, 1)
+        staffed = date(2026, 4, 1)
+        pt = PersonnelTask.objects.create(
+            building=self.building,
+            work_type='maintenance',
+            system_type=self.system,
+            execution_date=self._tz(plan_start),
+            end_date=self._tz(staffed, 17),
+            leader=self.lead,
+            status='active',
+            so_thu_tu_dot=4,
+        )
+        UserBuildingAssignment.objects.create(
+            personnel_task=pt,
+            user=self.lead,
+            building=self.building,
+        )
+        PersonnelTaskDailyStaffing.objects.create(
+            personnel_task=pt,
+            user=self.lead,
+            work_date=staffed,
+            shift='full',
+        )
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=date(2026, 1, 1),
+            date_to=date(2026, 12, 31),
+            sources={'maintenance'},
+            user_ids=[self.lead.id],
+        )
+        by_name = {e['full_name']: e for e in data['employees']}
+        self.assertAlmostEqual(by_name['Nguyễn Lead']['assigned_days'], 1.0, places=2)
+        # Both PT+TH trên cùng ngày: (0.7×1.2 + 0.85×1.0) × 1 = 1.69
+        self.assertAlmostEqual(by_name['Nguyễn Lead']['kpi_score'], 1.69, places=2)
+
+        details = StaffAssignmentStatsService.build_details(
+            date_from=date(2026, 1, 1),
+            date_to=date(2026, 12, 31),
+            user_id=self.lead.id,
+            sources={'maintenance'},
+        )
+        self.assertEqual(details['total'], 1)
+        item = details['items'][0]
+        self.assertEqual(item['date_from'], '2026-04-01')
+        self.assertEqual(item['date_to'], '2026-04-01')
+        self.assertEqual(item['role'], 'both')
+
     def test_maintenance_and_incident(self):
         pt = PersonnelTask.objects.create(
             building=self.building,

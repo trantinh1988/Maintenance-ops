@@ -83,12 +83,18 @@ const SlipModal = ({ open, loading, data, onCancel }) => (
               </div>
             </>
           ) : (
-            <div>
-              <span className="mat-meta-label">Ngày mượn</span>
-              <span className="mat-meta-value">
-                {data.checkout_date ? dayjs(data.checkout_date).format('DD/MM/YYYY') : '—'}
-              </span>
-            </div>
+            <>
+              <div>
+                <span className="mat-meta-label">Ngày mượn</span>
+                <span className="mat-meta-value">
+                  {data.checkout_date ? dayjs(data.checkout_date).format('DD/MM/YYYY') : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="mat-meta-label">Người xuất kho</span>
+                <span className="mat-meta-value">{data.issued_by_name || '—'}</span>
+              </div>
+            </>
           )}
           <div>
             <span className="mat-meta-label">Nơi / Dự án</span>
