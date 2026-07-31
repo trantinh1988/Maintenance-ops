@@ -36,7 +36,11 @@ const AssignmentDailyStaffingGrid = ({
   )
 
   const usersById = useMemo(
-    () => Object.fromEntries((users || []).map((u) => [u.id, u])),
+    () => Object.fromEntries(
+      (users || [])
+        .filter((u) => u?.id != null)
+        .map((u) => [Number(u.id), u]),
+    ),
     [users],
   )
 
@@ -122,7 +126,11 @@ const AssignmentDailyStaffingGrid = ({
     return totals
   }, [dateColumns, rowUserIds, checked])
 
-  const addableUsers = (users || []).filter((u) => !rowUserIds.includes(u.id))
+  // Chỉ NV còn trong pool active — không đưa ghost / đã nghỉ vào dropdown thêm
+  const addableUsers = (users || []).filter((u) => {
+    if (u?.id == null || u.is_terminated) return false
+    return !rowUserIds.includes(Number(u.id))
+  })
 
   if (!startDate) {
     return (
@@ -155,9 +163,15 @@ const AssignmentDailyStaffingGrid = ({
       fixed: 'left',
       width: 150,
       render: (userId) => {
-        const u = usersById[userId]
+        const uid = Number(userId)
+        const u = usersById[uid]
         const code = u?.employee_code ? ` [${u.employee_code}]` : ''
-        const base = u?.full_name || u?.username || nameById?.[userId] || `#${userId}`
+        const base =
+          u?.full_name ||
+          u?.username ||
+          nameById?.[uid] ||
+          nameById?.[userId] ||
+          `#${userId}`
         return `${base}${code}`
       },
     },

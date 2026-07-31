@@ -69,27 +69,29 @@ const ConstructionWorkFormModal = ({
     applyAddressFromBuilding(value)
   }
 
-  const formUsers = useMemo(() => {
-    const byId = new Map((users || []).map((u) => [Number(u.id), u]))
-    const addGhost = (id, name) => {
+  /**
+   * Tên dự phòng cho NV đã có trên lưới lịch sử nhưng không còn trong pool
+   * phân công active (đổi phòng ban / role / …) — KHÔNG gắn nhãn «Đã nghỉ»
+   * chỉ vì thiếu trong filterTechDepartmentUsers.
+   */
+  const staffingNameById = useMemo(() => {
+    const map = {}
+    const put = (id, name) => {
       const uid = Number(id)
-      if (!Number.isFinite(uid) || byId.has(uid)) return
-      byId.set(uid, {
-        id: uid,
-        full_name: `${name || `NV #${uid}`} (Đã nghỉ)`,
-        is_terminated: true,
-        status: 'inactive',
-      })
+      if (!Number.isFinite(uid) || !name) return
+      if (!map[uid]) map[uid] = String(name)
     }
     ;(editingWork?.assignments || []).forEach((a) => {
-      if (a?.user_id != null) addGhost(a.user_id, a.user_name)
+      put(a?.user_id ?? a?.user, a?.user_name || a?.name)
     })
-    ;(editingWork?.employee_ids || []).forEach((id) => addGhost(id))
-    if (editingWork?.leader || editingWork?.leader_id) {
-      addGhost(editingWork.leader || editingWork.leader_id, editingWork.leader_name)
-    }
-    return Array.from(byId.values())
-  }, [users, editingWork])
+    ;(editingWork?.daily_staffing?.days || []).forEach((day) => {
+      ;(day.users || []).forEach((u) => put(u?.id, u?.name))
+      ;(day.assignments || []).forEach((a) => {
+        put(a?.user_id ?? a?.user ?? a?.id, a?.user_name || a?.name)
+      })
+    })
+    return map
+  }, [editingWork])
 
   const leaderOptions = useMemo(() => {
     const base = leaderUsers?.length ? leaderUsers : users
@@ -262,7 +264,8 @@ const ConstructionWorkFormModal = ({
           key={editingWork?.id ? `edit-${editingWork.id}` : `new-${open}`}
           startDate={watchedStartDate}
           endDate={watchedEndDate || watchedStartDate}
-          users={formUsers}
+          users={users}
+          nameById={staffingNameById}
           checked={dailyStaffingChecked}
           onChange={onDailyStaffingChange}
           canEdit
