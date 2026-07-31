@@ -66,6 +66,11 @@ const WarrantyMobileList = ({
             <div className="mnt-m-card-subtitle">{record.code || '—'}</div>
             <div className="mnt-m-card-meta">
               {record.address && <span>{record.address}</span>}
+              {(record.contact_person || record.contact_phone) && (
+                <span>
+                  {[record.contact_person, record.contact_phone].filter(Boolean).join(' · ')}
+                </span>
+              )}
               <span>
                 BH {record.warranty_months != null ? `${record.warranty_months} tháng` : '—'}
                 {' · '}

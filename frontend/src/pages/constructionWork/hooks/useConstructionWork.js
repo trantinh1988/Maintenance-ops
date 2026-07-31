@@ -237,6 +237,19 @@ export function useConstructionWork() {
     return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
   }, [allBuildings, buildingOptionsFromWorks])
 
+  /** Map tên công trình (lowercase) → địa chỉ từ danh mục công trình có sẵn */
+  const buildingAddressByName = useMemo(() => {
+    const map = {}
+    ;(allBuildings || []).forEach((b) => {
+      const name = b?.name && String(b.name).trim()
+      const address = b?.address && String(b.address).trim()
+      if (name && address) {
+        map[name.toLowerCase()] = address
+      }
+    })
+    return map
+  }, [allBuildings])
+
   /** Gợi ý form Hệ thống */
   const systemSuggestOptions = useMemo(() => {
     const names = new Set(systemOptionsFromWorks)
@@ -450,6 +463,9 @@ export function useConstructionWork() {
     form.setFieldsValue({
       ...record,
       building_name: record.building_name || '',
+      address: record.address || '',
+      contact_person: record.contact_person || '',
+      contact_phone: record.contact_phone || '',
       description: record.description || '',
       leader: isProjectManager && user?.id ? user.id : record.leader || record.leader_id || null,
       start_date: normalizeDateForForm(record.start_date, 8),
@@ -513,7 +529,7 @@ export function useConstructionWork() {
     }
   }
 
-  const openWarrantyModal = (record) => {
+  const openWarrantyModal = async (record) => {
     if (!record || record.status !== 'completed' || record.converted_to_warranty) return
     const lockCompleted =
       isProjectManager ||
@@ -523,13 +539,26 @@ export function useConstructionWork() {
       message.warning('Không có quyền chuyển bảo hành sau khi hoàn thành')
       return
     }
-    setWarrantyTargetWork(record)
+    let source = record
+    try {
+      const res = await api.get(`/construction-works/${record.id}/`)
+      source = getResponseObject(res) || record
+    } catch {
+      // Dùng bản list nếu không tải được chi tiết
+    }
+    setWarrantyTargetWork(source)
+    const knownAddress =
+      (source.address && String(source.address).trim()) ||
+      buildingAddressByName[(source.building_name || '').trim().toLowerCase()] ||
+      ''
     warrantyForm.setFieldsValue({
-      address: record.building_name || '',
-      content: record.description || '',
-      system: record.system || '',
+      address: knownAddress || source.building_name || '',
+      contact_person: source.contact_person || '',
+      contact_phone: source.contact_phone || '',
+      content: source.description || '',
+      system: source.system || '',
       warranty_months: 12,
-      start_date: record.end_date ? dayjs(record.end_date) : dayjs(),
+      start_date: source.end_date ? dayjs(source.end_date) : dayjs(),
     })
     setWarrantyModalOpen(true)
   }
@@ -542,6 +571,8 @@ export function useConstructionWork() {
         warranty_months: values.warranty_months,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : undefined,
         address: values.address || '',
+        contact_person: values.contact_person || '',
+        contact_phone: values.contact_phone || '',
         content: values.content || '',
         system: values.system || '',
       })
@@ -663,6 +694,9 @@ export function useConstructionWork() {
       const baseData = {
         ...restValues,
         building_name: values.building_name || '',
+        address: values.address || '',
+        contact_person: values.contact_person || '',
+        contact_phone: values.contact_phone || '',
         description: values.description ?? '',
         leader: isProjectManager && user?.id ? user.id : values.leader || null,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DDTHH:mm:ss') : null,
@@ -855,6 +889,7 @@ export function useConstructionWork() {
     filters,
     keywordSuggestOptions,
     buildingSuggestOptions,
+    buildingAddressByName,
     systemSuggestOptions,
     statusCounts,
     setModalVisible,

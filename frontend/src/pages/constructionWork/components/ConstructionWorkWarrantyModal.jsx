@@ -56,6 +56,19 @@ const ConstructionWorkWarrantyModal = ({
 
       <Row gutter={12}>
         <Col span={12}>
+          <Form.Item name="contact_person" label="Người liên hệ">
+            <Input placeholder="Người liên hệ" />
+          </Form.Item>
+        </Col>
+        <Col span={12}>
+          <Form.Item name="contact_phone" label="Số điện thoại">
+            <Input placeholder="Số điện thoại" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Row gutter={12}>
+        <Col span={12}>
           <Form.Item
             name="warranty_months"
             label="Thời gian bảo hành"

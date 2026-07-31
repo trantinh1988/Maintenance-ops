@@ -277,7 +277,7 @@ def _collect_projects(user, since: Optional[datetime]) -> list[dict]:
     rows = []
     for p in qs.only(
         'id', 'code', 'name', 'status', 'start_date', 'planned_end_date', 'updated_at',
-        'overall_progress',
+        'overall_progress', 'building_name', 'address', 'contact_person', 'contact_phone',
     ):
         rows.append(_item(
             'project', p.id, TYPE_PROJECT,
@@ -285,7 +285,7 @@ def _collect_projects(user, since: Optional[datetime]) -> list[dict]:
             p.status,
             start_date=p.start_date,
             end_date=p.planned_end_date,
-            keywords=_keywords(p.code, p.name),
+            keywords=_keywords(p.code, p.name, p.building_name, p.address, p.contact_person, p.contact_phone),
             updated_at=p.updated_at,
             search=p.code or '',
             progress=getattr(p, 'overall_progress', None),
@@ -298,7 +298,8 @@ def _collect_construction(user, since: Optional[datetime]) -> list[dict]:
     qs = _filter_updated(qs, since).order_by('-updated_at')[:MAX_PER_TYPE]
     rows = []
     for w in qs.only(
-        'id', 'name', 'building_name', 'system', 'status', 'start_date', 'end_date', 'updated_at',
+        'id', 'name', 'building_name', 'system', 'address', 'contact_person', 'contact_phone',
+        'status', 'start_date', 'end_date', 'updated_at',
     ):
         code = (w.name or '').strip()
         place = (w.building_name or '').strip()
@@ -307,7 +308,7 @@ def _collect_construction(user, since: Optional[datetime]) -> list[dict]:
             'construction', w.id, TYPE_CONSTRUCTION, title, w.status,
             start_date=w.start_date,
             end_date=w.end_date,
-            keywords=_keywords(w.building_name, w.system, w.name),
+            keywords=_keywords(w.building_name, w.system, w.name, w.address, w.contact_person, w.contact_phone),
             updated_at=w.updated_at,
             search=w.name or '',
         ))
@@ -871,7 +872,7 @@ def _collect_warranty(user, since: Optional[datetime]) -> list[dict]:
             _warranty_status(wp, today),
             start_date=wp.start_date,
             end_date=wp.end_date,
-            keywords=_keywords(wp.code, wp.address, wp.system, wp.content),
+            keywords=_keywords(wp.code, wp.address, wp.system, wp.content, wp.contact_person, wp.contact_phone),
             updated_at=wp.updated_at,
         ))
     return rows

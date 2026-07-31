@@ -356,6 +356,16 @@ const ProjectOverviewTab = ({
             <td>{project?.building_name || '—'}</td>
           </tr>
           <tr>
+            <th>Địa chỉ</th>
+            <td colSpan={3}>{project?.address || '—'}</td>
+          </tr>
+          <tr>
+            <th>Người liên hệ</th>
+            <td>{project?.contact_person || '—'}</td>
+            <th>Số điện thoại</th>
+            <td>{project?.contact_phone || '—'}</td>
+          </tr>
+          <tr>
             <th>Chế độ lịch</th>
             <td>{getOptionLabel(SCHEDULE_MODE_OPTIONS, project?.schedule_mode || 'manual')}</td>
             <th>Phiên bản WBS</th>

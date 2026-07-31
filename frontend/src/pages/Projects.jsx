@@ -11,6 +11,7 @@ import {
   Input,
   Select,
   DatePicker,
+  AutoComplete,
   message,
   Popconfirm,
   Tooltip,
@@ -57,10 +58,9 @@ import {
 } from './projects/constants'
 import {
   sortTreeByIdAsc,
-  collectCategories,
-  collectZonesForCategory,
-  collectBuildingsForZone,
-  findBuildingPath,
+  collectAllBuildings,
+  resolveBuildingAddressByName,
+  findBuildingByName,
 } from './projects/buildingHelpers'
 import { ProjectReportExportModal } from './projects/ProjectReportExport'
 import ProjectDetailModal from './projects/ProjectDetailModal'
@@ -110,8 +110,7 @@ const Projects = () => {
   const [detailFilesLoading, setDetailFilesLoading] = useState(false)
   const [buildingsTree, setBuildingsTree] = useState([])
   const [users, setUsers] = useState([])
-  const [selectedCategoryId, setSelectedCategoryId] = useState(null)
-  const [selectedZoneId, setSelectedZoneId] = useState(null)
+  const addressAutoFilledRef = useRef(false)
   const [isMobile, setIsMobile] = useState(() => {
     if (typeof window === 'undefined') return false
     return window.matchMedia('(max-width: 768px)').matches
@@ -263,14 +262,10 @@ const Projects = () => {
     loadMeta()
   }, [])
 
-  const categories = useMemo(() => collectCategories(buildingsTree), [buildingsTree])
-  const zones = useMemo(
-    () => (selectedCategoryId ? collectZonesForCategory(buildingsTree, selectedCategoryId) : []),
-    [buildingsTree, selectedCategoryId]
-  )
-  const buildings = useMemo(
-    () => (selectedZoneId ? collectBuildingsForZone(buildingsTree, selectedZoneId) : []),
-    [buildingsTree, selectedZoneId]
+  const allBuildings = useMemo(() => collectAllBuildings(buildingsTree), [buildingsTree])
+  const buildingSuggestOptions = useMemo(
+    () => allBuildings.map((b) => ({ value: b.name })).filter((o) => o.value),
+    [allBuildings],
   )
 
   const projectManagerOptions = useMemo(
@@ -285,9 +280,38 @@ const Projects = () => {
   )
 
   const resetBuildingPicker = () => {
-    setSelectedCategoryId(null)
-    setSelectedZoneId(null)
-    form.setFieldsValue({ category_id: undefined, zone_id: undefined, building: undefined })
+    addressAutoFilledRef.current = false
+    form.setFieldsValue({
+      building_name: undefined,
+      building: undefined,
+      address: undefined,
+      contact_person: undefined,
+      contact_phone: undefined,
+    })
+  }
+
+  const applyAddressFromBuildingName = (buildingName) => {
+    const knownAddress = resolveBuildingAddressByName(allBuildings, buildingName)
+    if (knownAddress) {
+      form.setFieldsValue({ address: knownAddress })
+      addressAutoFilledRef.current = true
+      return
+    }
+    if (addressAutoFilledRef.current) {
+      form.setFieldsValue({ address: '' })
+      addressAutoFilledRef.current = false
+    }
+  }
+
+  const handleBuildingNameChange = (value) => {
+    if (!value) {
+      if (addressAutoFilledRef.current) {
+        form.setFieldsValue({ address: '' })
+        addressAutoFilledRef.current = false
+      }
+      return
+    }
+    applyAddressFromBuildingName(value)
   }
 
   const resetModalState = () => {
@@ -376,9 +400,13 @@ const Projects = () => {
       const response = await api.get(`/projects/${record.id}/`)
       const project = getResponseObject(response) || record
       setEditingProject(project)
-      const path = project.building ? findBuildingPath(buildingsTree, project.building) : {}
-      setSelectedCategoryId(path.categoryId || null)
-      setSelectedZoneId(path.zoneId || null)
+      const buildingName =
+        project.building_name
+        || allBuildings.find((b) => Number(b.id) === Number(project.building))?.name
+        || ''
+      const knownAddress = resolveBuildingAddressByName(allBuildings, buildingName)
+      const currentAddress = (project.address || knownAddress || '').trim()
+      addressAutoFilledRef.current = Boolean(knownAddress && currentAddress === knownAddress)
       form.setFieldsValue({
         code: project.code,
         name: project.name,
@@ -386,9 +414,11 @@ const Projects = () => {
         work_scope: project.work_scope,
         status: project.status,
         project_manager: project.project_manager,
-        category_id: path.categoryId,
-        zone_id: path.zoneId,
-        building: project.building,
+        building_name: buildingName,
+        building: project.building || null,
+        address: currentAddress,
+        contact_person: project.contact_person || '',
+        contact_phone: project.contact_phone || '',
         start_date: project.start_date ? dayjs(project.start_date) : null,
         planned_end_date: project.planned_end_date ? dayjs(project.planned_end_date) : null,
       })
@@ -505,13 +535,19 @@ const Projects = () => {
 
   const handleSubmit = async (values) => {
     try {
+      const buildingName = (values.building_name || '').trim()
+      const matchedBuilding = findBuildingByName(allBuildings, buildingName)
       const payload = {
         code: values.code?.trim(),
         name: values.name?.trim(),
         description: values.description || '',
         work_scope: values.work_scope || '',
         status: values.status || 'planning',
-        building: values.building || null,
+        building: matchedBuilding?.id || null,
+        building_name: buildingName || '',
+        address: values.address || '',
+        contact_person: values.contact_person || '',
+        contact_phone: values.contact_phone || '',
         project_manager: values.project_manager || null,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
         planned_end_date: values.planned_end_date ? values.planned_end_date.format('YYYY-MM-DD') : null,
@@ -1607,48 +1643,38 @@ const Projects = () => {
             </Col>
           </Row>
 
+          <Form.Item name="building_name" label="Tên công trình">
+            <AutoComplete
+              options={buildingSuggestOptions}
+              placeholder="Tìm hoặc nhập tên công trình"
+              allowClear
+              filterOption={(inputValue, option) =>
+                String(option?.value ?? '')
+                  .toLowerCase()
+                  .includes(String(inputValue || '').toLowerCase().trim())
+              }
+              onSelect={applyAddressFromBuildingName}
+              onChange={handleBuildingNameChange}
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="address"
+            label="Địa chỉ"
+            extra="Công trình có sẵn: tự lấy địa chỉ. Công trình mới: nhập tay."
+          >
+            <Input placeholder="Địa chỉ công trình" />
+          </Form.Item>
+
           <Row gutter={16}>
-            <Col span={8}>
-              <Form.Item name="category_id" label="Danh mục">
-                <Select
-                  placeholder="Chọn danh mục"
-                  allowClear
-                  options={categories.map((c) => ({ value: c.id, label: c.name }))}
-                  onChange={(v) => {
-                    setSelectedCategoryId(v || null)
-                    setSelectedZoneId(null)
-                    form.setFieldsValue({ zone_id: undefined, building: undefined })
-                  }}
-                />
+            <Col span={12}>
+              <Form.Item name="contact_person" label="Người liên hệ">
+                <Input placeholder="Nhập tên người liên hệ" />
               </Form.Item>
             </Col>
-            <Col span={8}>
-              <Form.Item name="zone_id" label="Khu vực">
-                <Select
-                  placeholder="Chọn khu vực"
-                  allowClear
-                  disabled={!selectedCategoryId}
-                  options={zones.map((z) => ({ value: z.id, label: z.name }))}
-                  onChange={(v) => {
-                    setSelectedZoneId(v || null)
-                    form.setFieldsValue({ building: undefined })
-                  }}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="building" label="Công trình">
-                <Select
-                  placeholder="Chọn công trình"
-                  allowClear
-                  disabled={!selectedZoneId}
-                  showSearch
-                  optionFilterProp="label"
-                  filterOption={(input, option) =>
-                    (option?.label ?? '').toString().toLowerCase().includes((input || '').toLowerCase())
-                  }
-                  options={buildings.map((b) => ({ value: b.id, label: b.name }))}
-                />
+            <Col span={12}>
+              <Form.Item name="contact_phone" label="Số điện thoại">
+                <Input placeholder="Nhập số điện thoại" />
               </Form.Item>
             </Col>
           </Row>

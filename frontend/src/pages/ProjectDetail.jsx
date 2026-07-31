@@ -893,6 +893,8 @@ const ProjectDetail = () => {
         warranty_months: values.warranty_months,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : undefined,
         address: values.address || '',
+        contact_person: values.contact_person || '',
+        contact_phone: values.contact_phone || '',
         content: values.content || '',
       })
       message.success('Đã chuyển sang công trình bảo hành')
@@ -912,7 +914,9 @@ const ProjectDetail = () => {
   const openWarrantyModal = () => {
     warrantyForm.resetFields()
     warrantyForm.setFieldsValue({
-      address: project?.building_address || '',
+      address: project?.address || project?.building_address || '',
+      contact_person: project?.contact_person || '',
+      contact_phone: project?.contact_phone || '',
       content: project?.work_scope || project?.description || '',
       warranty_months: 12,
       start_date: project?.acceptance_date ? dayjs(project.acceptance_date) : dayjs(),
@@ -1440,12 +1444,24 @@ const ProjectDetail = () => {
           <Form.Item label="Mã dự án">
             <Input value={project?.code} disabled />
           </Form.Item>
-          <Form.Item label="Tên dự án">
-            <Input value={project?.name} disabled />
+          <Form.Item label="Tên công trình">
+            <Input value={project?.building_name || project?.name || ''} disabled />
           </Form.Item>
           <Form.Item name="address" label="Địa chỉ">
             <Input placeholder="Địa chỉ công trình bảo hành" />
           </Form.Item>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="contact_person" label="Người liên hệ">
+                <Input placeholder="Người liên hệ" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="contact_phone" label="Số điện thoại">
+                <Input placeholder="Số điện thoại" />
+              </Form.Item>
+            </Col>
+          </Row>
           <Form.Item name="content" label="Nội dung bảo hành">
             <Input.TextArea rows={3} placeholder="Phạm vi / nội dung bảo hành" />
           </Form.Item>

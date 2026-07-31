@@ -59,6 +59,7 @@ const ConstructionWorkPage = () => {
     filters,
     keywordSuggestOptions,
     buildingSuggestOptions,
+    buildingAddressByName,
     systemSuggestOptions,
     statusCounts,
     setActiveOperatingYear,
@@ -183,6 +184,7 @@ const ConstructionWorkPage = () => {
         leaderUsers={leaderUsers}
         isProjectManager={isProjectManager}
         buildingOptions={buildingSuggestOptions}
+        buildingAddressByName={buildingAddressByName}
         systemOptions={systemSuggestOptions}
         pendingFiles={pendingFiles}
         existingFiles={existingFiles}
@@ -202,7 +204,12 @@ const ConstructionWorkPage = () => {
         users={users}
         files={viewFiles}
         filesLoading={viewFilesLoading}
+        isProjectManager={isProjectManager}
         onClose={closeViewModal}
+        onEdit={(work) => {
+          closeViewModal()
+          handleEdit(work)
+        }}
         onPrint={() => openSingleExport('print')}
         onExportExcel={() => openSingleExport('excel')}
         onExportPDF={() => openSingleExport('pdf')}

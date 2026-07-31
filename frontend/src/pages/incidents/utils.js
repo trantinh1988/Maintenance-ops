@@ -311,8 +311,8 @@ export function collectZonesFromTree(nodes, acc = []) {
 }
 
 export function buildIncidentPayload(values) {
-  return {
-    building: values.building_id,
+  const payload = {
+    building: values.building_id || null,
     system_type: values.system_type_id,
     title: values.title,
     error_description: values.error_description || null,
@@ -322,6 +322,13 @@ export function buildIncidentPayload(values) {
     contact_person: values.contact_person || null,
     contact_phone: values.contact_phone || null,
   }
+  if (values.construction_work_id) {
+    payload.construction_work_id = values.construction_work_id
+  }
+  if (values.project_id) {
+    payload.project_id = values.project_id
+  }
+  return payload
 }
 
 export function digitsOnlyPhone(value) {

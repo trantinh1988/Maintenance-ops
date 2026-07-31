@@ -151,6 +151,8 @@ const WarrantyProjects = () => {
       code: record.code,
       name: record.name,
       address: record.address,
+      contact_person: record.contact_person,
+      contact_phone: record.contact_phone,
       content: record.content,
       system: record.system,
       warranty_months: record.warranty_months,
@@ -225,6 +227,8 @@ const WarrantyProjects = () => {
         code: values.code?.trim(),
         name: values.name?.trim(),
         address: values.address || '',
+        contact_person: values.contact_person || '',
+        contact_phone: values.contact_phone || '',
         content: values.content || '',
         warranty_months: values.warranty_months,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
@@ -664,6 +668,18 @@ const WarrantyProjects = () => {
           <Form.Item label="Địa Chỉ" name="address">
             <Input placeholder="Nhập địa chỉ công trình" />
           </Form.Item>
+          <Row gutter={12}>
+            <Col span={isMobile ? 24 : 12}>
+              <Form.Item label="Người liên hệ" name="contact_person">
+                <Input placeholder="Nhập tên người liên hệ" />
+              </Form.Item>
+            </Col>
+            <Col span={isMobile ? 24 : 12}>
+              <Form.Item label="Số điện thoại" name="contact_phone">
+                <Input placeholder="Nhập số điện thoại" />
+              </Form.Item>
+            </Col>
+          </Row>
           <Form.Item label="Nội Dung" name="content">
             <TextArea placeholder="Mô tả nội dung bảo hành" rows={3} />
           </Form.Item>
@@ -742,6 +758,12 @@ const WarrantyProjects = () => {
               </Descriptions.Item>
               <Descriptions.Item label="Địa Chỉ" span={2}>
                 {viewingProject.address || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Người liên hệ">
+                {viewingProject.contact_person || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Số điện thoại">
+                {viewingProject.contact_phone || '-'}
               </Descriptions.Item>
               <Descriptions.Item label="Nội Dung" span={2}>
                 <div style={{ whiteSpace: 'pre-wrap' }}>{viewingProject.content || '-'}</div>

@@ -1430,6 +1430,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
     organization_name = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
     project_manager_name = serializers.SerializerMethodField()
+    building_name = serializers.SerializerMethodField()
     start_date = serializers.SerializerMethodField()
     planned_end_date = serializers.SerializerMethodField()
     duration_days = serializers.SerializerMethodField()
@@ -1443,6 +1444,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'code', 'name', 'description', 'work_scope',
             'organization', 'organization_name', 'building',
+            'building_name', 'address', 'contact_person', 'contact_phone',
             'start_date', 'planned_end_date', 'actual_end_date',
             'overall_progress', 'duration_days', 'remaining_days', 'schedule_status',
             'status',
@@ -1462,6 +1464,11 @@ class ProjectListSerializer(serializers.ModelSerializer):
 
     def get_project_manager_name(self, obj):
         return obj.project_manager.full_name if getattr(obj, 'project_manager', None) else None
+
+    def get_building_name(self, obj):
+        if obj.building_name:
+            return obj.building_name
+        return obj.building.name if getattr(obj, 'building', None) else None
 
     def _schedule_metrics(self, obj):
         from app.services.project_planned_progress import schedule_metrics
@@ -1545,7 +1552,6 @@ class ProjectListSerializer(serializers.ModelSerializer):
 class ProjectSerializer(serializers.ModelSerializer):
     phases = ProjectPhaseSerializer(many=True, read_only=True)
     organization_name = serializers.CharField(source='organization.name', read_only=True)
-    building_name = serializers.CharField(source='building.name', read_only=True)
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
     project_manager_name = serializers.CharField(source='project_manager.full_name', read_only=True)
 
@@ -1553,6 +1559,29 @@ class ProjectSerializer(serializers.ModelSerializer):
         model = Project
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at', 'version']
+
+    def _sync_building_snapshot(self, data):
+        """Đồng bộ tên/địa chỉ từ Building khi chọn công trình có sẵn."""
+        building = data.get('building', serializers.empty)
+        if building is serializers.empty:
+            return data
+        if building is None:
+            return data
+        bname = (getattr(building, 'name', None) or '').strip()
+        baddr = (getattr(building, 'address', None) or '').strip()
+        if bname and not (data.get('building_name') or '').strip():
+            data['building_name'] = bname
+        if baddr and not (data.get('address') or '').strip():
+            data['address'] = baddr
+        return data
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not (data.get('building_name') or '').strip() and instance.building_id:
+            data['building_name'] = instance.building.name if instance.building else None
+        if not (data.get('address') or '').strip() and instance.building_id:
+            data['address'] = (instance.building.address if instance.building else None) or None
+        return data
 
     def create(self, validated_data):
         data = validated_data.copy()
@@ -1562,7 +1591,7 @@ class ProjectSerializer(serializers.ModelSerializer):
                 data['assigned_to'] = int(data['assigned_to'])
             except (ValueError, TypeError):
                 data['assigned_to'] = None
-        
+        data = self._sync_building_snapshot(data)
         return super().create(data)
 
     def update(self, instance, validated_data):
@@ -1573,7 +1602,7 @@ class ProjectSerializer(serializers.ModelSerializer):
                 data['assigned_to'] = int(data['assigned_to'])
             except (ValueError, TypeError):
                 data['assigned_to'] = None
-        
+        data = self._sync_building_snapshot(data)
         return super().update(instance, data)
 
 
@@ -2120,7 +2149,9 @@ class ConstructionWorkListSerializer(serializers.ModelSerializer):
     class Meta:
         model = ConstructionWork
         fields = [
-            'id', 'name', 'building_name', 'system', 'leader', 'employee',
+            'id', 'name', 'building_name', 'system',
+            'address', 'contact_person', 'contact_phone',
+            'leader', 'employee',
             'employee_ids', 'start_date', 'end_date', 'status', 'description',
             'excluded_dates', 'excluded_date_notes',
             'overtime_dates', 'overtime_date_notes',

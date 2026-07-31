@@ -4,6 +4,7 @@ import {
   PrinterOutlined,
   FileExcelOutlined,
   FilePdfOutlined,
+  EditOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../utils/api'
@@ -11,10 +12,13 @@ import {
   getEmployeeNamesText,
   getConstructionStatusColor,
   getConstructionStatusLabel,
+  canMutateConstructionWork,
 } from '../../../utils/constructionWorkDisplayUtils'
 import { canOpenProjectDocument, openProjectDocument } from '../../../utils/documentUrl'
 import { formatStaffingLaborStats } from '../../assignments/staffingUtils'
 import DailyLaborDetailPanel from '../../assignments/components/DailyLaborDetailPanel'
+import { useModulePermission } from '../../../hooks/useModulePermission'
+import { isProjectManagerRole } from '../../../utils/permissions'
 
 const { Text } = Typography
 
@@ -30,11 +34,21 @@ const ConstructionWorkViewModal = ({
   files = [],
   filesLoading = false,
   onClose,
+  onEdit,
   onPrint,
   onExportExcel,
   onExportPDF,
   isMobile = false,
+  isProjectManager = false,
 }) => {
+  const { canEdit, canDelete, user } = useModulePermission('assignments_construction')
+  const isPm = isProjectManager || isProjectManagerRole(user)
+  const canShowEdit = canMutateConstructionWork(viewingWork, {
+    canEdit,
+    canDelete,
+    isProjectManager: isPm,
+  })
+
   const startText = formatDateTime(viewingWork?.start_date)
   const endText = formatDateTime(viewingWork?.end_date)
 
@@ -61,6 +75,17 @@ const ConstructionWorkViewModal = ({
       onClose={onClose}
       destroyOnClose
       width={isMobile ? '100%' : 'min(720px, 96vw)'}
+      extra={
+        canShowEdit && viewingWork ? (
+          <Button
+            type="primary"
+            icon={<EditOutlined />}
+            onClick={() => onEdit?.(viewingWork)}
+          >
+            Sửa
+          </Button>
+        ) : null
+      }
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
           <Button onClick={onClose}>Đóng</Button>
@@ -93,6 +118,10 @@ const ConstructionWorkViewModal = ({
                 {getConstructionStatusLabel(viewingWork.status)}
               </Tag>
             </Descriptions.Item>
+
+            <Descriptions.Item label="Địa chỉ" span={2}>{viewingWork.address || '-'}</Descriptions.Item>
+            <Descriptions.Item label="Người liên hệ">{viewingWork.contact_person || '-'}</Descriptions.Item>
+            <Descriptions.Item label="Số điện thoại">{viewingWork.contact_phone || '-'}</Descriptions.Item>
 
             <Descriptions.Item label="Người phụ trách">{viewingWork.leader_name || '-'}</Descriptions.Item>
             <Descriptions.Item label="Nhân viên">

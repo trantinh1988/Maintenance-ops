@@ -1,0 +1,115 @@
+/** Nguồn công trình khi ghi nhận sự cố */
+export const INCIDENT_SITE_SOURCES = [
+  { value: 'maintenance', label: 'Bảo trì' },
+  { value: 'construction', label: 'Hạng mục nhỏ' },
+  { value: 'project', label: 'Dự án' },
+]
+
+export const DEFAULT_INCIDENT_SITE_SOURCES = ['maintenance']
+
+function normName(value) {
+  return String(value || '').trim().toLowerCase()
+}
+
+/** Label dropdown: "Tên công trình — Mã công trình" (bỏ tiền tố nguồn). */
+function formatSiteLabel(buildingName, code) {
+  const name = String(buildingName || '').trim()
+  const siteCode = String(code || '').trim()
+  if (name && siteCode && name !== siteCode) return `${name} — ${siteCode}`
+  return name || siteCode || ''
+}
+
+export function findBuildingByName(buildings, name) {
+  const key = normName(name)
+  if (!key) return null
+  return (buildings || []).find((b) => normName(b?.name) === key) || null
+}
+
+/**
+ * Gom danh sách công trình từ 3 nguồn để chọn khi ghi nhận sự cố.
+ * value = siteKey (maintenance:1 | construction:2 | project:3)
+ * buildingId = Building.id đã khớp (có thể null với Hạng mục nhỏ / Dự án chưa có trong danh mục)
+ */
+export function buildIncidentSiteOptions({
+  buildings = [],
+  constructionWorks = [],
+  projects = [],
+  sources = DEFAULT_INCIDENT_SITE_SOURCES,
+} = {}) {
+  const sourceSet = new Set(sources || [])
+  const options = []
+
+  if (sourceSet.has('maintenance')) {
+    ;(buildings || []).forEach((b) => {
+      if (b?.id == null) return
+      options.push({
+        value: `maintenance:${b.id}`,
+        label: b.name || `Công trình #${b.id}`,
+        source: 'maintenance',
+        buildingId: b.id,
+        name: b.name || '',
+        address: b.address || '',
+        contact_person: '',
+        contact_phone: '',
+        constructionWorkId: null,
+        projectId: null,
+      })
+    })
+  }
+
+  if (sourceSet.has('construction')) {
+    ;(constructionWorks || []).forEach((w) => {
+      if (w?.id == null) return
+      // Hạng mục nhỏ: building_name = tên CT, name = mã CT
+      const siteName = (w.building_name || '').trim()
+      const siteCode = (w.name || '').trim()
+      const matched = findBuildingByName(buildings, siteName || siteCode)
+      options.push({
+        value: `construction:${w.id}`,
+        label: formatSiteLabel(siteName, siteCode) || `#${w.id}`,
+        source: 'construction',
+        buildingId: matched?.id ?? null,
+        name: siteName || siteCode,
+        address: w.address || matched?.address || '',
+        contact_person: w.contact_person || '',
+        contact_phone: w.contact_phone || '',
+        constructionWorkId: w.id,
+        projectId: null,
+      })
+    })
+  }
+
+  if (sourceSet.has('project')) {
+    ;(projects || []).forEach((p) => {
+      if (p?.id == null) return
+      // Dự án: building_name = tên CT, code = mã dự án
+      const siteName = (p.building_name || p.name || '').trim()
+      const siteCode = (p.code || '').trim()
+      const matched =
+        (p.building != null
+          ? (buildings || []).find((b) => String(b.id) === String(p.building))
+          : null) || findBuildingByName(buildings, siteName)
+      options.push({
+        value: `project:${p.id}`,
+        label: formatSiteLabel(siteName, siteCode) || `#${p.id}`,
+        source: 'project',
+        buildingId: matched?.id ?? p.building ?? null,
+        name: siteName || siteCode,
+        address: p.address || matched?.address || '',
+        contact_person: p.contact_person || '',
+        contact_phone: p.contact_phone || '',
+        constructionWorkId: null,
+        projectId: p.id,
+      })
+    })
+  }
+
+  return options.slice().sort((a, b) =>
+    String(a.label || '').localeCompare(String(b.label || ''), 'vi'),
+  )
+}
+
+export function siteKeyFromBuildingId(buildingId) {
+  if (buildingId == null || buildingId === '') return undefined
+  return `maintenance:${buildingId}`
+}

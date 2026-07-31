@@ -1,6 +1,6 @@
 import { Drawer, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography, Space } from 'antd'
 import { PaperClipOutlined } from '@ant-design/icons'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
 import { mergeAssigneeSelectOptions } from '../../../utils/assigneeSelectOptions'
 
@@ -12,6 +12,12 @@ const filterSuggestOption = (inputValue, option) =>
     .toLowerCase()
     .includes(String(inputValue || '').toLowerCase().trim())
 
+const resolveBuildingAddress = (buildingName, addressByName = {}) => {
+  const key = String(buildingName || '').trim().toLowerCase()
+  if (!key) return ''
+  return addressByName[key] || ''
+}
+
 const ConstructionWorkFormModal = ({
   open,
   editingWork,
@@ -20,6 +26,7 @@ const ConstructionWorkFormModal = ({
   leaderUsers = [],
   isProjectManager = false,
   buildingOptions = [],
+  buildingAddressByName = {},
   systemOptions = [],
   pendingFiles = [],
   existingFiles = [],
@@ -35,6 +42,32 @@ const ConstructionWorkFormModal = ({
   const colSpan = isMobile ? 24 : 12
   const watchedStartDate = Form.useWatch('start_date', form)
   const watchedEndDate = Form.useWatch('end_date', form)
+  const addressAutoFilledRef = useRef(false)
+
+  const applyAddressFromBuilding = (buildingName) => {
+    const knownAddress = resolveBuildingAddress(buildingName, buildingAddressByName)
+    if (knownAddress) {
+      form.setFieldsValue({ address: knownAddress })
+      addressAutoFilledRef.current = true
+      return
+    }
+    // Công trình mới / không có trong hệ thống → để nhập tay
+    if (addressAutoFilledRef.current) {
+      form.setFieldsValue({ address: '' })
+      addressAutoFilledRef.current = false
+    }
+  }
+
+  const handleBuildingNameChange = (value) => {
+    if (!value) {
+      if (addressAutoFilledRef.current) {
+        form.setFieldsValue({ address: '' })
+        addressAutoFilledRef.current = false
+      }
+      return
+    }
+    applyAddressFromBuilding(value)
+  }
 
   const formUsers = useMemo(() => {
     const byId = new Map((users || []).map((u) => [Number(u.id), u]))
@@ -79,6 +112,17 @@ const ConstructionWorkFormModal = ({
       onClose={onCancel}
       width={isMobile ? '100%' : 'min(720px, 96vw)'}
       destroyOnClose
+      afterOpenChange={(visible) => {
+        if (!visible) {
+          addressAutoFilledRef.current = false
+          return
+        }
+        // Khi mở sửa: nếu địa chỉ trùng công trình có sẵn thì đánh dấu auto-fill
+        const buildingName = form.getFieldValue('building_name')
+        const currentAddress = String(form.getFieldValue('address') || '').trim()
+        const knownAddress = resolveBuildingAddress(buildingName, buildingAddressByName)
+        addressAutoFilledRef.current = Boolean(knownAddress && currentAddress === knownAddress)
+      }}
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
           <Button onClick={onCancel}>Đóng</Button>
@@ -110,6 +154,8 @@ const ConstructionWorkFormModal = ({
                 placeholder="Tìm hoặc nhập công trình"
                 filterOption={filterSuggestOption}
                 allowClear
+                onSelect={applyAddressFromBuilding}
+                onChange={handleBuildingNameChange}
               />
             </Form.Item>
           </Col>
@@ -136,6 +182,31 @@ const ConstructionWorkFormModal = ({
                   { label: 'Đã hủy', value: 'cancelled' },
                 ]}
               />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Row gutter={12}>
+          <Col span={24}>
+            <Form.Item
+              name="address"
+              label="Địa chỉ"
+              extra="Công trình có sẵn: tự lấy địa chỉ. Công trình mới: nhập tay."
+            >
+              <Input placeholder="Địa chỉ công trình" />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Row gutter={12}>
+          <Col span={colSpan}>
+            <Form.Item name="contact_person" label="Người liên hệ">
+              <Input placeholder="Nhập tên người liên hệ" />
+            </Form.Item>
+          </Col>
+          <Col span={colSpan}>
+            <Form.Item name="contact_phone" label="Số điện thoại">
+              <Input placeholder="Nhập số điện thoại" />
             </Form.Item>
           </Col>
         </Row>

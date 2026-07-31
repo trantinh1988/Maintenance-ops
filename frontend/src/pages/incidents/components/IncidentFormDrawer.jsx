@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Button,
+  Checkbox,
   Col,
   DatePicker,
   Drawer,
@@ -59,6 +60,12 @@ import {
   getEquipmentIds,
 } from '../utils'
 import { INCIDENT_ASSIGN_STATUS_OPTIONS } from '../../../constants/incidentRepairLabels'
+import {
+  DEFAULT_INCIDENT_SITE_SOURCES,
+  INCIDENT_SITE_SOURCES,
+  buildIncidentSiteOptions,
+  siteKeyFromBuildingId,
+} from '../incidentSiteOptions'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -78,6 +85,8 @@ export default function IncidentFormDrawer({
   selectedIncident,
   loadingDetail = false,
   buildings = [],
+  constructionWorks = [],
+  projects = [],
   formSystemTypeOptions = [],
   equipmentOptions = [],
   users = [],
@@ -85,7 +94,7 @@ export default function IncidentFormDrawer({
   selectedBuildingInForm,
   selectedSystemTypeInForm,
   onClose,
-  onBuildingChange,
+  onSiteChange,
   onSystemChange,
   saveIntake,
   saveAssign,
@@ -98,10 +107,12 @@ export default function IncidentFormDrawer({
   const [currentIncident, setCurrentIncident] = useState(null)
   const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
   const [pdfFile, setPdfFile] = useState(null)
+  const [siteSources, setSiteSources] = useState(() => [...DEFAULT_INCIDENT_SITE_SOURCES])
 
   const executionStart = Form.useWatch('execution_start', form)
   const executionEnd = Form.useWatch('execution_end', form)
   const leaderId = Form.useWatch('leader_id', form)
+  const selectedSiteKey = Form.useWatch('site_key', form)
 
   const isCreate = !currentIncident?.id
   const status = currentIncident?.status || 'open'
@@ -109,9 +120,13 @@ export default function IncidentFormDrawer({
   const isCompleted = ['resolved', 'closed'].includes(status)
 
   const fillFormFromIncident = (source) => {
+    const buildingId = source.building || source.building_id || null
     form.setFieldsValue({
       title: source.title || '',
-      building_id: source.building || source.building_id || null,
+      site_key: siteKeyFromBuildingId(buildingId),
+      building_id: buildingId,
+      construction_work_id: undefined,
+      project_id: undefined,
       system_type_id: source.system_type || source.system_type_id || null,
       equipment_ids: getEquipmentIds(source),
       address: source.address || source.building_address || '',
@@ -137,6 +152,7 @@ export default function IncidentFormDrawer({
   useEffect(() => {
     if (!open) return
     setPdfFile(null)
+    setSiteSources([...DEFAULT_INCIDENT_SITE_SOURCES])
     if (!selectedIncident?.id) {
       setCurrentIncident(null)
       form.resetFields()
@@ -193,18 +209,74 @@ export default function IncidentFormDrawer({
     [],
   )
 
-  const buildingOptions = useMemo(
-    () => buildings.map((b) => ({ value: b.id, label: b.name })),
-    [buildings],
-  )
+  const siteOptions = useMemo(() => {
+    const options = buildIncidentSiteOptions({
+      buildings,
+      constructionWorks,
+      projects,
+      sources: siteSources,
+    })
+    // Khi sửa: đảm bảo công trình hiện tại vẫn có trong list dù filter nguồn đang tắt Bảo trì
+    if (!isCreate && currentIncident) {
+      const buildingId = currentIncident.building || currentIncident.building_id
+      const key = siteKeyFromBuildingId(buildingId)
+      if (key && !options.some((o) => o.value === key)) {
+        options.unshift({
+          value: key,
+          label: currentIncident.building_name || `Công trình #${buildingId}`,
+          source: 'maintenance',
+          buildingId,
+          name: currentIncident.building_name || '',
+          address: currentIncident.address || currentIncident.building_address || '',
+          contact_person: currentIncident.contact_person || '',
+          contact_phone: currentIncident.contact_phone || '',
+          constructionWorkId: null,
+          projectId: null,
+        })
+      }
+    }
+    return options
+  }, [buildings, constructionWorks, projects, siteSources, isCreate, currentIncident])
+
+  const handleSiteSourcesChange = (nextSources) => {
+    if (!Array.isArray(nextSources) || nextSources.length === 0) {
+      message.warning('Chọn ít nhất một nguồn công trình')
+      return
+    }
+    setSiteSources(nextSources)
+    const currentKey = form.getFieldValue('site_key')
+    if (currentKey && !buildIncidentSiteOptions({
+      buildings,
+      constructionWorks,
+      projects,
+      sources: nextSources,
+    }).some((o) => o.value === currentKey)) {
+      form.setFieldsValue({
+        site_key: undefined,
+        building_id: undefined,
+        construction_work_id: undefined,
+        project_id: undefined,
+        address: undefined,
+        contact_person: undefined,
+        contact_phone: undefined,
+      })
+      if (isCreate) form.setFieldsValue({ title: undefined })
+      onSiteChange?.(null)
+    }
+  }
 
   const runSaveIntake = async ({ advance = false } = {}) => {
     const fields = [
-      'building_id', 'system_type_id', 'title', 'error_description', 'priority',
+      'site_key', 'building_id', 'construction_work_id', 'project_id',
+      'system_type_id', 'title', 'error_description', 'priority',
       'equipment_ids', 'address', 'contact_person', 'contact_phone',
     ]
     try {
       const values = await form.validateFields(fields)
+      if (!values.building_id && !values.construction_work_id && !values.project_id) {
+        message.error('Vui lòng chọn công trình')
+        return
+      }
       setSaving(true)
       const payload = buildIncidentPayload(values)
       const saved = await saveIntake(currentIncident?.id || null, payload)
@@ -460,23 +532,58 @@ export default function IncidentFormDrawer({
                 <Input
                   placeholder="Chọn công trình để tự tạo mã"
                   readOnly
-                  disabled={isCreate && !selectedBuildingInForm}
+                  disabled={isCreate && !selectedSiteKey}
                 />
               </Form.Item>
 
               <Row gutter={12}>
+                <Col span={24}>
+                  <Form.Item label="Nguồn công trình" style={{ marginBottom: 8 }}>
+                    <Checkbox.Group
+                      options={INCIDENT_SITE_SOURCES}
+                      value={siteSources}
+                      onChange={handleSiteSourcesChange}
+                      disabled={!canEdit}
+                    />
+                  </Form.Item>
+                </Col>
                 <Col span={12}>
+                  <Form.Item name="building_id" hidden>
+                    <Input />
+                  </Form.Item>
+                  <Form.Item name="construction_work_id" hidden>
+                    <Input />
+                  </Form.Item>
+                  <Form.Item name="project_id" hidden>
+                    <Input />
+                  </Form.Item>
                   <Form.Item
-                    name="building_id"
+                    name="site_key"
                     label="Công trình"
                     rules={[{ required: true, message: 'Vui lòng chọn công trình' }]}
                   >
                     <Select
-                      placeholder="Chọn công trình"
-                      onChange={onBuildingChange}
+                      placeholder={
+                        siteSources.length === 0
+                          ? 'Chọn ít nhất một nguồn công trình'
+                          : 'Chọn công trình'
+                      }
+                      onChange={(siteKey) => {
+                        const site = siteOptions.find((o) => o.value === siteKey) || null
+                        form.setFieldsValue({
+                          building_id: site?.buildingId ?? undefined,
+                          construction_work_id: site?.constructionWorkId ?? undefined,
+                          project_id: site?.projectId ?? undefined,
+                          address: site?.address || undefined,
+                          contact_person: site?.contact_person || undefined,
+                          contact_phone: site?.contact_phone || undefined,
+                        })
+                        onSiteChange?.(site)
+                      }}
                       showSearch
                       optionFilterProp="label"
-                      options={buildingOptions}
+                      options={siteOptions}
+                      disabled={siteSources.length === 0}
                     />
                   </Form.Item>
                 </Col>

@@ -129,6 +129,8 @@ const IncidentsPage = () => {
 
   const {
     buildings,
+    constructionWorks,
+    projects,
     users,
     systemTypes,
     equipment,
@@ -684,25 +686,30 @@ const IncidentsPage = () => {
     refreshKpi()
   }
 
-  const handleBuildingChange = async (buildingId) => {
+  const handleSiteChange = async (site) => {
     form.setFieldsValue({ equipment_ids: [] })
     setEquipment([])
 
-    if (!buildingId) {
-      form.setFieldsValue({ address: undefined })
+    if (!site) {
+      form.setFieldsValue({
+        address: undefined,
+        contact_person: undefined,
+        contact_phone: undefined,
+      })
       if (!selectedIncident?.id) form.setFieldsValue({ title: undefined })
       return
     }
 
-    const building = buildings.find((b) => b.id === buildingId)
-    if (building?.address) {
-      form.setFieldsValue({ address: building.address })
-    }
+    form.setFieldsValue({
+      address: site.address || undefined,
+      contact_person: site.contact_person || undefined,
+      contact_phone: site.contact_phone || undefined,
+    })
 
     // Chỉ tự tạo mã khi ghi nhận mới — giữ nguyên mã khi sửa
     if (selectedIncident?.id) return
 
-    const buildingName = building?.name
+    const buildingName = site.name
     if (!buildingName) {
       form.setFieldsValue({ title: undefined })
       return
@@ -712,7 +719,7 @@ const IncidentsPage = () => {
       const code = await generateIncidentCode(buildingName, dayjs().year())
       form.setFieldsValue({ title: code })
     } catch (err) {
-      console.warn('[handleBuildingChange] generateIncidentCode', err)
+      console.warn('[handleSiteChange] generateIncidentCode', err)
       message.warning('Không tạo được mã sự cố tự động. Vui lòng thử chọn lại công trình.')
     }
   }
@@ -1179,6 +1186,8 @@ const IncidentsPage = () => {
         form={form}
         selectedIncident={selectedIncident}
         buildings={buildings}
+        constructionWorks={constructionWorks}
+        projects={projects}
         formSystemTypeOptions={formSystemTypeOptions}
         equipmentOptions={equipmentOptions}
         users={users}
@@ -1186,7 +1195,7 @@ const IncidentsPage = () => {
         selectedBuildingInForm={selectedBuildingInForm}
         selectedSystemTypeInForm={selectedSystemTypeInForm}
         onClose={closeForm}
-        onBuildingChange={handleBuildingChange}
+        onSiteChange={handleSiteChange}
         onSystemChange={handleSystemChange}
         saveIntake={saveIncidentIntake}
         saveAssign={saveIncidentAssign}

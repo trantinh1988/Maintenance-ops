@@ -905,7 +905,14 @@ class Project(models.Model):
     # Liên kết
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, null=True, blank=True, related_name='projects')
     building = models.ForeignKey(Building, on_delete=models.SET_NULL, null=True, blank=True, related_name='projects', help_text='Công trình liên quan (nếu có)')
-    
+    building_name = models.CharField(
+        max_length=255, blank=True, null=True,
+        help_text='Tên công trình (snapshot / nhập tay khi không có trong danh mục)',
+    )
+    address = models.CharField(max_length=500, blank=True, null=True, help_text='Địa chỉ công trình')
+    contact_person = models.CharField(max_length=255, blank=True, null=True, help_text='Người liên hệ')
+    contact_phone = models.CharField(max_length=50, blank=True, null=True, help_text='Số điện thoại liên hệ')
+
     # Thời gian
     start_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày bắt đầu')
     planned_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc dự kiến')
@@ -2366,7 +2373,10 @@ class ConstructionWork(models.Model):
     name = models.CharField(max_length=255, db_index=True, help_text='Tên công việc')
     building_name = models.CharField(max_length=255, help_text='Tên công trình (nhập tay)')
     system = models.CharField(max_length=255, blank=True, null=True, help_text='Hệ thống (nhập tay)')
-    
+    address = models.CharField(max_length=500, blank=True, null=True, help_text='Địa chỉ công trình')
+    contact_person = models.CharField(max_length=255, blank=True, null=True, help_text='Người liên hệ')
+    contact_phone = models.CharField(max_length=50, blank=True, null=True, help_text='Số điện thoại liên hệ')
+
     leader = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='led_construction_works', help_text='Người phụ trách')
     employee = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='assigned_construction_works', help_text='Nhân viên thực hiện (backward compatibility)')
     # Danh sách nhân viên (JSON: [1, 2, 3] hoặc [{"id": 1, "name": "..."}, ...])
@@ -2476,6 +2486,8 @@ class WarrantyProject(models.Model):
     code = models.CharField(max_length=100, unique=True, db_index=True, help_text='Mã công trình')
     name = models.CharField(max_length=255, db_index=True, help_text='Tên công trình')
     address = models.TextField(blank=True, null=True, help_text='Địa chỉ công trình')
+    contact_person = models.CharField(max_length=255, blank=True, null=True, help_text='Người liên hệ')
+    contact_phone = models.CharField(max_length=50, blank=True, null=True, help_text='Số điện thoại liên hệ')
     content = models.TextField(blank=True, null=True, help_text='Nội dung bảo hành')
     # Trường hệ thống (tùy chọn) để tương thích với logic chung, tránh lỗi khi có dữ liệu system được gửi lên
     system = models.CharField(max_length=255, blank=True, null=True, help_text='Hệ thống (tùy chọn, không bắt buộc)')

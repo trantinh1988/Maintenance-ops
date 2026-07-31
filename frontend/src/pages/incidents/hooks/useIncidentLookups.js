@@ -3,24 +3,31 @@ import api, { getAllPaginatedData, getResponseData } from '../../../utils/api'
 import { filterTechnicianUsers } from '../../../utils/rolePermissions'
 
 const BUILDINGS_TTL_MS = 10 * 60 * 1000
+const SITES_TTL_MS = 10 * 60 * 1000
 const USERS_TTL_MS = 5 * 60 * 1000
 const SYSTEM_TYPES_TTL_MS = 15 * 60 * 1000
 
 /**
- * Cached lookups for buildings, technicians, system types, and equipment.
+ * Cached lookups for buildings, construction works, projects, technicians, system types, and equipment.
  * Preserves the previous Incidents page caching / in-flight behavior.
  */
 export function useIncidentLookups({ deferMs = 150 } = {}) {
   const [buildings, setBuildings] = useState([])
+  const [constructionWorks, setConstructionWorks] = useState([])
+  const [projects, setProjects] = useState([])
   const [users, setUsers] = useState([])
   const [systemTypes, setSystemTypes] = useState([])
   const [equipment, setEquipment] = useState([])
 
   const buildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const constructionWorksCacheRef = useRef({ fetchedAt: 0, data: [] })
+  const projectsCacheRef = useRef({ fetchedAt: 0, data: [] })
   const usersCacheRef = useRef({ fetchedAt: 0, data: [] })
   const systemTypesCacheRef = useRef({ fetchedAt: 0, data: [] })
   const equipmentCacheRef = useRef({})
   const buildingsInflightRef = useRef(null)
+  const constructionWorksInflightRef = useRef(null)
+  const projectsInflightRef = useRef(null)
   const usersInflightRef = useRef(null)
   const systemTypesInflightRef = useRef(null)
   const equipmentInflightRef = useRef({})
@@ -56,6 +63,82 @@ export function useIncidentLookups({ deferMs = 150 } = {}) {
       return []
     } finally {
       buildingsInflightRef.current = null
+    }
+  }, [])
+
+  const fetchConstructionWorks = useCallback(async () => {
+    const nowMs = Date.now()
+    const cached = constructionWorksCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < SITES_TTL_MS) {
+      setConstructionWorks(cached.data)
+      return cached.data
+    }
+    if (constructionWorksInflightRef.current) return constructionWorksInflightRef.current
+
+    try {
+      const promise = getAllPaginatedData(
+        '/construction-works/',
+        { cache_ttl: 300 },
+        { pageSize: 50, maxPages: 100 },
+      ).then((list) => {
+        const normalized = (Array.isArray(list) ? list : [])
+          .slice()
+          .sort((a, b) =>
+            String(a.building_name || a.name || '').localeCompare(
+              String(b.building_name || b.name || ''),
+              'vi',
+            ),
+          )
+        constructionWorksCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setConstructionWorks(normalized)
+        return normalized
+      })
+      constructionWorksInflightRef.current = promise
+      return await promise
+    } catch (error) {
+      console.error('Error fetching construction works for incidents:', error)
+      setConstructionWorks([])
+      return []
+    } finally {
+      constructionWorksInflightRef.current = null
+    }
+  }, [])
+
+  const fetchProjects = useCallback(async () => {
+    const nowMs = Date.now()
+    const cached = projectsCacheRef.current
+    if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < SITES_TTL_MS) {
+      setProjects(cached.data)
+      return cached.data
+    }
+    if (projectsInflightRef.current) return projectsInflightRef.current
+
+    try {
+      const promise = getAllPaginatedData(
+        '/projects/',
+        { cache_ttl: 300 },
+        { pageSize: 50, maxPages: 100 },
+      ).then((list) => {
+        const normalized = (Array.isArray(list) ? list : [])
+          .slice()
+          .sort((a, b) =>
+            String(a.building_name || a.name || '').localeCompare(
+              String(b.building_name || b.name || ''),
+              'vi',
+            ),
+          )
+        projectsCacheRef.current = { fetchedAt: Date.now(), data: normalized }
+        setProjects(normalized)
+        return normalized
+      })
+      projectsInflightRef.current = promise
+      return await promise
+    } catch (error) {
+      console.error('Error fetching projects for incidents:', error)
+      setProjects([])
+      return []
+    } finally {
+      projectsInflightRef.current = null
     }
   }, [])
 
@@ -164,19 +247,25 @@ export function useIncidentLookups({ deferMs = 150 } = {}) {
   useEffect(() => {
     const timer = setTimeout(() => {
       fetchBuildings()
+      fetchConstructionWorks()
+      fetchProjects()
       fetchUsers()
       fetchSystemTypes()
     }, deferMs)
     return () => clearTimeout(timer)
-  }, [deferMs, fetchBuildings, fetchUsers, fetchSystemTypes])
+  }, [deferMs, fetchBuildings, fetchConstructionWorks, fetchProjects, fetchUsers, fetchSystemTypes])
 
   return {
     buildings,
+    constructionWorks,
+    projects,
     users,
     systemTypes,
     equipment,
     setEquipment,
     fetchBuildings,
+    fetchConstructionWorks,
+    fetchProjects,
     fetchUsers,
     fetchEquipment,
     fetchSystemTypes,

@@ -94,6 +94,9 @@ export default function ProjectDetailModal({
                 {project?.schedule_status ? <Tag color={scheduleColor}>{scheduleLabel}</Tag> : '—'}
               </Descriptions.Item>
               <Descriptions.Item label="Công trình">{buildingName}</Descriptions.Item>
+              <Descriptions.Item label="Địa chỉ">{project?.address || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Người liên hệ">{project?.contact_person || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Số điện thoại">{project?.contact_phone || '—'}</Descriptions.Item>
               <Descriptions.Item label="QL dự án">{managerName}</Descriptions.Item>
               <Descriptions.Item label="Ngày bắt đầu">{fmtDate(project?.start_date)}</Descriptions.Item>
               <Descriptions.Item label="Kết thúc dự kiến">{fmtDate(project?.planned_end_date)}</Descriptions.Item>

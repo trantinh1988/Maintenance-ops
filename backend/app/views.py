@@ -3390,8 +3390,15 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """Create incident with equipment associations + snapshot address từ công trình."""
+        from app.services.incident_site_resolve import apply_incident_site_building
+
         data = dict(request.data)
         equipment_ids = data.pop('equipment_ids', [])
+
+        try:
+            data = apply_incident_site_building(data)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
 
         # Auto-fill address from building when missing
         if not data.get('address') and data.get('building'):
@@ -3419,10 +3426,16 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         """Update incident and equipment associations"""
+        from app.services.incident_site_resolve import apply_incident_site_building
+
         try:
             instance = self.get_object()
             data = dict(request.data)
             equipment_ids = data.pop('equipment_ids', None)
+            try:
+                data = apply_incident_site_building(data)
+            except ValueError as exc:
+                return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
             
             serializer = self.get_serializer(instance, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
@@ -4203,7 +4216,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
     serializer_class = ProjectSerializer
     permission_classes = [IsAuthenticated]
     filterset_fields = ['organization', 'building', 'status', 'converted_to_maintenance', 'converted_to_warranty']
-    search_fields = ['name', 'code', 'description']
+    search_fields = ['name', 'code', 'description', 'building_name', 'address', 'contact_person', 'contact_phone']
 
     def get_serializer_class(self):
         if self.action == 'list':
@@ -4632,8 +4645,12 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         # --- Project info ---
         manager_name = project.project_manager.full_name if project.project_manager else ''
         created_by_name = project.created_by.full_name if project.created_by else ''
-        building_name = project.building.name if project.building else ''
-        building_address = project.building.address if project.building else ''
+        building_name = (project.building_name or '').strip()
+        if not building_name:
+            building_name = project.building.name if project.building else ''
+        building_address = (project.address or '').strip()
+        if not building_address:
+            building_address = project.building.address if project.building else ''
         org_name = project.organization.name if project.organization else ''
 
         return Response({
@@ -4655,6 +4672,9 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 'building': project.building_id,
                 'building_name': building_name,
                 'building_address': building_address or '',
+                'address': project.address or building_address or '',
+                'contact_person': project.contact_person or '',
+                'contact_phone': project.contact_phone or '',
                 'org_name': org_name,
                 'days_remaining': days_remaining,
                 'converted_to_maintenance': project.converted_to_maintenance,
@@ -5165,18 +5185,36 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             )
 
         address = (request.data.get('address') or '').strip()
+        if not address:
+            address = (project.address or '').strip()
         if not address and project.building_id:
             building = project.building
             address = (building.address or '').strip() if building else ''
+
+        contact_person = (request.data.get('contact_person') or '').strip()
+        if not contact_person:
+            contact_person = (project.contact_person or '').strip()
+
+        contact_phone = (request.data.get('contact_phone') or '').strip()
+        if not contact_phone:
+            contact_phone = (project.contact_phone or '').strip()
 
         content = (request.data.get('content') or '').strip()
         if not content:
             content = (project.work_scope or project.description or '').strip()
 
+        warranty_name = (project.building_name or '').strip()
+        if not warranty_name and project.building_id:
+            warranty_name = (project.building.name or '').strip() if project.building else ''
+        if not warranty_name:
+            warranty_name = (project.name or '').strip() or project.code
+
         warranty_project = WarrantyProject.objects.create(
             code=project.code,
-            name=project.name,
+            name=warranty_name,
             address=address or None,
+            contact_person=contact_person or None,
+            contact_phone=contact_phone or None,
             content=content or None,
             warranty_months=warranty_months,
             start_date=start_date,
@@ -10773,7 +10811,7 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     serializer_class = ConstructionWorkSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = LargeResultsPagination
-    search_fields = ['name', 'building_name', 'system', 'description']
+    search_fields = ['name', 'building_name', 'system', 'description', 'address', 'contact_person', 'contact_phone']
     # `employee` xử lý thủ công trong get_queryset (FK + employee_ids + assignments + staffing)
     filterset_fields = ['status', 'leader']
 
@@ -11188,7 +11226,17 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
         address = (request.data.get('address') or '').strip()
         if not address:
+            address = (work.address or '').strip()
+        if not address:
             address = (work.building_name or '').strip()
+
+        contact_person = (request.data.get('contact_person') or '').strip()
+        if not contact_person:
+            contact_person = (work.contact_person or '').strip()
+
+        contact_phone = (request.data.get('contact_phone') or '').strip()
+        if not contact_phone:
+            contact_phone = (work.contact_phone or '').strip()
 
         content = (request.data.get('content') or '').strip()
         if not content:
@@ -11201,6 +11249,8 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             code=code,
             name=warranty_name,
             address=address or None,
+            contact_person=contact_person or None,
+            contact_phone=contact_phone or None,
             content=content or None,
             system=system,
             warranty_months=warranty_months,
@@ -11288,7 +11338,7 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
     queryset = WarrantyProject.objects.all().order_by('-start_date', '-created_at')
     serializer_class = WarrantyProjectSerializer
     permission_classes = [IsAuthenticated]
-    search_fields = ['code', 'name', 'address', 'content']
+    search_fields = ['code', 'name', 'address', 'content', 'contact_person', 'contact_phone']
     filterset_fields = ['warranty_months']
 
     def perform_destroy(self, instance):
