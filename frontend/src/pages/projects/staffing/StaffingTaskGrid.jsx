@@ -1,62 +1,132 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Checkbox, Popconfirm, Select, Space, Spin, Table, message } from 'antd'
-import { CopyOutlined, DeleteOutlined, SaveOutlined } from '@ant-design/icons'
+import {
+  Alert, Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Spin,
+  Table, TimePicker, Tooltip, message,
+} from 'antd'
+import {
+  ClockCircleOutlined, CopyOutlined, DeleteOutlined, SaveOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
+import api from '../../../utils/api'
 import {
   bulkUpdateTaskDailyStaffing,
+  fetchProjectTask,
   fetchTaskDailyStaffing,
+  patchProjectTaskOvertime,
 } from '../api/projectApi'
+import { formatStaffingHeadcountLabel } from './staffingUtils'
 import {
-  formatStaffingHeadcountLabel,
+  daysToCheckedMap,
   enumerateTaskDates,
+  getCellShift,
   gridToDaysPayload,
-} from './staffingUtils'
+  nextShiftInCycle,
+  SHIFT_LABEL_SHORT,
+  weightFromShift,
+} from '../../assignments/staffingUtils'
+import {
+  buildOtClearedNotePayload,
+  buildOvertimeNotePayload,
+  hasKhoanOvertimeNote,
+  isOffDayDate,
+  mergeOvertimeDates,
+  normalizeDateList,
+  previewOtHours,
+  removeOvertimeDates,
+} from '../../../utils/sundayOvertimeUtils'
+import '../../assignments/components/assignmentDailyStaffing.css'
+import './projectStaffing.css'
 
 /** Tab "Nhân viên" — Quản lý người dùng (Users.jsx): role technician */
 const isTaskEmployee = (user) => user?.role === 'technician'
 
 const fmtDayHeader = (d) => dayjs(d).format('DD/MM')
 
+const parseHhmm = (value) => {
+  if (!value) return null
+  const d = dayjs(String(value).slice(0, 5), 'HH:mm', true)
+  return d.isValid() ? d : null
+}
+
+const formatOtBadge = (notes, dateStr) => {
+  if (!hasKhoanOvertimeNote(notes, dateStr)) return null
+  const raw = notes?.[dateStr]
+  const from = String(raw?.time_from || raw?.from || '').slice(0, 5)
+  const to = String(raw?.time_to || raw?.to || '').slice(0, 5)
+  if (!from || !to) return 'OT'
+  return `${from}–${to}`
+}
+
 const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMobile }) => {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [staffingData, setStaffingData] = useState(null)
+  /** Map<userId, Map<dateStr, shift>> */
   const [checked, setChecked] = useState(new Map())
   const [extraUserIds, setExtraUserIds] = useState([])
   const [removedUserIds, setRemovedUserIds] = useState([])
+  const [overtimeDates, setOvertimeDates] = useState([])
+  const [overtimeNotes, setOvertimeNotes] = useState({})
+  const [otModalOpen, setOtModalOpen] = useState(false)
+  const [otDate, setOtDate] = useState(null)
+  const [otSaving, setOtSaving] = useState(false)
+  const [otForm] = Form.useForm()
 
   const taskId = taskNode?.entityId
   const startDate = taskNode?.startDate || taskRecord?.start_date
   const finishDate = taskNode?.finishDate || taskRecord?.due_date
   const dateColumns = useMemo(
     () => enumerateTaskDates(startDate, finishDate),
-    [startDate, finishDate]
+    [startDate, finishDate],
   )
+
+  const watchRange = Form.useWatch('overtimeTimeRange', otForm)
+  const watchBreakMode = Form.useWatch('breakMode', otForm)
+  const watchBreakMinutes = Form.useWatch('breakMinutes', otForm)
+  const otPreview = useMemo(() => {
+    const [from, to] = watchRange || []
+    if (!from || !to || !otDate) return null
+    return previewOtHours({
+      timeFrom: from,
+      timeTo: to,
+      breakMode: watchBreakMode || 'auto',
+      breakMinutes: watchBreakMinutes,
+      isOffDay: isOffDayDate(otDate),
+    })
+  }, [watchRange, watchBreakMode, watchBreakMinutes, otDate])
 
   const loadStaffing = useCallback(async () => {
     if (!taskId) return
     setLoading(true)
     try {
-      const data = await fetchTaskDailyStaffing(taskId)
+      const [data, task] = await Promise.all([
+        fetchTaskDailyStaffing(taskId),
+        fetchProjectTask(taskId).catch(() => null),
+      ])
       setStaffingData(data)
-      const map = new Map()
-      ;(data?.days || []).forEach((day) => {
-        ;(day.user_ids || []).forEach((uid) => {
-          if (!map.has(uid)) map.set(uid, new Set())
-          map.get(uid).add(day.work_date)
-        })
-      })
-      setChecked(map)
+      setChecked(daysToCheckedMap(data?.days || [], {
+        rangeStart: startDate,
+        rangeEnd: finishDate,
+      }))
+      const notes = task?.overtime_date_notes && typeof task.overtime_date_notes === 'object'
+        ? task.overtime_date_notes
+        : (taskRecord?.overtime_date_notes && typeof taskRecord.overtime_date_notes === 'object'
+          ? taskRecord.overtime_date_notes
+          : {})
+      setOvertimeNotes(notes)
+      setOvertimeDates(normalizeDateList(
+        task?.overtime_dates ?? taskRecord?.overtime_dates ?? [],
+      ))
     } catch {
       message.error('Không tải được lịch phân công')
     } finally {
       setLoading(false)
     }
-  }, [taskId])
+  }, [taskId, startDate, finishDate, taskRecord])
 
   const assignmentKey = useMemo(
     () => (taskRecord?.assignments || []).map((a) => a.user).sort((a, b) => a - b).join(','),
-    [taskRecord?.assignments]
+    [taskRecord?.assignments],
   )
 
   useEffect(() => {
@@ -70,7 +140,6 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     ;(users || []).forEach((u) => {
       if (u?.id != null) map[u.id] = u
     })
-    // Tên từ API daily-staffing (không phụ thuộc /users?status=active) — giữ NV đã nghỉ trên lịch sử
     ;(staffingData?.days || []).forEach((day) => {
       ;(day.users || []).forEach((u) => {
         if (u?.id == null || map[u.id]) return
@@ -82,7 +151,6 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
         }
       })
     })
-    // Fallback: tên từ pool assignment của task
     ;(taskRecord?.assignments || []).forEach((a) => {
       const uid = a.user ?? a.user_id
       if (uid == null || map[uid]) return
@@ -101,12 +169,18 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     return u?.full_name || u?.username || `#${userId}`
   }
 
+  const getRowMap = (checkedMap, userId) => {
+    const id = Number(userId)
+    return checkedMap?.get(id) ?? checkedMap?.get(userId) ?? null
+  }
+
   const removeUserFromGrid = (userId) => {
     setRemovedUserIds((prev) => (prev.includes(userId) ? prev : [...prev, userId]))
     setExtraUserIds((prev) => prev.filter((id) => id !== userId))
     setChecked((prev) => {
       const next = new Map(prev)
       next.delete(userId)
+      next.delete(Number(userId))
       return next
     })
   }
@@ -128,15 +202,19 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     return Array.from(ids).sort((a, b) => a - b)
   }, [taskRecord, checked, staffingData, extraUserIds, removedUserIds])
 
-  const toggleCell = (userId, dateStr) => {
+  const cycleCell = (userId, dateStr) => {
     if (!canEdit) return
+    const id = Number(userId)
+    setExtraUserIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
     setChecked((prev) => {
       const next = new Map(prev)
-      const set = new Set(next.get(userId) || [])
-      if (set.has(dateStr)) set.delete(dateStr)
-      else set.add(dateStr)
-      if (set.size) next.set(userId, set)
-      else next.delete(userId)
+      const row = new Map(getRowMap(next, id) || [])
+      const current = row.get(dateStr) || null
+      const upcoming = nextShiftInCycle(current)
+      if (!upcoming) row.delete(dateStr)
+      else row.set(dateStr, upcoming)
+      next.delete(userId)
+      next.set(id, row)
       return next
     })
   }
@@ -149,15 +227,15 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
         const prevDate = dateColumns[i - 1]
         const curDate = dateColumns[i]
         rowUserIds.forEach((uid) => {
-          if (next.get(uid)?.has(prevDate)) {
-            if (!next.has(uid)) next.set(uid, new Set())
-            next.get(uid).add(curDate)
-          }
+          const shift = getCellShift(next, uid, prevDate)
+          if (!shift) return
+          if (!next.has(uid)) next.set(uid, new Map())
+          next.get(uid).set(curDate, shift)
         })
       }
       return next
     })
-    message.success('Đã sao chép từ ngày trước sang các ngày liền kề')
+    message.success('Đã sao chép ca từ ngày trước sang các ngày liền kề')
   }
 
   const handleSave = async () => {
@@ -165,9 +243,8 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     setSaving(true)
     try {
       const days = gridToDaysPayload(dateColumns, rowUserIds, checked)
-        .filter((day) => (day.user_ids || []).length > 0)
+        .filter((day) => (day.assignments || []).length > 0)
       await bulkUpdateTaskDailyStaffing(taskId, {
-        // Replace toàn bộ lịch của task để không giữ sót ngày cũ đã bỏ tick.
         replace_range: true,
         days,
         personnel_ids: rowUserIds,
@@ -184,19 +261,146 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     }
   }
 
+  const openOtModal = (dateStr) => {
+    if (!canEdit) return
+    setOtDate(dateStr)
+    const raw = overtimeNotes?.[dateStr]
+    const hasKhoan = hasKhoanOvertimeNote(overtimeNotes, dateStr)
+    otForm.setFieldsValue({
+      overtimeTimeRange: hasKhoan
+        ? [parseHhmm(raw.time_from || raw.from) || dayjs('17:00', 'HH:mm'),
+          parseHhmm(raw.time_to || raw.to) || dayjs('20:00', 'HH:mm')]
+        : [dayjs('17:00', 'HH:mm'), dayjs('20:00', 'HH:mm')],
+      breakMode: hasKhoan ? (raw.break_mode || 'auto') : (isOffDayDate(dateStr) ? 'auto' : 'none'),
+      breakMinutes: hasKhoan ? (parseInt(raw.break_minutes, 10) || 0) : 0,
+      note: hasKhoan ? (raw.note || '') : '',
+    })
+    setOtModalOpen(true)
+  }
+
+  const closeOtModal = () => {
+    setOtModalOpen(false)
+    setOtDate(null)
+    otForm.resetFields()
+  }
+
+  const syncOtMonth = async (dateStr) => {
+    const d = dayjs(dateStr)
+    if (!d.isValid()) return
+    try {
+      await api.post('/hr/overtime/sync/', { year: d.year(), month: d.month() + 1 })
+    } catch {
+      // Không chặn lưu OT nếu sync thất bại — user có thể sync tay trên tab OT
+    }
+  }
+
+  const handleSaveOt = async () => {
+    if (!taskId || !otDate) return
+    try {
+      const values = await otForm.validateFields()
+      const [from, to] = values.overtimeTimeRange || []
+      const notePayload = buildOvertimeNotePayload({
+        timeFrom: from.format('HH:mm'),
+        timeTo: to.format('HH:mm'),
+        note: values.note || '',
+        breakMode: values.breakMode || 'auto',
+        breakMinutes: values.breakMinutes,
+      })
+      const nextNotes = { ...overtimeNotes, [otDate]: notePayload }
+      const nextDates = mergeOvertimeDates(overtimeDates, [otDate])
+      setOtSaving(true)
+      await patchProjectTaskOvertime(taskId, {
+        overtime_dates: nextDates,
+        overtime_date_notes: nextNotes,
+      })
+      setOvertimeNotes(nextNotes)
+      setOvertimeDates(nextDates)
+      await syncOtMonth(otDate)
+      message.success(`Đã gắn ngoài giờ ${from.format('HH:mm')}–${to.format('HH:mm')} cho ${fmtDayHeader(otDate)}`)
+      closeOtModal()
+      onSaved?.()
+    } catch (e) {
+      if (e?.errorFields) return
+      message.error(e?.response?.data?.detail || 'Không lưu được ngoài giờ')
+    } finally {
+      setOtSaving(false)
+    }
+  }
+
+  const handleClearOt = async () => {
+    if (!taskId || !otDate) return
+    setOtSaving(true)
+    try {
+      const nextNotes = { ...overtimeNotes, [otDate]: buildOtClearedNotePayload() }
+      const nextDates = removeOvertimeDates(overtimeDates, [otDate])
+      await patchProjectTaskOvertime(taskId, {
+        overtime_dates: nextDates,
+        overtime_date_notes: nextNotes,
+      })
+      setOvertimeNotes(nextNotes)
+      setOvertimeDates(nextDates)
+      await syncOtMonth(otDate)
+      message.success(`Đã gỡ ngoài giờ ngày ${fmtDayHeader(otDate)}`)
+      closeOtModal()
+      onSaved?.()
+    } catch (e) {
+      message.error(e?.response?.data?.detail || 'Không gỡ được ngoài giờ')
+    } finally {
+      setOtSaving(false)
+    }
+  }
+
   const dailyTotals = useMemo(() => {
     const totals = {}
     dateColumns.forEach((d) => {
-      totals[d] = rowUserIds.filter((uid) => checked.get(uid)?.has(d)).length
+      let headcount = 0
+      let personDays = 0
+      rowUserIds.forEach((uid) => {
+        const shift = getCellShift(checked, uid, d)
+        if (!shift) return
+        headcount += 1
+        personDays += weightFromShift(shift)
+      })
+      totals[d] = { headcount, personDays: Math.round(personDays * 100) / 100 }
     })
     return totals
   }, [dateColumns, rowUserIds, checked])
 
   const summaryLabel = formatStaffingHeadcountLabel(staffingData?.staffing_summary)
+  const totalPersonDays = staffingData?.staffing_summary?.total_person_days
 
   const addableUsers = (users || []).filter(
     (u) => isTaskEmployee(u) && !rowUserIds.includes(u.id),
   )
+
+  const renderDateTitle = (d) => {
+    const otLabel = formatOtBadge(overtimeNotes, d)
+    return (
+      <Tooltip
+        title={canEdit
+          ? (otLabel ? `Ngoài giờ: ${otLabel} — bấm để sửa` : 'Bấm để gắn ngoài giờ ngày này')
+          : (otLabel ? `Ngoài giờ: ${otLabel}` : undefined)}
+      >
+        <button
+          type="button"
+          className={`staffing-date-ot-header${otLabel ? ' is-ot' : ''}`}
+          onClick={() => openOtModal(d)}
+          disabled={!canEdit && !otLabel}
+        >
+          <span>{fmtDayHeader(d)}</span>
+          {otLabel ? (
+            <span className="staffing-date-ot-badge">
+              <ClockCircleOutlined /> OT
+            </span>
+          ) : canEdit ? (
+            <span className="staffing-date-ot-hint">
+              <ClockCircleOutlined />
+            </span>
+          ) : null}
+        </button>
+      </Tooltip>
+    )
+  }
 
   if (!taskNode) {
     return (
@@ -217,6 +421,92 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     )
   }
 
+  const renderShiftButton = (userId, d) => {
+    const shift = getCellShift(checked, userId, d)
+    const label = shift ? SHIFT_LABEL_SHORT[shift] : '·'
+    return (
+      <button
+        type="button"
+        className={`assignment-shift-cell assignment-shift-cell--${shift || 'empty'}`}
+        disabled={!canEdit}
+        onClick={() => cycleCell(userId, d)}
+        aria-label={`${displayUserName(userId)} ${d}`}
+      >
+        {label}
+      </button>
+    )
+  }
+
+  const otModal = (
+    <Modal
+      title={otDate ? `Ngoài giờ — ${dayjs(otDate).format('DD/MM/YYYY')}` : 'Ngoài giờ'}
+      open={otModalOpen}
+      onCancel={closeOtModal}
+      onOk={handleSaveOt}
+      okText="Lưu OT"
+      cancelText="Hủy"
+      confirmLoading={otSaving}
+      destroyOnClose
+      width={480}
+      footer={(_, { OkBtn, CancelBtn }) => (
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+          <div>
+            {hasKhoanOvertimeNote(overtimeNotes, otDate) ? (
+              <Button danger onClick={handleClearOt} loading={otSaving}>
+                Gỡ OT ngày này
+              </Button>
+            ) : null}
+          </div>
+          <Space>
+            <CancelBtn />
+            <OkBtn />
+          </Space>
+        </div>
+      )}
+    >
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 12 }}
+        message="Áp dụng cho mọi NV đã gắn F/S/C ngày này (phòng Kỹ thuật)."
+        description="Lưu sẽ cập nhật task dự án và đồng bộ tab Ngoài giờ."
+      />
+      <Form form={otForm} layout="vertical">
+        <Form.Item
+          label="Khoản thời gian ngoài giờ"
+          name="overtimeTimeRange"
+          rules={[{ required: true, message: 'Chọn khoảng thời gian OT' }]}
+        >
+          <TimePicker.RangePicker format="HH:mm" minuteStep={15} style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item label="Cách trừ nghỉ" name="breakMode" initialValue="none">
+          <Select
+            options={[
+              { value: 'auto', label: 'Tự động (ngày nghỉ dài / full ca)' },
+              { value: 'manual', label: 'Nhập tay số phút nghỉ' },
+              { value: 'none', label: 'Không trừ nghỉ' },
+            ]}
+          />
+        </Form.Item>
+        {watchBreakMode === 'manual' ? (
+          <Form.Item label="Phút nghỉ" name="breakMinutes" initialValue={0}>
+            <InputNumber min={0} max={24 * 60} step={15} style={{ width: '100%' }} addonAfter="phút" />
+          </Form.Item>
+        ) : null}
+        <Form.Item label="Ghi chú" name="note">
+          <Input.TextArea rows={2} maxLength={500} showCount placeholder="VD: Thi công ngoài giờ" />
+        </Form.Item>
+        {otPreview ? (
+          <Alert
+            type="success"
+            showIcon
+            message={`Số giờ OT: ${otPreview.otHours.toFixed(1)}h (gộp ${otPreview.grossHours.toFixed(1)}h − nghỉ ${otPreview.breakMinutes}p)`}
+          />
+        ) : null}
+      </Form>
+    </Modal>
+  )
+
   // ─── Mobile layout ────────────────────────────────────────────
   if (isMobile) {
     return (
@@ -227,23 +517,18 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
             <div className="staffing-grid-meta">
               {dayjs(startDate).format('DD/MM/YYYY')} — {dayjs(finishDate).format('DD/MM/YYYY')}
               {summaryLabel ? <span className="staffing-grid-summary"> · NS: {summaryLabel}</span> : null}
+              {totalPersonDays != null ? (
+                <span className="staffing-grid-summary"> · NC: {totalPersonDays}</span>
+              ) : null}
+            </div>
+            <div className="staffing-grid-meta" style={{ marginTop: 2 }}>
+              Click ô: F/S/C · Click ngày: gắn OT
             </div>
           </div>
           {canEdit && (
             <Space>
-              <Button
-                size="small"
-                icon={<CopyOutlined />}
-                title="Sao chép ngày trước"
-                onClick={copyFromPreviousDay}
-              />
-              <Button
-                type="primary"
-                size="small"
-                icon={<SaveOutlined />}
-                loading={saving}
-                onClick={handleSave}
-              >
+              <Button size="small" icon={<CopyOutlined />} onClick={copyFromPreviousDay} />
+              <Button type="primary" size="small" icon={<SaveOutlined />} loading={saving} onClick={handleSave}>
                 Lưu
               </Button>
             </Space>
@@ -254,6 +539,20 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
           <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
         ) : (
           <>
+            <div className="staffing-mobile-ot-row">
+              {dateColumns.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  className={`staffing-date-ot-chip${formatOtBadge(overtimeNotes, d) ? ' is-ot' : ''}`}
+                  onClick={() => openOtModal(d)}
+                  disabled={!canEdit && !formatOtBadge(overtimeNotes, d)}
+                >
+                  <span>{fmtDayHeader(d)}</span>
+                  <span>{formatOtBadge(overtimeNotes, d) || 'OT+'}</span>
+                </button>
+              ))}
+            </div>
             {rowUserIds.map((userId) => (
               <div key={userId} className="staffing-mobile-user-row">
                 <div className="staffing-mobile-user-name">
@@ -261,7 +560,6 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                   {canEdit && (
                     <Popconfirm
                       title="Xóa nhân sự khỏi công việc?"
-                      description="Nhân sự sẽ bị gỡ sau khi bấm Lưu."
                       onConfirm={() => removeUserFromGrid(userId)}
                       okText="Xóa" cancelText="Hủy"
                     >
@@ -270,36 +568,28 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                   )}
                 </div>
                 <div className="staffing-mobile-dates-scroll">
-                  {dateColumns.map((d) => {
-                    const active = checked.get(userId)?.has(d) || false
-                    return (
-                      <button
-                        key={d}
-                        className={`staffing-date-chip${active ? ' active' : ''}`}
-                        onClick={() => toggleCell(userId, d)}
-                        disabled={!canEdit}
-                        aria-label={`${displayUserName(userId)} ${d}`}
-                        type="button"
-                      >
-                        <span className="staffing-date-chip-day">{fmtDayHeader(d)}</span>
-                        <span className="staffing-date-chip-mark">{active ? '✓' : '—'}</span>
-                      </button>
-                    )
-                  })}
+                  {dateColumns.map((d) => (
+                    <div key={d} className="staffing-date-chip staffing-date-chip--shift">
+                      <span className="staffing-date-chip-day">{fmtDayHeader(d)}</span>
+                      {renderShiftButton(userId, d)}
+                    </div>
+                  ))}
                 </div>
               </div>
             ))}
 
             <div className="staffing-mobile-user-row staffing-mobile-totals-row">
-              <div className="staffing-mobile-user-name"><strong>Tổng</strong></div>
+              <div className="staffing-mobile-user-name"><strong>Tổng NS/NC</strong></div>
               <div className="staffing-mobile-dates-scroll">
                 {dateColumns.map((d) => (
                   <span
                     key={d}
-                    className={`staffing-date-chip total${(dailyTotals[d] || 0) > 0 ? ' has-staff' : ''}`}
+                    className={`staffing-date-chip total${(dailyTotals[d]?.headcount || 0) > 0 ? ' has-staff' : ''}`}
                   >
                     <span className="staffing-date-chip-day">{fmtDayHeader(d)}</span>
-                    <span className="staffing-date-chip-mark">{dailyTotals[d] || 0}</span>
+                    <span className="staffing-date-chip-mark">
+                      {dailyTotals[d]?.headcount || 0}/{dailyTotals[d]?.personDays || 0}
+                    </span>
                   </span>
                 ))}
               </div>
@@ -319,6 +609,11 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                   onChange={(id) => {
                     if (id && !extraUserIds.includes(id) && !rowUserIds.includes(id)) {
                       setExtraUserIds((prev) => [...prev, id])
+                      setChecked((prev) => {
+                        const next = new Map(prev)
+                        next.set(Number(id), new Map())
+                        return next
+                      })
                     }
                   }}
                 />
@@ -326,6 +621,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
             )}
           </>
         )}
+        {otModal}
       </div>
     )
   }
@@ -341,17 +637,11 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
       render: (userId) => displayUserName(userId),
     },
     ...dateColumns.map((d) => ({
-      title: fmtDayHeader(d),
+      title: renderDateTitle(d),
       key: d,
-      width: 52,
+      width: hasKhoanOvertimeNote(overtimeNotes, d) ? 56 : 48,
       align: 'center',
-      render: (_, row) => (
-        <Checkbox
-          checked={checked.get(row.userId)?.has(d) || false}
-          disabled={!canEdit}
-          onChange={() => toggleCell(row.userId, d)}
-        />
-      ),
+      render: (_, row) => renderShiftButton(row.userId, d),
     })),
     ...(canEdit
       ? [{
@@ -368,13 +658,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
               okText="Xóa"
               cancelText="Hủy"
             >
-              <Button
-                type="text"
-                size="small"
-                danger
-                icon={<DeleteOutlined />}
-                aria-label="Xóa nhân sự"
-              />
+              <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label="Xóa nhân sự" />
             </Popconfirm>
           ),
         }]
@@ -393,6 +677,10 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
             {summaryLabel ? (
               <span className="staffing-grid-summary"> · NS: {summaryLabel}</span>
             ) : null}
+            {totalPersonDays != null ? (
+              <span className="staffing-grid-summary"> · NC: {totalPersonDays}</span>
+            ) : null}
+            <span className="staffing-grid-summary"> · F=1 · S/C=0.5 · Click ngày để gắn OT</span>
           </div>
         </div>
         <Space wrap>
@@ -422,7 +710,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
       ) : (
         <>
           <Table
-            className="staffing-grid-table"
+            className="staffing-grid-table assignment-daily-staffing-table"
             size="small"
             bordered
             pagination={false}
@@ -433,13 +721,19 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
               <Table.Summary fixed>
                 <Table.Summary.Row>
                   <Table.Summary.Cell index={0}>
-                    <strong>Tổng</strong>
+                    <strong>Tổng NS / NC</strong>
                   </Table.Summary.Cell>
                   {dateColumns.map((d, i) => (
                     <Table.Summary.Cell key={d} index={i + 1} align="center">
-                      <strong>{dailyTotals[d] || 0}</strong>
+                      <strong>
+                        {dailyTotals[d]?.headcount || 0}
+                        <span style={{ opacity: 0.65, fontWeight: 500 }}>
+                          /{dailyTotals[d]?.personDays || 0}
+                        </span>
+                      </strong>
                     </Table.Summary.Cell>
                   ))}
+                  {canEdit ? <Table.Summary.Cell index={dateColumns.length + 1} /> : null}
                 </Table.Summary.Row>
               </Table.Summary>
             )}
@@ -459,6 +753,11 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                 onChange={(id) => {
                   if (id && !extraUserIds.includes(id) && !rowUserIds.includes(id)) {
                     setExtraUserIds((prev) => [...prev, id])
+                    setChecked((prev) => {
+                      const next = new Map(prev)
+                      next.set(Number(id), new Map())
+                      return next
+                    })
                   }
                 }}
               />
@@ -466,6 +765,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
           )}
         </>
       )}
+      {otModal}
     </div>
   )
 }

@@ -2,7 +2,7 @@
 from datetime import date
 
 from django.test import TestCase
-from rest_framework.test import APIClient
+from rest_framework.test import APIRequestFactory, force_authenticate
 
 from app.models import (
     Project,
@@ -13,11 +13,14 @@ from app.models import (
     User,
 )
 from app.services.project_task_daily_staffing import (
+    build_project_staffing_plan,
     bulk_set_task_daily_staffing,
     compute_task_staffing_summary,
+    get_task_daily_staffing,
     sync_task_personnel_pool,
 )
 from app.services.project_wbs_tree import build_wbs_tree
+from app.views import ProjectTaskViewSet, ProjectViewSet
 
 
 class DailyStaffingServiceTests(TestCase):
@@ -57,6 +60,30 @@ class DailyStaffingServiceTests(TestCase):
         self.assertEqual(summary['total_person_days'], 7)
         self.assertEqual(summary['by_date']['2026-06-28'], 3)
         self.assertEqual(summary['by_date']['2026-06-29'], 2)
+
+    def test_bulk_set_respects_shift_weights(self):
+        payload = bulk_set_task_daily_staffing(
+            self.task,
+            days=[{
+                'work_date': '2026-06-28',
+                'assignments': [
+                    {'user_id': self.user1.id, 'shift': 'full'},
+                    {'user_id': self.user2.id, 'shift': 'am'},
+                    {'user_id': self.user3.id, 'shift': 'pm'},
+                ],
+            }],
+        )
+        summary = payload['staffing_summary']
+        self.assertEqual(summary['min_headcount'], 3)
+        self.assertEqual(summary['max_headcount'], 3)
+        self.assertEqual(summary['total_person_days'], 2.0)
+        self.assertEqual(summary['by_date_person_days']['2026-06-28'], 2.0)
+        day = payload['days'][0]
+        self.assertEqual(day['person_days'], 2.0)
+        shifts = {a['user_id']: a['shift'] for a in day['assignments']}
+        self.assertEqual(shifts[self.user1.id], 'full')
+        self.assertEqual(shifts[self.user2.id], 'am')
+        self.assertEqual(shifts[self.user3.id], 'pm')
 
     def test_sync_creates_task_assignments(self):
         bulk_set_task_daily_staffing(
@@ -138,14 +165,13 @@ class DailyStaffingServiceTests(TestCase):
 
 class DailyStaffingApiTests(TestCase):
     def setUp(self):
-        self.client = APIClient()
+        self.factory = APIRequestFactory()
         self.user = User.objects.create_user(
             username='pm1', email='pm1@test.com', password='test', full_name='PM User', role='admin',
         )
         self.worker = User.objects.create_user(
             username='w1', email='w1@test.com', password='test', full_name='Worker',
         )
-        self.client.force_authenticate(user=self.user)
         self.project = Project.objects.create(code='DSAPI', name='API Test')
         self.phase = ProjectPhase.objects.create(project=self.project, name='P1', order=1)
         self.task = ProjectTask.objects.create(
@@ -156,44 +182,46 @@ class DailyStaffingApiTests(TestCase):
             due_date=date(2026, 6, 30),
         )
 
+    def _task_action(self, method, action, data=None):
+        url = f'/api/project-tasks/{self.task.id}/{action}/'
+        req_factory = getattr(self.factory, method)
+        request = req_factory(url, data or {}, format='json')
+        force_authenticate(request, user=self.user)
+        view = ProjectTaskViewSet.as_view({method: action})
+        return view(request, pk=self.task.id)
+
+    def _project_staffing_plan(self):
+        request = self.factory.get(f'/api/projects/{self.project.id}/staffing-plan/')
+        force_authenticate(request, user=self.user)
+        view = ProjectViewSet.as_view({'get': 'staffing_plan'})
+        return view(request, pk=self.project.id)
+
     def test_get_and_put_daily_staffing(self):
-        put_res = self.client.put(
-            f'/api/project-tasks/{self.task.id}/daily-staffing/',
-            {
-                'from_date': '2026-06-28',
-                'to_date': '2026-06-30',
-                'replace_range': True,
-                'days': [
-                    {'work_date': '2026-06-28', 'user_ids': [self.worker.id]},
-                    {'work_date': '2026-06-29', 'user_ids': [self.worker.id]},
-                ],
-            },
-            format='json',
-        )
-        self.assertEqual(put_res.status_code, 200)
+        put_res = self._task_action('put', 'daily_staffing', {
+            'from_date': '2026-06-28',
+            'to_date': '2026-06-30',
+            'replace_range': True,
+            'days': [
+                {'work_date': '2026-06-28', 'user_ids': [self.worker.id]},
+                {'work_date': '2026-06-29', 'user_ids': [self.worker.id]},
+            ],
+        })
+        self.assertEqual(put_res.status_code, 200, put_res.data)
         self.assertEqual(put_res.data['staffing_summary']['total_person_days'], 2)
 
-        get_res = self.client.get(f'/api/project-tasks/{self.task.id}/daily-staffing/')
+        get_res = self._task_action('get', 'daily_staffing')
         self.assertEqual(get_res.status_code, 200)
         self.assertEqual(len(get_res.data['days']), 2)
 
     def test_personnel_pool_endpoint(self):
         ProjectTaskAssignment.objects.create(task=self.task, user=self.worker)
-        res = self.client.put(
-            f'/api/project-tasks/{self.task.id}/personnel-pool/',
-            {'user_ids': []},
-            format='json',
-        )
-        self.assertEqual(res.status_code, 200)
+        res = self._task_action('put', 'personnel_pool', {'user_ids': []})
+        self.assertEqual(res.status_code, 200, res.data)
         self.assertFalse(ProjectTaskAssignment.objects.filter(task=self.task).exists())
 
     def test_personnel_pool_endpoint_auto_seeds_daily_staffing(self):
-        res = self.client.put(
-            f'/api/project-tasks/{self.task.id}/personnel-pool/',
-            {'user_ids': [self.worker.id]},
-            format='json',
-        )
-        self.assertEqual(res.status_code, 200)
+        res = self._task_action('put', 'personnel_pool', {'user_ids': [self.worker.id]})
+        self.assertEqual(res.status_code, 200, res.data)
         days = list(
             ProjectTaskDailyStaffing.objects.filter(task=self.task, user=self.worker)
             .values_list('work_date', flat=True)
@@ -208,8 +236,8 @@ class DailyStaffingApiTests(TestCase):
         ProjectTaskDailyStaffing.objects.create(
             task=self.task, user=self.worker, work_date=date(2026, 6, 28),
         )
-        res = self.client.get(f'/api/projects/{self.project.id}/staffing-plan/')
-        self.assertEqual(res.status_code, 200)
+        res = self._project_staffing_plan()
+        self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data['summary']['total_person_days'], 1)
         self.assertEqual(len(res.data['tasks']), 1)
 
@@ -225,9 +253,8 @@ class DailyStaffingApiTests(TestCase):
             task=self.task, user=huy, work_date=date(2026, 6, 30),
         )
 
-        res = self.client.get(f'/api/projects/{self.project.id}/staffing-plan/')
-        self.assertEqual(res.status_code, 200)
-        task_data = res.data['tasks'][0]
+        plan = build_project_staffing_plan(self.project.id)
+        task_data = plan['tasks'][0]
         user_ids = set()
         for day in task_data['days']:
             user_ids.update(day['user_ids'])
@@ -266,9 +293,20 @@ class DailyStaffingApiTests(TestCase):
                     task=task, user=worker, work_date=work_date,
                 )
 
-        res = self.client.get(f'/api/projects/{self.project.id}/staffing-plan/')
-        self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data['summary']['total_person_days'], 4)
-        self.assertEqual(res.data['daily_totals']['2026-06-29'], 2)
-        self.assertEqual(res.data['daily_totals']['2026-06-30'], 2)
-        self.assertEqual(res.data['summary']['peak_headcount'], 2)
+        plan = build_project_staffing_plan(self.project.id)
+        self.assertEqual(plan['summary']['total_person_days'], 4)
+        self.assertEqual(plan['daily_totals']['2026-06-29'], 2)
+        self.assertEqual(plan['daily_totals']['2026-06-30'], 2)
+        self.assertEqual(plan['summary']['peak_headcount'], 2)
+
+    def test_get_task_daily_staffing_includes_shift_assignments(self):
+        bulk_set_task_daily_staffing(
+            self.task,
+            days=[{
+                'work_date': '2026-06-28',
+                'assignments': [{'user_id': self.worker.id, 'shift': 'pm'}],
+            }],
+        )
+        payload = get_task_daily_staffing(self.task)
+        self.assertEqual(payload['days'][0]['assignments'][0]['shift'], 'pm')
+        self.assertEqual(payload['staffing_summary']['total_person_days'], 0.5)

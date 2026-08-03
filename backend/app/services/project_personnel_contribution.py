@@ -118,10 +118,12 @@ def _user_planned_days(
     planned_total: int,
     assignee_count: int,
     assignee_index: int,
-) -> int:
-    dates = _user_work_dates(task_id, user_id, staffing_index)
-    if dates:
-        return len(dates)
+):
+    from app.services.shift_day_weight import weight_from_shift
+
+    rows = [r for r in staffing_index.get(task_id, []) if r.user_id == user_id]
+    if rows:
+        return round(sum(weight_from_shift(getattr(r, 'shift', None)) for r in rows), 2)
     return _split_days(planned_total, assignee_count, assignee_index)
 
 
@@ -132,22 +134,34 @@ def _user_actual_days(
     actual_total: int,
     assignee_count: int,
     assignee_index: int,
-) -> int:
-    dates = _user_work_dates(task.id, user_id, staffing_index)
-    if dates:
+):
+    from app.services.shift_day_weight import weight_from_shift
+
+    rows = [r for r in staffing_index.get(task.id, []) if r.user_id == user_id]
+    if rows:
         if task.status != 'completed':
             return 0
         completed = _to_date(task.completed_date)
         if completed:
-            return sum(1 for d in dates if d <= completed)
-        return len(dates)
+            return round(
+                sum(
+                    weight_from_shift(getattr(r, 'shift', None))
+                    for r in rows
+                    if r.work_date <= completed
+                ),
+                2,
+            )
+        return round(sum(weight_from_shift(getattr(r, 'shift', None)) for r in rows), 2)
     if actual_total <= 0:
         return 0
     return _split_days(actual_total, assignee_count, assignee_index)
 
 
-def _task_person_days(task_id: int, staffing_index: dict) -> int:
-    return len(staffing_index.get(task_id, []))
+def _task_person_days(task_id: int, staffing_index: dict):
+    from app.services.shift_day_weight import weight_from_shift
+
+    rows = staffing_index.get(task_id, [])
+    return round(sum(weight_from_shift(getattr(r, 'shift', None)) for r in rows), 2)
 
 
 def _weighted_contribution(
@@ -570,10 +584,11 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
         )
         person.tasks.sort(key=lambda t: (t.phase_name, t.item_name, t.task_name))
 
-        unique_work_dates: Set[date] = set()
-        for task_row in person.tasks:
-            unique_work_dates.update(task_row.work_dates)
-        person.person_days = len(unique_work_dates)
+        # Tổng ngày công theo ca (F=1, S/C=0.5) trên mọi task
+        person.person_days = round(
+            sum(float(t.planned_days or 0) for t in person.tasks),
+            2,
+        )
 
         if not person.workspace_only and person.tasks_count <= 0:
             pa = project_assignments.get(person.user_id)

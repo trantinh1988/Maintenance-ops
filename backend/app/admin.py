@@ -146,9 +146,9 @@ class ProjectTaskAssignmentAdmin(admin.ModelAdmin):
 
 @admin.register(ProjectTaskDailyStaffing)
 class ProjectTaskDailyStaffingAdmin(admin.ModelAdmin):
-    list_display = ['task', 'user', 'work_date', 'created_at']
+    list_display = ['task', 'user', 'work_date', 'shift', 'created_at']
     search_fields = ['task__name', 'user__full_name']
-    list_filter = ['work_date']
+    list_filter = ['work_date', 'shift']
     raw_id_fields = ['task', 'user', 'created_by']
     readonly_fields = ['created_at', 'updated_at']
     show_full_result_count = False

@@ -18,6 +18,8 @@ Endpoints:
   POST   /api/hr/kpis/recalculate/               → Tính lại KPI cả tháng
   GET    /api/hr/leave-balances/                  → Số dư phép
   GET    /api/hr/overtime/                        → Danh sách OT
+  PATCH  /api/hr/overtime/{id}/                   → Sửa OT từng NV (khóa chống sync ghi đè)
+  POST   /api/hr/overtime/{id}/unlock/            → Bỏ khóa chỉnh tay + đồng bộ lại
   POST   /api/hr/overtime/sync/                   → Đồng bộ OT từ Lịch công tác
   GET    /api/hr/overview/                        → Tổng quan Nhân sự (day/month)
 """
@@ -26,7 +28,7 @@ from datetime import date
 
 from django.db import transaction
 from django.utils import timezone
-from rest_framework import viewsets, status as http_status
+from rest_framework import mixins, viewsets, status as http_status
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -600,11 +602,18 @@ class LeaveBalanceViewSet(viewsets.ModelViewSet):
 
 # ─── 6. OVERTIME RECORD VIEWSET ──────────────────────────────────────────────
 
-class OvertimeRecordViewSet(viewsets.ReadOnlyModelViewSet):
+class OvertimeRecordViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    viewsets.GenericViewSet,
+):
     """
-    Danh sách OT — chỉ xem. Dữ liệu được populate bởi sync action.
+    Danh sách OT — sync từ Lịch công tác; cho phép PATCH chỉnh tay từng NV.
     GET ?year=2026&month=7
     GET ?employee=5&year=2026
+    PATCH /api/hr/overtime/{id}/  body: ot_start_time, ot_end_time, break_minutes, note
+    POST  /api/hr/overtime/{id}/unlock/  → bỏ khóa + sync lại tháng
 
     Quyền: admin/manager hoặc role có hr_attendance (vd. HR).
     """
@@ -612,6 +621,7 @@ class OvertimeRecordViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsHRAttendanceAccess]
     pagination_class = None
     filter_backends = []
+    http_method_names = ['get', 'patch', 'post', 'head', 'options']
 
     def get_queryset(self):
         from django.db.models.functions import Lower
@@ -638,6 +648,35 @@ class OvertimeRecordViewSet(viewsets.ReadOnlyModelViewSet):
             # Bộ lọc phòng ban khác → không trả dữ liệu (OT chỉ dành cho Kỹ thuật)
             qs = qs.none()
         return qs.order_by('-work_date', 'employee__full_name')
+
+    def partial_update(self, request, *args, **kwargs):
+        if not _can_access_hr_attendance(request.user, write=True):
+            return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+        return super().partial_update(request, *args, **kwargs)
+
+    @action(detail=True, methods=['post'], url_path='unlock')
+    def unlock(self, request, pk=None):
+        """
+        Bỏ khóa chỉnh tay và đồng bộ lại tháng của bản ghi để lấy dữ liệu từ Lịch công tác.
+        """
+        if not _can_access_hr_attendance(request.user, write=True):
+            return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
+
+        record = self.get_object()
+        record_id = record.id
+        year, month = record.work_date.year, record.work_date.month
+        if record.manual_override:
+            record.manual_override = False
+            record.save(update_fields=['manual_override', 'updated_at'])
+
+        from .services.hr_services import OTSyncService
+        result = OTSyncService.sync_all(year, month)
+        # Trả bản ghi sau sync (có thể đã đổi giờ theo nguồn hoặc bị xóa nếu nguồn hết OT)
+        updated = OvertimeRecord.objects.filter(pk=record_id).first()
+        return Response({
+            'record': OvertimeRecordSerializer(updated).data if updated else None,
+            'sync': result,
+        }, status=http_status.HTTP_200_OK)
 
     @action(detail=False, methods=['post'], url_path='sync')
     def sync(self, request):

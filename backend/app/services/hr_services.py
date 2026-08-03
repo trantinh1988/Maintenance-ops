@@ -846,6 +846,28 @@ class OTSyncService:
         """Upsert OT. Trả False nếu bỏ qua vì đã có bản ghi hiển thị trùng (đợt song song)."""
         from app.models import OvertimeRecord
 
+        lookup = {
+            'employee_id': employee_id,
+            'source_type': source_type,
+            'source_id': source_id,
+            'work_date': work_date,
+        }
+        existing = (
+            OvertimeRecord.objects
+            .filter(**lookup)
+            .only('id', 'manual_override')
+            .first()
+        )
+        # Bản ghi chỉnh tay trên Tab OT — giữ nguyên, vẫn đánh dấu seen để không bị purge
+        if existing and existing.manual_override:
+            if seen is not None:
+                seen.add((employee_id, source_type, source_id, work_date))
+            if display_seen is not None:
+                display_seen.add(
+                    cls._display_dedupe_key(employee_id, work_date, building_name, work_type)
+                )
+            return True
+
         if display_seen is not None:
             dkey = cls._display_dedupe_key(employee_id, work_date, building_name, work_type)
             if dkey in display_seen:
@@ -981,7 +1003,8 @@ class OTSyncService:
             PersonnelTask.objects
             .filter(from_execution_plan=False)
             .exclude(status__in=['cancelled', 'deleted', 'inactive'])
-            .exclude(work_type='incident', incident_id__isnull=True)
+            # Sự cố: Incident là nguồn sự thật lịch/OT — không sync từ PT work_type=incident
+            .exclude(work_type='incident')
             .select_related('building')
             .order_by('pk')
         )
@@ -989,7 +1012,6 @@ class OTSyncService:
 
         source_type_map = {
             'maintenance': OvertimeRecord.SourceType.MAINTENANCE,
-            'incident': OvertimeRecord.SourceType.MAINTENANCE,
             'construction': OvertimeRecord.SourceType.CONSTRUCTION,
         }
 
@@ -1249,6 +1271,130 @@ class OTSyncService:
         return count
 
     @classmethod
+    def sync_incidents(
+        cls,
+        year: int | None = None,
+        month: int | None = None,
+        seen: set | None = None,
+        display_seen: set | None = None,
+    ) -> int:
+        """Đồng bộ OT từ Incident (Sự cố) — Khoản ngoài giờ + ngày nghỉ trong khoảng thực hiện."""
+        from app.models import Incident, OvertimeRecord, PersonnelTask
+        from app.services.personnel_task_daily_staffing import load_daily_user_ids_by_task_date
+
+        settings = cls._get_settings()
+        qs = (
+            Incident.objects
+            .filter(execution_start__isnull=False)
+            .select_related('building')
+            .order_by('pk')
+        )
+
+        # Lưới ngày sự cố nằm trên PersonnelTask linked (work_type=incident)
+        linked_pts = list(
+            PersonnelTask.objects
+            .filter(work_type='incident', incident_id__isnull=False)
+            .values_list('id', 'incident_id')
+        )
+        incident_pt_map = {inc_id: pt_id for pt_id, inc_id in linked_pts if inc_id}
+        daily_by_pt = load_daily_user_ids_by_task_date(
+            [pt_id for pt_id, _ in linked_pts]
+        ) if linked_pts else {}
+
+        count = 0
+        for incident in qs.iterator(chunk_size=200):
+            notes_map = (
+                incident.overtime_date_notes
+                if isinstance(incident.overtime_date_notes, dict)
+                else {}
+            )
+            start_dt = cls._to_dt(incident.execution_start)
+            end_dt = cls._to_dt(incident.execution_end) or start_dt
+            has_khoan = cls._notes_have_khoan(notes_map)
+            has_sunday = bool(
+                start_dt and cls._span_has_off_day(start_dt, end_dt, settings, year, month)
+            )
+            if not has_khoan and not has_sunday:
+                marked_off = False
+                for ds in cls._normalize_date_set(incident.overtime_dates):
+                    try:
+                        d = date.fromisoformat(ds)
+                    except ValueError:
+                        continue
+                    if year and month:
+                        ms, me = cls._month_bounds(year, month)
+                        if d < ms or d > me:
+                            continue
+                    if cls._is_off_day(d, settings):
+                        marked_off = True
+                        break
+                if not marked_off:
+                    continue
+
+            if not start_dt:
+                start_dt = cls._to_dt(next(iter(notes_map.keys()), None)) if notes_map else None
+            if not start_dt:
+                continue
+            end_dt = end_dt or start_dt
+
+            emp_ids = cls._extract_user_ids(incident.assigned_user_ids)
+            if incident.leader_id and incident.leader_id not in emp_ids:
+                emp_ids.append(incident.leader_id)
+            emp_ids = cls._filter_ky_thuat_employee_ids(emp_ids)
+
+            pt_id = incident_pt_map.get(incident.pk)
+            day_map = daily_by_pt.get(pt_id) if pt_id else None
+            has_daily = bool(day_map)
+            if not emp_ids and not has_daily:
+                continue
+
+            ky_thuat_daily_ids = None
+            if has_daily:
+                all_daily_uids: set[int] = set()
+                for uids in day_map.values():
+                    all_daily_uids |= set(uids)
+                ky_thuat_daily_ids = set(cls._filter_ky_thuat_employee_ids(list(all_daily_uids)))
+
+            building_name = ''
+            if getattr(incident, 'building', None) is not None:
+                building_name = (incident.building.name or '').strip()
+
+            for day, row_start, row_end, is_sunday, is_after_hours, ot_hours, note_text, gross_hours, break_m in cls._iter_ot_days(
+                start_dt, end_dt, incident.overtime_dates, notes_map,
+                getattr(incident, 'excluded_dates', None),
+                settings, year, month,
+            ):
+                day_emp_ids = cls._employee_ids_for_ot_day(
+                    day, emp_ids, day_map if has_daily else None, ky_thuat_daily_ids,
+                )
+                if not day_emp_ids:
+                    continue
+                for emp_id in day_emp_ids:
+                    if cls._upsert(
+                        employee_id=emp_id,
+                        source_type=OvertimeRecord.SourceType.INCIDENT,
+                        source_id=incident.pk,
+                        source_code=f'INC-{incident.pk}',
+                        building_name=building_name,
+                        work_type='incident',
+                        work_date=day,
+                        row_start=row_start,
+                        row_end=row_end,
+                        ot_hours=ot_hours,
+                        is_sunday=is_sunday,
+                        is_after_hours=is_after_hours,
+                        note=note_text,
+                        gross_hours=gross_hours,
+                        break_minutes=break_m,
+                        seen=seen,
+                        display_seen=display_seen,
+                    ):
+                        count += 1
+
+        logger.info('[OTSync] Incidents: %d records upserted', count)
+        return count
+
+    @classmethod
     def sync_project_tasks(
         cls,
         year: int | None = None,
@@ -1369,8 +1515,13 @@ class OTSyncService:
 
         qs = OvertimeRecord.objects.filter(work_date__year=year, work_date__month=month)
         stale_ids = []
-        for rec in qs.only('id', 'employee_id', 'source_type', 'source_id', 'work_date').iterator():
+        for rec in qs.only(
+            'id', 'employee_id', 'source_type', 'source_id', 'work_date', 'manual_override',
+        ).iterator():
             key = (rec.employee_id, rec.source_type, rec.source_id, rec.work_date)
+            # Giữ bản ghi chỉnh tay kể cả khi nguồn tạm không khớp (tránh mất điều chỉnh)
+            if rec.manual_override:
+                continue
             if key not in keep_keys:
                 stale_ids.append(rec.id)
         if not stale_ids:
@@ -1386,6 +1537,10 @@ class OTSyncService:
         # Gộp task trùng (vd. 2 phiếu bảo trì cùng NV/ngày/công trình) — khớp Lịch công tác
         display_seen: set[tuple] = set()
         result = {
+            # Sự cố trước PT để display_seen ưu tiên nguồn Incident
+            'incidents': cls.sync_incidents(
+                year, month, seen=seen, display_seen=display_seen,
+            ),
             'personnel_tasks': cls.sync_personnel_tasks(
                 year, month, seen=seen, display_seen=display_seen,
             ),
@@ -1403,7 +1558,8 @@ class OTSyncService:
         if year and month:
             result['purged'] = cls._purge_stale(year, month, seen)
         result['total'] = (
-            result['personnel_tasks']
+            result['incidents']
+            + result['personnel_tasks']
             + result['construction_works']
             + result['repairs']
             + result['project_tasks']

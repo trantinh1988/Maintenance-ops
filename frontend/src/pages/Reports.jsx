@@ -889,10 +889,20 @@ const Reports = () => {
                   leader_name: inc.leader_name || null,
                   description: inc.title || inc.error_description || null,
                   daily_staffing: dailyDays.length ? { days: dailyDays } : null,
-                  overtime_dates: [],
-                  overtime_date_notes: {},
-                  excluded_dates: [],
-                  excluded_date_notes: {},
+                  overtime_dates: sanitizeSaturdayOvertimeDates(
+                    inc.overtime_dates || [],
+                    (inc.overtime_date_notes && typeof inc.overtime_date_notes === 'object')
+                      ? inc.overtime_date_notes
+                      : {},
+                    scheduleConfig,
+                  ),
+                  overtime_date_notes: (inc.overtime_date_notes && typeof inc.overtime_date_notes === 'object')
+                    ? inc.overtime_date_notes
+                    : {},
+                  excluded_dates: inc.excluded_dates || [],
+                  excluded_date_notes: (inc.excluded_date_notes && typeof inc.excluded_date_notes === 'object')
+                    ? inc.excluded_date_notes
+                    : {},
                 }
               })
 
@@ -1568,6 +1578,12 @@ const Reports = () => {
               is_overtime: Boolean(r.is_overtime),
               overtime_reason: r.overtime_reason || null,
               overtime_note: r.overtime_note || null,
+              overtime_date_notes: r.overtime_date_notes && typeof r.overtime_date_notes === 'object'
+                ? r.overtime_date_notes
+                : {},
+              source: r.source,
+              source_id: r.source_id,
+              task_id: r.task_id,
               task_refs: [taskRef],
             })
           } else {
@@ -1582,6 +1598,12 @@ const Reports = () => {
             }
             if (r.overtime_note && !existing.overtime_note) {
               existing.overtime_note = r.overtime_note
+            }
+            if (r.overtime_date_notes && typeof r.overtime_date_notes === 'object') {
+              existing.overtime_date_notes = {
+                ...(existing.overtime_date_notes || {}),
+                ...r.overtime_date_notes,
+              }
             }
 
             // gom đợt
@@ -2686,6 +2708,9 @@ const Reports = () => {
         } else if (source === 'repair' && (tr.source_id != null || row.source_id != null)) {
           recordId = tr.source_id ?? row.source_id
           key = `repair:${recordId}`
+        } else if (source === 'incident' && (tr.source_id != null || row.source_id != null)) {
+          recordId = tr.source_id ?? row.source_id
+          key = `incident:${recordId}`
         } else if (source === 'project_task' && (tr.task_id != null || row.task_id != null)) {
           recordId = tr.task_id ?? row.task_id
           key = `project_task:${recordId}`
@@ -2826,6 +2851,11 @@ const Reports = () => {
     if (source === 'repair') {
       const res = await api.get(`/repairs/${id}/`)
       await patchRecord(`/repairs/${id}/`, `/repairs/${id}/`, res?.data)
+      return
+    }
+    if (source === 'incident') {
+      const res = await api.get(`/incidents/${id}/`)
+      await patchRecord(`/incidents/${id}/`, `/incidents/${id}/`, res?.data)
       return
     }
     if (source === 'project_task') {

@@ -109,12 +109,8 @@ export const buildStaffingAntTree = (nodes, wbsNumberMap) => {
   return (nodes || []).map(walk)
 }
 
-/** Chuyển Map(userId -> Set(dateStr)) sang payload days API. */
-export const gridToDaysPayload = (dateColumns, rowUserIds, checkedMap) =>
-  dateColumns.map((workDate) => ({
-    work_date: workDate,
-    user_ids: rowUserIds.filter((uid) => checkedMap.get(uid)?.has(workDate)),
-  }))
+/** @deprecated Dùng gridToDaysPayload từ assignments/staffingUtils (có F/S/C). */
+export { gridToDaysPayload } from '../../assignments/staffingUtils'
 
 /** Tổng hợp KPI nguồn lực từ staffing-plan API (Tab Phân công / nhân công). */
 export const computeResourceSummaryFromStaffingPlan = (plan) => {
@@ -124,28 +120,37 @@ export const computeResourceSummaryFromStaffingPlan = (plan) => {
   const dailyTotals = {}
   let tasksWithDaily = 0
   const dailyUserSets = {}
+  let totalPersonDays = 0
 
   ;(plan.tasks || []).forEach((task) => {
     let summary = task.staffing_summary
     if (!summary || summary.staffing_mode !== 'daily') {
       const dayRows = task.days || []
-      if (!dayRows.some((d) => (d.user_ids || []).length)) return
+      if (!dayRows.some((d) => (d.user_ids || []).length || (d.assignments || []).length)) return
       summary = { staffing_mode: 'daily' }
     }
 
     if (summary.staffing_mode !== 'daily') return
     tasksWithDaily += 1
+    if (summary.total_person_days != null) {
+      totalPersonDays += Number(summary.total_person_days) || 0
+    }
     ;(task.days || []).forEach((day) => {
       if (!day.work_date) return
       if (!dailyUserSets[day.work_date]) dailyUserSets[day.work_date] = new Set()
       ;(day.user_ids || []).forEach((uid) => dailyUserSets[day.work_date].add(uid))
+      if (day.person_days != null && summary.total_person_days == null) {
+        totalPersonDays += Number(day.person_days) || 0
+      }
     })
   })
 
   Object.entries(dailyUserSets).forEach(([d, users]) => {
     dailyTotals[d] = users.size
   })
-  const totalPersonDays = Object.values(dailyUserSets).reduce((s, users) => s + users.size, 0)
+  if (!totalPersonDays) {
+    totalPersonDays = Object.values(dailyUserSets).reduce((s, users) => s + users.size, 0)
+  }
 
   let peakHeadcount = null
   let peakDate = null
@@ -157,7 +162,7 @@ export const computeResourceSummaryFromStaffingPlan = (plan) => {
   })
 
   return {
-    total_person_days: totalPersonDays,
+    total_person_days: Math.round(totalPersonDays * 100) / 100,
     tasks_with_daily_staffing: tasksWithDaily,
     peak_headcount: peakHeadcount,
     peak_date: peakDate,
@@ -217,15 +222,19 @@ export const computeWorkloadByUserFromStaffingPlan = (staffingPlan, tasks = [], 
     if (completedIds.has(taskRow.task_id)) return
     ;(taskRow.days || []).forEach((day) => {
       if (!day.work_date || day.work_date < today) return
-      ;(day.user_ids || []).forEach((uid) => {
+      const items = Array.isArray(day.assignments) && day.assignments.length
+        ? day.assignments
+        : (day.user_ids || []).map((uid) => ({ user_id: uid, shift: 'full' }))
+      items.forEach((item) => {
+        const uid = item.user_id ?? item.id
+        if (uid == null) return
+        const shift = item.shift || 'full'
+        const w = shift === 'am' || shift === 'pm' ? 0.5 : 1
+        counts[uid] = Math.round(((counts[uid] || 0) + w) * 100) / 100
         if (!datesByUser[uid]) datesByUser[uid] = new Set()
         datesByUser[uid].add(day.work_date)
       })
     })
-  })
-
-  Object.entries(datesByUser).forEach(([uid, dates]) => {
-    counts[uid] = dates.size
   })
 
   return counts

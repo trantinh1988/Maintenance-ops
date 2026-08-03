@@ -18,6 +18,7 @@ from app.services.project_task_daily_staffing import (
     _is_work_date_within_task_window,
     _load_assigned_user_ids_by_task,
 )
+from app.services.shift_day_weight import normalize_shift
 
 EXCLUDED_PROJECT_STATUSES = frozenset({'closed', 'cancelled'})
 BUSINESS_HOUR_START = 8
@@ -158,6 +159,7 @@ def build_work_schedule_project_entries(
                 assignments.append({
                     'user_id': row.user_id,
                     'user_name': (u.full_name or u.username) if u else f'User {row.user_id}',
+                    'shift': normalize_shift(getattr(row, 'shift', None)),
                 })
 
             if not assignments:

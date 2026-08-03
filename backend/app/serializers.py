@@ -1087,10 +1087,18 @@ class IncidentSerializer(serializers.ModelSerializer):
             for t in rows
         ]
 
+    overtime_dates = serializers.JSONField(required=False, allow_null=True, default=list)
+    overtime_date_notes = serializers.JSONField(required=False, allow_null=True, default=dict)
+    excluded_dates = serializers.JSONField(required=False, allow_null=True, default=list)
+    excluded_date_notes = serializers.JSONField(required=False, allow_null=True, default=dict)
+
     class Meta:
         model = Incident
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def validate(self, attrs):
+        return _normalize_schedule_json_fields(attrs)
 
     def create(self, validated_data):
         equipment_ids = self.context.get('equipment_ids', [])
@@ -1846,6 +1854,15 @@ class ProjectTaskAssignmentSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class DailyStaffingAssignmentSerializer(serializers.Serializer):
+    user_id = serializers.IntegerField(min_value=1)
+    shift = serializers.ChoiceField(
+        choices=['full', 'am', 'pm'],
+        required=False,
+        default='full',
+    )
+
+
 class DailyStaffingDaySerializer(serializers.Serializer):
     work_date = serializers.DateField()
     user_ids = serializers.ListField(
@@ -1853,6 +1870,11 @@ class DailyStaffingDaySerializer(serializers.Serializer):
         allow_empty=True,
         required=False,
         default=list,
+    )
+    assignments = DailyStaffingAssignmentSerializer(
+        many=True,
+        required=False,
+        allow_empty=True,
     )
 
 
@@ -2856,10 +2878,17 @@ class OvertimeRecordSerializer(serializers.ModelSerializer):
             'building_name', 'work_type', 'work_type_display',
             'work_date', 'ot_start_time', 'ot_end_time',
             'gross_hours', 'break_minutes', 'ot_hours',
-            'is_sunday', 'is_after_hours', 'note',
+            'is_sunday', 'is_after_hours', 'note', 'manual_override',
             'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = [
+            'id', 'employee', 'employee_name',
+            'source_type', 'source_type_display', 'source_id', 'source_code',
+            'building_name', 'work_type', 'work_type_display',
+            'work_date', 'gross_hours', 'ot_hours',
+            'is_sunday', 'is_after_hours',
+            'created_at', 'updated_at',
+        ]
 
     def get_work_type_display(self, obj):
         code = (obj.work_type or '').strip().lower()
@@ -2867,6 +2896,78 @@ class OvertimeRecordSerializer(serializers.ModelSerializer):
             return self.WORK_TYPE_LABELS[code]
         # Fallback theo source_type cũ
         return obj.get_source_type_display() if obj.source_type else ''
+
+    def validate(self, attrs):
+        instance = self.instance
+        if instance is None:
+            return attrs
+
+        t_from = attrs.get('ot_start_time', instance.ot_start_time)
+        t_to = attrs.get('ot_end_time', instance.ot_end_time)
+        break_minutes = attrs.get('break_minutes', instance.break_minutes)
+
+        unlocking_only = (
+            'manual_override' in attrs
+            and attrs.get('manual_override') is False
+            and not any(k in attrs for k in ('ot_start_time', 'ot_end_time', 'break_minutes', 'note'))
+        )
+        if unlocking_only:
+            return attrs
+
+        if not t_from or not t_to:
+            raise serializers.ValidationError({
+                'ot_start_time': 'Cần chọn đủ khoản thời gian ngoài giờ (bắt đầu và kết thúc).',
+            })
+
+        try:
+            break_m = max(0, int(break_minutes or 0))
+        except (TypeError, ValueError):
+            raise serializers.ValidationError({'break_minutes': 'Số phút nghỉ không hợp lệ.'})
+
+        from decimal import Decimal
+        from app.services.hr_services import OTSyncService
+
+        gross = OTSyncService._hours_between(t_from, t_to)
+        if gross <= 0:
+            raise serializers.ValidationError({
+                'ot_end_time': 'Khoản thời gian ngoài giờ không hợp lệ.',
+            })
+        gross_m = OTSyncService._gross_minutes(t_from, t_to)
+        if break_m > gross_m:
+            raise serializers.ValidationError({
+                'break_minutes': 'Thời gian nghỉ không được lớn hơn khoản ngoài giờ.',
+            })
+
+        break_h = Decimal(str(round(break_m / 60, 2)))
+        ot = Decimal(str(round(max(gross - break_h, Decimal('0')), 2)))
+        attrs['_computed_gross_hours'] = gross
+        attrs['_computed_ot_hours'] = ot
+        attrs['break_minutes'] = break_m
+        return attrs
+
+    def update(self, instance, validated_data):
+        computed_gross = validated_data.pop('_computed_gross_hours', None)
+        computed_ot = validated_data.pop('_computed_ot_hours', None)
+        edited_fields = any(
+            f in validated_data for f in ('ot_start_time', 'ot_end_time', 'break_minutes', 'note')
+        )
+
+        for field in ('ot_start_time', 'ot_end_time', 'break_minutes', 'note'):
+            if field in validated_data:
+                setattr(instance, field, validated_data[field])
+
+        if computed_gross is not None:
+            instance.gross_hours = computed_gross
+            instance.ot_hours = computed_ot
+
+        if edited_fields:
+            # Chỉnh giờ/nghỉ/ghi chú → khóa chống sync ghi đè
+            instance.manual_override = True
+        elif 'manual_override' in validated_data:
+            instance.manual_override = bool(validated_data['manual_override'])
+
+        instance.save()
+        return instance
 
 
 # =====================================================

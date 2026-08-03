@@ -2076,7 +2076,7 @@ class StaffAssignmentStatsService:
                     continue
                 uid = int(r.user_id)
                 day_key = r.work_date.isoformat()
-                # ProjectTaskDailyStaffing không có shift; giữ 1.0 / ngày
+                # F=1.0, S/C=0.5 (null → 1.0)
                 w = weight_from_shift(getattr(r, 'shift', None))
                 days_by_user[uid][day_key] = max(
                     float(days_by_user[uid].get(day_key) or 0),

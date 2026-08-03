@@ -65,6 +65,20 @@ export const fetchTaskDailyStaffing = async (taskId, { from, to } = {}) => {
   return getResponseObject(res)
 }
 
+export const fetchProjectTask = async (taskId) => {
+  const res = await api.get(`/project-tasks/${taskId}/`)
+  return getResponseObject(res)
+}
+
+/** Gắn / cập nhật khoản ngoài giờ theo ngày trên ProjectTask (Tab Phân công). */
+export const patchProjectTaskOvertime = async (taskId, { overtime_dates, overtime_date_notes }) => {
+  const res = await api.patch(`/project-tasks/${taskId}/`, {
+    overtime_dates,
+    overtime_date_notes,
+  })
+  return getResponseObject(res)
+}
+
 export const bulkUpdateTaskDailyStaffing = async (taskId, payload) => {
   const res = await api.put(`/project-tasks/${taskId}/daily-staffing/`, payload)
   return getResponseObject(res)

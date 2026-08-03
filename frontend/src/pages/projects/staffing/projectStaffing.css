@@ -232,6 +232,92 @@
   color: #0958d9;
 }
 
+.staffing-date-chip--shift {
+  cursor: default;
+  background: #fff;
+  border-style: dashed;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.staffing-date-chip--shift .assignment-shift-cell {
+  width: 26px;
+  height: 26px;
+}
+
+.staffing-date-ot-header {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  line-height: 1.1;
+  color: inherit;
+  font: inherit;
+}
+
+.staffing-date-ot-header:disabled {
+  cursor: default;
+}
+
+.staffing-date-ot-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #722ed1;
+  background: #f9f0ff;
+  border: 1px solid #d3adf7;
+  border-radius: 4px;
+  padding: 0 3px;
+}
+
+.staffing-date-ot-hint {
+  font-size: 10px;
+  color: #bfbfbf;
+  line-height: 1;
+}
+
+.staffing-date-ot-header.is-ot .staffing-date-ot-hint,
+.staffing-date-ot-header:hover .staffing-date-ot-hint {
+  color: #722ed1;
+}
+
+.staffing-mobile-ot-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 0 8px;
+}
+
+.staffing-date-ot-chip {
+  flex-shrink: 0;
+  min-width: 56px;
+  border-radius: 8px;
+  border: 1px dashed #d9d9d9;
+  background: #fafafa;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  cursor: pointer;
+  color: #595959;
+}
+
+.staffing-date-ot-chip.is-ot {
+  border-style: solid;
+  border-color: #d3adf7;
+  background: #f9f0ff;
+  color: #531dab;
+  font-weight: 700;
+}
+
 .staffing-mobile-add-user {
   padding-top: 4px;
 }

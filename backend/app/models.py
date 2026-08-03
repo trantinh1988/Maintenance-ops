@@ -784,6 +784,28 @@ class Incident(models.Model):
         help_text='Pool nhân viên được phân công (id), phục vụ lưới ngày / list',
     )
 
+    # Lịch công tác — ngoài giờ (OT)
+    overtime_dates = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Ngày ghi nhận ngoài giờ trên Lịch công tác, ví dụ: ["2026-08-01"]',
+    )
+    overtime_date_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Ghi chú ngoài giờ theo ngày (key YYYY-MM-DD, value text/object Khoản OT)',
+    )
+    excluded_dates = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Ngày tạm ngưng trên Lịch công tác, ví dụ: ["2026-08-02"]',
+    )
+    excluded_date_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Ghi chú tạm ngưng theo ngày (key YYYY-MM-DD)',
+    )
+
     # Bước 3 — Kết quả
     customer_confirmation_pdf = models.FileField(
         upload_to='incidents/confirmations/',
@@ -1328,6 +1350,15 @@ class ProjectTaskAssignment(models.Model):
 # PROJECT TASK DAILY STAFFING – Phân công nhân sự theo ngày (Tab Phân công)
 # =====================================================
 class ProjectTaskDailyStaffing(models.Model):
+    SHIFT_FULL = 'full'
+    SHIFT_AM = 'am'
+    SHIFT_PM = 'pm'
+    SHIFT_CHOICES = [
+        (SHIFT_FULL, 'Full'),
+        (SHIFT_AM, 'Sáng'),
+        (SHIFT_PM, 'Chiều'),
+    ]
+
     task = models.ForeignKey(
         ProjectTask,
         on_delete=models.CASCADE,
@@ -1339,6 +1370,13 @@ class ProjectTaskDailyStaffing(models.Model):
         related_name='project_task_daily_staffing',
     )
     work_date = models.DateField(db_index=True, help_text='Ngày làm việc trên công việc')
+    shift = models.CharField(
+        max_length=8,
+        choices=SHIFT_CHOICES,
+        default=SHIFT_FULL,
+        db_index=True,
+        help_text='Ca làm: full=1.0, am/pm=0.5',
+    )
     notes = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -3135,6 +3173,7 @@ class OvertimeRecord(models.Model):
 
     class SourceType(models.TextChoices):
         MAINTENANCE  = 'MAINTENANCE',  'Bảo trì'
+        INCIDENT     = 'INCIDENT',     'Sự cố'
         CONSTRUCTION = 'CONSTRUCTION', 'Thi công'
         REPAIR       = 'REPAIR',       'Sửa chữa'
         PROJECT_TASK = 'PROJECT_TASK', 'Công việc dự án'
@@ -3166,6 +3205,11 @@ class OvertimeRecord(models.Model):
     is_sunday      = models.BooleanField(default=False, db_index=True, help_text='Rơi vào Chủ Nhật')
     is_after_hours = models.BooleanField(default=False, help_text='Sau giờ hành chính (>17:00)')
     note           = models.TextField(blank=True, null=True)
+    manual_override = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text='Đã chỉnh tay trên Tab Ngoài giờ — sync từ Lịch công tác không ghi đè.',
+    )
     created_at     = models.DateTimeField(auto_now_add=True)
     updated_at     = models.DateTimeField(auto_now=True)
 
