@@ -15,6 +15,7 @@ import {
   EditOutlined,
   HomeOutlined,
   PaperClipOutlined,
+  PlayCircleOutlined,
   SafetyCertificateOutlined,
   TeamOutlined,
   ToolOutlined,
@@ -23,10 +24,11 @@ import {
 import dayjs from 'dayjs'
 import {
   CONSTRUCTION_STATUS_BORDER_COLORS,
-  canCompleteConstructionWork,
+  canAdvanceConstructionStatus,
   canMutateConstructionWork,
   collectEmployeeNames,
   formatEmployeeCountLabel,
+  getConstructionStatusAdvanceMeta,
   getConstructionStatusColor,
   getConstructionStatusLabel,
   getConstructionTimelineColor,
@@ -46,30 +48,35 @@ const formatMetaDate = (value, full = false) => {
   return dayjs(value).format(full ? DATE_FULL : DATE_SHORT)
 }
 
-const CompleteConfirmButton = ({ work, onComplete, compact = false }) => (
-  <Popconfirm
-    title="Xác nhận hoàn thành"
-    description="Đánh dấu công việc thi công này là hoàn thành?"
-    onConfirm={() => onComplete?.(work)}
-    okText="Hoàn thành"
-    cancelText="Hủy"
-  >
-    {compact ? (
-      <Tooltip title="Xác nhận hoàn thành">
-        <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: '#52c41a' }} />
-      </Tooltip>
-    ) : (
-      <Button type="text" size="small" icon={<CheckOutlined />} style={{ color: '#52c41a', fontWeight: 600 }}>
-        Hoàn thành
-      </Button>
-    )}
-  </Popconfirm>
-)
+const AdvanceStatusButton = ({ work, onComplete, compact = false }) => {
+  const meta = getConstructionStatusAdvanceMeta(work?.status)
+  if (!meta) return null
+  const icon = work.status === 'pending' ? <PlayCircleOutlined /> : <CheckOutlined />
+  return (
+    <Popconfirm
+      title={meta.title}
+      description={meta.description}
+      onConfirm={() => onComplete?.(work)}
+      okText={meta.okText}
+      cancelText="Hủy"
+    >
+      {compact ? (
+        <Tooltip title={meta.tooltip}>
+          <Button type="text" size="small" icon={icon} style={{ color: meta.color }} />
+        </Tooltip>
+      ) : (
+        <Button type="text" size="small" icon={icon} style={{ color: meta.color, fontWeight: 600 }}>
+          {meta.okText}
+        </Button>
+      )}
+    </Popconfirm>
+  )
+}
 
 const MobileActions = ({
   work,
   canDelete,
-  canComplete,
+  canAdvance,
   canMutate,
   onEdit,
   onDelete,
@@ -81,7 +88,7 @@ const MobileActions = ({
   if (compact) {
     return (
       <div className="cw-mobile-row-actions">
-        {canComplete && <CompleteConfirmButton work={work} onComplete={onComplete} compact />}
+        {canAdvance && <AdvanceStatusButton work={work} onComplete={onComplete} compact />}
         {canMutate && (
           <Tooltip title="Chỉnh sửa">
             <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit(work)} />
@@ -103,7 +110,7 @@ const MobileActions = ({
 
   return (
     <div className="cw-mobile-card-actions">
-      {canComplete && <CompleteConfirmButton work={work} onComplete={onComplete} />}
+      {canAdvance && <AdvanceStatusButton work={work} onComplete={onComplete} />}
       {work.file_count > 0 && (
         <Button
           type="text"
@@ -147,7 +154,7 @@ const MobileConstructionWorkCard = ({
   work,
   users,
   canDelete,
-  canComplete,
+  canAdvance,
   canMutate,
   onView,
   onEdit,
@@ -254,7 +261,7 @@ const MobileConstructionWorkCard = ({
       <MobileActions
         work={work}
         canDelete={canDelete}
-        canComplete={canComplete}
+        canAdvance={canAdvance}
         canMutate={canMutate}
         onEdit={onEdit}
         onDelete={onDelete}
@@ -270,7 +277,7 @@ const MobileConstructionWorkListRow = ({
   work,
   users,
   canDelete,
-  canComplete,
+  canAdvance,
   canMutate,
   onView,
   onEdit,
@@ -331,7 +338,7 @@ const MobileConstructionWorkListRow = ({
       <MobileActions
         work={work}
         canDelete={canDelete}
-        canComplete={canComplete}
+        canAdvance={canAdvance}
         canMutate={canMutate}
         onEdit={onEdit}
         onDelete={onDelete}
@@ -407,7 +414,7 @@ const ConstructionWorkMobileList = ({
             work={work}
             users={users}
             canDelete={canDelete}
-            canComplete={canCompleteConstructionWork(work, { canEdit })}
+            canAdvance={canAdvanceConstructionStatus(work, { canEdit })}
             canMutate={canMutateConstructionWork(work, {
               canEdit,
               canDelete,

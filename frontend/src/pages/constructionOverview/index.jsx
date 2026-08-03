@@ -17,6 +17,10 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import StatusDonutChart from './components/StatusDonutChart'
 import StatusBarChart from './components/StatusBarChart'
 import OverviewStatCard from './components/OverviewStatCard'
+import {
+  ConstructionAttentionLists,
+  ProjectAttentionLists,
+} from './components/AttentionLists'
 import { useConstructionOverview } from './hooks/useConstructionOverview'
 import './constructionOverview.css'
 
@@ -59,8 +63,9 @@ const CONSTRUCTION_CARD_DEFS = [
     title: 'Chuyển BH',
     color: '#13c2c2',
     icon: SafetyCertificateOutlined,
-    status: 'completed',
+    status: null,
     valueKey: 'converted_to_warranty',
+    filter: 'converted_to_warranty',
   },
 ]
 
@@ -100,20 +105,22 @@ function OverviewPanel({
   title,
   icon: Icon,
   cards,
+  opsCards,
   chartItems,
   centerLabel,
   centerValue,
   loading,
   onOpenList,
   onCardClick,
-  extraStat,
+  attention,
   statsCols,
+  opsCols,
   isMobile = false,
 }) {
   return (
     <Card
       size="small"
-      className={`construction-overview-section glass${isMobile ? ' is-mobile' : ''}`}
+      className={`construction-overview-section glass is-scrollable${isMobile ? ' is-mobile' : ''}`}
       title={
         <Space size={6}>
           <Icon />
@@ -127,7 +134,7 @@ function OverviewPanel({
       }
     >
       <Spin spinning={loading}>
-        <div className="construction-overview-panel-body">
+        <div className="construction-overview-panel-body is-scrollable">
           <div
             className={`construction-overview-stats${statsCols ? ` is-row-${statsCols}` : ''}${isMobile ? ' is-mobile' : ''}`}
           >
@@ -139,25 +146,45 @@ function OverviewPanel({
                 color={card.color}
                 icon={card.icon}
                 compact={isMobile}
-                onClick={() => onCardClick(card.status)}
+                onClick={() => onCardClick?.(card)}
               />
             ))}
-            {extraStat}
           </div>
-          <div className="construction-overview-charts">
+
+          {opsCards?.length > 0 && (
+            <div
+              className={`construction-overview-stats is-ops${opsCols ? ` is-row-${opsCols}` : ''}${isMobile ? ' is-mobile' : ''}`}
+            >
+              {opsCards.map((card) => (
+                <OverviewStatCard
+                  key={card.key}
+                  title={card.title}
+                  value={card.value}
+                  color={card.color}
+                  icon={card.icon}
+                  compact
+                  onClick={card.onClick}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="construction-overview-charts is-fixed">
             <div className={`construction-overview-chart-box is-combined${isMobile ? ' is-mobile' : ''}`}>
               <StatusDonutChart
                 items={chartItems}
-                size={isMobile ? 140 : 200}
-                thickness={isMobile ? 16 : 22}
+                size={isMobile ? 120 : 160}
+                thickness={isMobile ? 14 : 18}
                 centerLabel={centerLabel}
                 centerValue={centerValue}
-                fillHeight={!isMobile}
+                fillHeight={false}
                 stackedLegend={isMobile}
               />
-              <StatusBarChart items={chartItems} fillHeight={!isMobile} />
+              <StatusBarChart items={chartItems} fillHeight={false} />
             </div>
           </div>
+
+          {attention}
         </div>
       </Spin>
     </Card>
@@ -195,11 +222,21 @@ const ConstructionOverviewPage = () => {
     navigate(qs ? `/projects?${qs}` : '/projects')
   }
 
-  const goConstruction = (status) => {
+  const goProjectDetail = (projectId) => {
+    if (!projectId) return
+    navigate(`/projects/${projectId}`)
+  }
+
+  const goConstruction = ({ status = null, id = null, convertedToWarranty = false } = {}) => {
     const params = new URLSearchParams()
     if (year) params.set('operating_year', String(year))
     if (month) params.set('month', String(month))
-    if (status) params.set('status', status)
+    if (convertedToWarranty) {
+      params.set('converted_to_warranty', 'true')
+    } else if (status) {
+      params.set('status', status)
+    }
+    if (id) params.set('id', String(id))
     const qs = params.toString()
     navigate(qs ? `/assignments/construction?${qs}` : '/assignments/construction')
   }
@@ -235,7 +272,7 @@ const ConstructionOverviewPage = () => {
   const bothPanels = canViewProjects && canViewConstruction
 
   return (
-    <div className={`construction-overview-page fade-in${isMobile ? ' is-mobile' : ''}`}>
+    <div className={`construction-overview-page fade-in is-scrollable${isMobile ? ' is-mobile' : ''}`}>
       <div className={`construction-overview-toolbar${isMobile ? ' is-mobile' : ''}`}>
         <Text strong className="construction-overview-title">
           Tổng quan công trình
@@ -278,7 +315,7 @@ const ConstructionOverviewPage = () => {
         </Card>
       )}
 
-      <div className={`construction-overview-panels${bothPanels ? ' is-stacked' : ''}${isMobile ? ' is-mobile' : ''}`}>
+      <div className={`construction-overview-panels is-scrollable${bothPanels ? ' is-stacked' : ''}${isMobile ? ' is-mobile' : ''}`}>
         {canViewProjects && (
           <OverviewPanel
             title="Dự án"
@@ -289,9 +326,20 @@ const ConstructionOverviewPage = () => {
             centerValue={projectKpi?.total_projects ?? 0}
             loading={loading}
             onOpenList={() => goProjects(null)}
-            onCardClick={goProjects}
+            onCardClick={(card) => goProjects(card.status)}
             statsCols={7}
             isMobile={isMobile}
+            attention={(
+              <ProjectAttentionLists
+                attention={projectKpi?.attention}
+                isMobile={isMobile}
+                onViewBehind={() => goProjects('behind_schedule')}
+                onViewEndingSoon={() => goProjects('in_progress')}
+                onViewOverdueTasks={() => goProjects('behind_schedule')}
+                onProjectClick={(item) => goProjectDetail(item.id)}
+                onOverdueTaskClick={(item) => goProjectDetail(item.project_id)}
+              />
+            )}
           />
         )}
 
@@ -304,10 +352,26 @@ const ConstructionOverviewPage = () => {
             centerLabel="Hạng mục"
             centerValue={constructionKpi?.total ?? 0}
             loading={loading}
-            onOpenList={() => goConstruction(null)}
-            onCardClick={goConstruction}
+            onOpenList={() => goConstruction()}
+            onCardClick={(card) => {
+              if (card.filter === 'converted_to_warranty' || card.key === 'converted_to_warranty') {
+                goConstruction({ convertedToWarranty: true })
+                return
+              }
+              goConstruction({ status: card.status })
+            }}
             statsCols={6}
             isMobile={isMobile}
+            attention={(
+              <ConstructionAttentionLists
+                attention={constructionKpi?.attention}
+                isMobile={isMobile}
+                onViewOverdue={() => goConstruction({ status: 'in_progress' })}
+                onViewEndingSoon={() => goConstruction({ status: 'in_progress' })}
+                onViewNoEnd={() => goConstruction({ status: 'in_progress' })}
+                onItemClick={(item) => goConstruction({ status: item.status, id: item.id })}
+              />
+            )}
           />
         )}
       </div>

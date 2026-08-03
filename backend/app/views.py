@@ -5235,7 +5235,13 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):
-        """KPI tổng hợp toàn bộ module dự án"""
+        """KPI tổng hợp toàn bộ module dự án (+ attention lists cho Tổng quan)."""
+        from app.services.construction_overview_kpi import (
+            behind_schedule_project_qs,
+            build_project_attention,
+            ending_soon_project_qs,
+            sum_project_person_days,
+        )
         from app.services.project_access import filter_projects_queryset_for_user
 
         today = date.today()
@@ -5283,19 +5289,24 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         completion_rate = round((completed_tasks / total_tasks * 100), 1) if total_tasks else 0.0
         avg_progress = projects_qs.aggregate(avg=Avg('overall_progress'))['avg'] or 0
 
-        from app.services.project_planned_progress import SCHEDULE_STATUS_THRESHOLD
-        behind_schedule_count = projects_qs.annotate(
-            _tasks_overdue_open=Count(
-                'tasks',
-                filter=Q(tasks__due_date__lt=today) & ~Q(tasks__status='completed'),
-                distinct=True,
-            ),
-        ).filter(
-            ~Q(status='planning'),
-            Q(overall_progress__lt=100),
-            overall_progress__lt=F('planned_progress') - SCHEDULE_STATUS_THRESHOLD,
-            _tasks_overdue_open__gt=0,
-        ).count()
+        behind_schedule_count = behind_schedule_project_qs(projects_qs, today).count()
+        ending_soon_count = ending_soon_project_qs(projects_qs, today).count()
+
+        total_person_days = 0.0
+        try:
+            total_person_days = sum_project_person_days(project_ids)
+        except Exception as exc:
+            logger.error('[ProjectViewSet.kpi_summary] person-days failed: %s', exc)
+
+        attention = {
+            'behind_schedule': [],
+            'overdue_tasks': [],
+            'ending_soon': [],
+        }
+        try:
+            attention = build_project_attention(projects_qs, project_ids, today)
+        except Exception as exc:
+            logger.error('[ProjectViewSet.kpi_summary] attention failed: %s', exc)
 
         by_status = {}
         for row in projects_qs.values('status').annotate(count=Count('id')):
@@ -5312,9 +5323,11 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             'completion_rate': completion_rate,
             'avg_progress': round(float(avg_progress), 1),
             'behind_schedule_count': behind_schedule_count,
+            'ending_soon_count': ending_soon_count,
+            'total_person_days': total_person_days,
             'by_status': by_status,
+            'attention': attention,
         })
-
     @action(detail=False, methods=['get'])
     def workload(self, request):
         """Khối lượng công việc theo nhân sự (task chưa hoàn thành)"""
@@ -10947,6 +10960,14 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             except (ValueError, TypeError):
                 pass
 
+        converted_raw = self.request.query_params.get('converted_to_warranty')
+        if converted_raw not in (None, ''):
+            val = str(converted_raw).strip().lower()
+            if val in ('1', 'true', 'yes'):
+                queryset = queryset.filter(converted_to_warranty=True)
+            elif val in ('0', 'false', 'no'):
+                queryset = queryset.filter(converted_to_warranty=False)
+
         # Chuông thông báo: lọc theo thời điểm tạo + sort mới nhất trước
         # (tránh miss bản ghi mới vì list mặc định sort theo trạng thái)
         created_after = _parse_created_after_param(self.request.query_params.get('created_after'))
@@ -10957,7 +10978,11 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):
-        """KPI tổng hợp Hạng mục nhỏ (ConstructionWork) — chỉ đếm, không đổi nghiệp vụ list."""
+        """KPI tổng hợp Hạng mục nhỏ (ConstructionWork) + attention lists cho Tổng quan."""
+        from app.services.construction_overview_kpi import (
+            build_construction_attention,
+            sum_construction_person_days,
+        )
         from app.services.construction_work_access import filter_construction_works_queryset_for_user
 
         qs = filter_construction_works_queryset_for_user(ConstructionWork.objects.all(), request.user)
@@ -10982,16 +11007,47 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         for row in qs.values('status').annotate(count=Count('id')):
             by_status[row['status'] or 'pending'] = row['count']
 
+        total = qs.count()
+        completed = by_status.get('completed', 0)
+        cancelled = by_status.get('cancelled', 0)
+        denom = max(total - cancelled, 0)
+        completion_rate = round((completed / denom * 100), 1) if denom else 0.0
+
+        work_ids = list(qs.values_list('id', flat=True))
+        total_person_days = 0.0
+        try:
+            total_person_days = sum_construction_person_days(work_ids)
+        except Exception as exc:
+            logger.error('[ConstructionWorkViewSet.kpi_summary] person-days failed: %s', exc)
+
+        overdue_count = 0
+        ending_soon_count = 0
+        active_without_end_count = 0
+        attention = {'overdue': [], 'ending_soon': [], 'no_end_date': []}
+        try:
+            cw_extra = build_construction_attention(qs)
+            overdue_count = cw_extra['overdue_count']
+            ending_soon_count = cw_extra['ending_soon_count']
+            active_without_end_count = cw_extra['active_without_end_count']
+            attention = cw_extra['attention']
+        except Exception as exc:
+            logger.error('[ConstructionWorkViewSet.kpi_summary] attention failed: %s', exc)
+
         return Response({
-            'total': qs.count(),
+            'total': total,
             'pending': by_status.get('pending', 0),
             'in_progress': by_status.get('in_progress', 0),
-            'completed': by_status.get('completed', 0),
-            'cancelled': by_status.get('cancelled', 0),
+            'completed': completed,
+            'cancelled': cancelled,
             'converted_to_warranty': qs.filter(converted_to_warranty=True).count(),
             'by_status': by_status,
+            'completion_rate': completion_rate,
+            'overdue_count': overdue_count,
+            'ending_soon_count': ending_soon_count,
+            'active_without_end_count': active_without_end_count,
+            'total_person_days': total_person_days,
+            'attention': attention,
         })
-
     def create(self, request, *args, **kwargs):
         """Create construction work with multiple employee assignments"""
         from app.services.project_access import is_project_manager_role

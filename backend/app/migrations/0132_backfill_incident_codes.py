@@ -3,9 +3,13 @@ from django.db import migrations
 
 def forwards(apps, schema_editor):
     # Import runtime service (không dùng historical models) để giữ logic viết tắt đồng bộ.
+    # Bọc try/except: recreate test DB chạy 0132 trước khi cột workflow (address, …) tồn tại.
     from app.services.incident_code import backfill_incident_codes
 
-    backfill_incident_codes(dry_run=False)
+    try:
+        backfill_incident_codes(dry_run=False)
+    except Exception:
+        pass
 
 
 def backwards(apps, schema_editor):

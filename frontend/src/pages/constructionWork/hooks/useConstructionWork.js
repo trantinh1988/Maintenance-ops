@@ -12,7 +12,11 @@ import {
   useSystemTypes,
   OPERATING_YEAR_STORAGE_KEY,
 } from '../../Maintenance/hooks'
-import { countByStatus, sortConstructionWorks } from '../../../utils/constructionWorkDisplayUtils'
+import {
+  countByStatus,
+  getConstructionStatusAdvanceMeta,
+  sortConstructionWorks,
+} from '../../../utils/constructionWorkDisplayUtils'
 import {
   exportConstructionWorkExcel,
   exportConstructionWorkPDF,
@@ -76,9 +80,13 @@ const getInitialFilters = () => {
     const overviewMonth =
       Number.isFinite(monthRaw) && monthRaw >= 1 && monthRaw <= 12 ? monthRaw : null
     const search = params.get('search')
+    const convertedRaw = params.get('converted_to_warranty')
+    const convertedToWarranty =
+      convertedRaw != null && ['1', 'true', 'yes'].includes(String(convertedRaw).toLowerCase())
     return {
       ...INITIAL_FILTERS,
-      status: status || null,
+      status: convertedToWarranty ? null : (status || null),
+      converted_to_warranty: convertedToWarranty || null,
       overviewMonth,
       keyword: search || null,
     }
@@ -93,6 +101,7 @@ const INITIAL_FILTERS = {
   filterMonth: null,
   keyword: null,
   status: null,
+  converted_to_warranty: null,
   leader: null,
   overviewMonth: null,
 }
@@ -108,6 +117,7 @@ function buildConstructionWorkQueryParams(filters, activeOperatingYear) {
 
   if (filters.keyword) params.search = filters.keyword
   if (filters.status) params.status = filters.status
+  if (filters.converted_to_warranty) params.converted_to_warranty = 'true'
   if (filters.leader) params.leader = filters.leader
 
   const hasDayFilter = filters.dateMode === 'day' && filters.filterDate
@@ -288,10 +298,10 @@ export function useConstructionWork() {
       setConstructionWorks(data)
       setPagination((prev) => ({ ...prev, current: 1 }))
 
-      // Đếm theo status trên cùng bộ lọc (trừ status) để card thống kê không về 0 khi đang lọc
-      if (filters.status) {
+      // Đếm theo status trên cùng bộ lọc (trừ status / chuyển BH) để card thống kê không về 0 khi đang lọc
+      if (filters.status || filters.converted_to_warranty) {
         const countParams = buildConstructionWorkQueryParams(
-          { ...filters, status: null },
+          { ...filters, status: null, converted_to_warranty: null },
           activeOperatingYear
         )
         const countData = await getAllPaginatedData('/construction-works/', countParams)
@@ -510,24 +520,28 @@ export function useConstructionWork() {
     }
   }
 
-  const handleComplete = async (record) => {
+  const handleAdvanceStatus = async (record) => {
     if (!record?.id) return
-    if (record.status !== 'in_progress' && record.status !== 'pending') return
+    const meta = getConstructionStatusAdvanceMeta(record.status)
+    if (!meta?.nextStatus) return
     try {
-      await api.patch(`/construction-works/${record.id}/`, { status: 'completed' })
-      message.success('Đã xác nhận hoàn thành công việc thi công')
+      await api.patch(`/construction-works/${record.id}/`, { status: meta.nextStatus })
+      message.success(meta.successMessage)
       await refreshAfterMutation()
     } catch (error) {
-      console.error('[ConstructionWork] Error completing work:', error)
+      console.error('[ConstructionWork] Error advancing status:', error)
       const errorDetail =
         error.response?.data?.detail ||
         (typeof error.response?.data === 'string'
           ? error.response.data
           : JSON.stringify(error.response?.data)) ||
         'Lỗi không xác định'
-      message.error(`Lỗi khi xác nhận hoàn thành: ${errorDetail}`)
+      message.error(`Lỗi khi chuyển trạng thái: ${errorDetail}`)
     }
   }
+
+  /** Alias: hoàn thành / chuyển bước trạng thái từ cột thao tác */
+  const handleComplete = handleAdvanceStatus
 
   const openWarrantyModal = async (record) => {
     if (!record || record.status !== 'completed' || record.converted_to_warranty) return
@@ -628,12 +642,49 @@ export function useConstructionWork() {
     }
   }
 
-  // Deep-link: /assignments/construction?id=123 → mở view modal + lọc đúng 1 hạng mục
+  // Deep-link từ Tổng quan / chuông: status, converted_to_warranty, id, search
   useEffect(() => {
     const searchQ = searchParams.get('search')
-    if (searchQ) {
-      setFilters((prev) => (prev.keyword === searchQ ? prev : { ...prev, keyword: searchQ }))
+    const statusQ = searchParams.get('status')
+    const convertedRaw = searchParams.get('converted_to_warranty')
+    const convertedToWarranty =
+      convertedRaw != null && ['1', 'true', 'yes'].includes(String(convertedRaw).toLowerCase())
+    const monthRaw = parseInt(searchParams.get('month'), 10)
+    const overviewMonth =
+      Number.isFinite(monthRaw) && monthRaw >= 1 && monthRaw <= 12 ? monthRaw : undefined
+
+    const hasListFilters =
+      searchQ != null ||
+      statusQ != null ||
+      convertedRaw != null ||
+      overviewMonth !== undefined
+
+    if (hasListFilters) {
+      setFilters((prev) => {
+        const next = { ...prev }
+        let changed = false
+        if (searchQ != null && prev.keyword !== searchQ) {
+          next.keyword = searchQ
+          changed = true
+        }
+        if (convertedToWarranty && !prev.converted_to_warranty) {
+          next.converted_to_warranty = true
+          next.status = null
+          changed = true
+        } else if (!convertedToWarranty && statusQ != null && prev.status !== statusQ) {
+          next.status = statusQ
+          next.converted_to_warranty = null
+          changed = true
+        }
+        if (overviewMonth !== undefined && prev.overviewMonth !== overviewMonth) {
+          next.overviewMonth = overviewMonth
+          changed = true
+        }
+        if (changed && prev.focus_id != null) next.focus_id = null
+        return changed ? next : prev
+      })
     }
+
     const raw = searchParams.get('id')
     if (!raw) {
       deepLinkHandledRef.current = null
@@ -650,6 +701,7 @@ export function useConstructionWork() {
       filterDate: null,
       filterMonth: null,
       status: null,
+      converted_to_warranty: null,
     }))
     handleView({ id })
     const next = new URLSearchParams(searchParams)
@@ -794,6 +846,9 @@ export function useConstructionWork() {
         if (value === 'day') next.filterMonth = null
         if (value === 'month') next.filterDate = null
       }
+      if (key === 'status') {
+        next.converted_to_warranty = null
+      }
       // Đổi bộ lọc thủ công → bỏ pin FAB
       if (key !== 'focus_id' && prev.focus_id != null) {
         next.focus_id = null
@@ -808,6 +863,7 @@ export function useConstructionWork() {
       const next = {
         ...prev,
         status: prev.status === statusKey ? null : statusKey,
+        converted_to_warranty: null,
       }
       if (prev.focus_id != null) next.focus_id = null
       return next
@@ -903,6 +959,7 @@ export function useConstructionWork() {
     handleEdit,
     handleDelete,
     handleComplete,
+    handleAdvanceStatus,
     openWarrantyModal,
     handleConvertToWarranty,
     closeWarrantyModal,

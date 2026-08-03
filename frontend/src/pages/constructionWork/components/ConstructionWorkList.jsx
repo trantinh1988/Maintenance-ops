@@ -9,6 +9,7 @@ import {
   TeamOutlined,
   CheckCircleFilled,
   CheckOutlined,
+  PlayCircleOutlined,
   SafetyCertificateOutlined,
   PaperClipOutlined,
 } from '@ant-design/icons'
@@ -17,8 +18,9 @@ import {
   collectEmployeeNames,
   formatDateRange,
   formatEmployeeCountLabel,
-  canCompleteConstructionWork,
+  canAdvanceConstructionStatus,
   canMutateConstructionWork,
+  getConstructionStatusAdvanceMeta,
   getConstructionStatusColor,
   getConstructionStatusLabel,
   getConstructionTimelineColor,
@@ -268,22 +270,31 @@ const ConstructionWorkList = ({
         width: 148,
         fixed: 'right',
         align: 'center',
-        render: (_, record) => (
+        render: (_, record) => {
+          const advanceMeta = getConstructionStatusAdvanceMeta(record.status)
+          const canAdvance = canAdvanceConstructionStatus(record, { canEdit })
+          return (
           <Space size={0}>
-            {canCompleteConstructionWork(record, { canEdit }) && (
+            {canAdvance && advanceMeta && (
               <Popconfirm
-                title="Xác nhận hoàn thành"
-                description="Đánh dấu công việc thi công này là hoàn thành?"
+                title={advanceMeta.title}
+                description={advanceMeta.description}
                 onConfirm={() => onComplete?.(record)}
-                okText="Hoàn thành"
+                okText={advanceMeta.okText}
                 cancelText="Hủy"
               >
-                <Tooltip title="Hoàn thành">
+                <Tooltip title={advanceMeta.tooltip}>
                   <Button
                     type="link"
                     size="small"
-                    icon={<CheckOutlined />}
-                    style={{ color: '#52c41a' }}
+                    icon={
+                      record.status === 'pending' ? (
+                        <PlayCircleOutlined />
+                      ) : (
+                        <CheckOutlined />
+                      )
+                    }
+                    style={{ color: advanceMeta.color }}
                   />
                 </Tooltip>
               </Popconfirm>
@@ -320,7 +331,8 @@ const ConstructionWorkList = ({
               </Popconfirm>
             )}
           </Space>
-        ),
+          )
+        },
       },
     ],
     [users, pagination.current, pagination.pageSize, onView, onEdit, onDelete, onComplete, onConvertToWarranty, onOpenDocuments, canEdit, canDelete, isPm]

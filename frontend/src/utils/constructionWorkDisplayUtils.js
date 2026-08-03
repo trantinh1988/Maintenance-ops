@@ -302,8 +302,48 @@ export function canMutateConstructionWork(
   return true
 }
 
-/** Cho phép xác nhận hoàn thành khi còn pending / in_progress */
-export function canCompleteConstructionWork(work, { canEdit = true } = {}) {
+/** Luồng chuyển trạng thái nhanh: Chưa bắt đầu → Đang thực hiện → Hoàn thành */
+export const CONSTRUCTION_STATUS_ADVANCE = {
+  pending: 'in_progress',
+  in_progress: 'completed',
+}
+
+export function getNextConstructionStatus(status) {
+  return CONSTRUCTION_STATUS_ADVANCE[status] || null
+}
+
+/** Cho phép chuyển trạng thái khi còn pending / in_progress (không gắn với đã hoàn thành) */
+export function canAdvanceConstructionStatus(work, { canEdit = true } = {}) {
   if (!canEdit || !work) return false
-  return work.status === 'pending' || work.status === 'in_progress'
+  return Boolean(getNextConstructionStatus(work.status))
+}
+
+export function canCompleteConstructionWork(work, opts) {
+  return canAdvanceConstructionStatus(work, opts)
+}
+
+export function getConstructionStatusAdvanceMeta(status) {
+  if (status === 'pending') {
+    return {
+      nextStatus: 'in_progress',
+      title: 'Bắt đầu thực hiện',
+      description: 'Chuyển công việc sang trạng thái Đang thực hiện?',
+      okText: 'Bắt đầu',
+      tooltip: 'Chuyển sang Đang thực hiện',
+      successMessage: 'Đã chuyển sang Đang thực hiện',
+      color: '#1677ff',
+    }
+  }
+  if (status === 'in_progress') {
+    return {
+      nextStatus: 'completed',
+      title: 'Xác nhận hoàn thành',
+      description: 'Đánh dấu công việc thi công này là hoàn thành?',
+      okText: 'Hoàn thành',
+      tooltip: 'Hoàn thành',
+      successMessage: 'Đã xác nhận hoàn thành công việc thi công',
+      color: '#52c41a',
+    }
+  }
+  return null
 }
