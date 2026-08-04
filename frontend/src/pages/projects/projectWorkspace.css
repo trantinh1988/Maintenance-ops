@@ -1182,8 +1182,10 @@
 
 @media (max-width: 768px) {
   .project-workspace {
-    height: calc(100vh - 180px);
-    min-height: 360px;
+    height: auto;
+    min-height: 0;
+    border: none;
+    background: transparent;
   }
 }
 
@@ -1275,6 +1277,22 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+@media (max-width: 768px) {
+  /* Full-page scroll like Phân công — no inset frame / nested pane */
+  .project-mobile-workspace {
+    height: auto;
+    overflow: visible;
+    padding: 0 0 24px;
+    background: transparent;
+  }
+
+  .project-mobile-node-list {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+  }
 }
 
 .project-mobile-node-list-virtual {

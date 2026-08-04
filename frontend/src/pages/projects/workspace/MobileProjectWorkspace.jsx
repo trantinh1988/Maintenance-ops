@@ -987,7 +987,7 @@ const MobileProjectWorkspace = ({
         {activeNodeTypeLabel && <Tag color="geekblue">{activeNodeTypeLabel}</Tag>}
       </div>
 
-      <div ref={nodeListRef} className="project-mobile-node-list" style={{ overflow: 'auto' }}>
+      <div ref={nodeListRef} className="project-mobile-node-list">
         <MobileProgressTree
           ref={progressTreeRef}
           nodes={filteredNodes}
