@@ -3,7 +3,6 @@ import {
   Button,
   Drawer,
   Empty,
-  FloatButton,
   Input,
   InputNumber,
   Popconfirm,
@@ -1000,43 +999,6 @@ const MobileProjectWorkspace = ({
           onSelectNode={setActiveNode}
         />
       </div>
-
-      {(access?.canEditProject || access?.role === 'member') && (
-        <FloatButton.Group
-          trigger="click"
-          type="primary"
-          className="mobile-workspace-fab-group"
-          icon={<PlusOutlined />}
-        >
-          <FloatButton tooltip={contextAddLabel} icon={<PlusOutlined />} onClick={handleContextAdd} />
-          {activeNode && (
-            <FloatButton
-              tooltip="Bảng thao tác"
-              icon={<PercentageOutlined />}
-              onClick={() => openActionSheetForNode(activeNode)}
-            />
-          )}
-          {access?.canEditProject && (
-            <FloatButton
-              tooltip="Thêm hạng mục"
-              icon={<PlusOutlined />}
-              onClick={() => {
-                const phaseNode = activeNode?.nodeType === NODE_TYPES.PHASE ? activeNode : null
-                if (phaseNode?.entityId) onOpenItemModal?.(phaseNode.entityId)
-                else if (phases?.[0]?.id) onOpenItemModal?.(phases[0].id)
-                else message.warning('Thêm giai đoạn trước')
-              }}
-            />
-          )}
-          {activeNode && canEditNode(activeNode) && (
-            <FloatButton
-              tooltip="Sửa mục đang chọn"
-              icon={<EditOutlined />}
-              onClick={() => onEditNode(activeNode)}
-            />
-          )}
-        </FloatButton.Group>
-      )}
 
       <Drawer
         title={progressModal.node ? `Cập nhật tiến độ - ${progressModal.node.name}` : 'Cập nhật tiến độ'}

@@ -653,7 +653,7 @@ const AppLayout = () => {
         openIncidentModal={openIncidentModal}
         openRepairModal={openRepairModal}
         openMaintenanceModal={openMaintenanceModal}
-        visible={!botSearchOpen}
+        visible={!botSearchOpen && !isMobile}
       />
     </Layout>
   )
