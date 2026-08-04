@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import date
 
+from django.db.models import Q
+
 from app.models import Project, ProjectItem, ProjectPhase
 from app.services.project_earned_value import compute_earned_value
 from app.services.project_planned_progress import schedule_metrics
@@ -17,8 +19,24 @@ def build_dashboard_snapshot(project_id: int) -> dict:
     phases = ProjectPhase.objects.filter(project_id=project_id)
     items = ProjectItem.objects.filter(phase__project_id=project_id)
     tasks = project.tasks.all()
+    leaf_tasks = project.tasks.filter(parent_task_id__isnull=True)
     schedule = schedule_metrics(project.overall_progress, project.planned_progress)
     evm = compute_earned_value(project_id)
+    today = date.today()
+
+    delayed_count = leaf_tasks.filter(
+        Q(status='overdue')
+        | (
+            Q(due_date__lt=today)
+            & ~Q(status='completed')
+            & Q(progress_percent__lt=100)
+        )
+    ).distinct().count()
+    milestone_count = sum(
+        1
+        for t in leaf_tasks.only('start_date', 'due_date')
+        if t.start_date and t.due_date and t.start_date == t.due_date
+    )
 
     stats = {
         'overall_progress': project.overall_progress,
@@ -34,6 +52,9 @@ def build_dashboard_snapshot(project_id: int) -> dict:
         'tasks_completed': tasks.filter(status='completed').count(),
         'tasks_in_progress': tasks.filter(status='in_progress').count(),
         'tasks_overdue': tasks.filter(status='overdue').count(),
+        'critical_count': leaf_tasks.filter(is_critical=True).count(),
+        'delayed_count': delayed_count,
+        'milestone_count': milestone_count,
         'days_remaining': None,
         'bac': evm.bac,
         'pv': evm.pv,
@@ -47,7 +68,7 @@ def build_dashboard_snapshot(project_id: int) -> dict:
     }
 
     if project.planned_end_date:
-        delta = (project.planned_end_date - date.today()).days
+        delta = (project.planned_end_date - today).days
         stats['days_remaining'] = delta if delta > 0 else 0
 
     return {

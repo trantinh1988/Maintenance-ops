@@ -11,7 +11,7 @@ export const exportProjectReportPdf = async (
   projectId,
   { pageBreak = 'month', asOf, dateFrom, dateTo } = {},
 ) => {
-  const hide = message.loading('Đang tải dữ liệu báo cáo (wbs-tree)...', 0)
+  const hide = message.loading('Đang tải dữ liệu báo cáo (cây WBS)...', 0)
   try {
     const data = await loadProjectReportData(projectId, { asOf })
     hide()

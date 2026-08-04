@@ -88,6 +88,47 @@ class CriticalPathTests(TestCase):
 
         payload = build_wbs_tree(self.project.id, include_critical=True)
         self.assertGreaterEqual(payload['critical_count'], 2)
-        self.assertTrue(find_task(payload['tree'], self.task_a.id)['is_critical'])
-        self.assertTrue(find_task(payload['tree'], self.task_b.id)['is_critical'])
-        self.assertFalse(find_task(payload['tree'], self.task_c.id)['is_critical'])
+        node_a = find_task(payload['tree'], self.task_a.id)
+        node_b = find_task(payload['tree'], self.task_b.id)
+        node_c = find_task(payload['tree'], self.task_c.id)
+        self.assertTrue(node_a['is_critical'])
+        self.assertTrue(node_b['is_critical'])
+        self.assertFalse(node_c['is_critical'])
+        self.assertIn('total_float', node_a)
+        self.assertEqual(node_a['total_float'], 0)
+        self.assertGreaterEqual(node_c.get('total_float', 0), 0)
+
+    def test_free_float_and_critical_dependencies(self):
+        result = compute_critical_path(self.project.id)
+        by_key = {a.key: a for a in result.activities}
+        act_a = by_key[f'task:{self.task_a.id}']
+        act_b = by_key[f'task:{self.task_b.id}']
+        act_c = by_key[f'task:{self.task_c.id}']
+
+        self.assertEqual(act_a.free_float, 0)
+        self.assertEqual(act_b.free_float, 0)
+        self.assertGreaterEqual(act_c.free_float, 0)
+        self.assertLessEqual(act_c.free_float, act_c.total_float)
+
+        crit_links = [d for d in result.critical_dependencies if d.is_critical]
+        self.assertTrue(any(
+            d.predecessor_id == self.task_a.id and d.successor_id == self.task_b.id
+            for d in crit_links
+        ))
+        self.assertFalse(any(
+            d.predecessor_id == self.task_a.id and d.successor_id == self.task_c.id and d.is_critical
+            for d in result.critical_dependencies
+        ))
+
+        recalculate_and_persist_critical_path(self.project.id)
+        self.task_a.refresh_from_db()
+        self.task_c.refresh_from_db()
+        self.assertEqual(self.task_a.total_float, 0)
+        self.assertEqual(self.task_a.free_float, 0)
+        self.assertIsNotNone(self.task_c.free_float)
+        self.assertGreaterEqual(self.task_c.free_float, 0)
+
+        payload = build_wbs_tree(self.project.id, include_critical=True)
+        deps = payload['dependencies']
+        self.assertTrue(any(d.get('is_critical') for d in deps))
+        self.assertTrue(any('link_slack' in d for d in deps))

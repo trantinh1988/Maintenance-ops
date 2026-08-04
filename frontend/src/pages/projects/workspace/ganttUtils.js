@@ -26,7 +26,7 @@ export const GANTT_COLORS = {
 
 /** Mô tả cấp hiển thị thanh Gantt — Workspace + Xuất báo cáo. */
 export const GANTT_BAR_LEVELS_NOTE =
-  'Thanh Gantt: Dự án · Giai đoạn · Công việc (hạng mục chỉ hiển thị dòng WBS, không có bar).'
+  'Thanh Gantt: Dự án · Giai đoạn · Công việc (hạng mục chỉ hiển thị dòng WBS, không có thanh).'
 
 export const TIMELINE_ROW_HEIGHT = 22
 export const TIMELINE_HEADER_ROWS = 4
@@ -124,13 +124,13 @@ export const buildWeekSpans = (days) => {
     if (w === currentWeek && y === currentYear) {
       count += 1
     } else {
-      spans.push({ label: `W${currentWeek}`, count, week: currentWeek, year: currentYear })
+      spans.push({ label: `T${currentWeek}`, count, week: currentWeek, year: currentYear })
       currentWeek = w
       currentYear = y
       count = 1
     }
   })
-  spans.push({ label: `W${currentWeek}`, count, week: currentWeek, year: currentYear })
+  spans.push({ label: `T${currentWeek}`, count, week: currentWeek, year: currentYear })
   return spans
 }
 
@@ -364,6 +364,21 @@ export const calcBarPosition = (node, rangeStart, totalDays) => {
     isOverdue: isOverdueBar,
     progress,
   }
+}
+
+/** Baseline bar position — reuses planned-bar geometry with baseline dates. */
+export const calcBaselineBarPosition = (node, rangeStart, totalDays) => {
+  if (!node?.baselineStart && !node?.baselineFinish) return null
+  return calcBarPosition(
+    {
+      ...node,
+      startDate: node.baselineStart || node.baselineFinish,
+      finishDate: node.baselineFinish || node.baselineStart,
+      showGanttBar: true,
+    },
+    rangeStart,
+    totalDays,
+  )
 }
 
 /** Today marker position as percentage */

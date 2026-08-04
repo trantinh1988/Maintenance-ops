@@ -665,6 +665,31 @@
   border-color: #15803d;
 }
 
+.gantt-legend-box.legend-critical {
+  background: #dc2626;
+  border-color: #991b1b;
+  box-shadow: inset 0 0 0 1px #fff;
+}
+
+.gantt-legend-box.legend-baseline {
+  background: transparent;
+  border: 1.5px dashed #64748b;
+}
+
+.gantt-legend-box.legend-baseline-delayed {
+  background: transparent;
+  border: 1.5px dashed #dc2626;
+}
+
+.gantt-legend-box.legend-dep-critical {
+  background: transparent;
+  border: none;
+  border-top: 2px solid #dc2626;
+  height: 0;
+  width: 14px;
+  margin-top: 3px;
+}
+
 .gantt-legend-box.legend-overdue {
   background: repeating-linear-gradient(
     -45deg,
@@ -847,6 +872,69 @@
   );
 }
 
+.gantt-dependency-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 3;
+  overflow: visible;
+}
+
+.gantt-dep-link {
+  stroke: #64748b;
+  stroke-width: 1.25;
+  opacity: 0.75;
+}
+
+.gantt-dep-link.critical {
+  stroke: #dc2626;
+  stroke-width: 1.75;
+  opacity: 0.95;
+}
+
+.gantt-baseline-bar {
+  position: absolute;
+  top: 11px;
+  height: 10px;
+  border-radius: 1px;
+  background: transparent;
+  border: 1.5px dashed #64748b;
+  opacity: 0.85;
+  z-index: 1;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.gantt-baseline-bar.delayed,
+.gantt-baseline-milestone.delayed {
+  border-color: #dc2626;
+}
+
+.gantt-baseline-bar.early,
+.gantt-baseline-milestone.early {
+  border-color: #16a34a;
+}
+
+.gantt-baseline-bar.on-plan,
+.gantt-baseline-milestone.on-plan {
+  border-color: #64748b;
+}
+
+.gantt-baseline-milestone {
+  position: absolute;
+  top: 11px;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border: 1.5px dashed #64748b;
+  background: transparent;
+  transform: rotate(45deg);
+  z-index: 1;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
 .gantt-bar {
   position: absolute;
   top: 7px;
@@ -857,6 +945,14 @@
   z-index: 2;
   overflow: hidden;
   box-sizing: border-box;
+}
+
+.gantt-bar.critical {
+  box-shadow: 0 0 0 2px #dc2626;
+}
+
+.gantt-bar.critical .gantt-bar-fill-layer {
+  border-color: #dc2626 !important;
 }
 
 .gantt-bar.draggable {
@@ -1018,6 +1114,12 @@
 .gantt-milestone.status-pending {
   background: rgba(148, 163, 184, 0.55);
   border-color: #64748b;
+}
+
+.gantt-milestone.critical {
+  background: #dc2626;
+  border-color: #991b1b;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.45);
 }
 
 .gantt-milestone.draggable {

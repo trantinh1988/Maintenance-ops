@@ -4232,14 +4232,15 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         queryset = apply_model_schema_hints(
             filter_projects_queryset_for_user(super().get_queryset(), self.request.user),
         )
-        # FAB / deep-link: lọc đúng 1 dự án
-        focus_id = self.request.query_params.get('id') or self.request.query_params.get('task_id')
-        if focus_id not in (None, ''):
-            try:
-                queryset = queryset.filter(pk=int(focus_id))
-            except (TypeError, ValueError):
-                queryset = queryset.none()
+        # FAB / deep-link chỉ áp dụng cho list — không dùng task_id trên detail actions
+        # (vd. staffing-plan/?task_id=… lọc theo công việc, không phải pk dự án).
         if self.action == 'list':
+            focus_id = self.request.query_params.get('id') or self.request.query_params.get('task_id')
+            if focus_id not in (None, ''):
+                try:
+                    queryset = queryset.filter(pk=int(focus_id))
+                except (TypeError, ValueError):
+                    queryset = queryset.none()
             today = date.today()
             user_pins = UserProjectPin.objects.filter(
                 user=self.request.user,
@@ -4411,6 +4412,33 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             except Exception as evm_exc:
                 logger.warning('[ProjectViewSet.dashboard] evm failed project=%s: %s', pk, evm_exc)
 
+            # Sprint 6 — critical / delayed / milestone KPIs
+            from django.db.models import Q
+
+            today = date.today()
+            leaf_tasks = apply_project_task_schema_hints(
+                project.tasks.filter(parent_task_id__isnull=True)
+            )
+            critical_count = leaf_tasks.filter(is_critical=True).count()
+            delayed_count = leaf_tasks.filter(
+                Q(status='overdue')
+                | (
+                    Q(due_date__lt=today)
+                    & ~Q(status='completed')
+                    & Q(progress_percent__lt=100)
+                )
+            ).distinct().count()
+            milestone_count = sum(
+                1
+                for t in leaf_tasks.only('start_date', 'due_date')
+                if t.start_date and t.due_date and t.start_date == t.due_date
+            )
+            stats.update({
+                'critical_count': critical_count,
+                'delayed_count': delayed_count,
+                'milestone_count': milestone_count,
+            })
+
             # Phase breakdown
             phases_data = []
             for phase in phases:
@@ -4439,7 +4467,7 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=['get'], url_path='earned-value')
     def earned_value(self, request, pk=None):
-        """Sprint 7 — PV, EV, AC, SPI, CPI."""
+        """Sprint 6 — PV, EV, AC, SPI, CPI (as_of supports schedule-derived PV)."""
         from app.services.project_earned_value import compute_earned_value
 
         project = self.get_object()
@@ -4455,9 +4483,32 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 )
         return Response(compute_earned_value(project.id, as_of=parsed).to_dict())
 
+    @action(detail=True, methods=['get'], url_path='progress-series')
+    def progress_series(self, request, pk=None):
+        """Sprint 6 — S-curve / burndown / burnup time series."""
+        from app.services.project_progress_series import compute_progress_series
+
+        project = self.get_object()
+        as_of = request.query_params.get('as_of')
+        parsed = None
+        if as_of:
+            try:
+                parsed = date.fromisoformat(as_of)
+            except ValueError:
+                return Response(
+                    {'detail': 'as_of must be ISO date YYYY-MM-DD'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+        points_raw = request.query_params.get('points', '24')
+        try:
+            points = max(2, min(int(points_raw), 90))
+        except (TypeError, ValueError):
+            points = 24
+        return Response(compute_progress_series(project.id, as_of=parsed, points=points))
+
     @action(detail=True, methods=['get'], url_path='resource-utilization')
     def resource_utilization(self, request, pk=None):
-        """Sprint 7 — weekly resource heatmap data."""
+        """Sprint 5 — weekly resource heatmap, overload flags, optional leveling preview."""
         from app.services.project_resource_utilization import compute_resource_utilization
 
         project = self.get_object()
@@ -4466,7 +4517,14 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             horizon_weeks = max(1, min(int(horizon), 52))
         except (TypeError, ValueError):
             horizon_weeks = 12
-        return Response(compute_resource_utilization(project.id, horizon_weeks=horizon_weeks))
+        include_leveling = str(request.query_params.get('include_leveling', '')).lower() in (
+            '1', 'true', 'yes',
+        )
+        return Response(compute_resource_utilization(
+            project.id,
+            horizon_weeks=horizon_weeks,
+            include_leveling=include_leveling,
+        ))
 
     @action(detail=True, methods=['get'], url_path='personnel-contribution')
     def personnel_contribution(self, request, pk=None):
@@ -4853,10 +4911,42 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             ).data,
         })
 
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path=r'baselines/(?P<baseline_id>[0-9]+)/restore',
+    )
+    @project_edit_required
+    def restore_baseline(self, request, pk=None, baseline_id=None):
+        """Restore dates (and optionally progress) from a baseline — Sprint 4."""
+        from app.services.project_baseline import restore_baseline as restore_svc
+
+        project = self.get_object()
+        restore_dates = request.data.get('restore_dates', True)
+        restore_progress = request.data.get('restore_progress', False)
+        dry_run = request.data.get('dry_run', False)
+        try:
+            result = restore_svc(
+                project.id,
+                int(baseline_id),
+                restore_dates=bool(restore_dates),
+                restore_progress=bool(restore_progress),
+                dry_run=bool(dry_run),
+            )
+        except ProjectBaseline.DoesNotExist:
+            return Response({'detail': 'Baseline not found'}, status=http_status.HTTP_404_NOT_FOUND)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+        project.refresh_from_db()
+        payload = result.to_dict()
+        payload['project_version'] = project.version
+        payload['active_baseline_id'] = project.active_baseline_id
+        return Response(payload)
+
     @action(detail=True, methods=['post'], url_path='critical-path/recalculate')
     @project_edit_required
     def recalculate_critical_path(self, request, pk=None):
-        """Recompute CPM and persist task.is_critical flags."""
+        """Recompute CPM and persist is_critical + total/free float (Sprint 4)."""
         from app.services.project_critical_path import recalculate_and_persist_critical_path
 
         project = self.get_object()
@@ -4880,8 +4970,11 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
             'project_id': project.id,
             'recalculated': True,
             'recalculate_mode': exec_result.mode,
+            'rollup_mode': getattr(rollup, 'mode', 'full'),
             'overall_progress': rollup.overall_progress,
             'planned_progress': rollup.planned_progress,
+            'actual_progress': rollup.overall_progress,
+            'earned_percent': rollup.overall_progress,
             'variance_percent': rollup.variance_percent,
             'spi': rollup.spi,
             'affected_entities': [e.to_dict() for e in rollup.affected_entities],
@@ -5045,9 +5138,9 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         """Close project (đóng dự án)"""
         project = self.get_object()
         
-        if project.status not in ['accepted', 'completed']:
+        if project.status != 'accepted':
             return Response(
-                {'detail': 'Project must be accepted or completed before closing'},
+                {'detail': 'Project must be accepted before closing'},
                 status=http_status.HTTP_400_BAD_REQUEST
             )
         
@@ -5494,29 +5587,7 @@ class ProjectPhaseViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     filterset_fields = ['project', 'status']
     search_fields = ['name', 'description']
 
-    def perform_create(self, serializer):
-        from app.services.project_rollup import recalculate_project
-
-        super().perform_create(serializer)
-        phase = serializer.instance
-        if phase and phase.project_id:
-            recalculate_project(phase.project_id)
-
-    def perform_update(self, serializer):
-        from app.services.project_rollup import recalculate_project
-
-        super().perform_update(serializer)
-        phase = serializer.instance
-        if phase and phase.project_id:
-            recalculate_project(phase.project_id)
-
-    def perform_destroy(self, instance):
-        from app.services.project_rollup import recalculate_project
-
-        project_id = instance.project_id
-        super().perform_destroy(instance)
-        if project_id:
-            recalculate_project(project_id)
+    # Rollup runs via signals.on_commit (avoid double recalculate with ViewSet).
 
     @action(detail=True, methods=['post'])
     def update_progress(self, request, pk=None):
@@ -5540,31 +5611,7 @@ class ProjectItemViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     filterset_fields = ['phase', 'status']
     search_fields = ['name', 'description']
 
-    def perform_create(self, serializer):
-        from app.services.project_rollup import recalculate_project
-
-        super().perform_create(serializer)
-        item = serializer.instance
-        project_id = getattr(item, 'phase', None).project_id if getattr(item, 'phase', None) else None
-        if project_id:
-            recalculate_project(project_id)
-
-    def perform_update(self, serializer):
-        from app.services.project_rollup import recalculate_project
-
-        super().perform_update(serializer)
-        item = serializer.instance
-        project_id = getattr(item, 'phase', None).project_id if getattr(item, 'phase', None) else None
-        if project_id:
-            recalculate_project(project_id)
-
-    def perform_destroy(self, instance):
-        from app.services.project_rollup import recalculate_project
-
-        project_id = instance.phase.project_id if instance.phase_id else None
-        super().perform_destroy(instance)
-        if project_id:
-            recalculate_project(project_id)
+    # Rollup runs via signals.on_commit (avoid double recalculate with ViewSet).
 
     @action(detail=True, methods=['post'])
     def update_progress(self, request, pk=None):
@@ -5628,19 +5675,16 @@ class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         from app.services.project_access import ensure_can_edit_project, resolve_project_for_write
-        from app.services.project_rollup import recalculate_project
         project = resolve_project_for_write(validated_data=serializer.validated_data)
         if project is not None:
             ensure_can_edit_project(self.request.user, project)
         task = serializer.save(created_by=self.request.user)
         from app.services.project_task_assignment_sync import sync_task_assignment_timestamps
         sync_task_assignment_timestamps(task)
-        if task.project_id:
-            recalculate_project(task.project_id)
+        # Rollup via signals.on_commit (avoid double recalculate).
 
     def perform_update(self, serializer):
         from app.services.project_access import ensure_can_edit_project, resolve_project_for_write
-        from app.services.project_rollup import recalculate_project
 
         instance = self.get_object()
         old_status = instance.status
@@ -5654,17 +5698,15 @@ class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
         task = serializer.save()
         from app.services.project_task_assignment_sync import sync_task_assignment_timestamps
         sync_task_assignment_timestamps(task, old_status=old_status)
-        for project_id in {old_project_id, task.project_id}:
-            if project_id:
-                recalculate_project(project_id)
+        # New project rollup via signals.on_commit. If task moved projects,
+        # the old project will not receive a post_save for itself — recalc it.
+        if old_project_id and old_project_id != task.project_id:
+            from app.services.project_rollup import recalculate_project
+            recalculate_project(old_project_id)
 
     def perform_destroy(self, instance):
-        from app.services.project_rollup import recalculate_project
-
-        project_id = instance.project_id
+        # Rollup via signals.on_commit after delete.
         super().perform_destroy(instance)
-        if project_id:
-            recalculate_project(project_id)
 
     @action(detail=True, methods=['get', 'put'], url_path='daily-staffing')
     def daily_staffing(self, request, pk=None):

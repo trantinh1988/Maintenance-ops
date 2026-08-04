@@ -269,6 +269,25 @@ export default function RepairDrawer({
     return payload
   }
 
+  /** JSON → FormData (kèm ảnh tiếp nhận) khi tạo/cập nhật có file. */
+  const buildIntakeFormData = (values, { status: statusOverride } = {}) => {
+    const payload = buildIntakePayload(values, { status: statusOverride })
+    const formData = new FormData()
+    Object.entries(payload).forEach(([key, value]) => {
+      if (value === null || value === undefined) return
+      if (typeof value === 'boolean') {
+        formData.append(key, value ? 'true' : 'false')
+        return
+      }
+      formData.append(key, String(value))
+    })
+    const { beforeFilesToSend, afterFilesToSend } = images.appendImagesToFormData(
+      formData,
+      currentRepair,
+    )
+    return { formData, beforeFilesToSend, afterFilesToSend }
+  }
+
   const buildExecutionFormData = (values, nextStatus) => {
     const formData = new FormData()
     if (values.actual_return_date) {
@@ -315,34 +334,49 @@ export default function RepairDrawer({
 
       if (isCreate) {
         // Tạo phiếu ở bước Đã tiếp nhận — không nhảy thẳng sang Đang sửa chữa
-        const created = await saveIntake(
-          null,
-          buildIntakePayload(values, { status: 'received' }),
-        )
+        let created
+        if (images.hasPendingImageChanges()) {
+          const { formData, beforeFilesToSend, afterFilesToSend } = buildIntakeFormData(
+            values,
+            { status: 'received' },
+          )
+          created = await saveIntake(null, formData)
+          images.revokeLocalPreviews(beforeFilesToSend, afterFilesToSend)
+          images.clearLocalImageFiles()
+        } else {
+          created = await saveIntake(
+            null,
+            buildIntakePayload(values, { status: 'received' }),
+          )
+        }
         const ticket = created?.status
           ? created
           : { ...created, status: 'received' }
         message.success('Đã tiếp nhận phiếu sửa chữa')
         setCurrentRepair(ticket)
         setActiveStep(0)
+        if (ticket?.id) await images.loadServerImages(ticket)
         onSaved?.(ticket)
         // Lưu thường: đóng drawer; Lưu & tiếp nhận: giữ mở để bắt đầu SC
         if (!advance) onClose?.()
         return
       }
 
-      // Luôn cập nhật thông tin tiếp nhận (master)
-      await saveIntake(currentRepair.id, buildIntakePayload(values))
-
       let nextStatus = null
       if (cancel) nextStatus = 'cancelled'
       else if (advance) nextStatus = NEXT_STATUS[status] || null
 
-      if (status !== 'received' || nextStatus || activeStep >= 1) {
+      const needsExecutionSave =
+        status !== 'received' || nextStatus || activeStep >= 1 || images.hasPendingImageChanges()
+
+      if (needsExecutionSave) {
+        // Cập nhật master (JSON) rồi execution/ảnh (FormData)
+        await saveIntake(currentRepair.id, buildIntakePayload(values))
         const { formData, beforeFilesToSend, afterFilesToSend } =
           buildExecutionFormData(values, nextStatus)
         const updated = await saveExecution(currentRepair.id, formData)
         images.revokeLocalPreviews(beforeFilesToSend, afterFilesToSend)
+        images.clearLocalImageFiles()
         setCurrentRepair(updated)
         if (updated) {
           hydrateRepairDailyStaffing(updated, setDailyStaffingChecked)
@@ -366,17 +400,9 @@ export default function RepairDrawer({
         return
       }
 
+      // Chỉ cập nhật thông tin tiếp nhận (chưa có ảnh / chưa vào bước SC)
+      await saveIntake(currentRepair.id, buildIntakePayload(values))
       message.success('Đã cập nhật thông tin tiếp nhận')
-      if (advance && NEXT_STATUS[status]) {
-        const formData = new FormData()
-        formData.append('status', NEXT_STATUS[status])
-        const updated = await saveExecution(currentRepair.id, formData)
-        setCurrentRepair(updated)
-        setActiveStep(statusToStep(NEXT_STATUS[status]))
-        message.success(`Đã chuyển sang: ${labelRepairStatus(NEXT_STATUS[status])}`)
-        onSaved?.(updated)
-        return
-      }
       onSaved?.(currentRepair)
     } catch (error) {
       if (error?.errorFields) return
@@ -405,6 +431,48 @@ export default function RepairDrawer({
   const showStep1Fields = isCreate || activeStep >= 0
   const showStep2Fields = !isCreate && (activeStep >= 1 || workflowStep >= 1)
   const showStep3Fields = !isCreate && (activeStep >= 2 || workflowStep >= 2)
+
+  const imageSectionSharedProps = {
+    loading: images.repairImagesLoading,
+    disabled: readOnly,
+    serverImageBlobUrls: images.serverImageBlobUrls,
+    beforeImageFiles: images.beforeImageFiles,
+    afterImageFiles: images.afterImageFiles,
+    beforeImageRemovedSlots: images.beforeImageRemovedSlots,
+    afterImageRemovedSlots: images.afterImageRemovedSlots,
+    beforeImageDeleted: images.beforeImageDeleted,
+    afterImageDeleted: images.afterImageDeleted,
+    beforeInputRef,
+    afterInputRef,
+    onBeforeInputChange: images.handleBeforeImageInputChange,
+    onAfterInputChange: images.handleAfterImageInputChange,
+    onBeforeRemoveServer: (slot) => {
+      const next = [...(images.beforeImageRemovedSlots || [])]
+      next[slot] = true
+      images.setBeforeImageRemovedSlots(next)
+    },
+    onAfterRemoveServer: (slot) => {
+      const next = [...(images.afterImageRemovedSlots || [])]
+      next[slot] = true
+      images.setAfterImageRemovedSlots(next)
+    },
+    onBeforeRemoveLocal: (idx) => {
+      const next = [...images.beforeImageFilesRef.current]
+      const [removed] = next.splice(idx, 1)
+      if (removed?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(removed.preview)
+      images.beforeImageFilesRef.current = next
+      images.setBeforeImageFiles(next)
+    },
+    onAfterRemoveLocal: (idx) => {
+      const next = [...images.afterImageFilesRef.current]
+      const [removed] = next.splice(idx, 1)
+      if (removed?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(removed.preview)
+      images.afterImageFilesRef.current = next
+      images.setAfterImageFiles(next)
+    },
+    onBeforeClearAll: () => images.setBeforeImageDeleted(true),
+    onAfterClearAll: () => images.setAfterImageDeleted(true),
+  }
 
   const footer = (
     <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
@@ -660,6 +728,15 @@ export default function RepairDrawer({
                   },
                 ]}
               />
+
+              <div style={{ marginTop: 16 }}>
+                <RepairImagesSection
+                  {...imageSectionSharedProps}
+                  showBefore
+                  showAfter={false}
+                  beforeLabel="Hình ảnh (tối đa 3)"
+                />
+              </div>
             </div>
           )}
 
@@ -699,45 +776,10 @@ export default function RepairDrawer({
                 <TextArea rows={4} placeholder="Nguyên nhân / cách xử lý" />
               </Form.Item>
               <RepairImagesSection
-                loading={images.repairImagesLoading}
-                disabled={readOnly}
-                serverImageBlobUrls={images.serverImageBlobUrls}
-                beforeImageFiles={images.beforeImageFiles}
-                afterImageFiles={images.afterImageFiles}
-                beforeImageRemovedSlots={images.beforeImageRemovedSlots}
-                afterImageRemovedSlots={images.afterImageRemovedSlots}
-                beforeImageDeleted={images.beforeImageDeleted}
-                afterImageDeleted={images.afterImageDeleted}
-                beforeInputRef={beforeInputRef}
-                afterInputRef={afterInputRef}
-                onBeforeInputChange={images.handleBeforeImageInputChange}
-                onAfterInputChange={images.handleAfterImageInputChange}
-                onBeforeRemoveServer={(slot) => {
-                  const next = [...(images.beforeImageRemovedSlots || [])]
-                  next[slot] = true
-                  images.setBeforeImageRemovedSlots(next)
-                }}
-                onAfterRemoveServer={(slot) => {
-                  const next = [...(images.afterImageRemovedSlots || [])]
-                  next[slot] = true
-                  images.setAfterImageRemovedSlots(next)
-                }}
-                onBeforeRemoveLocal={(idx) => {
-                  const next = [...images.beforeImageFilesRef.current]
-                  const [removed] = next.splice(idx, 1)
-                  if (removed?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(removed.preview)
-                  images.beforeImageFilesRef.current = next
-                  images.setBeforeImageFiles(next)
-                }}
-                onAfterRemoveLocal={(idx) => {
-                  const next = [...images.afterImageFilesRef.current]
-                  const [removed] = next.splice(idx, 1)
-                  if (removed?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(removed.preview)
-                  images.afterImageFilesRef.current = next
-                  images.setAfterImageFiles(next)
-                }}
-                onBeforeClearAll={() => images.setBeforeImageDeleted(true)}
-                onAfterClearAll={() => images.setAfterImageDeleted(true)}
+                {...imageSectionSharedProps}
+                showBefore={false}
+                showAfter
+                afterLabel="Ảnh sau sửa chữa (tối đa 3)"
               />
             </div>
           )}

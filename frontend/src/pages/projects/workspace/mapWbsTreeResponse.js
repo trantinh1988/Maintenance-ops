@@ -44,8 +44,10 @@ export const mapWbsTreeNode = (
     assignees: apiNode.assignees || '',
     startDate: apiNode.start_date || null,
     finishDate: apiNode.finish_date || null,
-    progressPercent: apiNode.progress_percent ?? 0,
+    progressPercent: apiNode.progress_percent ?? apiNode.actual_progress ?? 0,
+    actualProgress: apiNode.actual_progress ?? apiNode.progress_percent ?? 0,
     plannedProgress: apiNode.planned_progress ?? 0,
+    earnedPercent: apiNode.earned_percent ?? apiNode.progress_percent ?? 0,
     variancePercent: apiNode.variance_percent ?? 0,
     durationDays: apiNode.duration_days ?? null,
     elapsedDays: apiNode.elapsed_days ?? null,
@@ -65,10 +67,33 @@ export const mapWbsTreeNode = (
     taskCount: apiNode.task_count ?? null,
     totalTaskCount: apiNode.total_task_count ?? null,
     staffingSummary: apiNode.staffing_summary ?? null,
+    isCritical: !!apiNode.is_critical,
+    totalFloat: apiNode.total_float ?? null,
+    freeFloat: apiNode.free_float ?? null,
+    baselineStart: apiNode.baseline_start || null,
+    baselineFinish: apiNode.baseline_finish || null,
+    baselineDurationDays: apiNode.baseline_duration_days ?? null,
+    baselineProgressPercent: apiNode.baseline_progress_percent ?? null,
+    baselineStartVarianceDays: apiNode.baseline_start_variance_days ?? null,
+    baselineFinishVarianceDays: apiNode.baseline_finish_variance_days ?? null,
+    baselineProgressVariance: apiNode.baseline_progress_variance ?? null,
     children,
     raw: attachRaw(apiNode, context),
   }
 }
+
+export const mapScheduleDependencies = (response) =>
+  (response?.dependencies || []).map((d) => ({
+    id: d.id,
+    predecessorType: d.predecessor_type,
+    predecessorId: d.predecessor_id,
+    successorType: d.successor_type,
+    successorId: d.successor_id,
+    dependencyType: d.dependency_type || 'FS',
+    lagDays: d.lag_days ?? 0,
+    isCritical: !!d.is_critical,
+    linkSlack: d.link_slack ?? null,
+  }))
 
 export const mapWbsTreeResponse = (
   response,

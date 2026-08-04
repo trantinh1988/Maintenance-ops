@@ -47,6 +47,8 @@ class ScheduleState:
     names: Dict[str, str] = field(default_factory=dict)
     task_phase_id: Dict[str, Optional[int]] = field(default_factory=dict)
     task_item_id: Dict[str, Optional[int]] = field(default_factory=dict)
+    constraint_types: Dict[str, str] = field(default_factory=dict)
+    constraint_dates: Dict[str, Optional[date]] = field(default_factory=dict)
     initial_starts: Dict[str, Optional[date]] = field(default_factory=dict)
     initial_finishes: Dict[str, Optional[date]] = field(default_factory=dict)
     project_end_initial: Optional[date] = None
@@ -62,17 +64,29 @@ class ScheduleState:
         phases = ProjectPhase.objects.filter(project_id=project_id)
         for phase in phases:
             ref = EntityRef('phase', phase.id)
-            state._set(ref, phase.name, phase.start_date, phase.planned_end_date)
+            state._set(
+                ref, phase.name, phase.start_date, phase.planned_end_date,
+                getattr(phase, 'constraint_type', 'ASAP') or 'ASAP',
+                getattr(phase, 'constraint_date', None),
+            )
 
         items = ProjectItem.objects.filter(phase__project_id=project_id)
         for item in items:
             ref = EntityRef('item', item.id)
-            state._set(ref, item.name, item.start_date, item.planned_end_date)
+            state._set(
+                ref, item.name, item.start_date, item.planned_end_date,
+                getattr(item, 'constraint_type', 'ASAP') or 'ASAP',
+                getattr(item, 'constraint_date', None),
+            )
 
         tasks = ProjectTask.objects.filter(project_id=project_id)
         for task in tasks:
             ref = EntityRef('task', task.id)
-            state._set(ref, task.name, task.start_date, task.due_date)
+            state._set(
+                ref, task.name, task.start_date, task.due_date,
+                getattr(task, 'constraint_type', 'ASAP') or 'ASAP',
+                getattr(task, 'constraint_date', None),
+            )
             key = ref.key()
             state.task_phase_id[key] = task.phase_id
             state.task_item_id[key] = task.item_id
@@ -81,11 +95,28 @@ class ScheduleState:
         state.initial_finishes = dict(state.finishes)
         return state
 
-    def _set(self, ref: EntityRef, name: str, start, finish) -> None:
+    def _set(
+        self,
+        ref: EntityRef,
+        name: str,
+        start,
+        finish,
+        constraint_type: str = 'ASAP',
+        constraint_date=None,
+    ) -> None:
         key = ref.key()
         self.names[key] = name or ''
         self.starts[key] = start
         self.finishes[key] = finish
+        self.constraint_types[key] = constraint_type or 'ASAP'
+        self.constraint_dates[key] = constraint_date
+
+    def get_constraint(self, ref: EntityRef) -> Tuple[str, Optional[date]]:
+        key = ref.key()
+        return (
+            self.constraint_types.get(key, 'ASAP') or 'ASAP',
+            self.constraint_dates.get(key),
+        )
 
     def get_start(self, ref: EntityRef) -> Optional[date]:
         return self.starts.get(ref.key())
@@ -122,6 +153,50 @@ class ScheduleState:
         else:
             raise ValueError(f'Unsupported trigger field: {field}')
 
+    def set_dates(
+        self,
+        ref: EntityRef,
+        new_start: Optional[date],
+        new_finish: Optional[date],
+        reason: str = '',
+    ) -> List[DateChange]:
+        """Set absolute dates and emit DateChange rows (preserves None)."""
+        key = ref.key()
+        old_start = self.starts.get(key)
+        old_finish = self.finishes.get(key)
+        if new_start == old_start and new_finish == old_finish:
+            return []
+
+        changes: List[DateChange] = []
+        if new_start != old_start and new_start is not None:
+            delta = (new_start - old_start).days if old_start else 0
+            changes.append(DateChange(
+                entity_type=ref.entity_type,
+                entity_id=ref.entity_id,
+                name=self.get_name(ref),
+                field='start_date',
+                old_value=old_start.isoformat() if old_start else None,
+                new_value=new_start.isoformat(),
+                shift_days=delta,
+                reason=reason,
+            ))
+        if new_finish != old_finish and new_finish is not None:
+            delta = (new_finish - old_finish).days if old_finish else 0
+            changes.append(DateChange(
+                entity_type=ref.entity_type,
+                entity_id=ref.entity_id,
+                name=self.get_name(ref),
+                field=finish_field_for(ref.entity_type),
+                old_value=old_finish.isoformat() if old_finish else None,
+                new_value=new_finish.isoformat(),
+                shift_days=delta,
+                reason=reason,
+            ))
+
+        self.starts[key] = new_start
+        self.finishes[key] = new_finish
+        return changes
+
     def shift_entity(
         self,
         ref: EntityRef,
@@ -135,34 +210,7 @@ class ScheduleState:
         old_start = self.starts.get(key)
         old_finish = self.finishes.get(key)
         new_start, new_finish = shift_dates(old_start, old_finish, delta_days)
-        changes: List[DateChange] = []
-
-        if old_start != new_start and new_start is not None:
-            changes.append(DateChange(
-                entity_type=ref.entity_type,
-                entity_id=ref.entity_id,
-                name=self.get_name(ref),
-                field='start_date',
-                old_value=old_start.isoformat() if old_start else None,
-                new_value=new_start.isoformat(),
-                shift_days=delta_days,
-                reason=reason,
-            ))
-        if old_finish != new_finish and new_finish is not None:
-            changes.append(DateChange(
-                entity_type=ref.entity_type,
-                entity_id=ref.entity_id,
-                name=self.get_name(ref),
-                field=finish_field_for(ref.entity_type),
-                old_value=old_finish.isoformat() if old_finish else None,
-                new_value=new_finish.isoformat(),
-                shift_days=delta_days,
-                reason=reason,
-            ))
-
-        self.starts[key] = new_start
-        self.finishes[key] = new_finish
-        return changes
+        return self.set_dates(ref, new_start, new_finish, reason)
 
     def shift_with_children(
         self,

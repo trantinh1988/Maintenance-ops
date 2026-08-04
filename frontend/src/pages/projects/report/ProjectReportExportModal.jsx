@@ -47,14 +47,14 @@ const ProjectReportExportModal = ({
 
   const validateExport = () => {
     if (timelineRange && (!timelineRange[0] || !timelineRange[1])) {
-      message.warning('Vui lòng chọn đủ từ ngày và đến ngày cho khoảng timeline')
+      message.warning('Vui lòng chọn đủ từ ngày và đến ngày cho khoảng dòng thời gian')
       return false
     }
 
     if (timelineRange?.[0] && timelineRange?.[1]) {
       const days = timelineRange[1].diff(timelineRange[0], 'day')
       if (days > REPORT_MAX_TIMELINE_DAYS) {
-        message.warning(`Khoảng timeline tối đa ${REPORT_MAX_TIMELINE_DAYS} ngày`)
+        message.warning(`Khoảng dòng thời gian tối đa ${REPORT_MAX_TIMELINE_DAYS} ngày`)
         return false
       }
     }
@@ -84,7 +84,7 @@ const ProjectReportExportModal = ({
     }
 
     setLoading(true)
-    const hide = message.loading('Đang tải dữ liệu báo cáo (wbs-tree)...', 0)
+    const hide = message.loading('Đang tải dữ liệu báo cáo (cây WBS)...', 0)
     const exportOptions = buildExportOptions()
     const asOf = reportDate.format('YYYY-MM-DD')
 
@@ -154,7 +154,7 @@ const ProjectReportExportModal = ({
         </div>
 
         <div>
-          <div style={{ marginBottom: 8, fontWeight: 600 }}>Khoảng timeline (tùy chọn)</div>
+          <div style={{ marginBottom: 8, fontWeight: 600 }}>Khoảng dòng thời gian (tùy chọn)</div>
           <RangePicker
             style={{ width: '100%' }}
             format="DD/MM/YYYY"
@@ -177,7 +177,7 @@ const ProjectReportExportModal = ({
 
         {format === 'pdf' && (
           <div>
-            <div style={{ marginBottom: 8, fontWeight: 600 }}>Chia trang timeline</div>
+            <div style={{ marginBottom: 8, fontWeight: 600 }}>Chia trang dòng thời gian</div>
             <Radio.Group value={pageBreak} onChange={(e) => setPageBreak(e.target.value)}>
               <Radio value="month">Theo tháng (khuyên dùng)</Radio>
               <Radio value="quarter">Theo quý</Radio>
@@ -187,7 +187,7 @@ const ProjectReportExportModal = ({
         )}
         {format === 'excel' && (
           <div>
-            <div style={{ marginBottom: 8, fontWeight: 600 }}>Sheet timeline</div>
+            <div style={{ marginBottom: 8, fontWeight: 600 }}>Trang tính dòng thời gian</div>
             <Radio.Group value={pageBreak} onChange={(e) => setPageBreak(e.target.value)}>
               <Radio value="month">Một sheet / tháng (giống PDF)</Radio>
               <Radio value="quarter">Một sheet / quý</Radio>
@@ -203,14 +203,16 @@ const ProjectReportExportModal = ({
             Hiện số NS trên Gantt
           </Checkbox>
           <div style={{ marginTop: 4, fontSize: 12, color: '#666', paddingLeft: 24 }}>
-            In số nhân sự/ngày trên bar công việc (phân công theo ngày). Chỉ hiện khi ô timeline
-            đủ rộng (≥{GANTT_REPORT_STAFFING_MIN_CELL_PX}px — tương tự zoom Ngày trên Workspace).
+            In số nhân sự/ngày trên thanh công việc (phân công theo ngày). Chỉ hiện khi ô dòng thời gian
+            đủ rộng (≥{GANTT_REPORT_STAFFING_MIN_CELL_PX}px — tương tự zoom Ngày trên bảng tiến độ).
           </div>
         </div>
         <div style={{ fontSize: 12, color: '#666' }}>
-          Dữ liệu WBS lấy từ <strong>wbs-tree API</strong> — khớp Workspace sau khi cập nhật tiến độ/lịch.
+          Dữ liệu lấy từ <strong>cây WBS</strong> và bảng điều khiển — khớp bảng tiến độ (CTP, đường găng, EVM).
           <br />
           {GANTT_BAR_LEVELS_NOTE}
+          <br />
+          Công việc đường găng đánh dấu ★ và viền đỏ trên lịch Gantt.
         </div>
       </Space>
     </Modal>

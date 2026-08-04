@@ -1,7 +1,8 @@
 import dayjs from 'dayjs'
-import { NODE_TYPES, buildWbsNumberMap, formatWbsDisplayName } from '../workspace/buildWbsTree'
+import { NODE_TYPES, buildWbsNumberMap } from '../workspace/buildWbsTree'
 import { formatDisplayDate } from '../workspace/ganttUtils'
 import {
+  buildProjectReportKpis,
   buildReportDateRange,
   buildTimelineDays,
   splitTimelinePages,
@@ -15,6 +16,7 @@ import {
   formatReportDurationDays,
   formatReportProgressCell,
   formatReportStaffingCell,
+  formatReportTaskName,
   getDow,
   getGanttCellFill,
   getGanttCellStaffingLabel,
@@ -22,6 +24,7 @@ import {
   getGanttReportDayBg,
   getGanttWeekendBg,
   GANTT_BAR_LEVELS_NOTE,
+  GANTT_CRITICAL_COLOR,
   REPORT_NAME_COL_LABEL,
   REPORT_WBS_COL_COUNT,
 } from './projectReportLayout'
@@ -108,6 +111,7 @@ const buildTableSection = (
             .join('')
 
           const nameStyle = node.isSummary ? 'font-weight:bold;' : ''
+          const criticalName = node.isCritical ? `color:${GANTT_CRITICAL_COLOR};` : ''
           let rowBg = ''
           if (node.nodeType === NODE_TYPES.PROJECT) rowBg = 'background:#D9E1F2;'
           else if (node.nodeType === NODE_TYPES.PHASE) rowBg = 'background:#F2F2F2;'
@@ -115,7 +119,7 @@ const buildTableSection = (
           const pad = indentPx(node.depth)
 
           return `<tr style="${rowBg}">
-          <td class="col-name" style="padding-left:${8 + pad}px;${nameStyle}">${escapeHtml(formatWbsDisplayName(node, wbsNumberMap))}</td>
+          <td class="col-name" style="padding-left:${8 + pad}px;${nameStyle}${criticalName}">${escapeHtml(formatReportTaskName(node, wbsNumberMap))}</td>
           <td class="col-staffing">${escapeHtml(formatReportStaffingCell(node))}</td>
           <td class="col-date">${formatDisplayDate(node.startDate)}</td>
           <td class="col-date">${formatDisplayDate(node.finishDate)}</td>
@@ -174,6 +178,10 @@ const REPORT_STYLES = `
     background: repeating-linear-gradient(-45deg,#DC2626,#DC2626 2px,#B91C1C 2px,#B91C1C 4px);
     border: 1px solid #991B1B;
   }
+  .legend-box.legend-critical {
+    background: #2563EB;
+    box-shadow: inset 0 0 0 2px ${GANTT_CRITICAL_COLOR};
+  }
   .report-page { page-break-after: always; }
   .report-page:last-child { page-break-after: auto; }
   .page-subtitle { font-size: 11px; font-weight: bold; margin: 6px 0; color: #333; }
@@ -215,13 +223,11 @@ export const buildReportHtml = (
   const reportDateStr = reportDate.format('D/M/YYYY')
   const projectStartStr = project.start_date ? fmtShort(project.start_date) : fmtShort(min)
 
-  const kpiStrip = stats
+  const kpis = buildProjectReportKpis(stats)
+  const kpiStrip = kpis.length
     ? `<div class="kpi-strip">
-        <div><span>Tiến độ:</span> ${stats.overall_progress ?? 0}%</div>
-        <div><span>KH:</span> ${stats.planned_progress ?? 0}%</div>
-        <div><span>SPI:</span> ${stats.spi ?? '—'}</div>
-        <div><span>Task:</span> ${stats.tasks_completed ?? 0}/${stats.tasks_total ?? 0}</div>
-        <div><span>Nguồn:</span> wbs-tree API</div>
+        ${kpis.map((k) => `<div><span>${escapeHtml(k.label)}:</span> ${escapeHtml(k.value)}</div>`).join('')}
+        <div><span>Nguồn:</span> Cây WBS + bảng điều khiển</div>
       </div>`
     : ''
 
@@ -233,19 +239,19 @@ export const buildReportHtml = (
       })
       const subtitle =
         pages.length > 1
-          ? `<div class="page-subtitle">Timeline: ${escapeHtml(page.label)} (${idx + 1}/${pages.length})</div>`
+          ? `<div class="page-subtitle">Dòng thời gian: ${escapeHtml(page.label)} (${idx + 1}/${pages.length})</div>`
           : ''
 
       return `<div class="report-page">
         ${idx === 0 ? `
         <div class="top-bar">
           <div>
-            <div class="report-title">Kế hoạch công việc — WBS &amp; Gantt Schedule</div>
+            <div class="report-title">Kế hoạch công việc — WBS &amp; lịch Gantt</div>
             <div class="report-meta">
               <div><span>Dự án:</span> ${escapeHtml(project.name)} (${escapeHtml(project.code)})</div>
               <div><span>Ngày bắt đầu:</span> ${projectStartStr}</div>
               <div><span>Ngày báo cáo:</span> ${reportDateStr}</div>
-              <div><span>Timeline:</span> ${fmtShort(min)} — ${fmtShort(max)}${isCustomRange ? ' (tùy chọn)' : ''}</div>
+              <div><span>Dòng thời gian:</span> ${fmtShort(min)} — ${fmtShort(max)}${isCustomRange ? ' (tùy chọn)' : ''}</div>
               <div><span>QL dự án:</span> ${escapeHtml(project.manager_name || project.project_manager_name || '—')}</div>
             </div>
             ${kpiStrip}
@@ -259,12 +265,13 @@ export const buildReportHtml = (
           <div class="legend-item"><div class="legend-box legend-in-progress"></div> Đang làm</div>
           <div class="legend-item"><div class="legend-box legend-completed"></div> Hoàn thành</div>
           <div class="legend-item"><div class="legend-box legend-overdue"></div> Quá hạn</div>
+          <div class="legend-item"><div class="legend-box legend-critical"></div> Đường găng (★)</div>
         </div>
         <div class="legend-note">${escapeHtml(GANTT_BAR_LEVELS_NOTE)}${
           showStaffingOnGantt
             ? ' Số NS trên bar công việc (ô ngày ≥14px).'
             : ''
-        }</div>` : subtitle}
+        } Công việc đường găng đánh dấu ★ và viền đỏ trên thanh lịch.</div>` : subtitle}
         ${table}
         <div class="footer-note">
           <span>${escapeHtml(COMPANY_NAME)} · ${escapeHtml(project.name)}</span>

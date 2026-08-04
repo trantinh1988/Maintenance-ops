@@ -74,8 +74,17 @@ const buildSummarySheet = (ws, encodeCell, data) => {
       : '—',
     dataStyle(),
   )
+  writeCell(ws, encodeCell, 7, 0, 'Ghi chú', headerStyle())
+  writeCell(
+    ws,
+    encodeCell,
+    7,
+    1,
+    'Chưa gán nhân sự / chưa lập lịch ngày → bảng chi tiết có thể trống (hợp lệ).',
+    dataStyle({ wrapText: true }),
+  )
 
-  ws['!cols'] = [{ wch: 18 }, { wch: 40 }]
+  ws['!cols'] = [{ wch: 18 }, { wch: 56 }]
 }
 
 const buildDailySheet = (ws, encodeCell, agg) => {

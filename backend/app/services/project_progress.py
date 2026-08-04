@@ -23,8 +23,8 @@ def rollup_progress(
     rollup_strategy: str = 'default',
 ) -> int:
     """
-    Roll up actual progress via Strategy Pattern (config order):
-    planned_effort → duration → manual_weight → average.
+    Roll up actual progress via Strategy Pattern (default config order):
+    manual_weight → planned_effort → duration → average.
     """
     return _rollup_progress_strategic(
         children,

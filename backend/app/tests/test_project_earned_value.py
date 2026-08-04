@@ -1,10 +1,11 @@
-"""Tests for Earned Value metrics (Sprint 7)."""
+"""Tests for Earned Value metrics (Sprint 6)."""
 from datetime import date
 
 from django.test import TestCase
 
 from app.models import Project, ProjectPhase, ProjectTask
 from app.services.project_earned_value import compute_earned_value
+from app.services.project_planned_progress import calc_planned_progress
 
 
 class EarnedValueTests(TestCase):
@@ -39,23 +40,26 @@ class EarnedValueTests(TestCase):
             start_date=date(2026, 2, 1),
             due_date=date(2026, 2, 28),
         )
+        self.as_of = date(2026, 2, 14)
 
     def test_compute_bac_from_planned_effort(self):
-        evm = compute_earned_value(self.project.id)
+        evm = compute_earned_value(self.project.id, as_of=self.as_of)
         self.assertEqual(evm.bac, 150.0)
 
     def test_pv_ev_ac(self):
-        evm = compute_earned_value(self.project.id)
-        # PV = 100*0.4 + 50*0.6 = 70
-        self.assertEqual(evm.pv, 70.0)
+        evm = compute_earned_value(self.project.id, as_of=self.as_of)
+        # A finished by Feb 14 → planned 100%; B Feb 1–28 → schedule planned %
+        planned_b = calc_planned_progress(date(2026, 2, 1), date(2026, 2, 28), self.as_of)
+        expected_pv = round(100 * 1.0 + 50 * planned_b / 100, 2)
+        self.assertEqual(evm.pv, expected_pv)
         # EV = 100*0.5 + 50*0.8 = 90
         self.assertEqual(evm.ev, 90.0)
         # AC = implied(50) + explicit(30) = 80
         self.assertEqual(evm.ac, 80.0)
 
     def test_spi_and_cpi(self):
-        evm = compute_earned_value(self.project.id)
-        self.assertEqual(evm.evm_spi, round(90 / 70, 2))
+        evm = compute_earned_value(self.project.id, as_of=self.as_of)
+        self.assertEqual(evm.evm_spi, round(evm.ev / evm.pv, 2))
         self.assertEqual(evm.cpi, round(90 / 80, 2))
-        self.assertEqual(evm.sv, 20.0)
+        self.assertEqual(evm.sv, round(evm.ev - evm.pv, 2))
         self.assertEqual(evm.cv, 10.0)

@@ -22,6 +22,8 @@ import {
 } from './constants'
 import { NODE_TYPES } from './workspace/buildWbsTree'
 import { formatDisplayDate } from './workspace/ganttUtils'
+import ResourceUtilizationPanel from './ResourceUtilizationPanel'
+import ProjectAnalyticsPanel from './ProjectAnalyticsPanel'
 
 const formatDurationDays = (value) => (value != null && value > 0 ? `${value}` : '—')
 
@@ -91,6 +93,7 @@ const ProjectOverviewTab = ({
   onGoWorkspace,
   onGoStaffing,
 }) => {
+  const projectId = project?.id
   const phaseRows = useMemo(() => {
     const root = wbsTree?.[0]
     const wbsPhases = (root?.children || []).filter(
@@ -150,7 +153,7 @@ const ProjectOverviewTab = ({
           type="info"
           showIcon
           message={`Chế độ xem — ${roleLabel(access)}`}
-          description="Bạn chỉ xem được dữ liệu; chỉnh sửa WBS/Gantt cần quyền quản lý hoặc được giao công việc."
+          description="Bạn chỉ xem được dữ liệu; chỉnh sửa bảng tiến độ / Gantt cần quyền quản lý hoặc được giao công việc."
           style={{ marginBottom: 12, color: '#000000' }}
         />
       )}
@@ -161,7 +164,7 @@ const ProjectOverviewTab = ({
         </span>
         {onGoWorkspace && (
           <Button size="small" icon={<TableOutlined />} onClick={onGoWorkspace}>
-            Mở Workspace
+            Mở bảng tiến độ
           </Button>
         )}
         {onGoStaffing && (
@@ -174,7 +177,7 @@ const ProjectOverviewTab = ({
       <Row gutter={[12, 12]} className="project-overview-stat-row">
         <Col {...STAT_COL}>
           <StatCard
-            title="Tiến độ TH"
+            title="Tiến độ thực hiện"
             value={stats?.overall_progress ?? 0}
             suffix="%"
             icon={FundProjectionScreenOutlined}
@@ -194,18 +197,18 @@ const ProjectOverviewTab = ({
         </Col>
         <Col {...STAT_COL}>
           <StatCard
-            title="HT task"
+            title="Hoàn thành CV"
             value={completionRate}
             suffix="%"
             icon={CheckCircleOutlined}
             color="#722ed1"
-            sub={`${stats?.tasks_completed ?? 0}/${stats?.tasks_total ?? 0} CV`}
+            sub={`${stats?.tasks_completed ?? 0}/${stats?.tasks_total ?? 0} công việc`}
             loading={loading}
           />
         </Col>
         <Col {...STAT_COL}>
           <StatCard
-            title="Task trễ"
+            title="Công việc trễ"
             value={stats?.tasks_overdue ?? 0}
             icon={WarningOutlined}
             color="#cf1322"
@@ -228,8 +231,13 @@ const ProjectOverviewTab = ({
         />
         <div className="project-overview-progress-hint">
           Kế hoạch (KH): {stats?.planned_progress ?? 0}%
+          {stats?.spi != null ? ` · Chỉ số tiến độ ${Number(stats.spi).toFixed(2)}` : ''}
+          {stats?.evm_spi != null ? ` · Chỉ số tiến độ (EVM) ${Number(stats.evm_spi).toFixed(2)}` : ''}
+          {stats?.cpi != null ? ` · Chỉ số chi phí ${Number(stats.cpi).toFixed(2)}` : ''}
         </div>
       </div>
+
+      {projectId ? <ProjectAnalyticsPanel projectId={projectId} stats={stats} /> : null}
 
       <Row
         gutter={[12, 12]}
@@ -271,7 +279,7 @@ const ProjectOverviewTab = ({
             icon={UsergroupAddOutlined}
             color="#1677ff"
             loading={loading}
-            sub={`${stats?.tasks_with_daily_staffing ?? 0} CV có lịch NS`}
+            sub={`${stats?.tasks_with_daily_staffing ?? 0} công việc có lịch NS`}
           />
         </Col>
         <Col {...OVERVIEW_KPI_COL}>
@@ -373,7 +381,7 @@ const ProjectOverviewTab = ({
           </tr>
           <tr>
             <th>Xuất báo cáo</th>
-            <td colSpan={3}>PDF / Excel — WBS + Gantt (header trang)</td>
+            <td colSpan={3}>PDF / Excel — WBS + Gantt (tiêu đề trang)</td>
           </tr>
           <tr>
             <th>Phạm vi</th>
@@ -409,6 +417,8 @@ const ProjectOverviewTab = ({
           </table>
         </>
       )}
+
+      {projectId ? <ResourceUtilizationPanel projectId={projectId} weeks={12} /> : null}
     </div>
   )
 }

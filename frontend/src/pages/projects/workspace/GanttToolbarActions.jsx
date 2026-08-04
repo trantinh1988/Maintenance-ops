@@ -22,8 +22,8 @@ const GanttToolbarActions = ({
     <Tooltip
       title={
         todayInRange
-          ? 'Cuộn timeline tới vạch Hôm nay'
-          : 'Hôm nay nằm ngoài phạm vi timeline hiện tại'
+          ? 'Cuộn dòng thời gian tới vạch Hôm nay'
+          : 'Hôm nay nằm ngoài phạm vi dòng thời gian hiện tại'
       }
     >
       <Button

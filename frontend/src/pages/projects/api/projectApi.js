@@ -1,8 +1,15 @@
 import api, { getResponseObject } from '../../../utils/api'
 
-export const fetchWbsTree = async (projectId, { asOf } = {}) => {
+export const fetchWbsTree = async (
+  projectId,
+  { asOf, includeCritical = false, includeBaseline } = {},
+) => {
   const params = {}
   if (asOf) params.as_of = asOf
+  if (includeCritical) params.include_critical = '1'
+  if (includeBaseline != null) {
+    params.include_baseline = includeBaseline ? '1' : '0'
+  }
   const res = await api.get(`/projects/${projectId}/wbs-tree/`, { params })
   return getResponseObject(res)
 }
@@ -36,6 +43,38 @@ export const updateProjectScheduleMode = async (projectId, scheduleMode) => {
   return getResponseObject(res)
 }
 
+export const listProjectBaselines = async (projectId) => {
+  const res = await api.get(`/projects/${projectId}/baselines/`)
+  return getResponseObject(res)
+}
+
+export const createProjectBaseline = async (projectId, { name, description = '', setActive = true }) => {
+  const res = await api.post(`/projects/${projectId}/baselines/`, {
+    name,
+    description,
+    set_active: setActive,
+  })
+  return getResponseObject(res)
+}
+
+export const restoreProjectBaseline = async (
+  projectId,
+  baselineId,
+  { restoreDates = true, restoreProgress = false, dryRun = false } = {},
+) => {
+  const res = await api.post(`/projects/${projectId}/baselines/${baselineId}/restore/`, {
+    restore_dates: restoreDates,
+    restore_progress: restoreProgress,
+    dry_run: dryRun,
+  })
+  return getResponseObject(res)
+}
+
+export const recalculateCriticalPath = async (projectId) => {
+  const res = await api.post(`/projects/${projectId}/critical-path/recalculate/`)
+  return getResponseObject(res)
+}
+
 export const fetchProjectEarnedValue = async (projectId, { asOf } = {}) => {
   const params = {}
   if (asOf) params.as_of = asOf
@@ -43,9 +82,21 @@ export const fetchProjectEarnedValue = async (projectId, { asOf } = {}) => {
   return getResponseObject(res)
 }
 
-export const fetchProjectResourceUtilization = async (projectId, { weeks } = {}) => {
+export const fetchProjectProgressSeries = async (projectId, { asOf, points } = {}) => {
+  const params = {}
+  if (asOf) params.as_of = asOf
+  if (points != null) params.points = points
+  const res = await api.get(`/projects/${projectId}/progress-series/`, { params })
+  return getResponseObject(res)
+}
+
+export const fetchProjectResourceUtilization = async (
+  projectId,
+  { weeks, includeLeveling = false } = {},
+) => {
   const params = {}
   if (weeks != null) params.weeks = weeks
+  if (includeLeveling) params.include_leveling = '1'
   const res = await api.get(`/projects/${projectId}/resource-utilization/`, { params })
   return getResponseObject(res)
 }

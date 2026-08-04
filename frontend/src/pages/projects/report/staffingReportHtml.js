@@ -150,6 +150,7 @@ export const buildStaffingReportHtml = (data, { logoHtml = '' } = {}) => {
     Một ngày công = một người được phân công làm việc trong một ngày trên ít nhất một công việc trong phạm vi báo cáo.
     Số CV (theo nhân sự) = tổng số công việc trên tất cả các ngày tham gia (cộng Số CV từng ngày).
     Công việc chưa lập lịch phân công ngày không xuất hiện trong báo cáo này.
+    Nếu chưa gán nhân sự trong phạm vi đã chọn, các bảng có thể trống — đây là trạng thái hợp lệ, không phải lỗi.
   </div>
 
   <div class="footer-note">

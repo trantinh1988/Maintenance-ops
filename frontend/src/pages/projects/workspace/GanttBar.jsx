@@ -10,9 +10,42 @@ import {
 
 const DRAG_CLICK_THRESHOLD_PX = 4
 
+const baselineVarianceClass = (node) => {
+  const v = node?.baselineFinishVarianceDays
+  if (v == null) return ''
+  if (v > 0) return ' delayed'
+  if (v < 0) return ' early'
+  return ' on-plan'
+}
+
+const BaselineLayer = ({ baselineBar, node }) => {
+  if (!baselineBar) return null
+  const varianceClass = baselineVarianceClass(node)
+  if (baselineBar.variant === 'milestone') {
+    return (
+      <div
+        className={`gantt-baseline-milestone${varianceClass}`}
+        style={{ left: `${baselineBar.center}%` }}
+        aria-hidden
+      />
+    )
+  }
+  return (
+    <div
+      className={`gantt-baseline-bar${varianceClass}`}
+      style={{
+        left: `${baselineBar.left}%`,
+        width: `${baselineBar.width}%`,
+      }}
+      aria-hidden
+    />
+  )
+}
+
 const GanttBar = ({
   node,
   bar,
+  baselineBar = null,
   chartWidth,
   rangeStart,
   totalDays,
@@ -26,6 +59,7 @@ const GanttBar = ({
   const [dragPreview, setDragPreview] = useState(null)
 
   const isDragging = dragPreview != null
+  const isCritical = !!node?.isCritical
 
   const endDrag = useCallback(() => {
     const session = dragRef.current
@@ -121,19 +155,43 @@ const GanttBar = ({
     }
   }, [isDragging])
 
-  if (!bar) return null
+  if (!bar && !baselineBar) return null
 
   const displayBar =
     isDragging && dragPreview?.bar ? { ...bar, ...dragPreview.bar } : bar
   const tooltipDates = isDragging && dragPreview?.dates ? dragPreview.dates : null
-  const progress = displayBar.progress ?? 0
-  const statusKey = displayBar.statusKey ?? bar.statusKey
+  const progress = displayBar?.progress ?? 0
+  const statusKey = displayBar?.statusKey ?? bar?.statusKey
 
   const title = (() => {
     const start = tooltipDates?.startDate ?? node.startDate
     const finish = tooltipDates?.finishDate ?? node.finishDate
     const days = calcDurationDays(start, finish)
-    return `${node.name}: ${formatDisplayDate(start)} → ${formatDisplayDate(finish)} · ${days} ngày (${progress}%)`
+    const parts = [
+      `${node.name}: ${formatDisplayDate(start)} → ${formatDisplayDate(finish)} · ${days} ngày (${progress}%)`,
+    ]
+    if (isCritical) {
+      const floatLabel = node.totalFloat != null ? ` · float tổng ${node.totalFloat}` : ''
+      parts.push(`Đường găng${floatLabel}`)
+    }
+    if (node.baselineStart || node.baselineFinish) {
+      const fv = node.baselineFinishVarianceDays
+      const fvLabel =
+        fv == null
+          ? ''
+          : fv > 0
+            ? ` (trễ ${fv} ngày)`
+            : fv < 0
+              ? ` (sớm ${Math.abs(fv)} ngày)`
+              : ' (đúng hạn)'
+      parts.push(
+        `Mốc chuẩn: ${formatDisplayDate(node.baselineStart)} → ${formatDisplayDate(node.baselineFinish)}${fvLabel}`,
+      )
+    }
+    if (node.totalFloat != null || node.freeFloat != null) {
+      parts.push(`Float tổng ${node.totalFloat ?? '—'} / Float tự do ${node.freeFloat ?? '—'}`)
+    }
+    return parts.join(' | ')
   })()
 
   const handleClick = () => {
@@ -144,20 +202,28 @@ const GanttBar = ({
     onSelect?.(node)
   }
 
+  if (!bar) {
+    return <BaselineLayer baselineBar={baselineBar} node={node} />
+  }
+
   if (bar.variant === 'milestone') {
     const statusClass = bar.statusKey ? ` status-${bar.statusKey}` : ''
+    const criticalClass = isCritical ? ' critical' : ''
     return (
-      <Tooltip title={title} open={isDragging ? true : undefined}>
-        <div
-          className={`gantt-milestone${statusClass}${canDrag ? ' draggable' : ''}${isDragging ? ' dragging' : ''}`}
-          style={{ left: `${displayBar.center}%` }}
-          onMouseDown={canDrag ? (e) => startDrag(e, 'move') : undefined}
-          onClick={handleClick}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => e.key === 'Enter' && onSelect?.(node)}
-        />
-      </Tooltip>
+      <>
+        <BaselineLayer baselineBar={baselineBar} node={node} />
+        <Tooltip title={title} open={isDragging ? true : undefined}>
+          <div
+            className={`gantt-milestone${statusClass}${criticalClass}${canDrag ? ' draggable' : ''}${isDragging ? ' dragging' : ''}`}
+            style={{ left: `${displayBar.center}%` }}
+            onMouseDown={canDrag ? (e) => startDrag(e, 'move') : undefined}
+            onClick={handleClick}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => e.key === 'Enter' && onSelect?.(node)}
+          />
+        </Tooltip>
+      </>
     )
   }
 
@@ -174,66 +240,70 @@ const GanttBar = ({
 
   const dragClass = canDrag ? ' draggable' : ''
   const draggingClass = isDragging ? ' dragging' : ''
+  const criticalClass = isCritical ? ' critical' : ''
   const hasProgressVisual = ['project', 'task', 'item', 'summary', 'phase'].includes(bar.variant)
   const barVisual = hasProgressVisual
     ? getTaskGanttBarVisual(statusKey, progress, bar.variant)
     : null
 
   return (
-    <Tooltip title={title} open={isDragging ? true : undefined}>
-      <div
-        className={`gantt-bar${variantClass}${dragClass}${draggingClass}`}
-        style={{
-          left: `${displayBar.left}%`,
-          width: `${displayBar.width}%`,
-        }}
-        onMouseDown={canDrag ? (e) => startDrag(e, 'move') : undefined}
-        onClick={handleClick}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => e.key === 'Enter' && onSelect?.(node)}
-      >
-        {barVisual && (
-          <>
-            <div
-              className="gantt-bar-fill-layer"
-              style={{
-                background: barVisual.trackBackground,
-                border: barVisual.trackBorder,
-              }}
-            />
-            {barVisual.showFill && (
+    <>
+      <BaselineLayer baselineBar={baselineBar} node={node} />
+      <Tooltip title={title} open={isDragging ? true : undefined}>
+        <div
+          className={`gantt-bar${variantClass}${dragClass}${draggingClass}${criticalClass}`}
+          style={{
+            left: `${displayBar.left}%`,
+            width: `${displayBar.width}%`,
+          }}
+          onMouseDown={canDrag ? (e) => startDrag(e, 'move') : undefined}
+          onClick={handleClick}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && onSelect?.(node)}
+        >
+          {barVisual && (
+            <>
               <div
-                className="gantt-bar-progress"
+                className="gantt-bar-fill-layer"
                 style={{
-                  width: `${barVisual.fillWidth}%`,
-                  background: barVisual.fillBackground,
+                  background: barVisual.trackBackground,
+                  border: barVisual.trackBorder,
                 }}
               />
-            )}
-            {barVisual.showFill && barVisual.fillWidth > 0 && barVisual.fillWidth < 100 && (
+              {barVisual.showFill && (
+                <div
+                  className="gantt-bar-progress"
+                  style={{
+                    width: `${barVisual.fillWidth}%`,
+                    background: barVisual.fillBackground,
+                  }}
+                />
+              )}
+              {barVisual.showFill && barVisual.fillWidth > 0 && barVisual.fillWidth < 100 && (
+                <div
+                  className="gantt-bar-progress-edge"
+                  style={{ left: `${barVisual.fillWidth}%` }}
+                  aria-hidden
+                />
+              )}
+            </>
+          )}
+          {canDrag && (
+            <>
               <div
-                className="gantt-bar-progress-edge"
-                style={{ left: `${barVisual.fillWidth}%` }}
-                aria-hidden
+                className="gantt-bar-handle start"
+                onMouseDown={(e) => startDrag(e, 'resize-start')}
               />
-            )}
-          </>
-        )}
-        {canDrag && (
-          <>
-            <div
-              className="gantt-bar-handle start"
-              onMouseDown={(e) => startDrag(e, 'resize-start')}
-            />
-            <div
-              className="gantt-bar-handle end"
-              onMouseDown={(e) => startDrag(e, 'resize-end')}
-            />
-          </>
-        )}
-      </div>
-    </Tooltip>
+              <div
+                className="gantt-bar-handle end"
+                onMouseDown={(e) => startDrag(e, 'resize-end')}
+              />
+            </>
+          )}
+        </div>
+      </Tooltip>
+    </>
   )
 }
 

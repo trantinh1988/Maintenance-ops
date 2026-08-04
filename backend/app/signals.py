@@ -6,6 +6,8 @@ Recalculate strategy:
   commits, never on in-flight state. This prevents reading partial writes.
 - bulk_update inside recalculate_project() does NOT fire post_save signals,
   so there is no recursive loop.
+- Sprint 3: task edits schedule incremental rollup (seed_task_id); phase/item
+  structural changes force a full recalculate.
 - Multi-worker note: with multiple Gunicorn/uWSGI workers each worker handles its
   own on_commit callbacks independently. For fully cross-process deduplication,
   upgrade to Celery task: `recalculate_project.apply_async(args=[project_id],
@@ -13,7 +15,7 @@ Recalculate strategy:
 """
 import logging
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 
@@ -33,7 +35,7 @@ def _schedule_dashboard_schedule_bump():
     transaction.on_commit(_bump_dashboard_schedule)
 
 
-def _run_recalculate(project_id: int) -> None:
+def _run_recalculate(project_id: int, seed_task_id: int | None = None) -> None:
     """Execute project rollup — called via on_commit after DB transaction commits."""
     try:
         from app.models import Project
@@ -41,14 +43,49 @@ def _run_recalculate(project_id: int) -> None:
 
         if not Project.objects.filter(pk=project_id).exists():
             return
-        recalculate_project(project_id)
+        recalculate_project(project_id, seed_task_id=seed_task_id)
     except Exception as exc:
         logger.exception('[project signals] recalculate failed project=%s: %s', project_id, exc)
 
 
-def _schedule_recalculate(project_id: int) -> None:
-    """Register a post-commit recalculate for project_id (idempotent per transaction)."""
-    transaction.on_commit(lambda: _run_recalculate(project_id))
+def _schedule_recalculate(project_id: int, seed_task_id: int | None = None) -> None:
+    """
+    Register a post-commit recalculate for project_id (idempotent per connection).
+
+    seed_task_id=None → full recalculate (phase/item/structure).
+    seed_task_id set → incremental; multiple distinct seeds in one txn → full.
+    """
+    if not project_id:
+        return
+    pending = getattr(connection, '_pm_recalc_pending', None)
+    if pending is None:
+        pending = {}
+        connection._pm_recalc_pending = pending
+
+    entry = pending.get(project_id)
+    if entry is None:
+        entry = {'seeds': set(), 'full': False, 'scheduled': False}
+        pending[project_id] = entry
+
+    if seed_task_id is None:
+        entry['full'] = True
+    else:
+        entry['seeds'].add(seed_task_id)
+
+    if entry['scheduled']:
+        return
+    entry['scheduled'] = True
+
+    def _run_and_clear():
+        info = pending.pop(project_id, None)
+        if not info:
+            return
+        if info['full'] or len(info['seeds']) != 1:
+            _run_recalculate(project_id, seed_task_id=None)
+        else:
+            _run_recalculate(project_id, seed_task_id=next(iter(info['seeds'])))
+
+    transaction.on_commit(_run_and_clear)
 
 
 @receiver(post_save, sender='app.ProjectTask')
@@ -65,7 +102,11 @@ def project_task_post_save(sender, instance, created, **kwargs):
     except Exception:
         logger.exception('[project signals] prune daily staffing failed task=%s', instance.id)
     if instance.project_id:
-        _schedule_recalculate(instance.project_id)
+        # Create may change structure/weights broadly → full; update → incremental
+        if created:
+            _schedule_recalculate(instance.project_id)
+        else:
+            _schedule_recalculate(instance.project_id, seed_task_id=instance.id)
     _schedule_dashboard_schedule_bump()
 
 
@@ -159,7 +200,7 @@ def project_task_post_delete(sender, instance, **kwargs):
     if getattr(instance, '_skip_recalculate', False):
         return
     if instance.project_id:
-        _schedule_recalculate(instance.project_id)
+        _schedule_recalculate(instance.project_id)  # structure change → full
     _schedule_dashboard_schedule_bump()
 
 

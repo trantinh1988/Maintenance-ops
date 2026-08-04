@@ -88,6 +88,10 @@ function ImageGroup({
 export default function RepairImagesSection({
   loading,
   disabled,
+  showBefore = true,
+  showAfter = true,
+  beforeLabel = 'Ảnh trước sửa chữa (tối đa 3)',
+  afterLabel = 'Ảnh sau sửa chữa (tối đa 3)',
   serverImageBlobUrls,
   beforeImageFiles,
   afterImageFiles,
@@ -106,41 +110,47 @@ export default function RepairImagesSection({
   onBeforeClearAll,
   onAfterClearAll,
 }) {
+  const colSpan = showBefore && showAfter ? 12 : 24
+
   return (
     <Spin spinning={loading}>
       <Row gutter={[16, 16]}>
-        <Col span={24} md={12}>
-          <ImageGroup
-            label="Ảnh trước sửa chữa (tối đa 3)"
-            fields={BEFORE_IMAGE_FIELDS}
-            serverUrls={serverImageBlobUrls}
-            localFiles={beforeImageFiles}
-            removedSlots={beforeImageRemovedSlots}
-            deleted={beforeImageDeleted}
-            inputRef={beforeInputRef}
-            onInputChange={onBeforeInputChange}
-            onRemoveServer={onBeforeRemoveServer}
-            onRemoveLocal={onBeforeRemoveLocal}
-            onClearAll={onBeforeClearAll}
-            disabled={disabled}
-          />
-        </Col>
-        <Col span={24} md={12}>
-          <ImageGroup
-            label="Ảnh sau sửa chữa (tối đa 3)"
-            fields={AFTER_IMAGE_FIELDS}
-            serverUrls={serverImageBlobUrls}
-            localFiles={afterImageFiles}
-            removedSlots={afterImageRemovedSlots}
-            deleted={afterImageDeleted}
-            inputRef={afterInputRef}
-            onInputChange={onAfterInputChange}
-            onRemoveServer={onAfterRemoveServer}
-            onRemoveLocal={onAfterRemoveLocal}
-            onClearAll={onAfterClearAll}
-            disabled={disabled}
-          />
-        </Col>
+        {showBefore && (
+          <Col span={24} md={colSpan}>
+            <ImageGroup
+              label={beforeLabel}
+              fields={BEFORE_IMAGE_FIELDS}
+              serverUrls={serverImageBlobUrls}
+              localFiles={beforeImageFiles}
+              removedSlots={beforeImageRemovedSlots}
+              deleted={beforeImageDeleted}
+              inputRef={beforeInputRef}
+              onInputChange={onBeforeInputChange}
+              onRemoveServer={onBeforeRemoveServer}
+              onRemoveLocal={onBeforeRemoveLocal}
+              onClearAll={onBeforeClearAll}
+              disabled={disabled}
+            />
+          </Col>
+        )}
+        {showAfter && (
+          <Col span={24} md={colSpan}>
+            <ImageGroup
+              label={afterLabel}
+              fields={AFTER_IMAGE_FIELDS}
+              serverUrls={serverImageBlobUrls}
+              localFiles={afterImageFiles}
+              removedSlots={afterImageRemovedSlots}
+              deleted={afterImageDeleted}
+              inputRef={afterInputRef}
+              onInputChange={onAfterInputChange}
+              onRemoveServer={onAfterRemoveServer}
+              onRemoveLocal={onAfterRemoveLocal}
+              onClearAll={onAfterClearAll}
+              disabled={disabled}
+            />
+          </Col>
+        )}
       </Row>
     </Spin>
   )

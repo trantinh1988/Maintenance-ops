@@ -56,7 +56,24 @@ NODE_TYPE_TO_ENTITY = {
 }
 
 
-def _enrich_tree_node(node: dict, baseline_map: dict, critical_keys: set) -> None:
+def _parse_iso(value) -> Optional[date]:
+    if not value:
+        return None
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _enrich_tree_node(
+    node: dict,
+    baseline_map: dict,
+    critical_keys: set,
+    float_by_key: Optional[dict] = None,
+    free_float_by_key: Optional[dict] = None,
+) -> None:
     node_type = node.get('node_type')
     entity_id = node.get('entity_id')
     if node_type in NODE_TYPE_TO_ENTITY and entity_id is not None:
@@ -66,10 +83,33 @@ def _enrich_tree_node(node: dict, baseline_map: dict, critical_keys: set) -> Non
             bl = baseline_map[key]
             node['baseline_start'] = bl.get('start_date')
             node['baseline_finish'] = bl.get('finish_date')
+            node['baseline_duration_days'] = bl.get('duration_days')
+            node['baseline_progress_percent'] = bl.get('progress_percent')
+            bl_start = _parse_iso(bl.get('start_date'))
+            bl_finish = _parse_iso(bl.get('finish_date'))
+            cur_start = _parse_iso(node.get('start_date'))
+            cur_finish = _parse_iso(node.get('finish_date'))
+            node['baseline_start_variance_days'] = (
+                (cur_start - bl_start).days if cur_start and bl_start else None
+            )
+            node['baseline_finish_variance_days'] = (
+                (cur_finish - bl_finish).days if cur_finish and bl_finish else None
+            )
+            bl_progress = bl.get('progress_percent')
+            if bl_progress is not None:
+                node['baseline_progress_variance'] = int(node.get('progress_percent') or 0) - int(bl_progress)
+            else:
+                node['baseline_progress_variance'] = None
         if key in critical_keys:
             node['is_critical'] = True
+        if float_by_key and key in float_by_key:
+            node['total_float'] = float_by_key[key]
+        if free_float_by_key and key in free_float_by_key:
+            node['free_float'] = free_float_by_key[key]
     for child in node.get('children') or []:
-        _enrich_tree_node(child, baseline_map, critical_keys)
+        _enrich_tree_node(
+            child, baseline_map, critical_keys, float_by_key, free_float_by_key,
+        )
 
 
 def _assignee_names(task: ProjectTask) -> str:
@@ -93,9 +133,12 @@ def _node_metrics(
     duration = calc_duration_days(start_date, finish_date)
     elapsed = calc_elapsed_days(start_date, finish_date, as_of)
     remaining = calc_remaining_days(start_date, finish_date, as_of, progress)
+    # Sprint 3: explicit Actual / Planned / Earned aliases (earned % = % complete).
     return {
         'progress_percent': progress,
+        'actual_progress': progress,
         'planned_progress': planned,
+        'earned_percent': progress,
         'variance_percent': variance,
         'spi': spi,
         'duration_days': duration,
@@ -348,10 +391,16 @@ def build_wbs_tree(
         baseline_map = load_baseline_map(project.active_baseline_id)
 
     critical_keys: set = set()
+    float_by_key: dict = {}
+    free_float_by_key: dict = {}
+    cpm_dependencies: list = []
     if include_critical:
         from app.services.project_critical_path import compute_critical_path
         cpm = compute_critical_path(project_id)
         critical_keys = cpm.critical_keys
+        float_by_key = {a.key: a.total_float for a in cpm.activities if a.key}
+        free_float_by_key = {a.key: a.free_float for a in cpm.activities if a.key}
+        cpm_dependencies = [d.to_dict() for d in cpm.critical_dependencies]
 
     tasks = list(
         apply_project_task_schema_hints(
@@ -466,23 +515,30 @@ def build_wbs_tree(
         **project_metrics,
         'children': phase_nodes,
     }
-    _enrich_tree_node(tree, baseline_map, critical_keys)
-
-    deps = list(
-        ProjectScheduleDependency.objects.filter(project_id=project_id).order_by('id')
+    _enrich_tree_node(
+        tree, baseline_map, critical_keys, float_by_key, free_float_by_key,
     )
-    dependencies = [
-        {
-            'id': d.id,
-            'predecessor_type': d.predecessor_type,
-            'predecessor_id': d.predecessor_id,
-            'successor_type': d.successor_type,
-            'successor_id': d.successor_id,
-            'dependency_type': d.dependency_type,
-            'lag_days': d.lag_days,
-        }
-        for d in deps
-    ]
+
+    if cpm_dependencies:
+        dependencies = cpm_dependencies
+    else:
+        deps = list(
+            ProjectScheduleDependency.objects.filter(project_id=project_id).order_by('id')
+        )
+        dependencies = [
+            {
+                'id': d.id,
+                'predecessor_type': d.predecessor_type,
+                'predecessor_id': d.predecessor_id,
+                'successor_type': d.successor_type,
+                'successor_id': d.successor_id,
+                'dependency_type': d.dependency_type,
+                'lag_days': d.lag_days,
+                'is_critical': False,
+                'link_slack': None,
+            }
+            for d in deps
+        ]
 
     return {
         'project_id': project.id,

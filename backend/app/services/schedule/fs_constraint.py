@@ -1,20 +1,17 @@
-"""Finish-to-Start constraint helpers."""
-from __future__ import annotations
+"""Finish-to-Start helpers — re-exported from dependency_rules (Sprint 2)."""
+from app.services.schedule.dependency_rules import (  # noqa: F401
+    fs_required_start,
+    shift_delta_days,
+)
 
-from datetime import date, timedelta
+# Sprint 1 used push-only delta; keep helper name for callers that want clamp ≥ 0.
+from datetime import date
 from typing import Optional
 
 
-def fs_required_start(predecessor_finish: Optional[date], lag_days: int = 0) -> Optional[date]:
-    """Earliest successor start: day after predecessor finish + lag."""
-    if not predecessor_finish:
-        return None
-    return predecessor_finish + timedelta(days=int(lag_days or 0) + 1)
-
-
-def shift_delta_days(current_start: Optional[date], required_start: Optional[date]) -> int:
-    if not required_start or not current_start:
-        return 0
-    if current_start >= required_start:
-        return 0
-    return (required_start - current_start).days
+def shift_delta_days_push_only(
+    current_start: Optional[date],
+    required_start: Optional[date],
+) -> int:
+    delta = shift_delta_days(current_start, required_start)
+    return delta if delta > 0 else 0

@@ -20,6 +20,7 @@ import { buildSyncedTaskPatch } from './taskStatusProgress'
 import { canEditTask } from '../permissions'
 import { assertEndDateNotBeforeStart } from '../utils/dateRangeValidation'
 import ScheduleModeToggle from './ScheduleModeToggle'
+import BaselineToolbar from './BaselineToolbar'
 import MobileProjectWorkspace from './MobileProjectWorkspace'
 import '../projectWorkspace.css'
 
@@ -29,6 +30,7 @@ const ProjectWorkspace = ({
   project,
   phases,
   treeData: treeDataProp,
+  scheduleDependencies = [],
   access,
   userId,
   onRefresh,
@@ -319,6 +321,12 @@ const ProjectWorkspace = ({
                     disabled={!access?.canEditProject}
                     onChange={onScheduleModeChange}
                   />
+                  <BaselineToolbar
+                    projectId={project?.id}
+                    activeBaselineId={project?.active_baseline_id}
+                    canEdit={!!access?.canEditProject}
+                    onChanged={onRefresh}
+                  />
                 </>
               )}
             </Space>
@@ -351,6 +359,7 @@ const ProjectWorkspace = ({
                 onOpenStaffing={onOpenStaffing}
                 viewMode={ganttViewMode}
                 onViewModeChange={handleGanttViewModeChange}
+                dependencies={scheduleDependencies}
               />
             }
           />

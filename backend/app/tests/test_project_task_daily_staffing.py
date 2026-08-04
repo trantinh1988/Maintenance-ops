@@ -190,8 +190,8 @@ class DailyStaffingApiTests(TestCase):
         view = ProjectTaskViewSet.as_view({method: action})
         return view(request, pk=self.task.id)
 
-    def _project_staffing_plan(self):
-        request = self.factory.get(f'/api/projects/{self.project.id}/staffing-plan/')
+    def _project_staffing_plan(self, query=''):
+        request = self.factory.get(f'/api/projects/{self.project.id}/staffing-plan/{query}')
         force_authenticate(request, user=self.user)
         view = ProjectViewSet.as_view({'get': 'staffing_plan'})
         return view(request, pk=self.project.id)
@@ -240,6 +240,13 @@ class DailyStaffingApiTests(TestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data['summary']['total_person_days'], 1)
         self.assertEqual(len(res.data['tasks']), 1)
+
+    def test_staffing_plan_with_task_id_query_does_not_404(self):
+        """task_id is a task filter — must not be treated as project pk (FAB deep-link)."""
+        res = self._project_staffing_plan(f'?task_id={self.task.id}')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertIn('tasks', res.data)
+        self.assertIn('summary', res.data)
 
     def test_staffing_plan_excludes_orphan_daily_rows(self):
         huy = User.objects.create_user(

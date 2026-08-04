@@ -1082,6 +1082,26 @@ class ProjectPhase(models.Model):
     start_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày bắt đầu')
     planned_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc dự kiến')
     actual_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc thực tế')
+
+    CONSTRAINT_TYPE_CHOICES = [
+        ('ASAP', 'As Soon As Possible'),
+        ('ALAP', 'As Late As Possible'),
+        ('MSO', 'Must Start On'),
+        ('MFO', 'Must Finish On'),
+        ('SNET', 'Start No Earlier Than'),
+        ('SNLT', 'Start No Later Than'),
+        ('FNET', 'Finish No Earlier Than'),
+        ('FNLT', 'Finish No Later Than'),
+    ]
+    constraint_type = models.CharField(
+        max_length=8, default='ASAP', db_index=True,
+        choices=CONSTRAINT_TYPE_CHOICES,
+        help_text='Ràng buộc lịch (Sprint 2) — ASAP mặc định',
+    )
+    constraint_date = models.DateField(
+        null=True, blank=True, db_index=True,
+        help_text='Ngày ràng buộc (bắt buộc với MSO/MFO/SNET/SNLT/FNET/FNLT)',
+    )
     
     progress_percent = models.IntegerField(default=0, help_text='Tiến độ giai đoạn (%)')
     planned_progress = models.IntegerField(default=0, help_text='Tiến độ kế hoạch theo thời gian (%)')
@@ -1154,6 +1174,26 @@ class ProjectItem(models.Model):
     start_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày bắt đầu')
     planned_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc dự kiến')
     actual_end_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày kết thúc thực tế')
+
+    CONSTRAINT_TYPE_CHOICES = [
+        ('ASAP', 'As Soon As Possible'),
+        ('ALAP', 'As Late As Possible'),
+        ('MSO', 'Must Start On'),
+        ('MFO', 'Must Finish On'),
+        ('SNET', 'Start No Earlier Than'),
+        ('SNLT', 'Start No Later Than'),
+        ('FNET', 'Finish No Earlier Than'),
+        ('FNLT', 'Finish No Later Than'),
+    ]
+    constraint_type = models.CharField(
+        max_length=8, default='ASAP', db_index=True,
+        choices=CONSTRAINT_TYPE_CHOICES,
+        help_text='Ràng buộc lịch (Sprint 2) — ASAP mặc định',
+    )
+    constraint_date = models.DateField(
+        null=True, blank=True, db_index=True,
+        help_text='Ngày ràng buộc (bắt buộc với MSO/MFO/SNET/SNLT/FNET/FNLT)',
+    )
     
     progress_percent = models.IntegerField(default=0, help_text='Tiến độ hạng mục (%)')
     planned_progress = models.IntegerField(default=0, help_text='Tiến độ kế hoạch theo thời gian (%)')
@@ -1250,6 +1290,26 @@ class ProjectTask(models.Model):
     start_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày bắt đầu')
     due_date = models.DateField(db_index=True, null=True, blank=True, help_text='Hạn hoàn thành')
     completed_date = models.DateField(db_index=True, null=True, blank=True, help_text='Ngày hoàn thành')
+
+    CONSTRAINT_TYPE_CHOICES = [
+        ('ASAP', 'As Soon As Possible'),
+        ('ALAP', 'As Late As Possible'),
+        ('MSO', 'Must Start On'),
+        ('MFO', 'Must Finish On'),
+        ('SNET', 'Start No Earlier Than'),
+        ('SNLT', 'Start No Later Than'),
+        ('FNET', 'Finish No Earlier Than'),
+        ('FNLT', 'Finish No Later Than'),
+    ]
+    constraint_type = models.CharField(
+        max_length=8, default='ASAP', db_index=True,
+        choices=CONSTRAINT_TYPE_CHOICES,
+        help_text='Ràng buộc lịch (Sprint 2) — ASAP mặc định',
+    )
+    constraint_date = models.DateField(
+        null=True, blank=True, db_index=True,
+        help_text='Ngày ràng buộc (bắt buộc với MSO/MFO/SNET/SNLT/FNET/FNLT)',
+    )
     
     progress_percent = models.IntegerField(default=0, help_text='Tiến độ (%)')
     planned_progress = models.IntegerField(default=0, help_text='Tiến độ kế hoạch theo thời gian (%)')
@@ -1267,6 +1327,14 @@ class ProjectTask(models.Model):
     is_critical = models.BooleanField(
         default=False, db_index=True,
         help_text='Thuộc đường găng (CPM) — cập nhật bởi critical-path engine',
+    )
+    total_float = models.IntegerField(
+        null=True, blank=True, db_index=True,
+        help_text='Total float (ngày) — CPM Sprint 4',
+    )
+    free_float = models.IntegerField(
+        null=True, blank=True, db_index=True,
+        help_text='Free float (ngày) — CPM Sprint 4',
     )
     status = models.CharField(max_length=50, default='pending', db_index=True, choices=STATUS_CHOICES)
     
@@ -1464,6 +1532,9 @@ class ProjectFile(models.Model):
 class ProjectScheduleDependency(models.Model):
     DEPENDENCY_TYPE_CHOICES = [
         ('FS', 'Finish-to-Start'),
+        ('SS', 'Start-to-Start'),
+        ('FF', 'Finish-to-Finish'),
+        ('SF', 'Start-to-Finish'),
     ]
     ENTITY_TYPE_CHOICES = [
         ('project', 'Dự án'),
@@ -1478,7 +1549,10 @@ class ProjectScheduleDependency(models.Model):
     successor_type = models.CharField(max_length=20, choices=ENTITY_TYPE_CHOICES)
     successor_id = models.PositiveBigIntegerField()
     dependency_type = models.CharField(max_length=4, default='FS', choices=DEPENDENCY_TYPE_CHOICES)
-    lag_days = models.IntegerField(default=0, help_text='Số ngày nghỉ sau predecessor finish')
+    lag_days = models.IntegerField(
+        default=0,
+        help_text='Lag (+) / Lead (−) theo ngày lịch. FS: ngày sau finish + lag.',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

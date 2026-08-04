@@ -73,7 +73,7 @@ export default function ProjectDetailModal({
           ) : null}
           {project ? (
             <Button type="primary" icon={<ProjectOutlined />} onClick={() => onOpenWorkspace?.(project)}>
-              Mở Workspace
+              Mở bảng tiến độ
             </Button>
           ) : null}
         </Space>

@@ -7,6 +7,7 @@ import {
   buildMonthSpans,
   buildWeekSpans,
   calcBarPosition,
+  calcBaselineBarPosition,
   calcTodayPosition,
 } from './ganttUtils'
 import {
@@ -20,6 +21,7 @@ import {
 import { defaultHolidayProvider } from './holidayProvider'
 import GanttTimeline from './GanttTimeline'
 import GanttGridLayers from './GanttGridLayers'
+import GanttDependencyLayers from './GanttDependencyLayers'
 import GanttBar from './GanttBar'
 import GanttStaffingHeadcounts from './GanttStaffingHeadcounts'
 import { canDragGanttBar } from './ganttBarDrag'
@@ -49,6 +51,7 @@ const GanttPanel = ({
   viewMode = 'overview',
   onViewModeChange,
   holidayProvider = defaultHolidayProvider,
+  dependencies = [],
 }) => {
   const hScrollRef = useRef(null)
   const timelineRef = useRef(null)
@@ -279,6 +282,15 @@ const GanttPanel = ({
                 totalHeight={rowVirtual.totalSize || ROW_HEIGHT}
                 holidayProvider={holidayProvider}
               />
+              <GanttDependencyLayers
+                dependencies={dependencies}
+                windowRows={windowRows}
+                rowOffsetPx={rowVirtual.offsetPx}
+                rangeStart={rangeStart}
+                totalDays={totalDays}
+                chartWidth={chartWidth}
+                totalHeight={rowVirtual.totalSize || ROW_HEIGHT}
+              />
               {todayPos != null && (
                 <>
                   <div className="gantt-today-line" style={{ left: `${todayPos}%` }} />
@@ -296,6 +308,7 @@ const GanttPanel = ({
               >
                 {windowRows.map((node) => {
                   const bar = calcBarPosition(node, rangeStart, totalDays)
+                  const baselineBar = calcBaselineBarPosition(node, rangeStart, totalDays)
                   return (
                     <div
                       key={node.key}
@@ -314,6 +327,7 @@ const GanttPanel = ({
                         <GanttBar
                           node={node}
                           bar={bar}
+                          baselineBar={baselineBar}
                           chartWidth={chartWidth}
                           rangeStart={rangeStart}
                           totalDays={totalDays}

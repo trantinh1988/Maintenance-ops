@@ -125,8 +125,8 @@ export const buildPersonnelReportHtml = (data, { logoHtml = '' } = {}) => {
       </div>
       <div class="summary-strip">
         <div><span>Tổng nhân sự:</span> ${summary.total_personnel ?? personnel.length}</div>
-        <div><span>Team đăng ký:</span> ${summary.registered_count ?? '—'}</div>
-        <div><span>Chỉ Workspace:</span> ${summary.workspace_only_count ?? '—'}</div>
+        <div><span>Nhóm đăng ký:</span> ${summary.registered_count ?? '—'}</div>
+        <div><span>Chỉ bảng tiến độ:</span> ${summary.workspace_only_count ?? '—'}</div>
         <div><span>Tổng ngày TH:</span> ${formatDaysWithUnit(readSummaryActualDays(summary), { actual: true })}</div>
         ${summary.total_person_days > 0 ? `<div><span>Tổng ngày công:</span> ${summary.total_person_days}</div>` : ''}
         ${summary.peak_headcount != null ? `<div><span>Đỉnh NS:</span> ${summary.peak_headcount}${summary.peak_date ? ` (${dayjs(summary.peak_date).format('DD/MM')})` : ''}</div>` : ''}

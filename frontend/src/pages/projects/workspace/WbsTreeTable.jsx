@@ -31,7 +31,8 @@ const WBS_HEADER_HEIGHT = 88
 const WBS_BODY_MIN_HEIGHT = ROW_HEIGHT * 4
 
 /** Sum of columns that are not user-resizable (excludes name column). */
-const WBS_STATIC_COLUMNS_WIDTH = 564
+/** Includes % HT + % KH + Δ + SPI + TF + FF + remaining + status (+ other fixed cols). */
+const WBS_STATIC_COLUMNS_WIDTH = 564 + 58 + 52 + 52 + 48 + 48
 
 const isScrollableElement = (el) => {
   if (!el) return false
@@ -648,6 +649,109 @@ const WbsTreeTable = ({
               onEditingChange={setIsEditing}
               onSave={(v) => onSaveNode?.(record, 'progress_percent', v)}
             />
+          )
+        },
+      },
+      {
+        title: '% KH',
+        dataIndex: 'plannedProgress',
+        key: 'plannedProgress',
+        width: 58,
+        align: 'center',
+        render: (_, record) => (
+          <Tooltip title="Tiến độ kế hoạch theo thời gian (%)">
+            <span className="wbs-cell-readonly" style={{ fontSize: 12, color: '#595959' }}>
+              {record.plannedProgress ?? 0}%
+            </span>
+          </Tooltip>
+        ),
+      },
+      {
+        title: 'Δ',
+        dataIndex: 'variancePercent',
+        key: 'variancePercent',
+        width: 52,
+        align: 'center',
+        render: (_, record) => {
+          const v = record.variancePercent ?? 0
+          const color = v < 0 ? '#cf1322' : v > 0 ? '#389e0d' : '#8c8c8c'
+          const label = v > 0 ? `+${v}` : `${v}`
+          return (
+            <Tooltip title="Chênh lệch thực tế − kế hoạch (%)">
+              <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                {label}
+              </span>
+            </Tooltip>
+          )
+        },
+      },
+      {
+        title: 'CTP',
+        dataIndex: 'spi',
+        key: 'spi',
+        width: 52,
+        align: 'center',
+        render: (_, record) => {
+          const spi = record.spi
+          if (spi == null || Number.isNaN(Number(spi))) {
+            return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
+          }
+          const n = Number(spi)
+          const color = n < 1 ? '#cf1322' : n > 1 ? '#389e0d' : '#595959'
+          return (
+            <Tooltip title="Chỉ số tiến độ (thực tế / kế hoạch). &lt; 1 = chậm">
+              <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                {n.toFixed(2)}
+              </span>
+            </Tooltip>
+          )
+        },
+      },
+      {
+        title: 'FT',
+        dataIndex: 'totalFloat',
+        key: 'totalFloat',
+        width: 48,
+        align: 'center',
+        render: (_, record) => {
+          if (record.nodeType !== NODE_TYPES.TASK && record.nodeType !== NODE_TYPES.SUBTASK) {
+            return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
+          }
+          const v = record.totalFloat
+          if (v == null) {
+            return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
+          }
+          const color = v <= 0 ? '#cf1322' : '#595959'
+          return (
+            <Tooltip title="Float tổng — số ngày có thể trì hoãn mà không làm trễ dự án">
+              <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                {v}
+              </span>
+            </Tooltip>
+          )
+        },
+      },
+      {
+        title: 'FTD',
+        dataIndex: 'freeFloat',
+        key: 'freeFloat',
+        width: 48,
+        align: 'center',
+        render: (_, record) => {
+          if (record.nodeType !== NODE_TYPES.TASK && record.nodeType !== NODE_TYPES.SUBTASK) {
+            return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
+          }
+          const v = record.freeFloat
+          if (v == null) {
+            return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
+          }
+          const color = v <= 0 ? '#cf1322' : '#595959'
+          return (
+            <Tooltip title="Float tự do — số ngày có thể trì hoãn mà không làm trễ công việc kế tiếp">
+              <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                {v}
+              </span>
+            </Tooltip>
           )
         },
       },

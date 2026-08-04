@@ -6,8 +6,17 @@ import { GANTT_COLORS, getGanttStatusColor, GANTT_BAR_LEVELS_NOTE } from '../wor
 
 export { GANTT_COLORS, GANTT_BAR_LEVELS_NOTE }
 
+/** Viền đường găng — khớp bảng tiến độ. */
+export const GANTT_CRITICAL_COLOR = '#DC2626'
+export const REPORT_CRITICAL_MARK = '★'
+
 export const REPORT_NAME_COL_LABEL = 'Tên công việc / Giai đoạn'
 export const REPORT_WBS_COL_COUNT = 6
+
+export const formatReportTaskName = (node, wbsNumberMap) => {
+  const base = formatWbsDisplayName(node, wbsNumberMap)
+  return node?.isCritical ? `${REPORT_CRITICAL_MARK} ${base}` : base
+}
 
 export const formatReportDurationDays = (node) => {
   const v = node.durationDays
@@ -55,7 +64,7 @@ export const calcWbsColumnWidths = (rows = [], wbsNumberMap) => {
 
   rows.forEach((node) => {
     const indent = Math.max(0, node.depth ?? 0) * 10
-    nameW = Math.max(nameW, measureTextPx(formatWbsDisplayName(node, wbsNumberMap), indent))
+    nameW = Math.max(nameW, measureTextPx(formatReportTaskName(node, wbsNumberMap), indent))
     staffingW = Math.max(staffingW, measureTextPx(formatReportStaffingCell(node)))
     startW = Math.max(startW, measureTextPx(formatDisplayDate(node.startDate)))
     finishW = Math.max(finishW, measureTextPx(formatDisplayDate(node.finishDate)))
@@ -143,17 +152,20 @@ export const getGanttCellFill = (day, node, reportDate) => {
   return null
 }
 
-/** Inline style cho ô Gantt PDF — pattern khớp workspace (pending nhạt, overdue sọc). */
+/** Inline style cho ô Gantt PDF — pattern khớp workspace (pending nhạt, overdue sọc, đường găng). */
 export const getGanttCellStyle = (day, node, reportDate) => {
   const fill = getGanttCellFill(day, node, reportDate)
   if (!fill) return ''
+  let bg = `background:${fill};`
   if (fill === GANTT_COLORS.overdue) {
-    return 'background:repeating-linear-gradient(-45deg,#DC2626,#DC2626 2px,#B91C1C 2px,#B91C1C 4px);'
+    bg = 'background:repeating-linear-gradient(-45deg,#DC2626,#DC2626 2px,#B91C1C 2px,#B91C1C 4px);'
+  } else if (fill === GANTT_COLORS.pending) {
+    bg = 'background:rgba(148,163,184,0.42);'
   }
-  if (fill === GANTT_COLORS.pending) {
-    return 'background:rgba(148,163,184,0.42);'
+  if (node?.isCritical) {
+    return `${bg}box-shadow:inset 0 0 0 2px ${GANTT_CRITICAL_COLOR};`
   }
-  return `background:${fill};`
+  return bg
 }
 
 export const getGanttWeekendBg = (day, hasFill) => {

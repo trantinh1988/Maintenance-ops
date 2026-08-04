@@ -1,0 +1,76 @@
+.pm-analytics-panel {
+  margin-top: 20px;
+}
+
+.pm-analytics-kpi-row .pm-analytics-metric {
+  background: #fafafa;
+  border: 1px solid #f0f0f0;
+  border-radius: 4px;
+  padding: 8px 10px;
+  min-height: 64px;
+}
+
+.pm-analytics-metric-label {
+  font-size: 11px;
+  color: #8c8c8c;
+  margin-bottom: 2px;
+}
+
+.pm-analytics-metric-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: #262626;
+  line-height: 1.2;
+}
+
+.pm-analytics-metric-suffix {
+  font-size: 11px;
+  font-weight: 500;
+  margin-left: 2px;
+  color: #8c8c8c;
+}
+
+.pm-analytics-chart-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 6px;
+}
+
+.pm-analytics-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  font-size: 11px;
+  color: #595959;
+}
+
+.pm-analytics-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pm-analytics-legend-item i {
+  width: 12px;
+  height: 3px;
+  border-radius: 1px;
+  display: inline-block;
+}
+
+.pm-analytics-chart {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
+  background: #fff;
+  border: 1px solid #f0f0f0;
+  border-radius: 4px;
+}
+
+.pm-analytics-axis {
+  font-size: 10px;
+  fill: #8c8c8c;
+}

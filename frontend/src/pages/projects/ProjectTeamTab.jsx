@@ -73,8 +73,8 @@ const ParticipationDateCell = ({ value, record, field, access, onUpdateParticipa
 
 const roleSourceTag = (source, workspaceOnly) => {
   if (source === 'project_manager') return <Tag color="gold">QL dự án</Tag>
-  if (workspaceOnly) return <Tag color="orange">Chỉ Workspace</Tag>
-  if (source === 'registered') return <Tag color="blue">Team dự án</Tag>
+  if (workspaceOnly) return <Tag color="orange">Chỉ bảng tiến độ</Tag>
+  if (source === 'registered') return <Tag color="blue">Nhóm dự án</Tag>
   return null
 }
 
@@ -188,7 +188,7 @@ const ProjectTeamTab = ({
       setData(local)
       setUsingLocalFallback(true)
       if (!local.personnel?.length) {
-        message.info('Chưa có nhân sự được giao trên Workspace hoặc team dự án')
+        message.info('Chưa có nhân sự được giao trên bảng tiến độ hoặc nhóm dự án')
       }
     } finally {
       setLoading(false)
@@ -245,7 +245,7 @@ const ProjectTeamTab = ({
     },
     {
       title: (
-        <Tooltip title="Tự cập nhật từ ngày Bắt đầu / Kết thúc các CV trên Workspace (sớm nhất → muộn nhất)">
+        <Tooltip title="Tự cập nhật từ ngày Bắt đầu / Kết thúc các CV trên bảng tiến độ (sớm nhất → muộn nhất)">
           Tham gia từ
         </Tooltip>
       ),
@@ -270,7 +270,7 @@ const ProjectTeamTab = ({
     },
     {
       title: (
-        <Tooltip title="Tự cập nhật từ ngày Bắt đầu / Kết thúc các CV trên Workspace (sớm nhất → muộn nhất)">
+        <Tooltip title="Tự cập nhật từ ngày Bắt đầu / Kết thúc các CV trên bảng tiến độ (sớm nhất → muộn nhất)">
           Đến
         </Tooltip>
       ),
@@ -294,7 +294,7 @@ const ProjectTeamTab = ({
     },
     {
       title: (
-        <Tooltip title="Công việc hoàn thành / tổng công việc được giao trên Workspace">
+        <Tooltip title="Công việc hoàn thành / tổng công việc được giao trên bảng tiến độ">
           CV
         </Tooltip>
       ),
@@ -348,7 +348,7 @@ const ProjectTeamTab = ({
               type="text"
               size="small"
               icon={<UserAddOutlined />}
-              title="Thêm vào team dự án"
+              title="Thêm vào nhóm dự án"
               onClick={() => onAddMemberFromWorkspace(record)}
             />
           )}
@@ -361,7 +361,7 @@ const ProjectTeamTab = ({
                 onClick={() => onEditMember(record)}
               />
               <Popconfirm
-                title="Xóa thành viên khỏi team dự án?"
+                title="Xóa thành viên khỏi nhóm dự án?"
                 onConfirm={() => onDeleteMember(record.assignment_id)}
               >
                 <Button type="text" size="small" danger icon={<DeleteOutlined />} />
@@ -389,7 +389,7 @@ const ProjectTeamTab = ({
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message={`${summary.workspace_only_count} nhân sự chỉ được giao trên Workspace — chưa có trong team dự án.`}
+          message={`${summary.workspace_only_count} nhân sự chỉ được giao trên bảng tiến độ — chưa có trong nhóm dự án.`}
         />
       )}
 
@@ -465,7 +465,7 @@ const ProjectTeamTab = ({
                   <TaskDetailTable tasks={record.tasks} />
                 </div>
               ) : (
-                <span style={{ color: '#666' }}>Chưa được giao công việc trên Workspace.</span>
+                <span style={{ color: '#666' }}>Chưa được giao công việc trên bảng tiến độ.</span>
               ),
             rowExpandable: (record) => record.tasks_count > 0,
           }}

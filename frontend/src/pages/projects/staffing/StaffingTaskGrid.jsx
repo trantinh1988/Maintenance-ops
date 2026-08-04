@@ -416,7 +416,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
         type="warning"
         showIcon
         message="Công việc chưa có ngày bắt đầu / kết thúc"
-        description="Thiết lập Start và Finish trên Workspace trước khi lập lịch nhân sự."
+        description="Thiết lập ngày bắt đầu và kết thúc trên Bảng tiến độ trước khi lập lịch nhân sự."
       />
     )
   }
@@ -469,7 +469,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
         showIcon
         style={{ marginBottom: 12 }}
         message="Áp dụng cho mọi NV đã gắn F/S/C ngày này (phòng Kỹ thuật)."
-        description="Lưu sẽ cập nhật task dự án và đồng bộ tab Ngoài giờ."
+        description="Lưu sẽ cập nhật công việc dự án và đồng bộ tab Ngoài giờ."
       />
       <Form form={otForm} layout="vertical">
         <Form.Item
@@ -653,7 +653,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
           render: (_, row) => (
             <Popconfirm
               title="Xóa nhân sự khỏi công việc?"
-              description="Nhân sự sẽ bị gỡ khỏi Workspace sau khi bấm Lưu."
+              description="Nhân sự sẽ bị gỡ khỏi bảng tiến độ sau khi bấm Lưu."
               onConfirm={() => removeUserFromGrid(row.userId)}
               okText="Xóa"
               cancelText="Hủy"

@@ -1373,6 +1373,24 @@ class WorkLogSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
+def _validate_schedule_constraint(attrs, instance=None):
+    """Require constraint_date for hard date constraints (Sprint 2)."""
+    ctype = attrs.get('constraint_type')
+    if ctype is None and instance is not None:
+        ctype = getattr(instance, 'constraint_type', 'ASAP')
+    ctype = (ctype or 'ASAP').upper()
+    if 'constraint_type' in attrs:
+        attrs['constraint_type'] = ctype
+    cdate = attrs.get('constraint_date')
+    if 'constraint_date' not in attrs and instance is not None:
+        cdate = getattr(instance, 'constraint_date', None)
+    if ctype in ('MSO', 'MFO', 'SNET', 'SNLT', 'FNET', 'FNLT') and not cdate:
+        raise serializers.ValidationError({
+            'constraint_date': f'constraint_date bắt buộc khi constraint_type={ctype}.',
+        })
+    return attrs
+
+
 class ProjectItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProjectItem
@@ -1392,6 +1410,9 @@ class ProjectItemSerializer(serializers.ModelSerializer):
         else:
             validated_data['weight_override'] = False
             validated_data['weight'] = 0
+
+    def validate(self, attrs):
+        return _validate_schedule_constraint(attrs, self.instance)
 
     def create(self, validated_data):
         self._apply_weight_override(validated_data)
@@ -1423,6 +1444,9 @@ class ProjectPhaseSerializer(serializers.ModelSerializer):
         else:
             validated_data['weight_override'] = False
             validated_data['weight'] = 0
+
+    def validate(self, attrs):
+        return _validate_schedule_constraint(attrs, self.instance)
 
     def create(self, validated_data):
         self._apply_weight_override(validated_data)
@@ -1632,10 +1656,14 @@ class ProjectScheduleDependencySerializer(serializers.ModelSerializer):
         pred_id = attrs.get('predecessor_id', getattr(self.instance, 'predecessor_id', None))
         succ_type = attrs.get('successor_type', getattr(self.instance, 'successor_type', None))
         succ_id = attrs.get('successor_id', getattr(self.instance, 'successor_id', None))
-        dep_type = attrs.get('dependency_type', 'FS')
+        dep_type = (attrs.get('dependency_type') or getattr(self.instance, 'dependency_type', None) or 'FS')
+        dep_type = str(dep_type).upper()
+        attrs['dependency_type'] = dep_type
 
-        if dep_type != 'FS':
-            raise serializers.ValidationError({'dependency_type': 'Chỉ hỗ trợ FS trong Sprint 2.'})
+        if dep_type not in ('FS', 'SS', 'FF', 'SF'):
+            raise serializers.ValidationError({
+                'dependency_type': 'Chỉ hỗ trợ FS, SS, FF, SF.',
+            })
 
         if pred_type == succ_type and pred_id == succ_id:
             raise serializers.ValidationError('Predecessor và successor không được trùng nhau.')
@@ -1760,6 +1788,9 @@ class ProjectTaskSerializer(serializers.ModelSerializer):
         # Keep status aligned when caller updates progress directly.
         if 'progress_percent' in validated_data and 'status' not in validated_data and progress_value >= 100:
             validated_data['status'] = 'completed'
+
+    def validate(self, attrs):
+        return _validate_schedule_constraint(attrs, self.instance)
 
     def create(self, validated_data):
         self._normalize_status_progress(None, validated_data)

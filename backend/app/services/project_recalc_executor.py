@@ -67,8 +67,8 @@ class RecalculateExecutor:
         )
 
     @classmethod
-    def execute_sync(cls, project_id: int) -> RecalcExecutionResult:
-        result = recalculate_project(project_id)
+    def execute_sync(cls, project_id: int, seed_task_id: int | None = None) -> RecalcExecutionResult:
+        result = recalculate_project(project_id, seed_task_id=seed_task_id)
         return RecalcExecutionResult(mode='sync', result=result)
 
     @classmethod

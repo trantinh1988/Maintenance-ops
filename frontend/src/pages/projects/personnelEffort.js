@@ -1,4 +1,4 @@
-/** Số ngày công từ Workspace (duration_days) — luôn số nguyên */
+/** Số ngày công từ bảng tiến độ (duration_days) — luôn số nguyên */
 
 /** Nhãn cột/tab Nhân sự — tách rõ hai loại đếm ngày. */
 export const PERSONNEL_DAY_LABELS = {
@@ -13,7 +13,7 @@ export const PERSONNEL_DAY_TOOLTIPS = {
   taskWorkDays:
     'Tổng ngày phân công trên các CV đã hoàn thành — cộng theo từng CV. Cùng một ngày làm nhiều CV có thể lớn hơn Ngày công.',
   projectActualDays:
-    'Tổng số ngày lịch từ ngày bắt đầu sớm nhất đến ngày kết thúc muộn nhất của các công việc trên Workspace.',
+    'Tổng số ngày lịch từ ngày bắt đầu sớm nhất đến ngày kết thúc muộn nhất của các công việc trên bảng tiến độ.',
 }
 
 export const PARTICIPATION_PERCENT_TOOLTIP =

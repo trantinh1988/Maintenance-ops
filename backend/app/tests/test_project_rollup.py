@@ -655,3 +655,186 @@ class ProjectTaskRollupApiTests(TestCase):
         codes = {row['code'] for row in rows}
         self.assertIn('TASKAPI07', codes)
         self.assertNotIn('TASKAPI06', codes)
+
+
+class OrphanTaskRollupTests(TestCase):
+    """Sprint 1: orphan/virtual tasks must contribute to parent progress."""
+
+    def setUp(self):
+        self.project = Project.objects.create(code='ORPH01', name='Orphan Rollup')
+        self.phase = ProjectPhase.objects.create(
+            project=self.project, name='Phase 1', order=1, weight=100,
+        )
+        self.item = ProjectItem.objects.create(
+            phase=self.phase, name='Item 1', order=1, weight=100,
+        )
+
+    def test_phase_orphan_task_included_in_rollup(self):
+        """Item at 0% + orphan task at 100% (same duration) → phase ~50%."""
+        ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='Under item',
+            progress_percent=0,
+            start_date=date(2026, 1, 1),
+            due_date=date(2026, 1, 10),
+            duration_days=10,
+        )
+        ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=None,
+            name='Orphan under phase',
+            progress_percent=100,
+            start_date=date(2026, 1, 1),
+            due_date=date(2026, 1, 10),
+            duration_days=10,
+        )
+        result = recalculate_project(self.project.id)
+        self.phase.refresh_from_db()
+        self.project.refresh_from_db()
+        self.assertEqual(self.phase.progress_percent, 50)
+        self.assertEqual(self.project.overall_progress, 50)
+        self.assertEqual(result.overall_progress, 50)
+
+    def test_root_orphan_task_included_in_project_rollup(self):
+        """Phase at 0% + root orphan at 100% → project includes orphan."""
+        ProjectTask.objects.create(
+            project=self.project,
+            phase=self.phase,
+            item=self.item,
+            name='Under item',
+            progress_percent=0,
+            start_date=date(2026, 2, 1),
+            due_date=date(2026, 2, 10),
+            duration_days=10,
+        )
+        ProjectTask.objects.create(
+            project=self.project,
+            phase=None,
+            item=None,
+            name='Root orphan',
+            progress_percent=100,
+            start_date=date(2026, 2, 1),
+            due_date=date(2026, 2, 10),
+            duration_days=10,
+        )
+        result = recalculate_project(self.project.id)
+        self.project.refresh_from_db()
+        self.assertEqual(result.overall_progress, 50)
+        self.assertEqual(self.project.overall_progress, 50)
+
+
+class ProjectCloseGuardTests(TestCase):
+    """Sprint 1: close() only accepts status=accepted (no fake 'completed')."""
+
+    def test_project_status_choices_have_no_completed(self):
+        codes = {code for code, _ in Project.STATUS_CHOICES}
+        self.assertIn('accepted', codes)
+        self.assertNotIn('completed', codes)
+
+    def test_close_action_guard_matches_accepted_only(self):
+        """Mirror ViewSet.close guard — accepted OK; other statuses rejected."""
+        import inspect
+        from app.views import ProjectViewSet
+
+        source = inspect.getsource(ProjectViewSet.close)
+        self.assertIn("project.status != 'accepted'", source)
+        self.assertNotIn("'completed'", source)
+
+
+class ProgressEngineSprint3Tests(TestCase):
+    """Sprint 3: hierarchy sync at 100%, incremental matches full, WBS fields."""
+
+    def setUp(self):
+        self.project = Project.objects.create(code='S3PROG', name='Sprint3 Progress')
+        self.phase = ProjectPhase.objects.create(
+            project=self.project, name='Phase 1', order=1, weight=100,
+        )
+        self.item = ProjectItem.objects.create(
+            phase=self.phase, name='Item 1', order=1, weight=100,
+        )
+        self.task_a = ProjectTask.objects.create(
+            project=self.project, phase=self.phase, item=self.item,
+            name='A', progress_percent=50, planned_effort=10,
+            start_date=date(2026, 1, 1), due_date=date(2026, 1, 10),
+        )
+        self.task_b = ProjectTask.objects.create(
+            project=self.project, phase=self.phase, item=self.item,
+            name='B', progress_percent=50, planned_effort=10,
+            start_date=date(2026, 1, 1), due_date=date(2026, 1, 10),
+        )
+
+    def test_all_leaves_100_project_is_100(self):
+        self.task_a.progress_percent = 100
+        self.task_a.status = 'completed'
+        self.task_a.save(update_fields=['progress_percent', 'status'])
+        self.task_b.progress_percent = 100
+        self.task_b.status = 'completed'
+        self.task_b.save(update_fields=['progress_percent', 'status'])
+
+        result = recalculate_project(self.project.id)
+        self.item.refresh_from_db()
+        self.phase.refresh_from_db()
+        self.project.refresh_from_db()
+
+        self.assertEqual(self.item.progress_percent, 100)
+        self.assertEqual(self.phase.progress_percent, 100)
+        self.assertEqual(self.project.overall_progress, 100)
+        self.assertEqual(result.overall_progress, 100)
+        self.assertEqual(result.mode, 'full')
+
+    def test_incremental_matches_full_for_single_task_edit(self):
+        recalculate_project(self.project.id)
+        self.task_a.progress_percent = 100
+        self.task_a.save(update_fields=['progress_percent'])
+
+        incremental = recalculate_project(self.project.id, seed_task_id=self.task_a.id)
+        self.assertEqual(incremental.mode, 'incremental')
+
+        full = recalculate_project(self.project.id)
+        self.assertEqual(full.mode, 'full')
+        self.assertEqual(incremental.overall_progress, full.overall_progress)
+        self.assertEqual(incremental.planned_progress, full.planned_progress)
+
+        self.item.refresh_from_db()
+        self.phase.refresh_from_db()
+        self.project.refresh_from_db()
+        # A=100, B=50, equal effort → 75
+        self.assertEqual(self.item.progress_percent, 75)
+        self.assertEqual(self.phase.progress_percent, 75)
+        self.assertEqual(self.project.overall_progress, 75)
+        self.assertEqual(full.overall_progress, 75)
+
+    def test_wbs_exposes_actual_planned_earned(self):
+        from app.services.project_wbs_tree import build_wbs_tree
+
+        recalculate_project(self.project.id)
+        tree = build_wbs_tree(self.project.id)['tree']
+
+        def find_task(node, task_id):
+            if node.get('entity_id') == task_id and node.get('node_type') == 'task':
+                return node
+            for child in node.get('children') or []:
+                found = find_task(child, task_id)
+                if found:
+                    return found
+            return None
+
+        node = find_task(tree, self.task_a.id)
+        self.assertIsNotNone(node)
+        self.assertEqual(node['progress_percent'], node['actual_progress'])
+        self.assertEqual(node['progress_percent'], node['earned_percent'])
+        self.assertIn('planned_progress', node)
+        self.assertIn('variance_percent', node)
+        self.assertIn('spi', node)
+
+    def test_strategy_order_docs(self):
+        from app.services.progress.config import describe_strategy_order, resolve_strategy_order
+
+        order = resolve_strategy_order('default')
+        self.assertEqual(order[0], 'manual_weight')
+        docs = describe_strategy_order('default')
+        self.assertEqual(len(docs), len(order))
+        self.assertTrue(docs[0]['description'])

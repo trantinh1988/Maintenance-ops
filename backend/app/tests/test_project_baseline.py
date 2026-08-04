@@ -4,7 +4,13 @@ from datetime import date
 from django.test import TestCase
 
 from app.models import Project, ProjectPhase, ProjectTask
-from app.services.project_baseline import activate_baseline, create_baseline, list_baselines, load_baseline_map
+from app.services.project_baseline import (
+    activate_baseline,
+    create_baseline,
+    list_baselines,
+    load_baseline_map,
+    restore_baseline,
+)
 from app.services.project_wbs_tree import build_wbs_tree
 
 
@@ -97,3 +103,42 @@ class ProjectBaselineTests(TestCase):
 
         self.assertEqual(tree_payload['tree']['start_date'], '2026-02-01')
         self.assertEqual(tree_payload['tree']['finish_date'], '2026-02-10')
+
+    def test_restore_baseline_dates_and_dry_run(self):
+        baseline = create_baseline(self.project.id, 'BL restore')
+        self.task.start_date = date(2026, 2, 1)
+        self.task.due_date = date(2026, 2, 15)
+        self.task.progress_percent = 40
+        self.task.save(update_fields=['start_date', 'due_date', 'progress_percent'])
+
+        dry = restore_baseline(
+            self.project.id, baseline.id, restore_dates=True, restore_progress=False, dry_run=True,
+        )
+        self.assertTrue(dry.dry_run)
+        self.assertGreaterEqual(len(dry.changes), 1)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.start_date, date(2026, 2, 1))
+
+        result = restore_baseline(
+            self.project.id, baseline.id, restore_dates=True, restore_progress=False,
+        )
+        self.assertFalse(result.dry_run)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.start_date, date(2026, 1, 5))
+        self.assertEqual(self.task.due_date, date(2026, 1, 20))
+        self.assertEqual(self.task.progress_percent, 40)
+
+        tree_payload = build_wbs_tree(self.project.id, include_baseline=True)
+
+        def find_task(node):
+            if node.get('entity_id') == self.task.id and node.get('node_type') == 'task':
+                return node
+            for child in node.get('children') or []:
+                found = find_task(child)
+                if found:
+                    return found
+            return None
+
+        task_node = find_task(tree_payload['tree'])
+        self.assertIsNotNone(task_node)
+        self.assertEqual(task_node.get('baseline_finish_variance_days'), 0)

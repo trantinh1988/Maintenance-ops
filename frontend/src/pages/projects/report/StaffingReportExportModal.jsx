@@ -140,7 +140,13 @@ const StaffingReportExportModal = ({
     } catch (err) {
       hide()
       if (printWindow) printWindow.close()
-      message.error('Lỗi khi xuất báo cáo nhân công')
+      const status = err?.response?.status
+      const detail = err?.response?.data?.detail
+      if (status === 404) {
+        message.warning(detail || 'Không tìm thấy dữ liệu phân công cho phạm vi đã chọn')
+      } else {
+        message.error(detail || 'Lỗi khi xuất báo cáo nhân công')
+      }
       console.error('[StaffingReportExport]', err)
     } finally {
       setLoading(false)
@@ -233,7 +239,7 @@ const StaffingReportExportModal = ({
         )}
 
         <div style={{ fontSize: 12, color: '#666' }}>
-          Dữ liệu lấy từ <strong>staffing-plan API</strong> — chỉ gồm công việc đã lập lịch phân công theo ngày.
+          Dữ liệu lấy từ <strong>API kế hoạch phân công</strong> — chỉ gồm công việc đã lập lịch phân công theo ngày.
         </div>
       </Space>
     </Modal>

@@ -1,10 +1,54 @@
 import dayjs from 'dayjs'
 import api, { getResponseObject } from '../../../utils/api'
+import { SCHEDULE_STATUS_OPTIONS } from '../constants'
 import { fetchWbsTree } from '../api/projectApi'
 import { mapWbsTreeResponse } from '../workspace/mapWbsTreeResponse'
 import { flattenAllRows, buildWbsNumberMap } from '../workspace/buildWbsTree'
 
 export const REPORT_MAX_TIMELINE_DAYS = 365
+
+const fmtPct = (v) => (v == null || v === '' ? '—' : `${v}%`)
+const fmtNum = (v, digits = 2) => {
+  if (v == null || v === '') return '—'
+  const n = Number(v)
+  if (Number.isNaN(n)) return String(v)
+  return Number.isInteger(n) ? String(n) : n.toFixed(digits)
+}
+
+const scheduleStatusLabel = (code) => {
+  const opt = SCHEDULE_STATUS_OPTIONS.find((o) => o.value === code)
+  return opt?.label || code || '—'
+}
+
+/** KPI dùng chung PDF / Excel — khớp tab Tổng quan. */
+export const buildProjectReportKpis = (stats = {}) => {
+  const rows = [
+    { label: 'Tiến độ', value: fmtPct(stats.overall_progress ?? 0) },
+    { label: '% KH', value: fmtPct(stats.planned_progress ?? 0) },
+    { label: 'CTP', value: fmtNum(stats.spi) },
+    { label: 'Trạng thái lịch', value: scheduleStatusLabel(stats.schedule_status) },
+    {
+      label: 'Công việc',
+      value: `${stats.tasks_completed ?? 0}/${stats.tasks_total ?? 0}`,
+    },
+    { label: 'Đường găng', value: String(stats.critical_count ?? 0) },
+    { label: 'Chậm tiến độ', value: String(stats.delayed_count ?? 0) },
+    { label: 'Cột mốc', value: String(stats.milestone_count ?? 0) },
+  ]
+
+  if (stats.bac != null || stats.pv != null || stats.ev != null || stats.ac != null) {
+    rows.push(
+      { label: 'Ngân sách HT (BAC)', value: fmtNum(stats.bac, 1) },
+      { label: 'Giá trị KH (PV)', value: fmtNum(stats.pv, 1) },
+      { label: 'Giá trị TH (EV)', value: fmtNum(stats.ev, 1) },
+      { label: 'Chi phí TT (AC)', value: fmtNum(stats.ac, 1) },
+      { label: 'CTP EVM', value: fmtNum(stats.evm_spi) },
+      { label: 'CPI', value: fmtNum(stats.cpi) },
+    )
+  }
+
+  return rows
+}
 
 /** Single source: wbs-tree + dashboard meta (Sprint 5). */
 export const loadProjectReportData = async (projectId, { asOf } = {}) => {
@@ -13,7 +57,7 @@ export const loadProjectReportData = async (projectId, { asOf } = {}) => {
     : undefined
 
   const [wbsData, dashRes] = await Promise.all([
-    fetchWbsTree(projectId, { asOf: asOfIso }),
+    fetchWbsTree(projectId, { asOf: asOfIso, includeCritical: true }),
     api.get(`/projects/${projectId}/dashboard/`),
   ])
   const dash = getResponseObject(dashRes)

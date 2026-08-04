@@ -1,4 +1,7 @@
-"""Schedule Engine — dates only; no progress rollup."""
+"""Schedule Engine — dates only; no progress rollup.
+
+Sprint 2: FS/SS/FF/SF, lag/lead, ASAP pull+push, date constraints (MSO…FNLT).
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field

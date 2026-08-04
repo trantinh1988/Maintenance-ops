@@ -1,7 +1,8 @@
 import dayjs from 'dayjs'
-import { NODE_TYPES, buildWbsNumberMap, formatWbsDisplayName } from '../workspace/buildWbsTree'
+import { NODE_TYPES, buildWbsNumberMap } from '../workspace/buildWbsTree'
 import { formatDisplayDate } from '../workspace/ganttUtils'
 import {
+  buildProjectReportKpis,
   buildReportDateRange,
   buildTimelineDays,
   splitTimelinePages,
@@ -14,12 +15,14 @@ import {
   formatReportDurationDays,
   formatReportProgressCell,
   formatReportStaffingCell,
+  formatReportTaskName,
   getDow,
   getGanttCellFill,
   getGanttCellStaffingLabel,
   getGanttReportDayBg,
   getGanttWeekendBg,
   GANTT_COLORS,
+  GANTT_CRITICAL_COLOR,
   hexToExcelArgb,
   pxToExcelColWidth,
   REPORT_NAME_COL_LABEL,
@@ -51,11 +54,19 @@ const dataStyle = (opts = {}) => ({
   border: BORDER,
 })
 
-const ganttStyle = (fillHex, { staffing = false } = {}) => {
+const criticalBorder = {
+  top: { style: 'medium', color: { rgb: hexToExcelArgb(GANTT_CRITICAL_COLOR) } },
+  bottom: { style: 'medium', color: { rgb: hexToExcelArgb(GANTT_CRITICAL_COLOR) } },
+  left: { style: 'medium', color: { rgb: hexToExcelArgb(GANTT_CRITICAL_COLOR) } },
+  right: { style: 'medium', color: { rgb: hexToExcelArgb(GANTT_CRITICAL_COLOR) } },
+}
+
+const ganttStyle = (fillHex, { staffing = false, critical = false } = {}) => {
   const baseFont = staffing
     ? { sz: 8, bold: true, color: { rgb: 'FF0F172A' } }
     : { sz: 8 }
   const alignment = { horizontal: 'center', vertical: 'center' }
+  const border = critical ? criticalBorder : BORDER
 
   if (fillHex === GANTT_COLORS.overdue) {
     return {
@@ -66,7 +77,7 @@ const ganttStyle = (fillHex, { staffing = false } = {}) => {
         fgColor: { rgb: hexToExcelArgb('#DC2626') },
         bgColor: { rgb: hexToExcelArgb('#B91C1C') },
       },
-      border: BORDER,
+      border,
     }
   }
 
@@ -75,7 +86,7 @@ const ganttStyle = (fillHex, { staffing = false } = {}) => {
       font: baseFont,
       alignment,
       fill: { patternType: 'solid', fgColor: { rgb: hexToExcelArgb('#CBD5E1') } },
-      border: BORDER,
+      border,
     }
   }
 
@@ -84,8 +95,64 @@ const ganttStyle = (fillHex, { staffing = false } = {}) => {
     font: baseFont,
     alignment,
     fill: rgb ? { patternType: 'solid', fgColor: { rgb } } : undefined,
-    border: BORDER,
+    border,
   }
+}
+
+const buildSummarySheet = (ws, encodeCell, data) => {
+  const project = data.project || {}
+  const reportDate = data.reportDate || data.generatedAt || dayjs()
+  const kpis = buildProjectReportKpis(data.stats || {})
+
+  writeCell(ws, encodeCell, 0, 0, 'Tóm tắt báo cáo dự án', dataStyle({ bold: true }))
+  writeCell(ws, encodeCell, 1, 0, 'Dự án', headerStyle())
+  writeCell(
+    ws,
+    encodeCell,
+    1,
+    1,
+    `${project.name || ''} (${project.code || ''})`,
+    dataStyle(),
+  )
+  writeCell(ws, encodeCell, 2, 0, 'Ngày báo cáo', headerStyle())
+  writeCell(ws, encodeCell, 2, 1, reportDate.format('DD/MM/YYYY'), dataStyle())
+  writeCell(ws, encodeCell, 3, 0, 'QL dự án', headerStyle())
+  writeCell(
+    ws,
+    encodeCell,
+    3,
+    1,
+    project.manager_name || project.project_manager_name || '—',
+    dataStyle(),
+  )
+
+  writeCell(ws, encodeCell, 5, 0, 'Chỉ số', headerStyle())
+  writeCell(ws, encodeCell, 5, 1, 'Giá trị', headerStyle())
+  kpis.forEach((kpi, i) => {
+    writeCell(ws, encodeCell, 6 + i, 0, kpi.label, dataStyle({ bold: true }))
+    writeCell(ws, encodeCell, 6 + i, 1, kpi.value, dataStyle({ align: 'center' }))
+  })
+
+  const noteRow = 7 + kpis.length
+  writeCell(
+    ws,
+    encodeCell,
+    noteRow,
+    0,
+    'Ghi chú',
+    headerStyle(),
+  )
+  writeCell(
+    ws,
+    encodeCell,
+    noteRow,
+    1,
+    '★ = công việc đường găng. Dữ liệu khớp cây WBS và bảng điều khiển.',
+    dataStyle({ wrapText: true }),
+  )
+
+  ws['!cols'] = [{ wch: 22 }, { wch: 48 }]
+  ws['!ref'] = `${encodeCell({ r: 0, c: 0 })}:${encodeCell({ r: noteRow, c: 1 })}`
 }
 
 const writeCell = (ws, encodeCell, r, c, value, style) => {
@@ -159,13 +226,27 @@ const buildGanttSheet = (
     const r = dataStartRow + rowIdx
     const rowFill = rowBgForNode(node)
     const indent = '  '.repeat(Math.max(0, node.depth ?? 0))
+    const nameStyle = dataStyle({
+      bold: node.isSummary || node.isCritical,
+      fill: rowFill,
+      align: 'left',
+      wrapText: true,
+    })
+    if (node.isCritical) {
+      nameStyle.font = {
+        ...(nameStyle.font || {}),
+        bold: true,
+        sz: 9,
+        color: { rgb: hexToExcelArgb(GANTT_CRITICAL_COLOR) },
+      }
+    }
     writeCell(
       ws,
       encodeCell,
       r,
       0,
-      `${indent}${formatWbsDisplayName(node, wbsNumberMap)}`,
-      dataStyle({ bold: node.isSummary, fill: rowFill, align: 'left', wrapText: true }),
+      `${indent}${formatReportTaskName(node, wbsNumberMap)}`,
+      nameStyle,
     )
     writeCell(
       ws,
@@ -224,7 +305,10 @@ const buildGanttSheet = (
         r,
         c,
         cellValue,
-        ganttStyle(bg, { staffing: Boolean(staffingLabel) }),
+        ganttStyle(bg, {
+          staffing: Boolean(staffingLabel),
+          critical: Boolean(node.isCritical && fill),
+        }),
       )
     })
   })
@@ -296,6 +380,11 @@ export const downloadProjectReportExcel = async (
 
   const wb = XLSX.utils.book_new()
   const usedNames = new Set()
+
+  const summaryWs = {}
+  buildSummarySheet(summaryWs, XLSX.utils.encode_cell, data)
+  XLSX.utils.book_append_sheet(wb, summaryWs, 'Tóm tắt')
+  usedNames.add('Tóm tắt')
 
   pages.forEach((page) => {
     const cellW = calcGanttDayWidth(page.days.length, wbsWidths)

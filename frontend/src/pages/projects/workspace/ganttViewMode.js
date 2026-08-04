@@ -79,5 +79,9 @@ export const GANTT_LEGEND_ITEMS = [
   { key: 'in_progress', label: 'Đang làm', className: 'legend-in-progress' },
   { key: 'completed', label: 'Hoàn thành', className: 'legend-completed' },
   { key: 'overdue', label: 'Quá hạn', className: 'legend-overdue' },
+  { key: 'critical', label: 'Đường găng', className: 'legend-critical' },
+  { key: 'dep-critical', label: 'Liên kết găng', className: 'legend-dep-critical' },
+  { key: 'baseline', label: 'Mốc chuẩn', className: 'legend-baseline' },
+  { key: 'baseline-delayed', label: 'Trễ mốc chuẩn', className: 'legend-baseline-delayed' },
   { key: 'today', label: 'Hôm nay', className: 'legend-today' },
 ]

@@ -765,13 +765,13 @@ const Projects = () => {
         }}
         bodyStyle={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}
         actions={[
-          <Tooltip title="Mở Workspace" key="workspace">
+          <Tooltip title="Mở bảng tiến độ" key="workspace">
             <Button
               type="link"
               icon={<ProjectOutlined />}
               onClick={() => navigate(`/projects/${project.id}`)}
             >
-              Workspace
+              Bảng tiến độ
             </Button>
           </Tooltip>,
           <Tooltip title={project.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu'} key="pin">
@@ -992,7 +992,7 @@ const Projects = () => {
             icon={<ProjectOutlined />}
             onClick={() => navigate(`/projects/${proj.id}`)}
           >
-            Workspace
+            Bảng tiến độ
           </Button>
           <Button
             type="text"
@@ -1096,7 +1096,7 @@ const Projects = () => {
           </div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
-          <Tooltip title="Mở Workspace">
+          <Tooltip title="Mở bảng tiến độ">
             <Button
               type="text"
               size="small"
@@ -1238,7 +1238,7 @@ const Projects = () => {
       fixed: 'right',
       render: (_, record) => (
         <Space size="small">
-          <Tooltip title="Mở Workspace">
+          <Tooltip title="Mở bảng tiến độ">
             <Button
               type="text"
               icon={<ProjectOutlined />}

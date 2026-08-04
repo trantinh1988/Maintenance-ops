@@ -52,7 +52,7 @@ import { mergeAssigneeSelectOptions } from '../utils/assigneeSelectOptions'
 import { WARRANTY_OPTIONS } from './warranty/constants'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
-import { mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
+import { mapScheduleDependencies, mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
 import { fetchWbsTree, fetchProjectStaffingPlan, recalculateProject, previewScheduleChange, applyScheduleChange, updateProjectScheduleMode, syncTaskPersonnelPool } from './projects/api/projectApi'
 import { computeWorkloadByUserFromStaffingPlan } from './projects/staffing/staffingUtils'
 import { showProjectVersionConflict } from './projects/utils/projectConflict'
@@ -130,6 +130,7 @@ const ProjectDetail = () => {
   const [taskModalParent, setTaskModalParent] = useState(null)
   const [allDocuments, setAllDocuments] = useState([])
   const [wbsTree, setWbsTree] = useState([])
+  const [scheduleDependencies, setScheduleDependencies] = useState([])
   const [staffingPlan, setStaffingPlan] = useState(null)
   const [reportModalOpen, setReportModalOpen] = useState(false)
   const [teamRefreshToken, setTeamRefreshToken] = useState(0)
@@ -176,7 +177,7 @@ const ProjectDetail = () => {
           api.get('/project-phases/', { params: { project: id } }),
           getAllPaginatedData('/project-tasks/', { project: id }, { pageSize: 500, maxPages: 20 }),
           api.get(`/projects/${id}/dashboard/`),
-          fetchWbsTree(id),
+          fetchWbsTree(id, { includeCritical: true }),
           fetchProjectStaffingPlan(id).catch(() => null),
         ])
 
@@ -190,6 +191,8 @@ const ProjectDetail = () => {
           setProject({
             ...dash.project,
             version: wbsData?.version ?? dash.project?.version,
+            active_baseline_id:
+              wbsData?.active_baseline_id ?? dash.project?.active_baseline_id ?? null,
           })
           setStats(dash.stats)
         }
@@ -200,6 +203,7 @@ const ProjectDetail = () => {
             tasks: freshTasks,
           })
         )
+        setScheduleDependencies(mapScheduleDependencies(wbsData))
         setStaffingPlan(staffingPlanData)
         setTeamRefreshToken((t) => t + 1)
       } catch (error) {
@@ -344,7 +348,7 @@ const ProjectDetail = () => {
     const userIds = new Set(users.map((u) => u.id))
     const extras = (editingTask.assignments || [])
       .filter((a) => !userIds.has(a.user))
-      .map((a) => ({ value: a.user, label: a.user_name || `User ${a.user}`, searchText: (a.user_name || '').toLowerCase() }))
+      .map((a) => ({ value: a.user, label: a.user_name || `Người dùng ${a.user}`, searchText: (a.user_name || '').toLowerCase() }))
     return [...users.map(toOption), ...extras]
   }, [users, editingTask])
 
@@ -953,12 +957,13 @@ const ProjectDetail = () => {
   const tabItems = [
     {
       key: 'workspace',
-      label: 'Workspace',
+      label: 'Bảng tiến độ',
       children: (
         <ProjectWorkspace
           project={{ ...project, overall_progress: stats?.overall_progress }}
           phases={phases}
           treeData={wbsTree}
+          scheduleDependencies={scheduleDependencies}
           access={access}
           userId={user?.id}
           onRefresh={refreshWorkspace}
@@ -1055,7 +1060,7 @@ const ProjectDetail = () => {
             { title: 'Tên', dataIndex: 'name' },
             { title: 'Công việc', dataIndex: 'task_name' },
             {
-              title: 'Link',
+              title: 'Liên kết',
               render: (_, row) =>
                 canOpenProjectDocument(row) ? (
                   <Button
@@ -1300,7 +1305,7 @@ const ProjectDetail = () => {
           editingTask
             ? 'Sửa công việc'
             : taskModalParent
-              ? `Thêm subtask — ${taskModalParent.name}`
+              ? `Thêm công việc con — ${taskModalParent.name}`
               : 'Thêm công việc'
         }
         open={taskModalOpen}
@@ -1352,11 +1357,11 @@ const ProjectDetail = () => {
           <Form.Item name="name" label="Tên công việc" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="parent_task" label="Task cha (subtask)">
+          <Form.Item name="parent_task" label="Công việc cha (công việc con)">
             <Select
               allowClear
               disabled={!!taskModalParent}
-              placeholder="Để trống = task chính"
+              placeholder="Để trống = công việc chính"
               options={rootTasks
                 .filter((t) => !editingTask || t.id !== editingTask.id)
                 .map((t) => ({ value: t.id, label: t.name }))}

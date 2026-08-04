@@ -157,6 +157,27 @@ export function useRepairImages() {
     })
   }
 
+  const clearLocalImageFiles = () => {
+    beforeImageFilesRef.current = []
+    afterImageFilesRef.current = []
+    setBeforeImageFiles([])
+    setAfterImageFiles([])
+    setBeforeImageDeleted(false)
+    setAfterImageDeleted(false)
+    setBeforeImageRemovedSlots([])
+    setAfterImageRemovedSlots([])
+  }
+
+  const hasPendingImageChanges = () => {
+    const beforeFiles = beforeImageFilesRef.current || []
+    const afterFiles = afterImageFilesRef.current || []
+    if (beforeFiles.length > 0 || afterFiles.length > 0) return true
+    if (beforeImageDeleted || afterImageDeleted) return true
+    if ((beforeImageRemovedSlots || []).some(Boolean)) return true
+    if ((afterImageRemovedSlots || []).some(Boolean)) return true
+    return false
+  }
+
   return {
     beforeImageFiles,
     afterImageFiles,
@@ -180,5 +201,7 @@ export function useRepairImages() {
     handleAfterImageInputChange,
     appendImagesToFormData,
     revokeLocalPreviews,
+    clearLocalImageFiles,
+    hasPendingImageChanges,
   }
 }

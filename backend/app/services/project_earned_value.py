@@ -97,6 +97,8 @@ def compute_earned_value(project_id: int, as_of: Optional[date] = None) -> Earne
     tasks = _leaf_tasks(project_id)
     bac = compute_bac(project, tasks)
 
+    from app.services.project_planned_progress import calc_planned_progress, calc_spi
+
     pv = Decimal('0')
     ev = Decimal('0')
     ac = Decimal('0')
@@ -105,15 +107,23 @@ def compute_earned_value(project_id: int, as_of: Optional[date] = None) -> Earne
         leaf_count = len(tasks)
         for task in tasks:
             weight = _task_bac_weight(task, bac, leaf_count)
-            pv += weight * Decimal(task.planned_progress or 0) / Decimal('100')
+            # Prefer schedule-derived planned % at as_of; fall back to stored field
+            if task.start_date and task.due_date:
+                planned_pct = calc_planned_progress(task.start_date, task.due_date, as_of)
+            else:
+                planned_pct = int(task.planned_progress or 0)
+            pv += weight * Decimal(planned_pct) / Decimal('100')
             ev += weight * Decimal(task.progress_percent or 0) / Decimal('100')
             ac += _task_ac(task)
     elif bac > 0:
-        pv = bac * Decimal(project.planned_progress or 0) / Decimal('100')
+        if project.start_date and project.planned_end_date:
+            planned_pct = calc_planned_progress(project.start_date, project.planned_end_date, as_of)
+        else:
+            planned_pct = int(project.planned_progress or 0)
+        pv = bac * Decimal(planned_pct) / Decimal('100')
         ev = bac * Decimal(project.overall_progress or 0) / Decimal('100')
         ac = ev
     else:
-        from app.services.project_planned_progress import calc_spi
         schedule_spi = calc_spi(project.overall_progress, project.planned_progress)
         return EarnedValueMetrics(
             project_id=project_id,
@@ -131,9 +141,14 @@ def compute_earned_value(project_id: int, as_of: Optional[date] = None) -> Earne
             planned_progress=project.planned_progress,
         )
 
-    from app.services.project_planned_progress import calc_spi
-
-    schedule_spi = calc_spi(project.overall_progress, project.planned_progress)
+    # Prefer schedule-derived planned % for SPI when project dates exist
+    if project.start_date and project.planned_end_date:
+        project_planned = calc_planned_progress(
+            project.start_date, project.planned_end_date, as_of,
+        )
+    else:
+        project_planned = project.planned_progress
+    schedule_spi = calc_spi(project.overall_progress, project_planned)
     evm_spi = round(float(ev / pv), 2) if pv > 0 else None
     cpi = round(float(ev / ac), 2) if ac > 0 else None
 
