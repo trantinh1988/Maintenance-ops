@@ -38,6 +38,7 @@ import {
 } from '../constants'
 import ScheduleModeToggle from './ScheduleModeToggle'
 import PhaseDetailDrawer from './PhaseDetailDrawer'
+import MobileProgressTree from './MobileProgressTree'
 import {
   formatCriticalPathSimple,
   formatScheduleVarianceSimple,
@@ -559,6 +560,7 @@ const MobileProjectWorkspace = ({
   const [branchLoadingMap, setBranchLoadingMap] = useState({})
   const [listContainerHeight, setListContainerHeight] = useState(400)
   const nodeListRef = useRef(null)
+  const progressTreeRef = useRef(null)
   const [phaseDrawerKey, setPhaseDrawerKey] = useState(null)
   const [phaseDrawerOpen, setPhaseDrawerOpen] = useState(false)
   const [activeNode, setActiveNode] = useState(null)
@@ -749,17 +751,11 @@ const MobileProjectWorkspace = ({
   }, [expandableMetaByKey, filteredNodes])
 
   const expandAll = () => {
-    setBranchLoadingMap({})
-    prefetchedBranchKeysRef.current.clear()
-    setExpandedRowKeys(collectExpandableKeys(rootChildren))
+    progressTreeRef.current?.expandAll?.()
   }
 
   const collapseAll = () => {
-    branchLoadingTimersRef.current.forEach((timerId) => clearTimeout(timerId))
-    branchLoadingTimersRef.current.clear()
-    prefetchedBranchKeysRef.current.clear()
-    setBranchLoadingMap({})
-    setExpandedRowKeys([])
+    progressTreeRef.current?.collapseAll?.()
   }
 
   const queueDeleteWithUndo = (node) => {
@@ -992,51 +988,17 @@ const MobileProjectWorkspace = ({
         {activeNodeTypeLabel && <Tag color="geekblue">{activeNodeTypeLabel}</Tag>}
       </div>
 
-      <div ref={nodeListRef} className="project-mobile-node-list">
-        {virtualRows.length === 0 ? (
-          <Empty description="Không có dữ liệu phù hợp" />
-        ) : (
-          <List
-            ref={listRef}
-            className="project-mobile-node-list-virtual"
-            height={listContainerHeight}
-            width="100%"
-            itemCount={virtualRows.length}
-            itemSize={getItemSize}
-            estimatedItemSize={172}
-            itemData={virtualRows}
-            itemKey={(index, data) => data[index].key}
-            onScroll={handleListScroll}
-            innerElementType={VirtualListInner}
-          >
-            {({ index, style, data }) => {
-              const row = data[index]
-              return (
-                <div style={{ ...style, paddingBottom: 8 }}>
-                  {row.kind === 'skeleton' ? (
-                    <MobileNodeSkeleton depth={row.depth} />
-                  ) : (
-                    <MobileNodeCard
-                      node={row.node}
-                      depth={row.depth}
-                      expandedKeys={expandedSet}
-                      onToggle={toggleExpanded}
-                      canEditNode={canEditNode}
-                      onEditNode={onEditNode}
-                      onAddChild={onAddChild}
-                      onDeleteNode={handleDeleteNode}
-                      onOpenProgress={openProgressEditor}
-                      onSelectNode={setActiveNode}
-                      onPrefetchNearby={prefetchNearbyBranches}
-                      onHeightMeasured={handleHeightMeasured}
-                      onOpenDrawer={handleOpenPhaseDrawer}
-                    />
-                  )}
-                </div>
-              )
-            }}
-          </List>
-        )}
+      <div ref={nodeListRef} className="project-mobile-node-list" style={{ overflow: 'auto' }}>
+        <MobileProgressTree
+          ref={progressTreeRef}
+          nodes={filteredNodes}
+          canEditNode={canEditNode}
+          onEditNode={onEditNode}
+          onAddChild={onAddChild}
+          onDeleteNode={handleDeleteNode}
+          onOpenProgress={openProgressEditor}
+          onSelectNode={setActiveNode}
+        />
       </div>
 
       {(access?.canEditProject || access?.role === 'member') && (
