@@ -42,6 +42,24 @@
   text-overflow: ellipsis;
 }
 
+.staffing-mobile-level-label {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  vertical-align: middle;
+  background: rgba(114, 46, 209, 0.12);
+  color: #722ed1;
+}
+
+.staffing-mobile-item-header .staffing-mobile-level-label {
+  background: rgba(22, 119, 255, 0.12);
+  color: #1677ff;
+}
+
 .staffing-mobile-phase-pct {
   flex-shrink: 0;
   margin-left: 8px;
@@ -50,13 +68,49 @@
   color: #722ed1;
 }
 
+.staffing-mobile-item-block {
+  border-top: 1px solid #ece6ff;
+}
+
+.staffing-mobile-item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px 7px 16px;
+  background: #f3f8ff;
+  border-bottom: 1px solid #e6efff;
+}
+
+.staffing-mobile-item-header.is-virtual {
+  background: #f8fafc;
+}
+
+.staffing-mobile-item-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 650;
+  font-size: 12px;
+  color: #1e3a5f;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.staffing-mobile-item-pct {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1677ff;
+}
+
 .staffing-mobile-task-list {
   display: flex;
   flex-direction: column;
 }
 
 .staffing-mobile-task-row {
-  padding: 10px 12px;
+  padding: 10px 12px 10px 20px;
   border-bottom: 1px solid #ece6ff;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
