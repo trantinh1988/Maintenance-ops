@@ -21,7 +21,6 @@ import {
   Spin,
   Typography,
   Upload,
-  FloatButton,
   Dropdown,
 } from 'antd'
 import {
@@ -1290,9 +1289,30 @@ const Projects = () => {
     <div style={{ padding: '0 4px' }}>
       <Card
         title={
-          <Space>
-            <ProjectOutlined />
-            <span>Dự án</span>
+          <Space wrap size={8}>
+            <Space size={6}>
+              <ProjectOutlined />
+              <span>Dự án</span>
+            </Space>
+            {isMobile && (
+              <Space size={6}>
+                <Button
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  onClick={() => { fetchProjects(); fetchSummary() }}
+                  title="Tải lại"
+                />
+                {canCreateProject && (
+                  <Button
+                    type="primary"
+                    size="small"
+                    icon={<PlusOutlined />}
+                    onClick={handleAdd}
+                    title="Thêm dự án"
+                  />
+                )}
+              </Space>
+            )}
           </Space>
         }
         extra={
@@ -1315,9 +1335,11 @@ const Projects = () => {
                 {viewMode === 'table' ? 'Dạng thẻ' : 'Dạng bảng'}
               </Button>
             )}
-            <Button icon={<ReloadOutlined />} onClick={() => { fetchProjects(); fetchSummary() }}>
-              Tải lại
-            </Button>
+            {!isMobile && (
+              <Button icon={<ReloadOutlined />} onClick={() => { fetchProjects(); fetchSummary() }}>
+                Tải lại
+              </Button>
+            )}
             {canCreateProject && !isMobile && (
               <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
                 Thêm dự án
@@ -1587,15 +1609,6 @@ const Projects = () => {
           />
         )}
       </Card>
-
-      {isMobile && canCreateProject && (
-        <FloatButton
-          type="primary"
-          icon={<PlusOutlined />}
-          tooltip="Thêm dự án"
-          onClick={handleAdd}
-        />
-      )}
 
       {/* Form Drawer — đồng bộ kiểu thao tác với trang Sửa chữa */}
       <Drawer
