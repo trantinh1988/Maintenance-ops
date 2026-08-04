@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Empty, Progress, Space, Tag } from 'antd'
+import { useEffect, useMemo, useState } from 'react'
+import { Button, Collapse, Empty, Progress, Space, Tag } from 'antd'
 import {
-  DownOutlined,
-  RightOutlined,
   TeamOutlined,
   ExpandAltOutlined,
   ShrinkOutlined,
+  CaretRightOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { NODE_TYPES } from '../workspace/buildWbsTree'
@@ -29,7 +28,6 @@ const collectTasks = (list, acc) => {
   })
 }
 
-/** Giai đoạn → Hạng mục → Công việc */
 const extractPhaseItemTaskGroups = (nodes) => {
   const groups = []
 
@@ -86,13 +84,12 @@ const extractPhaseItemTaskGroups = (nodes) => {
       }
 
       if (items.length) {
-        const taskCount = items.reduce((s, it) => s + it.tasks.length, 0)
         groups.push({
           phaseKey: node.key,
           phaseName: node.name,
           phaseProgress: node.progressPercent || 0,
           itemCount: items.length,
-          taskCount,
+          taskCount: items.reduce((s, it) => s + it.tasks.length, 0),
           items,
         })
       }
@@ -115,6 +112,25 @@ const findKeysForTask = (groups, selectedTaskId) => {
   return { phaseKey: null, itemKey: null }
 }
 
+const levelPill = (label, bg) => (
+  <span
+    style={{
+      display: 'inline-block',
+      background: bg,
+      color: '#fff',
+      fontSize: 10,
+      fontWeight: 800,
+      letterSpacing: 0.03,
+      padding: '2px 8px',
+      borderRadius: 999,
+      lineHeight: '16px',
+      marginBottom: 4,
+    }}
+  >
+    {label}
+  </span>
+)
+
 const TaskRow = ({ task, selectedTaskId, onSelectTask }) => {
   const isSelected = selectedTaskId === task.entityId
   const assigneeCount =
@@ -125,7 +141,6 @@ const TaskRow = ({ task, selectedTaskId, onSelectTask }) => {
 
   return (
     <div
-      className={`staffing-m-task${isSelected ? ' is-selected' : ''}`}
       role="button"
       tabIndex={0}
       onClick={() => onSelectTask(task.entityId, task.key)}
@@ -135,12 +150,25 @@ const TaskRow = ({ task, selectedTaskId, onSelectTask }) => {
           onSelectTask(task.entityId, task.key)
         }
       }}
+      style={{
+        display: 'flex',
+        marginLeft: 16,
+        marginBottom: 8,
+        borderRadius: 12,
+        border: isSelected ? '2px solid #722ed1' : '1.5px solid #86efac',
+        background: isSelected ? '#f5f0ff' : '#f0fdf4',
+        overflow: 'hidden',
+        cursor: 'pointer',
+        WebkitTapHighlightColor: 'transparent',
+      }}
     >
-      <div className="staffing-m-task-rail" aria-hidden />
-      <div className="staffing-m-task-body">
-        <div className="staffing-m-task-level">Công việc</div>
-        <div className="staffing-m-task-top">
-          <span className="staffing-m-task-name">{task.name}</span>
+      <div style={{ width: 6, flexShrink: 0, background: isSelected ? '#722ed1' : '#10b981' }} />
+      <div style={{ flex: 1, minWidth: 0, padding: '8px 10px' }}>
+        {levelPill('Công việc', '#059669')}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 4 }}>
+          <span style={{ flex: 1, fontWeight: 700, fontSize: 13, color: '#0f1c38', lineHeight: 1.35 }}>
+            {task.name}
+          </span>
           <Tag
             color={getOptionColor(TASK_STATUS_OPTIONS, task.status)}
             style={{ margin: 0, fontSize: 10, borderRadius: 999, padding: '0 5px', flexShrink: 0 }}
@@ -148,22 +176,16 @@ const TaskRow = ({ task, selectedTaskId, onSelectTask }) => {
             {getOptionLabel(TASK_STATUS_OPTIONS, task.status)}
           </Tag>
         </div>
-        <div className="staffing-m-task-meta">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', fontSize: 11, color: '#64748b', marginBottom: 4 }}>
           <span>{fmt(task.startDate)} → {fmt(task.finishDate)}</span>
           {assigneeCount > 0 && (
-            <span className="staffing-m-task-ns">
+            <span style={{ color: '#0891b2', fontWeight: 700 }}>
               <TeamOutlined /> {assigneeCount} NS
             </span>
           )}
           <span style={{ color, fontWeight: 700 }}>{pct}%</span>
         </div>
-        <Progress
-          percent={pct}
-          size="small"
-          showInfo={false}
-          strokeColor={color}
-          style={{ marginBottom: 0 }}
-        />
+        <Progress percent={pct} size="small" showInfo={false} strokeColor={color} style={{ marginBottom: 0 }} />
       </div>
     </div>
   )
@@ -172,208 +194,182 @@ const TaskRow = ({ task, selectedTaskId, onSelectTask }) => {
 const MobileStaffingTaskPicker = ({ treeNodes, selectedTaskId, onSelectTask }) => {
   const groups = useMemo(() => extractPhaseItemTaskGroups(treeNodes), [treeNodes])
 
+  const [activePhases, setActivePhases] = useState([])
+  const [activeItems, setActiveItems] = useState([])
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    if (ready || !groups.length) return
+    const { phaseKey, itemKey } = findKeysForTask(groups, selectedTaskId)
+    if (phaseKey) {
+      setActivePhases([phaseKey])
+      setActiveItems(
+        itemKey
+          ? [itemKey]
+          : (groups.find((g) => g.phaseKey === phaseKey)?.items.map((i) => i.itemKey) || []),
+      )
+    } else {
+      const first = groups[0]
+      setActivePhases([first.phaseKey])
+      setActiveItems(first.items.map((i) => i.itemKey))
+    }
+    setReady(true)
+  }, [groups, selectedTaskId, ready])
+
   const allPhaseKeys = useMemo(() => groups.map((g) => g.phaseKey), [groups])
   const allItemKeys = useMemo(
     () => groups.flatMap((g) => g.items.map((it) => it.itemKey)),
     [groups],
   )
 
-  const [expandedPhases, setExpandedPhases] = useState(() => new Set())
-  const [expandedItems, setExpandedItems] = useState(() => new Set())
-  const [initialized, setInitialized] = useState(false)
-  const lastAutoExpandTaskId = useRef(null)
-
-  useEffect(() => {
-    if (!groups.length || initialized) return
-    const { phaseKey, itemKey } = findKeysForTask(groups, selectedTaskId)
-    const nextPhases = new Set()
-    const nextItems = new Set()
-    if (phaseKey) {
-      nextPhases.add(phaseKey)
-      if (itemKey) nextItems.add(itemKey)
-      else {
-        const phase = groups.find((g) => g.phaseKey === phaseKey)
-        phase?.items.forEach((it) => nextItems.add(it.itemKey))
-      }
-    } else {
-      const first = groups[0]
-      if (first) {
-        nextPhases.add(first.phaseKey)
-        first.items.forEach((it) => nextItems.add(it.itemKey))
-      }
-    }
-    setExpandedPhases(nextPhases)
-    setExpandedItems(nextItems)
-    lastAutoExpandTaskId.current = selectedTaskId ?? null
-    setInitialized(true)
-  }, [groups, selectedTaskId, initialized])
-
-  useEffect(() => {
-    if (!initialized || selectedTaskId == null) return
-    if (lastAutoExpandTaskId.current === selectedTaskId) return
-    lastAutoExpandTaskId.current = selectedTaskId
-    const { phaseKey, itemKey } = findKeysForTask(groups, selectedTaskId)
-    if (!phaseKey) return
-    setExpandedPhases((prev) => {
-      if (prev.has(phaseKey)) return prev
-      const next = new Set(prev)
-      next.add(phaseKey)
-      return next
-    })
-    if (itemKey) {
-      setExpandedItems((prev) => {
-        if (prev.has(itemKey)) return prev
-        const next = new Set(prev)
-        next.add(itemKey)
-        return next
-      })
-    }
-  }, [selectedTaskId, groups, initialized])
-
-  const togglePhase = useCallback((phaseKey, event) => {
-    event?.preventDefault?.()
-    event?.stopPropagation?.()
-    setExpandedPhases((prev) => {
-      const next = new Set(prev)
-      if (next.has(phaseKey)) next.delete(phaseKey)
-      else next.add(phaseKey)
-      return next
-    })
-  }, [])
-
-  const toggleItem = useCallback((itemKey, event) => {
-    event?.preventDefault?.()
-    event?.stopPropagation?.()
-    setExpandedItems((prev) => {
-      const next = new Set(prev)
-      if (next.has(itemKey)) next.delete(itemKey)
-      else next.add(itemKey)
-      return next
-    })
-  }, [])
-
-  const expandAll = useCallback(() => {
-    setExpandedPhases(new Set(allPhaseKeys))
-    setExpandedItems(new Set(allItemKeys))
-  }, [allPhaseKeys, allItemKeys])
-
-  const collapseAll = useCallback(() => {
-    setExpandedPhases(new Set())
-    setExpandedItems(new Set())
-  }, [])
-
   if (!groups.length) {
     return <Empty description="Chưa có công việc nào" style={{ padding: 32 }} />
   }
 
   return (
-    <div className="staffing-m-picker">
-      <div className="staffing-m-toolbar">
-        <div className="staffing-m-legend" aria-hidden>
-          <span className="staffing-m-legend-gd">① Giai đoạn</span>
-          <span className="staffing-m-legend-sep">→</span>
-          <span className="staffing-m-legend-hm">② Hạng mục</span>
-          <span className="staffing-m-legend-sep">→</span>
-          <span className="staffing-m-legend-cv">③ Công việc</span>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '0 2px 28px' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
+        <div style={{ fontSize: 11, fontWeight: 700 }}>
+          <span style={{ color: '#722ed1' }}>① Giai đoạn</span>
+          <span style={{ color: '#94a3b8', margin: '0 4px' }}>→</span>
+          <span style={{ color: '#1677ff' }}>② Hạng mục</span>
+          <span style={{ color: '#94a3b8', margin: '0 4px' }}>→</span>
+          <span style={{ color: '#059669' }}>③ Công việc</span>
         </div>
-        <Space size={4} wrap>
-          <Button size="small" type="text" icon={<ExpandAltOutlined />} onClick={expandAll}>
-            Mở
+        <Space size={4}>
+          <Button
+            size="small"
+            type="primary"
+            ghost
+            icon={<ExpandAltOutlined />}
+            onClick={() => {
+              setActivePhases(allPhaseKeys)
+              setActiveItems(allItemKeys)
+            }}
+          >
+            Mở hết
           </Button>
-          <Button size="small" type="text" icon={<ShrinkOutlined />} onClick={collapseAll}>
-            Gọn
+          <Button
+            size="small"
+            icon={<ShrinkOutlined />}
+            onClick={() => {
+              setActivePhases([])
+              setActiveItems([])
+            }}
+          >
+            Thu hết
           </Button>
         </Space>
       </div>
 
-      {groups.map((phase) => {
-        const phaseOpen = expandedPhases.has(phase.phaseKey)
-        return (
-          <div
-            key={phase.phaseKey}
-            className={`staffing-m-phase${phaseOpen ? ' is-open' : ''}`}
-          >
-            <div
-              className="staffing-m-phase-hd"
-              role="button"
-              tabIndex={0}
-              aria-expanded={phaseOpen}
-              onClick={(e) => togglePhase(phase.phaseKey, e)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  togglePhase(phase.phaseKey, e)
-                }
-              }}
-            >
-              <span className="staffing-m-chevron">
-                {phaseOpen ? <DownOutlined /> : <RightOutlined />}
-              </span>
-              <div className="staffing-m-hd-main">
-                <div className="staffing-m-level-tag staffing-m-level-gd">Giai đoạn</div>
-                <div className="staffing-m-title">{phase.phaseName}</div>
-                <div className="staffing-m-sub">
-                  {phase.itemCount} hạng mục · {phase.taskCount} công việc
+      <Collapse
+        accordion={false}
+        activeKey={activePhases}
+        onChange={(keys) => setActivePhases(Array.isArray(keys) ? keys : [keys].filter(Boolean))}
+        expandIcon={({ isActive }) => (
+          <CaretRightOutlined rotate={isActive ? 90 : 0} style={{ fontSize: 14, color: '#722ed1' }} />
+        )}
+        style={{ background: 'transparent', border: 'none' }}
+        items={groups.map((phase) => ({
+          key: phase.phaseKey,
+          styles: {
+            header: {
+              background: 'linear-gradient(135deg, #efe6ff, #e4d4ff)',
+              borderRadius: 12,
+              border: '1.5px solid #c4a8ff',
+              borderLeft: '6px solid #722ed1',
+              padding: '10px 12px',
+              alignItems: 'center',
+            },
+            body: {
+              background: '#f5f8ff',
+              border: 'none',
+              padding: '10px 6px 6px 8px',
+            },
+          },
+          label: (
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, width: '100%', paddingRight: 4 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                {levelPill('Giai đoạn', '#722ed1')}
+                <div style={{ fontWeight: 800, fontSize: 14, color: '#0f1c38', lineHeight: 1.35 }}>
+                  {phase.phaseName}
+                </div>
+                <div style={{ marginTop: 2, fontSize: 11, color: '#64748b', fontWeight: 600 }}>
+                  {phase.itemCount} hạng mục · {phase.taskCount} công việc · chạm để mở/đóng
                 </div>
               </div>
-              <span className="staffing-m-pct staffing-m-pct-gd">{phase.phaseProgress}%</span>
+              <span style={{ flexShrink: 0, fontWeight: 800, color: '#722ed1', fontSize: 14 }}>
+                {phase.phaseProgress}%
+              </span>
             </div>
-
-            {phaseOpen && (
-              <div className="staffing-m-phase-body">
-                {phase.items.map((item) => {
-                  const itemOpen = expandedItems.has(item.itemKey)
-                  return (
-                    <div
-                      key={item.itemKey}
-                      className={`staffing-m-item${item.isVirtual ? ' is-virtual' : ''}${itemOpen ? ' is-open' : ''}`}
-                    >
-                      <div
-                        className="staffing-m-item-hd"
-                        role="button"
-                        tabIndex={0}
-                        aria-expanded={itemOpen}
-                        onClick={(e) => toggleItem(item.itemKey, e)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            toggleItem(item.itemKey, e)
-                          }
-                        }}
-                      >
-                        <span className="staffing-m-chevron">
-                          {itemOpen ? <DownOutlined /> : <RightOutlined />}
-                        </span>
-                        <div className="staffing-m-hd-main">
-                          <div className="staffing-m-level-tag staffing-m-level-hm">Hạng mục</div>
-                          <div className="staffing-m-title">{item.itemName}</div>
-                          <div className="staffing-m-sub">{item.tasks.length} công việc</div>
-                        </div>
-                        {!item.isVirtual && (
-                          <span className="staffing-m-pct staffing-m-pct-hm">{item.itemProgress}%</span>
-                        )}
+          ),
+          children: (
+            <Collapse
+              accordion={false}
+              activeKey={activeItems}
+              onChange={(keys) => setActiveItems(Array.isArray(keys) ? keys : [keys].filter(Boolean))}
+              expandIcon={({ isActive }) => (
+                <CaretRightOutlined rotate={isActive ? 90 : 0} style={{ fontSize: 13, color: '#1677ff' }} />
+              )}
+              style={{ background: 'transparent', border: 'none', marginLeft: 8 }}
+              items={phase.items.map((item) => ({
+                key: item.itemKey,
+                styles: {
+                  header: {
+                    background: item.isVirtual
+                      ? '#f1f5f9'
+                      : 'linear-gradient(135deg, #eaf3ff, #dcebff)',
+                    borderRadius: 10,
+                    border: item.isVirtual ? '1.5px solid #cbd5e1' : '1.5px solid #91caff',
+                    borderLeft: item.isVirtual ? '6px solid #94a3b8' : '6px solid #1677ff',
+                    padding: '8px 10px',
+                    marginBottom: 6,
+                  },
+                  body: {
+                    background: 'transparent',
+                    border: 'none',
+                    padding: '4px 0 2px',
+                  },
+                },
+                label: (
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, width: '100%' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      {levelPill('Hạng mục', item.isVirtual ? '#64748b' : '#1677ff')}
+                      <div style={{ fontWeight: 800, fontSize: 13, color: '#0f1c38', lineHeight: 1.35 }}>
+                        {item.itemName}
                       </div>
-
-                      {itemOpen && (
-                        <div className="staffing-m-task-list">
-                          {item.tasks.map((task) => (
-                            <TaskRow
-                              key={task.key}
-                              task={task}
-                              selectedTaskId={selectedTaskId}
-                              onSelectTask={onSelectTask}
-                            />
-                          ))}
-                        </div>
-                      )}
+                      <div style={{ marginTop: 2, fontSize: 11, color: '#64748b', fontWeight: 600 }}>
+                        {item.tasks.length} công việc · chạm để mở/đóng
+                      </div>
                     </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        )
-      })}
+                    {!item.isVirtual && (
+                      <span style={{ flexShrink: 0, fontWeight: 800, color: '#1677ff', fontSize: 13 }}>
+                        {item.itemProgress}%
+                      </span>
+                    )}
+                  </div>
+                ),
+                children: item.tasks.map((task) => (
+                  <TaskRow
+                    key={task.key}
+                    task={task}
+                    selectedTaskId={selectedTaskId}
+                    onSelectTask={onSelectTask}
+                  />
+                )),
+              }))}
+            />
+          ),
+        }))}
+      />
     </div>
   )
 }

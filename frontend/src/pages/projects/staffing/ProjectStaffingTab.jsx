@@ -34,7 +34,7 @@ const ProjectStaffingTab = ({
   const [exportOpen, setExportOpen] = useState(false)
   const [exportFormat, setExportFormat] = useState('pdf')
   const [isMobile, setIsMobile] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 992px)').matches
   )
   const [mobileGridOpen, setMobileGridOpen] = useState(false)
   const [drawerHeight, setDrawerHeight] = useState(
@@ -48,7 +48,8 @@ const ProjectStaffingTab = ({
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined
-    const media = window.matchMedia('(max-width: 768px)')
+    const media = window.matchMedia('(max-width: 992px)')
+    setIsMobile(media.matches)
     const updateMobile = (e) => setIsMobile(e.matches)
     media.addEventListener('change', updateMobile)
     return () => media.removeEventListener('change', updateMobile)
