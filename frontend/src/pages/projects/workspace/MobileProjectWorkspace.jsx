@@ -38,6 +38,10 @@ import {
 } from '../constants'
 import ScheduleModeToggle from './ScheduleModeToggle'
 import PhaseDetailDrawer from './PhaseDetailDrawer'
+import {
+  formatCriticalPathSimple,
+  formatScheduleVarianceSimple,
+} from './wbsScheduleMetrics'
 
 const STATUS_FILTER_OPTIONS = [
   { value: 'all', label: 'Tất cả trạng thái' },
@@ -57,10 +61,10 @@ const SKELETON_ROW_HEIGHT = 152
 const MOBILE_CHARS_PER_LINE = 24
 const MOBILE_EXTRA_LINE_PX = 22
 const NODE_BASE_HEIGHT = {
-  [NODE_TYPES.PHASE]: 128,
-  [NODE_TYPES.ITEM]: 140,
-  [NODE_TYPES.TASK]: 168,
-  [NODE_TYPES.SUBTASK]: 168,
+  [NODE_TYPES.PHASE]: 148,
+  [NODE_TYPES.ITEM]: 160,
+  [NODE_TYPES.TASK]: 196,
+  [NODE_TYPES.SUBTASK]: 196,
 }
 const getEstimatedRowHeight = (node) => {
   if (!node) return 172
@@ -393,7 +397,7 @@ const MobileNodeCard = ({
               </Tag>
               {(node.nodeType === NODE_TYPES.PHASE || node.nodeType === NODE_TYPES.ITEM) && (
                 <span style={{ fontSize: 12, fontWeight: 700, color: '#1677ff', marginLeft: 2, flexShrink: 0 }}>
-                  {node.progressPercent || 0}%
+                  HT {node.progressPercent || 0}%
                 </span>
               )}
             </Space>
@@ -423,10 +427,39 @@ const MobileNodeCard = ({
             )}
           </div>
 
+          <div className="mobile-node-metrics">
+            <span className="mobile-node-metric">
+              HT <strong>{node.progressPercent ?? 0}%</strong>
+            </span>
+            <span className="mobile-node-metric">
+              KH <strong>{node.plannedProgress ?? 0}%</strong>
+            </span>
+            {(() => {
+              const variance = formatScheduleVarianceSimple(node.variancePercent)
+              return (
+                <span className="mobile-node-metric" style={{ color: variance.color }}>
+                  {variance.label}
+                </span>
+              )
+            })()}
+            {isTaskNode(node) && (() => {
+              const critical = formatCriticalPathSimple(node)
+              if (critical.key === 'empty') return null
+              return (
+                <span
+                  className={`mobile-node-metric mobile-node-critical${critical.key === 'critical' ? ' is-critical' : ''}`}
+                  style={{ color: critical.color }}
+                >
+                  {critical.key === 'critical' ? 'Găng' : critical.label}
+                </span>
+              )
+            })()}
+          </div>
+
           {(node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) && (
             <div className="mobile-node-progress-row">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                <span className="mobile-node-progress-title">Tiến độ: {node.progressPercent || 0}%</span>
+                <span className="mobile-node-progress-title">Tiến độ thực tế</span>
                 {assigneeCount > 0 && (
                   <Tag color="cyan" style={{ margin: 0, fontSize: 11, borderRadius: 999, padding: '0 6px' }}>
                     NS: {assigneeCount}

@@ -22,6 +22,21 @@ import {
   formatStaffingHeadcountLabel,
   formatStaffingTooltip,
 } from '../staffing/staffingUtils'
+import { WBS_COLUMN_TOOLTIPS } from './wbsColumnTooltips'
+import {
+  formatCriticalPathSimple,
+  formatScheduleVarianceSimple,
+} from './wbsScheduleMetrics'
+
+const tipTitle = (key) => (
+  <div style={{ whiteSpace: 'pre-wrap', maxWidth: 320 }}>{WBS_COLUMN_TOOLTIPS[key]}</div>
+)
+
+const tipHeader = (label, key) => (
+  <Tooltip title={tipTitle(key)} placement="top">
+    <span className="wbs-col-header-tip">{label}</span>
+  </Tooltip>
+)
 
 const NAME_COLUMN_DEFAULT_WIDTH = 240
 const NAME_COLUMN_MIN_WIDTH = 120
@@ -30,9 +45,9 @@ const WBS_GANTT_SYNC_SPACER_HEIGHT = 33
 const WBS_HEADER_HEIGHT = 88
 const WBS_BODY_MIN_HEIGHT = ROW_HEIGHT * 4
 
-/** Sum of columns that are not user-resizable (excludes name column). */
-/** Includes % HT + % KH + Δ + SPI + TF + FF + remaining + status (+ other fixed cols). */
-const WBS_STATIC_COLUMNS_WIDTH = 564 + 58 + 52 + 52 + 48 + 48
+/** Cột cố định ngoài cột tên — đơn giản: Lệch KH + Đường găng; nâng cao: Δ+CTP+FT+FTD. */
+const WBS_STATIC_COLUMNS_WIDTH_SIMPLE = 564 + 58 + 96 + 100
+const WBS_STATIC_COLUMNS_WIDTH_ADVANCED = 564 + 58 + 52 + 52 + 48 + 48
 
 const isScrollableElement = (el) => {
   if (!el) return false
@@ -78,9 +93,15 @@ const createColumnResizeHandler = (getWidth, setWidth, minWidth, maxWidth) => (e
   window.addEventListener('mouseup', onMouseUp)
 }
 
-const ResizableColumnTitle = ({ label, ariaLabel, onResizeStart }) => (
+const ResizableColumnTitle = ({ label, tipKey, ariaLabel, onResizeStart }) => (
   <div className="wbs-resizable-col-header">
-    <span className="wbs-resizable-col-title">{label}</span>
+    {tipKey ? (
+      <Tooltip title={tipTitle(tipKey)} placement="top">
+        <span className="wbs-resizable-col-title wbs-col-header-tip">{label}</span>
+      </Tooltip>
+    ) : (
+      <span className="wbs-resizable-col-title">{label}</span>
+    )}
     <span
       className="wbs-col-resize-handle"
       onMouseDown={onResizeStart}
@@ -184,6 +205,7 @@ const WbsTreeTable = ({
   onEditNode,
   onAddChild,
   onOpenStaffing,
+  showAdvancedMetrics = false,
 }) => {
   const tableWrapRef = useRef(null)
   const cellRefs = useRef({})
@@ -404,6 +426,7 @@ const WbsTreeTable = ({
         title: (
           <ResizableColumnTitle
             label="Tên công việc / Giai đoạn"
+            tipKey="name"
             ariaLabel="Điều chỉnh độ rộng cột Tên công việc"
             onResizeStart={handleNameColumnResizeStart}
           />
@@ -456,8 +479,8 @@ const WbsTreeTable = ({
       },
       {
         title: (
-          <Tooltip title="Nhân sự/ngày: một số nếu cố định, min–max nếu thay đổi. Rê chuột xem từng ngày.">
-            NS
+          <Tooltip title={tipTitle('staffing')} placement="top">
+            <span className="wbs-col-header-tip">NS</span>
           </Tooltip>
         ),
         key: 'staffing',
@@ -503,7 +526,7 @@ const WbsTreeTable = ({
         },
       },
       {
-        title: 'Bắt đầu',
+        title: tipHeader('Bắt đầu', 'startDate'),
         dataIndex: 'startDate',
         key: 'startDate',
         width: 100,
@@ -527,7 +550,7 @@ const WbsTreeTable = ({
         ),
       },
       {
-        title: 'Kết thúc',
+        title: tipHeader('Kết thúc', 'finishDate'),
         dataIndex: 'finishDate',
         key: 'finishDate',
         width: 100,
@@ -557,7 +580,7 @@ const WbsTreeTable = ({
         },
       },
       {
-        title: 'Số ngày',
+        title: tipHeader('Số ngày', 'durationDays'),
         dataIndex: 'durationDays',
         key: 'durationDays',
         width: 58,
@@ -567,7 +590,7 @@ const WbsTreeTable = ({
         ),
       },
       {
-        title: '% HT',
+        title: tipHeader('% HT', 'progressPercent'),
         dataIndex: 'progressPercent',
         key: 'progressPercent',
         width: 68,
@@ -653,110 +676,134 @@ const WbsTreeTable = ({
         },
       },
       {
-        title: '% KH',
+        title: tipHeader('% KH', 'plannedProgress'),
         dataIndex: 'plannedProgress',
         key: 'plannedProgress',
         width: 58,
         align: 'center',
         render: (_, record) => (
-          <Tooltip title="Tiến độ kế hoạch theo thời gian (%)">
-            <span className="wbs-cell-readonly" style={{ fontSize: 12, color: '#595959' }}>
-              {record.plannedProgress ?? 0}%
-            </span>
-          </Tooltip>
+          <span className="wbs-cell-readonly" style={{ fontSize: 12, color: '#595959' }}>
+            {record.plannedProgress ?? 0}%
+          </span>
         ),
       },
+      ...(showAdvancedMetrics
+        ? [
+            {
+              title: tipHeader('Δ', 'variancePercent'),
+              dataIndex: 'variancePercent',
+              key: 'variancePercent',
+              width: 52,
+              align: 'center',
+              render: (_, record) => {
+                const v = record.variancePercent ?? 0
+                const color = v < 0 ? '#cf1322' : v > 0 ? '#389e0d' : '#8c8c8c'
+                const label = v > 0 ? `+${v}` : `${v}`
+                return (
+                  <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                    {label}
+                  </span>
+                )
+              },
+            },
+            {
+              title: tipHeader('CTP', 'spi'),
+              dataIndex: 'spi',
+              key: 'spi',
+              width: 52,
+              align: 'center',
+              render: (_, record) => {
+                const spi = record.spi
+                if (spi == null || Number.isNaN(Number(spi))) {
+                  return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
+                }
+                const n = Number(spi)
+                const color = n < 1 ? '#cf1322' : n > 1 ? '#389e0d' : '#595959'
+                return (
+                  <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                    {n.toFixed(2)}
+                  </span>
+                )
+              },
+            },
+            {
+              title: tipHeader('FT', 'totalFloat'),
+              dataIndex: 'totalFloat',
+              key: 'totalFloat',
+              width: 48,
+              align: 'center',
+              render: (_, record) => {
+                if (record.nodeType !== NODE_TYPES.TASK && record.nodeType !== NODE_TYPES.SUBTASK) {
+                  return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
+                }
+                const v = record.totalFloat
+                if (v == null) {
+                  return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
+                }
+                const color = v <= 0 ? '#cf1322' : '#595959'
+                return (
+                  <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                    {v}
+                  </span>
+                )
+              },
+            },
+            {
+              title: tipHeader('FTD', 'freeFloat'),
+              dataIndex: 'freeFloat',
+              key: 'freeFloat',
+              width: 48,
+              align: 'center',
+              render: (_, record) => {
+                if (record.nodeType !== NODE_TYPES.TASK && record.nodeType !== NODE_TYPES.SUBTASK) {
+                  return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
+                }
+                const v = record.freeFloat
+                if (v == null) {
+                  return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
+                }
+                const color = v <= 0 ? '#cf1322' : '#595959'
+                return (
+                  <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                    {v}
+                  </span>
+                )
+              },
+            },
+          ]
+        : [
+            {
+              title: tipHeader('Lệch KH', 'scheduleVariance'),
+              dataIndex: 'variancePercent',
+              key: 'scheduleVariance',
+              width: 96,
+              align: 'center',
+              render: (_, record) => {
+                const { label, color } = formatScheduleVarianceSimple(record.variancePercent)
+                return (
+                  <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                    {label}
+                  </span>
+                )
+              },
+            },
+            {
+              title: tipHeader('Đường găng', 'criticalPath'),
+              key: 'criticalPath',
+              width: 100,
+              align: 'center',
+              render: (_, record) => {
+                const { label, color } = formatCriticalPathSimple(record)
+                return (
+                  <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                    {label}
+                  </span>
+                )
+              },
+            },
+          ]),
       {
-        title: 'Δ',
-        dataIndex: 'variancePercent',
-        key: 'variancePercent',
-        width: 52,
-        align: 'center',
-        render: (_, record) => {
-          const v = record.variancePercent ?? 0
-          const color = v < 0 ? '#cf1322' : v > 0 ? '#389e0d' : '#8c8c8c'
-          const label = v > 0 ? `+${v}` : `${v}`
-          return (
-            <Tooltip title="Chênh lệch thực tế − kế hoạch (%)">
-              <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
-                {label}
-              </span>
-            </Tooltip>
-          )
-        },
-      },
-      {
-        title: 'CTP',
-        dataIndex: 'spi',
-        key: 'spi',
-        width: 52,
-        align: 'center',
-        render: (_, record) => {
-          const spi = record.spi
-          if (spi == null || Number.isNaN(Number(spi))) {
-            return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
-          }
-          const n = Number(spi)
-          const color = n < 1 ? '#cf1322' : n > 1 ? '#389e0d' : '#595959'
-          return (
-            <Tooltip title="Chỉ số tiến độ (thực tế / kế hoạch). &lt; 1 = chậm">
-              <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
-                {n.toFixed(2)}
-              </span>
-            </Tooltip>
-          )
-        },
-      },
-      {
-        title: 'FT',
-        dataIndex: 'totalFloat',
-        key: 'totalFloat',
-        width: 48,
-        align: 'center',
-        render: (_, record) => {
-          if (record.nodeType !== NODE_TYPES.TASK && record.nodeType !== NODE_TYPES.SUBTASK) {
-            return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
-          }
-          const v = record.totalFloat
-          if (v == null) {
-            return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
-          }
-          const color = v <= 0 ? '#cf1322' : '#595959'
-          return (
-            <Tooltip title="Float tổng — số ngày có thể trì hoãn mà không làm trễ dự án">
-              <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
-                {v}
-              </span>
-            </Tooltip>
-          )
-        },
-      },
-      {
-        title: 'FTD',
-        dataIndex: 'freeFloat',
-        key: 'freeFloat',
-        width: 48,
-        align: 'center',
-        render: (_, record) => {
-          if (record.nodeType !== NODE_TYPES.TASK && record.nodeType !== NODE_TYPES.SUBTASK) {
-            return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
-          }
-          const v = record.freeFloat
-          if (v == null) {
-            return <span className="wbs-cell-readonly" style={{ color: '#bfbfbf' }}>—</span>
-          }
-          const color = v <= 0 ? '#cf1322' : '#595959'
-          return (
-            <Tooltip title="Float tự do — số ngày có thể trì hoãn mà không làm trễ công việc kế tiếp">
-              <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
-                {v}
-              </span>
-            </Tooltip>
-          )
-        },
-      },
-      {
-        title: 'Còn lại',
+        title: tipHeader('Còn lại', 'remainingDays'),
         dataIndex: 'remainingDays',
         key: 'remainingDays',
         width: 72,
@@ -772,7 +819,7 @@ const WbsTreeTable = ({
         },
       },
       {
-        title: 'Trạng thái',
+        title: tipHeader('Trạng thái', 'status'),
         dataIndex: 'status',
         key: 'status',
         width: 110,
@@ -801,7 +848,7 @@ const WbsTreeTable = ({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canEditNode, onSaveNode, focusedCell, editSignal, isEditing, pinnedActionsKey, nameColumnWidth, handleNameColumnResizeStart, wbsNumberMap, onOpenStaffing]
+    [canEditNode, onSaveNode, focusedCell, editSignal, isEditing, pinnedActionsKey, nameColumnWidth, handleNameColumnResizeStart, wbsNumberMap, onOpenStaffing, showAdvancedMetrics]
   )
 
   return (
@@ -834,7 +881,11 @@ const WbsTreeTable = ({
           indentSize: 16,
         }}
         scroll={{
-          x: nameColumnWidth + WBS_STATIC_COLUMNS_WIDTH,
+          x:
+            nameColumnWidth +
+            (showAdvancedMetrics
+              ? WBS_STATIC_COLUMNS_WIDTH_ADVANCED
+              : WBS_STATIC_COLUMNS_WIDTH_SIMPLE),
           y: tableScrollY,
         }}
       />

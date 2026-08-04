@@ -317,6 +317,11 @@
   vertical-align: middle !important;
 }
 
+.wbs-table-wrap .wbs-col-header-tip {
+  cursor: help;
+  border-bottom: 1px dotted rgba(0, 0, 0, 0.45);
+}
+
 .wbs-resizable-col-header {
   position: relative;
   display: flex;
@@ -1411,6 +1416,33 @@
   margin-bottom: 6px;
   overflow: hidden;
   word-break: break-word;
+}
+
+.mobile-node-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  color: #475569;
+}
+
+.mobile-node-metric strong {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.mobile-node-metric.mobile-node-critical {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  font-weight: 600;
+}
+
+.mobile-node-metric.mobile-node-critical.is-critical {
+  background: #fee2e2;
+  color: #cf1322 !important;
 }
 
 .mobile-node-progress-row {

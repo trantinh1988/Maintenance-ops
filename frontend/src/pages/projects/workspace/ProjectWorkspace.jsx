@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Space, message } from 'antd'
+import { Button, Checkbox, Space, Tooltip, message } from 'antd'
 import {
   PlusOutlined,
   ExpandAltOutlined,
@@ -22,6 +22,10 @@ import { assertEndDateNotBeforeStart } from '../utils/dateRangeValidation'
 import ScheduleModeToggle from './ScheduleModeToggle'
 import BaselineToolbar from './BaselineToolbar'
 import MobileProjectWorkspace from './MobileProjectWorkspace'
+import {
+  readStoredWbsAdvancedMetrics,
+  writeStoredWbsAdvancedMetrics,
+} from './wbsScheduleMetrics'
 import '../projectWorkspace.css'
 
 const DATE_FIELDS = new Set(['start_date', 'planned_end_date', 'due_date'])
@@ -73,6 +77,7 @@ const ProjectWorkspace = ({
   const allExpandableKeys = useMemo(() => collectExpandableKeys(treeData), [treeData])
   const [expandedRowKeys, setExpandedRowKeys] = useState([])
   const [ganttViewMode, setGanttViewMode] = useState(readStoredGanttViewMode)
+  const [showAdvancedMetrics, setShowAdvancedMetrics] = useState(readStoredWbsAdvancedMetrics)
   const initialized = useRef(false)
 
   useEffect(() => {
@@ -314,6 +319,18 @@ const ProjectWorkspace = ({
               <Button size="small" icon={<ShrinkOutlined />} onClick={collapseAll}>
                 Thu gọn
               </Button>
+              <Tooltip title="Mặc định: Lệch KH + Đường găng. Bật để hiện Δ, CTP, FT, FTD.">
+                <Checkbox
+                  checked={showAdvancedMetrics}
+                  onChange={(e) => {
+                    const next = e.target.checked
+                    setShowAdvancedMetrics(next)
+                    writeStoredWbsAdvancedMetrics(next)
+                  }}
+                >
+                  Chỉ số kỹ thuật
+                </Checkbox>
+              </Tooltip>
               {access?.canEditProject && (
                 <>
                   <ScheduleModeToggle
@@ -345,6 +362,7 @@ const ProjectWorkspace = ({
                 onEditNode={handleSelectNode}
                 onAddChild={handleAddChild}
                 onOpenStaffing={onOpenStaffing}
+                showAdvancedMetrics={showAdvancedMetrics}
               />
             }
             right={
