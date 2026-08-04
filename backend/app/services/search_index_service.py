@@ -93,11 +93,11 @@ STATUS_LABELS = {
     'warranty_expired': 'Hết bảo hành',
 }
 
-MAX_PER_TYPE = 45
+MAX_PER_TYPE = 80
 MAX_DUE_OVERDUE = 25
 MAX_HR = 35
-MAX_SCHEDULE = 80
-MAX_HISTORY = 30
+MAX_SCHEDULE = 100
+MAX_HISTORY = 50
 MAX_REPORTS = 30
 MAX_BUILDINGS = 40
 MAX_EQUIPMENT = 40
@@ -633,13 +633,17 @@ def _collect_leave_requests(user, since: Optional[datetime]) -> list[dict]:
 
 def _collect_work_schedule(user, since: Optional[datetime]) -> list[dict]:
     """
-    Lịch công tác (/reports/employee) — PersonnelTask hiển thị trên lịch
-    (exclude_from_execution_plan=False), gồm bảo trì + sự cố.
+    Lịch công tác (/reports/employee):
+    - Bảo trì ← PersonnelTask (work_type=maintenance)
+    - Sự cố ← phiếu Incident (nguồn sự thật; task_id = incident.id)
     Một dòng / nhân viên (leader + assignee) để tìm theo tên NV.
     """
+    rows: list[dict] = []
+
+    # --- Bảo trì (PersonnelTask) ---
     qs = PersonnelTask.objects.filter(
         from_execution_plan=False,
-        work_type__in=['maintenance', 'incident'],
+        work_type='maintenance',
     ).exclude(
         status='pending',
     ).select_related('building', 'system_type', 'leader').prefetch_related('assignments__user')
@@ -653,12 +657,9 @@ def _collect_work_schedule(user, since: Optional[datetime]) -> list[dict]:
         )
     ).order_by('_prio', '-execution_date')[:MAX_SCHEDULE]
 
-    work_labels = {'maintenance': 'Bảo trì', 'incident': 'Sự cố'}
-    rows = []
     for task in qs:
         building = getattr(task.building, 'name', None)
-        wlabel = work_labels.get(task.work_type, task.work_type)
-        parts = [wlabel]
+        parts = ['Bảo trì']
         if task.so_thu_tu_dot:
             parts.append(f'Đợt {task.so_thu_tu_dot}')
         if building:
@@ -678,17 +679,16 @@ def _collect_work_schedule(user, since: Optional[datetime]) -> list[dict]:
             uname = (getattr(a.user, 'full_name', None) or '').strip() or f'#{uid}'
             people.append((uid, uname))
             seen_uids.add(uid)
-        tab = task.work_type or 'maintenance'
         if not people:
             rows.append(_item(
                 'schedule', task.id, TYPE_SCHEDULE, base, task.status,
                 start_date=task.execution_date,
                 end_date=task.end_date or task.execution_date,
-                keywords=_keywords(building, wlabel, task.description),
+                keywords=_keywords(building, 'Bảo trì', task.description),
                 updated_at=task.updated_at,
                 task_id=task.id,
-                tab=tab,
-                id_suffix=f'{tab}',
+                tab='maintenance',
+                id_suffix='maintenance',
             ))
             continue
 
@@ -698,13 +698,96 @@ def _collect_work_schedule(user, since: Optional[datetime]) -> list[dict]:
                 'schedule', task.id, TYPE_SCHEDULE, title, task.status,
                 start_date=task.execution_date,
                 end_date=task.end_date or task.execution_date,
-                keywords=_keywords(pname, building, wlabel, task.description),
+                keywords=_keywords(pname, building, 'Bảo trì', task.description),
                 updated_at=task.updated_at,
                 task_id=task.id,
-                tab=tab,
+                tab='maintenance',
                 user_id=uid,
-                id_suffix=f'{tab}-u{uid}',
+                id_suffix=f'maintenance-u{uid}',
             ))
+
+    # --- Sự cố (Incident = nguồn sự thật lịch) ---
+    inc_qs = Incident.objects.filter(
+        execution_start__isnull=False,
+    ).exclude(
+        status__in=['pending', 'closed', 'cancelled'],
+    ).select_related('building', 'system_type', 'leader')
+    inc_qs = _filter_updated(inc_qs, since)
+    inc_qs = inc_qs.annotate(
+        _prio=Case(
+            When(status='in_progress', then=Value(0)),
+            When(status='open', then=Value(1)),
+            default=Value(2),
+            output_field=IntegerField(),
+        )
+    ).order_by('_prio', '-execution_start')[:MAX_SCHEDULE]
+
+    incidents = list(inc_qs)
+    name_ids: set[int] = set()
+    for inc in incidents:
+        if inc.leader_id:
+            name_ids.add(inc.leader_id)
+        for uid in (inc.assigned_user_ids or []):
+            try:
+                name_ids.add(int(uid))
+            except (TypeError, ValueError):
+                pass
+    name_map = {
+        u.id: ((u.full_name or u.username or '').strip() or f'#{u.id}')
+        for u in User.objects.filter(id__in=name_ids).only('id', 'full_name', 'username')
+    }
+
+    for inc in incidents:
+        building = getattr(inc.building, 'name', None)
+        parts = ['Sự cố']
+        if building:
+            parts.append(building)
+        if inc.title:
+            parts.append(inc.title)
+        base = ' — '.join(parts)
+
+        people: list[tuple[int, str]] = []
+        seen_uids: set[int] = set()
+        if inc.leader_id:
+            people.append((inc.leader_id, name_map.get(inc.leader_id) or f'#{inc.leader_id}'))
+            seen_uids.add(inc.leader_id)
+        for raw_uid in (inc.assigned_user_ids or []):
+            try:
+                uid = int(raw_uid)
+            except (TypeError, ValueError):
+                continue
+            if uid in seen_uids:
+                continue
+            people.append((uid, name_map.get(uid) or f'#{uid}'))
+            seen_uids.add(uid)
+
+        if not people:
+            rows.append(_item(
+                'schedule', inc.id, TYPE_SCHEDULE, base, inc.status,
+                start_date=inc.execution_start,
+                end_date=inc.execution_end or inc.execution_start,
+                keywords=_keywords(building, 'Sự cố', inc.title, inc.error_description),
+                updated_at=inc.updated_at,
+                task_id=inc.id,
+                tab='incident',
+                id_suffix='incident',
+            ))
+            continue
+
+        for uid, pname in people:
+            title = f'{pname}: {base}' if pname else base
+            rows.append(_item(
+                'schedule', inc.id, TYPE_SCHEDULE, title, inc.status,
+                start_date=inc.execution_start,
+                end_date=inc.execution_end or inc.execution_start,
+                keywords=_keywords(pname, building, 'Sự cố', inc.title, inc.error_description),
+                updated_at=inc.updated_at,
+                task_id=inc.id,
+                tab='incident',
+                user_id=uid,
+                id_suffix=f'incident-u{uid}',
+            ))
+
     return rows
 
 

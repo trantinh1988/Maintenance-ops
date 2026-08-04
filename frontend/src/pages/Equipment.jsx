@@ -50,6 +50,7 @@ import {
   EquipmentFilterBar,
   EquipmentFilterPanel,
   EquipmentStatsStrip,
+  EquipmentDetailModal,
 } from './equipment/components'
 import useIsMobile from '../hooks/useIsMobile'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
@@ -72,6 +73,8 @@ const Equipment = () => {
   const [loading, setLoading] = useState(false)
   const [modalVisible, setModalVisible] = useState(false)
   const [editingEquipment, setEditingEquipment] = useState(null)
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [detailEquipment, setDetailEquipment] = useState(null)
   const [exportLoading, setExportLoading] = useState(false)
   const [activeTab, setActiveTab] = useState('category')
   const [systemTypeModalVisible, setSystemTypeModalVisible] = useState(false)
@@ -505,6 +508,47 @@ const Equipment = () => {
     setSelectedBuildingInModal(null)
     setBuildingSystemTypes([])
     form.resetFields()
+  }
+
+  const resolveZoneName = (record) => {
+    if (record?.zone_name) return record.zone_name
+    const buildingId = record?.building || record?.building_id
+    if (!buildingId || !buildingsTree?.length) return null
+    const walk = (nodes) => {
+      if (!Array.isArray(nodes)) return null
+      for (const node of nodes) {
+        if (node.building_type === 'zone' && node.children) {
+          if (node.children.some((c) => c.id === buildingId && c.building_type === 'building')) {
+            return node.name
+          }
+        }
+        if (node.children) {
+          const found = walk(node.children)
+          if (found) return found
+        }
+      }
+      return null
+    }
+    return walk(buildingsTree)
+  }
+
+  const openEquipmentDetail = (record) => {
+    if (!record) return
+    setDetailEquipment({
+      ...record,
+      zone_name: resolveZoneName(record) || record.zone_name || null,
+    })
+    setDetailOpen(true)
+  }
+
+  const closeEquipmentDetail = () => {
+    setDetailOpen(false)
+    setDetailEquipment(null)
+  }
+
+  const handleEditFromDetail = async (record) => {
+    closeEquipmentDetail()
+    await handleEdit(record)
   }
 
   const handleSubmit = async (values, { keepOpen = false } = {}) => {
@@ -983,6 +1027,18 @@ const Equipment = () => {
       dataIndex: 'model',
       key: 'model',
       width: 150,
+      render: (text, record) => (
+        <Button
+          type="link"
+          style={{ padding: 0, height: 'auto' }}
+          onClick={(e) => {
+            e.stopPropagation()
+            openEquipmentDetail(record)
+          }}
+        >
+          {text || '—'}
+        </Button>
+      ),
     },
     {
       title: 'Số lượng',
@@ -1026,7 +1082,10 @@ const Equipment = () => {
               <Button
                 type="link"
                 icon={<EditOutlined />}
-                onClick={() => handleEdit(record)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleEdit(record)
+                }}
               />
             </Tooltip>
           )}
@@ -1287,6 +1346,7 @@ const Equipment = () => {
                     setSelectedRowKeys={setSelectedRowKeys}
                     canEdit={canEdit}
                     canDelete={canDelete}
+                    onOpenDetail={openEquipmentDetail}
                     onEdit={handleEdit}
                   />
 
@@ -1346,6 +1406,10 @@ const Equipment = () => {
                     rowKey="id"
                     loading={loading}
                     sticky={{ offsetHeader: 64 }}
+                    onRow={(record) => ({
+                      onClick: () => openEquipmentDetail(record),
+                      style: { cursor: 'pointer' },
+                    })}
                     rowSelection={{
                       selectedRowKeys,
                       onChange: (selectedKeys) => {
@@ -1528,6 +1592,14 @@ const Equipment = () => {
           ]}
         />
       </Card>
+
+      <EquipmentDetailModal
+        open={detailOpen}
+        equipment={detailEquipment}
+        onClose={closeEquipmentDetail}
+        canEdit={canEdit}
+        onEdit={handleEditFromDetail}
+      />
 
       {/* Equipment Drawer */}
       <Drawer

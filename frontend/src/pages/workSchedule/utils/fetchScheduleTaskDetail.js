@@ -269,28 +269,31 @@ export async function fetchScheduleTaskDetail(workType, taskId, options = {}) {
   const focusDate = options.date ? String(options.date).slice(0, 10) : ''
 
   if (wt === 'incident') {
-    // Nguồn lịch sự cố = phiếu Incident (id trên lịch là incident id)
+    // Nguồn lịch sự cố = phiếu Incident (task_id trên lịch = incident.id).
+    // Legacy FAB/cache có thể còn gửi PersonnelTask.id → resolve qua PT.incident_id.
     try {
       const { data: inc } = await api.get(`/incidents/${id}/`)
       return fromIncidentTicket(inc)
     } catch (err) {
-      // Fallback legacy: một số deep-link cũ còn trỏ personnel task id
-      try {
-        const { data: task } = await api.get(`/personnel/tasks/${id}/`)
-        let incident = null
-        const incidentId = task?.incident_id
-        if (incidentId) {
-          try {
-            const res = await api.get(`/incidents/${incidentId}/`)
-            incident = res?.data || null
-          } catch {
-            incident = null
-          }
-        }
-        return fromPersonnelTask(task, incident, 'incident')
-      } catch {
-        throw err
+      if (err?.response?.status !== 404) throw err
+    }
+
+    try {
+      const { data: task } = await api.get(`/personnel/tasks/${id}/`)
+      if (!task || (task.work_type && task.work_type !== 'incident')) {
+        throw new Error(`Incident #${id} not found`)
       }
+      const incidentId = task.incident_id
+      if (incidentId) {
+        const { data: inc } = await api.get(`/incidents/${incidentId}/`)
+        return fromIncidentTicket(inc)
+      }
+      return fromPersonnelTask(task, null, 'incident')
+    } catch (legacyErr) {
+      if (legacyErr?.response?.status === 404) {
+        throw new Error(`Incident #${id} not found`)
+      }
+      throw legacyErr
     }
   }
 

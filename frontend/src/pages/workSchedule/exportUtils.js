@@ -13,8 +13,8 @@ export function formatEmployeeNamesForExport(item) {
   if (Array.isArray(userNamesArray) && userNamesArray.length > 0) {
     const names = userNamesArray
       .map((u) => {
-        if (typeof u === 'object' && u !== null && u.user_name) {
-          return formatNameWithShift(u.user_name, u.shift)
+        if (typeof u === 'object' && u !== null) {
+          return formatNameWithShift(u.user_name ?? u, u.shift) || null
         }
         if (typeof u === 'string' && u.trim()) return u.trim()
         return null

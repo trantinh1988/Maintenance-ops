@@ -9,11 +9,26 @@ export const SHIFT_WEIGHT = { [SHIFT_AM]: 0.5, [SHIFT_PM]: 0.5, [SHIFT_FULL]: 1 
 export const SHIFT_LABEL_SHORT = { [SHIFT_AM]: 'S', [SHIFT_PM]: 'C', [SHIFT_FULL]: 'F' }
 export const SHIFT_LABEL_FULL = { [SHIFT_AM]: 'Sáng', [SHIFT_PM]: 'Chiều', [SHIFT_FULL]: 'Full' }
 
+/** Normalize employee name — never return a React-invalid object child. */
+export const resolveEmployeeName = (name) => {
+  if (typeof name === 'string') return name
+  if (name && typeof name === 'object') {
+    if (typeof name.user_name === 'string') return name.user_name
+    if (typeof name.name === 'string') return name.name
+    if (typeof name.full_name === 'string') return name.full_name
+  }
+  if (name == null || typeof name === 'object') return ''
+  return String(name)
+}
+
 /** Tên NV kèm nhãn ca: "Nguyễn A (S)". Không có shift → chỉ tên. */
 export const formatNameWithShift = (name, shift) => {
-  const label = name || ''
-  if (!shift) return label
-  const normalized = normalizeShift(shift, null)
+  const label = resolveEmployeeName(name)
+  const shiftVal = (name && typeof name === 'object' && name.shift && !shift)
+    ? name.shift
+    : shift
+  if (!shiftVal) return label
+  const normalized = normalizeShift(shiftVal, null)
   const badge = normalized ? SHIFT_LABEL_SHORT[normalized] : null
   if (!label) return badge ? `(${badge})` : ''
   return badge ? `${label} (${badge})` : label

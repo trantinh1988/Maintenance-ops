@@ -146,13 +146,21 @@ function groupRows(rows, options = {}) {
 
       ;(Array.isArray(tr.user_names) ? tr.user_names : []).forEach((u) => {
         const uid = u?.user_id || u?.user
-        const uname = u?.user_name || null
+        const rawName = u?.user_name
+        const uname = typeof rawName === 'string'
+          ? rawName
+          : (rawName && typeof rawName === 'object' && typeof rawName.user_name === 'string'
+            ? rawName.user_name
+            : null)
         if (uid == null) return
         if (!userSet.has(uid)) userSet.set(uid, uname)
       })
     })
 
-    const user_names = Array.from(userSet.entries()).map(([uid, uname]) => ({ user_id: uid, user_name: uname }))
+    const user_names = Array.from(userSet.entries()).map(([uid, uname]) => ({
+      user_id: uid,
+      user_name: typeof uname === 'string' ? uname : null,
+    }))
     return {
       ...g,
       so_thu_tu_dot_list: Array.isArray(g.so_thu_tu_dot_list)

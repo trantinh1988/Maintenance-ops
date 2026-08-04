@@ -47,6 +47,7 @@ const EquipmentMobileList = ({
   setSelectedRowKeys,
   canEdit,
   canDelete,
+  onOpenDetail,
   onEdit,
 }) => {
   if (loading && items.length === 0) {
@@ -73,10 +74,18 @@ const EquipmentMobileList = ({
             key={record.id}
             borderColor={STATUS_BORDER[status] || '#d9d9d9'}
             selected={selected}
-            onClick={() => canEdit && onEdit?.(record)}
+            onClick={() => onOpenDetail?.(record)}
             actions={
               canEdit && (
-                <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit?.(record)}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<EditOutlined />}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onEdit?.(record)
+                  }}
+                >
                   Sửa
                 </Button>
               )

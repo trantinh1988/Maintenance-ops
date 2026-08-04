@@ -714,58 +714,114 @@ def _search_schedule_by_employee(raw: str, tokens: list[str], needle: str) -> li
                 best_uid = c
         return best_uid if best_uid is not None else emp_ids[0]
 
-    # --- 1) PersonnelTask: bảo trì + sự cố ---
+    # --- 1) PersonnelTask: chỉ bảo trì (sự cố lấy từ phiếu Incident) ---
     try:
-        for work_type, wlabel in (('maintenance', 'Bảo trì'), ('incident', 'Sự cố')):
-            base_qs = (
-                PersonnelTask.objects.filter(
-                    from_execution_plan=False,
-                    work_type=work_type,
-                )
-                .exclude(status__in=_SCHEDULE_EXCLUDE_STATUSES)
-                .filter(Q(leader_id__in=emp_ids) | Q(assignments__user_id__in=emp_ids))
-                .distinct()
-                .select_related('building', 'system_type', 'leader')
-                .prefetch_related('assignments')
+        base_qs = (
+            PersonnelTask.objects.filter(
+                from_execution_plan=False,
+                work_type='maintenance',
             )
-            # So sánh theo __date — tránh lệch timezone (naive date vs aware datetime)
-            upcoming = list(
-                base_qs.filter(
-                    Q(end_date__date__gte=today)
-                    | Q(end_date__isnull=True, execution_date__date__gte=today)
-                    | Q(execution_date__date__lte=today, end_date__date__gte=today)
-                ).order_by('execution_date', '-updated_at')[:SCHEDULE_PER_SOURCE]
+            .exclude(status__in=_SCHEDULE_EXCLUDE_STATUSES)
+            .filter(Q(leader_id__in=emp_ids) | Q(assignments__user_id__in=emp_ids))
+            .distinct()
+            .select_related('building', 'system_type', 'leader')
+            .prefetch_related('assignments')
+        )
+        # So sánh theo __date — tránh lệch timezone (naive date vs aware datetime)
+        upcoming = list(
+            base_qs.filter(
+                Q(end_date__date__gte=today)
+                | Q(end_date__isnull=True, execution_date__date__gte=today)
+                | Q(execution_date__date__lte=today, end_date__date__gte=today)
+            ).order_by('execution_date', '-updated_at')[:SCHEDULE_PER_SOURCE]
+        )
+        if len(upcoming) < SCHEDULE_PER_SOURCE:
+            seen_ids = {t.id for t in upcoming}
+            past = list(
+                base_qs.exclude(id__in=seen_ids)
+                .order_by('-execution_date', '-updated_at')[
+                    : SCHEDULE_PER_SOURCE - len(upcoming)
+                ]
             )
-            if len(upcoming) < SCHEDULE_PER_SOURCE:
-                seen_ids = {t.id for t in upcoming}
-                past = list(
-                    base_qs.exclude(id__in=seen_ids)
-                    .order_by('-execution_date', '-updated_at')[
-                        : SCHEDULE_PER_SOURCE - len(upcoming)
-                    ]
-                )
-                upcoming.extend(past)
-            for task in upcoming:
-                assignee_ids = [a.user_id for a in task.assignments.all() if a.user_id]
-                uid = pick_uid(task.leader_id, *assignee_ids)
-                building = getattr(task.building, 'name', None)
-                parts = [wlabel]
-                if task.so_thu_tu_dot:
-                    parts.append(f'Đợt {task.so_thu_tu_dot}')
-                if building:
-                    parts.append(building)
-                title = f"{emp_name_for(uid)}: {' — '.join(parts)}"
-                rows.append(_item(
-                    'schedule', task.id, TYPE_SCHEDULE, title, task.status,
-                    start_date=task.execution_date,
-                    end_date=task.end_date or task.execution_date,
-                    keywords=_keywords(emp_name_for(uid), building, wlabel),
-                    updated_at=task.updated_at,
-                    task_id=task.id,
-                    tab=work_type,
-                    user_id=uid,
-                    id_suffix=f'{work_type}-u{uid}',
-                ))
+            upcoming.extend(past)
+        for task in upcoming:
+            assignee_ids = [a.user_id for a in task.assignments.all() if a.user_id]
+            uid = pick_uid(task.leader_id, *assignee_ids)
+            building = getattr(task.building, 'name', None)
+            parts = ['Bảo trì']
+            if task.so_thu_tu_dot:
+                parts.append(f'Đợt {task.so_thu_tu_dot}')
+            if building:
+                parts.append(building)
+            title = f"{emp_name_for(uid)}: {' — '.join(parts)}"
+            rows.append(_item(
+                'schedule', task.id, TYPE_SCHEDULE, title, task.status,
+                start_date=task.execution_date,
+                end_date=task.end_date or task.execution_date,
+                keywords=_keywords(emp_name_for(uid), building, 'Bảo trì'),
+                updated_at=task.updated_at,
+                task_id=task.id,
+                tab='maintenance',
+                user_id=uid,
+                id_suffix=f'maintenance-u{uid}',
+            ))
+    except Exception:
+        pass
+
+    # --- 1b) Sự cố ← Incident (task_id = incident.id, khớp Lịch công tác) ---
+    try:
+        person_q = Q(leader_id__in=emp_ids)
+        for uid in emp_ids:
+            person_q |= Q(assigned_user_ids__contains=uid)
+        inc_base = (
+            Incident.objects.filter(execution_start__isnull=False)
+            .exclude(status__in=_SCHEDULE_EXCLUDE_STATUSES)
+            .filter(person_q)
+            .distinct()
+            .select_related('building', 'system_type', 'leader')
+        )
+        inc_upcoming = list(
+            inc_base.filter(
+                Q(execution_end__date__gte=today)
+                | Q(execution_end__isnull=True, execution_start__date__gte=today)
+                | Q(execution_start__date__lte=today, execution_end__date__gte=today)
+            ).order_by('execution_start', '-updated_at')[:SCHEDULE_PER_SOURCE]
+        )
+        if len(inc_upcoming) < SCHEDULE_PER_SOURCE:
+            seen_inc = {i.id for i in inc_upcoming}
+            past_inc = list(
+                inc_base.exclude(id__in=seen_inc)
+                .order_by('-execution_start', '-updated_at')[
+                    : SCHEDULE_PER_SOURCE - len(inc_upcoming)
+                ]
+            )
+            inc_upcoming.extend(past_inc)
+        for inc in inc_upcoming:
+            pool_ids = []
+            for raw in (inc.assigned_user_ids or []):
+                try:
+                    pool_ids.append(int(raw))
+                except (TypeError, ValueError):
+                    pass
+            uid = pick_uid(inc.leader_id, *pool_ids)
+            building = getattr(inc.building, 'name', None)
+            parts = ['Sự cố']
+            if building:
+                parts.append(building)
+            if inc.title:
+                parts.append(inc.title)
+            title = f"{emp_name_for(uid)}: {' — '.join(parts)}"
+            rows.append(_item(
+                'schedule', inc.id, TYPE_SCHEDULE, title, inc.status,
+                start_date=inc.execution_start,
+                end_date=inc.execution_end or inc.execution_start,
+                keywords=_keywords(emp_name_for(uid), building, 'Sự cố', inc.title),
+                updated_at=inc.updated_at,
+                task_id=inc.id,
+                tab='incident',
+                user_id=uid,
+                id_suffix=f'incident-u{uid}',
+            ))
     except Exception:
         pass
 

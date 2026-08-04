@@ -1650,14 +1650,25 @@ const Reports = () => {
             })
             ;(Array.isArray(tr.user_names) ? tr.user_names : []).forEach((u) => {
               const uid = u?.user_id || u?.user
-              const uname = u?.user_name || null
+              // user_name must stay a string — never nest {user_name, shift}
+              const rawName = u?.user_name
+              const uname = typeof rawName === 'string'
+                ? rawName
+                : (rawName && typeof rawName === 'object' && typeof rawName.user_name === 'string'
+                  ? rawName.user_name
+                  : null)
               if (uid == null) return
-              if (!userSet.has(uid)) userSet.set(uid, { user_name: uname, shift: u?.shift || null })
+              if (!userSet.has(uid)) {
+                userSet.set(uid, {
+                  user_name: uname,
+                  shift: (typeof rawName === 'object' && rawName?.shift) || u?.shift || null,
+                })
+              }
             })
           })
           const user_names = Array.from(userSet.entries()).map(([uid, info]) => ({
             user_id: uid,
-            user_name: info?.user_name ?? info,
+            user_name: typeof info?.user_name === 'string' ? info.user_name : null,
             shift: info?.shift || null,
           }))
           return {
@@ -2092,10 +2103,11 @@ const Reports = () => {
         if (Array.isArray(userNamesArray) && userNamesArray.length > 0) {
           return userNamesArray
             .map((u) => {
-              if (typeof u === 'object' && u !== null && u.user_name) {
-                return formatNameWithShift(u.user_name, u.shift)
-              }
               if (typeof u === 'string' && u.trim()) return u.trim()
+              if (typeof u === 'object' && u !== null) {
+                const formatted = formatNameWithShift(u.user_name ?? u, u.shift)
+                return formatted || null
+              }
               return null
             })
             .filter(Boolean)
@@ -2626,12 +2638,20 @@ const Reports = () => {
         tr.forEach((x) => {
           ;(Array.isArray(x.user_names) ? x.user_names : []).forEach((u) => {
             const uid = u?.user_id || u?.user
-            const uname = u?.user_name || null
+            const rawName = u?.user_name
+            const uname = typeof rawName === 'string'
+              ? rawName
+              : (rawName && typeof rawName === 'object' && typeof rawName.user_name === 'string'
+                ? rawName.user_name
+                : null)
             if (uid == null) return
             if (!userSet.has(uid)) userSet.set(uid, uname)
           })
         })
-        const user_names = Array.from(userSet.entries()).map(([uid, uname]) => ({ user_id: uid, user_name: uname }))
+        const user_names = Array.from(userSet.entries()).map(([uid, uname]) => ({
+          user_id: uid,
+          user_name: typeof uname === 'string' ? uname : null,
+        }))
         return {
           ...it,
           user_names,

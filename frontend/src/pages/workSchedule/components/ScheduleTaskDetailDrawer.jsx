@@ -72,9 +72,16 @@ export default function ScheduleTaskDetailDrawer({
   const openSource = () => {
     onClose?.()
     if (workType === 'incident') {
-      const incidentId = r.incident_id || r.source_id || r.task_id
+      // Chỉ dùng Incident id — không fallback task_id khi source là PersonnelTask legacy
+      const incidentId = r.incident_id
+        || r.source_id
+        || (r.source === 'incident' ? r.task_id : null)
       if (incidentId) {
-        navigate(`/incidents?id=${incidentId}`)
+        const params = new URLSearchParams()
+        params.set('id', String(incidentId))
+        const code = (r.incident_title || '').trim()
+        if (code) params.set('search', code)
+        navigate(`/incidents?${params.toString()}`)
       }
       return
     }
@@ -96,7 +103,7 @@ export default function ScheduleTaskDetailDrawer({
   }
 
   const canOpenSource =
-    (workType === 'incident' && (r.incident_id || r.source_id || r.task_id))
+    (workType === 'incident' && (r.incident_id || r.source_id || (r.source === 'incident' && r.task_id)))
     || (workType === 'maintenance' && r.task_id)
     || (workType === 'repair' && r.task_id)
     || (workType === 'construction' && r.task_id)
@@ -177,11 +184,17 @@ export default function ScheduleTaskDetailDrawer({
               <Descriptions.Item label="Nhân viên">
                 {employees.length ? (
                   <Space size={[4, 4]} wrap>
-                    {employees.map((u, idx) => (
-                      <Tag key={`${u.user_id || idx}-${u.user_name}`} color="green" icon={<UserOutlined />}>
-                        {typeof u === 'string' ? u : formatNameWithShift(u.user_name, u.shift)}
-                      </Tag>
-                    ))}
+                    {employees.map((u, idx) => {
+                      const label = typeof u === 'string'
+                        ? u
+                        : formatNameWithShift(u?.user_name ?? u, u?.shift)
+                      if (!label) return null
+                      return (
+                        <Tag key={`${u?.user_id || idx}-${label}`} color="green" icon={<UserOutlined />}>
+                          {label}
+                        </Tag>
+                      )
+                    })}
                   </Space>
                 ) : (
                   <Text type="secondary">Chưa phân công</Text>

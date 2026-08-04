@@ -98,7 +98,7 @@ const ScheduleTodayCard = ({
                               .map((u) =>
                                 typeof u === 'string'
                                   ? u
-                                  : formatNameWithShift(u.user_name, u.shift),
+                                  : formatNameWithShift(u?.user_name ?? u, u?.shift),
                               )
                               .filter(Boolean)
                               .join(', ')}

@@ -706,7 +706,7 @@ const WorkSchedule = () => {
                   <Space wrap>
                     {employees.map((emp, idx) => (
                       <Tag key={idx} icon={<UserOutlined />} color="green">
-                        {formatNameWithShift(emp.user_name || '-', emp.shift)}
+                        {formatNameWithShift(emp.user_name ?? emp, emp.shift) || '-'}
                       </Tag>
                     ))}
                   </Space>

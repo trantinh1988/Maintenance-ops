@@ -27,10 +27,11 @@ export function extractEmployeeNames(record) {
   if (Array.isArray(userNamesArray) && userNamesArray.length > 0) {
     return userNamesArray
       .map((u) => {
-        if (typeof u === 'object' && u !== null && u.user_name) {
-          return formatNameWithShift(u.user_name, u.shift)
-        }
         if (typeof u === 'string' && u.trim()) return u.trim()
+        if (typeof u === 'object' && u !== null) {
+          const formatted = formatNameWithShift(u.user_name ?? u, u.shift)
+          return formatted || null
+        }
         return null
       })
       .filter(Boolean)

@@ -30,11 +30,12 @@ const MAX_NAME_CHIPS = 4
 const MAX_SYSTEM_TAGS = 2
 
 function EmployeeChips({ names }) {
-  if (!names.length) {
+  const safeNames = (names || []).map((n) => (typeof n === 'string' ? n : null)).filter(Boolean)
+  if (!safeNames.length) {
     return <span className="ws-deploy-empty">Chưa phân công</span>
   }
-  const shown = names.slice(0, MAX_NAME_CHIPS)
-  const rest = names.length - shown.length
+  const shown = safeNames.slice(0, MAX_NAME_CHIPS)
+  const rest = safeNames.length - shown.length
   return (
     <div className="ws-deploy-chips">
       {shown.map((name) => (
@@ -43,7 +44,7 @@ function EmployeeChips({ names }) {
         </span>
       ))}
       {rest > 0 ? (
-        <Tooltip title={names.slice(MAX_NAME_CHIPS).join(', ')}>
+        <Tooltip title={safeNames.slice(MAX_NAME_CHIPS).join(', ')}>
           <span className="ws-deploy-chip is-more">+{rest}</span>
         </Tooltip>
       ) : null}

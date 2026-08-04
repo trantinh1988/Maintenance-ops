@@ -864,7 +864,15 @@ export function mapRowToOvertimeExportCells(record, col, rowIndex = 0) {
     const userNamesArray = record.user_names || []
     if (Array.isArray(userNamesArray) && userNamesArray.length > 0) {
       const names = userNamesArray
-        .map((u) => (typeof u === 'object' && u?.user_name ? u.user_name : (typeof u === 'string' ? u : null)))
+        .map((u) => {
+          if (typeof u === 'string') return u
+          if (typeof u === 'object' && u) {
+            const n = u.user_name
+            if (typeof n === 'string') return n
+            if (n && typeof n === 'object' && typeof n.user_name === 'string') return n.user_name
+          }
+          return null
+        })
         .filter(Boolean)
       if (names.length) return names.join(', ')
     }
