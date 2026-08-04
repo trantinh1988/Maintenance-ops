@@ -50,29 +50,6 @@
   white-space: nowrap;
 }
 
-.app-mobile-nav-search {
-  padding: 10px 12px 8px;
-}
-
-.app-mobile-nav-search .ant-input-affix-wrapper {
-  background: rgba(255, 255, 255, 0.08) !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
-  color: #fff !important;
-}
-
-.app-mobile-nav-search .ant-input-affix-wrapper input {
-  background: transparent !important;
-  color: #fff !important;
-}
-
-.app-mobile-nav-search .ant-input-affix-wrapper input::placeholder {
-  color: rgba(255, 255, 255, 0.45);
-}
-
-.app-mobile-nav-search .ant-input-affix-wrapper .anticon {
-  color: rgba(255, 255, 255, 0.55);
-}
-
 .app-mobile-nav-menu {
   flex: 1;
   overflow-y: auto;

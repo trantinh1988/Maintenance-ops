@@ -8,7 +8,6 @@ import {
   Space,
   Drawer,
   Button,
-  Input,
   Tooltip,
 } from 'antd'
 import {
@@ -151,38 +150,6 @@ function getSelectedMenuKeys(pathname, search = '') {
   return keys
 }
 
-function getMenuLabelText(label) {
-  if (typeof label === 'string') return label
-  return ''
-}
-
-function filterMenuByQuery(items, query) {
-  const q = query.trim().toLowerCase()
-  if (!q) return items
-  return items
-    .map((item) => {
-      const label = getMenuLabelText(item.label).toLowerCase()
-      if (item.children?.length) {
-        if (label.includes(q)) return item
-        const children = filterMenuByQuery(item.children, query)
-        if (children.length) return { ...item, children }
-        return null
-      }
-      return label.includes(q) ? item : null
-    })
-    .filter(Boolean)
-}
-
-function collectSubmenuKeys(items, acc = []) {
-  items.forEach((item) => {
-    if (item.children?.length) {
-      acc.push(item.key)
-      collectSubmenuKeys(item.children, acc)
-    }
-  })
-  return acc
-}
-
 function collectLeafPaths(items, set = new Set()) {
   items.forEach((item) => {
     if (item.children?.length) collectLeafPaths(item.children, set)
@@ -197,7 +164,6 @@ const AppLayout = () => {
   const [collapsed, setCollapsed] = useState(false)
   const [openMenuKeys, setOpenMenuKeys] = useState([])
   const [mobileMenuVisible, setMobileMenuVisible] = useState(false)
-  const [menuSearch, setMenuSearch] = useState('')
   const [botSearchOpen, setBotSearchOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
   const [profileModalOpen, setProfileModalOpen] = useState(false)
@@ -266,16 +232,6 @@ const AppLayout = () => {
       ),
     [user]
   )
-
-  const filteredMobileMenuItems = useMemo(
-    () => filterMenuByQuery(menuItems, menuSearch),
-    [menuItems, menuSearch]
-  )
-
-  const mobileMenuOpenKeys = useMemo(() => {
-    if (menuSearch.trim()) return collectSubmenuKeys(filteredMobileMenuItems)
-    return openMenuKeys
-  }, [menuSearch, filteredMobileMenuItems, openMenuKeys])
 
   const allowedLeafPaths = useMemo(() => collectLeafPaths(menuItems), [menuItems])
 
@@ -430,7 +386,6 @@ const AppLayout = () => {
           placement="left"
           onClose={() => {
             setMobileMenuVisible(false)
-            setMenuSearch('')
           }}
           open={mobileMenuVisible}
           width={drawerWidth}
@@ -453,30 +408,17 @@ const AppLayout = () => {
             </div>
           </div>
 
-          <div className="app-mobile-nav-search">
-            <Input
-              allowClear
-              prefix={<SearchOutlined />}
-              placeholder="Tìm trong menu…"
-              value={menuSearch}
-              onChange={(e) => setMenuSearch(e.target.value)}
-            />
-          </div>
-
           <Menu
             className="app-mobile-nav-menu"
             theme="dark"
             mode="inline"
             selectedKeys={selectedKeys}
-            openKeys={mobileMenuOpenKeys}
-            onOpenChange={(keys) => {
-              if (!menuSearch.trim()) setOpenMenuKeys(keys)
-            }}
-            items={filteredMobileMenuItems}
+            openKeys={openMenuKeys}
+            onOpenChange={setOpenMenuKeys}
+            items={menuItems}
             onClick={({ key }) => {
               handleMenuClick({ key })
               setMobileMenuVisible(false)
-              setMenuSearch('')
             }}
           />
         </Drawer>
