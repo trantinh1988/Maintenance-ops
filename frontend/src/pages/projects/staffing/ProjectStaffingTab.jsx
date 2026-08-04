@@ -27,7 +27,7 @@ const ProjectStaffingTab = ({
   onRefresh,
 }) => {
   const root = wbsTree[0]
-  const treeNodes = root ? [root] : wbsTree
+  const treeNodes = useMemo(() => (root ? [root] : wbsTree), [root, wbsTree])
 
   const [selectedTaskId, setSelectedTaskId] = useState(null)
   const [selectedKey, setSelectedKey] = useState(null)
