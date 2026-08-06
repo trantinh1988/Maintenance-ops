@@ -3852,6 +3852,48 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         if end_date:
             queryset = queryset.filter(receive_date__date__lte=end_date)
 
+        # Lịch công tác: chồng lấn khoảng hiệu lực
+        # receive → actual_return | expected_return | receive (khớp Dashboard schedule-today)
+        active_from = (
+            self.request.query_params.get('active_from')
+            or self.request.query_params.get('schedule_from')
+        )
+        active_to = (
+            self.request.query_params.get('active_to')
+            or self.request.query_params.get('schedule_to')
+        )
+        if active_from or active_to:
+            from datetime import date as date_cls
+            from datetime import datetime as datetime_cls
+            from datetime import time as time_cls
+            from django.db.models.functions import Coalesce
+            from django.utils import timezone as dj_tz
+
+            def _bound(raw, end_of_day=False):
+                try:
+                    d = date_cls.fromisoformat(str(raw)[:10])
+                except (TypeError, ValueError):
+                    return None
+                t = time_cls(23, 59, 59, 999999) if end_of_day else time_cls.min
+                dt = datetime_cls.combine(d, t)
+                if dj_tz.is_naive(dt):
+                    dt = dj_tz.make_aware(dt, dj_tz.get_current_timezone())
+                return dt
+
+            queryset = queryset.annotate(
+                _schedule_effective_end=Coalesce(
+                    'actual_return_date',
+                    'expected_return_date',
+                    'receive_date',
+                )
+            )
+            to_dt = _bound(active_to, end_of_day=True) if active_to else None
+            from_dt = _bound(active_from, end_of_day=False) if active_from else None
+            if to_dt is not None:
+                queryset = queryset.filter(receive_date__lte=to_dt)
+            if from_dt is not None:
+                queryset = queryset.filter(_schedule_effective_end__gte=from_dt)
+
         status_param = self.request.query_params.get('status')
         if status_param:
             queryset = queryset.filter(status=status_param)

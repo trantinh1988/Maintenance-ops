@@ -1075,10 +1075,10 @@ const Reports = () => {
         if (!selectedWorkType || selectedWorkType === 'repair') {
           try {
             const repairParams = { repair_location: 'at_site', page_size: 200 }
-            // GIAI ĐOẠN 1: Add server-side date filtering
+            // Chồng lấn khoảng hiệu lực (receive → trả), khớp Dashboard — không chỉ lọc ngày nhận
             if (dateRange && dateRange.length === 2) {
-              repairParams.receive_date_from = dateRange[0].format('YYYY-MM-DD')
-              repairParams.receive_date_to = dateRange[1].format('YYYY-MM-DD')
+              repairParams.active_from = dateRange[0].format('YYYY-MM-DD')
+              repairParams.active_to = dateRange[1].format('YYYY-MM-DD')
             }
             
             const fetchRepairsList = () => getAllPaginatedData(
