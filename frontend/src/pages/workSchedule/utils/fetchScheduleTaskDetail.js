@@ -45,8 +45,51 @@ function resolveProjectId(task) {
   return null
 }
 
+function resolveSystemTypeNames(source) {
+  if (!source) return []
+  if (Array.isArray(source.system_type_names) && source.system_type_names.length) {
+    return source.system_type_names
+      .map((name) => String(name || '').trim())
+      .filter(Boolean)
+  }
+  if (source.system_type_name) {
+    return [String(source.system_type_name).trim()].filter(Boolean)
+  }
+  return []
+}
+
+function resolveDotList(source) {
+  if (!source) return []
+  if (Array.isArray(source.so_thu_tu_dot_list) && source.so_thu_tu_dot_list.length) {
+    return [...new Set(source.so_thu_tu_dot_list.filter((d) => d != null))]
+      .sort((a, b) => (a ?? 0) - (b ?? 0))
+  }
+  if (source.so_thu_tu_dot != null) return [source.so_thu_tu_dot]
+  return []
+}
+
+function applyScheduleAggregates(record, options = {}) {
+  if (!record) return record
+  const systems = Array.isArray(options.system_type_names) && options.system_type_names.length
+    ? options.system_type_names.map((name) => String(name || '').trim()).filter(Boolean)
+    : resolveSystemTypeNames(record)
+  const dots = Array.isArray(options.so_thu_tu_dot_list) && options.so_thu_tu_dot_list.length
+    ? [...new Set(options.so_thu_tu_dot_list.filter((d) => d != null))]
+      .sort((a, b) => (a ?? 0) - (b ?? 0))
+    : resolveDotList(record)
+
+  return {
+    ...record,
+    system_type_names: systems,
+    so_thu_tu_dot_list: dots,
+    so_thu_tu_dot: dots.length === 1 ? dots[0] : (dots.length ? null : record.so_thu_tu_dot ?? null),
+  }
+}
+
 function fromPersonnelTask(task, incident, workType) {
   const assignments = mapAssignments(task.assignments)
+  const systems = resolveSystemTypeNames(task)
+  const dots = resolveDotList(task)
   return {
     work_type: workType || task.work_type || 'maintenance',
     source: 'personnel_task',
@@ -58,8 +101,9 @@ function fromPersonnelTask(task, incident, workType) {
     incident_end_datetime: task.end_date,
     building_name: task.building_name || null,
     building_id: task.building_id || task.building || null,
-    system_type_names: task.system_type_name ? [task.system_type_name] : [],
-    so_thu_tu_dot: task.so_thu_tu_dot,
+    system_type_names: systems,
+    so_thu_tu_dot: dots.length === 1 ? dots[0] : task.so_thu_tu_dot ?? null,
+    so_thu_tu_dot_list: dots,
     leader_name: task.leader_name || null,
     leader_id: task.leader_id || null,
     user_names: assignments,
@@ -258,7 +302,13 @@ function fromProjectTask(task, projectDetail, staffingUsers = []) {
 /**
  * @param {string} workType maintenance|incident|construction|repair|project
  * @param {number} taskId
- * @param {{ date?: string }} [options] — ngày lịch (YYYY-MM-DD) để lấy staffing NV đúng ngày
+ * @param {{
+ *   date?: string,
+ *   system_type_names?: string[],
+ *   so_thu_tu_dot_list?: Array<number|string>,
+ * }} [options]
+ * — date: ngày lịch (YYYY-MM-DD) để lấy staffing NV đúng ngày
+ * — system_type_names / so_thu_tu_dot_list: dữ liệu đã gộp từ dòng danh sách (nhiều hệ/đợt)
  */
 export async function fetchScheduleTaskDetail(workType, taskId, options = {}) {
   const id = Number(taskId)
@@ -268,51 +318,48 @@ export async function fetchScheduleTaskDetail(workType, taskId, options = {}) {
   const wt = workType || 'maintenance'
   const focusDate = options.date ? String(options.date).slice(0, 10) : ''
 
+  let record = null
+
   if (wt === 'incident') {
     // Nguồn lịch sự cố = phiếu Incident (task_id trên lịch = incident.id).
     // Legacy FAB/cache có thể còn gửi PersonnelTask.id → resolve qua PT.incident_id.
     try {
       const { data: inc } = await api.get(`/incidents/${id}/`)
-      return fromIncidentTicket(inc)
+      record = fromIncidentTicket(inc)
     } catch (err) {
       if (err?.response?.status !== 404) throw err
     }
 
-    try {
-      const { data: task } = await api.get(`/personnel/tasks/${id}/`)
-      if (!task || (task.work_type && task.work_type !== 'incident')) {
-        throw new Error(`Incident #${id} not found`)
+    if (!record) {
+      try {
+        const { data: task } = await api.get(`/personnel/tasks/${id}/`)
+        if (!task || (task.work_type && task.work_type !== 'incident')) {
+          throw new Error(`Incident #${id} not found`)
+        }
+        const incidentId = task.incident_id
+        if (incidentId) {
+          const { data: inc } = await api.get(`/incidents/${incidentId}/`)
+          record = fromIncidentTicket(inc)
+        } else {
+          record = fromPersonnelTask(task, null, 'incident')
+        }
+      } catch (legacyErr) {
+        if (legacyErr?.response?.status === 404) {
+          throw new Error(`Incident #${id} not found`)
+        }
+        throw legacyErr
       }
-      const incidentId = task.incident_id
-      if (incidentId) {
-        const { data: inc } = await api.get(`/incidents/${incidentId}/`)
-        return fromIncidentTicket(inc)
-      }
-      return fromPersonnelTask(task, null, 'incident')
-    } catch (legacyErr) {
-      if (legacyErr?.response?.status === 404) {
-        throw new Error(`Incident #${id} not found`)
-      }
-      throw legacyErr
     }
-  }
-
-  if (wt === 'maintenance') {
+  } else if (wt === 'maintenance') {
     const { data: task } = await api.get(`/personnel/tasks/${id}/`)
-    return fromPersonnelTask(task, null, wt)
-  }
-
-  if (wt === 'construction') {
+    record = fromPersonnelTask(task, null, wt)
+  } else if (wt === 'construction') {
     const { data } = await api.get(`/construction-works/${id}/`)
-    return fromConstruction(data)
-  }
-
-  if (wt === 'repair') {
+    record = fromConstruction(data)
+  } else if (wt === 'repair') {
     const { data } = await api.get(`/repairs/${id}/`)
-    return fromRepair(data, focusDate || null)
-  }
-
-  if (wt === 'project') {
+    record = fromRepair(data, focusDate || null)
+  } else if (wt === 'project') {
     const { data: task } = await api.get(`/project-tasks/${id}/`)
     const projectId = resolveProjectId(task)
     let projectDetail = typeof task.project === 'object' && task.project?.code
@@ -345,8 +392,10 @@ export async function fetchScheduleTaskDetail(workType, taskId, options = {}) {
       staffingUsers = []
     }
 
-    return fromProjectTask(task, projectDetail, staffingUsers)
+    record = fromProjectTask(task, projectDetail, staffingUsers)
+  } else {
+    throw new Error(`Unsupported work_type: ${wt}`)
   }
 
-  throw new Error(`Unsupported work_type: ${wt}`)
+  return applyScheduleAggregates(record, options)
 }

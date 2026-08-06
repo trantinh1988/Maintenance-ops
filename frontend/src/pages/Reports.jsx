@@ -2526,6 +2526,9 @@ const Reports = () => {
     }
     openScheduleTaskDetail(workType, Number(taskId), {
       date: record.execution_date || undefined,
+      // Dòng danh sách đã gộp nhiều task → truyền đủ hệ/đợt để modal khớp list
+      system_type_names: Array.isArray(record.system_type_names) ? record.system_type_names : undefined,
+      so_thu_tu_dot_list: Array.isArray(record.so_thu_tu_dot_list) ? record.so_thu_tu_dot_list : undefined,
     })
   }, [openScheduleTaskDetail])
 

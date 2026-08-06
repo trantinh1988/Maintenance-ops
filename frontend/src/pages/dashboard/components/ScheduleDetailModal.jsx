@@ -15,6 +15,7 @@ import { getScheduleAssignmentNav } from '../utils/scheduleAssignmentNav'
 import DashboardDetailModalShell from './detailModal/DashboardDetailModalShell'
 import DetailFields, { DetailSection, DetailNote, DetailPeople } from './detailModal/DetailFields'
 import { formatScheduleDateDisplay } from './detailModal/formatters'
+import { dotsList, systemsList } from '../../workSchedule/utils/scheduleDisplayHelpers'
 
 const ScheduleDetailModal = ({ open, record, onClose }) => {
   const navigate = useNavigate()
@@ -42,7 +43,8 @@ const ScheduleDetailModal = ({ open, record, onClose }) => {
     r.work_type,
     r.status,
   )
-  const systems = Array.isArray(r.system_type_names) ? r.system_type_names : []
+  const systems = systemsList(r)
+  const dots = dotsList(r)
   const taskNames =
     Array.isArray(r.task_names) && r.task_names.length
       ? r.task_names
@@ -51,6 +53,7 @@ const ScheduleDetailModal = ({ open, record, onClose }) => {
         : []
   const employees = Array.isArray(r.user_names) ? r.user_names : []
   const isProject = r.work_type === 'project'
+  const isMaintenance = r.work_type === 'maintenance'
   const workTypeLabel = WORK_TYPE_LABELS[r.work_type] || r.work_type || '-'
   const assignmentNav = getScheduleAssignmentNav(r)
 
@@ -81,11 +84,16 @@ const ScheduleDetailModal = ({ open, record, onClose }) => {
     {
       key: 'dot',
       label: 'Đợt',
-      show: !isProject && !descriptionLabel,
-      value: r.so_thu_tu_dot ? (
-        <Tag color="geekblue" style={{ margin: 0 }}>
-          Đợt {r.so_thu_tu_dot}
-        </Tag>
+      // Bảo trì: luôn hiện đợt (kể cả khi có mô tả). Loại khác: giữ hành vi cũ.
+      show: isMaintenance || (!isProject && !descriptionLabel),
+      value: dots.length ? (
+        <Space size={[4, 4]} wrap>
+          {dots.map((dot) => (
+            <Tag key={`${r.id}-dot-${dot}`} color="geekblue" style={{ margin: 0 }}>
+              Đợt {dot}
+            </Tag>
+          ))}
+        </Space>
       ) : (
         '-'
       ),

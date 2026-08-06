@@ -345,6 +345,7 @@ export async function fetchScheduleToday({ backoffUntilRef } = {}) {
         task_name: workType === 'project' ? (task.task_name || null) : null,
         task_names: workType === 'project' && task.task_name ? [task.task_name] : [],
         so_thu_tu_dot: task.so_thu_tu_dot,
+        so_thu_tu_dot_list: task.so_thu_tu_dot != null ? [task.so_thu_tu_dot] : [],
         incident_error_description:
           workType === 'incident' ? (task.incident_error_description || null) : null,
         repair_description:
@@ -383,6 +384,16 @@ export async function fetchScheduleToday({ backoffUntilRef } = {}) {
         if (sysName && !existing.system_type_names.includes(sysName)) {
           existing.system_type_names.push(sysName)
         }
+      }
+
+      if (task.so_thu_tu_dot != null) {
+        if (!Array.isArray(existing.so_thu_tu_dot_list)) existing.so_thu_tu_dot_list = []
+        if (!existing.so_thu_tu_dot_list.includes(task.so_thu_tu_dot)) {
+          existing.so_thu_tu_dot_list.push(task.so_thu_tu_dot)
+        }
+        existing.so_thu_tu_dot = existing.so_thu_tu_dot_list.length === 1
+          ? existing.so_thu_tu_dot_list[0]
+          : null
       }
 
       if (leaderName && !existing.leader_name) {
@@ -442,15 +453,22 @@ export async function fetchScheduleToday({ backoffUntilRef } = {}) {
   // 5. Chuẩn hóa, override nhân viên, sắp xếp
   let scheduleData = Array.from(groupedMap.values())
     .filter((item) => item && item.status !== 'paused')
-    .map((item) => ({
-      ...item,
-      user_name:
-        item.user_names.length > 0
-          ? item.user_names.map((u) => u.user_name).join(', ')
-          : null,
-      user_names: item.user_names,
-      user_ids: item.user_names.map((u) => u.user_id),
-    }))
+    .map((item) => {
+      const dots = Array.isArray(item.so_thu_tu_dot_list)
+        ? [...new Set(item.so_thu_tu_dot_list)].sort((a, b) => (a ?? 0) - (b ?? 0))
+        : (item.so_thu_tu_dot != null ? [item.so_thu_tu_dot] : [])
+      return {
+        ...item,
+        so_thu_tu_dot_list: dots,
+        so_thu_tu_dot: dots.length === 1 ? dots[0] : (dots.length ? null : item.so_thu_tu_dot ?? null),
+        user_name:
+          item.user_names.length > 0
+            ? item.user_names.map((u) => u.user_name).join(', ')
+            : null,
+        user_names: item.user_names,
+        user_ids: item.user_names.map((u) => u.user_id),
+      }
+    })
 
   try {
     const raw = localStorage.getItem(WORK_SCHEDULE_EMPLOYEE_OVERRIDES_KEY)

@@ -744,6 +744,34 @@ def _collect_project_items(day: date, user) -> List[dict]:
     return items
 
 
+def _dots_from_item(item: dict) -> List:
+    """Lấy danh sách đợt từ item (list hoặc so_thu_tu_dot đơn)."""
+    dots = []
+    raw_list = item.get('so_thu_tu_dot_list')
+    if isinstance(raw_list, list) and raw_list:
+        for d in raw_list:
+            if d is not None and d not in dots:
+                dots.append(d)
+    elif item.get('so_thu_tu_dot') is not None:
+        dots.append(item['so_thu_tu_dot'])
+    return dots
+
+
+def _finalize_dot_fields(row: dict) -> None:
+    dots = _dots_from_item(row)
+    # Sắp xếp số trước, giữ ổn định nếu không so được
+    try:
+        dots = sorted(dots, key=lambda d: (d is None, d if isinstance(d, (int, float)) else str(d)))
+    except Exception:
+        pass
+    row['so_thu_tu_dot_list'] = dots
+    if len(dots) == 1:
+        row['so_thu_tu_dot'] = dots[0]
+    elif dots:
+        row['so_thu_tu_dot'] = None
+    # else: giữ so_thu_tu_dot gốc nếu có
+
+
 def _group_items(raw_items: List[dict], day: date) -> List[dict]:
     """Gộp theo Ngày + Công trình + Loại — khớp FE fetchScheduleToday."""
     day_str = day.isoformat()
@@ -758,11 +786,14 @@ def _group_items(raw_items: List[dict], day: date) -> List[dict]:
 
         if key not in grouped:
             users = list(item.get('user_names') or [])
+            dots = _dots_from_item(item)
             grouped[key] = {
                 **item,
                 'id': key,
                 'system_type_names': list(item.get('system_type_names') or []),
                 'task_names': list(item.get('task_names') or []),
+                'so_thu_tu_dot_list': dots,
+                'so_thu_tu_dot': dots[0] if len(dots) == 1 else (None if dots else item.get('so_thu_tu_dot')),
                 'user_names': users,
                 'user_ids': [u.get('user_id') for u in users if u.get('user_id') is not None],
                 'user_name': _users_display(users),
@@ -780,6 +811,17 @@ def _group_items(raw_items: List[dict], day: date) -> List[dict]:
         for sys_name in item.get('system_type_names') or []:
             if sys_name and sys_name not in existing['system_type_names']:
                 existing['system_type_names'].append(sys_name)
+
+        if not isinstance(existing.get('so_thu_tu_dot_list'), list):
+            existing['so_thu_tu_dot_list'] = _dots_from_item(existing)
+        for d in _dots_from_item(item):
+            if d not in existing['so_thu_tu_dot_list']:
+                existing['so_thu_tu_dot_list'].append(d)
+        existing['so_thu_tu_dot'] = (
+            existing['so_thu_tu_dot_list'][0]
+            if len(existing['so_thu_tu_dot_list']) == 1
+            else (None if existing['so_thu_tu_dot_list'] else existing.get('so_thu_tu_dot'))
+        )
 
         for tn in item.get('task_names') or []:
             if tn and tn not in existing['task_names']:
@@ -817,6 +859,8 @@ def _group_items(raw_items: List[dict], day: date) -> List[dict]:
             pass
 
     result = list(grouped.values())
+    for row in result:
+        _finalize_dot_fields(row)
     result.sort(
         key=lambda x: str(x.get('incident_execution_datetime') or x.get('execution_date') or ''),
         reverse=True,

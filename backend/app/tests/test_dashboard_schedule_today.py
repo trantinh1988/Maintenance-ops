@@ -16,7 +16,10 @@ from app.models import (
     User,
     UserBuildingAssignment,
 )
-from app.services.dashboard_schedule_today import build_dashboard_schedule_today
+from app.services.dashboard_schedule_today import (
+    _group_items,
+    build_dashboard_schedule_today,
+)
 
 
 class DashboardScheduleTodayTests(TestCase):
@@ -78,6 +81,40 @@ class DashboardScheduleTodayTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertIn('items', res.data)
         self.assertIn('total', res.data)
+
+    def test_group_merges_systems_and_dots(self):
+        day = date(2026, 7, 23)
+        raw = [
+            {
+                'building_id': 1,
+                'building_name': 'Coopmart',
+                'work_type': 'maintenance',
+                'status': 'active',
+                'so_thu_tu_dot': 2,
+                'system_type_names': ['Camera'],
+                'user_names': [{'user_id': 1, 'user_name': 'A'}],
+                'task_refs': [{'task_id': 10}],
+            },
+            {
+                'building_id': 1,
+                'building_name': 'Coopmart',
+                'work_type': 'maintenance',
+                'status': 'active',
+                'so_thu_tu_dot': 3,
+                'system_type_names': ['Chống Đột Nhập', 'Báo cháy'],
+                'user_names': [{'user_id': 2, 'user_name': 'B'}],
+                'task_refs': [{'task_id': 11}],
+            },
+        ]
+        grouped = _group_items(raw, day)
+        self.assertEqual(len(grouped), 1)
+        row = grouped[0]
+        self.assertEqual(row.get('so_thu_tu_dot_list'), [2, 3])
+        self.assertIsNone(row.get('so_thu_tu_dot'))
+        self.assertEqual(
+            set(row.get('system_type_names') or []),
+            {'Camera', 'Chống Đột Nhập', 'Báo cháy'},
+        )
 
     def test_construction_includes_shift_badge(self):
         start = timezone.make_aware(datetime(2026, 7, 23, 8, 0, 0))

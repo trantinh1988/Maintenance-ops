@@ -20,6 +20,7 @@ import {
   INCIDENT_STATUS_LABELS,
 } from '../../../constants/incidentRepairLabels'
 import { formatNameWithShift } from '../../assignments/staffingUtils'
+import { dotsList, systemsList } from '../utils/scheduleDisplayHelpers'
 
 const { Text, Paragraph } = Typography
 
@@ -65,7 +66,8 @@ export default function ScheduleTaskDetailDrawer({
   const r = record || {}
   const workType = r.work_type || 'maintenance'
   const { label: statusLabel, tagColor } = getScheduleTaskStatusDisplay(workType, r.status)
-  const systems = Array.isArray(r.system_type_names) ? r.system_type_names : []
+  const systems = systemsList(r)
+  const dots = dotsList(r)
   const employees = Array.isArray(r.user_names) ? r.user_names : []
   const taskNames = Array.isArray(r.task_names) ? r.task_names : []
 
@@ -163,7 +165,13 @@ export default function ScheduleTaskDetailDrawer({
               </Descriptions.Item>
               {workType === 'maintenance' ? (
                 <Descriptions.Item label="Đợt">
-                  {r.so_thu_tu_dot != null ? <Tag color="geekblue">Đợt {r.so_thu_tu_dot}</Tag> : '—'}
+                  {dots.length ? (
+                    <Space size={[4, 4]} wrap>
+                      {dots.map((dot) => (
+                        <Tag key={dot} color="geekblue">Đợt {dot}</Tag>
+                      ))}
+                    </Space>
+                  ) : '—'}
                 </Descriptions.Item>
               ) : null}
               {workType === 'project' ? (

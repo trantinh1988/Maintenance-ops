@@ -9,6 +9,7 @@ import {
   renderScheduleStatusTag,
 } from '../utils/statusLabels'
 import { formatNameWithShift } from '../../assignments/staffingUtils'
+import { dotsLabel, systemsLabel } from '../../workSchedule/utils/scheduleDisplayHelpers'
 
 const ScheduleTodayCard = ({
   items = [],
@@ -55,9 +56,8 @@ const ScheduleTodayCard = ({
                 ? `${dayjs(startDt).format('DD/MM/YYYY')} | ${dayjs(startDt).format('HH:mm')}${endDt ? `-${dayjs(endDt).format('HH:mm')}` : ''}`
                 : (item.execution_date ? dayjs(item.execution_date).format('DD/MM/YYYY') : '-')
 
-              const systemDisplay = Array.isArray(item.system_type_names) && item.system_type_names.length > 0
-                ? item.system_type_names.join(', ')
-                : '-'
+              const systemDisplay = systemsLabel(item) || '-'
+              const dotsDisplay = dotsLabel(item)
 
               return (
                 <List.Item
@@ -81,7 +81,7 @@ const ScheduleTodayCard = ({
                             <Tag color={WORK_TYPE_COLORS[item.work_type] || 'default'} style={{ margin: 0 }}>
                               {WORK_TYPE_LABELS[item.work_type] || item.work_type || '-'}
                             </Tag>
-                            {item.so_thu_tu_dot ? <span>{` - Đợt (${item.so_thu_tu_dot})`}</span> : null}
+                            {dotsDisplay ? <span>{` - ${dotsDisplay}`}</span> : null}
                           </span>
                           <span style={{ color: '#bbb' }}>|</span>
                           <span>{systemDisplay}</span>

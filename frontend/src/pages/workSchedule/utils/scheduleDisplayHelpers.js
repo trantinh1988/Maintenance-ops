@@ -105,11 +105,16 @@ export function systemsLabel(record) {
   return systems.length ? systems.join(', ') : null
 }
 
+export function dotsList(record) {
+  if (Array.isArray(record?.so_thu_tu_dot_list) && record.so_thu_tu_dot_list.length > 0) {
+    return record.so_thu_tu_dot_list
+  }
+  if (record?.so_thu_tu_dot != null) return [record.so_thu_tu_dot]
+  return []
+}
+
 export function dotsLabel(record) {
-  const dots =
-    Array.isArray(record?.so_thu_tu_dot_list) && record.so_thu_tu_dot_list.length > 0
-      ? record.so_thu_tu_dot_list
-      : (record?.so_thu_tu_dot != null ? [record.so_thu_tu_dot] : [])
+  const dots = dotsList(record)
   if (!dots.length) return null
   return dots.length === 1 ? `Đợt ${dots[0]}` : `Đợt ${dots.join(',')}`
 }
