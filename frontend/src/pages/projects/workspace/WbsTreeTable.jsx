@@ -1,6 +1,6 @@
 import { useMemo, useEffect, useRef, useState, useCallback } from 'react'
-import { Table, Button, Popconfirm, Tooltip } from 'antd'
-import { DeleteOutlined, EditOutlined, PlusOutlined, TeamOutlined } from '@ant-design/icons'
+import { Table, Button, Dropdown, Modal, Tooltip } from 'antd'
+import { MoreOutlined, PlusOutlined, TeamOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
   NODE_TYPES,
@@ -25,6 +25,8 @@ import {
 import { WBS_COLUMN_TOOLTIPS } from './wbsColumnTooltips'
 import {
   formatCriticalPathSimple,
+  formatRollupProgressTooltip,
+  formatScheduleCompareTooltip,
   formatScheduleVarianceSimple,
 } from './wbsScheduleMetrics'
 
@@ -45,9 +47,9 @@ const WBS_GANTT_SYNC_SPACER_HEIGHT = 33
 const WBS_HEADER_HEIGHT = 88
 const WBS_BODY_MIN_HEIGHT = ROW_HEIGHT * 4
 
-/** Cột cố định ngoài cột tên — đơn giản: Lệch KH + Đường găng; nâng cao: Δ+CTP+FT+FTD. */
-const WBS_STATIC_COLUMNS_WIDTH_SIMPLE = 564 + 58 + 96 + 100
-const WBS_STATIC_COLUMNS_WIDTH_ADVANCED = 564 + 58 + 52 + 52 + 48 + 48
+/** Cột cố định ngoài cột tên — đơn giản: So với lịch + Đường găng; nâng cao: Δ+CTP+FT+FTD. */
+const WBS_STATIC_COLUMNS_WIDTH_SIMPLE = 564 + 110 + 100
+const WBS_STATIC_COLUMNS_WIDTH_ADVANCED = 564 + 52 + 52 + 48 + 48
 
 const isScrollableElement = (el) => {
   if (!el) return false
@@ -128,10 +130,10 @@ const statusOptionsFor = (nodeType) => {
   return []
 }
 
-const canAddChild = (node) => {
-  if (node.nodeType === NODE_TYPES.PROJECT) return false
-  if (node.nodeType === NODE_TYPES.VIRTUAL) return false
-  return [NODE_TYPES.PHASE, NODE_TYPES.ITEM, NODE_TYPES.TASK].includes(node.nodeType)
+/** + theo cấp chính: Giai đoạn→Hạng mục, Hạng mục→Công việc. Việc con chỉ qua menu nâng cao. */
+const canAddChildPrimary = (node) => {
+  if (node.nodeType === NODE_TYPES.PROJECT || node.nodeType === NODE_TYPES.VIRTUAL) return false
+  return node.nodeType === NODE_TYPES.PHASE || node.nodeType === NODE_TYPES.ITEM
 }
 
 const canEditRow = (node) => {
@@ -157,9 +159,8 @@ const countPhaseContents = (node) => {
 }
 
 const addChildTooltipTitle = (node) => {
-  if (node.nodeType === NODE_TYPES.PHASE) return 'Thêm Hạng Mục'
-  if (node.nodeType === NODE_TYPES.ITEM) return 'Thêm Công Việc'
-  if (node.nodeType === NODE_TYPES.TASK) return 'Thêm công việc con'
+  if (node.nodeType === NODE_TYPES.PHASE) return 'Thêm hạng mục'
+  if (node.nodeType === NODE_TYPES.ITEM) return 'Thêm công việc'
   return 'Thêm'
 }
 
@@ -205,6 +206,8 @@ const WbsTreeTable = ({
   onEditNode,
   onAddChild,
   onOpenStaffing,
+  onSelectRow,
+  selectedRowKey = null,
   showAdvancedMetrics = false,
 }) => {
   const tableWrapRef = useRef(null)
@@ -212,9 +215,15 @@ const WbsTreeTable = ({
   const [focusedCell, setFocusedCell] = useState({ rowKey: null, col: 'name' })
   const [editSignal, setEditSignal] = useState(0)
   const [isEditing, setIsEditing] = useState(false)
-  const [pinnedActionsKey, setPinnedActionsKey] = useState(null)
   const [nameColumnWidth, setNameColumnWidth] = useState(NAME_COLUMN_DEFAULT_WIDTH)
   const [tableScrollY, setTableScrollY] = useState(480)
+
+  const selectRow = useCallback(
+    (record) => {
+      onSelectRow?.(record)
+    },
+    [onSelectRow]
+  )
 
   const nameColumnWidthRef = useRef(nameColumnWidth)
   nameColumnWidthRef.current = nameColumnWidth
@@ -292,9 +301,11 @@ const WbsTreeTable = ({
       const idx = visibleRows.findIndex((r) => r.key === focusedCell.rowKey)
       if (idx < 0) return
       const next = direction === 'up' ? Math.max(0, idx - 1) : Math.min(visibleRows.length - 1, idx + 1)
-      setFocusedCell({ rowKey: visibleRows[next].key, col: focusedCell.col })
+      const nextRow = visibleRows[next]
+      setFocusedCell({ rowKey: nextRow.key, col: focusedCell.col })
+      selectRow(nextRow)
     },
-    [visibleRows, focusedCell, isEditing]
+    [visibleRows, focusedCell, isEditing, selectRow]
   )
 
   const triggerEdit = useCallback(() => {
@@ -351,29 +362,47 @@ const WbsTreeTable = ({
 
   const renderRowActions = (record) => {
     const editable = canEditNode?.(record)
-    const showAdd = canAddChild(record) && editable
+    const showAdd = canAddChildPrimary(record) && editable
     const showEdit = canEditRow(record) && editable
     const showDelete = canDeleteRow(record) && editable
-    if (!showAdd && !showEdit && !showDelete) return null
+    const showAddSubtask =
+      showAdvancedMetrics && editable && record.nodeType === NODE_TYPES.TASK
+    if (!showAdd && !showEdit && !showDelete && !showAddSubtask) return null
 
-    const pinned = pinnedActionsKey === record.key
+    const menuItems = []
+    if (showEdit) {
+      menuItems.push({
+        key: 'edit',
+        label: 'Sửa',
+        onClick: () => onEditNode?.(record),
+      })
+    }
+    if (showAddSubtask) {
+      menuItems.push({
+        key: 'add-subtask',
+        label: 'Thêm công việc con',
+        onClick: () => onAddChild?.(record),
+      })
+    }
+    if (showDelete) {
+      menuItems.push({
+        key: 'delete',
+        label: 'Xóa',
+        danger: true,
+        onClick: () => {
+          Modal.confirm({
+            title: deleteConfirmTitle(record),
+            okText: 'Xóa',
+            okType: 'danger',
+            cancelText: 'Hủy',
+            onOk: () => onDeleteNode?.(record),
+          })
+        },
+      })
+    }
 
     return (
-      <span className={`wbs-row-actions${pinned ? ' wbs-row-actions-pinned' : ''}`}>
-        {showEdit && (
-          <Tooltip title="Sửa">
-            <Button
-              type="text"
-              size="small"
-              className="wbs-action-btn"
-              icon={<EditOutlined />}
-              onClick={(e) => {
-                e.stopPropagation()
-                onEditNode?.(record)
-              }}
-            />
-          </Tooltip>
-        )}
+      <span className="wbs-row-actions wbs-row-actions-visible" onClick={(e) => e.stopPropagation()}>
         {showAdd && (
           <Tooltip title={addChildTooltipTitle(record)}>
             <Button
@@ -381,6 +410,7 @@ const WbsTreeTable = ({
               size="small"
               className="wbs-action-btn"
               icon={<PlusOutlined />}
+              aria-label={addChildTooltipTitle(record)}
               onClick={(e) => {
                 e.stopPropagation()
                 onAddChild?.(record)
@@ -388,35 +418,27 @@ const WbsTreeTable = ({
             />
           </Tooltip>
         )}
-        {showDelete && (
-          <Popconfirm
-            title={deleteConfirmTitle(record)}
-            okText="Xóa"
-            cancelText="Hủy"
-            okButtonProps={{ danger: true }}
-            onOpenChange={(open) => setPinnedActionsKey(open ? record.key : null)}
-            onConfirm={() => {
-              setPinnedActionsKey(null)
-              onDeleteNode?.(record)
-            }}
-          >
-            <Tooltip title="Xóa">
+        {menuItems.length > 0 && (
+          <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
+            <Tooltip title="Thêm thao tác">
               <Button
                 type="text"
                 size="small"
-                className="wbs-action-btn wbs-action-delete"
-                icon={<DeleteOutlined />}
+                className="wbs-action-btn"
+                icon={<MoreOutlined />}
+                aria-label="Thêm thao tác"
                 onClick={(e) => e.stopPropagation()}
               />
             </Tooltip>
-          </Popconfirm>
+          </Dropdown>
         )}
       </span>
     )
   }
 
-  const focusCell = (rowKey, col) => {
+  const focusCell = (rowKey, col, record) => {
     setFocusedCell({ rowKey, col })
+    if (record) selectRow(record)
     tableWrapRef.current?.focus()
   }
 
@@ -437,14 +459,14 @@ const WbsTreeTable = ({
         ellipsis: true,
         onCell: (record) => ({
           className: isCellFocused(record.key, 'name') ? 'wbs-td-focused' : '',
-          onClick: () => {
-            setFocusedCell({ rowKey: record.key, col: 'name' })
-            tableWrapRef.current?.focus()
-          },
+          onClick: () => focusCell(record.key, 'name', record),
         }),
         render: (_, record) => {
           const wbsPrefix = wbsNumberMap.get(record.key)
           const noteTip = getNodeNoteTooltip(record)
+          const isTaskRollup =
+            (record.nodeType === NODE_TYPES.TASK || record.nodeType === NODE_TYPES.SUBTASK) &&
+            record.isRollup
           const cell = (
             <div className={`wbs-name-cell summary ${nameClass(record.nodeType)}`}>
               {wbsPrefix ? (
@@ -462,6 +484,11 @@ const WbsTreeTable = ({
                 onEditingChange={setIsEditing}
                 onSave={(v) => onSaveNode?.(record, 'name', v)}
               />
+              {isTaskRollup && (
+                <Tooltip title={formatRollupProgressTooltip(record)}>
+                  <span className="wbs-rollup-badge">Tổng hợp</span>
+                </Tooltip>
+              )}
               {renderRowActions(record)}
             </div>
           )
@@ -532,7 +559,7 @@ const WbsTreeTable = ({
         width: 100,
         onCell: (record) => ({
           className: isCellFocused(record.key, 'startDate') ? 'wbs-td-focused' : '',
-          onClick: () => focusCell(record.key, 'startDate'),
+          onClick: () => focusCell(record.key, 'startDate', record),
         }),
         render: (_, record) => (
           <InlineEditCell
@@ -556,7 +583,7 @@ const WbsTreeTable = ({
         width: 100,
         onCell: (record) => ({
           className: isCellFocused(record.key, 'finishDate') ? 'wbs-td-focused' : '',
-          onClick: () => focusCell(record.key, 'finishDate'),
+          onClick: () => focusCell(record.key, 'finishDate', record),
         }),
         render: (_, record) => {
           const field =
@@ -590,22 +617,24 @@ const WbsTreeTable = ({
         ),
       },
       {
-        title: tipHeader('% HT', 'progressPercent'),
+        title: tipHeader('Đã xong', 'progressPercent'),
         dataIndex: 'progressPercent',
         key: 'progressPercent',
-        width: 68,
+        width: 72,
         align: 'center',
         onCell: (record) => ({
           className: isCellFocused(record.key, 'progressPercent') ? 'wbs-td-focused' : '',
-          onClick: () => focusCell(record.key, 'progressPercent'),
+          onClick: () => focusCell(record.key, 'progressPercent', record),
         }),
         render: (_, record) => {
           const isItem = record.nodeType === NODE_TYPES.ITEM
           const isRollupNode =
             record.nodeType === NODE_TYPES.PROJECT ||
             record.nodeType === NODE_TYPES.PHASE
+          const isTaskRollup =
+            (record.nodeType === NODE_TYPES.TASK || record.nodeType === NODE_TYPES.SUBTASK) &&
+            record.isRollup
 
-          // Item node: show custom read-only display with task-count context
           if (isItem) {
             const hasTasks = record.taskCount != null ? record.taskCount > 0 : record.isRollup
             if (!hasTasks) {
@@ -619,11 +648,8 @@ const WbsTreeTable = ({
             }
             const pct = record.progressPercent ?? 0
             const color = pct >= 100 ? '#52c41a' : pct >= 50 ? '#1677ff' : pct > 0 ? '#fa8c16' : '#d9d9d9'
-            const taskLabel = record.taskCount != null
-              ? `Tổng hợp từ ${record.taskCount} công việc`
-              : 'Tổng hợp từ công việc'
             return (
-              <Tooltip title={taskLabel}>
+              <Tooltip title={formatRollupProgressTooltip(record)}>
                 <span
                   className="wbs-cell-readonly"
                   style={{
@@ -642,12 +668,11 @@ const WbsTreeTable = ({
             )
           }
 
-          // Phase / Project node: read-only rollup summary
-          if (isRollupNode) {
+          if (isRollupNode || isTaskRollup) {
             const pct = record.progressPercent ?? 0
             const color = pct >= 100 ? '#52c41a' : pct >= 50 ? '#1677ff' : pct > 0 ? '#fa8c16' : '#d9d9d9'
             return (
-              <Tooltip title="Tổng hợp từ các cấp bên dưới">
+              <Tooltip title={formatRollupProgressTooltip(record)}>
                 <span
                   className="wbs-cell-readonly"
                   style={{ fontWeight: 600, color, fontSize: 12 }}
@@ -658,7 +683,6 @@ const WbsTreeTable = ({
             )
           }
 
-          // Task / Subtask: inline editable
           return (
             <InlineEditCell
               ref={bindCellRef(record.key, 'progressPercent')}
@@ -675,18 +699,6 @@ const WbsTreeTable = ({
           )
         },
       },
-      {
-        title: tipHeader('% KH', 'plannedProgress'),
-        dataIndex: 'plannedProgress',
-        key: 'plannedProgress',
-        width: 58,
-        align: 'center',
-        render: (_, record) => (
-          <span className="wbs-cell-readonly" style={{ fontSize: 12, color: '#595959' }}>
-            {record.plannedProgress ?? 0}%
-          </span>
-        ),
-      },
       ...(showAdvancedMetrics
         ? [
             {
@@ -700,9 +712,11 @@ const WbsTreeTable = ({
                 const color = v < 0 ? '#cf1322' : v > 0 ? '#389e0d' : '#8c8c8c'
                 const label = v > 0 ? `+${v}` : `${v}`
                 return (
-                  <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
-                    {label}
-                  </span>
+                  <Tooltip title={formatScheduleCompareTooltip(record)}>
+                    <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                      {label}
+                    </span>
+                  </Tooltip>
                 )
               },
             },
@@ -720,9 +734,11 @@ const WbsTreeTable = ({
                 const n = Number(spi)
                 const color = n < 1 ? '#cf1322' : n > 1 ? '#389e0d' : '#595959'
                 return (
-                  <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
-                    {n.toFixed(2)}
-                  </span>
+                  <Tooltip title={formatScheduleCompareTooltip(record)}>
+                    <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                      {n.toFixed(2)}
+                    </span>
+                  </Tooltip>
                 )
               },
             },
@@ -773,17 +789,19 @@ const WbsTreeTable = ({
           ]
         : [
             {
-              title: tipHeader('Lệch KH', 'scheduleVariance'),
+              title: tipHeader('So với lịch', 'scheduleVariance'),
               dataIndex: 'variancePercent',
               key: 'scheduleVariance',
-              width: 96,
+              width: 110,
               align: 'center',
               render: (_, record) => {
                 const { label, color } = formatScheduleVarianceSimple(record.variancePercent)
                 return (
-                  <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
-                    {label}
-                  </span>
+                  <Tooltip title={formatScheduleCompareTooltip(record)}>
+                    <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                      {label}
+                    </span>
+                  </Tooltip>
                 )
               },
             },
@@ -825,7 +843,7 @@ const WbsTreeTable = ({
         width: 110,
         onCell: (record) => ({
           className: isCellFocused(record.key, 'status') ? 'wbs-td-focused' : '',
-          onClick: () => setFocusedCell({ rowKey: record.key, col: 'status' }),
+          onClick: () => focusCell(record.key, 'status', record),
         }),
         render: (_, record) => {
           const opts = statusOptionsFor(record.nodeType)
@@ -848,7 +866,7 @@ const WbsTreeTable = ({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canEditNode, onSaveNode, focusedCell, editSignal, isEditing, pinnedActionsKey, nameColumnWidth, handleNameColumnResizeStart, wbsNumberMap, onOpenStaffing, showAdvancedMetrics]
+    [canEditNode, onSaveNode, focusedCell, editSignal, isEditing, nameColumnWidth, handleNameColumnResizeStart, wbsNumberMap, onOpenStaffing, showAdvancedMetrics, selectRow]
   )
 
   return (
@@ -871,7 +889,10 @@ const WbsTreeTable = ({
         listItemHeight={ROW_HEIGHT}
         rowClassName={(record) => {
           const classes = []
-          if (record.key === focusedCell.rowKey) classes.push('wbs-row-active')
+          if (record.key === focusedCell.rowKey || record.key === selectedRowKey) {
+            classes.push('wbs-row-active')
+          }
+          if (record.key === selectedRowKey) classes.push('wbs-row-selected')
           if (getNodeNoteTooltip(record)) classes.push('wbs-row-has-note')
           return classes.join(' ')
         }}

@@ -38,7 +38,7 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
     if (editingUser) {
       form.setFieldsValue({
         username: editingUser.username,
-        email: editingUser.email || '',
+        ...(mode === 'employee' ? { email: editingUser.email || '' } : {}),
         full_name: editingUser.full_name,
         phone: editingUser.phone || '',
         department: editingUser.department || '',
@@ -106,7 +106,6 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
       employee_source_id: emp.id,
       phone: emp.phone || '',
       department: emp.department || '',
-      email: emp.email || '',
     }
     // Với Project Manager: gợi ý thêm username dạng {username_nhân_viên}.pm
     if (isProjectManagerCreate) {
@@ -250,13 +249,16 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
           />
         </Form.Item>
 
-        <Form.Item
-          name="email"
-          label="Email"
-          rules={[{ type: 'email', message: 'Email không hợp lệ' }]}
-        >
-          <Input placeholder="Nhập email (không bắt buộc)" />
-        </Form.Item>
+        {/* Email — chỉ hiện ở employee mode (ẩn hoàn toàn với quản trị viên) */}
+        {mode === 'employee' && (
+          <Form.Item
+            name="email"
+            label="Email"
+            rules={[{ type: 'email', message: 'Email không hợp lệ' }]}
+          >
+            <Input placeholder="Nhập email (không bắt buộc)" />
+          </Form.Item>
+        )}
 
         {/* Vai trò — chỉ hiện ở admin mode */}
         {mode === 'admin' && (

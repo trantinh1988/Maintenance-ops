@@ -125,7 +125,6 @@ const AdminUsers = () => {
       return (
         user.username?.toLowerCase().includes(searchLower) ||
         user.full_name?.toLowerCase().includes(searchLower) ||
-        user.email?.toLowerCase().includes(searchLower) ||
         user.department?.toLowerCase().includes(searchLower)
       )
     })
@@ -153,7 +152,6 @@ const AdminUsers = () => {
     setSelectedRole(userRole || null)
     form.setFieldsValue({
       username: user.username,
-      email: user.email,
       full_name: user.full_name,
       phone: user.phone || '',
       department: user.department || '',
@@ -231,12 +229,6 @@ const AdminUsers = () => {
           </div>
         </Space>
       ),
-    },
-    {
-      title: 'Email',
-      dataIndex: 'email',
-      key: 'email',
-      render: (text) => text || '-',
     },
     {
       title: 'Vai trò',
@@ -440,7 +432,7 @@ const AdminUsers = () => {
         }}
       >
         <Input
-          placeholder="Tìm kiếm theo tên, username, email..."
+          placeholder="Tìm kiếm theo tên, username..."
           prefix={<SearchOutlined />}
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
@@ -502,16 +494,6 @@ const AdminUsers = () => {
             rules={[{ required: true, message: 'Vui lòng nhập tên đăng nhập' }]}
           >
             <Input placeholder="Nhập tên đăng nhập" disabled={!!editingUser} />
-          </Form.Item>
-          <Form.Item
-            name="email"
-            label="Email"
-            rules={[
-              { required: true, message: 'Vui lòng nhập email' },
-              { type: 'email', message: 'Email không hợp lệ' },
-            ]}
-          >
-            <Input placeholder="Nhập email" />
           </Form.Item>
           <Form.Item
             name="full_name"

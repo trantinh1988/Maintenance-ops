@@ -78,7 +78,6 @@ const AdminUsersMobileList = ({
                 </Tag>
               </span>
               {record.department && <span>{record.department}</span>}
-              {record.email && <span>{record.email}</span>}
             </div>
           </MaintenanceMobileCard>
         )

@@ -457,33 +457,43 @@
 }
 
 .wbs-row-actions {
-  position: absolute;
-  right: 0;
-  top: 0;
-  bottom: 0;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding-left: 14px;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 0.12s ease, visibility 0.12s ease;
+  margin-left: 4px;
+  opacity: 0.72;
+  visibility: visible;
+  pointer-events: auto;
   z-index: 2;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, #ffffff 42%);
+}
+
+.wbs-row-actions.wbs-row-actions-visible {
+  opacity: 0.85;
 }
 
 .wbs-name-cell:hover .wbs-row-actions,
 .wbs-name-cell:focus-within .wbs-row-actions,
-.wbs-row-actions.wbs-row-actions-pinned {
+.wbs-row-active .wbs-row-actions,
+.wbs-row-selected .wbs-row-actions {
   opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
 }
 
-.wbs-name-cell:hover .wbs-row-actions,
-.wbs-name-cell:focus-within .wbs-row-actions {
-  background: linear-gradient(90deg, rgba(232, 244, 253, 0) 0%, #e8f4fd 42%);
+.wbs-rollup-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 600;
+  color: #595959;
+  background: #f0f0f0;
+  border: 1px solid #d9d9d9;
+  border-radius: 2px;
+  padding: 0 4px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.wbs-row-selected > td {
+  background: #e8f4fd !important;
 }
 
 .wbs-action-btn {

@@ -841,7 +841,7 @@ const Projects = () => {
         {/* Progress */}
         <div>
           <Row justify="space-between" style={{ marginBottom: 4 }}>
-            <Text type="secondary" style={{ fontSize: 12 }}>Tiến độ TT</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>Đã xong</Text>
             <Text strong style={{ fontSize: 12, color: progressColor }}>{progress}%</Text>
           </Row>
           <Progress percent={progress} size="small" showInfo={false} strokeColor={progressColor} />
@@ -932,7 +932,7 @@ const Projects = () => {
         {/* progress bar */}
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-            <Text type="secondary" style={{ fontSize: 11 }}>Tiến độ TT</Text>
+            <Text type="secondary" style={{ fontSize: 11 }}>Đã xong</Text>
             <Text style={{ fontSize: 12, fontWeight: 700, color: progressColor }}>{progress}%</Text>
           </div>
           <Progress percent={progress} size="small" showInfo={false} strokeColor={progressColor} />
@@ -1162,7 +1162,7 @@ const Projects = () => {
       ),
     },
     {
-      title: 'TT %',
+      title: 'Đã xong',
       dataIndex: 'overall_progress',
       key: 'overall_progress',
       width: 120,

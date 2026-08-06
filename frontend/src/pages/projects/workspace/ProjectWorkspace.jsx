@@ -30,6 +30,16 @@ import '../projectWorkspace.css'
 
 const DATE_FIELDS = new Set(['start_date', 'planned_end_date', 'due_date'])
 
+const findNodeByKey = (nodes, key) => {
+  if (!key) return null
+  for (const node of nodes || []) {
+    if (node.key === key) return node
+    const found = findNodeByKey(node.children, key)
+    if (found) return found
+  }
+  return null
+}
+
 const ProjectWorkspace = ({
   project,
   phases,
@@ -78,7 +88,21 @@ const ProjectWorkspace = ({
   const [expandedRowKeys, setExpandedRowKeys] = useState([])
   const [ganttViewMode, setGanttViewMode] = useState(readStoredGanttViewMode)
   const [showAdvancedMetrics, setShowAdvancedMetrics] = useState(readStoredWbsAdvancedMetrics)
+  const [selectedRowKey, setSelectedRowKey] = useState(null)
   const initialized = useRef(false)
+
+  const selectedNode = useMemo(
+    () => findNodeByKey(treeData, selectedRowKey),
+    [treeData, selectedRowKey]
+  )
+
+  const handleSelectRow = useCallback((node) => {
+    if (!node || node.nodeType === NODE_TYPES.PROJECT || node.nodeType === NODE_TYPES.VIRTUAL) {
+      setSelectedRowKey(null)
+      return
+    }
+    setSelectedRowKey(node.key)
+  }, [])
 
   useEffect(() => {
     if (treeData.length && !initialized.current) {
@@ -285,6 +309,11 @@ const ProjectWorkspace = ({
           onAddChild={handleAddChild}
           onSaveTask={onSaveTask}
           onScheduleModeChange={onScheduleModeChange}
+          showAdvancedMetrics={showAdvancedMetrics}
+          onShowAdvancedMetricsChange={(next) => {
+            setShowAdvancedMetrics(next)
+            writeStoredWbsAdvancedMetrics(next)
+          }}
         />
       ) : (
         <>
@@ -295,23 +324,54 @@ const ProjectWorkspace = ({
                   <Button size="small" icon={<PlusOutlined />} onClick={() => onOpenPhaseModal?.()}>
                     Giai đoạn
                   </Button>
+                  <Tooltip
+                    title={
+                      selectedNode?.nodeType === NODE_TYPES.PHASE
+                        ? `Thêm hạng mục vào «${selectedNode.name}»`
+                        : 'Chọn một giai đoạn trên bảng trước'
+                    }
+                  >
+                    <Button
+                      size="small"
+                      icon={<PlusOutlined />}
+                      onClick={() => {
+                        if (selectedNode?.nodeType === NODE_TYPES.PHASE) {
+                          onOpenItemModal?.(selectedNode.entityId || selectedNode.phaseId)
+                          return
+                        }
+                        message.warning('Chọn một giai đoạn trên bảng trước khi thêm hạng mục')
+                      }}
+                    >
+                      Hạng mục
+                    </Button>
+                  </Tooltip>
+                </>
+              )}
+              {(access?.canEditProject || access?.role === 'member') && (
+                <Tooltip
+                  title={
+                    selectedNode?.nodeType === NODE_TYPES.ITEM
+                      ? `Thêm công việc vào «${selectedNode.name}»`
+                      : 'Chọn một hạng mục trên bảng trước'
+                  }
+                >
                   <Button
                     size="small"
                     icon={<PlusOutlined />}
                     onClick={() => {
-                      const firstPhase = phases[0]
-                      if (firstPhase) onOpenItemModal?.(firstPhase.id)
-                      else message.warning('Thêm giai đoạn trước')
+                      if (selectedNode?.nodeType === NODE_TYPES.ITEM) {
+                        onOpenTaskModal?.(null, null, {
+                          phase: selectedNode.phaseId,
+                          item: selectedNode.entityId,
+                        })
+                        return
+                      }
+                      message.warning('Chọn một hạng mục trên bảng trước khi thêm công việc')
                     }}
                   >
-                    Hạng mục
+                    Công việc
                   </Button>
-                </>
-              )}
-              {(access?.canEditProject || access?.role === 'member') && (
-                <Button size="small" icon={<PlusOutlined />} onClick={() => onOpenTaskModal?.()}>
-                  Công việc
-                </Button>
+                </Tooltip>
               )}
               <Button size="small" icon={<ExpandAltOutlined />} onClick={expandAll}>
                 Mở rộng
@@ -319,7 +379,7 @@ const ProjectWorkspace = ({
               <Button size="small" icon={<ShrinkOutlined />} onClick={collapseAll}>
                 Thu gọn
               </Button>
-              <Tooltip title="Mặc định: Lệch KH + Đường găng. Bật để hiện Δ, CTP, FT, FTD.">
+              <Tooltip title="Mặc định: So với lịch + Đường găng. Bật để hiện Δ, CTP, FT, FTD và thêm công việc con.">
                 <Checkbox
                   checked={showAdvancedMetrics}
                   onChange={(e) => {
@@ -362,6 +422,8 @@ const ProjectWorkspace = ({
                 onEditNode={handleSelectNode}
                 onAddChild={handleAddChild}
                 onOpenStaffing={onOpenStaffing}
+                onSelectRow={handleSelectRow}
+                selectedRowKey={selectedRowKey}
                 showAdvancedMetrics={showAdvancedMetrics}
               />
             }

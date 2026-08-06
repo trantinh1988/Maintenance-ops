@@ -1,10 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react'
-import { Button, Collapse, Empty, Popconfirm, Progress, Space, Tag, Tooltip } from 'antd'
+import { Button, Collapse, Dropdown, Empty, Modal, Progress, Space, Tag, Tooltip } from 'antd'
 import {
   CaretRightOutlined,
-  DeleteOutlined,
-  EditOutlined,
   ExpandAltOutlined,
+  MoreOutlined,
   PercentageOutlined,
   PlusOutlined,
   ShrinkOutlined,
@@ -13,6 +12,7 @@ import dayjs from 'dayjs'
 import { getNodeNoteTooltip, NODE_TYPES } from './buildWbsTree'
 import {
   formatCriticalPathSimple,
+  formatScheduleCompareTooltip,
   formatScheduleVarianceSimple,
 } from './wbsScheduleMetrics'
 import {
@@ -134,6 +134,7 @@ const TaskCard = ({
   onDeleteNode,
   onOpenProgress,
   onSelectNode,
+  showAdvancedMetrics = false,
 }) => {
   const canEdit = canEditNode?.(task)
   const statusOptions =
@@ -144,6 +145,42 @@ const TaskCard = ({
   const critical = formatCriticalPathSimple(task)
   const noteTip = getNodeNoteTooltip(task)
   const showProgress = canEdit && (task.nodeType === NODE_TYPES.TASK || task.nodeType === NODE_TYPES.SUBTASK)
+  const showAddSubtask = showAdvancedMetrics && canEdit && task.nodeType === NODE_TYPES.TASK
+
+  const menuItems = []
+  if (canEdit) {
+    menuItems.push({ key: 'edit', label: 'Sửa', onClick: () => onEditNode?.(task) })
+  }
+  if (showAddSubtask) {
+    menuItems.push({
+      key: 'add-subtask',
+      label: 'Thêm công việc con',
+      onClick: () => onAddChild?.(task),
+    })
+  }
+  if (showProgress) {
+    menuItems.push({
+      key: 'progress',
+      label: 'Cập nhật tiến độ',
+      onClick: () => onOpenProgress?.(task),
+    })
+  }
+  if (canEdit) {
+    menuItems.push({
+      key: 'delete',
+      label: 'Xóa',
+      danger: true,
+      onClick: () => {
+        Modal.confirm({
+          title: 'Xóa công việc này?',
+          okText: 'Xóa',
+          okType: 'danger',
+          cancelText: 'Hủy',
+          onOk: () => onDeleteNode?.(task),
+        })
+      },
+    })
+  }
 
   return (
     <div
@@ -195,12 +232,11 @@ const TaskCard = ({
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 8px', marginBottom: 6, fontSize: 11 }}>
           <span>
-            HT <strong>{task.progressPercent ?? 0}%</strong>
+            Đã xong <strong>{task.progressPercent ?? 0}%</strong>
           </span>
-          <span>
-            KH <strong>{task.plannedProgress ?? 0}%</strong>
-          </span>
-          <span style={{ color: variance.color, fontWeight: 700 }}>{variance.label}</span>
+          <Tooltip title={formatScheduleCompareTooltip(task)}>
+            <span style={{ color: variance.color, fontWeight: 700 }}>{variance.label}</span>
+          </Tooltip>
           {critical.key !== 'empty' && (
             <span
               style={{
@@ -223,42 +259,20 @@ const TaskCard = ({
           style={{ marginBottom: 6 }}
         />
 
-        <div style={{ display: 'flex', gap: 2 }} onClick={(e) => e.stopPropagation()}>
-          {canEdit && (
-            <Button
-              type="text"
-              size="small"
-              icon={<EditOutlined />}
-              onClick={() => onEditNode?.(task)}
-            />
-          )}
-          {canEdit && task.nodeType === NODE_TYPES.TASK && (
-            <Button
-              type="text"
-              size="small"
-              icon={<PlusOutlined />}
-              title="Thêm công việc con"
-              onClick={() => onAddChild?.(task)}
-            />
-          )}
+        <div style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
           {showProgress && (
             <Button
               type="text"
               size="small"
               icon={<PercentageOutlined />}
+              title="Cập nhật tiến độ"
               onClick={() => onOpenProgress?.(task)}
             />
           )}
-          {canEdit && (
-            <Popconfirm
-              title="Xóa công việc này?"
-              okText="Xóa"
-              cancelText="Hủy"
-              okButtonProps={{ danger: true }}
-              onConfirm={() => onDeleteNode?.(task)}
-            >
-              <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
+          {menuItems.length > 0 && (
+            <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
+              <Button type="text" size="small" icon={<MoreOutlined />} title="Thêm thao tác" />
+            </Dropdown>
           )}
         </div>
       </div>
@@ -268,22 +282,42 @@ const TaskCard = ({
 
 const HeaderActions = ({ node, canEdit, onEdit, onAdd, onDelete, addTitle, deleteTitle }) => {
   if (!node || !canEdit) return null
+  const menuItems = []
+  if (onEdit) {
+    menuItems.push({ key: 'edit', label: 'Sửa', onClick: () => onEdit(node) })
+  }
+  if (onDelete) {
+    menuItems.push({
+      key: 'delete',
+      label: 'Xóa',
+      danger: true,
+      onClick: () => {
+        Modal.confirm({
+          title: deleteTitle || 'Xóa mục này?',
+          okText: 'Xóa',
+          okType: 'danger',
+          cancelText: 'Hủy',
+          onOk: () => onDelete(node),
+        })
+      },
+    })
+  }
   return (
     <Space size={0} onClick={(e) => e.stopPropagation()}>
-      <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit?.(node)} />
       {onAdd && (
-        <Button type="text" size="small" icon={<PlusOutlined />} title={addTitle} onClick={() => onAdd(node)} />
+        <Button
+          type="text"
+          size="small"
+          icon={<PlusOutlined />}
+          title={addTitle}
+          aria-label={addTitle}
+          onClick={() => onAdd(node)}
+        />
       )}
-      {onDelete && (
-        <Popconfirm
-          title={deleteTitle || 'Xóa mục này?'}
-          okText="Xóa"
-          cancelText="Hủy"
-          okButtonProps={{ danger: true }}
-          onConfirm={() => onDelete(node)}
-        >
-          <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-        </Popconfirm>
+      {menuItems.length > 0 && (
+        <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
+          <Button type="text" size="small" icon={<MoreOutlined />} title="Thêm thao tác" />
+        </Dropdown>
       )}
     </Space>
   )
@@ -300,6 +334,7 @@ const MobileProgressTree = forwardRef(({
   onDeleteNode,
   onOpenProgress,
   onSelectNode,
+  showAdvancedMetrics = false,
 }, ref) => {
   const groups = useMemo(() => extractGroups(nodes), [nodes])
 
@@ -514,6 +549,7 @@ const MobileProgressTree = forwardRef(({
                           onDeleteNode={onDeleteNode}
                           onOpenProgress={onOpenProgress}
                           onSelectNode={onSelectNode}
+                          showAdvancedMetrics={showAdvancedMetrics}
                         />
                       ))
                     ) : (

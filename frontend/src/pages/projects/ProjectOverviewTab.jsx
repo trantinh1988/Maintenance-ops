@@ -177,7 +177,7 @@ const ProjectOverviewTab = ({
       <Row gutter={[12, 12]} className="project-overview-stat-row">
         <Col {...STAT_COL}>
           <StatCard
-            title="Tiến độ thực hiện"
+            title="Đã xong"
             value={stats?.overall_progress ?? 0}
             suffix="%"
             icon={FundProjectionScreenOutlined}
@@ -187,7 +187,7 @@ const ProjectOverviewTab = ({
         </Col>
         <Col {...STAT_COL}>
           <StatCard
-            title="Kế hoạch (KH)"
+            title="Theo lịch"
             value={stats?.planned_progress ?? 0}
             suffix="%"
             icon={ClockCircleOutlined}
@@ -219,7 +219,7 @@ const ProjectOverviewTab = ({
 
       <div className="project-overview-progress-wrap">
         <div className="project-overview-progress-labels">
-          <span>Tiến độ tổng hợp</span>
+          <span>Đã xong</span>
           <Tag color={getOptionColor(SCHEDULE_STATUS_OPTIONS, scheduleStatus)}>
             {getOptionLabel(SCHEDULE_STATUS_OPTIONS, scheduleStatus)}
           </Tag>
@@ -230,10 +230,10 @@ const ProjectOverviewTab = ({
           format={(p) => `${p}%`}
         />
         <div className="project-overview-progress-hint">
-          Kế hoạch (KH): {stats?.planned_progress ?? 0}%
-          {stats?.spi != null ? ` · Chỉ số tiến độ ${Number(stats.spi).toFixed(2)}` : ''}
-          {stats?.evm_spi != null ? ` · Chỉ số tiến độ (EVM) ${Number(stats.evm_spi).toFixed(2)}` : ''}
-          {stats?.cpi != null ? ` · Chỉ số chi phí ${Number(stats.cpi).toFixed(2)}` : ''}
+          Theo lịch: {stats?.planned_progress ?? 0}%
+          {stats?.spi != null ? ` · SPI lịch ${Number(stats.spi).toFixed(2)}` : ''}
+          {stats?.evm_spi != null ? ` · SPI EVM ${Number(stats.evm_spi).toFixed(2)}` : ''}
+          {stats?.cpi != null ? ` · CPI ${Number(stats.cpi).toFixed(2)}` : ''}
         </div>
       </div>
 
@@ -301,7 +301,7 @@ const ProjectOverviewTab = ({
             <thead>
               <tr>
                 <th>Giai đoạn</th>
-                <th>% HT</th>
+                <th>Đã xong</th>
                 <th>Bắt đầu</th>
                 <th>Kết thúc</th>
                 <th>Số ngày</th>

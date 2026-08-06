@@ -59,12 +59,6 @@ const AdminTab = ({
       ),
     },
     {
-      title: 'Email',
-      dataIndex: 'email',
-      key: 'email',
-      render: (t) => t || '-',
-    },
-    {
       title: 'Vai trò',
       dataIndex: 'role',
       key: 'role',

@@ -276,17 +276,17 @@ const ProjectAnalyticsPanel = ({ projectId, stats }) => {
           </Col>
           <Col xs={12} sm={8} md={6} lg={3}>
             <Metric
-              label="Chỉ số tiến độ"
+              label="SPI EVM"
               value={fmt(merged.evm_spi ?? merged.schedule_spi, 2)}
-              tip="Chỉ số hiệu suất tiến độ (SPI = giá trị TH / giá trị KH). &lt; 1 = chậm"
+              tip="SPI EVM = giá trị đã làm / giá trị theo lịch. &lt; 1 = chậm"
               color={indexColor(merged.evm_spi ?? merged.schedule_spi)}
             />
           </Col>
           <Col xs={12} sm={8} md={6} lg={3}>
             <Metric
-              label="Chỉ số chi phí"
+              label="CPI"
               value={fmt(merged.cpi, 2)}
-              tip="Chỉ số hiệu suất chi phí (CPI = giá trị TH / chi phí TT). &lt; 1 = vượt chi phí"
+              tip="CPI = giá trị đã làm / chi phí thực tế. &lt; 1 = vượt chi phí"
               color={indexColor(merged.cpi)}
             />
           </Col>

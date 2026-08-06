@@ -127,7 +127,7 @@ class StaffAssignmentStatsServiceTests(TestCase):
         self.assertEqual(data['metrics']['worker_count'], 1)
 
     def test_project_manager_lead_and_task_workers(self):
-        """Dự án: chỉ đếm NV có trên lưới Phân công trong khoảng lọc."""
+        """Dự án: TH theo lưới; PM = Người phụ trách."""
         project = Project.objects.create(
             code='PRJ-ST1',
             name='Dự án Stats',
@@ -168,7 +168,7 @@ class StaffAssignmentStatsServiceTests(TestCase):
         self.assertEqual(by_name['Phạm PM']['lead_count'], 1)
         self.assertEqual(by_name['Trần Worker']['worker_count'], 1)
 
-        # PM không có lưới hôm nay → không vào thống kê “Hôm nay”
+        # Không có ai trên lưới ngày khác → không thống kê
         other_day = self.day + timedelta(days=2)
         empty = StaffAssignmentStatsService.build_summary(
             date_from=other_day,
@@ -177,6 +177,105 @@ class StaffAssignmentStatsServiceTests(TestCase):
         )
         self.assertEqual(empty['metrics']['total_assignments'], 0)
         self.assertNotIn('Phạm PM', {e['full_name'] for e in empty['employees']})
+
+    def test_project_manager_alias_account_counts_as_lead(self):
+        """PM gắn tài khoản .pm trùng tên NV trên lưới → NV được tính CV Phụ trách + KPI PT."""
+        from app.models import ProjectTaskDailyStaffing
+
+        pm_account = User.objects.create_user(
+            username='nam.pm',
+            email='nam.pm@test.com',
+            password='test',
+            full_name='Trương Văn Nam',
+            role=UserRole.TECHNICIAN,
+            department='Kỹ thuật',
+            status='active',
+            # không có employee_code — giống tài khoản quản lý dự án
+        )
+        tech = User.objects.create_user(
+            username='nam_nv',
+            email='nam_nv@test.com',
+            password='test',
+            full_name='Trương Văn Nam',
+            role=UserRole.TECHNICIAN,
+            department='Kỹ thuật',
+            status='active',
+            employee_code='NV076',
+        )
+        project = Project.objects.create(
+            code='PRJ-PM-ALIAS',
+            name='Dự án PM alias',
+            building=self.building,
+            status='in_progress',
+            start_date=self.day,
+            planned_end_date=self.day + timedelta(days=30),
+            project_manager=pm_account,
+        )
+        phase = ProjectPhase.objects.create(project=project, name='P1', order=1)
+        task = ProjectTask.objects.create(
+            project=project,
+            phase=phase,
+            name='Task A',
+            start_date=self.day,
+            due_date=self.day + timedelta(days=5),
+            status='in_progress',
+        )
+        ProjectTaskDailyStaffing.objects.create(task=task, user=tech, work_date=self.day)
+
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=self.day,
+            date_to=self.day,
+            sources={'project'},
+        )
+        by_code = {e['employee_code']: e for e in data['employees']}
+        self.assertIn('NV076', by_code)
+        row = by_code['NV076']
+        self.assertEqual(row['lead_count'], 1)
+        self.assertEqual(row['worker_count'], 1)
+        self.assertEqual(row['by_source'].get('project'), 1)
+        # PT 2.4 + TH 1.1 = 3.5 (1 ngày)
+        self.assertAlmostEqual(row['kpi_score'], 3.5, places=2)
+
+    def test_project_manager_not_on_grid_still_gets_lead_kpi(self):
+        """PM không tick lưới nhưng dự án có phân công → vẫn đếm Người phụ trách."""
+        from app.models import ProjectTaskDailyStaffing
+
+        project = Project.objects.create(
+            code='PRJ-PM-OFFGRID',
+            name='Dự án PM off-grid',
+            building=self.building,
+            status='in_progress',
+            start_date=self.day,
+            planned_end_date=self.day + timedelta(days=30),
+            project_manager=self.pm,
+        )
+        phase = ProjectPhase.objects.create(project=project, name='P1', order=1)
+        task = ProjectTask.objects.create(
+            project=project,
+            phase=phase,
+            name='Task A',
+            start_date=self.day,
+            due_date=self.day + timedelta(days=5),
+            status='in_progress',
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=task,
+            user=self.worker,
+            work_date=self.day,
+        )
+
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=self.day,
+            date_to=self.day,
+            sources={'project'},
+        )
+        by_name = {e['full_name']: e for e in data['employees']}
+        self.assertEqual(by_name['Phạm PM']['lead_count'], 1)
+        self.assertEqual(by_name['Phạm PM']['worker_count'], 0)
+        # PT only: 2.0 × 1.2 × 1 ngày = 2.4
+        self.assertAlmostEqual(by_name['Phạm PM']['kpi_score'], 2.4, places=2)
+        self.assertEqual(by_name['Trần Worker']['worker_count'], 1)
+        self.assertEqual(by_name['Trần Worker']['lead_count'], 0)
 
     def test_role_filter_lead_only(self):
         ConstructionWork.objects.create(

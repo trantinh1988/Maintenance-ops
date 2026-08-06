@@ -12,8 +12,9 @@ Quy tắc (đã chốt):
   - NV đã nghỉ việc: ẩn khi date_from > termination_date (tháng/ngày sau nghỉ);
     năm nghỉ vẫn hiện nếu khoảng lọc còn giao trước/ngày nghỉ
   - Repair chỉ at_site
-  - Project: chỉ NV có trên lưới Phân công (daily staffing) trong khoảng lọc;
-    PM/lead chỉ đếm khi chính họ có mặt trên lưới
+  - Project: TH chỉ NV có trên lưới Phân công (daily staffing) trong khoảng lọc;
+    Quản lý dự án / Chỉ huy trưởng = Người phụ trách (kể cả tài khoản .pm trùng tên NV);
+    lead chưa tick trên lưới → vẫn đếm CV Phụ trách, ngày = union ngày có phân công của dự án (hoặc credit 1)
   - KPI: tách hệ số nguồn PT (theo giá trị gói) và TH (theo khối lượng);
     nhân với số ngày phân công (ca full=1, am/pm=0.5; chưa có lưới → span clip);
     Dự án: PT theo union ngày trên project + TH theo từng Công việc
@@ -412,6 +413,45 @@ def _days_factor(assigned_days: float | None, day_weights: dict | None = None) -
         return max(0.0, float(assigned_days))
     except (TypeError, ValueError):
         return 0.0
+
+
+def _normalize_person_name(user) -> str:
+    raw = (
+        (getattr(user, 'full_name', None) or getattr(user, 'username', None) or '')
+        if user else ''
+    )
+    return ' '.join(str(raw).split()).casefold()
+
+
+def _expand_lead_ids_by_identity(lead_ids: set[int], peer_ids: set[int]) -> set[int]:
+    """
+    Quản lý dự án thường gắn tài khoản .pm; lưới Phân công tick tài khoản NV.
+    Cùng full_name → coi là một người phụ trách.
+    """
+    seeds = {int(x) for x in (lead_ids or set()) if x is not None}
+    if not seeds:
+        return set()
+    peers = {int(x) for x in (peer_ids or set()) if x is not None}
+    all_ids = seeds | peers
+    from app.models import User
+
+    users = {
+        u.id: u
+        for u in User.objects.filter(id__in=all_ids).only('id', 'full_name', 'username')
+    }
+    by_name: dict[str, set[int]] = defaultdict(set)
+    for uid in all_ids:
+        key = _normalize_person_name(users.get(uid))
+        if not key:
+            continue
+        by_name[key].add(uid)
+
+    expanded = set(seeds)
+    for uid in list(seeds):
+        key = _normalize_person_name(users.get(uid))
+        if key:
+            expanded.update(by_name.get(key) or ())
+    return expanded
 
 
 def _dates_from_day_weights(day_weights: dict | None) -> tuple[date | None, date | None]:
@@ -1984,8 +2024,8 @@ class StaffAssignmentStatsService:
     ) -> list[dict]:
         """
         Khớp Lịch công tác / Tab Phân công:
-        chỉ tính NV có mặt trên ProjectTaskDailyStaffing trong khoảng lọc.
-        Không đếm PM / team theo cả vòng đời dự án (tránh lệch “Hôm nay”).
+        - TH: NV có mặt trên ProjectTaskDailyStaffing trong khoảng lọc
+        - PT: Quản lý dự án / Chỉ huy trưởng (kể cả tài khoản trùng tên với NV trên lưới)
         """
         from app.models import Project, ProjectAssignment
 
@@ -2000,14 +2040,13 @@ class StaffAssignmentStatsService:
             logger.exception('[StaffAssignmentStats] project daily staffing unavailable')
             return []
 
+        # Không filter user ở đây: cần đủ lưới dự án để nhận diện lead + union ngày PT.
         staffing_qs = (
             ProjectTaskDailyStaffing.objects
             .filter(work_date__gte=date_from, work_date__lte=date_to)
             .exclude(task__project__status__in=list(EXCLUDED_PROJECT_STATUSES))
             .select_related('task', 'task__project', 'task__project__building')
         )
-        if user_filter is not None:
-            staffing_qs = staffing_qs.filter(user_id__in=user_filter)
 
         # Lead roles theo ProjectAssignment (manager / chief)
         lead_by_project: dict[int, set[int]] = defaultdict(set)
@@ -2035,16 +2074,57 @@ class StaffAssignmentStatsService:
                 if (role_code or '').strip().lower() in PROJECT_LEAD_ROLES:
                     lead_by_project[pid].add(uid)
 
-        # PM mặc định là lead dự án
-        for pid, pm_id in Project.objects.filter(
+        # PM mặc định là lead dự án (Quản lý dự án)
+        project_meta: dict[int, dict] = {}
+        for pid, pm_id, code, name, building_id, building_name, status in Project.objects.filter(
             id__in=project_ids_seen,
-        ).values_list('id', 'project_manager_id'):
+        ).values_list(
+            'id',
+            'project_manager_id',
+            'code',
+            'name',
+            'building_id',
+            'building__name',
+            'status',
+        ):
             if pm_id:
                 lead_by_project[pid].add(pm_id)
+            project_meta[pid] = {
+                'code': code,
+                'name': name,
+                'building_id': building_id,
+                'building_name': (building_name or '').strip(),
+                'status': status,
+            }
 
         rows: list[dict] = []
         # Dedup (user, role, task) trong khoảng
         seen: set[tuple] = set()
+        # Theo dõi lead đã được emit + union ngày có phân công / dự án
+        lead_emitted_by_project: dict[int, set[int]] = defaultdict(set)
+        project_union_days: dict[int, dict[str, float]] = defaultdict(dict)
+        project_staff_ids: dict[int, set[int]] = defaultdict(set)
+        expanded_leads: dict[int, set[int]] = {}
+
+        # Pass 1: thu thập user trên lưới để expand lead theo tên
+        for task_id, day_rows in task_rows.items():
+            task = day_rows[0].task
+            project = getattr(task, 'project', None)
+            if project is None:
+                continue
+            pid = project.id
+            for r in day_rows:
+                if not r.user_id or not r.work_date:
+                    continue
+                if r.work_date < date_from or r.work_date > date_to:
+                    continue
+                project_staff_ids[pid].add(int(r.user_id))
+
+        for pid, seeds in lead_by_project.items():
+            expanded_leads[pid] = _expand_lead_ids_by_identity(
+                seeds,
+                project_staff_ids.get(pid, set()),
+            )
 
         for task_id, day_rows in task_rows.items():
             task = day_rows[0].task
@@ -2066,7 +2146,7 @@ class StaffAssignmentStatsService:
                 continue
             d_from = work_dates[0]
             d_to = work_dates[-1]
-            lead_ids = lead_by_project.get(pid, set())
+            lead_ids = expanded_leads.get(pid) or set()
 
             days_by_user: dict[int, dict[str, float]] = defaultdict(dict)
             for r in day_rows:
@@ -2082,6 +2162,10 @@ class StaffAssignmentStatsService:
                     float(days_by_user[uid].get(day_key) or 0),
                     float(w),
                 )
+                project_union_days[pid][day_key] = max(
+                    float(project_union_days[pid].get(day_key) or 0),
+                    float(w),
+                )
 
             for uid, day_weights in sorted(days_by_user.items()):
                 if user_filter is not None and uid not in user_filter:
@@ -2094,6 +2178,8 @@ class StaffAssignmentStatsService:
                     if key in seen:
                         continue
                     seen.add(key)
+                    if role == 'lead':
+                        lead_emitted_by_project[pid].add(uid)
                     row = _make_row(
                         user_id=uid,
                         role=role,
@@ -2112,6 +2198,67 @@ class StaffAssignmentStatsService:
                     row['assigned_days'] = days
                     row['day_weights'] = dict(day_weights)
                     rows.append(row)
+
+        # Pass 2: Quản lý dự án chưa tick trên lưới → vẫn đếm CV Phụ trách.
+        # Nếu đã có lead (kể cả tài khoản trùng tên NV) từ pass 1 → bỏ qua.
+        # Ngày PT = union ngày có phân công của dự án; không có → credit 1.0
+        for pid, lead_ids in expanded_leads.items():
+            already = lead_emitted_by_project.get(pid) or set()
+            if already & lead_ids:
+                continue
+
+            meta = project_meta.get(pid) or {}
+            site_name = meta.get('building_name') or (meta.get('name') or '').strip()
+            site_id = meta.get('building_id')
+            detail = f'/projects?id={pid}'
+            title = (meta.get('name') or '').strip() or f'Project #{pid}'
+            union_days = dict(project_union_days.get(pid) or {})
+            if union_days:
+                days = round(sum(union_days.values()), 2) or 1.0
+                day_weights = union_days
+                d_keys = sorted(union_days.keys())
+                d_from = date.fromisoformat(d_keys[0])
+                d_to = date.fromisoformat(d_keys[-1])
+            else:
+                days = 1.0
+                day_weights = {}
+                d_from = date_from
+                d_to = date_from
+
+            # source_id âm theo project để không trùng task_id; aggregate dùng project_id cho KPI PT
+            lead_source_id = -int(pid)
+            # Chỉ emit 1 lead đại diện / dự án (ưu tiên bản có trong user_filter, rồi id nhỏ)
+            candidates = sorted(lead_ids)
+            if user_filter is not None:
+                in_filter = [uid for uid in candidates if uid in user_filter]
+                if not in_filter:
+                    continue
+                candidates = in_filter
+
+            uid = candidates[0]
+            key = (uid, 'lead', lead_source_id)
+            if key in seen:
+                continue
+            seen.add(key)
+            lead_emitted_by_project[pid].add(uid)
+            row = _make_row(
+                user_id=uid,
+                role='lead',
+                source='project',
+                source_id=lead_source_id,
+                title=title,
+                site_id=site_id,
+                site_name=site_name,
+                date_from=d_from,
+                date_to=d_to,
+                status=meta.get('status'),
+                detail_path=detail,
+                source_code=meta.get('code'),
+                project_id=pid,
+            )
+            row['assigned_days'] = days
+            row['day_weights'] = dict(day_weights)
+            rows.append(row)
 
         return rows
 

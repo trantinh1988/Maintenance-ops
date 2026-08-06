@@ -54,7 +54,7 @@ const KPI_CALC_META = [
   {
     label: 'Riêng Dự án',
     value:
-      'Phụ trách: (2.0 × 1.2) × union ngày lead có trên lưới của dự án. Thực hiện: (1.1 × 1.0) × ngày từng Công việc. Không nhân điểm PT theo số Công việc.',
+      'Quản lý dự án / Chỉ huy trưởng = Người phụ trách (kể cả tài khoản trùng tên NV). Phụ trách: (2.0 × 1.2) × union ngày có phân công của dự án (lead chưa tick vẫn được credit). Thực hiện: (1.1 × 1.0) × ngày từng Công việc. Không nhân điểm PT theo số Công việc.',
   },
 ]
 
@@ -63,7 +63,7 @@ const KPI_CALC_FOOTNOTE = [
   'Ngày: chỉ ngày tick trên lưới (full=1 / am·pm=0.5; ngày trống 0/0 không tính); chưa có lưới → số ngày lịch clip.',
   'W_PT: Dự án 2.0 · Hạng mục nhỏ 1.5 · Sửa chữa 1.2 · Sự cố 0.85 · Bảo trì 0.7.',
   'W_TH: Sự cố 1.3 · Sửa chữa 1.15 · Dự án 1.1 · Hạng mục nhỏ 1.0 · Bảo trì 0.85.',
-  'Dự án: PT theo union ngày trên lưới; TH theo ngày từng Công việc.',
+  'Dự án: Quản lý dự án = PT; PT theo union ngày phân công dự án; TH theo ngày từng Công việc.',
 ].join(' ')
 
 function formatSourceList(sources) {

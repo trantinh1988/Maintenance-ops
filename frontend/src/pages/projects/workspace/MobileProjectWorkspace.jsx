@@ -73,11 +73,12 @@ const getEstimatedRowHeight = (node) => {
   return base + extraLines * MOBILE_EXTRA_LINE_PX + 8
 }
 
-const canAddChildNode = (node) => (
-  node.nodeType === NODE_TYPES.PHASE
-  || node.nodeType === NODE_TYPES.ITEM
-  || node.nodeType === NODE_TYPES.TASK
-)
+/** UI chính: chỉ Giai đoạn→Hạng mục, Hạng mục→Công việc. Việc con qua chỉ số kỹ thuật. */
+const canAddChildNode = (node, { allowSubtask = false } = {}) => {
+  if (node?.nodeType === NODE_TYPES.PHASE || node?.nodeType === NODE_TYPES.ITEM) return true
+  if (allowSubtask && node?.nodeType === NODE_TYPES.TASK) return true
+  return false
+}
 
 const getStatusOptionsByNodeType = (nodeType) => {
   if (nodeType === NODE_TYPES.PHASE || nodeType === NODE_TYPES.ITEM) {
@@ -429,10 +430,7 @@ const MobileNodeCard = ({
 
           <div className="mobile-node-metrics">
             <span className="mobile-node-metric">
-              HT <strong>{node.progressPercent ?? 0}%</strong>
-            </span>
-            <span className="mobile-node-metric">
-              KH <strong>{node.plannedProgress ?? 0}%</strong>
+              Đã xong <strong>{node.progressPercent ?? 0}%</strong>
             </span>
             {(() => {
               const variance = formatScheduleVarianceSimple(node.variancePercent)
@@ -459,7 +457,7 @@ const MobileNodeCard = ({
           {(node.nodeType === NODE_TYPES.TASK || node.nodeType === NODE_TYPES.SUBTASK) && (
             <div className="mobile-node-progress-row">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                <span className="mobile-node-progress-title">Tiến độ thực tế</span>
+                <span className="mobile-node-progress-title">Đã xong</span>
                 {assigneeCount > 0 && (
                   <Tag color="cyan" style={{ margin: 0, fontSize: 11, borderRadius: 999, padding: '0 6px' }}>
                     NS: {assigneeCount}
@@ -489,7 +487,11 @@ const MobileNodeCard = ({
                 type="text"
                 size="small"
                 icon={<PlusOutlined />}
-                title="Thêm con"
+                title={
+                  node.nodeType === NODE_TYPES.PHASE
+                    ? 'Thêm hạng mục'
+                    : 'Thêm công việc'
+                }
                 onClick={(event) => {
                   event.stopPropagation()
                   onAddChild(node)
@@ -551,6 +553,8 @@ const MobileProjectWorkspace = ({
   onSaveTask,
   onScheduleModeChange,
   userId,
+  showAdvancedMetrics = false,
+  onShowAdvancedMetricsChange,
 }) => {
   const [searchValue, setSearchValue] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -882,7 +886,11 @@ const MobileProjectWorkspace = ({
   const activeNodeTypeLabel = NODE_TYPE_META[activeNode?.nodeType]?.label || null
 
   const handleContextAdd = () => {
-    if (activeNode && canAddChildNode(activeNode) && canEditNode(activeNode)) {
+    if (
+      activeNode &&
+      canAddChildNode(activeNode, { allowSubtask: showAdvancedMetrics }) &&
+      canEditNode(activeNode)
+    ) {
       onAddChild(activeNode)
       return
     }
@@ -893,14 +901,14 @@ const MobileProjectWorkspace = ({
     }
 
     if (access?.role === 'member') {
-      onOpenTaskModal?.()
+      message.warning('Chọn một hạng mục trước khi thêm công việc')
     }
   }
 
   const contextAddLabel = (() => {
     if (activeNode?.nodeType === NODE_TYPES.PHASE) return 'Thêm hạng mục'
     if (activeNode?.nodeType === NODE_TYPES.ITEM) return 'Thêm công việc'
-    if (activeNode?.nodeType === NODE_TYPES.TASK) return 'Thêm công việc con'
+    if (showAdvancedMetrics && activeNode?.nodeType === NODE_TYPES.TASK) return 'Thêm công việc con'
     if (access?.canEditProject) return 'Thêm giai đoạn'
     return 'Thêm công việc'
   })()
@@ -921,11 +929,17 @@ const MobileProjectWorkspace = ({
             <Button
               size="small"
               icon={<PlusOutlined style={{ color: '#389e0d' }} />}
-              title="Thêm hạng mục"
+              title={
+                activeNode?.nodeType === NODE_TYPES.PHASE
+                  ? `Thêm hạng mục vào «${activeNode.name}»`
+                  : 'Chọn giai đoạn trước'
+              }
               onClick={() => {
-                const firstPhase = phases?.[0]
-                if (firstPhase) onOpenItemModal?.(firstPhase.id)
-                else message.warning('Thêm giai đoạn trước')
+                if (activeNode?.nodeType === NODE_TYPES.PHASE) {
+                  onOpenItemModal?.(activeNode.entityId || activeNode.phaseId)
+                  return
+                }
+                message.warning('Chọn một giai đoạn trước khi thêm hạng mục')
               }}
             />
           )}
@@ -933,12 +947,33 @@ const MobileProjectWorkspace = ({
             <Button
               size="small"
               icon={<PlusOutlined style={{ color: '#1677ff' }} />}
-              title="Thêm công việc"
-              onClick={() => onOpenTaskModal?.()}
+              title={
+                activeNode?.nodeType === NODE_TYPES.ITEM
+                  ? `Thêm công việc vào «${activeNode.name}»`
+                  : 'Chọn hạng mục trước'
+              }
+              onClick={() => {
+                if (activeNode?.nodeType === NODE_TYPES.ITEM) {
+                  onOpenTaskModal?.(null, null, {
+                    phase: activeNode.phaseId,
+                    item: activeNode.entityId,
+                  })
+                  return
+                }
+                message.warning('Chọn một hạng mục trước khi thêm công việc')
+              }}
             />
           )}
           <Button size="small" icon={<ExpandAltOutlined />} title="Mở rộng" onClick={expandAll} />
           <Button size="small" icon={<ShrinkOutlined />} title="Thu gọn" onClick={collapseAll} />
+          <Button
+            size="small"
+            type={showAdvancedMetrics ? 'primary' : 'default'}
+            title="Chỉ số kỹ thuật (Δ/CTP + thêm việc con)"
+            onClick={() => onShowAdvancedMetricsChange?.(!showAdvancedMetrics)}
+          >
+            KT
+          </Button>
           {access?.canEditProject && (
             <ScheduleModeToggle
               value={project?.schedule_mode}
@@ -997,6 +1032,7 @@ const MobileProjectWorkspace = ({
           onDeleteNode={handleDeleteNode}
           onOpenProgress={openProgressEditor}
           onSelectNode={setActiveNode}
+          showAdvancedMetrics={showAdvancedMetrics}
         />
       </div>
 
@@ -1069,7 +1105,8 @@ const MobileProjectWorkspace = ({
                 </Button>
               )}
 
-              {canEditNode(actionSheet.node) && canAddChildNode(actionSheet.node) && (
+              {canEditNode(actionSheet.node) &&
+                canAddChildNode(actionSheet.node, { allowSubtask: showAdvancedMetrics }) && (
                 <Button
                   icon={<PlusOutlined />}
                   onClick={() => {
@@ -1077,7 +1114,11 @@ const MobileProjectWorkspace = ({
                     onAddChild(actionSheet.node)
                   }}
                 >
-                  Thêm con
+                  {actionSheet.node.nodeType === NODE_TYPES.PHASE
+                    ? 'Thêm hạng mục'
+                    : actionSheet.node.nodeType === NODE_TYPES.ITEM
+                      ? 'Thêm công việc'
+                      : 'Thêm công việc con'}
                 </Button>
               )}
 
