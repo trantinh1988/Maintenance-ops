@@ -208,3 +208,65 @@
     animation: none;
   }
 }
+
+/* Welcome greeting marquee (sau đăng nhập) — chạy trái → phải */
+.app-header-welcome {
+  flex: 1.6 1 0;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.app-header-welcome-text {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: app-header-welcome-marquee 10s linear forwards;
+  will-change: transform, left;
+}
+
+@keyframes app-header-welcome-marquee {
+  0% {
+    left: 0;
+    transform: translate(-100%, -50%);
+  }
+  100% {
+    left: 100%;
+    transform: translate(0, -50%);
+  }
+}
+
+@media (max-width: 767px) {
+  .app-header-welcome-text {
+    font-size: 12px;
+    animation-duration: 8s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-header-welcome-text {
+    position: static;
+    transform: none;
+    left: auto;
+    animation: none;
+    -webkit-text-fill-color: #667eea;
+    color: #667eea;
+    background: none;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

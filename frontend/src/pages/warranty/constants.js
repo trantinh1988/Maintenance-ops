@@ -7,6 +7,17 @@ export const WARRANTY_OPTIONS = [
   { value: 36, label: '36 Tháng' },
 ]
 
+/** Giá trị Select đặc biệt — mở ô nhập số tháng tùy ý */
+export const WARRANTY_CUSTOM_VALUE = 'custom'
+
+export const WARRANTY_SELECT_OPTIONS = [
+  ...WARRANTY_OPTIONS,
+  { value: WARRANTY_CUSTOM_VALUE, label: 'Khác...' },
+]
+
+export const WARRANTY_MONTHS_MIN = 1
+export const WARRANTY_MONTHS_MAX = 120
+
 export const EXPIRING_SOON_DAYS = 30
 
 export const WARRANTY_STATUS_FILTER_OPTIONS = [

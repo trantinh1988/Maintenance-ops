@@ -49,7 +49,8 @@ import {
 import { resolveProjectAccess, canEditTask } from './projects/permissions'
 import { filterTechDepartmentUsers } from '../utils/rolePermissions'
 import { mergeAssigneeSelectOptions } from '../utils/assigneeSelectOptions'
-import { WARRANTY_OPTIONS } from './warranty/constants'
+import WarrantyMonthsField from './warranty/components/WarrantyMonthsField'
+import { WARRANTY_MONTHS_MAX, WARRANTY_MONTHS_MIN } from './warranty/constants'
 import TaskDocumentsPanel from './projects/TaskDocumentsPanel'
 import ProjectWorkspace from './projects/workspace/ProjectWorkspace'
 import { mapScheduleDependencies, mapWbsTreeResponse } from './projects/workspace/mapWbsTreeResponse'
@@ -1473,9 +1474,17 @@ const ProjectDetail = () => {
           <Form.Item
             name="warranty_months"
             label="Thời gian bảo hành"
-            rules={[{ required: true, message: 'Vui lòng chọn thời gian bảo hành' }]}
+            rules={[
+              { required: true, message: 'Vui lòng chọn thời gian bảo hành' },
+              {
+                type: 'number',
+                min: WARRANTY_MONTHS_MIN,
+                max: WARRANTY_MONTHS_MAX,
+                message: `Thời gian bảo hành từ ${WARRANTY_MONTHS_MIN} đến ${WARRANTY_MONTHS_MAX} tháng`,
+              },
+            ]}
           >
-            <Select placeholder="Chọn thời gian bảo hành" options={WARRANTY_OPTIONS} />
+            <WarrantyMonthsField />
           </Form.Item>
           <Form.Item
             name="start_date"

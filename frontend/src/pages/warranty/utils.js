@@ -63,6 +63,16 @@ export function getWarrantyLabel(months) {
   return option ? option.label : months ? `${months} Tháng` : '-'
 }
 
+/** end_date = start_date + warranty_months (cùng logic convert backend). */
+export function computeWarrantyEndDate(startDate, warrantyMonths) {
+  if (!startDate || warrantyMonths == null || warrantyMonths === '') return null
+  const months = Number(warrantyMonths)
+  if (!Number.isFinite(months) || months <= 0) return null
+  const start = dayjs(startDate)
+  if (!start.isValid()) return null
+  return start.add(months, 'month')
+}
+
 const STATUS_SORT_ORDER = {
   expiring_soon: 0,
   in_warranty: 1,

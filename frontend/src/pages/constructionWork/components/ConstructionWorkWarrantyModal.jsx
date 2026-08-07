@@ -1,5 +1,6 @@
-import { Drawer, Form, Input, Select, DatePicker, Row, Col, Button, Space } from 'antd'
-import { WARRANTY_OPTIONS } from '../../warranty/constants'
+import { Drawer, Form, Input, DatePicker, Row, Col, Button, Space } from 'antd'
+import WarrantyMonthsField from '../../warranty/components/WarrantyMonthsField'
+import { WARRANTY_MONTHS_MAX, WARRANTY_MONTHS_MIN } from '../../warranty/constants'
 
 const { TextArea } = Input
 
@@ -72,9 +73,17 @@ const ConstructionWorkWarrantyModal = ({
           <Form.Item
             name="warranty_months"
             label="Thời gian bảo hành"
-            rules={[{ required: true, message: 'Vui lòng chọn thời gian bảo hành' }]}
+            rules={[
+              { required: true, message: 'Vui lòng chọn thời gian bảo hành' },
+              {
+                type: 'number',
+                min: WARRANTY_MONTHS_MIN,
+                max: WARRANTY_MONTHS_MAX,
+                message: `Thời gian bảo hành từ ${WARRANTY_MONTHS_MIN} đến ${WARRANTY_MONTHS_MAX} tháng`,
+              },
+            ]}
           >
-            <Select placeholder="Chọn thời gian bảo hành" options={WARRANTY_OPTIONS} />
+            <WarrantyMonthsField />
           </Form.Item>
         </Col>
         <Col span={12}>

@@ -73,6 +73,17 @@ const buildReturnTasks = (returnMap) =>
     }
   })
 
+/**
+ * Thứ tự hiển thị theo trạng thái:
+ * Đang mượn · Quá hạn → Đang mượn → Trả một phần → Đã trả hết / Đã trả
+ */
+function taskStatusSortRank(task) {
+  if (task.task_status === 'open' && task.has_overdue) return 0
+  if (task.task_status === 'open') return 1
+  if (task.task_status === 'partial') return 2
+  return 3
+}
+
 /** Nhóm danh sách dòng mượn/trả thành các "task" theo số phiếu. */
 export function groupHistoryTasks(movementHistory, taskTypeFilter) {
   const borrowMap = new Map()
@@ -107,6 +118,8 @@ export function groupHistoryTasks(movementHistory, taskTypeFilter) {
   }
 
   tasks.sort((a, b) => {
+    const rankDiff = taskStatusSortRank(a) - taskStatusSortRank(b)
+    if (rankDiff !== 0) return rankDiff
     const ta = a.sort_at ? dayjs(a.sort_at).valueOf() : 0
     const tb = b.sort_at ? dayjs(b.sort_at).valueOf() : 0
     return tb - ta

@@ -36,6 +36,7 @@ const Login = () => {
           return
         }
         message.success('Đăng nhập thành công!')
+        sessionStorage.setItem('mo:welcome-greeting', '1')
         navigate(getDefaultRoute(loggedInUser))
       } else {
         const errorMsg = result.message || 'Đăng nhập thất bại'

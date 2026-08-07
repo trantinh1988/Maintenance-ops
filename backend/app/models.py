@@ -4,6 +4,7 @@ Hệ thống quản lý bảo trì - sự cố - sửa chữa
 """
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.utils import timezone
 
 
@@ -2586,14 +2587,10 @@ class WarrantyProject(models.Model):
     Công trình bảo hành – lưu thông tin cơ bản và khoảng thời gian bảo hành.
     Có thể được tạo thủ công hoặc chuyển từ dự án (source_project_id).
     """
-    WARRANTY_MONTH_CHOICES = [
-        (6, '6 Tháng'),
-        (12, '12 Tháng'),
-        (18, '18 Tháng'),
-        (24, '24 Tháng'),
-        (30, '30 Tháng'),
-        (36, '36 Tháng'),
-    ]
+    # Preset gợi ý phía UI; DB cho phép số tháng tùy ý trong khoảng min–max.
+    WARRANTY_MONTH_PRESETS = [6, 12, 18, 24, 30, 36]
+    WARRANTY_MONTHS_MIN = 1
+    WARRANTY_MONTHS_MAX = 120
 
     code = models.CharField(max_length=100, unique=True, db_index=True, help_text='Mã công trình')
     name = models.CharField(max_length=255, db_index=True, help_text='Tên công trình')
@@ -2604,9 +2601,12 @@ class WarrantyProject(models.Model):
     # Trường hệ thống (tùy chọn) để tương thích với logic chung, tránh lỗi khi có dữ liệu system được gửi lên
     system = models.CharField(max_length=255, blank=True, null=True, help_text='Hệ thống (tùy chọn, không bắt buộc)')
 
-    warranty_months = models.IntegerField(
-        choices=WARRANTY_MONTH_CHOICES,
-        help_text='Thời gian bảo hành (tháng)'
+    warranty_months = models.PositiveIntegerField(
+        validators=[
+            MinValueValidator(WARRANTY_MONTHS_MIN),
+            MaxValueValidator(WARRANTY_MONTHS_MAX),
+        ],
+        help_text='Thời gian bảo hành (tháng)',
     )
     start_date = models.DateField(db_index=True, help_text='Ngày bắt đầu bảo hành')
     end_date = models.DateField(db_index=True, help_text='Ngày kết thúc bảo hành')

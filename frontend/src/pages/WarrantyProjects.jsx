@@ -29,13 +29,22 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getAllPaginatedData } from '../utils/api'
-import { KPI_FILTER_KEYS, WARRANTY_OPTIONS, WARRANTY_STATUS_FILTER_OPTIONS } from './warranty/constants'
+import {
+  KPI_FILTER_KEYS,
+  WARRANTY_MONTHS_MAX,
+  WARRANTY_MONTHS_MIN,
+  WARRANTY_OPTIONS,
+  WARRANTY_STATUS_FILTER_OPTIONS,
+} from './warranty/constants'
 import {
   computeKpiCounts,
+  computeWarrantyEndDate,
   filterByKpi,
   getDisplayStatus,
+  getWarrantyLabel,
   sortProjectsForDisplay,
 } from './warranty/utils'
+import WarrantyMonthsField from './warranty/components/WarrantyMonthsField'
 import WarrantyStatCards from './warranty/WarrantyStatCards'
 import WarrantyFilters from './warranty/WarrantyFilters'
 import WarrantyProjectsTable from './warranty/WarrantyProjectsTable'
@@ -647,7 +656,18 @@ const WarrantyProjects = () => {
           </Space>
         }
       >
-        <Form form={form} layout="vertical" onFinish={handleSubmit}>
+        <Form
+          form={form}
+          layout="vertical"
+          onFinish={handleSubmit}
+          onValuesChange={(changed, all) => {
+            if (!('start_date' in changed) && !('warranty_months' in changed)) return
+            const endDate = computeWarrantyEndDate(all.start_date, all.warranty_months)
+            if (endDate) {
+              form.setFieldsValue({ end_date: endDate })
+            }
+          }}
+        >
           <Form.Item
             label="Mã Công Trình"
             name="code"
@@ -686,9 +706,17 @@ const WarrantyProjects = () => {
           <Form.Item
             label="Thời Gian Bảo Hành"
             name="warranty_months"
-            rules={[{ required: true, message: 'Vui lòng chọn thời gian bảo hành' }]}
+            rules={[
+              { required: true, message: 'Vui lòng chọn thời gian bảo hành' },
+              {
+                type: 'number',
+                min: WARRANTY_MONTHS_MIN,
+                max: WARRANTY_MONTHS_MAX,
+                message: `Thời gian bảo hành từ ${WARRANTY_MONTHS_MIN} đến ${WARRANTY_MONTHS_MAX} tháng`,
+              },
+            ]}
           >
-            <Select placeholder="Chọn thời gian bảo hành" options={WARRANTY_OPTIONS} />
+            <WarrantyMonthsField />
           </Form.Item>
           <Row gutter={12}>
             <Col span={isMobile ? 24 : 12}>
@@ -769,7 +797,7 @@ const WarrantyProjects = () => {
                 <div style={{ whiteSpace: 'pre-wrap' }}>{viewingProject.content || '-'}</div>
               </Descriptions.Item>
               <Descriptions.Item label="Thời Gian Bảo Hành" span={2}>
-                {WARRANTY_OPTIONS.find((o) => o.value === viewingProject.warranty_months)?.label || '-'}
+                {getWarrantyLabel(viewingProject.warranty_months)}
               </Descriptions.Item>
               <Descriptions.Item label="Ngày Bắt Đầu">
                 {viewingProject.start_date ? dayjs(viewingProject.start_date).format('DD/MM/YYYY') : '-'}

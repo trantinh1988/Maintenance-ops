@@ -160,6 +160,8 @@ function collectLeafPaths(items, set = new Set()) {
 
 const { Header, Sider, Content } = Layout
 
+const WELCOME_GREETING_KEY = 'mo:welcome-greeting'
+
 const AppLayout = () => {
   const [collapsed, setCollapsed] = useState(false)
   const [openMenuKeys, setOpenMenuKeys] = useState([])
@@ -167,10 +169,14 @@ const AppLayout = () => {
   const [botSearchOpen, setBotSearchOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
   const [profileModalOpen, setProfileModalOpen] = useState(false)
+  const [showWelcomeGreeting, setShowWelcomeGreeting] = useState(
+    () => sessionStorage.getItem(WELCOME_GREETING_KEY) === '1'
+  )
   const navigate = useNavigate()
   const location = useLocation()
   const user = useAuthStore((state) => state.user)
   const logout = useAuthStore((state) => state.logout)
+  const welcomeDisplayName = user?.full_name || user?.username || 'User'
   useAutoLogout()
   useDocumentTitle()
   useAdminActivityFeed(user)
@@ -221,6 +227,16 @@ const AppLayout = () => {
     setOpenMenuKeys(getOpenMenuGroups(location.pathname))
   }, [location.pathname])
 
+  // Ẩn dòng chào nếu animation không chạy (reduced-motion) hoặc bị gián đoạn
+  useEffect(() => {
+    if (!showWelcomeGreeting) return undefined
+    const timer = window.setTimeout(() => {
+      setShowWelcomeGreeting(false)
+      sessionStorage.removeItem(WELCOME_GREETING_KEY)
+    }, 12000)
+    return () => window.clearTimeout(timer)
+  }, [showWelcomeGreeting])
+
   const menuItems = useMemo(
     () =>
       filterMenuItems(
@@ -270,6 +286,8 @@ const AppLayout = () => {
 
   const handleMenuClick = ({ key }) => {
     if (key === 'logout') {
+      sessionStorage.removeItem(WELCOME_GREETING_KEY)
+      setShowWelcomeGreeting(false)
       logout()
       navigate('/login')
     } else if (key === 'profile') {
@@ -499,7 +517,32 @@ const AppLayout = () => {
               {pageHeading}
             </div>
           </div>
-          <Space size={isMobile ? 8 : 16} style={{ flexShrink: 0 }}>
+          {showWelcomeGreeting && (
+            <div
+              className="app-header-welcome"
+              aria-live="polite"
+              aria-label={`Chào ${welcomeDisplayName} đã quay lại!`}
+            >
+              <span
+                className="app-header-welcome-text"
+                onAnimationEnd={() => {
+                  setShowWelcomeGreeting(false)
+                  sessionStorage.removeItem(WELCOME_GREETING_KEY)
+                }}
+              >
+                Chào {welcomeDisplayName} đã quay lại!
+              </span>
+            </div>
+          )}
+          <Space
+            size={isMobile ? 8 : 16}
+            style={{
+              flex: showWelcomeGreeting ? 1 : undefined,
+              flexShrink: 0,
+              justifyContent: 'flex-end',
+              minWidth: 0,
+            }}
+          >
             <Space size={2} className="app-header-quick-actions" align="center">
               <Tooltip title="Tìm kiếm nhanh (Ctrl+K)" placement="bottom">
                 <Button

@@ -5292,10 +5292,19 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
-        valid_months = [choice[0] for choice in WarrantyProject.WARRANTY_MONTH_CHOICES]
-        if warranty_months not in valid_months:
+        if not (
+            WarrantyProject.WARRANTY_MONTHS_MIN
+            <= warranty_months
+            <= WarrantyProject.WARRANTY_MONTHS_MAX
+        ):
             return Response(
-                {'detail': f'warranty_months must be one of {valid_months}'},
+                {
+                    'detail': (
+                        f'warranty_months must be between '
+                        f'{WarrantyProject.WARRANTY_MONTHS_MIN} and '
+                        f'{WarrantyProject.WARRANTY_MONTHS_MAX}'
+                    )
+                },
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
@@ -11330,10 +11339,19 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
-        valid_months = [choice[0] for choice in WarrantyProject.WARRANTY_MONTH_CHOICES]
-        if warranty_months not in valid_months:
+        if not (
+            WarrantyProject.WARRANTY_MONTHS_MIN
+            <= warranty_months
+            <= WarrantyProject.WARRANTY_MONTHS_MAX
+        ):
             return Response(
-                {'detail': f'warranty_months must be one of {valid_months}'},
+                {
+                    'detail': (
+                        f'warranty_months must be between '
+                        f'{WarrantyProject.WARRANTY_MONTHS_MIN} and '
+                        f'{WarrantyProject.WARRANTY_MONTHS_MAX}'
+                    )
+                },
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
