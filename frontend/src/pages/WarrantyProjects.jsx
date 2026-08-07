@@ -49,6 +49,7 @@ import WarrantyStatCards from './warranty/WarrantyStatCards'
 import WarrantyFilters from './warranty/WarrantyFilters'
 import WarrantyProjectsTable from './warranty/WarrantyProjectsTable'
 import WarrantyMobileList from './warranty/components/mobile/WarrantyMobileList'
+import WarrantySourceFilesModal from './warranty/components/WarrantySourceFilesModal'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
 import {
   exportWarrantyProjectsCsv,
@@ -84,6 +85,7 @@ const WarrantyProjects = () => {
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [editingProject, setEditingProject] = useState(null)
   const [viewingProject, setViewingProject] = useState(null)
+  const [sourceFilesProject, setSourceFilesProject] = useState(null)
   const [exportLoading, setExportLoading] = useState(false)
   const [form] = Form.useForm()
   const [filters, setFilters] = useState(EMPTY_FILTERS)
@@ -217,6 +219,14 @@ const WarrantyProjects = () => {
   const handleView = (record) => {
     setViewingProject(record)
     setViewModalVisible(true)
+  }
+
+  const handleOpenSourceFiles = (record) => {
+    if (!record?.source_project_id && !record?.source_construction_work_id) {
+      message.info('Công trình này không nhận từ dự án / hạng mục nhỏ')
+      return
+    }
+    setSourceFilesProject(record)
   }
 
   const handleDelete = async (id) => {
@@ -532,6 +542,7 @@ const WarrantyProjects = () => {
               onView={handleView}
               onEdit={handleEdit}
               onDelete={handleDelete}
+              onOpenSourceFiles={handleOpenSourceFiles}
             />
 
             {displayProjects.length > 0 && (
@@ -621,12 +632,19 @@ const WarrantyProjects = () => {
               onView={handleView}
               onEdit={handleEdit}
               onDelete={handleDelete}
+              onOpenSourceFiles={handleOpenSourceFiles}
               canEdit={canEdit}
               canDelete={canDelete}
             />
           </>
         )}
       </Card>
+
+      <WarrantySourceFilesModal
+        open={!!sourceFilesProject}
+        warrantyProject={sourceFilesProject}
+        onClose={() => setSourceFilesProject(null)}
+      />
 
       <Drawer
         title={editingProject ? 'Chỉnh sửa Công Trình Bảo Hành' : 'Thêm Công Trình Bảo Hành'}
@@ -767,8 +785,22 @@ const WarrantyProjects = () => {
         {viewingProject && (
           <>
             {viewingProject.source_project_id ? (
-              <Tag color="blue" icon={<LinkOutlined />} style={{ marginBottom: 16 }}>
-                Nhận từ Quản lý dự án
+              <Tag
+                color="blue"
+                icon={<LinkOutlined />}
+                style={{ marginBottom: 16, cursor: 'pointer' }}
+                onClick={() => handleOpenSourceFiles(viewingProject)}
+              >
+                Nhận từ Quản lý dự án — xem tài liệu
+              </Tag>
+            ) : viewingProject.source_construction_work_id ? (
+              <Tag
+                color="cyan"
+                icon={<LinkOutlined />}
+                style={{ marginBottom: 16, cursor: 'pointer' }}
+                onClick={() => handleOpenSourceFiles(viewingProject)}
+              >
+                Nhận từ Hạng mục nhỏ — xem tài liệu
               </Tag>
             ) : null}
             <Descriptions bordered column={isMobile ? 1 : 2} size="middle">

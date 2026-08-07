@@ -1,8 +1,11 @@
 import { Button, Empty, Popconfirm, Progress, Tag } from 'antd'
-import { DeleteOutlined, EditOutlined, EyeOutlined, HomeOutlined } from '@ant-design/icons'
+import { DeleteOutlined, EditOutlined, EyeOutlined, HomeOutlined, PaperClipOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { getDisplayStatus, getWarrantyProgress } from '../../utils'
+
+const hasSourceFiles = (record) =>
+  Boolean(record?.source_project_id || record?.source_construction_work_id)
 
 const BORDER = {
   expired: '#ff4d4f',
@@ -19,6 +22,7 @@ const WarrantyMobileList = ({
   onView,
   onEdit,
   onDelete,
+  onOpenSourceFiles,
 }) => {
   if (!loading && !items.length) {
     return <Empty description="Không có công trình bảo hành" image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -63,7 +67,24 @@ const WarrantyMobileList = ({
                 {status.label}
               </Tag>
             </div>
-            <div className="mnt-m-card-subtitle">{record.code || '—'}</div>
+            <div className="mnt-m-card-subtitle">
+              {hasSourceFiles(record) ? (
+                <Button
+                  type="link"
+                  size="small"
+                  icon={<PaperClipOutlined />}
+                  style={{ padding: 0, height: 'auto' }}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onOpenSourceFiles?.(record)
+                  }}
+                >
+                  {record.code || '—'}
+                </Button>
+              ) : (
+                record.code || '—'
+              )}
+            </div>
             <div className="mnt-m-card-meta">
               {record.address && <span>{record.address}</span>}
               {(record.contact_person || record.contact_phone) && (

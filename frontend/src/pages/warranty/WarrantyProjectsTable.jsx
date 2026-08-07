@@ -50,6 +50,9 @@ const getTimelineTooltip = (startDate, endDate) => {
   return `Còn ${daysLeft} ngày bảo hành`
 }
 
+const hasSourceFiles = (record) =>
+  Boolean(record?.source_project_id || record?.source_construction_work_id)
+
 const WarrantyProjectsTable = ({
   dataSource,
   loading,
@@ -58,6 +61,7 @@ const WarrantyProjectsTable = ({
   onView,
   onEdit,
   onDelete,
+  onOpenSourceFiles,
   canEdit = true,
   canDelete = true,
 }) => {
@@ -77,22 +81,38 @@ const WarrantyProjectsTable = ({
         title: 'Mã',
         dataIndex: 'code',
         key: 'code',
-        width: 120,
+        width: 140,
         fixed: 'left',
-        render: (text, record) => (
-          <Space size={4}>
-            <span>{text}</span>
-            {record.source_project_id ? (
-              <Tooltip title="Nhận từ Quản lý dự án">
-                <LinkOutlined style={{ color: '#1677ff', fontSize: 12 }} />
-              </Tooltip>
-            ) : record.source_construction_work_id ? (
-              <Tooltip title="Nhận từ Công việc thi công">
-                <LinkOutlined style={{ color: '#13c2c2', fontSize: 12 }} />
-              </Tooltip>
-            ) : null}
-          </Space>
-        ),
+        render: (text, record) => {
+          const linked = hasSourceFiles(record)
+          return (
+            <Space size={4}>
+              {linked ? (
+                <Tooltip title="Xem tài liệu từ nguồn">
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ padding: 0, height: 'auto', fontWeight: 600 }}
+                    onClick={() => onOpenSourceFiles?.(record)}
+                  >
+                    {text}
+                  </Button>
+                </Tooltip>
+              ) : (
+                <span>{text}</span>
+              )}
+              {record.source_project_id ? (
+                <Tooltip title="Nhận từ Quản lý dự án">
+                  <LinkOutlined style={{ color: '#1677ff', fontSize: 12 }} />
+                </Tooltip>
+              ) : record.source_construction_work_id ? (
+                <Tooltip title="Nhận từ Hạng mục nhỏ">
+                  <LinkOutlined style={{ color: '#13c2c2', fontSize: 12 }} />
+                </Tooltip>
+              ) : null}
+            </Space>
+          )
+        },
       },
       {
         title: 'Tên Công Trình',
@@ -212,7 +232,7 @@ const WarrantyProjectsTable = ({
         ),
       },
     ],
-    [pagination.current, pagination.pageSize, onView, onEdit, onDelete, canEdit, canDelete]
+    [pagination.current, pagination.pageSize, onView, onEdit, onDelete, onOpenSourceFiles, canEdit, canDelete]
   )
 
   return (
