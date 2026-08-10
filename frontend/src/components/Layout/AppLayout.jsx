@@ -592,7 +592,10 @@ const AppLayout = () => {
           </Space>
         </Header>
 
-        {isMobile && mobileShortcuts.length > 0 && (
+        {isMobile &&
+          mobileShortcuts.length > 0 &&
+          !location.pathname.startsWith('/projects') &&
+          location.pathname !== '/assignments/construction' && (
           <div className="app-mobile-shortcuts" role="navigation" aria-label="Lối tắt nhanh">
             {mobileShortcuts.map((item) => {
               const active =

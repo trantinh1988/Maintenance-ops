@@ -8,6 +8,7 @@ import {
   Tag,
   Modal,
   Drawer,
+  Dropdown,
   Form,
   Input,
   Select,
@@ -30,6 +31,7 @@ import {
   CloseCircleOutlined,
   SafetyCertificateOutlined,
   FilePdfOutlined,
+  MoreOutlined,
 } from '@ant-design/icons'
 import { ProjectReportExportModal } from './projects/ProjectReportExport'
 import dayjs from 'dayjs'
@@ -1044,7 +1046,43 @@ const ProjectDetail = () => {
     {
       key: 'documents',
       label: 'Tài liệu',
-      children: (
+      children: isMobile ? (
+        <div className="project-mobile-docs">
+          {!allDocuments?.length ? (
+            <Empty description="Chưa có tài liệu">
+              <div style={{ color: '#64748b', fontSize: 12 }}>
+                Thêm tài liệu khi sửa công việc trên Bảng tiến độ
+              </div>
+              <Button type="primary" style={{ marginTop: 8 }} onClick={() => setActiveTab('workspace')}>
+                Mở Bảng tiến độ
+              </Button>
+            </Empty>
+          ) : (
+            allDocuments.map((row) => (
+              <div key={row.id} className="project-mobile-doc-card">
+                <div className="project-mobile-doc-card__title">{row.name || '—'}</div>
+                <div className="project-mobile-doc-card__meta">
+                  <Tag>{getOptionLabel(DOC_TYPE_OPTIONS, row.doc_type)}</Tag>
+                  <span>{row.task_name || 'Không gắn công việc'}</span>
+                </div>
+                <div className="project-mobile-doc-card__actions">
+                  {canOpenProjectDocument(row) ? (
+                    <Button
+                      type="primary"
+                      size="small"
+                      onClick={() => openProjectDocument(row, api, message)}
+                    >
+                      Mở tài liệu
+                    </Button>
+                  ) : (
+                    <span style={{ color: '#94a3b8', fontSize: 12 }}>Không có liên kết</span>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : (
         <Table
           className="project-data-table"
           size="small"
@@ -1086,16 +1124,17 @@ const ProjectDetail = () => {
   })
 
   return (
-    <div className="project-detail-page" style={{ padding: '0 4px' }}>
+    <div className={`project-detail-page${isMobile ? ' is-mobile-compact' : ''}`} style={{ padding: isMobile ? 0 : '0 4px' }}>
       {access.isObserver && (
         <div
           style={{
-            marginBottom: 12,
-            padding: '8px 12px',
+            marginBottom: isMobile ? 6 : 12,
+            padding: '6px 10px',
             background: '#fff7e6',
             border: '1px solid #ffd591',
             borderRadius: 8,
             color: '#ad6800',
+            fontSize: 12,
           }}
         >
           {['accepted', 'closed'].includes(project.status) && isProjectManager
@@ -1105,7 +1144,90 @@ const ProjectDetail = () => {
             : 'Chế độ xem — bạn không phải quản lý dự án này nên không thể chỉnh sửa.'}
         </div>
       )}
-      <div className="project-detail-header">
+      <div className={`project-detail-header${isMobile ? ' project-detail-header--compact' : ''}`}>
+        {isMobile ? (
+          <>
+            <Button
+              type="text"
+              size="small"
+              icon={<ArrowLeftOutlined />}
+              onClick={() => navigate('/projects')}
+              aria-label="Danh sách"
+            />
+            <div className="project-detail-header-compact-main">
+              <div className="project-detail-header-title">
+                {project.code} — {project.name}
+              </div>
+              <Tag
+                color={getOptionColor(PROJECT_STATUS_OPTIONS, project.status)}
+                className="project-detail-header-status"
+              >
+                {getOptionLabel(PROJECT_STATUS_OPTIONS, project.status)}
+              </Tag>
+            </div>
+            <Dropdown
+              menu={{
+                items: [
+                  {
+                    key: 'reload',
+                    icon: <ReloadOutlined />,
+                    label: 'Tải lại',
+                    onClick: loadAll,
+                  },
+                  {
+                    key: 'report',
+                    icon: <FilePdfOutlined />,
+                    label: 'Xuất báo cáo',
+                    onClick: () => setReportModalOpen(true),
+                  },
+                  ...(project.status === 'accepted' && !project.converted_to_warranty && access.canEditProject
+                    ? [{
+                        key: 'warranty',
+                        icon: <SafetyCertificateOutlined />,
+                        label: 'Chuyển bảo hành',
+                        onClick: openWarrantyModal,
+                      }]
+                    : []),
+                  ...(['in_progress', 'pending_acceptance'].includes(project.status) && access.canEditProject
+                    ? [{
+                        key: 'accept',
+                        icon: <CheckCircleOutlined />,
+                        label: 'Nghiệm thu',
+                        onClick: () => {
+                          Modal.confirm({
+                            title: 'Bạn có chắc chắn muốn nghiệm thu dự án này?',
+                            okText: 'Nghiệm thu',
+                            cancelText: 'Hủy',
+                            onOk: handleAcceptProject,
+                          })
+                        },
+                      }]
+                    : []),
+                  ...(project.status === 'accepted' && access.canEditProject
+                    ? [{
+                        key: 'close',
+                        icon: <CloseCircleOutlined />,
+                        label: 'Đóng dự án',
+                        danger: true,
+                        onClick: () => {
+                          Modal.confirm({
+                            title: 'Bạn có chắc chắn muốn đóng dự án này?',
+                            okText: 'Đóng dự án',
+                            cancelText: 'Hủy',
+                            okButtonProps: { danger: true },
+                            onOk: handleCloseProject,
+                          })
+                        },
+                      }]
+                    : []),
+                ],
+              }}
+              trigger={['click']}
+            >
+              <Button type="text" size="small" icon={<MoreOutlined />} title="Thêm thao tác" />
+            </Dropdown>
+          </>
+        ) : (
         <Space wrap>
           <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/projects')}>
             Danh sách
@@ -1117,51 +1239,52 @@ const ProjectDetail = () => {
             {getOptionLabel(PROJECT_STATUS_OPTIONS, project.status)}
           </Tag>
         </Space>
-        <Space wrap>
-          <Button icon={<ReloadOutlined />} onClick={loadAll} title="Tải lại">
-            {!isMobile && 'Tải lại'}
-          </Button>
-          <Button
-            type="primary"
-            icon={<FilePdfOutlined />}
-            onClick={() => setReportModalOpen(true)}
-            title="Xuất báo cáo"
-          >
-            {!isMobile && 'Xuất báo cáo'}
-          </Button>
-          {project.status === 'accepted' && !project.converted_to_warranty && access.canEditProject && (
-            <Button type="primary" icon={<SafetyCertificateOutlined />} onClick={openWarrantyModal} title="Chuyển bảo hành">
-              {!isMobile && 'Chuyển bảo hành'}
+        )}
+        {!isMobile ? (
+          <Space wrap>
+            <Button icon={<ReloadOutlined />} onClick={loadAll}>
+              Tải lại
             </Button>
-          )}
-          {['in_progress', 'pending_acceptance'].includes(project.status) && access.canEditProject && (
-            <Popconfirm
-              title="Bạn có chắc chắn muốn nghiệm thu dự án này?"
-              okText="Nghiệm thu"
-              cancelText="Hủy"
-              onConfirm={handleAcceptProject}
-            >
-              <Button icon={<CheckCircleOutlined />} title="Nghiệm thu">
-                {!isMobile && 'Nghiệm thu'}
+            <Button type="primary" icon={<FilePdfOutlined />} onClick={() => setReportModalOpen(true)}>
+              Xuất báo cáo
+            </Button>
+            {project.status === 'accepted' && !project.converted_to_warranty && access.canEditProject && (
+              <Button type="primary" icon={<SafetyCertificateOutlined />} onClick={openWarrantyModal}>
+                Chuyển bảo hành
               </Button>
-            </Popconfirm>
-          )}
-          {project.status === 'accepted' && access.canEditProject && (
-            <Popconfirm
-              title="Bạn có chắc chắn muốn đóng dự án này?"
-              okText="Đóng dự án"
-              cancelText="Hủy"
-              okButtonProps={{ danger: true }}
-              onConfirm={handleCloseProject}
-            >
-              <Button icon={<CloseCircleOutlined />} title="Đóng dự án">
-                {!isMobile && 'Đóng dự án'}
-              </Button>
-            </Popconfirm>
-          )}
-        </Space>
+            )}
+            {['in_progress', 'pending_acceptance'].includes(project.status) && access.canEditProject && (
+              <Popconfirm
+                title="Bạn có chắc chắn muốn nghiệm thu dự án này?"
+                okText="Nghiệm thu"
+                cancelText="Hủy"
+                onConfirm={handleAcceptProject}
+              >
+                <Button icon={<CheckCircleOutlined />}>Nghiệm thu</Button>
+              </Popconfirm>
+            )}
+            {project.status === 'accepted' && access.canEditProject && (
+              <Popconfirm
+                title="Bạn có chắc chắn muốn đóng dự án này?"
+                okText="Đóng dự án"
+                cancelText="Hủy"
+                okButtonProps={{ danger: true }}
+                onConfirm={handleCloseProject}
+              >
+                <Button icon={<CloseCircleOutlined />}>Đóng dự án</Button>
+              </Popconfirm>
+            )}
+          </Space>
+        ) : null}
       </div>
-      <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} style={{ color: '#000000' }} />
+      <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        items={tabItems}
+        className={isMobile ? 'project-detail-tabs-mobile' : undefined}
+        tabBarGutter={isMobile ? 8 : undefined}
+        style={{ color: '#000000' }}
+      />
 
       {/* Phase drawer */}
       <Drawer
@@ -1169,6 +1292,9 @@ const ProjectDetail = () => {
         open={phaseModalOpen}
         onClose={() => setPhaseModalOpen(false)}
         destroyOnClose
+        className={isMobile ? 'project-mobile-form-drawer' : undefined}
+        placement={isMobile ? 'bottom' : 'right'}
+        height={isMobile ? '92%' : undefined}
         width={isMobile ? '100%' : 480}
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
@@ -1201,26 +1327,26 @@ const ProjectDetail = () => {
             <Input />
           </Form.Item>
           <Row gutter={12}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="order" label="Thứ tự">
                 <InputNumber min={0} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="weight" label="Trọng số (%)">
                 <InputNumber min={0} max={100} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={12}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="start_date" label="Ngày bắt đầu">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="planned_end_date" label="Ngày kết thúc">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
               </Form.Item>
             </Col>
           </Row>
@@ -1236,6 +1362,9 @@ const ProjectDetail = () => {
         open={itemModalOpen}
         onClose={() => setItemModalOpen(false)}
         destroyOnClose
+        className={isMobile ? 'project-mobile-form-drawer' : undefined}
+        placement={isMobile ? 'bottom' : 'right'}
+        height={isMobile ? '92%' : undefined}
         width={isMobile ? '100%' : 480}
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
@@ -1268,12 +1397,12 @@ const ProjectDetail = () => {
             <Input />
           </Form.Item>
           <Row gutter={12}>
-            <Col span={8}>
+            <Col xs={24} sm={12}>
               <Form.Item name="order" label="Thứ tự">
                 <InputNumber min={0} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={12}>
               <Form.Item name="weight" label="Trọng số (%)">
                 <InputNumber min={0} max={100} style={{ width: '100%' }} />
               </Form.Item>
@@ -1283,14 +1412,14 @@ const ProjectDetail = () => {
             <Select options={ITEM_STATUS_OPTIONS} />
           </Form.Item>
           <Row gutter={12}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="start_date" label="Ngày bắt đầu">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="planned_end_date" label="Ngày kết thúc">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
               </Form.Item>
             </Col>
           </Row>
@@ -1314,6 +1443,9 @@ const ProjectDetail = () => {
           setTaskModalOpen(false)
           setTaskModalParent(null)
         }}
+        className={isMobile ? 'project-mobile-form-drawer' : undefined}
+        placement={isMobile ? 'bottom' : 'right'}
+        height={isMobile ? '94%' : undefined}
         width={isMobile ? '100%' : 640}
         destroyOnClose
         footer={
@@ -1369,7 +1501,7 @@ const ProjectDetail = () => {
             />
           </Form.Item>
           <Row gutter={12}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="phase" label="Giai đoạn">
                 <Select
                   allowClear
@@ -1377,33 +1509,33 @@ const ProjectDetail = () => {
                 />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="item" label="Hạng mục">
                 <Select allowClear options={phaseItemsOptions} />
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={12}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="priority" label="Mức ưu tiên">
                 <Select options={TASK_PRIORITY_OPTIONS} />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="status" label="Trạng thái">
                 <Select options={TASK_STATUS_OPTIONS} />
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={12}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="start_date" label="Ngày bắt đầu">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="due_date" label="Hạn hoàn thành">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" inputReadOnly={isMobile} />
               </Form.Item>
             </Col>
           </Row>
@@ -1438,13 +1570,23 @@ const ProjectDetail = () => {
       </Drawer>
 
       {/* Convert to warranty */}
-      <Modal
+      <Drawer
         title="Chuyển sang công trình bảo hành"
         open={warrantyModalOpen}
-        onCancel={() => setWarrantyModalOpen(false)}
-        onOk={() => warrantyForm.submit()}
-        okText="Chuyển bảo hành"
+        onClose={() => setWarrantyModalOpen(false)}
         destroyOnClose
+        className={isMobile ? 'project-mobile-form-drawer' : undefined}
+        placement={isMobile ? 'bottom' : 'right'}
+        height={isMobile ? '92%' : undefined}
+        width={isMobile ? '100%' : 520}
+        footer={
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button onClick={() => setWarrantyModalOpen(false)}>Hủy</Button>
+            <Button type="primary" onClick={() => warrantyForm.submit()}>
+              Chuyển bảo hành
+            </Button>
+          </Space>
+        }
       >
         <Form form={warrantyForm} layout="vertical" onFinish={handleConvertToWarranty}>
           <Form.Item label="Mã dự án">
@@ -1457,12 +1599,12 @@ const ProjectDetail = () => {
             <Input placeholder="Địa chỉ công trình bảo hành" />
           </Form.Item>
           <Row gutter={12}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="contact_person" label="Người liên hệ">
                 <Input placeholder="Người liên hệ" />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="contact_phone" label="Số điện thoại">
                 <Input placeholder="Số điện thoại" />
               </Form.Item>
@@ -1491,18 +1633,29 @@ const ProjectDetail = () => {
             label="Ngày bắt đầu bảo hành"
             rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu' }]}
           >
-            <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
+            <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} inputReadOnly={isMobile} />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
 
-      {/* Member modal */}
-      <Modal
+      {/* Member drawer */}
+      <Drawer
         title={editingMember ? 'Sửa thành viên' : 'Thêm thành viên'}
         open={memberModalOpen}
-        onCancel={() => setMemberModalOpen(false)}
-        onOk={() => memberForm.submit()}
+        onClose={() => setMemberModalOpen(false)}
         destroyOnClose
+        className={isMobile ? 'project-mobile-form-drawer' : undefined}
+        placement={isMobile ? 'bottom' : 'right'}
+        height={isMobile ? '85%' : undefined}
+        width={isMobile ? '100%' : 480}
+        footer={
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button onClick={() => setMemberModalOpen(false)}>Hủy</Button>
+            <Button type="primary" onClick={() => memberForm.submit()}>
+              Lưu
+            </Button>
+          </Space>
+        }
       >
         <Form form={memberForm} layout="vertical" onFinish={saveMember}>
           <Form.Item name="user" label="Nhân sự" rules={[{ required: true }]}>
@@ -1531,19 +1684,19 @@ const ProjectDetail = () => {
             />
           </Form.Item>
           <Row gutter={12}>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="participation_from" label="Tham gia từ">
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
+                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" inputReadOnly={isMobile} />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} sm={12}>
               <Form.Item name="participation_to" label="Đến">
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" />
+                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} placeholder="Chọn ngày" inputReadOnly={isMobile} />
               </Form.Item>
             </Col>
           </Row>
         </Form>
-      </Modal>
+      </Drawer>
 
       <SchedulePreviewModal
         open={schedulePreviewOpen}

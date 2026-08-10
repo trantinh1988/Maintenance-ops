@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Card, FloatButton } from 'antd'
+import { useMemo, useState } from 'react'
+import { Card } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import './constructionWork.css'
 import { useConstructionWork } from './hooks/useConstructionWork'
@@ -24,6 +24,7 @@ const cardStyle = {
 const ConstructionWorkPage = () => {
   const isMobile = useIsMobile()
   const [mobileListView, setMobileListView] = useState(false) // false = dạng thẻ (mặc định mobile)
+  const [showMobileSearch, setShowMobileSearch] = useState(false)
   const { canCreate } = useModulePermission('assignments_construction')
   const {
     loading,
@@ -106,6 +107,18 @@ const ConstructionWorkPage = () => {
     onOpenDocuments: openWorkDocuments,
   }
 
+  const filtersActive = useMemo(() => {
+    if (!filters) return false
+    return Boolean(
+      filters.keyword ||
+      filters.status ||
+      filters.leader ||
+      filters.filterDate ||
+      filters.filterMonth ||
+      (filters.dateMode && filters.dateMode !== 'day'),
+    )
+  }, [filters])
+
   const toolbar = (
     <ConstructionWorkToolbar
       onAdd={handleAdd}
@@ -121,6 +134,14 @@ const ConstructionWorkPage = () => {
       isMobile={isMobile}
       mobileListView={mobileListView}
       onToggleMobileListView={() => setMobileListView((v) => !v)}
+      showSearch={showMobileSearch}
+      searchActive={filtersActive}
+      onToggleSearch={() => {
+        setShowMobileSearch((prev) => {
+          if (prev) return false
+          return true
+        })
+      }}
     />
   )
 
@@ -138,17 +159,18 @@ const ConstructionWorkPage = () => {
   )
 
   return (
-    <div className={`construction-work-page${isMobile ? ' construction-work-page-mobile' : ''}`}>
+    <div className={`construction-work-page${isMobile ? ' construction-work-page-mobile construction-work-page-mobile--compact' : ''}`}>
       <ConstructionWorkStatsBar
         statusCounts={statusCounts}
         activeStatus={filters.status}
         onStatusClick={handleStatusCardClick}
+        isMobile={isMobile}
       />
 
       {isMobile ? (
-        <div className="cw-mobile-controls fade-in">
+        <div className="cw-mobile-controls cw-mobile-controls--compact fade-in">
           {toolbar}
-          {filterBar}
+          {showMobileSearch && filterBar}
         </div>
       ) : (
         <Card className="fade-in glass" style={{ ...cardStyle, marginBottom: 16 }}>
@@ -168,12 +190,10 @@ const ConstructionWorkPage = () => {
       )}
 
       {isMobile && canCreate && (
-        <FloatButton
-          type="primary"
-          icon={<PlusOutlined />}
-          tooltip="Thêm công việc thi công"
-          onClick={handleAdd}
-        />
+        <button type="button" className="mpm-fab" onClick={handleAdd}>
+          <PlusOutlined />
+          <span>Thêm công việc</span>
+        </button>
       )}
 
       <ConstructionWorkFormModal
@@ -223,6 +243,7 @@ const ConstructionWorkPage = () => {
         confirming={warrantySubmitting}
         onCancel={closeWarrantyModal}
         onSubmit={handleConvertToWarranty}
+        isMobile={isMobile}
       />
 
       <ConstructionWorkDocumentsModal

@@ -22,16 +22,16 @@ export const WBS_COLUMN_TOOLTIPS = {
     'Đã xong — hoàn thành thực tế.\n• Công việc: nhập 0–100%.\n• Hạng mục / Giai đoạn / Dự án: tổng hợp từ cấp dưới (trọng số thủ công → nỗ lực KH → số ngày → trung bình).\nDấu ↑ / nhãn «Tổng hợp» = không sửa trực tiếp.',
 
   plannedProgress:
-    'Theo lịch — % nên hoàn thành đến hôm nay theo thời gian.\nCông thức công việc: làm tròn(ngày đã qua ÷ tổng số ngày × 100).\n• Chưa tới ngày bắt đầu → 0%\n• Đã tới/qua ngày kết thúc → 100%\nCấp trên: trung bình có trọng số theo số ngày của cấp dưới.\nỞ chế độ mặc định, chỉ số này nằm trong cột «So với lịch» (xem tooltip ô).',
+    'Theo lịch — % nên hoàn thành đến hôm nay theo thời gian.\nCông thức công việc: làm tròn(ngày đã qua ÷ tổng số ngày × 100).\n• Chưa tới ngày bắt đầu → 0%\n• Đã tới/qua ngày kết thúc → 100%\nCấp trên: trung bình có trọng số theo số ngày của cấp dưới.\nChỉ hiện khi bật «Chỉ số kỹ thuật» (trong cột «So với lịch»).',
 
   scheduleVariance:
-    'So với lịch — Đã xong so với tiến độ theo lịch đến hôm nay.\n• Đúng lịch: lệch trong khoảng ±5 điểm\n• Chậm X điểm: thực tế thấp hơn theo lịch X điểm phần trăm\n• Vượt X điểm: thực tế cao hơn theo lịch X điểm phần trăm\nTooltip ô có «Theo lịch» (đến hôm nay). Bật «Chỉ số kỹ thuật» để xem Δ / CTP.',
+    'So với lịch — Đã xong so với tiến độ theo lịch đến hôm nay (chỉ số kỹ thuật).\n• Đúng lịch: lệch trong khoảng ±5 điểm\n• Chậm X điểm: thực tế thấp hơn theo lịch X điểm phần trăm\n• Vượt X điểm: thực tế cao hơn theo lịch X điểm phần trăm\nTooltip ô có «Theo lịch» (đến hôm nay).',
 
   criticalPath:
-    'Đường găng — công việc then chốt của dự án.\n• Có: trì hoãn sẽ kéo dài ngày kết thúc dự án (float ≤ 0)\n• Còn N ngày: còn dư địa N ngày trước khi ảnh hưởng cả dự án\n• —: không áp dụng (giai đoạn / hạng mục)\nBật «Chỉ số kỹ thuật» để xem FT / FTD chi tiết.',
+    'Đường găng — công việc then chốt của dự án (chỉ số kỹ thuật).\n• Có: trì hoãn sẽ kéo dài ngày kết thúc dự án (float ≤ 0)\n• Còn N ngày: còn dư địa N ngày trước khi ảnh hưởng cả dự án\n• —: không áp dụng (giai đoạn / hạng mục)',
 
   variancePercent:
-    'Δ = Đã xong − Theo lịch (chỉ số kỹ thuật).\n• Dương (+): vượt lịch\n• Âm (−): chậm hơn lịch\n• 0: đúng lịch\nNgưỡng «Đúng lịch» ở chế độ đơn giản: ±5 điểm.',
+    'Δ = Đã xong − Theo lịch (chỉ số kỹ thuật).\n• Dương (+): vượt lịch\n• Âm (−): chậm hơn lịch\n• 0: đúng lịch\nNgưỡng «Đúng lịch» ở cột So với lịch: ±5 điểm.',
 
   spi:
     'CTP (chỉ số tiến độ lịch) = Đã xong ÷ Theo lịch (chỉ số kỹ thuật).\n• < 1: chậm\n• = 1: đúng lịch\n• > 1: vượt lịch\nKhông tính (—) khi Theo lịch = 0.',

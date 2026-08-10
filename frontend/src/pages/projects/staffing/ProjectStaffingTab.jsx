@@ -68,12 +68,13 @@ const ProjectStaffingTab = ({
       if (node) {
         setSelectedTaskId(node.entityId)
         setSelectedKey(node.key)
+        if (isMobile) setMobileGridOpen(true)
       }
-      onFocusTaskHandled?.()
     }
-  }, [focusTaskId, treeNodes, onFocusTaskHandled])
+  }, [focusTaskId, treeNodes, isMobile])
 
   useEffect(() => {
+    if (isMobile) return
     if (selectedTaskId || focusTaskId) return
     if (!treeNodes.length) return
     const first = findFirstStaffingTask(treeNodes)
@@ -81,7 +82,7 @@ const ProjectStaffingTab = ({
       setSelectedTaskId(first.entityId)
       setSelectedKey(first.key)
     }
-  }, [treeNodes, selectedTaskId, focusTaskId])
+  }, [treeNodes, selectedTaskId, focusTaskId, isMobile])
 
   const taskNode = useMemo(
     () => findWbsNodeByEntityId(treeNodes, selectedTaskId),
@@ -136,6 +137,8 @@ const ProjectStaffingTab = ({
           <MobileStaffingTaskPicker
             treeNodes={treeNodes}
             selectedTaskId={selectedTaskId}
+            focusTaskId={focusTaskId}
+            onFocusHandled={onFocusTaskHandled}
             onSelectTask={handleSelectTask}
           />
           <Drawer
@@ -144,6 +147,7 @@ const ProjectStaffingTab = ({
             height={drawerHeight}
             title={null}
             closable={false}
+            className="staffing-mobile-grid-drawer"
             styles={{
               body: { padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' },
               header: { display: 'none', padding: 0 },
@@ -155,8 +159,11 @@ const ProjectStaffingTab = ({
                 icon={<ArrowLeftOutlined />}
                 onClick={() => setMobileGridOpen(false)}
               >
-                Chọn công việc khác
+                Quay lại danh sách
               </Button>
+              {taskNode?.name && (
+                <div className="staffing-mobile-drawer-task">{taskNode.name}</div>
+              )}
             </div>
             <div style={{ flex: 1, overflow: 'auto', padding: '10px 12px 24px' }}>
               <StaffingTaskGrid

@@ -47,9 +47,9 @@ const WBS_GANTT_SYNC_SPACER_HEIGHT = 33
 const WBS_HEADER_HEIGHT = 88
 const WBS_BODY_MIN_HEIGHT = ROW_HEIGHT * 4
 
-/** Cột cố định ngoài cột tên — đơn giản: So với lịch + Đường găng; nâng cao: Δ+CTP+FT+FTD. */
-const WBS_STATIC_COLUMNS_WIDTH_SIMPLE = 564 + 110 + 100
-const WBS_STATIC_COLUMNS_WIDTH_ADVANCED = 564 + 52 + 52 + 48 + 48
+/** Cột cố định ngoài cột tên. Chỉ số kỹ thuật: So với lịch + Đường găng + Δ+CTP+FT+FTD. */
+const WBS_STATIC_COLUMNS_WIDTH_BASE = 564
+const WBS_STATIC_COLUMNS_WIDTH_ADVANCED = 564 + 110 + 100 + 52 + 52 + 48 + 48
 
 const isScrollableElement = (el) => {
   if (!el) return false
@@ -702,6 +702,37 @@ const WbsTreeTable = ({
       ...(showAdvancedMetrics
         ? [
             {
+              title: tipHeader('So với lịch', 'scheduleVariance'),
+              dataIndex: 'variancePercent',
+              key: 'scheduleVariance',
+              width: 110,
+              align: 'center',
+              render: (_, record) => {
+                const { label, color } = formatScheduleVarianceSimple(record.variancePercent)
+                return (
+                  <Tooltip title={formatScheduleCompareTooltip(record)}>
+                    <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                      {label}
+                    </span>
+                  </Tooltip>
+                )
+              },
+            },
+            {
+              title: tipHeader('Đường găng', 'criticalPath'),
+              key: 'criticalPath',
+              width: 100,
+              align: 'center',
+              render: (_, record) => {
+                const { label, color } = formatCriticalPathSimple(record)
+                return (
+                  <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
+                    {label}
+                  </span>
+                )
+              },
+            },
+            {
               title: tipHeader('Δ', 'variancePercent'),
               dataIndex: 'variancePercent',
               key: 'variancePercent',
@@ -787,39 +818,7 @@ const WbsTreeTable = ({
               },
             },
           ]
-        : [
-            {
-              title: tipHeader('So với lịch', 'scheduleVariance'),
-              dataIndex: 'variancePercent',
-              key: 'scheduleVariance',
-              width: 110,
-              align: 'center',
-              render: (_, record) => {
-                const { label, color } = formatScheduleVarianceSimple(record.variancePercent)
-                return (
-                  <Tooltip title={formatScheduleCompareTooltip(record)}>
-                    <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
-                      {label}
-                    </span>
-                  </Tooltip>
-                )
-              },
-            },
-            {
-              title: tipHeader('Đường găng', 'criticalPath'),
-              key: 'criticalPath',
-              width: 100,
-              align: 'center',
-              render: (_, record) => {
-                const { label, color } = formatCriticalPathSimple(record)
-                return (
-                  <span className="wbs-cell-readonly" style={{ fontSize: 12, fontWeight: 600, color }}>
-                    {label}
-                  </span>
-                )
-              },
-            },
-          ]),
+        : []),
       {
         title: tipHeader('Còn lại', 'remainingDays'),
         dataIndex: 'remainingDays',
@@ -906,7 +905,7 @@ const WbsTreeTable = ({
             nameColumnWidth +
             (showAdvancedMetrics
               ? WBS_STATIC_COLUMNS_WIDTH_ADVANCED
-              : WBS_STATIC_COLUMNS_WIDTH_SIMPLE),
+              : WBS_STATIC_COLUMNS_WIDTH_BASE),
           y: tableScrollY,
         }}
       />

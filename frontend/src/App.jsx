@@ -180,7 +180,6 @@ function App() {
 
           <Route path="materials" element={<MaterialsPage />} />
           <Route path="hr/materials" element={<Navigate to="/materials" replace />} />
-
           {/* Users Routes - Chỉ admin mới có quyền */}
           <Route path="users" element={<AdminRoute><Users /></AdminRoute>} />
           <Route path="users/admin" element={<AdminRoute><AdminUsers /></AdminRoute>} />

@@ -108,10 +108,12 @@ const ConstructionWorkFormModal = ({
 
   return (
     <Drawer
-      className="construction-work-form-drawer"
+      className={`construction-work-form-drawer${isMobile ? ' project-mobile-form-drawer' : ''}`}
       title={editingWork ? 'Chỉnh sửa Công việc Thi công' : 'Thêm Công việc Thi công Mới'}
       open={open}
       onClose={onCancel}
+      placement={isMobile ? 'bottom' : 'right'}
+      height={isMobile ? '94%' : undefined}
       width={isMobile ? '100%' : 'min(720px, 96vw)'}
       destroyOnClose
       afterOpenChange={(visible) => {

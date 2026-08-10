@@ -42,7 +42,6 @@ from .warehouse_views import (
     EquipmentAssetViewSet,
     EquipmentMovementViewSet,
 )
-
 # Health check endpoint for Docker / watchdog
 @api_view(['GET'])
 @permission_classes([AllowAny])

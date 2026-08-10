@@ -1,12 +1,19 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react'
-import { Button, Collapse, Dropdown, Empty, Modal, Progress, Space, Tag, Tooltip } from 'antd'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react'
+import { useDrillDownBack } from './useDrillDownBack'
 import {
-  CaretRightOutlined,
-  ExpandAltOutlined,
+  Button,
+  Dropdown,
+  Empty,
+  Modal,
+  Progress,
+  Tag,
+  Tooltip,
+} from 'antd'
+import {
+  ArrowLeftOutlined,
   MoreOutlined,
-  PercentageOutlined,
   PlusOutlined,
-  ShrinkOutlined,
+  RightOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { getNodeNoteTooltip, NODE_TYPES } from './buildWbsTree'
@@ -16,32 +23,19 @@ import {
   formatScheduleVarianceSimple,
 } from './wbsScheduleMetrics'
 import {
-  ITEM_STATUS_OPTIONS,
   TASK_STATUS_OPTIONS,
   getOptionColor,
   getOptionLabel,
 } from '../constants'
 
-const fmt = (v) => (v ? dayjs(v).format('DD/MM/YYYY') : '—')
+const fmt = (v) => (v ? dayjs(v).format('DD/MM') : '—')
 
-const levelPill = (label, bg) => (
-  <span
-    style={{
-      display: 'inline-block',
-      background: bg,
-      color: '#fff',
-      fontSize: 10,
-      fontWeight: 800,
-      letterSpacing: 0.03,
-      padding: '2px 8px',
-      borderRadius: 999,
-      lineHeight: '16px',
-      marginBottom: 4,
-    }}
-  >
-    {label}
-  </span>
-)
+const pctTone = (pct) => {
+  if (pct >= 100) return '#059669'
+  if (pct >= 50) return '#1677ff'
+  if (pct > 0) return '#d97706'
+  return '#94a3b8'
+}
 
 const countTasks = (node) => {
   let n = 0
@@ -56,7 +50,7 @@ const countTasks = (node) => {
 }
 
 /** Giai đoạn → Hạng mục → Công việc (giữ cả HM trống). */
-const extractGroups = (nodes = []) => {
+export const extractGroups = (nodes = []) => {
   const groups = []
 
   const walk = (list) => {
@@ -72,15 +66,11 @@ const extractGroups = (nodes = []) => {
 
       ;(node.children || []).forEach((child) => {
         if (child.nodeType === NODE_TYPES.ITEM || child.nodeType === NODE_TYPES.VIRTUAL) {
-          const tasks = (child.children || []).filter(
-            (c) => c.nodeType === NODE_TYPES.TASK || c.nodeType === NODE_TYPES.SUBTASK,
-          )
-          // include nested subtasks under tasks
-          const flatTasks = []
+          const tasks = []
           const collect = (list) => {
             list.forEach((t) => {
               if (t.nodeType === NODE_TYPES.TASK || t.nodeType === NODE_TYPES.SUBTASK) {
-                flatTasks.push(t)
+                tasks.push(t)
                 collect(t.children || [])
               }
             })
@@ -92,7 +82,7 @@ const extractGroups = (nodes = []) => {
             itemName: child.name,
             itemProgress: child.progressPercent || 0,
             isVirtual: child.nodeType === NODE_TYPES.VIRTUAL,
-            tasks: flatTasks.length ? flatTasks : tasks,
+            tasks,
           })
         } else if (child.nodeType === NODE_TYPES.TASK || child.nodeType === NODE_TYPES.SUBTASK) {
           orphanTasks.push(child)
@@ -126,6 +116,97 @@ const extractGroups = (nodes = []) => {
   return groups
 }
 
+const ProgressBadge = ({ percent, size = 44, onClick, disabled }) => {
+  const pct = percent ?? 0
+  const color = pctTone(pct)
+  return (
+    <button
+      type="button"
+      className="mpm-progress-badge"
+      disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick?.(e)
+      }}
+      aria-label={`Cập nhật tiến độ ${pct}%`}
+    >
+      <Progress
+        type="circle"
+        percent={pct}
+        size={size}
+        strokeColor={color}
+        trailColor="#e2e8f0"
+        format={() => (
+          <span style={{ fontSize: size > 40 ? 12 : 11, fontWeight: 800, color }}>
+            {pct}%
+          </span>
+        )}
+      />
+    </button>
+  )
+}
+
+const MoreMenu = ({ items }) => {
+  if (!items?.length) return null
+  return (
+    <Dropdown menu={{ items }} trigger={['click']} placement="bottomRight">
+      <Button
+        type="text"
+        size="small"
+        className="mpm-icon-btn"
+        icon={<MoreOutlined />}
+        onClick={(e) => e.stopPropagation()}
+        aria-label="Thêm thao tác"
+      />
+    </Dropdown>
+  )
+}
+
+const LevelCard = ({
+  tone = 'phase',
+  title,
+  subtitle,
+  percent,
+  badges,
+  onOpen,
+  menuItems,
+  trailing,
+}) => (
+  <div
+    role="button"
+    tabIndex={0}
+    className={`mpm-level-card mpm-level-card--${tone}`}
+    onClick={onOpen}
+    onKeyDown={(e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        onOpen?.()
+      }
+    }}
+  >
+    <div className="mpm-level-card__body">
+      <div className="mpm-level-card__text">
+        <div className="mpm-level-card__title">{title}</div>
+        {subtitle && <div className="mpm-level-card__sub">{subtitle}</div>}
+        {badges?.length > 0 && (
+          <div className="mpm-level-card__badges">
+            {badges.map((b) => (
+              <span key={b.key} className={`mpm-chip${b.danger ? ' is-danger' : ''}`} style={b.style}>
+                {b.label}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="mpm-level-card__side" onClick={(e) => e.stopPropagation()}>
+        {trailing ?? (percent != null && <ProgressBadge percent={percent} size={40} disabled />)}
+        <MoreMenu items={menuItems} />
+        <RightOutlined className="mpm-chevron" />
+      </div>
+    </div>
+  </div>
+)
+
 const TaskCard = ({
   task,
   canEditNode,
@@ -133,23 +214,19 @@ const TaskCard = ({
   onAddChild,
   onDeleteNode,
   onOpenProgress,
-  onSelectNode,
   showAdvancedMetrics = false,
 }) => {
   const canEdit = canEditNode?.(task)
-  const statusOptions =
-    task.nodeType === NODE_TYPES.PHASE || task.nodeType === NODE_TYPES.ITEM
-      ? ITEM_STATUS_OPTIONS
-      : TASK_STATUS_OPTIONS
   const variance = formatScheduleVarianceSimple(task.variancePercent)
   const critical = formatCriticalPathSimple(task)
   const noteTip = getNodeNoteTooltip(task)
   const showProgress = canEdit && (task.nodeType === NODE_TYPES.TASK || task.nodeType === NODE_TYPES.SUBTASK)
   const showAddSubtask = showAdvancedMetrics && canEdit && task.nodeType === NODE_TYPES.TASK
+  const overdue = (task.remainingDays || 0) < 0 && (task.progressPercent || 0) < 100
 
   const menuItems = []
   if (canEdit) {
-    menuItems.push({ key: 'edit', label: 'Sửa', onClick: () => onEditNode?.(task) })
+    menuItems.push({ key: 'edit', label: 'Sửa thông tin', onClick: () => onEditNode?.(task) })
   }
   if (showAddSubtask) {
     menuItems.push({
@@ -183,33 +260,10 @@ const TaskCard = ({
   }
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onSelectNode?.(task)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onSelectNode?.(task)
-        }
-      }}
-      style={{
-        display: 'flex',
-        marginLeft: 16,
-        marginBottom: 8,
-        borderRadius: 12,
-        border: '1.5px solid #86efac',
-        background: '#f0fdf4',
-        overflow: 'hidden',
-        cursor: 'pointer',
-        WebkitTapHighlightColor: 'transparent',
-      }}
-    >
-      <div style={{ width: 6, flexShrink: 0, background: '#10b981' }} />
-      <div style={{ flex: 1, minWidth: 0, padding: '8px 10px 10px' }}>
-        {levelPill(task.nodeType === NODE_TYPES.SUBTASK ? 'Công việc con' : 'Công việc', '#059669')}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 4 }}>
-          <span style={{ flex: 1, fontWeight: 700, fontSize: 13, color: '#0f1c38', lineHeight: 1.35 }}>
+    <div className={`mpm-task-card${overdue ? ' is-overdue' : ''}`}>
+      <div className="mpm-task-card__main">
+        <div className="mpm-task-card__top">
+          <div className="mpm-task-card__name">
             {noteTip ? (
               <Tooltip title={<div style={{ whiteSpace: 'pre-wrap', maxWidth: 280 }}>{noteTip}</div>}>
                 <span>{task.name}</span>
@@ -217,77 +271,150 @@ const TaskCard = ({
             ) : (
               task.name
             )}
-          </span>
+          </div>
           <Tag
-            color={getOptionColor(statusOptions, task.status)}
-            style={{ margin: 0, fontSize: 10, borderRadius: 999, padding: '0 5px', flexShrink: 0 }}
+            color={getOptionColor(TASK_STATUS_OPTIONS, task.status)}
+            className="mpm-status-tag"
           >
-            {getOptionLabel(statusOptions, task.status)}
+            {getOptionLabel(TASK_STATUS_OPTIONS, task.status)}
           </Tag>
         </div>
 
-        <div style={{ fontSize: 11, color: '#64748b', marginBottom: 6 }}>
-          {fmt(task.startDate)} → {fmt(task.finishDate)}
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 8px', marginBottom: 6, fontSize: 11 }}>
+        <div className="mpm-task-card__meta">
           <span>
-            Đã xong <strong>{task.progressPercent ?? 0}%</strong>
+            {fmt(task.startDate)} → {fmt(task.finishDate)}
           </span>
-          <Tooltip title={formatScheduleCompareTooltip(task)}>
-            <span style={{ color: variance.color, fontWeight: 700 }}>{variance.label}</span>
-          </Tooltip>
-          {critical.key !== 'empty' && (
-            <span
-              style={{
-                color: critical.color,
-                fontWeight: 700,
-                background: critical.key === 'critical' ? '#fee2e2' : '#f1f5f9',
-                borderRadius: 999,
-                padding: '0 6px',
-              }}
-            >
-              {critical.key === 'critical' ? 'Găng' : critical.label}
-            </span>
-          )}
+          {overdue && <span className="mpm-overdue-text">Quá hạn</span>}
         </div>
 
-        <Progress
+        {showAdvancedMetrics && (
+          <div className="mpm-task-card__metrics">
+            <Tooltip title={formatScheduleCompareTooltip(task)}>
+              <span style={{ color: variance.color, fontWeight: 700 }}>{variance.label}</span>
+            </Tooltip>
+            {critical.key !== 'empty' && (
+              <span
+                className={`mpm-chip${critical.key === 'critical' ? ' is-danger' : ''}`}
+                style={{ color: critical.color }}
+              >
+                {critical.key === 'critical' ? 'Găng' : critical.label}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="mpm-task-card__actions">
+        <ProgressBadge
           percent={task.progressPercent || 0}
-          size="small"
-          showInfo={false}
-          style={{ marginBottom: 6 }}
+          size={52}
+          disabled={!showProgress}
+          onClick={showProgress ? () => onOpenProgress?.(task) : undefined}
         />
-
-        <div style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
-          {showProgress && (
-            <Button
-              type="text"
-              size="small"
-              icon={<PercentageOutlined />}
-              title="Cập nhật tiến độ"
-              onClick={() => onOpenProgress?.(task)}
-            />
-          )}
-          {menuItems.length > 0 && (
-            <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
-              <Button type="text" size="small" icon={<MoreOutlined />} title="Thêm thao tác" />
-            </Dropdown>
-          )}
-        </div>
+        <MoreMenu items={menuItems} />
       </div>
     </div>
   )
 }
 
-const HeaderActions = ({ node, canEdit, onEdit, onAdd, onDelete, addTitle, deleteTitle }) => {
-  if (!node || !canEdit) return null
-  const menuItems = []
-  if (onEdit) {
-    menuItems.push({ key: 'edit', label: 'Sửa', onClick: () => onEdit(node) })
+/**
+ * Bảng tiến độ mobile — điều hướng 1 cấp một lần (GĐ → HM → CV).
+ */
+const MobileProgressTree = forwardRef(({
+  nodes,
+  canEditNode,
+  onEditNode,
+  onAddChild,
+  onDeleteNode,
+  onOpenProgress,
+  onNavChange,
+  showAdvancedMetrics = false,
+}, ref) => {
+  const groups = useMemo(() => extractGroups(nodes), [nodes])
+  const [phaseKey, setPhaseKey] = useState(null)
+  const [itemKey, setItemKey] = useState(null)
+
+  const activePhase = useMemo(
+    () => groups.find((g) => g.phaseKey === phaseKey) || null,
+    [groups, phaseKey],
+  )
+  const activeItem = useMemo(
+    () => activePhase?.items.find((it) => it.itemKey === itemKey) || null,
+    [activePhase, itemKey],
+  )
+
+  const level = activeItem ? 'tasks' : activePhase ? 'items' : 'phases'
+
+  const handleBack = useCallback(() => {
+    if (itemKey) setItemKey(null)
+    else setPhaseKey(null)
+  }, [itemKey])
+
+  const backHandlers = useDrillDownBack({
+    enabled: true,
+    canGoBack: level !== 'phases',
+    onBack: handleBack,
+  })
+
+  useEffect(() => {
+    if (phaseKey && !groups.some((g) => g.phaseKey === phaseKey)) {
+      setPhaseKey(null)
+      setItemKey(null)
+    }
+  }, [groups, phaseKey])
+
+  useEffect(() => {
+    if (itemKey && activePhase && !activePhase.items.some((it) => it.itemKey === itemKey)) {
+      setItemKey(null)
+    }
+  }, [activePhase, itemKey])
+
+  useEffect(() => {
+    onNavChange?.({
+      level,
+      phaseNode: activePhase?.phaseNode || null,
+      itemNode: activeItem?.itemNode || null,
+      phaseName: activePhase?.phaseName || null,
+      itemName: activeItem?.itemName || null,
+    })
+  }, [level, activePhase, activeItem, onNavChange])
+
+  useImperativeHandle(ref, () => ({
+    expandAll: () => {},
+    collapseAll: () => {
+      setPhaseKey(null)
+      setItemKey(null)
+    },
+    goRoot: () => {
+      setPhaseKey(null)
+      setItemKey(null)
+    },
+    getNav: () => ({
+      level,
+      phaseNode: activePhase?.phaseNode || null,
+      itemNode: activeItem?.itemNode || null,
+    }),
+  }), [level, activePhase, activeItem])
+
+  if (!groups.length) {
+    return (
+      <Empty description="Không có dữ liệu phù hợp" className="mpm-empty">
+        <div style={{ color: '#64748b', fontSize: 12, marginBottom: 8 }}>
+          Thử bỏ bộ lọc hoặc thêm giai đoạn mới
+        </div>
+      </Empty>
+    )
   }
-  if (onDelete) {
-    menuItems.push({
+
+  const buildNodeMenu = (node, { addTitle, deleteTitle } = {}) => {
+    if (!node || !canEditNode?.(node)) return []
+    const items = [
+      { key: 'edit', label: 'Sửa', onClick: () => onEditNode?.(node) },
+    ]
+    if (onAddChild) {
+      items.push({ key: 'add', label: addTitle || 'Thêm', onClick: () => onAddChild(node) })
+    }
+    items.push({
       key: 'delete',
       label: 'Xóa',
       danger: true,
@@ -297,273 +424,172 @@ const HeaderActions = ({ node, canEdit, onEdit, onAdd, onDelete, addTitle, delet
           okText: 'Xóa',
           okType: 'danger',
           cancelText: 'Hủy',
-          onOk: () => onDelete(node),
+          onOk: () => onDeleteNode?.(node),
         })
       },
     })
-  }
-  return (
-    <Space size={0} onClick={(e) => e.stopPropagation()}>
-      {onAdd && (
-        <Button
-          type="text"
-          size="small"
-          icon={<PlusOutlined />}
-          title={addTitle}
-          aria-label={addTitle}
-          onClick={() => onAdd(node)}
-        />
-      )}
-      {menuItems.length > 0 && (
-        <Dropdown menu={{ items: menuItems }} trigger={['click']} placement="bottomRight">
-          <Button type="text" size="small" icon={<MoreOutlined />} title="Thêm thao tác" />
-        </Dropdown>
-      )}
-    </Space>
-  )
-}
-
-/**
- * Cây tiến độ mobile 3 cấp — Collapse giống tab Phân công.
- */
-const MobileProgressTree = forwardRef(({
-  nodes,
-  canEditNode,
-  onEditNode,
-  onAddChild,
-  onDeleteNode,
-  onOpenProgress,
-  onSelectNode,
-  showAdvancedMetrics = false,
-}, ref) => {
-  const groups = useMemo(() => extractGroups(nodes), [nodes])
-
-  const [activePhases, setActivePhases] = useState([])
-  const [activeItems, setActiveItems] = useState([])
-  const [ready, setReady] = useState(false)
-
-  useEffect(() => {
-    setReady(false)
-  }, [nodes])
-
-  useEffect(() => {
-    if (ready || !groups.length) return
-    const first = groups[0]
-    setActivePhases([first.phaseKey])
-    setActiveItems(first.items.map((i) => i.itemKey))
-    setReady(true)
-  }, [groups, ready])
-
-  const allPhaseKeys = useMemo(() => groups.map((g) => g.phaseKey), [groups])
-  const allItemKeys = useMemo(
-    () => groups.flatMap((g) => g.items.map((it) => it.itemKey)),
-    [groups],
-  )
-
-  useImperativeHandle(ref, () => ({
-    expandAll: () => {
-      setActivePhases(allPhaseKeys)
-      setActiveItems(allItemKeys)
-    },
-    collapseAll: () => {
-      setActivePhases([])
-      setActiveItems([])
-    },
-  }), [allPhaseKeys, allItemKeys])
-
-  if (!groups.length) {
-    return <Empty description="Không có dữ liệu phù hợp" style={{ padding: 32 }} />
+    return items
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '0 2px 96px' }}>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-        }}
-      >
-        <div style={{ fontSize: 11, fontWeight: 700 }}>
-          <span style={{ color: '#722ed1' }}>① Giai đoạn</span>
-          <span style={{ color: '#94a3b8', margin: '0 4px' }}>→</span>
-          <span style={{ color: '#1677ff' }}>② Hạng mục</span>
-          <span style={{ color: '#94a3b8', margin: '0 4px' }}>→</span>
-          <span style={{ color: '#059669' }}>③ Công việc</span>
+    <div className="mpm-tree" {...backHandlers}>
+      {level !== 'phases' && (
+        <div className="mpm-breadcrumb">
+          <Button
+            type="text"
+            size="small"
+            icon={<ArrowLeftOutlined />}
+            className="mpm-back-btn"
+            onClick={handleBack}
+          >
+            Quay lại
+          </Button>
+          <div className="mpm-breadcrumb__path">
+            <button
+              type="button"
+              className="mpm-crumb"
+              onClick={() => {
+                setPhaseKey(null)
+                setItemKey(null)
+              }}
+            >
+              Giai đoạn
+            </button>
+            {activePhase && (
+              <>
+                <span className="mpm-crumb-sep">/</span>
+                <button
+                  type="button"
+                  className={`mpm-crumb${level === 'items' ? ' is-current' : ''}`}
+                  onClick={() => setItemKey(null)}
+                >
+                  {activePhase.phaseName}
+                </button>
+              </>
+            )}
+            {activeItem && (
+              <>
+                <span className="mpm-crumb-sep">/</span>
+                <span className="mpm-crumb is-current">{activeItem.itemName}</span>
+              </>
+            )}
+          </div>
         </div>
-        <Space size={4}>
-          <Button
-            size="small"
-            type="primary"
-            ghost
-            icon={<ExpandAltOutlined />}
-            onClick={() => {
-              setActivePhases(allPhaseKeys)
-              setActiveItems(allItemKeys)
-            }}
-          >
-            Mở hết
-          </Button>
-          <Button
-            size="small"
-            icon={<ShrinkOutlined />}
-            onClick={() => {
-              setActivePhases([])
-              setActiveItems([])
-            }}
-          >
-            Thu hết
-          </Button>
-        </Space>
-      </div>
+      )}
 
-      <Collapse
-        accordion={false}
-        activeKey={activePhases}
-        onChange={(keys) => setActivePhases(Array.isArray(keys) ? keys : [keys].filter(Boolean))}
-        expandIcon={({ isActive }) => (
-          <CaretRightOutlined rotate={isActive ? 90 : 0} style={{ fontSize: 14, color: '#722ed1' }} />
-        )}
-        style={{ background: 'transparent', border: 'none' }}
-        items={groups.map((phase) => {
-          const canEditPhase = phase.phaseNode && canEditNode?.(phase.phaseNode)
-          const variance = formatScheduleVarianceSimple(phase.phaseNode?.variancePercent)
-          return {
-            key: phase.phaseKey,
-            styles: {
-              header: {
-                background: 'linear-gradient(135deg, #efe6ff, #e4d4ff)',
-                borderRadius: 12,
-                border: '1.5px solid #c4a8ff',
-                borderLeft: '6px solid #722ed1',
-                padding: '10px 12px',
-                alignItems: 'center',
-              },
-              body: {
-                background: '#f5f8ff',
-                border: 'none',
-                padding: '10px 6px 6px 8px',
-              },
-            },
-            label: (
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, width: '100%' }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  {levelPill('Giai đoạn', '#722ed1')}
-                  <div style={{ fontWeight: 800, fontSize: 14, color: '#0f1c38', lineHeight: 1.35 }}>
-                    {phase.phaseName}
-                  </div>
-                  <div style={{ marginTop: 2, fontSize: 11, color: '#64748b', fontWeight: 600 }}>
-                    {phase.itemCount} hạng mục · {phase.taskCount} công việc
-                    {' · '}
-                    <span style={{ color: variance.color }}>{variance.label}</span>
-                    {' · chạm để mở/đóng'}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-                  <span style={{ fontWeight: 800, color: '#722ed1', fontSize: 14 }}>
-                    {phase.phaseProgress}%
-                  </span>
-                  <HeaderActions
-                    node={phase.phaseNode}
-                    canEdit={canEditPhase}
-                    onEdit={onEditNode}
-                    onAdd={onAddChild}
-                    onDelete={onDeleteNode}
-                    addTitle="Thêm hạng mục"
-                    deleteTitle="Xóa giai đoạn này?"
-                  />
-                </div>
-              </div>
-            ),
-            children: (
-              <Collapse
-                accordion={false}
-                activeKey={activeItems}
-                onChange={(keys) => setActiveItems(Array.isArray(keys) ? keys : [keys].filter(Boolean))}
-                expandIcon={({ isActive }) => (
-                  <CaretRightOutlined rotate={isActive ? 90 : 0} style={{ fontSize: 13, color: '#1677ff' }} />
-                )}
-                style={{ background: 'transparent', border: 'none', marginLeft: 8 }}
-                items={phase.items.map((item) => {
-                  const canEditItem = item.itemNode && canEditNode?.(item.itemNode)
-                  return {
-                    key: item.itemKey,
-                    styles: {
-                      header: {
-                        background: item.isVirtual
-                          ? '#f1f5f9'
-                          : 'linear-gradient(135deg, #eaf3ff, #dcebff)',
-                        borderRadius: 10,
-                        border: item.isVirtual ? '1.5px solid #cbd5e1' : '1.5px solid #91caff',
-                        borderLeft: item.isVirtual ? '6px solid #94a3b8' : '6px solid #1677ff',
-                        padding: '8px 10px',
-                        marginBottom: 6,
-                      },
-                      body: {
-                        background: 'transparent',
-                        border: 'none',
-                        padding: '4px 0 2px',
-                      },
-                    },
-                    label: (
-                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, width: '100%' }}>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          {levelPill('Hạng mục', item.isVirtual ? '#64748b' : '#1677ff')}
-                          <div style={{ fontWeight: 800, fontSize: 13, color: '#0f1c38', lineHeight: 1.35 }}>
-                            {item.itemName}
-                          </div>
-                          <div style={{ marginTop: 2, fontSize: 11, color: '#64748b', fontWeight: 600 }}>
-                            {item.tasks.length} công việc · chạm để mở/đóng
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-                          {!item.isVirtual && (
-                            <span style={{ fontWeight: 800, color: '#1677ff', fontSize: 13 }}>
-                              {item.itemProgress}%
-                            </span>
-                          )}
-                          {item.itemNode && (
-                            <HeaderActions
-                              node={item.itemNode}
-                              canEdit={canEditItem}
-                              onEdit={onEditNode}
-                              onAdd={onAddChild}
-                              onDelete={onDeleteNode}
-                              addTitle="Thêm công việc"
-                              deleteTitle="Xóa hạng mục này?"
-                            />
-                          )}
-                        </div>
-                      </div>
-                    ),
-                    children: item.tasks.length ? (
-                      item.tasks.map((task) => (
-                        <TaskCard
-                          key={task.key}
-                          task={task}
-                          canEditNode={canEditNode}
-                          onEditNode={onEditNode}
-                          onAddChild={onAddChild}
-                          onDeleteNode={onDeleteNode}
-                          onOpenProgress={onOpenProgress}
-                          onSelectNode={onSelectNode}
-                          showAdvancedMetrics={showAdvancedMetrics}
-                        />
-                      ))
-                    ) : (
-                      <div style={{ padding: '8px 16px', color: '#94a3b8', fontSize: 12 }}>
-                        Chưa có công việc
-                      </div>
-                    ),
-                  }
+      {level === 'phases' && (
+        <div className="mpm-list">
+          {groups.map((phase) => {
+            const variance = formatScheduleVarianceSimple(phase.phaseNode?.variancePercent)
+            const badges = [
+              { key: 'hm', label: `${phase.itemCount} hạng mục` },
+              { key: 'cv', label: `${phase.taskCount} công việc` },
+            ]
+            if (showAdvancedMetrics && variance.key !== 'empty') {
+              badges.push({
+                key: 'var',
+                label: variance.label,
+                style: { color: variance.color, fontWeight: 700 },
+              })
+            }
+            return (
+              <LevelCard
+                key={phase.phaseKey}
+                tone="phase"
+                title={phase.phaseName}
+                subtitle={`Tiến độ giai đoạn ${phase.phaseProgress}%`}
+                percent={phase.phaseProgress}
+                badges={badges}
+                onOpen={() => {
+                  setPhaseKey(phase.phaseKey)
+                  setItemKey(null)
+                }}
+                menuItems={buildNodeMenu(phase.phaseNode, {
+                  addTitle: 'Thêm hạng mục',
+                  deleteTitle: 'Xóa giai đoạn này?',
                 })}
               />
-            ),
-          }
-        })}
-      />
+            )
+          })}
+        </div>
+      )}
+
+      {level === 'items' && activePhase && (
+        <div className="mpm-list">
+          {activePhase.items.length === 0 ? (
+            <Empty
+              description="Chưa có hạng mục"
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              className="mpm-empty"
+            >
+              {canEditNode?.(activePhase.phaseNode) && (
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => onAddChild?.(activePhase.phaseNode)}
+                >
+                  Thêm hạng mục
+                </Button>
+              )}
+            </Empty>
+          ) : (
+            activePhase.items.map((item) => (
+              <LevelCard
+                key={item.itemKey}
+                tone={item.isVirtual ? 'virtual' : 'item'}
+                title={item.itemName}
+                subtitle={`${item.tasks.length} công việc`}
+                percent={item.isVirtual ? null : item.itemProgress}
+                badges={item.isVirtual ? [{ key: 'v', label: 'Không thuộc hạng mục' }] : []}
+                onOpen={() => setItemKey(item.itemKey)}
+                menuItems={
+                  item.itemNode
+                    ? buildNodeMenu(item.itemNode, {
+                        addTitle: 'Thêm công việc',
+                        deleteTitle: 'Xóa hạng mục này?',
+                      })
+                    : []
+                }
+              />
+            ))
+          )}
+        </div>
+      )}
+
+      {level === 'tasks' && activeItem && (
+        <div className="mpm-list mpm-list--tasks">
+          {activeItem.tasks.length === 0 ? (
+            <Empty
+              description="Chưa có công việc"
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              className="mpm-empty"
+            >
+              {activeItem.itemNode && canEditNode?.(activeItem.itemNode) && (
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => onAddChild?.(activeItem.itemNode)}
+                >
+                  Thêm công việc
+                </Button>
+              )}
+            </Empty>
+          ) : (
+            activeItem.tasks.map((task) => (
+              <TaskCard
+                key={task.key}
+                task={task}
+                canEditNode={canEditNode}
+                onEditNode={onEditNode}
+                onAddChild={onAddChild}
+                onDeleteNode={onDeleteNode}
+                onOpenProgress={onOpenProgress}
+                showAdvancedMetrics={showAdvancedMetrics}
+              />
+            ))
+          )}
+        </div>
+      )}
     </div>
   )
 })

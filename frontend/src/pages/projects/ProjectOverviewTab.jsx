@@ -1,5 +1,6 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Alert, Button, Card, Col, Progress, Row, Spin, Tag } from 'antd'
+import { useIsMobile } from '../../hooks/useIsMobile'
 import {
   CheckCircleOutlined,
   ClockCircleOutlined,
@@ -93,6 +94,10 @@ const ProjectOverviewTab = ({
   onGoWorkspace,
   onGoStaffing,
 }) => {
+  const isMobile = useIsMobile()
+  const [showAnalytics, setShowAnalytics] = useState(false)
+  const [showUtilization, setShowUtilization] = useState(false)
+  const [showProjectInfo, setShowProjectInfo] = useState(!isMobile)
   const projectId = project?.id
   const phaseRows = useMemo(() => {
     const root = wbsTree?.[0]
@@ -237,7 +242,14 @@ const ProjectOverviewTab = ({
         </div>
       </div>
 
-      {projectId ? <ProjectAnalyticsPanel projectId={projectId} stats={stats} /> : null}
+      {projectId && (!isMobile || showAnalytics) ? (
+        <ProjectAnalyticsPanel projectId={projectId} stats={stats} />
+      ) : null}
+      {projectId && isMobile && !showAnalytics ? (
+        <Button block style={{ marginBottom: 12 }} onClick={() => setShowAnalytics(true)}>
+          Xem phân tích tiến độ
+        </Button>
+      ) : null}
 
       <Row
         gutter={[12, 12]}
@@ -297,50 +309,94 @@ const ProjectOverviewTab = ({
       {phaseRows.length > 0 && (
         <>
           <div className="project-overview-section-title">Tiến độ theo giai đoạn</div>
-          <table className="project-overview-meta-table">
-            <thead>
-              <tr>
-                <th>Giai đoạn</th>
-                <th>Đã xong</th>
-                <th>Bắt đầu</th>
-                <th>Kết thúc</th>
-                <th>Số ngày</th>
-                <th>Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody>
+          {isMobile ? (
+            <div className="project-mobile-docs">
               {phaseRows.map((phase) => (
-                <tr key={phase.id}>
-                  <td>{phase.name}</td>
-                  <td>{phase.progressPercent}%</td>
-                  <td>{formatDisplayDate(phase.startDate)}</td>
-                  <td>{formatDisplayDate(phase.finishDate)}</td>
-                  <td>{formatDurationDays(phase.durationDays)}</td>
-                  <td>
+                <div key={phase.id} className="project-mobile-doc-card">
+                  <div className="project-mobile-doc-card__title">{phase.name}</div>
+                  <div className="project-mobile-doc-card__meta">
                     <Tag color={getOptionColor(ITEM_STATUS_OPTIONS, phase.status)}>
                       {getOptionLabel(ITEM_STATUS_OPTIONS, phase.status)}
                     </Tag>
-                  </td>
-                </tr>
+                    <span>{phase.progressPercent}%</span>
+                    <span>
+                      {formatDisplayDate(phase.startDate)} → {formatDisplayDate(phase.finishDate)}
+                    </span>
+                    <span>{formatDurationDays(phase.durationDays)} ngày</span>
+                  </div>
+                  <Progress
+                    percent={phase.progressPercent || 0}
+                    size="small"
+                    showInfo={false}
+                    style={{ marginTop: 8 }}
+                  />
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          ) : (
+            <table className="project-overview-meta-table">
+              <thead>
+                <tr>
+                  <th>Giai đoạn</th>
+                  <th>Đã xong</th>
+                  <th>Bắt đầu</th>
+                  <th>Kết thúc</th>
+                  <th>Số ngày</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                {phaseRows.map((phase) => (
+                  <tr key={phase.id}>
+                    <td>{phase.name}</td>
+                    <td>{phase.progressPercent}%</td>
+                    <td>{formatDisplayDate(phase.startDate)}</td>
+                    <td>{formatDisplayDate(phase.finishDate)}</td>
+                    <td>{formatDurationDays(phase.durationDays)}</td>
+                    <td>
+                      <Tag color={getOptionColor(ITEM_STATUS_OPTIONS, phase.status)}>
+                        {getOptionLabel(ITEM_STATUS_OPTIONS, phase.status)}
+                      </Tag>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </>
       )}
 
       <div className="project-overview-section-title">Thông tin dự án</div>
-      <table className="project-overview-meta-table">
+      {isMobile && !showProjectInfo ? (
+        <Button block style={{ marginBottom: 12 }} onClick={() => setShowProjectInfo(true)}>
+          Xem thông tin chi tiết dự án
+        </Button>
+      ) : null}
+      {(!isMobile || showProjectInfo) && (
+      <table className={`project-overview-meta-table${isMobile ? ' project-overview-meta-table--mobile' : ''}`}>
         <tbody>
           <tr>
             <th>Mã dự án</th>
             <td>{project?.code}</td>
-            <th>Trạng thái</th>
+            {!isMobile && <th>Trạng thái</th>}
+            {!isMobile && (
             <td>
               <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, project?.status)}>
                 {getOptionLabel(PROJECT_STATUS_OPTIONS, project?.status)}
               </Tag>
             </td>
+            )}
           </tr>
+          {isMobile && (
+            <tr>
+              <th>Trạng thái</th>
+              <td>
+                <Tag color={getOptionColor(PROJECT_STATUS_OPTIONS, project?.status)}>
+                  {getOptionLabel(PROJECT_STATUS_OPTIONS, project?.status)}
+                </Tag>
+              </td>
+            </tr>
+          )}
           <tr>
             <th>Ngày bắt đầu</th>
             <td>{project?.start_date ? dayjs(project.start_date).format('DD/MM/YYYY') : '—'}</td>
@@ -393,6 +449,7 @@ const ProjectOverviewTab = ({
           </tr>
         </tbody>
       </table>
+      )}
 
       {workloadByUser.length > 0 && (
         <>
@@ -418,7 +475,14 @@ const ProjectOverviewTab = ({
         </>
       )}
 
-      {projectId ? <ResourceUtilizationPanel projectId={projectId} weeks={12} /> : null}
+      {projectId && (!isMobile || showUtilization) ? (
+        <ResourceUtilizationPanel projectId={projectId} weeks={isMobile ? 4 : 12} />
+      ) : null}
+      {projectId && isMobile && !showUtilization ? (
+        <Button block style={{ marginTop: 8 }} onClick={() => setShowUtilization(true)}>
+          Xem tải nhân sự theo tuần
+        </Button>
+      ) : null}
     </div>
   )
 }

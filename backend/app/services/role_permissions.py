@@ -50,6 +50,7 @@ MODULE_ACTIONS = {
     'hr_kpi': ['view', 'create', 'edit', 'delete'],
     'materials': ['view', 'create', 'edit', 'delete'],
     'users_admin': ['view', 'create', 'edit', 'delete'],
+
     'system_backup': ['view', 'create', 'edit', 'delete'],
     'system_log': ['view'],
 }

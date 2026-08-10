@@ -7,16 +7,23 @@ import {
   Tag,
   Spin,
   message,
+  Modal,
   Popconfirm,
   Tooltip,
   DatePicker,
+  Empty,
+  Dropdown,
 } from 'antd'
+import { useIsMobile } from '../../hooks/useIsMobile'
 import {
   PlusOutlined,
   EditOutlined,
   DeleteOutlined,
   FilePdfOutlined,
   UserAddOutlined,
+  DownOutlined,
+  UpOutlined,
+  MoreOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { PROJECT_ROLE_OPTIONS, getOptionLabel } from './constants'
@@ -215,6 +222,8 @@ const ProjectTeamTab = ({
     }
   }
 
+  const isMobile = useIsMobile()
+  const [expandedUserId, setExpandedUserId] = useState(null)
   const summary = data?.summary
   const personnel = data?.personnel || []
 
@@ -373,9 +382,26 @@ const ProjectTeamTab = ({
     },
   ]
 
+  const mobileOverflowItems = [
+    {
+      key: 'pdf',
+      icon: <FilePdfOutlined />,
+      label: 'PDF Nhân sự',
+      onClick: handleExportPdf,
+    },
+    ...(access?.canManageTeam
+      ? [{
+          key: 'add',
+          icon: <PlusOutlined />,
+          label: 'Thêm thành viên',
+          onClick: onOpenMemberModal,
+        }]
+      : []),
+  ]
+
   return (
-    <div className="project-team-tab">
-      {usingLocalFallback && (
+    <div className={`project-team-tab${isMobile ? ' project-team-tab--mobile' : ''}`}>
+      {!isMobile && usingLocalFallback && (
         <Alert
           type="info"
           showIcon
@@ -384,7 +410,7 @@ const ProjectTeamTab = ({
           description="Số liệu cập nhật sau mỗi lần lưu lịch phân công theo ngày trên Tab Phân công."
         />
       )}
-      {summary?.workspace_only_count > 0 && access?.canManageTeam && (
+      {!isMobile && summary?.workspace_only_count > 0 && access?.canManageTeam && (
         <Alert
           type="warning"
           showIcon
@@ -393,83 +419,264 @@ const ProjectTeamTab = ({
         />
       )}
 
-      <div className="project-team-toolbar">
-        <Space wrap size={8}>
-          {summary && (
-            <>
-              <Tag>Tổng: {summary.total_personnel} NS</Tag>
-              <Tooltip title={PERSONNEL_DAY_TOOLTIPS.projectActualDays}>
-                <Tag>
-                  {PERSONNEL_DAY_LABELS.projectActualDays}:{' '}
-                  {formatDaysWithUnit(readSummaryActualDays(summary), { actual: true })}
-                </Tag>
-              </Tooltip>
-              {(summary.total_person_days > 0 || summary.tasks_with_daily_staffing > 0) && (
-                <>
-                  <Tooltip title="Tổng ngày công theo lịch phân công ngày">
-                    <Tag>Ngày công: {summary.total_person_days} ngày</Tag>
-                  </Tooltip>
-                  {summary.peak_headcount != null && (
-                    <Tooltip title="Đỉnh nhân sự trên dự án theo lịch phân công">
-                      <Tag>
-                        Đỉnh NS: {summary.peak_headcount}
-                        {summary.peak_date ? ` (${dayjs(summary.peak_date).format('DD/MM')})` : ''}
-                      </Tag>
+      {isMobile ? (
+        <div className="project-team-compact-bar">
+          <div className="project-team-compact-bar__stats">
+            <span className="project-team-compact-bar__pct">
+              {summary?.total_personnel ?? personnel.length} NS
+            </span>
+            {summary && (
+              <>
+                <span className="project-team-compact-bar__sep">·</span>
+                <Tooltip title={PERSONNEL_DAY_TOOLTIPS.projectActualDays}>
+                  <span>
+                    HT {formatDaysWithUnit(readSummaryActualDays(summary), { actual: true })}
+                  </span>
+                </Tooltip>
+                {(summary.total_person_days > 0 || summary.tasks_with_daily_staffing > 0) && (
+                  <>
+                    <span className="project-team-compact-bar__sep">·</span>
+                    <span>NC {summary.total_person_days}</span>
+                  </>
+                )}
+                {summary.peak_headcount != null && (
+                  <>
+                    <span className="project-team-compact-bar__sep">·</span>
+                    <span>
+                      Đỉnh {summary.peak_headcount}
+                      {summary.peak_date ? ` (${dayjs(summary.peak_date).format('DD/MM')})` : ''}
+                    </span>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+          <div className="project-team-compact-bar__actions">
+            <Button
+              type="text"
+              size="small"
+              icon={<FilePdfOutlined />}
+              loading={exporting}
+              onClick={handleExportPdf}
+              aria-label="PDF Nhân sự"
+            />
+            <Dropdown menu={{ items: mobileOverflowItems }} trigger={['click']} placement="bottomRight">
+              <Button type="text" size="small" icon={<MoreOutlined />} aria-label="Thêm tùy chọn" />
+            </Dropdown>
+          </div>
+        </div>
+      ) : (
+        <div className="project-team-toolbar">
+          <Space wrap size={8}>
+            {summary && (
+              <>
+                <Tag>Tổng: {summary.total_personnel} NS</Tag>
+                <Tooltip title={PERSONNEL_DAY_TOOLTIPS.projectActualDays}>
+                  <Tag>
+                    {PERSONNEL_DAY_LABELS.projectActualDays}:{' '}
+                    {formatDaysWithUnit(readSummaryActualDays(summary), { actual: true })}
+                  </Tag>
+                </Tooltip>
+                {(summary.total_person_days > 0 || summary.tasks_with_daily_staffing > 0) && (
+                  <>
+                    <Tooltip title="Tổng ngày công theo lịch phân công ngày">
+                      <Tag>Ngày công: {summary.total_person_days} ngày</Tag>
                     </Tooltip>
-                  )}
-                </>
-              )}
-            </>
-          )}
-        </Space>
-        <Space wrap>
-          <Button icon={<FilePdfOutlined />} loading={exporting} onClick={handleExportPdf}>
-            PDF Nhân sự
-          </Button>
-          {access?.canManageTeam && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={onOpenMemberModal}>
-              Thêm thành viên
+                    {summary.peak_headcount != null && (
+                      <Tooltip title="Đỉnh nhân sự trên dự án theo lịch phân công">
+                        <Tag>
+                          Đỉnh NS: {summary.peak_headcount}
+                          {summary.peak_date ? ` (${dayjs(summary.peak_date).format('DD/MM')})` : ''}
+                        </Tag>
+                      </Tooltip>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </Space>
+          <Space wrap>
+            <Button icon={<FilePdfOutlined />} loading={exporting} onClick={handleExportPdf}>
+              PDF Nhân sự
             </Button>
-          )}
-        </Space>
-      </div>
+            {access?.canManageTeam && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={onOpenMemberModal}>
+                Thêm thành viên
+              </Button>
+            )}
+          </Space>
+        </div>
+      )}
+
+      {isMobile && summary?.workspace_only_count > 0 && access?.canManageTeam && (
+        <div className="project-team-compact-note">
+          {summary.workspace_only_count} NS chưa có trong nhóm dự án
+        </div>
+      )}
 
       <Spin spinning={loading}>
-        <Table
-          className="project-data-table project-team-table"
-          rowKey="user_id"
-          columns={columns}
-          dataSource={personnel}
-          pagination={personnel.length > 20 ? { pageSize: 20 } : false}
-          size="small"
-          bordered
-          expandable={{
-            expandedRowRender: (record) =>
-              record.tasks?.length ? (
-                <div className="project-team-expand">
-                  <div className="project-team-expand-title">
-                    Chi tiết WBS — {record.name}
-                    <span className="project-team-expand-meta">
-                      Tham gia: {fmtDateTime(record.project_joined_at)}
-                    </span>
-                  </div>
-                  {record.phases?.length > 0 && (
-                    <div className="project-team-phase-chips">
-                      {record.phases.map((ph) => (
-                        <Tag key={ph.phase_id || ph.phase_name}>
-                          {ph.phase_name}: {ph.tasks_count} CV
-                        </Tag>
-                      ))}
+        {isMobile ? (
+          <div className="project-team-mobile-list">
+            {!personnel.length ? (
+              <Empty description="Chưa có nhân sự">
+                {access?.canManageTeam && (
+                  <Button type="primary" icon={<PlusOutlined />} onClick={onOpenMemberModal}>
+                    Thêm thành viên
+                  </Button>
+                )}
+              </Empty>
+            ) : (
+              personnel.map((record) => {
+                const expanded = expandedUserId === record.user_id
+                const personDays = formatPersonDays(record.planned_days ?? record.total_person_days)
+                const actualDays = formatActualDays(record.actual_days ?? readActualDays(record))
+                const contribution = formatWeightedContribution(record.participation_percent)
+                const roleLabel =
+                  record.project_role_label ||
+                  getOptionLabel(PROJECT_ROLE_OPTIONS, record.project_role)
+                const cardMenuItems = [
+                  ...(record.workspace_only && access?.canManageTeam
+                    ? [{
+                        key: 'add-group',
+                        icon: <UserAddOutlined />,
+                        label: 'Thêm vào nhóm',
+                        onClick: () => onAddMemberFromWorkspace(record),
+                      }]
+                    : []),
+                  ...(record.assignment_id && access?.canManageTeam
+                    ? [
+                        {
+                          key: 'edit',
+                          icon: <EditOutlined />,
+                          label: 'Sửa',
+                          onClick: () => onEditMember(record),
+                        },
+                        {
+                          key: 'delete',
+                          icon: <DeleteOutlined />,
+                          label: 'Xóa',
+                          danger: true,
+                          onClick: () => {
+                            Modal.confirm({
+                              title: 'Xóa thành viên khỏi nhóm dự án?',
+                              okText: 'Xóa',
+                              okType: 'danger',
+                              cancelText: 'Hủy',
+                              onOk: () => onDeleteMember(record.assignment_id),
+                            })
+                          },
+                        },
+                      ]
+                    : []),
+                ]
+                return (
+                  <div
+                    key={record.user_id}
+                    className={`project-team-mobile-card${record.workspace_only ? ' is-workspace-only' : ''}`}
+                  >
+                    <div className="project-team-mobile-card__top">
+                      <div className="project-team-mobile-card__main">
+                        <div className="project-team-mobile-card__name">{record.name}</div>
+                        <div className="project-team-mobile-card__meta">
+                          <span>{roleLabel}</span>
+                          {roleSourceTag(record.role_source, record.workspace_only)}
+                          <span>{record.tasks_count || 0} CV</span>
+                        </div>
+                        <div className="project-team-mobile-card__metrics">
+                          <span>NC <strong>{personDays}</strong></span>
+                          <span>CV <strong>{actualDays}</strong></span>
+                          <Tooltip title={PARTICIPATION_PERCENT_TOOLTIP}>
+                            <span>%TG <strong>{contribution}%</strong></span>
+                          </Tooltip>
+                          <span className="project-team-mobile-card__dates">
+                            {fmtDate(record.participation_from || record.project_joined_at)}
+                            {' → '}
+                            {fmtDate(record.participation_to)}
+                          </span>
+                        </div>
+                      </div>
+                      {cardMenuItems.length > 0 && (
+                        <Dropdown menu={{ items: cardMenuItems }} trigger={['click']} placement="bottomRight">
+                          <Button type="text" size="small" icon={<MoreOutlined />} aria-label="Thao tác" />
+                        </Dropdown>
+                      )}
                     </div>
-                  )}
-                  <TaskDetailTable tasks={record.tasks} />
-                </div>
-              ) : (
-                <span style={{ color: '#666' }}>Chưa được giao công việc trên bảng tiến độ.</span>
-              ),
-            rowExpandable: (record) => record.tasks_count > 0,
-          }}
-        />
+                    {!!record.tasks?.length && (
+                      <button
+                        type="button"
+                        className="project-team-mobile-card__expand"
+                        onClick={() =>
+                          setExpandedUserId(expanded ? null : record.user_id)
+                        }
+                      >
+                        {expanded ? <UpOutlined /> : <DownOutlined />}
+                        {expanded ? 'Ẩn CV' : `Xem ${record.tasks_count} CV`}
+                      </button>
+                    )}
+                    {expanded && (
+                      <div className="project-team-mobile-card__tasks">
+                        {(record.tasks || []).map((t) => (
+                          <div key={t.task_id} className="project-team-mobile-task">
+                            <div className="project-team-mobile-task__name">{t.task_name}</div>
+                            <div className="project-team-mobile-task__meta">
+                              {[t.phase_name, t.item_name].filter(Boolean).join(' · ') || '—'}
+                              {' · '}
+                              {fmtDate(t.start_date)} → {fmtDate(t.completed_date || t.due_date)}
+                              {' · '}
+                              {t.progress_percent ?? 0}%
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })
+            )}
+            {access?.canManageTeam && (
+              <button type="button" className="mpm-fab" onClick={onOpenMemberModal}>
+                <PlusOutlined />
+                <span>Thêm thành viên</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <Table
+            className="project-data-table project-team-table"
+            rowKey="user_id"
+            columns={columns}
+            dataSource={personnel}
+            pagination={personnel.length > 20 ? { pageSize: 20 } : false}
+            size="small"
+            bordered
+            expandable={{
+              expandedRowRender: (record) =>
+                record.tasks?.length ? (
+                  <div className="project-team-expand">
+                    <div className="project-team-expand-title">
+                      Chi tiết WBS — {record.name}
+                      <span className="project-team-expand-meta">
+                        Tham gia: {fmtDateTime(record.project_joined_at)}
+                      </span>
+                    </div>
+                    {record.phases?.length > 0 && (
+                      <div className="project-team-phase-chips">
+                        {record.phases.map((ph) => (
+                          <Tag key={ph.phase_id || ph.phase_name}>
+                            {ph.phase_name}: {ph.tasks_count} CV
+                          </Tag>
+                        ))}
+                      </div>
+                    )}
+                    <TaskDetailTable tasks={record.tasks} />
+                  </div>
+                ) : (
+                  <span style={{ color: '#666' }}>Chưa được giao công việc trên bảng tiến độ.</span>
+                ),
+              rowExpandable: (record) => record.tasks_count > 0,
+            }}
+          />
+        )}
       </Spin>
     </div>
   )

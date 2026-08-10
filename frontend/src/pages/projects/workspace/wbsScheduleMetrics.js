@@ -1,6 +1,6 @@
 /**
- * Chỉ số lịch đơn giản cho Bảng tiến độ (mặc định).
- * Chế độ nâng cao vẫn dùng Δ / CTP / FT / FTD gốc.
+ * Chỉ số lịch đơn giản cho Bảng tiến độ (So với lịch / Đường găng).
+ * Hiện cùng Δ / CTP / FT / FTD khi bật «Chỉ số kỹ thuật».
  */
 
 import { NODE_TYPES } from './buildWbsTree'

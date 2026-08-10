@@ -22,6 +22,7 @@ import {
   Typography,
   Upload,
   Dropdown,
+  Modal,
 } from 'antd'
 import {
   PlusOutlined,
@@ -44,9 +45,12 @@ import {
   PushpinOutlined,
   PushpinFilled,
   SwapOutlined,
+  MoreOutlined,
+  CloseOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseObject, getAllPaginatedData } from '../utils/api'
+import './projects/projectsList.css'
 import { canOpenProjectDocument, openProjectDocument } from '../utils/documentUrl'
 import {
   DOC_TYPE_OPTIONS,
@@ -119,6 +123,7 @@ const Projects = () => {
     return window.matchMedia('(max-width: 768px)').matches ? 'card' : 'table'
   }) // 'table' | 'card'
   const [mobileListView, setMobileListView] = useState(true) // true = danh sách (mặc định mobile)
+  const [showMobileSearch, setShowMobileSearch] = useState(false)
   const [reportProject, setReportProject] = useState(null)
   const [pendingFiles, setPendingFiles] = useState([])
   const [existingFiles, setExistingFiles] = useState([])
@@ -884,6 +889,60 @@ const Projects = () => {
     )
   }
 
+  const buildMobileProjectMenuItems = (proj, access) => [
+    {
+      key: 'detail',
+      icon: <EyeOutlined />,
+      label: 'Chi tiết',
+      onClick: () => openProjectDetail(proj),
+    },
+    {
+      key: 'pin',
+      icon: proj.is_pinned ? <PushpinFilled style={{ color: '#fa8c16' }} /> : <PushpinOutlined />,
+      label: proj.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu',
+      onClick: () => handleTogglePin(proj),
+    },
+    {
+      key: 'report',
+      icon: <FilePdfOutlined />,
+      label: 'Xuất báo cáo',
+      onClick: () => handleExportReport(proj),
+    },
+    ...(proj.file_count > 0
+      ? [{
+          key: 'docs',
+          icon: <PaperClipOutlined />,
+          label: 'Tài liệu',
+          onClick: () => openProjectDocuments(proj),
+        }]
+      : []),
+    ...(access.canEditProject
+      ? [{
+          key: 'edit',
+          icon: <EditOutlined />,
+          label: 'Sửa',
+          onClick: () => handleEdit(proj),
+        }]
+      : []),
+    ...(access.canDeleteProject
+      ? [{
+          key: 'delete',
+          icon: <DeleteOutlined />,
+          label: 'Xóa',
+          danger: true,
+          onClick: () => {
+            Modal.confirm({
+              title: 'Xóa dự án này?',
+              okText: 'Xóa',
+              okType: 'danger',
+              cancelText: 'Hủy',
+              onOk: () => handleDelete(proj.id),
+            })
+          },
+        }]
+      : []),
+  ]
+
   // ---------- Mobile Project Card (full-width, colored left border) ----------
   const MobileProjectCard = ({ project: proj }) => {
     const statusColor = STATUS_BORDER_COLORS[proj.status] || '#d9d9d9'
@@ -893,151 +952,58 @@ const Projects = () => {
     const daysColor = getRemainingDaysColor(remainingDays, proj.planned_end_date)
     const access = projectAccessFor(proj)
     return (
-      <div
-        style={{
-          background: '#fff',
-          borderRadius: 14,
-          borderLeft: `5px solid ${statusColor}`,
-          boxShadow: '0 2px 12px rgba(15,28,56,0.10)',
-          padding: '14px 14px 10px 14px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8,
-        }}
-      >
-        {/* code + status */}
+      <div className="pl-mobile-card" style={{ borderLeftColor: statusColor }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Space size={4}>
             {proj.is_pinned && <PushpinFilled style={{ color: '#fa8c16', fontSize: 12 }} />}
-            <Text type="secondary" style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.3 }}>
+            <Text type="secondary" style={{ fontSize: 11, fontWeight: 600 }}>
               {proj.code}
             </Text>
           </Space>
           <Tag
             color={getOptionColor(PROJECT_STATUS_OPTIONS, proj.status)}
-            style={{ margin: 0, fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '1px 8px' }}
+            style={{ margin: 0, fontSize: 10, fontWeight: 600, borderRadius: 999, padding: '0 7px' }}
           >
             {getOptionLabel(PROJECT_STATUS_OPTIONS, proj.status)}
           </Tag>
         </div>
 
-        {/* project name */}
-        <div
-          style={{ fontSize: 15, fontWeight: 700, color: '#1677ff', lineHeight: 1.4, cursor: 'pointer' }}
-          onClick={() => openProjectDetail(proj)}
-        >
+        <div className="pl-mobile-card__title" onClick={() => openProjectDetail(proj)}>
           {proj.name}
         </div>
 
-        {/* progress bar */}
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-            <Text type="secondary" style={{ fontSize: 11 }}>Đã xong</Text>
-            <Text style={{ fontSize: 12, fontWeight: 700, color: progressColor }}>{progress}%</Text>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ flex: 1 }}>
+            <Progress percent={progress} size="small" showInfo={false} strokeColor={progressColor} />
           </div>
-          <Progress percent={progress} size="small" showInfo={false} strokeColor={progressColor} />
+          <Text style={{ fontSize: 11, fontWeight: 700, color: progressColor }}>{progress}%</Text>
         </div>
 
-        {/* meta grid */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: '3px 12px',
-            fontSize: 11,
-            color: '#4f5c76',
-          }}
-        >
-          {proj.start_date && (
-            <div>
-              <span style={{ color: '#8c8c8c' }}>Bắt đầu: </span>
-              {dayjs(proj.start_date).format('DD/MM/YYYY')}
-            </div>
-          )}
-          {proj.planned_end_date && (
-            <div>
-              <span style={{ color: '#8c8c8c' }}>Kết thúc: </span>
-              {dayjs(proj.planned_end_date).format('DD/MM/YYYY')}
-            </div>
-          )}
-          {proj.project_manager_name && (
-            <div style={{ gridColumn: '1/-1' }}>
-              <span style={{ color: '#8c8c8c' }}>Quản lý: </span>
-              {proj.project_manager_name}
-            </div>
-          )}
+        <div className="pl-mobile-card__meta">
+          <span>
+            {proj.start_date ? dayjs(proj.start_date).format('DD/MM') : '—'}
+            {' → '}
+            {proj.planned_end_date ? dayjs(proj.planned_end_date).format('DD/MM/YYYY') : '—'}
+            {proj.duration_days > 0 ? ` · ${proj.duration_days} ngày` : ''}
+          </span>
           {remainingDays !== null && (
-            <div>
-              <span style={{ color: '#8c8c8c' }}>Còn lại: </span>
-              <span style={{ color: daysColor, fontWeight: 600 }}>{formatRemainingDays(proj)}</span>
-            </div>
+            <span style={{ color: daysColor, fontWeight: 600 }}>{formatRemainingDays(proj)}</span>
           )}
+          {proj.project_manager_name && <span>QL: {proj.project_manager_name}</span>}
         </div>
 
-        {/* actions */}
-        <div
-          style={{
-            display: 'flex',
-            gap: 2,
-            borderTop: '1px solid #f0f0f0',
-            paddingTop: 6,
-            marginTop: 2,
-            flexWrap: 'wrap',
-          }}
-        >
+        <div className="pl-mobile-card__actions">
           <Button
             type="text"
             size="small"
             icon={<ProjectOutlined />}
             onClick={() => navigate(`/projects/${proj.id}`)}
           >
-            Bảng tiến độ
+            Tiến độ
           </Button>
-          <Button
-            type="text"
-            size="small"
-            icon={proj.is_pinned ? <PushpinFilled style={{ color: '#fa8c16' }} /> : <PushpinOutlined />}
-            onClick={() => handleTogglePin(proj)}
-          >
-            {proj.is_pinned ? 'Bỏ ghim' : 'Ghim'}
-          </Button>
-          <Button
-            type="text"
-            size="small"
-            icon={<EyeOutlined />}
-            onClick={() => openProjectDetail(proj)}
-          >
-            Chi tiết
-          </Button>
-          <Button
-            type="text"
-            size="small"
-            icon={<FilePdfOutlined />}
-            onClick={() => handleExportReport(proj)}
-          >
-            Báo cáo
-          </Button>
-          {proj.file_count > 0 && (
-            <Button
-              type="text"
-              size="small"
-              icon={<PaperClipOutlined />}
-              onClick={() => openProjectDocuments(proj)}
-            />
-          )}
-          {access.canEditProject && (
-            <Button
-              type="text"
-              size="small"
-              icon={<EditOutlined />}
-              onClick={() => handleEdit(proj)}
-            />
-          )}
-          {access.canDeleteProject && (
-            <Popconfirm title="Xóa dự án này?" onConfirm={() => handleDelete(proj.id)}>
-              <Button type="text" danger size="small" icon={<DeleteOutlined />} />
-            </Popconfirm>
-          )}
+          <Dropdown menu={{ items: buildMobileProjectMenuItems(proj, access) }} trigger={['click']} placement="bottomRight">
+            <Button type="text" size="small" icon={<MoreOutlined />} aria-label="Thêm tùy chọn" />
+          </Dropdown>
         </div>
       </div>
     )
@@ -1052,20 +1018,9 @@ const Projects = () => {
     const remainingDays = proj.remaining_days ?? null
     const daysColor = getRemainingDaysColor(remainingDays, proj.planned_end_date)
     return (
-      <div
-        style={{
-          background: '#fff',
-          borderRadius: 10,
-          borderLeft: `4px solid ${statusColor}`,
-          boxShadow: '0 1px 8px rgba(15,28,56,0.09)',
-          padding: '10px 12px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-        }}
-      >
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 3 }}>
+      <div className="pl-mobile-row" style={{ borderLeftColor: statusColor }}>
+        <div className="pl-mobile-row__body">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 2 }}>
             {proj.is_pinned && <PushpinFilled style={{ color: '#fa8c16', fontSize: 11, flexShrink: 0 }} />}
             <Text type="secondary" style={{ fontSize: 10, flexShrink: 0 }}>{proj.code}</Text>
             <Tag
@@ -1075,10 +1030,7 @@ const Projects = () => {
               {getOptionLabel(PROJECT_STATUS_OPTIONS, proj.status)}
             </Tag>
           </div>
-          <div
-            style={{ fontSize: 13, fontWeight: 700, color: '#1677ff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', marginBottom: 5 }}
-            onClick={() => openProjectDetail(proj)}
-          >
+          <div className="pl-mobile-row__title" onClick={() => openProjectDetail(proj)}>
             {proj.name}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1087,14 +1039,18 @@ const Projects = () => {
             </div>
             <Text style={{ fontSize: 11, fontWeight: 700, color: progressColor, flexShrink: 0 }}>{progress}%</Text>
           </div>
-          <div style={{ display: 'flex', gap: 8, marginTop: 3, fontSize: 10, color: '#8c8c8c' }}>
-            <span>{proj.start_date ? dayjs(proj.start_date).format('DD/MM') : '—'} → {proj.planned_end_date ? dayjs(proj.planned_end_date).format('DD/MM/YYYY') : '—'}</span>
+          <div style={{ display: 'flex', gap: 8, marginTop: 2, fontSize: 10, color: '#8c8c8c' }}>
+            <span>
+              {proj.start_date ? dayjs(proj.start_date).format('DD/MM') : '—'}
+              {' → '}
+              {proj.planned_end_date ? dayjs(proj.planned_end_date).format('DD/MM/YYYY') : '—'}
+            </span>
             {remainingDays !== null && (
               <span style={{ color: daysColor, fontWeight: 600 }}>{formatRemainingDays(proj)}</span>
             )}
           </div>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
+        <div className="pl-mobile-row__actions">
           <Tooltip title="Mở bảng tiến độ">
             <Button
               type="text"
@@ -1103,16 +1059,9 @@ const Projects = () => {
               onClick={() => navigate(`/projects/${proj.id}`)}
             />
           </Tooltip>
-          <Tooltip title={proj.is_pinned ? 'Bỏ ghim' : 'Ghim lên đầu'}>
-            <Button
-              type="text"
-              size="small"
-              icon={proj.is_pinned ? <PushpinFilled style={{ color: '#fa8c16' }} /> : <PushpinOutlined />}
-              onClick={() => handleTogglePin(proj)}
-            />
-          </Tooltip>
-          <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => openProjectDetail(proj)} />
-          {access.canEditProject && <Button type="text" size="small" icon={<EditOutlined />} onClick={() => handleEdit(proj)} />}
+          <Dropdown menu={{ items: buildMobileProjectMenuItems(proj, access) }} trigger={['click']} placement="bottomRight">
+            <Button type="text" size="small" icon={<MoreOutlined />} aria-label="Thêm tùy chọn" />
+          </Dropdown>
         </div>
       </div>
     )
@@ -1285,94 +1234,205 @@ const Projects = () => {
     },
   ]
 
+  const mobileFiltersActive = Boolean(
+    filters.search ||
+    filters.status ||
+    filters.behind_schedule ||
+    filters.year != null ||
+    filters.month != null,
+  )
+
+  const mobileKpiChips = [
+    { key: 'planning', label: 'Kế hoạch', value: kpi?.by_status?.planning ?? 0, color: '#722ed1', bg: '#f9f0ff' },
+    { key: 'in_progress', label: 'Đang làm', value: kpi?.in_progress ?? 0, color: '#1890ff', bg: '#e6f4ff' },
+    { key: 'pending_acceptance', label: 'Chờ NT', value: kpi?.by_status?.pending_acceptance ?? 0, color: '#faad14', bg: '#fffbe6' },
+    { key: 'accepted', label: 'Đã NT', value: kpi?.by_status?.accepted ?? 0, color: '#52c41a', bg: '#f6ffed' },
+    { key: 'closed', label: 'Đã đóng', value: kpi?.by_status?.closed ?? 0, color: '#8c8c8c', bg: '#f5f5f5' },
+  ]
+
+  const mobileOverflowItems = [
+    {
+      key: 'refresh',
+      icon: <ReloadOutlined />,
+      label: 'Làm mới',
+      onClick: () => { fetchProjects(); fetchSummary() },
+    },
+    {
+      key: 'view',
+      icon: mobileListView ? <AppstoreOutlined /> : <UnorderedListOutlined />,
+      label: mobileListView ? 'Dạng thẻ' : 'Dạng danh sách',
+      onClick: () => setMobileListView((v) => !v),
+    },
+    ...(canCreateProject
+      ? [{
+          key: 'add',
+          icon: <PlusOutlined />,
+          label: 'Thêm dự án',
+          onClick: handleAdd,
+        }]
+      : []),
+  ]
+
+  const yearFilterOptions = Array.from({ length: 5 }, (_, i) => {
+    const y = currentYear - 1 + i
+    return { value: y, label: String(y) }
+  })
+
   return (
-    <div style={{ padding: '0 4px' }}>
+    <div className={isMobile ? 'projects-page-mobile projects-page-mobile--compact' : undefined} style={isMobile ? undefined : { padding: '0 4px' }}>
+      {isMobile && (
+        <>
+          <div className="pl-compact-stats">
+            <button
+              type="button"
+              className={`pl-compact-stats__total${!filters.status && !filters.behind_schedule ? ' is-active' : ''}`}
+              style={{
+                border: 0,
+                background: 'transparent',
+                cursor: 'pointer',
+                padding: 0,
+              }}
+              onClick={() => handleStatCardClick('all')}
+            >
+              {summaryLoading ? '…' : (kpi?.total_projects ?? '—')} DA
+            </button>
+            {mobileKpiChips.map((item) => {
+              const active = filters.status === item.key
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={`pl-compact-stats__chip${active ? ' is-active' : ''}`}
+                  style={{
+                    color: item.color,
+                    borderColor: active ? item.color : '#e2e8f0',
+                    background: active ? item.bg : '#fff',
+                  }}
+                  onClick={() => handleStatCardClick(item.key)}
+                >
+                  <strong>{summaryLoading ? '…' : item.value}</strong>
+                  <span>{item.label}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="pl-mobile-controls">
+            <div className="pl-compact-bar">
+              <div className="pl-compact-bar__left">
+                <Select
+                  value={filters.year}
+                  onChange={(v) => {
+                    setFilters((f) => ({ ...f, year: v ?? null }))
+                    setPagination((p) => ({ ...p, current: 1 }))
+                  }}
+                  style={{ width: 88 }}
+                  size="small"
+                  allowClear
+                  placeholder="Năm"
+                  options={yearFilterOptions}
+                  popupMatchSelectWidth={false}
+                />
+              </div>
+              <div className="pl-compact-bar__actions">
+                <Button
+                  type="text"
+                  size="small"
+                  className={showMobileSearch || mobileFiltersActive ? 'is-active' : undefined}
+                  icon={showMobileSearch ? <CloseOutlined /> : <SearchOutlined />}
+                  onClick={() => setShowMobileSearch((prev) => !prev)}
+                  aria-label="Tìm kiếm / bộ lọc"
+                />
+                <Dropdown menu={{ items: mobileOverflowItems }} trigger={['click']} placement="bottomRight">
+                  <Button type="text" size="small" icon={<MoreOutlined />} aria-label="Thêm tùy chọn" />
+                </Dropdown>
+              </div>
+            </div>
+
+            {showMobileSearch && (
+              <div className="pl-mobile-filters">
+                <Input
+                  prefix={<SearchOutlined />}
+                  placeholder="Tìm mã, tên dự án..."
+                  allowClear
+                  value={filters.search}
+                  onChange={(e) => {
+                    setFilters((f) => ({ ...f, search: e.target.value, focus_id: null }))
+                    setPagination((p) => ({ ...p, current: 1 }))
+                  }}
+                />
+                <Select
+                  placeholder="Lọc trạng thái"
+                  allowClear
+                  style={{ width: '100%' }}
+                  value={filters.status}
+                  onChange={(v) => {
+                    setFilters((f) => ({ ...f, status: v ?? null, behind_schedule: false }))
+                    setPagination((p) => ({ ...p, current: 1 }))
+                  }}
+                  options={PROJECT_STATUS_OPTIONS}
+                />
+                <Select
+                  style={{ width: '100%' }}
+                  value={filters.month}
+                  allowClear
+                  placeholder="Tất cả các tháng"
+                  onChange={(v) => {
+                    setFilters((f) => ({ ...f, month: v ?? null }))
+                    setPagination((p) => ({ ...p, current: 1 }))
+                  }}
+                  options={Array.from({ length: 12 }, (_, i) => ({
+                    value: i + 1,
+                    label: `Tháng ${i + 1}`,
+                  }))}
+                />
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {total} dự án
+                </Text>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
       <Card
+        className={isMobile ? 'projects-mobile-list-card' : undefined}
+        bordered={!isMobile}
+        styles={isMobile ? { body: { padding: 0, background: 'transparent' } } : undefined}
         title={
+          isMobile ? null : (
           <Space wrap size={8}>
             <Space size={6}>
               <ProjectOutlined />
               <span>Dự án</span>
             </Space>
-            {isMobile && (
-              <Space size={6}>
-                <Button
-                  size="small"
-                  icon={<ReloadOutlined />}
-                  onClick={() => { fetchProjects(); fetchSummary() }}
-                  title="Tải lại"
-                />
-                {canCreateProject && (
-                  <Button
-                    type="primary"
-                    size="small"
-                    icon={<PlusOutlined />}
-                    onClick={handleAdd}
-                    title="Thêm dự án"
-                  />
-                )}
-              </Space>
-            )}
           </Space>
+          )
         }
         extra={
+          isMobile ? null : (
           <Space wrap>
-            {isMobile && (
-              <Button
-                type="text"
-                size="small"
-                icon={mobileListView ? <AppstoreOutlined /> : <UnorderedListOutlined />}
-                onClick={() => setMobileListView((v) => !v)}
-                title={mobileListView ? 'Dạng thẻ' : 'Dạng danh sách'}
-              />
-            )}
-            {!isMobile && (
-              <Button
-                type={viewMode === 'table' ? 'primary' : 'default'}
-                icon={viewMode === 'table' ? <AppstoreOutlined /> : <UnorderedListOutlined />}
-                onClick={() => setViewMode(viewMode === 'table' ? 'card' : 'table')}
-              >
-                {viewMode === 'table' ? 'Dạng thẻ' : 'Dạng bảng'}
-              </Button>
-            )}
-            {!isMobile && (
-              <Button icon={<ReloadOutlined />} onClick={() => { fetchProjects(); fetchSummary() }}>
-                Tải lại
-              </Button>
-            )}
-            {canCreateProject && !isMobile && (
+            <Button
+              type={viewMode === 'table' ? 'primary' : 'default'}
+              icon={viewMode === 'table' ? <AppstoreOutlined /> : <UnorderedListOutlined />}
+              onClick={() => setViewMode(viewMode === 'table' ? 'card' : 'table')}
+            >
+              {viewMode === 'table' ? 'Dạng thẻ' : 'Dạng bảng'}
+            </Button>
+            <Button icon={<ReloadOutlined />} onClick={() => { fetchProjects(); fetchSummary() }}>
+              Tải lại
+            </Button>
+            {canCreateProject && (
               <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
                 Thêm dự án
               </Button>
             )}
           </Space>
+          )
         }
       >
-        {/* KPI */}
-        {isMobile ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 14 }}>
-            {[
-              { title: 'Tổng', value: kpi?.total_projects ?? '—', icon: ProjectOutlined, color: '#1677ff', type: 'all', active: !filters.status && !filters.behind_schedule },
-              { title: 'Kế hoạch', value: kpi?.by_status?.planning ?? 0, icon: FundProjectionScreenOutlined, color: '#722ed1', type: 'planning', active: filters.status === 'planning' },
-              { title: 'Đang làm', value: kpi?.in_progress ?? '—', icon: SyncOutlined, color: '#1890ff', type: 'in_progress', active: filters.status === 'in_progress' },
-              { title: 'Đã đóng', value: kpi?.by_status?.closed ?? 0, icon: CloseCircleOutlined, color: '#8c8c8c', type: 'closed', active: filters.status === 'closed' },
-              { title: 'Chờ NT', value: kpi?.by_status?.pending_acceptance ?? 0, icon: ClockCircleOutlined, color: '#faad14', type: 'pending_acceptance', active: filters.status === 'pending_acceptance' },
-              { title: 'Đã NT', value: kpi?.by_status?.accepted ?? 0, icon: CheckCircleOutlined, color: '#52c41a', type: 'accepted', active: filters.status === 'accepted' },
-            ].map(({ title, value, icon, color, type, active }) => (
-              <StatCard
-                key={type}
-                title={title}
-                value={value}
-                icon={icon}
-                color={color}
-                loading={summaryLoading}
-                active={active}
-                compact
-                onClick={() => handleStatCardClick(type)}
-              />
-            ))}
-          </div>
-        ) : (
+        {/* KPI — desktop */}
+        {!isMobile && (
         <Row
           gutter={[12, 12]}
           style={{ marginBottom: 20, flexWrap: 'nowrap', overflowX: 'auto' }}
@@ -1447,7 +1507,8 @@ const Projects = () => {
         </Row>
         )}
 
-        {/* Filter inline */}
+        {/* Filter inline — desktop */}
+        {!isMobile && (
         <Row gutter={[12, 8]} style={{ marginBottom: 16 }} align="middle">
           <Col xs={24} sm={12} md={8}>
             <Input
@@ -1484,10 +1545,7 @@ const Projects = () => {
                 setFilters((f) => ({ ...f, year: v ?? null }))
                 setPagination((p) => ({ ...p, current: 1 }))
               }}
-              options={Array.from({ length: 5 }, (_, i) => {
-                const y = currentYear - 1 + i
-                return { value: y, label: String(y) }
-              })}
+              options={yearFilterOptions}
             />
           </Col>
           <Col xs={12} sm={8} md={4}>
@@ -1512,17 +1570,18 @@ const Projects = () => {
             </Text>
           </Col>
         </Row>
+        )}
 
         {/* Card Grid View */}
         {viewMode === 'card' ? (
           loading ? (
             isMobile ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="pl-mobile-list-wrap" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {[1, 2, 3].map((i) => (
                   <Card
                     key={i}
                     loading
-                    style={{ borderRadius: 14, borderLeft: '5px solid #d9d9d9' }}
+                    style={{ borderRadius: 12, borderLeft: '4px solid #d9d9d9' }}
                   />
                 ))}
               </div>
@@ -1542,48 +1601,75 @@ const Projects = () => {
           ) : (
             <>
               {isMobile ? (
-                mobileListView ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingBottom: 80 }}>
-                    {projects.map((project) => (
-                      <MobileProjectListRow key={project.id} project={project} />
-                    ))}
-                  </div>
-                ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingBottom: 80 }}>
-                  {projects.map((project) => (
-                    <MobileProjectCard key={project.id} project={project} />
-                  ))}
+                <div className="pl-mobile-list-wrap">
+                  {mobileListView ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {projects.map((project) => (
+                        <MobileProjectListRow key={project.id} project={project} />
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {projects.map((project) => (
+                        <MobileProjectCard key={project.id} project={project} />
+                      ))}
+                    </div>
+                  )}
+                  {total > pagination.pageSize && (
+                    <div style={{ textAlign: 'center', marginTop: 12 }}>
+                      <Space>
+                        <Button
+                          size="small"
+                          disabled={pagination.current === 1}
+                          onClick={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
+                        >
+                          Trước
+                        </Button>
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          {pagination.current}/{Math.ceil(total / pagination.pageSize)}
+                        </Text>
+                        <Button
+                          size="small"
+                          disabled={pagination.current >= Math.ceil(total / pagination.pageSize)}
+                          onClick={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
+                        >
+                          Sau
+                        </Button>
+                      </Space>
+                    </div>
+                  )}
                 </div>
-                )
               ) : (
-                <Row gutter={[16, 16]}>
-                  {projects.map((project) => (
-                    <Col key={project.id} xs={24} sm={12} lg={8}>
-                      <ProjectCard project={project} />
-                    </Col>
-                  ))}
-                </Row>
-              )}
-              {total > pagination.pageSize && (
-                <div style={{ textAlign: 'right', marginTop: 16 }}>
-                  <Space>
-                    <Button
-                      disabled={pagination.current === 1}
-                      onClick={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
-                    >
-                      Trước
-                    </Button>
-                    <Text type="secondary">
-                      Trang {pagination.current} / {Math.ceil(total / pagination.pageSize)}
-                    </Text>
-                    <Button
-                      disabled={pagination.current >= Math.ceil(total / pagination.pageSize)}
-                      onClick={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
-                    >
-                      Sau
-                    </Button>
-                  </Space>
-                </div>
+                <>
+                  <Row gutter={[16, 16]}>
+                    {projects.map((project) => (
+                      <Col key={project.id} xs={24} sm={12} lg={8}>
+                        <ProjectCard project={project} />
+                      </Col>
+                    ))}
+                  </Row>
+                  {total > pagination.pageSize && (
+                    <div style={{ textAlign: 'right', marginTop: 16 }}>
+                      <Space>
+                        <Button
+                          disabled={pagination.current === 1}
+                          onClick={() => setPagination((p) => ({ ...p, current: p.current - 1 }))}
+                        >
+                          Trước
+                        </Button>
+                        <Text type="secondary">
+                          Trang {pagination.current} / {Math.ceil(total / pagination.pageSize)}
+                        </Text>
+                        <Button
+                          disabled={pagination.current >= Math.ceil(total / pagination.pageSize)}
+                          onClick={() => setPagination((p) => ({ ...p, current: p.current + 1 }))}
+                        >
+                          Sau
+                        </Button>
+                      </Space>
+                    </div>
+                  )}
+                </>
               )}
             </>
           )
@@ -1610,8 +1696,16 @@ const Projects = () => {
         )}
       </Card>
 
+      {isMobile && canCreateProject && (
+        <button type="button" className="mpm-fab" onClick={handleAdd}>
+          <PlusOutlined />
+          <span>Thêm dự án</span>
+        </button>
+      )}
+
       {/* Form Drawer — đồng bộ kiểu thao tác với trang Sửa chữa */}
       <Drawer
+        className={isMobile ? 'project-mobile-form-drawer' : undefined}
         title={editingProject ? 'Cập nhật dự án' : 'Thêm dự án mới'}
         open={modalVisible}
         onClose={() => {
@@ -1621,7 +1715,9 @@ const Projects = () => {
           resetBuildingPicker()
           resetModalState()
         }}
-        width="min(720px, 96vw)"
+        placement={isMobile ? 'bottom' : 'right'}
+        height={isMobile ? '94%' : undefined}
+        width={isMobile ? '100%' : 'min(720px, 96vw)'}
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
@@ -1644,12 +1740,12 @@ const Projects = () => {
       >
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
           <Row gutter={16}>
-            <Col span={12}>
+            <Col span={isMobile ? 24 : 12}>
               <Form.Item name="code" label="Mã dự án" rules={[{ required: true, message: 'Nhập mã dự án' }]}>
                 <Input placeholder="VD: DA-2026-001" />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col span={isMobile ? 24 : 12}>
               <Form.Item name="name" label="Tên dự án" rules={[{ required: true, message: 'Nhập tên dự án' }]}>
                 <Input placeholder="Tên công trình dự án" />
               </Form.Item>
@@ -1680,12 +1776,12 @@ const Projects = () => {
           </Form.Item>
 
           <Row gutter={16}>
-            <Col span={12}>
+            <Col span={isMobile ? 24 : 12}>
               <Form.Item name="contact_person" label="Người liên hệ">
                 <Input placeholder="Nhập tên người liên hệ" />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col span={isMobile ? 24 : 12}>
               <Form.Item name="contact_phone" label="Số điện thoại">
                 <Input placeholder="Nhập số điện thoại" />
               </Form.Item>
@@ -1693,12 +1789,12 @@ const Projects = () => {
           </Row>
 
           <Row gutter={16}>
-            <Col span={12}>
+            <Col span={isMobile ? 24 : 12}>
               <Form.Item name="start_date" label="Ngày bắt đầu">
                 <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col span={isMobile ? 24 : 12}>
               <Form.Item name="planned_end_date" label="Ngày kết thúc dự kiến">
                 <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
               </Form.Item>
@@ -1706,12 +1802,12 @@ const Projects = () => {
           </Row>
 
           <Row gutter={16}>
-            <Col span={12}>
+            <Col span={isMobile ? 24 : 12}>
               <Form.Item name="status" label="Trạng thái">
                 <Select options={PROJECT_STATUS_OPTIONS} />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col span={isMobile ? 24 : 12}>
               <Form.Item name="project_manager" label="Quản lý dự án">
                 <Select
                   placeholder="Chọn người quản lý"
@@ -1802,6 +1898,7 @@ const Projects = () => {
       />
 
       <Drawer
+        className={isMobile ? 'project-mobile-form-drawer' : undefined}
         title={
           documentsModalProject
             ? `Tài liệu — ${documentsModalProject.name}`
@@ -1812,7 +1909,9 @@ const Projects = () => {
           setDocumentsModalProject(null)
           setProjectDocuments([])
         }}
-        width="min(720px, 96vw)"
+        placement={isMobile ? 'bottom' : 'right'}
+        height={isMobile ? '88%' : undefined}
+        width={isMobile ? '100%' : 'min(720px, 96vw)'}
         destroyOnClose
         footer={
           <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>

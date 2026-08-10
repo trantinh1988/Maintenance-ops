@@ -69,20 +69,23 @@ const ConstructionWorkViewModal = ({
 
   return (
     <Drawer
-      className="construction-work-detail-drawer"
+      className={`construction-work-detail-drawer${isMobile ? ' project-mobile-form-drawer' : ''}`}
       title="Chi tiết Công việc Thi công"
       open={open}
       onClose={onClose}
       destroyOnClose
+      placement={isMobile ? 'bottom' : 'right'}
+      height={isMobile ? '94%' : undefined}
       width={isMobile ? '100%' : 'min(720px, 96vw)'}
       extra={
         canShowEdit && viewingWork ? (
           <Button
             type="primary"
+            size={isMobile ? 'small' : 'middle'}
             icon={<EditOutlined />}
             onClick={() => onEdit?.(viewingWork)}
           >
-            Sửa
+            {isMobile ? '' : 'Sửa'}
           </Button>
         ) : null
       }

@@ -379,7 +379,7 @@ const ProjectWorkspace = ({
               <Button size="small" icon={<ShrinkOutlined />} onClick={collapseAll}>
                 Thu gọn
               </Button>
-              <Tooltip title="Mặc định: So với lịch + Đường găng. Bật để hiện Δ, CTP, FT, FTD và thêm công việc con.">
+              <Tooltip title="Bật để hiện So với lịch, Đường găng, Δ, CTP, FT, FTD và thêm công việc con.">
                 <Checkbox
                   checked={showAdvancedMetrics}
                   onChange={(e) => {

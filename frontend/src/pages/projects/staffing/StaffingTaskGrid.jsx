@@ -507,7 +507,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     </Modal>
   )
 
-  // ─── Mobile layout ────────────────────────────────────────────
+  // ─── Mobile layout (synced date scroll) ─────────────────────
   if (isMobile) {
     return (
       <div className="staffing-mobile-grid">
@@ -522,7 +522,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
               ) : null}
             </div>
             <div className="staffing-grid-meta" style={{ marginTop: 2 }}>
-              Click ô: F/S/C · Click ngày: gắn OT
+              Chạm ô: F/S/C · Chạm OT: gắn ngoài giờ · Vuốt ngang để xem ngày
             </div>
           </div>
           {canEdit && (
@@ -539,59 +539,71 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
           <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
         ) : (
           <>
-            <div className="staffing-mobile-ot-row">
-              {dateColumns.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  className={`staffing-date-ot-chip${formatOtBadge(overtimeNotes, d) ? ' is-ot' : ''}`}
-                  onClick={() => openOtModal(d)}
-                  disabled={!canEdit && !formatOtBadge(overtimeNotes, d)}
-                >
-                  <span>{fmtDayHeader(d)}</span>
-                  <span>{formatOtBadge(overtimeNotes, d) || 'OT+'}</span>
-                </button>
-              ))}
-            </div>
-            {rowUserIds.map((userId) => (
-              <div key={userId} className="staffing-mobile-user-row">
-                <div className="staffing-mobile-user-name">
-                  <span>{displayUserName(userId)}</span>
-                  {canEdit && (
-                    <Popconfirm
-                      title="Xóa nhân sự khỏi công việc?"
-                      onConfirm={() => removeUserFromGrid(userId)}
-                      okText="Xóa" cancelText="Hủy"
-                    >
-                      <Button type="text" danger size="small" icon={<DeleteOutlined />} />
-                    </Popconfirm>
-                  )}
+            <div className="staffing-mobile-synced">
+              <div className="staffing-mobile-synced__names">
+                <div className="staffing-mobile-synced__name-cell staffing-mobile-synced__name-cell--ot">
+                  OT / Ngày
                 </div>
-                <div className="staffing-mobile-dates-scroll">
-                  {dateColumns.map((d) => (
-                    <div key={d} className="staffing-date-chip staffing-date-chip--shift">
-                      <span className="staffing-date-chip-day">{fmtDayHeader(d)}</span>
-                      {renderShiftButton(userId, d)}
-                    </div>
-                  ))}
+                {rowUserIds.map((userId) => (
+                  <div key={userId} className="staffing-mobile-synced__name-cell">
+                    <span>{displayUserName(userId)}</span>
+                    {canEdit && (
+                      <Popconfirm
+                        title="Xóa nhân sự khỏi công việc?"
+                        onConfirm={() => removeUserFromGrid(userId)}
+                        okText="Xóa"
+                        cancelText="Hủy"
+                      >
+                        <Button type="text" danger size="small" icon={<DeleteOutlined />} />
+                      </Popconfirm>
+                    )}
+                  </div>
+                ))}
+                <div className="staffing-mobile-synced__name-cell staffing-mobile-synced__name-cell--total">
+                  <strong>Tổng NS/NC</strong>
                 </div>
               </div>
-            ))}
-
-            <div className="staffing-mobile-user-row staffing-mobile-totals-row">
-              <div className="staffing-mobile-user-name"><strong>Tổng NS/NC</strong></div>
-              <div className="staffing-mobile-dates-scroll">
-                {dateColumns.map((d) => (
-                  <span
-                    key={d}
-                    className={`staffing-date-chip total${(dailyTotals[d]?.headcount || 0) > 0 ? ' has-staff' : ''}`}
-                  >
-                    <span className="staffing-date-chip-day">{fmtDayHeader(d)}</span>
-                    <span className="staffing-date-chip-mark">
-                      {dailyTotals[d]?.headcount || 0}/{dailyTotals[d]?.personDays || 0}
-                    </span>
-                  </span>
-                ))}
+              <div className="staffing-mobile-synced__scroll">
+                <div
+                  className="staffing-mobile-synced__dates-inner"
+                  style={{ minWidth: Math.max(dateColumns.length * 56, 200) }}
+                >
+                  <div className="staffing-mobile-synced__ot-row">
+                    {dateColumns.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        className={`staffing-date-ot-chip${formatOtBadge(overtimeNotes, d) ? ' is-ot' : ''}`}
+                        onClick={() => openOtModal(d)}
+                        disabled={!canEdit && !formatOtBadge(overtimeNotes, d)}
+                      >
+                        <span>{fmtDayHeader(d)}</span>
+                        <span>{formatOtBadge(overtimeNotes, d) || 'OT+'}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {rowUserIds.map((userId) => (
+                    <div key={userId} className="staffing-mobile-synced__shift-row">
+                      {dateColumns.map((d) => (
+                        <div key={d} className="staffing-date-chip staffing-date-chip--shift">
+                          {renderShiftButton(userId, d)}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                  <div className="staffing-mobile-synced__shift-row staffing-mobile-synced__totals-row">
+                    {dateColumns.map((d) => (
+                      <span
+                        key={d}
+                        className={`staffing-date-chip total${(dailyTotals[d]?.headcount || 0) > 0 ? ' has-staff' : ''}`}
+                      >
+                        <span className="staffing-date-chip-mark">
+                          {dailyTotals[d]?.headcount || 0}/{dailyTotals[d]?.personDays || 0}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
 

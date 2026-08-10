@@ -1,4 +1,4 @@
-import { Button, Select, Tooltip } from 'antd'
+import { Button, Dropdown, Select } from 'antd'
 import {
   PlusOutlined,
   ReloadOutlined,
@@ -7,6 +7,9 @@ import {
   FilePdfOutlined,
   AppstoreOutlined,
   UnorderedListOutlined,
+  MoreOutlined,
+  SearchOutlined,
+  CloseOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 
@@ -24,6 +27,9 @@ const ConstructionWorkToolbar = ({
   isMobile = false,
   mobileListView = true,
   onToggleMobileListView,
+  showSearch = false,
+  onToggleSearch,
+  searchActive = false,
 }) => {
   const currentYear = dayjs().year()
   const fromApi = Array.isArray(operatingYearsList) ? operatingYearsList : []
@@ -34,47 +40,71 @@ const ConstructionWorkToolbar = ({
     .map((y) => ({ label: String(y), value: y }))
 
   if (isMobile) {
+    const overflowItems = [
+      {
+        key: 'refresh',
+        icon: <ReloadOutlined />,
+        label: 'Làm mới',
+        onClick: onRefresh,
+      },
+      {
+        key: 'view',
+        icon: mobileListView ? <AppstoreOutlined /> : <UnorderedListOutlined />,
+        label: mobileListView ? 'Dạng thẻ' : 'Dạng danh sách',
+        onClick: onToggleMobileListView,
+      },
+      {
+        key: 'print',
+        icon: <PrinterOutlined />,
+        label: 'In',
+        onClick: onPrint,
+      },
+      {
+        key: 'excel',
+        icon: <FileExcelOutlined />,
+        label: 'Xuất Excel',
+        onClick: onExportExcel,
+      },
+      {
+        key: 'pdf',
+        icon: <FilePdfOutlined />,
+        label: 'Xuất PDF',
+        onClick: onExportPDF,
+      },
+      ...(canCreate
+        ? [{
+            key: 'add',
+            icon: <PlusOutlined />,
+            label: 'Thêm công việc thi công',
+            onClick: onAdd,
+          }]
+        : []),
+    ]
+
     return (
-      <div className="cw-toolbar-mobile">
-        <div className="cw-toolbar-mobile-left">
+      <div className="cw-toolbar-mobile cw-compact-bar">
+        <div className="cw-compact-bar__left">
           <Select
             value={activeOperatingYear}
             onChange={onOperatingYearChange}
-            style={{ width: 88 }}
+            style={{ width: 84 }}
             size="small"
             options={yearOptions}
+            popupMatchSelectWidth={false}
           />
-          <Tooltip title={mobileListView ? 'Chuyển dạng thẻ' : 'Chuyển dạng danh sách'}>
-            <Button
-              size="small"
-              type="text"
-              icon={mobileListView ? <AppstoreOutlined /> : <UnorderedListOutlined />}
-              onClick={onToggleMobileListView}
-            />
-          </Tooltip>
-          <Tooltip title="Làm mới">
-            <Button size="small" type="text" icon={<ReloadOutlined />} onClick={onRefresh} />
-          </Tooltip>
         </div>
-        <div className="cw-toolbar-mobile-right">
-          <Tooltip title="Xuất Excel">
-            <Button
-              size="small"
-              type="text"
-              icon={<FileExcelOutlined />}
-              onClick={onExportExcel}
-              loading={exportLoading}
-            />
-          </Tooltip>
-          <Tooltip title="Xuất PDF">
-            <Button
-              size="small"
-              type="text"
-              icon={<FilePdfOutlined />}
-              onClick={onExportPDF}
-              loading={exportLoading}
-            />
-          </Tooltip>
+        <div className="cw-compact-bar__actions">
+          <Button
+            type="text"
+            size="small"
+            className={showSearch || searchActive ? 'is-active' : undefined}
+            icon={showSearch ? <CloseOutlined /> : <SearchOutlined />}
+            onClick={onToggleSearch}
+            aria-label="Tìm kiếm / bộ lọc"
+          />
+          <Dropdown menu={{ items: overflowItems }} trigger={['click']} placement="bottomRight">
+            <Button type="text" size="small" icon={<MoreOutlined />} aria-label="Thêm tùy chọn" />
+          </Dropdown>
         </div>
       </div>
     )
