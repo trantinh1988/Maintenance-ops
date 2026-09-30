@@ -42,7 +42,7 @@ class Command(BaseCommand):
         db_config = settings.DATABASES['default']
         db_engine = db_config['ENGINE']
 
-        if db_engine == 'django.db.backends.mysql':
+        if 'mysql' in db_engine:
             self.export_mysql(db_config, output_file, include_structure, no_data)
         elif db_engine == 'django.db.backends.sqlite3':
             self.export_sqlite(db_config, output_file, include_structure, no_data)

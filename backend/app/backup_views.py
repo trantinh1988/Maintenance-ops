@@ -2,6 +2,7 @@
 Backup Views - Sao lưu và khôi phục dữ liệu
 """
 import os
+import re
 import zipfile
 import json
 import traceback
@@ -12,6 +13,7 @@ import shutil
 import threading
 from datetime import datetime
 from django.conf import settings
+from django.utils import timezone
 from django.http import FileResponse, StreamingHttpResponse
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -74,30 +76,319 @@ def _mysql_base_args(host, port, user):
     ]
 
 
-def _mysql_recreate_empty_database(db_host, db_port, db_user, db_password, db_name):
+_MYSQL_IDENT = re.compile(r'^[A-Za-z0-9_]+$')
+_SQL_DUMP_MARKERS = ('create table', 'insert into', 'drop table', 'mysqldump')
+_SQL_FORBIDDEN = ('into outfile', 'into dumpfile', 'load_file(', 'load data ')
+
+
+class SqlDumpRejected(ValueError):
+    """Dump chứa câu lệnh không được phép khi import."""
+
+
+def _assert_mysql_ident(name):
+    text = str(name)
+    if not _MYSQL_IDENT.match(text):
+        raise ValueError('Tên database không hợp lệ')
+    return text
+
+
+def _backup_storage_dir():
+    return os.path.join(str(settings.MEDIA_ROOT), 'backups')
+
+
+def _validate_sql_dump(sql_path):
+    """Đọc file SQL trước khi import: không rỗng, có cấu trúc dump, không có outfile/load_file."""
+    if not sql_path or not os.path.isfile(sql_path):
+        raise ValueError('Không tìm thấy file SQL')
+    if os.path.getsize(sql_path) <= 0:
+        raise ValueError('File SQL rỗng')
+
+    found_marker = False
+    with open(sql_path, 'r', encoding='utf-8', errors='replace') as handle:
+        head = handle.read(256 * 1024)
+        if '\x00' in head[:512]:
+            raise ValueError('File SQL không phải văn bản hợp lệ')
+        lowered_head = head.lower()
+        found_marker = any(marker in lowered_head for marker in _SQL_DUMP_MARKERS)
+        handle.seek(0)
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            lowered = chunk.lower()
+            for forbidden in _SQL_FORBIDDEN:
+                if forbidden in lowered:
+                    raise SqlDumpRejected('File SQL chứa câu lệnh không được phép khi khôi phục')
+            if not found_marker and any(marker in lowered for marker in _SQL_DUMP_MARKERS):
+                found_marker = True
+    if not found_marker:
+        raise ValueError('File SQL không có cấu trúc dump MySQL hợp lệ')
+
+
+def _iter_disk_backup_files(backup_dir=None):
+    """Quét media/backups/*.zip và *.sql, không phụ thuộc bảng backups."""
+    backup_dir = backup_dir or _backup_storage_dir()
+    if not os.path.isdir(backup_dir):
+        return []
+    found = []
+    for name in os.listdir(backup_dir):
+        if name.startswith('.'):
+            continue
+        ext = os.path.splitext(name)[1].lower()
+        if ext not in ('.zip', '.sql'):
+            continue
+        path = os.path.join(backup_dir, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            found.append({
+                'filename': name,
+                'file_path': path,
+                'file_size': os.path.getsize(path),
+                'mtime': os.path.getmtime(path),
+            })
+        except OSError:
+            logger.warning('[BACKUP] Cannot stat %s', path)
+    found.sort(key=lambda item: item['mtime'], reverse=True)
+    return found
+
+
+def _serialize_disk_only(files):
+    rows = []
+    for item in files:
+        created = datetime.fromtimestamp(item['mtime'], tz=timezone.get_current_timezone()).isoformat()
+        rows.append({
+            'id': None,
+            'filename': item['filename'],
+            'file_path': item['file_path'],
+            'file_size': item['file_size'],
+            'status': 'completed',
+            'description': 'File trên đĩa (media/backups) — cơ sở dữ liệu chưa có bản ghi',
+            'created_by': None,
+            'schedule': None,
+            'created_at': created,
+            'updated_at': created,
+            'source': 'disk',
+        })
+    return rows
+
+
+def _merge_db_and_disk():
     """
-    Drop + recreate DB so restore không để lại bảng mới hơn bản backup
-    (mysqldump --add-drop-table chỉ DROP bảng có trong dump).
+    Danh sách backup = bản ghi DB + file .zip/.sql trên đĩa.
+    Khi bảng backups trống sau reset, file trên đĩa được đăng ký lại để UI không còn 0 B.
+    """
+    disk_files = _iter_disk_backup_files()
+    try:
+        existing = list(Backup.objects.all())
+    except Exception:
+        logger.exception('[BACKUP] DB unavailable while listing; returning disk scan')
+        return _serialize_disk_only(disk_files)
+
+    by_name = {}
+    for obj in existing:
+        if obj.filename and obj.filename not in by_name:
+            by_name[obj.filename] = obj
+
+    for item in disk_files:
+        obj = by_name.get(item['filename'])
+        if obj is None:
+            norm = os.path.normcase(os.path.normpath(item['file_path']))
+            obj = next(
+                (
+                    row for row in existing
+                    if row.file_path and os.path.normcase(os.path.normpath(row.file_path)) == norm
+                ),
+                None,
+            )
+        if obj is None:
+            try:
+                obj = Backup.objects.create(
+                    filename=item['filename'],
+                    file_path=item['file_path'],
+                    file_size=item['file_size'],
+                    status='completed',
+                    description='Đồng bộ từ thư mục media/backups',
+                )
+                mtime = datetime.fromtimestamp(item['mtime'], tz=timezone.get_current_timezone())
+                Backup.objects.filter(pk=obj.pk).update(created_at=mtime, updated_at=mtime)
+                existing.append(obj)
+                by_name[item['filename']] = obj
+            except Exception:
+                logger.exception('[BACKUP] Could not register disk file %s', item['filename'])
+            continue
+
+        changed = []
+        if obj.file_path != item['file_path']:
+            obj.file_path = item['file_path']
+            changed.append('file_path')
+        if obj.file_size != item['file_size']:
+            obj.file_size = item['file_size']
+            changed.append('file_size')
+        if obj.status != 'completed':
+            obj.status = 'completed'
+            changed.append('status')
+        if changed:
+            try:
+                obj.save(update_fields=changed)
+            except Exception:
+                logger.exception('[BACKUP] Could not refresh metadata for %s', item['filename'])
+
+    try:
+        data = list(BackupSerializer(Backup.objects.all().order_by('-created_at'), many=True).data)
+    except Exception:
+        logger.exception('[BACKUP] Serialize failed; returning disk scan')
+        return _serialize_disk_only(disk_files)
+
+    known = {row.get('filename') for row in data}
+    extras = [item for item in disk_files if item['filename'] not in known]
+    if extras:
+        data.extend(_serialize_disk_only(extras))
+    return data
+
+
+def _mysql_drop_all_tables(db_host, db_port, db_user, db_password, db_name):
+    """
+    Xóa toàn bộ bảng/view trong database hiện tại.
+    User ứng dụng không có quyền DROP DATABASE / CREATE DATABASE.
     """
     from django.db import connections
 
+    db_name = _assert_mysql_ident(db_name)
     connections.close_all()
-    recreate_cmd = _mysql_base_args(db_host, db_port, db_user) + [
+    list_cmd = _mysql_base_args(db_host, db_port, db_user) + [
+        '--batch', '--skip-column-names', db_name,
         '-e',
-        (
-            f'DROP DATABASE IF EXISTS `{db_name}`; '
-            f'CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'
-        ),
+        'SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = DATABASE()',
     ]
-    result = subprocess.run(
-        recreate_cmd,
+    listed = subprocess.run(
+        list_cmd,
+        env=_mysql_subprocess_env(db_password),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if listed.returncode != 0:
+        raise RuntimeError(f'Failed to list tables in `{db_name}`: {listed.stderr}')
+
+    tables, views = [], []
+    for line in listed.stdout.splitlines():
+        parts = line.split('\t')
+        if len(parts) < 2 or not _MYSQL_IDENT.match(parts[0]):
+            continue
+        if parts[1].upper() == 'VIEW':
+            views.append(parts[0])
+        else:
+            tables.append(parts[0])
+    if not tables and not views:
+        logger.info('[RESTORE] Database `%s` already has no tables', db_name)
+        return
+
+    statements = ['SET FOREIGN_KEY_CHECKS=0']
+    if views:
+        statements.append('DROP VIEW IF EXISTS ' + ', '.join(f'`{name}`' for name in views))
+    if tables:
+        statements.append('DROP TABLE IF EXISTS ' + ', '.join(f'`{name}`' for name in tables))
+    statements.append('SET FOREIGN_KEY_CHECKS=1')
+    drop_cmd = _mysql_base_args(db_host, db_port, db_user) + [
+        db_name, '-e', '; '.join(statements) + ';',
+    ]
+    dropped = subprocess.run(
+        drop_cmd,
         env=_mysql_subprocess_env(db_password),
         stderr=subprocess.PIPE,
         text=True,
     )
+    if dropped.returncode != 0:
+        raise RuntimeError(f'Failed to drop tables in `{db_name}`: {dropped.stderr}')
+    logger.info('[RESTORE] Dropped %s tables and %s views in `%s`', len(tables), len(views), db_name)
+
+
+def _snapshot_mysql_to_file(db_host, db_port, db_user, db_password, db_name):
+    """Lưu bản SQL hiện tại ra media/backups/pre_restore trước khi ghi đè. Best-effort."""
+    db_name = _assert_mysql_ident(db_name)
+    dest_dir = os.path.join(_backup_storage_dir(), 'pre_restore')
+    os.makedirs(dest_dir, exist_ok=True)
+    dest = os.path.join(dest_dir, f'pre_restore_{datetime.now().strftime("%Y%m%d_%H%M%S")}.sql')
+    dump_cmd = _mysqldump_base_args(db_host, db_port, db_user) + [
+        '--single-transaction', '--routines', '--triggers', '--add-drop-table', db_name,
+    ]
+    with open(dest, 'w', encoding='utf-8') as dump_file:
+        result = subprocess.run(
+            dump_cmd,
+            stdout=dump_file,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=_mysql_subprocess_env(db_password),
+        )
+    if result.returncode != 0 or os.path.getsize(dest) <= 0:
+        logger.warning('[RESTORE] Could not snapshot current DB: %s', (result.stderr or '').strip())
+        try:
+            os.remove(dest)
+        except OSError:
+            pass
+        return None
+    logger.info('[RESTORE] Snapshotted current DB to %s', dest)
+    return dest
+
+
+def _try_restore_mysql_sql(sql_file_path, log_prefix):
+    """
+    Validate SQL, snapshot, drop tables, import, migrate.
+    Returns ('ok', detail) | ('fallback', None) | ('error', message).
+    """
+    db_config = settings.DATABASES['default']
+    if 'mysql' not in db_config.get('ENGINE', ''):
+        return 'fallback', None
+
+    try:
+        _validate_sql_dump(sql_file_path)
+    except SqlDumpRejected as exc:
+        logger.error('%s rejected SQL dump: %s', log_prefix, exc)
+        return 'error', str(exc)
+    except ValueError as exc:
+        logger.warning('%s SQL dump not usable, fallback if JSON exists: %s', log_prefix, exc)
+        return 'fallback', None
+
+    db_name = db_config['NAME']
+    db_user = db_config['USER']
+    db_password = db_config['PASSWORD']
+    db_host = db_config.get('HOST', 'localhost')
+    db_port = db_config.get('PORT', '3306')
+
+    snapshot_path = _snapshot_mysql_to_file(db_host, db_port, db_user, db_password, db_name)
+    _mysql_drop_all_tables(db_host, db_port, db_user, db_password, db_name)
+
+    mysql_cmd = _mysql_base_args(db_host, db_port, db_user) + [db_name]
+    with open(sql_file_path, 'r', encoding='utf-8') as sql_file:
+        result = subprocess.run(
+            mysql_cmd,
+            stdin=sql_file,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=_mysql_subprocess_env(db_password),
+        )
     if result.returncode != 0:
-        raise RuntimeError(f'Failed to recreate database `{db_name}`: {result.stderr}')
-    logger.info(f'[RESTORE] Recreated empty database `{db_name}` before SQL import')
+        logger.error('%s MySQL import failed: %s', log_prefix, (result.stderr or '').strip())
+        return (
+            'error',
+            'Import SQL thất bại sau khi đã xóa dữ liệu hiện tại. '
+            'Nếu có snapshot, file nằm trong media/backups/pre_restore.',
+        )
+
+    migrated, migrate_err = _post_mysql_restore_migrate(log_prefix)
+    detail = 'Khôi phục database MySQL thành công.'
+    if snapshot_path:
+        detail += f' Bản sao trước khi ghi đè: {snapshot_path}.'
+    if migrated:
+        detail += ' Đã chạy migrate để cập nhật schema.'
+    else:
+        detail += (
+            f' Cảnh báo: migrate thất bại ({migrate_err}). '
+            'Chạy: docker compose exec backend python manage.py migrate'
+        )
+    logger.info('%s MySQL restore finished', log_prefix)
+    return 'ok', detail
 
 
 def _post_mysql_restore_migrate(log_prefix='[RESTORE]'):
@@ -182,7 +473,7 @@ def _run_backup_sync(backup_id, storage_path):
                 if os.path.exists(db_path):
                     zipf.write(db_path, 'database.sqlite3')
                     logger.info(f"[BACKUP] ✓ Backed up SQLite database")
-            elif settings.DATABASES['default']['ENGINE'] == 'django.db.backends.mysql':
+            elif 'mysql' in settings.DATABASES['default'].get('ENGINE', ''):
                 try:
                     db_config = settings.DATABASES['default']
                     db_name, db_user, db_password = db_config['NAME'], db_config['USER'], db_config['PASSWORD']
@@ -311,8 +602,7 @@ class BackupViewSet(viewsets.ModelViewSet):
             logger.error(f"[BACKUP TEST] Error: {str(e)}\n{error_trace}")
             return Response({
                 'status': 'error',
-                'error': str(e),
-                'traceback': error_trace
+                'detail': 'Không kiểm tra được backup.',
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     def get_queryset(self):
@@ -324,18 +614,19 @@ class BackupViewSet(viewsets.ModelViewSet):
             return Backup.objects.none()
     
     def list(self, request, *args, **kwargs):
+        logger.info('[BACKUP] Listing backups - User: %s', request.user)
         try:
-            logger.info(f"[BACKUP] Listing backups - User: {request.user}")
-            queryset = self.get_queryset()
-            serializer = self.get_serializer(queryset, many=True)
-            return Response(serializer.data, status=status.HTTP_200_OK)
-        except Exception as e:
-            error_trace = traceback.format_exc()
-            logger.error(f"[BACKUP] Error listing backups: {str(e)}\n{error_trace}")
-            return Response(
-                {'detail': f'Lỗi khi tải danh sách backup: {str(e)}', 'traceback': error_trace if settings.DEBUG else None},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            return Response(_merge_db_and_disk(), status=status.HTTP_200_OK)
+        except Exception:
+            logger.exception('[BACKUP] Error listing backups')
+            try:
+                return Response(_serialize_disk_only(_iter_disk_backup_files()), status=status.HTTP_200_OK)
+            except Exception:
+                logger.exception('[BACKUP] Disk scan failed')
+                return Response(
+                    {'detail': 'Không tải được danh sách backup. Vui lòng thử lại sau.'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
     
     @action(detail=False, methods=['post'])
     def create_backup(self, request):
@@ -361,7 +652,7 @@ class BackupViewSet(viewsets.ModelViewSet):
         except Exception as e:
             logger.error(f"Error creating backup: {str(e)}\n{traceback.format_exc()}")
             return Response(
-                {'detail': f'Lỗi khi tạo backup: {str(e)}'},
+                {'detail': 'Không tạo được backup. Vui lòng thử lại sau.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -385,6 +676,17 @@ class BackupViewSet(viewsets.ModelViewSet):
                 return Response(
                     {'detail': 'File backup không tồn tại'},
                     status=status.HTTP_404_NOT_FOUND
+                )
+
+            if backup.file_path.lower().endswith('.sql'):
+                outcome, detail = _try_restore_mysql_sql(backup.file_path, '[RESTORE]')
+                if outcome == 'ok':
+                    return Response({'detail': detail}, status=status.HTTP_200_OK)
+                if outcome == 'error':
+                    return Response({'detail': detail}, status=status.HTTP_400_BAD_REQUEST)
+                return Response(
+                    {'detail': 'Không khôi phục được file SQL.'},
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
             
             # Tạo thư mục temp để giải nén file JSON
@@ -420,105 +722,22 @@ class BackupViewSet(viewsets.ModelViewSet):
                             }, status=status.HTTP_200_OK)
                     
                     # Restore MySQL database nếu có file database.sql
-                    if 'database.sql' in zipf.namelist():
-                        db_config = settings.DATABASES['default']
-                        if db_config['ENGINE'] == 'django.db.backends.mysql':
-                            logger.info(f"[RESTORE] Restoring MySQL database from backup")
-                            try:
-                                # Extract SQL file
-                                zipf.extract('database.sql', temp_dir)
-                                sql_file_path = os.path.join(temp_dir, 'database.sql')
-                                
-                                db_name = db_config['NAME']
-                                db_user = db_config['USER']
-                                db_password = db_config['PASSWORD']
-                                db_host = db_config.get('HOST', 'localhost')
-                                db_port = db_config.get('PORT', '3306')
-                                
-                                backup_db_name = f"{db_name}_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-                                
-                                # Tạo database mới và dump toàn bộ DB hiện tại vào đó (bản sao thật trước khi ghi đè)
-                                create_backup_db_cmd = _mysql_base_args(db_host, db_port, db_user) + [
-                                    '-e', f'CREATE DATABASE IF NOT EXISTS `{backup_db_name}`;'
-                                ]
-                                subprocess.run(
-                                    create_backup_db_cmd,
-                                    env=_mysql_subprocess_env(db_password),
-                                    stderr=subprocess.PIPE,
-                                    check=False
-                                )
-                                dump_current = os.path.join(temp_dir, 'current_db_dump.sql')
-                                mysqldump_cmd = _mysqldump_base_args(db_host, db_port, db_user) + [
-                                    '--single-transaction', '--routines', '--triggers', '--events',
-                                    db_name
-                                ]
-                                with open(dump_current, 'w', encoding='utf-8') as dump_file:
-                                    r = subprocess.run(
-                                        mysqldump_cmd,
-                                        stdout=dump_file,
-                                        stderr=subprocess.PIPE,
-                                        text=True,
-                                        env=_mysql_subprocess_env(db_password),
-                                    )
-                                if r.returncode == 0 and os.path.getsize(dump_current) > 0:
-                                    import_cmd = _mysql_base_args(db_host, db_port, db_user) + [backup_db_name]
-                                    with open(dump_current, 'r', encoding='utf-8') as dump_file:
-                                        subprocess.run(
-                                            import_cmd,
-                                            stdin=dump_file,
-                                            stderr=subprocess.PIPE,
-                                            text=True,
-                                            env=_mysql_subprocess_env(db_password),
-                                        )
-                                    logger.info(f"[RESTORE] Current DB dumped to {backup_db_name}")
-                                else:
-                                    logger.warning(f"[RESTORE] Could not dump current DB to {backup_db_name}: {r.stderr}")
-                                
-                                # Xóa sạch DB trước khi import để không còn bảng/schema mới hơn backup
-                                _mysql_recreate_empty_database(
-                                    db_host, db_port, db_user, db_password, db_name
-                                )
-
-                                # Restore từ SQL file (từ backup zip) vào db chính
-                                mysql_cmd = _mysql_base_args(db_host, db_port, db_user) + [db_name]
-                                
-                                with open(sql_file_path, 'r', encoding='utf-8') as sql_file:
-                                    result = subprocess.run(
-                                        mysql_cmd,
-                                        stdin=sql_file,
-                                        stderr=subprocess.PIPE,
-                                        text=True,
-                                        env=_mysql_subprocess_env(db_password),
-                                    )
-                                
-                                if result.returncode == 0:
-                                    _restore_media_from_zip(zipf)
-                                    migrated, migrate_err = _post_mysql_restore_migrate('[RESTORE]')
-                                    logger.info(f"[RESTORE] ✓ MySQL database restored successfully")
-                                    detail = (
-                                        f'Khôi phục database MySQL thành công. '
-                                        f'Database backup hiện tại: {backup_db_name}.'
-                                    )
-                                    if migrated:
-                                        detail += ' Đã chạy migrate để cập nhật schema.'
-                                    else:
-                                        detail += (
-                                            f' Cảnh báo: migrate thất bại ({migrate_err}). '
-                                            'Chạy: docker-compose exec backend python manage.py migrate'
-                                        )
-                                    return Response({'detail': detail}, status=status.HTTP_200_OK)
-                                else:
-                                    error_msg = f"MySQL restore failed: {result.stderr}"
-                                    logger.error(f"[RESTORE] {error_msg}")
-                                    # Fallback to JSON restore
-                                    logger.info(f"[RESTORE] Falling back to JSON restore")
-                            except FileNotFoundError:
-                                logger.warning("[RESTORE] mysql command not found. Falling back to JSON restore.")
-                            except Exception as e:
-                                error_msg = f"Error restoring MySQL database: {str(e)}"
-                                logger.error(f"[RESTORE] {error_msg}")
-                                # Fallback to JSON restore
-                                logger.info(f"[RESTORE] Falling back to JSON restore")
+                    if 'database.sql' in zipf.namelist() and 'mysql' in settings.DATABASES['default'].get('ENGINE', ''):
+                        logger.info('[RESTORE] Restoring MySQL database from backup')
+                        try:
+                            zipf.extract('database.sql', temp_dir)
+                            sql_file_path = os.path.join(temp_dir, 'database.sql')
+                            outcome, detail = _try_restore_mysql_sql(sql_file_path, '[RESTORE]')
+                            if outcome == 'ok':
+                                _restore_media_from_zip(zipf)
+                                return Response({'detail': detail}, status=status.HTTP_200_OK)
+                            if outcome == 'error':
+                                return Response({'detail': detail}, status=status.HTTP_400_BAD_REQUEST)
+                            logger.info('[RESTORE] Falling back to JSON restore')
+                        except FileNotFoundError:
+                            logger.warning('[RESTORE] mysql command not found. Falling back to JSON restore.')
+                        except Exception:
+                            logger.exception('[RESTORE] MySQL restore failed, falling back to JSON')
                     
                     # Restore JSON data (cho MySQL hoặc khi không có database.sqlite3 hoặc database.sql)
                     json_files = [f for f in zipf.namelist() if f.endswith('.json')]
@@ -557,6 +776,8 @@ class BackupViewSet(viewsets.ModelViewSet):
                             continue
                     
                     _restore_media_from_zip(zipf)
+                    if 'mysql' in settings.DATABASES['default'].get('ENGINE', ''):
+                        _post_mysql_restore_migrate('[RESTORE]')
                     logger.info(f"[RESTORE] ✓ Restore completed. Restored {len(restored_models)} models: {', '.join(restored_models)}")
                     return Response({
                         'detail': f'Khôi phục dữ liệu thành công. Đã khôi phục {len(restored_models)} models.',
@@ -574,7 +795,7 @@ class BackupViewSet(viewsets.ModelViewSet):
             error_trace = traceback.format_exc()
             logger.error(f"[RESTORE] Error restoring backup: {str(e)}\n{error_trace}")
             return Response(
-                {'detail': f'Lỗi khi khôi phục: {str(e)}'},
+                {'detail': 'Không khôi phục được backup. Vui lòng thử lại sau.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -614,7 +835,7 @@ class BackupViewSet(viewsets.ModelViewSet):
             
         except Exception as e:
             return Response(
-                {'detail': f'Lỗi khi tải file: {str(e)}'},
+                {'detail': 'Không tải được file backup.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -746,104 +967,22 @@ class BackupViewSet(viewsets.ModelViewSet):
                             }, status=status.HTTP_200_OK)
                     
                     # Restore MySQL database nếu có file database.sql
-                    if 'database.sql' in zipf.namelist():
-                        db_config = settings.DATABASES['default']
-                        if db_config['ENGINE'] == 'django.db.backends.mysql':
-                            logger.info(f"[RESTORE FROM FILE] Restoring MySQL database from uploaded file")
-                            try:
-                                zipf.extract('database.sql', extract_dir)
-                                sql_file_path = os.path.join(extract_dir, 'database.sql')
-                                
-                                db_name = db_config['NAME']
-                                db_user = db_config['USER']
-                                db_password = db_config['PASSWORD']
-                                db_host = db_config.get('HOST', 'localhost')
-                                db_port = db_config.get('PORT', '3306')
-                                
-                                backup_db_name = f"{db_name}_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-                                
-                                # Tạo database mới và dump toàn bộ DB hiện tại vào đó (bản sao thật trước khi ghi đè)
-                                create_backup_db_cmd = _mysql_base_args(db_host, db_port, db_user) + [
-                                    '-e', f'CREATE DATABASE IF NOT EXISTS `{backup_db_name}`;'
-                                ]
-                                subprocess.run(
-                                    create_backup_db_cmd,
-                                    env=_mysql_subprocess_env(db_password),
-                                    stderr=subprocess.PIPE,
-                                    check=False
-                                )
-                                dump_current = os.path.join(temp_dir, 'current_db_dump.sql')
-                                mysqldump_cmd = _mysqldump_base_args(db_host, db_port, db_user) + [
-                                    '--single-transaction', '--routines', '--triggers', '--events',
-                                    db_name
-                                ]
-                                with open(dump_current, 'w', encoding='utf-8') as dump_file:
-                                    r = subprocess.run(
-                                        mysqldump_cmd,
-                                        stdout=dump_file,
-                                        stderr=subprocess.PIPE,
-                                        text=True,
-                                        env=_mysql_subprocess_env(db_password),
-                                    )
-                                if r.returncode == 0 and os.path.getsize(dump_current) > 0:
-                                    import_cmd = _mysql_base_args(db_host, db_port, db_user) + [backup_db_name]
-                                    with open(dump_current, 'r', encoding='utf-8') as dump_file:
-                                        subprocess.run(
-                                            import_cmd,
-                                            stdin=dump_file,
-                                            stderr=subprocess.PIPE,
-                                            text=True,
-                                            env=_mysql_subprocess_env(db_password),
-                                        )
-                                    logger.info(f"[RESTORE FROM FILE] Current DB dumped to {backup_db_name}")
-                                else:
-                                    logger.warning(f"[RESTORE FROM FILE] Could not dump current DB to {backup_db_name}: {r.stderr}")
-                                
-                                # Xóa sạch DB trước khi import để không còn bảng/schema mới hơn backup
-                                _mysql_recreate_empty_database(
-                                    db_host, db_port, db_user, db_password, db_name
-                                )
-
-                                # Restore từ SQL file (từ backup zip) vào db chính
-                                mysql_cmd = _mysql_base_args(db_host, db_port, db_user) + [db_name]
-                                
-                                with open(sql_file_path, 'r', encoding='utf-8') as sql_file:
-                                    result = subprocess.run(
-                                        mysql_cmd,
-                                        stdin=sql_file,
-                                        stderr=subprocess.PIPE,
-                                        text=True,
-                                        env=_mysql_subprocess_env(db_password),
-                                    )
-                                
-                                if result.returncode == 0:
-                                    _restore_media_from_zip(zipf)
-                                    migrated, migrate_err = _post_mysql_restore_migrate('[RESTORE FROM FILE]')
-                                    logger.info(f"[RESTORE FROM FILE] ✓ MySQL database restored successfully")
-                                    detail = (
-                                        f'Khôi phục database MySQL thành công. '
-                                        f'Database backup hiện tại: {backup_db_name}.'
-                                    )
-                                    if migrated:
-                                        detail += ' Đã chạy migrate để cập nhật schema.'
-                                    else:
-                                        detail += (
-                                            f' Cảnh báo: migrate thất bại ({migrate_err}). '
-                                            'Chạy: docker-compose exec backend python manage.py migrate'
-                                        )
-                                    return Response({'detail': detail}, status=status.HTTP_200_OK)
-                                else:
-                                    error_msg = f"MySQL restore failed: {result.stderr}"
-                                    logger.error(f"[RESTORE FROM FILE] {error_msg}")
-                                    # Fallback to JSON restore
-                                    logger.info(f"[RESTORE FROM FILE] Falling back to JSON restore")
-                            except FileNotFoundError:
-                                logger.warning("[RESTORE FROM FILE] mysql command not found. Falling back to JSON restore.")
-                            except Exception as e:
-                                error_msg = f"Error restoring MySQL database: {str(e)}"
-                                logger.error(f"[RESTORE FROM FILE] {error_msg}")
-                                # Fallback to JSON restore
-                                logger.info(f"[RESTORE FROM FILE] Falling back to JSON restore")
+                    if 'database.sql' in zipf.namelist() and 'mysql' in settings.DATABASES['default'].get('ENGINE', ''):
+                        logger.info('[RESTORE FROM FILE] Restoring MySQL database from uploaded file')
+                        try:
+                            zipf.extract('database.sql', extract_dir)
+                            sql_file_path = os.path.join(extract_dir, 'database.sql')
+                            outcome, detail = _try_restore_mysql_sql(sql_file_path, '[RESTORE FROM FILE]')
+                            if outcome == 'ok':
+                                _restore_media_from_zip(zipf)
+                                return Response({'detail': detail}, status=status.HTTP_200_OK)
+                            if outcome == 'error':
+                                return Response({'detail': detail}, status=status.HTTP_400_BAD_REQUEST)
+                            logger.info('[RESTORE FROM FILE] Falling back to JSON restore')
+                        except FileNotFoundError:
+                            logger.warning('[RESTORE FROM FILE] mysql command not found. Falling back to JSON restore.')
+                        except Exception:
+                            logger.exception('[RESTORE FROM FILE] MySQL restore failed, falling back to JSON')
                     
                     # Restore JSON data (cho MySQL hoặc khi không có database.sqlite3 hoặc database.sql)
                     json_files = [f for f in zipf.namelist() if f.endswith('.json')]
@@ -883,6 +1022,8 @@ class BackupViewSet(viewsets.ModelViewSet):
                             continue
                 
                     _restore_media_from_zip(zipf)
+                    if 'mysql' in settings.DATABASES['default'].get('ENGINE', ''):
+                        _post_mysql_restore_migrate('[RESTORE FROM FILE]')
                     logger.info(f"[RESTORE FROM FILE] ✓ Restore completed. Restored {len(restored_models)} models: {', '.join(restored_models)}")
                     return Response({
                         'detail': f'Khôi phục dữ liệu từ file thành công. Đã khôi phục {len(restored_models)} models.',
@@ -900,7 +1041,7 @@ class BackupViewSet(viewsets.ModelViewSet):
             error_trace = traceback.format_exc()
             logger.error(f"[RESTORE FROM FILE] Error restoring from file: {str(e)}\n{error_trace}")
             return Response(
-                {'detail': f'Lỗi khi khôi phục từ file: {str(e)}'},
+                {'detail': 'Không khôi phục được từ file. Vui lòng thử lại sau.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     

@@ -1,5 +1,7 @@
 from django.db import migrations, models
 
+from app.db_migration_utils import ensure_projects_warranty_index
+
 
 class Migration(migrations.Migration):
 
@@ -11,6 +13,9 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        # 0092 có thể đã được ghi nhận với operations rỗng trên DB cũ.
+        # Chạy lại bước chuẩn hóa index trước khi thêm cột — idempotent, không RenameIndex.
+        migrations.RunPython(ensure_projects_warranty_index, migrations.RunPython.noop),
         migrations.AddField(
             model_name='projecttask',
             name='excluded_dates',

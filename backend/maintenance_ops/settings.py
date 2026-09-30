@@ -25,8 +25,9 @@ SECRET_KEY = os.getenv('SECRET_KEY', 'your-secret-key-change-in-production')
 # Đặt DJANGO_DEBUG=true trong .env local nếu cần debug. Mặc định False (production)
 DEBUG = os.getenv('DJANGO_DEBUG', 'False').lower() == 'true'
 
-# Allow domain nội bộ và localhost
-ALLOWED_HOSTS = ['*']
+# Allow domain nội bộ và localhost. Production: ALLOWED_HOSTS=host1,host2 trong .env
+_allowed_hosts = os.getenv('ALLOWED_HOSTS', '*')
+ALLOWED_HOSTS = [host.strip() for host in _allowed_hosts.split(',') if host.strip()]
 
 # Application definition
 INSTALLED_APPS = [
@@ -99,15 +100,28 @@ if USE_SQLITE_FOR_TESTING:
     }
 else:
     # MySQL (Production/Development)
+    # Ứng dụng dùng user hạn chế (GRANT trên MYSQL_DATABASE), không dùng root.
+    # MYSQL_ROOT_PASSWORD chỉ còn để tương thích file .env cũ — không phải mật khẩu mặc định.
     MYSQL_HOST = os.getenv('MYSQL_HOST', 'localhost')
     MYSQL_PORT = os.getenv('MYSQL_PORT', '3306')
     MYSQL_DATABASE = os.getenv('MYSQL_DATABASE', 'maintenance_ops')
-    MYSQL_USER = os.getenv('MYSQL_USER', 'root')
-    MYSQL_PASSWORD = os.getenv('MYSQL_ROOT_PASSWORD', 'root123')
-    
+    MYSQL_USER = os.getenv('MYSQL_USER', 'maintenance_user')
+    MYSQL_PASSWORD = os.getenv('MYSQL_PASSWORD')
+    if MYSQL_PASSWORD is None:
+        MYSQL_PASSWORD = os.getenv('MYSQL_ROOT_PASSWORD', '')
+
+    if MYSQL_USER == 'root':
+        import warnings
+        warnings.warn(
+            'MYSQL_USER=root. Production phải dùng user chỉ có quyền trên database '
+            f'{MYSQL_DATABASE} (xem docker/mysql/init/01-restrict-app-user.sh).',
+            RuntimeWarning,
+            stacklevel=1,
+        )
+
     DATABASES = {
         'default': {
-            'ENGINE': 'django.db.backends.mysql',
+            'ENGINE': 'maintenance_ops.db_backends.mysql_retry',
             'NAME': MYSQL_DATABASE,
             'USER': MYSQL_USER,
             'PASSWORD': MYSQL_PASSWORD,
@@ -213,6 +227,7 @@ REST_FRAMEWORK = {
         'rest_framework.filters.SearchFilter',
         'rest_framework.filters.OrderingFilter',
     ),
+    'EXCEPTION_HANDLER': 'app.api_exceptions.api_exception_handler',
     # Throttling: giới hạn tần suất gọi API để tránh spam
     'DEFAULT_THROTTLE_CLASSES': [
         'rest_framework.throttling.UserRateThrottle',

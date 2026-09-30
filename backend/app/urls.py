@@ -1,6 +1,8 @@
 """
 URL Configuration for app
 """
+import logging
+
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
@@ -42,6 +44,8 @@ from .warehouse_views import (
     EquipmentAssetViewSet,
     EquipmentMovementViewSet,
 )
+
+logger = logging.getLogger(__name__)
 # Health check endpoint for Docker / watchdog
 @api_view(['GET'])
 @permission_classes([AllowAny])
@@ -57,15 +61,16 @@ def health_check(request):
         with connection.cursor() as cursor:
             cursor.execute('SELECT 1')
             cursor.fetchone()
-    except Exception as exc:
+    except Exception:
+        logger.exception('health check failed')
         return Response(
-            {'status': 'degraded', 'db': str(exc)},
+            {'status': 'degraded', 'db': 'unavailable'},
             status=503,
         )
     finally:
         close_old_connections()
 
-    return Response({'status': 'ok'}, status=200)
+    return Response({'status': 'ok', 'db': 'ok'}, status=200)
 
 
 @api_view(['GET'])
@@ -91,9 +96,10 @@ def health_deep(request):
                 ['building'],
             )
             cursor.fetchone()
-    except Exception as exc:
+    except Exception:
+        logger.exception('deep health check failed')
         return Response(
-            {'status': 'degraded', 'db': str(exc)},
+            {'status': 'degraded', 'db': 'unavailable'},
             status=503,
         )
     finally:

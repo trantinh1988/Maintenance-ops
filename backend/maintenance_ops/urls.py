@@ -73,6 +73,9 @@ urlpatterns = [
     path('api/', include('app.urls')),
 ]
 
+handler404 = 'maintenance_ops.error_handlers.handler404'
+handler500 = 'maintenance_ops.error_handlers.handler500'
+
 media_root = getattr(settings, 'MEDIA_ROOT', None)
 if media_root:
     urlpatterns += [

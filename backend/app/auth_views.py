@@ -5,8 +5,9 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import APIException, AuthenticationFailed
 import logging
+from django.db.utils import InterfaceError, OperationalError
 from django.utils import timezone
 from .serializers import UserSerializer
 
@@ -131,21 +132,31 @@ class CustomTokenObtainPairView(TokenObtainPairView):
             
             logger.info(f"Returning response with status: {response.status_code}")
             return response
-        except AuthenticationFailed as e:
-            # Authentication failed - trả về 401, không phải 500
-            logger.warning(f"Authentication failed: {e}")
+        except AuthenticationFailed:
+            logger.warning('Authentication failed')
             return Response(
-                {'detail': 'Tài khoản đăng nhập không hợp lệ'},
+                {'detail': 'Tài khoản đăng nhập không hợp lệ', 'code': 'invalid_credentials'},
                 status=status.HTTP_401_UNAUTHORIZED
             )
-        except Exception as e:
-            # Các lỗi khác - trả về 500
-            logger.error(f"Login error: {e}")
-            import traceback
-            logger.error(traceback.format_exc())
+        except (OperationalError, InterfaceError):
+            logger.exception('Login database connection error')
             return Response(
-                {'detail': str(e), 'error_type': type(e).__name__},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {
+                    'detail': 'Hệ thống tạm thời không kết nối được cơ sở dữ liệu. Vui lòng thử lại sau.',
+                    'code': 'database_unavailable',
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except APIException:
+            raise
+        except Exception:
+            logger.exception('Login error')
+            return Response(
+                {
+                    'detail': 'Đăng nhập thất bại. Vui lòng thử lại sau.',
+                    'code': 'login_failed',
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
     
     def get_client_ip(self, request):

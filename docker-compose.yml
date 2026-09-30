@@ -7,19 +7,20 @@ services:
     container_name: maintenance_ops_mysql
     restart: always
     environment:
-      MYSQL_ROOT_PASSWORD: root123
-      MYSQL_DATABASE: maintenance_ops
-      MYSQL_USER: maintenance_user
-      MYSQL_PASSWORD: maintenance_pass
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-maintenance_ops}
+      MYSQL_USER: ${MYSQL_USER:-maintenance_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-maintenance_pass}
       TZ: Asia/Ho_Chi_Minh
     volumes:
       - mysql_data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
     ports:
       - "3307:3306"
     networks:
       - maintenance_net
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot123"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u$$MYSQL_USER -p$$MYSQL_PASSWORD"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -56,12 +57,12 @@ services:
       redis:
         condition: service_healthy
     environment:
-      MYSQL_DATABASE: maintenance_ops
-      MYSQL_USER: root
-      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-maintenance_ops}
+      MYSQL_USER: ${MYSQL_USER:-maintenance_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-maintenance_pass}
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
-      SECRET_KEY: your-secret-key-change-in-production
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       PYTHONUNBUFFERED: 1
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
       REDIS_URL: redis://redis:6379/1
@@ -92,7 +93,7 @@ services:
     command: >
       sh -c "
         echo 'Waiting for MySQL to be ready...' &&
-        until python -c 'import pymysql; pymysql.connect(host=\"mysql\", user=\"root\", password=\"root123\", database=\"maintenance_ops\", charset=\"utf8mb4\")' 2>/dev/null; do
+        until python -c 'import os,pymysql; pymysql.connect(host=os.environ.get(\"MYSQL_HOST\",\"mysql\"), user=os.environ[\"MYSQL_USER\"], password=os.environ[\"MYSQL_PASSWORD\"], database=os.environ[\"MYSQL_DATABASE\"], charset=\"utf8mb4\")' 2>/dev/null; do
           echo 'MySQL not ready yet, waiting...' &&
           sleep 3
         done &&
@@ -117,12 +118,12 @@ services:
       backend:
         condition: service_healthy
     environment:
-      MYSQL_DATABASE: maintenance_ops
-      MYSQL_USER: root
-      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-maintenance_ops}
+      MYSQL_USER: ${MYSQL_USER:-maintenance_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-maintenance_pass}
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
-      SECRET_KEY: your-secret-key-change-in-production
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       PYTHONUNBUFFERED: 1
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
       REDIS_URL: redis://redis:6379/1
@@ -136,7 +137,7 @@ services:
     command: >
       sh -c "
         echo 'Backup cron worker starting...' &&
-        until python -c 'import pymysql; pymysql.connect(host=\"mysql\", user=\"root\", password=\"root123\", database=\"maintenance_ops\", charset=\"utf8mb4\")' 2>/dev/null; do
+        until python -c 'import os,pymysql; pymysql.connect(host=os.environ.get(\"MYSQL_HOST\",\"mysql\"), user=os.environ[\"MYSQL_USER\"], password=os.environ[\"MYSQL_PASSWORD\"], database=os.environ[\"MYSQL_DATABASE\"], charset=\"utf8mb4\")' 2>/dev/null; do
           echo 'MySQL not ready yet, waiting...' &&
           sleep 3
         done &&
@@ -163,12 +164,12 @@ services:
       backend:
         condition: service_healthy
     environment:
-      MYSQL_DATABASE: maintenance_ops
-      MYSQL_USER: root
-      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-maintenance_ops}
+      MYSQL_USER: ${MYSQL_USER:-maintenance_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-maintenance_pass}
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
-      SECRET_KEY: your-secret-key-change-in-production
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       PYTHONUNBUFFERED: 1
       DJANGO_SETTINGS_MODULE: maintenance_ops.settings
       REDIS_URL: redis://redis:6379/1
@@ -186,7 +187,7 @@ services:
     command: >
       sh -c "
         echo 'Plan cache warmer starting...' &&
-        until python -c 'import pymysql; pymysql.connect(host=\"mysql\", user=\"root\", password=\"root123\", database=\"maintenance_ops\", charset=\"utf8mb4\")' 2>/dev/null; do
+        until python -c 'import os,pymysql; pymysql.connect(host=os.environ.get(\"MYSQL_HOST\",\"mysql\"), user=os.environ[\"MYSQL_USER\"], password=os.environ[\"MYSQL_PASSWORD\"], database=os.environ[\"MYSQL_DATABASE\"], charset=\"utf8mb4\")' 2>/dev/null; do
           echo 'MySQL not ready yet, waiting...' &&
           sleep 3
         done &&
