@@ -100,6 +100,7 @@ services:
           sleep 3
         done &&
         echo 'MySQL is ready!' &&
+        python manage.py makemigrations app --merge --noinput || true;
         python manage.py migrate --noinput || exit 1;
         python manage.py init_db || echo 'Database already seeded';
         python manage.py ensure_default_admin || echo 'ensure_default_admin failed';
