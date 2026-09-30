@@ -17,6 +17,17 @@ export function getRevenueTitle(repair) {
   return getRepairTitle(repair)
 }
 
+export function getRevenueDate(record) {
+  if (!record) return null
+  return (
+    record.revenue_date
+    || record.actual_return_date
+    || record.expected_return_date
+    || record.updated_at
+    || null
+  )
+}
+
 export function formatReturnDate(value) {
   if (!value) return '—'
   return dayjs(value).format('DD/MM/YYYY')

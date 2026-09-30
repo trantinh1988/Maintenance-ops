@@ -428,6 +428,13 @@
   border-bottom: 1px solid #cffafe !important;
 }
 
+/* Ô loại gộp nhiều cột — bỏ ellipsis 260px kẻo Ghi chú cắt mất TB / kho / xuất */
+.materials-table .ant-table-tbody > tr.materials-row-category > td.ant-table-cell-ellipsis {
+  overflow: visible;
+  text-overflow: clip;
+  max-width: none !important;
+}
+
 .materials-table .ant-table-tbody > tr.materials-row-overdue > td {
   background: #fff7ed !important;
 }

@@ -10,6 +10,18 @@ Bảng ưu tiên đã chốt:
   6. unknown
 
 Xung đột cùng hạng: A trùng movement snapshot → B cùng region → C ambiguous.
+
+Ngoại lệ — Xuất tới Công trình bảo trì (destination_type=maintenance):
+thiết bị không đi theo người giữ sang công trình thi công / phân công dự án.
+Chỉ giữ công trình trên phiếu, hoặc task bảo trì khác của chính người đó.
+
+Ngoại lệ — Xuất tới Công trình thi công (destination_type=construction):
+thiết bị không đi theo người giữ sang bảo trì / sự cố / phân công dự án.
+Chỉ giữ hạng mục trên phiếu, hoặc hạng mục thi công khác của chính người đó.
+
+Ngoại lệ — Phiếu đánh dấu cố định (location_locked):
+thiết bị ở đúng công trình ghi trên phiếu cho đến khi trả.
+Không lấy công trình khác của người giữ, kể cả cùng loại xuất.
 """
 from datetime import date, datetime
 
@@ -284,12 +296,14 @@ def _daily_staffing_locs(holder_id, d):
     return locs
 
 
-def _personnel_locs(holder_id, d):
+def _personnel_locs(holder_id, d, work_types=None):
     from app.models import PersonnelTaskDailyStaffing
 
+    qs = PersonnelTask.objects.filter(status__in=ACTIVE_TASK_STATUSES)
+    if work_types:
+        qs = qs.filter(work_type__in=work_types)
     tasks = (
-        PersonnelTask.objects
-        .filter(status__in=ACTIVE_TASK_STATUSES)
+        qs
         .filter(Q(leader_id=holder_id) | Q(assignments__user_id=holder_id))
         .select_related('building')
         .distinct()
@@ -378,6 +392,36 @@ def _construction_locs(holder_id, d):
     return locs
 
 
+def _locked_slip_loc(movement, asset):
+    """Công trình ghi trên phiếu khi quản lý chọn cố định."""
+    if movement.construction_work_id:
+        cw = movement.construction_work
+        label = (cw.building_name or cw.name) if cw else None
+        if label:
+            return _loc(
+                building_name=label,
+                region=movement.region_snapshot,
+                source_label='Cố định tại công trình',
+                extra={'construction_work_id': movement.construction_work_id},
+            )
+    building = movement.building
+    project = movement.project
+    if not building and asset and asset.current_building_id:
+        building = asset.current_building
+    if not project and asset and asset.current_project_id:
+        project = asset.current_project
+    if building or project:
+        return _loc(
+            building_id=building.id if building else None,
+            building_name=building.name if building else None,
+            project_id=project.id if project else None,
+            project_name=project.name if project else None,
+            region=movement.region_snapshot or (getattr(building, 'region', None) if building else None),
+            source_label='Cố định tại công trình',
+        )
+    return None
+
+
 def resolve_asset_live_location(asset, on_date=None):
     """
     Resolve vị trí thiết bị đang allocated theo bảng ưu tiên.
@@ -427,6 +471,12 @@ def resolve_asset_live_location(asset, on_date=None):
         )
 
     holder_id = asset.current_holder_id or (movement.borrower_id if movement else None)
+    location_locked = bool(
+        movement
+        and movement.status == EquipmentMovement.STATUS_OPEN
+        and movement.location_locked
+    )
+    base['location_locked'] = location_locked
 
     # --- Priority 1 ---
     if movement:
@@ -441,6 +491,35 @@ def resolve_asset_live_location(asset, on_date=None):
             return base
         if movement.status == EquipmentMovement.STATUS_OPEN:
             base['context_stale'] = True
+
+    if location_locked and movement:
+        locked = _locked_slip_loc(movement, asset)
+        if locked:
+            base.update(locked)
+            status = 'stale_context' if base.get('context_stale') else 'resolved'
+            base.update({
+                'location_status': status,
+                'priority_used': 5,
+                'location_locked': True,
+            })
+            return base
+
+    # Bảo trì và thi công không kéo thiết bị sang loại công trình còn lại.
+    pinned_maintenance = bool(
+        movement
+        and movement.status == EquipmentMovement.STATUS_OPEN
+        and movement.destination_type == EquipmentMovement.DEST_MAINTENANCE
+    )
+    pinned_construction = bool(
+        movement
+        and movement.status == EquipmentMovement.STATUS_OPEN
+        and movement.destination_type == EquipmentMovement.DEST_CONSTRUCTION
+    )
+    pinned_project = bool(
+        movement
+        and movement.status == EquipmentMovement.STATUS_OPEN
+        and movement.destination_type == EquipmentMovement.DEST_PROJECT
+    )
 
     if not holder_id:
         # Priority 5 snapshot only
@@ -458,59 +537,81 @@ def resolve_asset_live_location(asset, on_date=None):
             return base
         return base
 
-    # --- Priority 2 ---
-    daily = _daily_staffing_locs(holder_id, d)
-    picked, amb = _pick_with_conflict_rules(daily, movement)
-    if picked:
-        base.update(picked)
-        base.update({'location_status': 'resolved', 'priority_used': 2})
-        return base
-    if amb:
-        # Xuất dự án đã có công trình/dự án trên phiếu → ưu tiên snapshot, không "Nhiều điểm"
-        snapshot = _movement_project_snapshot_loc(movement, asset)
-        if snapshot:
-            base.update(snapshot)
-            base.update({'location_status': 'resolved', 'priority_used': 2, 'sources': amb})
+    # --- Priority 2 (bỏ qua khi xuất bảo trì hoặc thi công hạng mục) ---
+    if not pinned_maintenance and not pinned_construction:
+        daily = _daily_staffing_locs(holder_id, d)
+        picked, amb = _pick_with_conflict_rules(daily, movement)
+        if picked:
+            base.update(picked)
+            base.update({'location_status': 'resolved', 'priority_used': 2})
             return base
-        base.update({
-            'location_status': 'ambiguous',
-            'priority_used': 2,
-            'sources': amb,
-            'display_name': 'Nhiều điểm (Tab Phân công)',
-        })
-        return base
+        if amb:
+            # Xuất dự án đã có công trình/dự án trên phiếu → ưu tiên snapshot, không "Nhiều điểm"
+            snapshot = _movement_project_snapshot_loc(movement, asset)
+            if snapshot:
+                base.update(snapshot)
+                base.update({'location_status': 'resolved', 'priority_used': 2, 'sources': amb})
+                return base
+            base.update({
+                'location_status': 'ambiguous',
+                'priority_used': 2,
+                'sources': amb,
+                'display_name': 'Nhiều điểm (Tab Phân công)',
+            })
+            return base
 
-    # --- Priority 3 ---
-    personnel = _personnel_locs(holder_id, d)
-    picked, amb = _pick_with_conflict_rules(personnel, movement)
-    if picked:
-        base.update(picked)
-        base.update({'location_status': 'resolved', 'priority_used': 3})
-        return base
-    if amb:
-        base.update({
-            'location_status': 'ambiguous',
-            'priority_used': 3,
-            'sources': amb,
-            'display_name': 'Nhiều điểm (Điều phối)',
-        })
-        return base
+    # --- Priority 3: bảo trì chỉ theo task bảo trì; thi công không lấy vị trí bảo trì/sự cố ---
+    if not pinned_construction and not pinned_project:
+        personnel = _personnel_locs(
+            holder_id,
+            d,
+            work_types=('maintenance',) if pinned_maintenance else None,
+        )
+        picked, amb = _pick_with_conflict_rules(personnel, movement)
+        if picked:
+            base.update(picked)
+            base.update({'location_status': 'resolved', 'priority_used': 3})
+            return base
+        if amb:
+            base.update({
+                'location_status': 'ambiguous',
+                'priority_used': 3,
+                'sources': amb,
+                'display_name': 'Nhiều điểm (Điều phối)',
+            })
+            return base
 
-    # --- Priority 4 ---
-    construction = _construction_locs(holder_id, d)
-    picked, amb = _pick_with_conflict_rules(construction, movement)
-    if picked:
-        base.update(picked)
-        base.update({'location_status': 'resolved', 'priority_used': 4})
-        return base
-    if amb:
-        base.update({
-            'location_status': 'ambiguous',
-            'priority_used': 4,
-            'sources': amb,
-            'display_name': 'Nhiều điểm (Thi công)',
-        })
-        return base
+    # --- Priority 4 (bỏ qua khi xuất bảo trì hoặc dự án) ---
+    if not pinned_maintenance and not pinned_project:
+        construction = _construction_locs(holder_id, d)
+        picked, amb = _pick_with_conflict_rules(construction, movement)
+        if picked:
+            base.update(picked)
+            base.update({'location_status': 'resolved', 'priority_used': 4})
+            return base
+        if amb:
+            base.update({
+                'location_status': 'ambiguous',
+                'priority_used': 4,
+                'sources': amb,
+                'display_name': 'Nhiều điểm (Thi công)',
+            })
+            return base
+
+    # Phiếu thi công: không còn hạng mục khác thì dừng ở hạng mục cuối trên phiếu.
+    if pinned_construction and movement and movement.construction_work_id:
+        cw = movement.construction_work
+        label = (cw.building_name or cw.name) if cw else None
+        if label:
+            base.update(_loc(
+                building_name=label,
+                region=movement.region_snapshot,
+                source_label='Phiếu mượn – thi công',
+                extra={'construction_work_id': movement.construction_work_id},
+            ))
+            status = 'stale_context' if base.get('context_stale') else 'resolved'
+            base.update({'location_status': status, 'priority_used': 5})
+            return base
 
     # --- Priority 5 snapshot ---
     if movement and (movement.building_id or movement.project_id or movement.region_snapshot):

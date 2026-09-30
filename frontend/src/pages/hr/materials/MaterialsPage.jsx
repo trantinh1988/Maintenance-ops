@@ -128,10 +128,14 @@ const MaterialsPage = () => {
         params: { borrower_id: borrowerId, destination_type: destinationType },
       })
       setBorrowerHint(res.data)
-      if (res.data?.expected_return_at) {
+      const locked = targetForm.getFieldValue('location_locked')
+      const rawDue = locked
+        ? res.data?.current_expected_return_at || res.data?.expected_return_at
+        : res.data?.expected_return_at
+      if (rawDue) {
         const checkoutAt = targetForm.getFieldValue('checkout_at') || minCheckoutAt
         targetForm.setFieldsValue({
-          expected_return_at: clampExpectedReturn(res.data.expected_return_at, checkoutAt),
+          expected_return_at: clampExpectedReturn(rawDue, checkoutAt),
           purpose_label: res.data.purpose_label || undefined,
         })
       }
@@ -343,6 +347,7 @@ const MaterialsPage = () => {
         condition_out: values.condition_out || 'good',
         handover_notes_out: values.handover_notes_out || '',
         purpose_label: values.purpose_label || '',
+        location_locked: Boolean(values.location_locked) && destinationType !== 'personal',
       }
       await api.post('/equipment-movements/checkout/', payload)
       message.success('Đã xuất kho')
@@ -399,6 +404,7 @@ const MaterialsPage = () => {
         expected_return_at: values.expected_return_at ? values.expected_return_at.toISOString() : undefined,
         purpose_label: values.purpose_label || '',
         handover_notes: values.handover_notes || '',
+        location_locked: Boolean(values.location_locked) && values.destination_type !== 'personal',
       })
       message.success('Đã chuyển thiết bị')
       setTransferModal({ open: false, asset: null })
@@ -409,6 +415,29 @@ const MaterialsPage = () => {
       if (err?.errorFields) return
       const data = err?.response?.data
       message.error(typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Chuyển thất bại')
+    }
+  }
+
+  const handleToggleLocationLock = async (asset) => {
+    const movementId = asset?.current_movement
+    if (!movementId) {
+      message.error('Không tìm thấy phiếu mượn đang mở')
+      return
+    }
+    const next = !asset.location_locked
+    try {
+      await api.post(`/equipment-movements/${movementId}/location-lock/`, {
+        location_locked: next,
+      })
+      message.success(
+        next
+          ? 'Đã cố định thiết bị tại công trình trên phiếu'
+          : 'Đã bỏ cố định. Thiết bị đi theo người giữ giữa các công trình cùng loại.',
+      )
+      refreshAfterMovement()
+    } catch (err) {
+      const data = err?.response?.data
+      message.error(typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Không cập nhật được')
     }
   }
 
@@ -537,6 +566,7 @@ const MaterialsPage = () => {
       destination_type: 'construction_site',
       condition_out: 'good',
       checkout_at: dayjs(),
+      location_locked: false,
     })
     setCheckoutModal({ open: true, asset: row })
     ensureLookups()
@@ -567,6 +597,7 @@ const MaterialsPage = () => {
     transferForm.setFieldsValue({
       destination_type: 'maintenance',
       borrower_id: row.current_holder,
+      location_locked: Boolean(row.location_locked),
     })
     setTransferModal({ open: true, asset: row })
     ensureLookups()
@@ -658,6 +689,7 @@ const MaterialsPage = () => {
           onOpenTransfer={openTransferModal}
           onLifecycleAction={handleLifecycleAction}
           onOpenAssetHistory={openAssetHistory}
+          onToggleLocationLock={handleToggleLocationLock}
           onUpdateNotes={handleUpdateNotes}
         />
       ),

@@ -32,7 +32,7 @@ import RevenueTopBuildings from './components/RevenueTopBuildings'
 import RevenueMobileList from './components/mobile/RevenueMobileList'
 import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import { exportRevenueExcel, exportRevenuePdf, printRevenueReport, resolveRevenueFilterLabels } from './exportHelpers'
-import { formatReturnDate, formatVnd, getRevenueTitle } from './utils'
+import { formatReturnDate, formatVnd, getRevenueDate, getRevenueTitle } from './utils'
 import useIsMobile from '../../hooks/useIsMobile'
 import './repairRevenue.css'
 import '../Maintenance/maintenance.css'
@@ -223,11 +223,11 @@ const RepairRevenuePage = () => {
     },
     {
       title: 'Ngày trả',
-      dataIndex: 'actual_return_date',
-      key: 'actual_return_date',
+      dataIndex: 'revenue_date',
+      key: 'revenue_date',
       width: 104,
       align: 'center',
-      render: (val) => formatReturnDate(val),
+      render: (_, record) => formatReturnDate(getRevenueDate(record)),
     },
     {
       title: 'Nội dung phiếu',

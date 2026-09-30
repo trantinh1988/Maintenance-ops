@@ -910,8 +910,8 @@ class StaffAssignmentStatsServiceTests(TestCase):
         self.assertAlmostEqual(worker['assigned_days'], 10.5, places=2)
         self.assertAlmostEqual(worker['kpi_score'], 10.65, places=2)
 
-    def test_kpi_project_lead_once_per_project_worker_per_task(self):
-        """Dự án: PT × union ngày; TH × ngày từng Công việc."""
+    def test_kpi_project_same_day_not_multiplied_by_tasks(self):
+        """Dự án: cùng 1 ngày trên nhiều Công việc chỉ tính 1 lần (trần 1.0)."""
         project = Project.objects.create(
             code='PRJ-KPI',
             name='Dự án KPI',
@@ -950,7 +950,63 @@ class StaffAssignmentStatsServiceTests(TestCase):
             sources={'project'},
         )
         by_name = {e['full_name']: e for e in data['employees']}
-        # PM: PT 2.4×1 ngày (union) + TH 1.1×2 task = 4.6
-        self.assertAlmostEqual(by_name['Phạm PM']['kpi_score'], 4.6, places=2)
-        # Worker 2 Công việc × 1 ngày: 1.1×2 = 2.2
-        self.assertAlmostEqual(by_name['Trần Worker']['kpi_score'], 2.2, places=2)
+        # 2 Công việc cùng 1 ngày → Ngày PC = 1, không nhân theo số CV
+        self.assertEqual(by_name['Trần Worker']['worker_count'], 2)
+        self.assertAlmostEqual(by_name['Trần Worker']['assigned_days'], 1.0, places=2)
+        self.assertAlmostEqual(by_name['Phạm PM']['assigned_days'], 1.0, places=2)
+        # PM: PT 2.4×1 + TH 1.1×1 = 3.5
+        self.assertAlmostEqual(by_name['Phạm PM']['kpi_score'], 3.5, places=2)
+        # Worker: 1.1×1 = 1.1
+        self.assertAlmostEqual(by_name['Trần Worker']['kpi_score'], 1.1, places=2)
+
+    def test_kpi_project_different_days_still_add(self):
+        """Dự án: hai ngày khác nhau vẫn cộng ngày; sáng+chiều cùng ngày = 1.0."""
+        project = Project.objects.create(
+            code='PRJ-KPI-DAYS',
+            name='Dự án KPI ngày',
+            building=self.building,
+            status='in_progress',
+            start_date=self.day,
+            planned_end_date=self.day + timedelta(days=30),
+            project_manager=self.pm,
+        )
+        phase = ProjectPhase.objects.create(project=project, name='P1', order=1)
+        from app.models import ProjectTaskDailyStaffing
+
+        day2 = self.day + timedelta(days=1)
+        task_a = ProjectTask.objects.create(
+            project=project,
+            phase=phase,
+            name='Task A',
+            start_date=self.day,
+            due_date=day2,
+            status='in_progress',
+        )
+        task_b = ProjectTask.objects.create(
+            project=project,
+            phase=phase,
+            name='Task B',
+            start_date=self.day,
+            due_date=day2,
+            status='in_progress',
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=task_a, user=self.worker, work_date=self.day, shift='am',
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=task_b, user=self.worker, work_date=self.day, shift='pm',
+        )
+        ProjectTaskDailyStaffing.objects.create(
+            task=task_b, user=self.worker, work_date=day2, shift='full',
+        )
+
+        data = StaffAssignmentStatsService.build_summary(
+            date_from=self.day,
+            date_to=day2,
+            sources={'project'},
+        )
+        by_name = {e['full_name']: e for e in data['employees']}
+        worker = by_name['Trần Worker']
+        # Ngày 1: sáng+chiều = 1.0; ngày 2: full = 1.0 → 2.0 ngày
+        self.assertAlmostEqual(worker['assigned_days'], 2.0, places=2)
+        self.assertAlmostEqual(worker['kpi_score'], 2.2, places=2)

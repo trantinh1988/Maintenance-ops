@@ -13,6 +13,12 @@ import useIsMobile from '../../../../hooks/useIsMobile'
 import ExportMenuButton from '../../../Maintenance/components/ExportMenuButton'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { OT_WORK_TYPE_COLOR } from './constants'
+import {
+  formatOtPreviewLabel,
+  OVERNIGHT_RANGE_HINT,
+  previewOtHours,
+  toTimeRangeValue,
+} from '../../../../utils/sundayOvertimeUtils'
 import { formatOtPeriod, formatOtBreak } from './helpers'
 import '../../../Maintenance/maintenance.css'
 
@@ -38,29 +44,6 @@ const OtStatCard = ({ value, label, color, icon, suffix }) => (
   </Card>
 )
 
-const parseTime = (value) => {
-  if (!value) return null
-  const s = String(value).slice(0, 5)
-  const d = dayjs(s, 'HH:mm', true)
-  return d.isValid() ? d : null
-}
-
-const previewManualOt = (range, breakMinutes) => {
-  const [from, to] = range || []
-  if (!from || !to) return null
-  let startM = from.hour() * 60 + from.minute()
-  let endM = to.hour() * 60 + to.minute()
-  if (endM < startM) endM += 24 * 60
-  const grossM = Math.max(endM - startM, 0)
-  if (grossM <= 0) return null
-  const breakM = Math.max(0, Math.min(parseInt(breakMinutes, 10) || 0, grossM))
-  return {
-    grossHours: Math.round((grossM / 60) * 100) / 100,
-    breakMinutes: breakM,
-    otHours: Math.round(((grossM - breakM) / 60) * 100) / 100,
-  }
-}
-
 const OvertimeTab = ({ year, month }) => {
   const isMobile = useIsMobile()
   const [records, setRecords] = useState([])
@@ -76,10 +59,19 @@ const OvertimeTab = ({ year, month }) => {
 
   const watchRange = Form.useWatch('overtimeTimeRange', form)
   const watchBreak = Form.useWatch('breakMinutes', form)
-  const preview = useMemo(
-    () => previewManualOt(watchRange, watchBreak),
-    [watchRange, watchBreak],
-  )
+  const preview = useMemo(() => {
+    const [from, to] = watchRange || []
+    if (!from || !to) return null
+    const result = previewOtHours({
+      timeFrom: from,
+      timeTo: to,
+      breakMode: 'manual',
+      breakMinutes: watchBreak,
+      isOffDay: false,
+    })
+    if (!result.grossHours) return null
+    return result
+  }, [watchRange, watchBreak])
 
   const fetch = useCallback(async () => {
     setLoading(true)
@@ -133,10 +125,8 @@ const OvertimeTab = ({ year, month }) => {
   const openEdit = (record) => {
     setEditing(record)
     form.setFieldsValue({
-      overtimeTimeRange: [
-        parseTime(record.ot_start_time) || dayjs('08:00', 'HH:mm'),
-        parseTime(record.ot_end_time) || dayjs('17:00', 'HH:mm'),
-      ],
+      overtimeTimeRange: toTimeRangeValue(record.ot_start_time, record.ot_end_time)
+        || [dayjs('08:00', 'HH:mm'), dayjs('17:00', 'HH:mm')],
       breakMinutes: parseInt(record.break_minutes, 10) || 0,
       note: record.note || '',
     })
@@ -642,8 +632,9 @@ const OvertimeTab = ({ year, month }) => {
             label="Khoản thời gian ngoài giờ"
             name="overtimeTimeRange"
             rules={[{ required: true, message: 'Chọn khoảng thời gian OT' }]}
+            extra={OVERNIGHT_RANGE_HINT}
           >
-            <TimePicker.RangePicker format="HH:mm" minuteStep={15} style={{ width: '100%' }} />
+            <TimePicker.RangePicker order={false} format="HH:mm" minuteStep={15} style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item
             label="Thời gian nghỉ (phút)"
@@ -660,7 +651,7 @@ const OvertimeTab = ({ year, month }) => {
             <Alert
               type="success"
               showIcon
-              message={`Số giờ OT: ${preview.otHours.toFixed(1)}h (gộp ${preview.grossHours.toFixed(1)}h − nghỉ ${preview.breakMinutes}p)`}
+              message={formatOtPreviewLabel(preview, { prefix: 'Số giờ OT', fractionDigits: 1 })}
             />
           ) : null}
         </Form>

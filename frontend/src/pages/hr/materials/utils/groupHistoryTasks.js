@@ -41,6 +41,7 @@ const buildBorrowTasks = (borrowMap) =>
       task_status: taskStatus,
       status_label: statusLabel,
       has_overdue: sorted.some((i) => i.is_overdue),
+      location_locked: sorted.some((i) => i.location_locked),
       items: sorted,
     }
   })
@@ -69,6 +70,7 @@ const buildReturnTasks = (returnMap) =>
       task_status: 'closed',
       status_label: 'Đã trả',
       has_overdue: false,
+      location_locked: sorted.some((i) => i.location_locked),
       items: sorted,
     }
   })

@@ -75,7 +75,12 @@ export const assetHistoryColumns = [
     dataIndex: 'destination_type',
     width: '12%',
     ellipsis: true,
-    render: (v) => DEST_TYPE_LABELS[v] || v || '—',
+    render: (v, r) => (
+      <Space size={4} wrap>
+        <span>{DEST_TYPE_LABELS[v] || v || '—'}</span>
+        {r.location_locked ? <Tag color="gold">Cố định</Tag> : null}
+      </Space>
+    ),
   },
   {
     title: 'Người mượn',
@@ -170,9 +175,14 @@ export function buildHistoryTaskColumns({
       dataIndex: 'place',
       width: 160,
       ellipsis: true,
-      render: (v) => (
-        <span className="materials-loc-one-line materials-loc-main" title={v || ''}>
-          {v || '—'}
+      render: (v, r) => (
+        <span className="materials-loc-one-line" title={v || ''}>
+          <span className="materials-loc-main">{v || '—'}</span>
+          {r.location_locked ? (
+            <Tag color="gold" style={{ marginInlineStart: 6 }}>
+              Cố định
+            </Tag>
+          ) : null}
         </span>
       ),
     },

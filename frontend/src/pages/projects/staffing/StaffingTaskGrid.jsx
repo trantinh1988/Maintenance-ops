@@ -27,11 +27,14 @@ import {
 import {
   buildOtClearedNotePayload,
   buildOvertimeNotePayload,
+  formatOtPreviewLabel,
   hasKhoanOvertimeNote,
   isOffDayDate,
   mergeOvertimeDates,
   normalizeDateList,
+  OVERNIGHT_RANGE_HINT,
   previewOtHours,
+  toTimeRangeValue,
   removeOvertimeDates,
 } from '../../../utils/sundayOvertimeUtils'
 import '../../assignments/components/assignmentDailyStaffing.css'
@@ -41,12 +44,6 @@ import './projectStaffing.css'
 const isTaskEmployee = (user) => user?.role === 'technician'
 
 const fmtDayHeader = (d) => dayjs(d).format('DD/MM')
-
-const parseHhmm = (value) => {
-  if (!value) return null
-  const d = dayjs(String(value).slice(0, 5), 'HH:mm', true)
-  return d.isValid() ? d : null
-}
 
 const formatOtBadge = (notes, dateStr) => {
   if (!hasKhoanOvertimeNote(notes, dateStr)) return null
@@ -268,8 +265,8 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     const hasKhoan = hasKhoanOvertimeNote(overtimeNotes, dateStr)
     otForm.setFieldsValue({
       overtimeTimeRange: hasKhoan
-        ? [parseHhmm(raw.time_from || raw.from) || dayjs('17:00', 'HH:mm'),
-          parseHhmm(raw.time_to || raw.to) || dayjs('20:00', 'HH:mm')]
+        ? (toTimeRangeValue(raw.time_from || raw.from, raw.time_to || raw.to)
+          || [dayjs('17:00', 'HH:mm'), dayjs('20:00', 'HH:mm')])
         : [dayjs('17:00', 'HH:mm'), dayjs('20:00', 'HH:mm')],
       breakMode: hasKhoan ? (raw.break_mode || 'auto') : (isOffDayDate(dateStr) ? 'auto' : 'none'),
       breakMinutes: hasKhoan ? (parseInt(raw.break_minutes, 10) || 0) : 0,
@@ -476,8 +473,9 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
           label="Khoản thời gian ngoài giờ"
           name="overtimeTimeRange"
           rules={[{ required: true, message: 'Chọn khoảng thời gian OT' }]}
+          extra={OVERNIGHT_RANGE_HINT}
         >
-          <TimePicker.RangePicker format="HH:mm" minuteStep={15} style={{ width: '100%' }} />
+          <TimePicker.RangePicker order={false} format="HH:mm" minuteStep={15} style={{ width: '100%' }} />
         </Form.Item>
         <Form.Item label="Cách trừ nghỉ" name="breakMode" initialValue="none">
           <Select
@@ -500,7 +498,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
           <Alert
             type="success"
             showIcon
-            message={`Số giờ OT: ${otPreview.otHours.toFixed(1)}h (gộp ${otPreview.grossHours.toFixed(1)}h − nghỉ ${otPreview.breakMinutes}p)`}
+            message={formatOtPreviewLabel(otPreview, { prefix: 'Số giờ OT', fractionDigits: 1 })}
           />
         ) : null}
       </Form>

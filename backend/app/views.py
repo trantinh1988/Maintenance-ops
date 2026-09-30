@@ -3779,6 +3779,36 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 # REPAIR MODULE VIEWSET
 # =====================================================
 
+REVENUE_RECOGNIZED_STATUSES = ('completed', 'returned')
+
+
+def _is_revenue_only(request):
+    return str(request.query_params.get('revenue_only', '')).lower() in ('1', 'true', 'yes')
+
+
+def _annotate_repair_revenue(qs):
+    """Doanh thu = phiếu có chi phí thực tế và đã ghi nhận ngày trả, hoặc đã hoàn thành/trả.
+
+    Phiếu đã xong nhưng chưa nhập ngày trả vẫn được tính đến hiện tại.
+    Ngày ghi nhận: ngày trả thực tế → ngày dự kiến → lần cập nhật gần nhất.
+    """
+    return qs.filter(actual_cost__gt=0).filter(
+        Q(actual_return_date__isnull=False) | Q(status__in=REVENUE_RECOGNIZED_STATUSES)
+    ).annotate(
+        revenue_date=Coalesce('actual_return_date', 'expected_return_date', 'updated_at')
+    )
+
+
+def _apply_return_date_range(qs, request, date_field):
+    return_start_date = request.query_params.get('return_start_date') or request.query_params.get('actual_return_start_date')
+    if return_start_date:
+        qs = qs.filter(**{f'{date_field}__date__gte': return_start_date})
+    return_end_date = request.query_params.get('return_end_date') or request.query_params.get('actual_return_end_date')
+    if return_end_date:
+        qs = qs.filter(**{f'{date_field}__date__lte': return_end_date})
+    return qs
+
+
 class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     queryset = Repair.objects.select_related(
         'equipment', 'equipment__building', 'equipment__system_type',
@@ -3935,21 +3965,14 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             except (ValueError, TypeError):
                 pass
 
-        # Doanh thu sửa chữa: chỉ lấy bản ghi có chi phí thực tế và ngày trả thực tế
-        revenue_only = str(self.request.query_params.get('revenue_only', '')).lower() in ('1', 'true', 'yes')
+        # Doanh thu: có chi phí, và đã có ngày trả hoặc đã hoàn thành/trả (tính đến hiện tại).
+        revenue_only = _is_revenue_only(self.request)
         if revenue_only:
-            queryset = queryset.filter(actual_cost__gt=0, actual_return_date__isnull=False)
-
-        return_start_date = self.request.query_params.get('return_start_date') or self.request.query_params.get('actual_return_start_date')
-        if return_start_date:
-            queryset = queryset.filter(actual_return_date__date__gte=return_start_date)
-
-        return_end_date = self.request.query_params.get('return_end_date') or self.request.query_params.get('actual_return_end_date')
-        if return_end_date:
-            queryset = queryset.filter(actual_return_date__date__lte=return_end_date)
-
-        if revenue_only:
-            queryset = queryset.order_by('-actual_return_date', '-id')
+            queryset = _annotate_repair_revenue(queryset)
+            queryset = _apply_return_date_range(queryset, self.request, 'revenue_date')
+            queryset = queryset.order_by('-revenue_date', '-id')
+        else:
+            queryset = _apply_return_date_range(queryset, self.request, 'actual_return_date')
 
         return queryset
 
@@ -3966,8 +3989,8 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='revenue-summary')
     def revenue_summary(self, request):
-        # Queryset nhẹ (không select_related/prefetch) — cùng điều kiện doanh thu hiện có
-        queryset = Repair.objects.filter(actual_cost__gt=0, actual_return_date__isnull=False)
+        # Queryset nhẹ (không select_related/prefetch) — cùng điều kiện doanh thu của danh sách
+        queryset = _annotate_repair_revenue(Repair.objects.all())
         queryset = _apply_year_month_on_field(queryset, request, 'receive_date')
 
         building_name = request.query_params.get('building_name')
@@ -3979,12 +4002,7 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         equipment_name = request.query_params.get('equipment_name')
         if equipment_name:
             queryset = queryset.filter(equipment_name__icontains=equipment_name)
-        return_start_date = request.query_params.get('return_start_date') or request.query_params.get('actual_return_start_date')
-        if return_start_date:
-            queryset = queryset.filter(actual_return_date__date__gte=return_start_date)
-        return_end_date = request.query_params.get('return_end_date') or request.query_params.get('actual_return_end_date')
-        if return_end_date:
-            queryset = queryset.filter(actual_return_date__date__lte=return_end_date)
+        queryset = _apply_return_date_range(queryset, request, 'revenue_date')
 
         summary = queryset.aggregate(total_cost=Sum('actual_cost'), count=Count('id'))
         count = summary.get('count') or 0
@@ -4011,7 +4029,9 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='revenue-filter-options')
     def revenue_filter_options(self, request):
-        queryset = self.get_queryset().filter(actual_cost__gt=0, actual_return_date__isnull=False)
+        queryset = self.get_queryset()
+        if not _is_revenue_only(request):
+            queryset = _annotate_repair_revenue(queryset)
         building_names = list(
             queryset.exclude(building_name__isnull=True)
             .exclude(building_name__exact='')
@@ -4098,6 +4118,14 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
 
         repair = serializer.save()
         new_status = repair.status
+        # Phiếu chuyển sang hoàn thành/trả mà chưa nhập ngày trả: ghi nhận đến thời điểm hiện tại.
+        if (
+            old_status not in REVENUE_RECOGNIZED_STATUSES
+            and new_status in REVENUE_RECOGNIZED_STATUSES
+            and not repair.actual_return_date
+        ):
+            repair.actual_return_date = timezone.now()
+            repair.save(update_fields=['actual_return_date'])
         if (
             old_status not in ('completed', 'returned')
             and new_status in ('completed', 'returned')
@@ -11229,9 +11257,17 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         if is_project_manager_role(request.user):
             data['leader'] = request.user.id
         
+        old_status = instance.status
         serializer = self.get_serializer(instance, data=data, partial=kwargs.get('partial', False))
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
+
+        if old_status != 'completed' and instance.status == 'completed':
+            try:
+                from .services.warehouse_service import advance_assets_after_construction_work_completed
+                advance_assets_after_construction_work_completed(instance)
+            except Exception as wh_exc:
+                logger.warning('[ConstructionWork] warehouse advance skipped: %s', wh_exc)
         
         if employee_ids is not None or days_payload is not None:
             from app.services.construction_work_daily_staffing import apply_days_or_seed_from_employee_ids

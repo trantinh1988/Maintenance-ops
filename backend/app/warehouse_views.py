@@ -26,6 +26,7 @@ from .services.warehouse_service import (
     resolve_borrower_assignment,
     resolve_movement_building_name,
     transfer_asset,
+    set_location_lock,
     apply_lifecycle_action,
     LIFECYCLE_ACTIONS,
     get_latest_repair_for_asset,
@@ -424,6 +425,7 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         'checkout': 'edit',
         'checkin': 'edit',
         'transfer': 'edit',
+        'location_lock': 'edit',
         'delete_slip': 'delete',
         # create() trả 405 — vẫn map để không nhầm thành create
         'create': 'edit',
@@ -639,6 +641,17 @@ class EquipmentMovementViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     def transfer(self, request, pk=None):
         try:
             movement = transfer_asset(movement_id=pk, actor=request.user, data=request.data)
+        except DRFValidationError as exc:
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+        return Response(EquipmentMovementSerializer(movement).data)
+
+    @action(detail=True, methods=['post'], url_path='location-lock')
+    def location_lock(self, request, pk=None):
+        try:
+            movement = set_location_lock(
+                movement_id=pk,
+                location_locked=request.data.get('location_locked'),
+            )
         except DRFValidationError as exc:
             return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
         return Response(EquipmentMovementSerializer(movement).data)

@@ -63,9 +63,12 @@ function AssetHistoryCardList({ rows, loading }) {
             <div className="materials-m-card-meta">
               <div className="materials-m-history-row">
                 <span className="materials-m-history-label">Loại xuất</span>
-                <Tag color={DEST_TYPE_COLORS[r.destination_type] || 'default'}>
-                  {DEST_TYPE_LABELS[r.destination_type] || r.destination_type || '—'}
-                </Tag>
+                <Space size={4} wrap>
+                  <Tag color={DEST_TYPE_COLORS[r.destination_type] || 'default'}>
+                    {DEST_TYPE_LABELS[r.destination_type] || r.destination_type || '—'}
+                  </Tag>
+                  {r.location_locked ? <Tag color="gold">Cố định</Tag> : null}
+                </Space>
               </div>
               <div className="materials-m-history-row">
                 <span className="materials-m-history-label">Người mượn</span>

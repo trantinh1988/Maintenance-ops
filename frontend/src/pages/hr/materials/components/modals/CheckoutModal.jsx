@@ -1,4 +1,4 @@
-import { Alert, Button, DatePicker, Drawer, Form, Input, Select, Space, Tag } from 'antd'
+import { Alert, Button, Checkbox, DatePicker, Drawer, Form, Input, Select, Space, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { useIsMobile } from '../../../../../hooks/useIsMobile'
 import { CHECKOUT_DEST_COLORS, CHECKOUT_DEST_OPTIONS } from '../../constants'
@@ -167,6 +167,7 @@ const CheckoutModal = ({
               site_ref: undefined,
               expected_return_at: undefined,
               purpose_label: changed.destination_type === 'personal' ? 'Cá nhân' : undefined,
+              location_locked: changed.destination_type === 'personal' ? false : all.location_locked,
             })
             if (
               all.borrower_id &&
@@ -196,6 +197,23 @@ const CheckoutModal = ({
           }
           if (changed.site_ref !== undefined) {
             applySiteSelection(changed.site_ref, all)
+          }
+          if (
+            changed.location_locked !== undefined &&
+            borrowerHint &&
+            (all.destination_type === 'maintenance' ||
+              (all.destination_type === 'incident_repair' &&
+                typeof all.site_ref === 'string' &&
+                all.site_ref.startsWith('incident:')))
+          ) {
+            const raw = changed.location_locked
+              ? borrowerHint.current_expected_return_at || borrowerHint.expected_return_at
+              : borrowerHint.expected_return_at
+            if (raw) {
+              form.setFieldsValue({
+                expected_return_at: clampExpectedReturn(raw, all.checkout_at),
+              })
+            }
           }
         }}
       >
@@ -291,6 +309,16 @@ const CheckoutModal = ({
               </div>
             }
           />
+        )}
+
+        {destType && destType !== 'personal' && (
+          <Form.Item
+            name="location_locked"
+            valuePropName="checked"
+            extra="Thiết bị ở đúng công trình này cho đến khi trả. Người mượn sang công trình khác thì thiết bị không đi theo."
+          >
+            <Checkbox>Cố định tại công trình</Checkbox>
+          </Form.Item>
         )}
 
         <Form.Item name="borrower_id" label="Người mượn" rules={[{ required: true, message: 'Chọn người mượn' }]}>

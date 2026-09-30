@@ -66,6 +66,7 @@ const InventoryTab = ({
   onOpenTransfer,
   onLifecycleAction,
   onOpenAssetHistory,
+  onToggleLocationLock,
   onUpdateNotes,
 }) => {
   const isMobile = useIsMobile()
@@ -105,6 +106,7 @@ const InventoryTab = ({
         onOpenTransfer,
         onLifecycleAction,
         onOpenAssetHistory,
+        onToggleLocationLock,
         onUpdateNotes,
       }),
     [
@@ -122,6 +124,7 @@ const InventoryTab = ({
       onOpenTransfer,
       onLifecycleAction,
       onOpenAssetHistory,
+      onToggleLocationLock,
       onUpdateNotes,
     ]
   )
@@ -223,6 +226,7 @@ const InventoryTab = ({
           onOpenTransfer={onOpenTransfer}
           onLifecycleAction={onLifecycleAction}
           onOpenAssetHistory={onOpenAssetHistory}
+          onToggleLocationLock={onToggleLocationLock}
           onUpdateNotes={onUpdateNotes}
         />
       </>

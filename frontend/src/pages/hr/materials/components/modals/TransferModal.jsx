@@ -1,4 +1,4 @@
-import { Alert, Button, DatePicker, Drawer, Form, Input, Select, Space, Tag } from 'antd'
+import { Alert, Button, Checkbox, DatePicker, Drawer, Form, Input, Select, Space, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { DEST_OPTIONS, DEST_TYPE_COLORS } from '../../constants'
 import {
@@ -53,6 +53,7 @@ const TransferModal = ({
               construction_work_id: undefined,
               expected_return_at: undefined,
               purpose_label: changed.destination_type === 'personal' ? 'Điều động → Cá nhân' : undefined,
+              location_locked: changed.destination_type === 'personal' ? false : all.location_locked,
             })
             if (all.borrower_id && ['maintenance', 'incident'].includes(changed.destination_type)) {
               onFetchBorrowerContext(all.borrower_id, changed.destination_type)
@@ -70,6 +71,20 @@ const TransferModal = ({
                   checkoutAt,
                 ),
                 purpose_label: `Chuyển → Dự án ${p.code || p.name}`,
+              })
+            }
+          }
+          if (
+            changed.location_locked !== undefined &&
+            borrowerHint &&
+            ['maintenance', 'incident'].includes(all.destination_type)
+          ) {
+            const raw = changed.location_locked
+              ? borrowerHint.current_expected_return_at || borrowerHint.expected_return_at
+              : borrowerHint.expected_return_at
+            if (raw) {
+              form.setFieldsValue({
+                expected_return_at: clampExpectedReturn(dayjs(raw), checkoutAt),
               })
             }
           }
@@ -143,6 +158,16 @@ const TransferModal = ({
               </div>
             }
           />
+        )}
+
+        {transferDestType && transferDestType !== 'personal' && (
+          <Form.Item
+            name="location_locked"
+            valuePropName="checked"
+            extra="Thiết bị ở đúng công trình này cho đến khi trả. Người giữ sang công trình khác thì thiết bị không đi theo."
+          >
+            <Checkbox>Cố định tại công trình</Checkbox>
+          </Form.Item>
         )}
 
         <Form.Item name="borrower_id" label="Người giữ" rules={[{ required: true }]}>

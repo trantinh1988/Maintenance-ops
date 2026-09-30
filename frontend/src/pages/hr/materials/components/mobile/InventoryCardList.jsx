@@ -45,6 +45,7 @@ function AssetCard({
   onOpenTransfer,
   onLifecycleAction,
   onOpenAssetHistory,
+  onToggleLocationLock,
   onUpdateNotes,
 }) {
   const meta = LIFECYCLE_LABELS[row.lifecycle_status] || {
@@ -127,6 +128,11 @@ function AssetCard({
           <div className="materials-m-asset-sub" title={locLine}>
             <span className="materials-m-asset-loc">
               <span className="materials-loc-main">{place}</span>
+              {row.location_locked ? (
+                <Tag color="gold" style={{ marginInlineStart: 6 }}>
+                  Cố định
+                </Tag>
+              ) : null}
               {holder ? <span className="materials-loc-sub"> · {holder}</span> : null}
             </span>
           </div>
@@ -196,6 +202,16 @@ function AssetCard({
                 title="Chuyển"
                 aria-label="Chuyển"
               />
+              {row.lifecycle_status !== 'allocated_personal' && row.current_movement && (
+                <Button
+                  size="small"
+                  onClick={() => onToggleLocationLock(row)}
+                  title={row.location_locked ? 'Bỏ cố định' : 'Cố định tại công trình'}
+                  aria-label={row.location_locked ? 'Bỏ cố định' : 'Cố định tại công trình'}
+                >
+                  {row.location_locked ? 'Bỏ' : 'Cố định'}
+                </Button>
+              )}
             </>
           )}
           {row.lifecycle_status === 'under_repair' && row.current_movement && canEdit && (
@@ -240,6 +256,7 @@ const InventoryCardList = ({
   onOpenTransfer,
   onLifecycleAction,
   onOpenAssetHistory,
+  onToggleLocationLock,
   onUpdateNotes,
 }) => {
   const categories = useMemo(
@@ -365,6 +382,7 @@ const InventoryCardList = ({
                 onOpenTransfer={onOpenTransfer}
                 onLifecycleAction={onLifecycleAction}
                 onOpenAssetHistory={onOpenAssetHistory}
+                onToggleLocationLock={onToggleLocationLock}
                 onUpdateNotes={onUpdateNotes}
               />
             ))

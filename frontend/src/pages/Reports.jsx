@@ -74,6 +74,8 @@ import {
   hasManualOvertimeAssignment,
   hasOtEligibleAssignee,
   isOffDayDate,
+  formatOtPreviewLabel,
+  OVERNIGHT_RANGE_HINT,
   previewOtHours,
   buildOtClearedNotePayload,
   DEFAULT_LUNCH_BREAK_MINUTES,
@@ -3634,9 +3636,9 @@ const Reports = () => {
             label="Khoản thời gian ngoài giờ"
             name="overtimeTimeRange"
             rules={[{ required: true, message: 'Vui lòng chọn khoảng thời gian ngoài giờ' }]}
-            extra="Áp dụng cho mọi ngày đã chọn (Thứ 2 – Chủ nhật)."
+            extra={`Áp dụng cho mọi ngày đã chọn (Thứ 2 – Chủ nhật). ${OVERNIGHT_RANGE_HINT}`}
           >
-            <TimePicker.RangePicker format="HH:mm" minuteStep={15} style={{ width: '100%' }} />
+            <TimePicker.RangePicker order={false} format="HH:mm" minuteStep={15} style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item
             label="Cách trừ thời gian nghỉ"
@@ -3691,7 +3693,7 @@ const Reports = () => {
                       type="success"
                       showIcon
                       style={{ marginBottom: 12 }}
-                      message={`OT thực tế: ${preview.otHours}h (gộp ${preview.grossHours}h − nghỉ ${preview.breakMinutes}p)`}
+                      message={formatOtPreviewLabel(preview)}
                     />
                   )}
                 </>

@@ -17,7 +17,7 @@ Quy tắc (đã chốt):
     lead chưa tick trên lưới → vẫn đếm CV Phụ trách, ngày = union ngày có phân công của dự án (hoặc credit 1)
   - KPI: tách hệ số nguồn PT (theo giá trị gói) và TH (theo khối lượng);
     nhân với số ngày phân công (ca full=1, am/pm=0.5; chưa có lưới → span clip);
-    Dự án: PT theo union ngày trên project + TH theo từng Công việc
+    Dự án: PT và TH theo ngày lịch (cùng ngày trên nhiều Công việc chỉ tính 1 lần, trần 1.0)
 """
 from __future__ import annotations
 
@@ -413,6 +413,32 @@ def _days_factor(assigned_days: float | None, day_weights: dict | None = None) -
         return max(0.0, float(assigned_days))
     except (TypeError, ValueError):
         return 0.0
+
+
+def _accumulate_capped_day_weights(
+    target: dict,
+    day_weights: dict | None,
+    fallback_days: float = 0.0,
+) -> None:
+    """
+    Cộng ngày vào map {ngày: hệ số}, trần 1.0 / ngày lịch.
+    Nhiều Công việc cùng một ngày không được tính quá 1 ngày công.
+    Không có lưới ngày → giữ max hệ số span, không cộng dồn theo số CV.
+    """
+    if day_weights:
+        for day, raw in day_weights.items():
+            try:
+                val = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if val <= 0:
+                continue
+            key = str(day)[:10]
+            target[key] = min(1.0, float(target.get(key) or 0.0) + val)
+        return
+    if fallback_days and fallback_days > 0:
+        prev = float(target.get('_span') or 0.0)
+        target['_span'] = max(prev, float(fallback_days))
 
 
 def _normalize_person_name(user) -> str:
@@ -1286,11 +1312,13 @@ class StaffAssignmentStatsService:
                 )
 
         kpi_by_user: dict[int, float] = defaultdict(float)
-        # Dự án: PT theo union ngày / project; TH theo ngày từng Công việc
+        # Dự án: PT và TH theo ngày lịch / project.
+        # Cùng một ngày trên nhiều Công việc chỉ tính 1 lần (trần 1.0).
         project_kpi: dict[int, dict] = defaultdict(
             lambda: {
-                'lead_day_weights': defaultdict(dict),  # pid -> {day: w}
-                'worker_task_days': {},  # task_id -> days
+                'lead_days': defaultdict(dict),      # pid -> {day: w}
+                'worker_days': defaultdict(dict),    # pid -> {day: w}
+                'assigned_days': defaultdict(dict),  # pid -> {day: w}
             }
         )
 
@@ -1339,25 +1367,27 @@ class StaffAssignmentStatsService:
                 )
 
             days = _days_factor(group.get('assigned_days'), group.get('day_weights'))
-            if days > 0:
-                ensure_bucket(group['uid'])['assigned_days'] += days
-
             src = group['src']
             if src == 'project':
+                # Ngày PC / KPI dự án cộng sau, theo ngày lịch (không nhân số Công việc).
                 pid = group.get('project_id')
-                task_id = group['assign_key'][1] if group.get('assign_key') else None
-                pk = project_kpi[group['uid']]
-                if days > 0 and 'lead' in roles and pid is not None:
-                    pk['lead_day_weights'][pid] = _merge_day_weights(
-                        pk['lead_day_weights'].get(pid),
-                        group.get('day_weights'),
+                if days > 0 and pid is not None:
+                    pk = project_kpi[group['uid']]
+                    weights = group.get('day_weights') or {}
+                    fallback = 0.0 if weights else days
+                    _accumulate_capped_day_weights(
+                        pk['assigned_days'][pid], weights, fallback,
                     )
-                    if not pk['lead_day_weights'][pid]:
-                        pk['lead_day_weights'][pid] = {'_span': days}
-                if days > 0 and 'worker' in roles and task_id is not None:
-                    prev = float(pk['worker_task_days'].get(task_id) or 0)
-                    pk['worker_task_days'][task_id] = max(prev, days)
+                    if 'lead' in roles:
+                        _accumulate_capped_day_weights(
+                            pk['lead_days'][pid], weights, fallback,
+                        )
+                    if 'worker' in roles:
+                        _accumulate_capped_day_weights(
+                            pk['worker_days'][pid], weights, fallback,
+                        )
             elif days > 0:
+                ensure_bucket(group['uid'])['assigned_days'] += days
                 kpi_by_user[group['uid']] += _kpi_points_for_roles(src, roles) * days
 
         for (uid, src, site_key), items in cluster_items.items():
@@ -1416,12 +1446,16 @@ class StaffAssignmentStatsService:
         w_project_lead = KPI_LEAD_SOURCE_WEIGHT['project']
         w_project_worker = KPI_WORKER_SOURCE_WEIGHT['project']
         for uid, pk in project_kpi.items():
-            for _pid, day_map in pk['lead_day_weights'].items():
-                lead_days = _days_factor(None, day_map)
-                kpi_by_user[uid] += w_project_lead * KPI_ROLE_LEAD * lead_days
-            for _tid, task_days in pk['worker_task_days'].items():
+            bucket = ensure_bucket(uid)
+            for day_map in pk['assigned_days'].values():
+                bucket['assigned_days'] += _days_factor(None, day_map)
+            for day_map in pk['lead_days'].values():
                 kpi_by_user[uid] += (
-                    w_project_worker * KPI_ROLE_WORKER * _days_factor(task_days)
+                    w_project_lead * KPI_ROLE_LEAD * _days_factor(None, day_map)
+                )
+            for day_map in pk['worker_days'].values():
+                kpi_by_user[uid] += (
+                    w_project_worker * KPI_ROLE_WORKER * _days_factor(None, day_map)
                 )
 
         employees = []

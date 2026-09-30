@@ -1,5 +1,5 @@
 import dayjs from 'dayjs'
-import { formatReturnDate, formatVnd, getRevenueTitle } from './utils'
+import { formatReturnDate, formatVnd, getRevenueDate, getRevenueTitle } from './utils'
 import { buildFilterMetaFromLabels, groupRowsBy } from '../../utils/listReportKit'
 
 export const REVENUE_REPORT_TITLE = 'BÁO CÁO DOANH THU SỬA CHỮA'
@@ -22,8 +22,8 @@ const text = (v, fb = '—') => {
 
 export const normalizeRevenueRows = (items = []) => {
   const sorted = [...items].sort((a, b) => {
-    const da = a.actual_return_date ? dayjs(a.actual_return_date).valueOf() : 0
-    const db = b.actual_return_date ? dayjs(b.actual_return_date).valueOf() : 0
+    const da = getRevenueDate(a) ? dayjs(getRevenueDate(a)).valueOf() : 0
+    const db = getRevenueDate(b) ? dayjs(getRevenueDate(b)).valueOf() : 0
     return db - da
   })
   return sorted.map((item, index) => {
@@ -31,7 +31,7 @@ export const normalizeRevenueRows = (items = []) => {
     return {
       id: item.id,
       stt: index + 1,
-      returnDate: formatReturnDate(item.actual_return_date),
+      returnDate: formatReturnDate(getRevenueDate(item)),
       title: text(getRevenueTitle(item)),
       building_name: text(item.building_name || item.equipment?.building?.name),
       system_type_name: text(item.system_type_name || item.equipment?.system_type?.name),

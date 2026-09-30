@@ -1970,12 +1970,21 @@ def _names_from_users_map(users_map, ids):
     return names
 
 
+def _repair_revenue_date(obj):
+    """Ngày ghi nhận doanh thu: ngày trả, hoặc ngày dự kiến / cập nhật nếu phiếu đã xong."""
+    annotated = getattr(obj, 'revenue_date', None)
+    if annotated is not None:
+        return annotated
+    return obj.actual_return_date or obj.expected_return_date or getattr(obj, 'updated_at', None)
+
+
 class RepairListSerializer(serializers.ModelSerializer):
     """Serializer nhẹ cho list — không trả ảnh / báo cáo kỹ thuật."""
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
     assigned_to_names = serializers.SerializerMethodField()
     leader_name = serializers.CharField(source='leader.full_name', read_only=True, allow_null=True)
     daily_staffing = serializers.SerializerMethodField()
+    revenue_date = serializers.SerializerMethodField()
 
     class Meta:
         model = Repair
@@ -1984,7 +1993,7 @@ class RepairListSerializer(serializers.ModelSerializer):
             'system_type_name', 'equipment_name', 'repair_location',
             'model', 'serial_number', 'warranty_status', 'warranty_start_date',
             'warranty_period_months', 'is_chargeable', 'estimated_cost', 'actual_cost',
-            'receive_date', 'expected_return_date', 'actual_return_date',
+            'receive_date', 'expected_return_date', 'actual_return_date', 'revenue_date',
             'excluded_dates', 'excluded_date_notes',
             'overtime_dates', 'overtime_date_notes',
             'linked_incident', 'linked_maintenance', 'description', 'status',
@@ -1995,6 +2004,12 @@ class RepairListSerializer(serializers.ModelSerializer):
             'created_by_name',
         ]
         read_only_fields = fields
+
+    def get_revenue_date(self, obj):
+        value = _repair_revenue_date(obj)
+        if value is None:
+            return None
+        return serializers.DateTimeField().to_representation(value)
 
     def get_assigned_to_names(self, obj):
         users_map = self.context.get('users_map') or {}
@@ -3031,6 +3046,7 @@ class EquipmentAssetListSerializer(serializers.ModelSerializer):
     checkout_at = serializers.DateTimeField(
         source='current_movement.checkout_at', read_only=True, default=None, allow_null=True,
     )
+    location_locked = serializers.SerializerMethodField()
 
     class Meta:
         model = EquipmentAsset
@@ -3043,9 +3059,15 @@ class EquipmentAssetListSerializer(serializers.ModelSerializer):
             'current_project', 'current_project_name',
             'current_building', 'current_building_name',
             'current_holder', 'current_holder_name',
-            'current_movement', 'checkout_at', 'created_at', 'updated_at',
+            'current_movement', 'checkout_at', 'location_locked', 'created_at', 'updated_at',
         ]
         read_only_fields = fields
+
+    def get_location_locked(self, obj):
+        movement = getattr(obj, 'current_movement', None)
+        if not movement or movement.status != 'open':
+            return False
+        return bool(movement.location_locked)
 
 
 class EquipmentAssetSerializer(serializers.ModelSerializer):
@@ -3103,7 +3125,7 @@ class EquipmentMovementListSerializer(serializers.ModelSerializer):
             'condition_out', 'condition_in', 'damage_flag', 'replace_flag',
             'handover_notes_out', 'handover_notes_in',
             'purpose_label', 'region_snapshot', 'maintenance_dot',
-            'linked_repair', 'is_overdue', 'created_at',
+            'location_locked', 'linked_repair', 'is_overdue', 'created_at',
         ]
         read_only_fields = fields
 

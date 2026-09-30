@@ -1,7 +1,7 @@
 import { Empty, Tag } from 'antd'
 import { CalendarOutlined, HomeOutlined, ToolOutlined } from '@ant-design/icons'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
-import { formatReturnDate, formatVnd, getRevenueTitle } from '../../utils'
+import { formatReturnDate, formatVnd, getRevenueDate, getRevenueTitle } from '../../utils'
 
 const RevenueMobileList = ({ items = [], totalCost = 0 }) => {
   if (!items.length) {
@@ -31,7 +31,7 @@ const RevenueMobileList = ({ items = [], totalCost = 0 }) => {
               {record.equipment_name || record.equipment?.name || record.system_type_name || '—'}
             </span>
             <span>
-              <CalendarOutlined /> {formatReturnDate(record.actual_return_date)}
+              <CalendarOutlined /> {formatReturnDate(getRevenueDate(record))}
             </span>
           </div>
         </MaintenanceMobileCard>

@@ -140,6 +140,7 @@ function HistoryTaskCard({
               <Tag color={DEST_TYPE_COLORS[task.destination_type] || 'default'}>
                 {DEST_TYPE_LABELS[task.destination_type] || task.destination_type || '—'}
               </Tag>
+              {task.location_locked ? <Tag color="gold">Cố định</Tag> : null}
             </div>
             <Tag color={statusColor} className="materials-m-asset-status">
               {task.status_label}

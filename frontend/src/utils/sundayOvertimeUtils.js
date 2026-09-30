@@ -486,23 +486,64 @@ export function buildOvertimeNotePayload({ timeFrom, timeTo, note, breakMinutes,
   return payload
 }
 
+/** Gợi ý trên form khoản OT: giờ kết thúc sớm hơn giờ bắt đầu = sang sáng hôm sau. */
+export const OVERNIGHT_RANGE_HINT =
+  'Nếu giờ kết thúc sớm hơn giờ bắt đầu (vd. 22:00–02:00) thì tính sang sáng hôm sau.'
+
+function clockMinutes(value) {
+  if (value == null || value === '') return null
+  if (dayjs.isDayjs?.(value) || (value && typeof value.hour === 'function')) {
+    return value.hour() * 60 + value.minute()
+  }
+  const m = String(value).match(/^(\d{1,2}):(\d{2})/)
+  if (!m) return null
+  return parseInt(m[1], 10) * 60 + parseInt(m[2], 10)
+}
+
+function toDayjsClock(value) {
+  if (value == null || value === '') return null
+  if (dayjs.isDayjs?.(value) || (value && typeof value.hour === 'function' && typeof value.add === 'function')) {
+    return value.second(0).millisecond(0)
+  }
+  const m = String(value).match(/^(\d{1,2}):(\d{2})/)
+  if (!m) return null
+  return dayjs().hour(parseInt(m[1], 10)).minute(parseInt(m[2], 10)).second(0).millisecond(0)
+}
+
+/** True khi mốc kết thúc đứng trước mốc bắt đầu trong cùng ngày lịch (vd. 22:00 → 02:00). */
+export function isOvernightRange(timeFrom, timeTo) {
+  const start = clockMinutes(timeFrom)
+  const end = clockMinutes(timeTo)
+  if (start == null || end == null) return false
+  return end < start
+}
+
+/**
+ * Cặp dayjs cho TimePicker.RangePicker.
+ * Qua đêm thì giờ kết thúc nằm ở ngày hôm sau để ô chọn không đảo thứ tự.
+ */
+export function toTimeRangeValue(timeFrom, timeTo) {
+  const start = toDayjsClock(timeFrom)
+  let end = toDayjsClock(timeTo)
+  if (!start || !end) return null
+  if (isOvernightRange(start, end)) end = end.add(1, 'day')
+  return [start, end]
+}
+
 /** Phút giữa hai mốc HH:mm (hỗ trợ qua đêm). */
 export function minutesBetweenHhmm(timeFrom, timeTo) {
-  const parse = (v) => {
-    if (!v) return null
-    if (dayjs.isDayjs?.(v) || (v && typeof v.hour === 'function')) {
-      return v.hour() * 60 + v.minute()
-    }
-    const m = String(v).match(/^(\d{1,2}):(\d{2})/)
-    if (!m) return null
-    return parseInt(m[1], 10) * 60 + parseInt(m[2], 10)
-  }
-  const a = parse(timeFrom)
-  const b = parse(timeTo)
-  if (a == null || b == null) return 0
-  let end = b
-  if (end < a) end += 24 * 60
-  return Math.max(end - a, 0)
+  const start = clockMinutes(timeFrom)
+  const end = clockMinutes(timeTo)
+  if (start == null || end == null) return 0
+  const endMinutes = end < start ? end + 24 * 60 : end
+  return Math.max(endMinutes - start, 0)
+}
+
+export function formatOtPreviewLabel(preview, { prefix = 'OT thực tế', fractionDigits = null } = {}) {
+  if (!preview) return ''
+  const fmt = (n) => (fractionDigits == null ? String(n) : Number(n).toFixed(fractionDigits))
+  const base = `${prefix}: ${fmt(preview.otHours)}h (gộp ${fmt(preview.grossHours)}h − nghỉ ${preview.breakMinutes}p)`
+  return preview.overnight ? `${base}. Qua đêm — tính sang sáng hôm sau.` : base
 }
 
 export function resolveBreakMinutes({
@@ -555,6 +596,7 @@ export function previewOtHours({
     grossHours: Math.round((grossM / 60) * 100) / 100,
     breakMinutes: breakM,
     otHours: Math.round((otM / 60) * 100) / 100,
+    overnight: isOvernightRange(timeFrom, timeTo),
   }
 }
 
@@ -587,10 +629,10 @@ export function getOvertimeNoteFormDefaults(record, config = workScheduleConfig)
   const ot = getOvertimeExportFields(record, config)
   const parsed = parseTimePeriodString(ot.overtime_time_period)
   const overtimeTimeRange = parsed
-    ? [
-        dayjs().hour(parsed.startH).minute(parsed.startM).second(0).millisecond(0),
-        dayjs().hour(parsed.endH).minute(parsed.endM).second(0).millisecond(0),
-      ]
+    ? toTimeRangeValue(
+        `${String(parsed.startH).padStart(2, '0')}:${String(parsed.startM).padStart(2, '0')}`,
+        `${String(parsed.endH).padStart(2, '0')}:${String(parsed.endM).padStart(2, '0')}`,
+      )
     : null
 
   let breakMode = 'auto'

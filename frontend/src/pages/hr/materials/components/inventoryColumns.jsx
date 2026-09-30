@@ -20,6 +20,14 @@ import {
 
 const { Text } = Typography
 
+/** Dòng loại: tên + số TB/kho/xuất trải qua Ghi chú, Trạng thái, Đang tại. */
+const CATEGORY_NAME_COL_SPAN = 4
+
+function categoryCell(row, span) {
+  if (!row.is_category) return {}
+  return { colSpan: span }
+}
+
 /**
  * Xây dựng cột cho bảng cây Loại / Thiết bị.
  * Tất cả hành động được truyền vào dưới dạng callback để tránh phụ thuộc vòng
@@ -40,6 +48,7 @@ export function buildInventoryColumns({
   onOpenTransfer,
   onLifecycleAction,
   onOpenAssetHistory,
+  onToggleLocationLock,
   onUpdateNotes,
 }) {
   return [
@@ -90,6 +99,7 @@ export function buildInventoryColumns({
       dataIndex: 'name',
       width: 260,
       ellipsis: true,
+      onCell: (row) => categoryCell(row, CATEGORY_NAME_COL_SPAN),
       render: (name, row) => {
         if (row.is_category) {
           const color = getCategoryColor(row.category_id ?? row.id)
@@ -126,6 +136,7 @@ export function buildInventoryColumns({
       key: 'notes',
       width: 180,
       ellipsis: true,
+      onCell: (row) => categoryCell(row, 0),
       render: (notes, row) => {
         if (row.is_category) return <Text type="secondary">—</Text>
         if (!canEdit || !onUpdateNotes) {
@@ -158,6 +169,7 @@ export function buildInventoryColumns({
       title: 'Trạng thái',
       dataIndex: 'lifecycle_status',
       width: 130,
+      onCell: (row) => categoryCell(row, 0),
       render: (s, row) => {
         if (row.is_category) return null
         const meta = LIFECYCLE_LABELS[s] || { color: 'default', text: s }
@@ -169,15 +181,22 @@ export function buildInventoryColumns({
       key: 'loc',
       width: 320,
       ellipsis: true,
+      onCell: (row) => categoryCell(row, 0),
       render: (_, row) => {
         if (row.is_category) return null
         const liveName = row.live_location_display
         const stored = row.current_building_name || row.current_project_name
         const place = liveName || stored || '—'
         const holder = row.current_holder_name
+        const title = [place, row.location_locked ? 'Cố định' : null, holder].filter(Boolean).join(' · ')
         return (
-          <div className="materials-loc-one-line" title={holder ? `${place} · ${holder}` : place}>
+          <div className="materials-loc-one-line" title={title}>
             <span className="materials-loc-main">{place}</span>
+            {row.location_locked ? (
+              <Tag color="gold" style={{ marginInlineStart: 6 }}>
+                Cố định
+              </Tag>
+            ) : null}
             {holder ? <span className="materials-loc-sub"> · {holder}</span> : null}
           </div>
         )
@@ -283,6 +302,11 @@ export function buildInventoryColumns({
                 >
                   Chuyển
                 </Button>
+                {row.lifecycle_status !== 'allocated_personal' && row.current_movement && (
+                  <Button size="small" onClick={() => onToggleLocationLock(row)}>
+                    {row.location_locked ? 'Bỏ cố định' : 'Cố định'}
+                  </Button>
+                )}
               </>
             )}
             {/* Xuất kho → SC: under_repair nhưng vẫn còn phiếu mở → cho phép Trả */}

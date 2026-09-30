@@ -15,8 +15,10 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
       - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    # Chỉ máy chủ này được nối vào MySQL. Không publish 0.0.0.0:3307
+    # (root với mật khẩu yếu từng bị xóa database từ internet).
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     networks:
       - maintenance_net
     healthcheck:
@@ -98,11 +100,11 @@ services:
           sleep 3
         done &&
         echo 'MySQL is ready!' &&
-        python manage.py migrate --noinput &&
-        python manage.py init_db 2>/dev/null || echo 'Database already seeded' &&
-        python manage.py ensure_default_admin &&
-        (python manage.py collectstatic --noinput -v 0 2>/dev/null || true) &&
-        gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers $${WEB_CONCURRENCY:-4} --worker-class $${GUNICORN_WORKER_CLASS:-sync} --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests $${GUNICORN_MAX_REQUESTS:-2000} --max-requests-jitter $${GUNICORN_MAX_REQUESTS_JITTER:-200} --worker-tmp-dir /dev/shm --preload --log-level info
+        python manage.py migrate --noinput || exit 1;
+        python manage.py init_db || echo 'Database already seeded';
+        python manage.py ensure_default_admin || echo 'ensure_default_admin failed';
+        python manage.py collectstatic --noinput -v 0 || true;
+        exec gunicorn maintenance_ops.wsgi:application --bind 0.0.0.0:8000 --workers $${WEB_CONCURRENCY:-4} --worker-class $${GUNICORN_WORKER_CLASS:-sync} --timeout 120 --graceful-timeout 120 --keep-alive 5 --max-requests $${GUNICORN_MAX_REQUESTS:-2000} --max-requests-jitter $${GUNICORN_MAX_REQUESTS_JITTER:-200} --worker-tmp-dir /dev/shm --preload --log-level info
       "
 
   # =========================

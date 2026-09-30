@@ -2440,6 +2440,10 @@ class EquipmentMovement(models.Model):
     replace_flag = models.BooleanField(default=False, help_text='Hỏng cần thay thế khi trả')
     handover_notes_out = models.TextField(blank=True, null=True)
     handover_notes_in = models.TextField(blank=True, null=True)
+    location_locked = models.BooleanField(
+        default=False,
+        help_text='Cố định tại công trình trên phiếu; không đi theo người giữ sang công trình khác',
+    )
 
     linked_repair = models.ForeignKey(
         Repair, on_delete=models.SET_NULL, null=True, blank=True, related_name='source_movements'
