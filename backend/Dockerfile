@@ -16,14 +16,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Cache mount: reused across rebuilds so failed/slow downloads do not restart from zero.
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --timeout=300 --retries=10 setuptools==69.5.1
+# sharing=locked: backend, backup-cron và plan-cache-warmer build song song
+# cùng mount /root/.cache/pip. sharing=shared (mặc định) ghi cache đồng thời
+# và làm pip đứt stream (BrokenPipeError 32).
+# Vòng lặp bắt lỗi mạng tạm tới PyPI — --retries của pip không luôn retry OSError này.
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    n=0; \
+    until pip install --timeout=300 --retries=10 setuptools==69.5.1; do \
+      n=$$((n+1)); \
+      if [ "$$n" -ge 5 ]; then exit 1; fi; \
+      echo "pip setuptools failed (attempt $$n), retrying..."; \
+      sleep $$((n*8)); \
+    done
 
 COPY requirements.txt .
 
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --timeout=300 --retries=10 -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    n=0; \
+    until pip install --timeout=300 --retries=10 -r requirements.txt; do \
+      n=$$((n+1)); \
+      if [ "$$n" -ge 5 ]; then exit 1; fi; \
+      echo "pip requirements failed (attempt $$n), retrying..."; \
+      sleep $$((n*8)); \
+    done
 
 COPY . .
 
