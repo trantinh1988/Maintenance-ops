@@ -88,13 +88,13 @@ services:
       test: ["CMD", "curl", "-f", "--max-time", "8", "http://localhost:8000/api/health/"]
       interval: 15s
       timeout: 10s
-      retries: 3
-      start_period: 90s
+      retries: 5
+      start_period: 180s
     command: >
       sh -c "
-        echo 'Waiting for MySQL to be ready...' &&
-        until python -c 'import os,pymysql; pymysql.connect(host=os.environ.get(\"MYSQL_HOST\",\"mysql\"), user=os.environ[\"MYSQL_USER\"], password=os.environ[\"MYSQL_PASSWORD\"], database=os.environ[\"MYSQL_DATABASE\"], charset=\"utf8mb4\")' 2>/dev/null; do
-          echo 'MySQL not ready yet, waiting...' &&
+        echo \"Waiting for MySQL as $$MYSQL_USER@$$MYSQL_HOST/$$MYSQL_DATABASE\" &&
+        until python -c 'import os,pymysql; pymysql.connect(host=os.environ.get(\"MYSQL_HOST\",\"mysql\"), user=os.environ[\"MYSQL_USER\"], password=os.environ[\"MYSQL_PASSWORD\"], database=os.environ[\"MYSQL_DATABASE\"], charset=\"utf8mb4\")'; do
+          echo 'MySQL login failed, retrying in 3s. If this repeats, MYSQL_USER/MYSQL_PASSWORD do not match the existing data volume.' &&
           sleep 3
         done &&
         echo 'MySQL is ready!' &&
@@ -137,8 +137,8 @@ services:
     command: >
       sh -c "
         echo 'Backup cron worker starting...' &&
-        until python -c 'import os,pymysql; pymysql.connect(host=os.environ.get(\"MYSQL_HOST\",\"mysql\"), user=os.environ[\"MYSQL_USER\"], password=os.environ[\"MYSQL_PASSWORD\"], database=os.environ[\"MYSQL_DATABASE\"], charset=\"utf8mb4\")' 2>/dev/null; do
-          echo 'MySQL not ready yet, waiting...' &&
+        until python -c 'import os,pymysql; pymysql.connect(host=os.environ.get(\"MYSQL_HOST\",\"mysql\"), user=os.environ[\"MYSQL_USER\"], password=os.environ[\"MYSQL_PASSWORD\"], database=os.environ[\"MYSQL_DATABASE\"], charset=\"utf8mb4\")'; do
+          echo 'MySQL login failed, retrying in 3s...' &&
           sleep 3
         done &&
         echo 'MySQL is ready. Checking scheduled backups every 5 minutes.' &&
@@ -187,8 +187,8 @@ services:
     command: >
       sh -c "
         echo 'Plan cache warmer starting...' &&
-        until python -c 'import os,pymysql; pymysql.connect(host=os.environ.get(\"MYSQL_HOST\",\"mysql\"), user=os.environ[\"MYSQL_USER\"], password=os.environ[\"MYSQL_PASSWORD\"], database=os.environ[\"MYSQL_DATABASE\"], charset=\"utf8mb4\")' 2>/dev/null; do
-          echo 'MySQL not ready yet, waiting...' &&
+        until python -c 'import os,pymysql; pymysql.connect(host=os.environ.get(\"MYSQL_HOST\",\"mysql\"), user=os.environ[\"MYSQL_USER\"], password=os.environ[\"MYSQL_PASSWORD\"], database=os.environ[\"MYSQL_DATABASE\"], charset=\"utf8mb4\")'; do
+          echo 'MySQL login failed, retrying in 3s...' &&
           sleep 3
         done &&
         echo 'MySQL is ready. Warming from_schedules cache every '$${WARM_INTERVAL:-240}'s.' &&
