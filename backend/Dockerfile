@@ -19,26 +19,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # sharing=locked: backend, backup-cron và plan-cache-warmer build song song
 # cùng mount /root/.cache/pip. sharing=shared (mặc định) ghi cache đồng thời
 # và làm pip đứt stream (BrokenPipeError 32).
-# Vòng lặp bắt lỗi mạng tạm tới PyPI — --retries của pip không luôn retry OSError này.
+# Không dùng $() / $$ — BuildKit trên VPS giữ nguyên $$ rồi dash báo "(" unexpected.
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
-    n=0; \
-    until pip install --timeout=300 --retries=10 setuptools==69.5.1; do \
-      n=$$((n+1)); \
-      if [ "$$n" -ge 5 ]; then exit 1; fi; \
-      echo "pip setuptools failed (attempt $$n), retrying..."; \
-      sleep $$((n*8)); \
-    done
+    pip install --timeout=300 --retries=10 setuptools==69.5.1 \
+    || (echo "pip setuptools retry 2" && sleep 8 && pip install --timeout=300 --retries=10 setuptools==69.5.1) \
+    || (echo "pip setuptools retry 3" && sleep 16 && pip install --timeout=300 --retries=10 setuptools==69.5.1) \
+    || (echo "pip setuptools retry 4" && sleep 24 && pip install --timeout=300 --retries=10 setuptools==69.5.1) \
+    || (echo "pip setuptools retry 5" && sleep 32 && pip install --timeout=300 --retries=10 setuptools==69.5.1)
 
 COPY requirements.txt .
 
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
-    n=0; \
-    until pip install --timeout=300 --retries=10 -r requirements.txt; do \
-      n=$$((n+1)); \
-      if [ "$$n" -ge 5 ]; then exit 1; fi; \
-      echo "pip requirements failed (attempt $$n), retrying..."; \
-      sleep $$((n*8)); \
-    done
+    pip install --timeout=300 --retries=10 -r requirements.txt \
+    || (echo "pip requirements retry 2" && sleep 8 && pip install --timeout=300 --retries=10 -r requirements.txt) \
+    || (echo "pip requirements retry 3" && sleep 16 && pip install --timeout=300 --retries=10 -r requirements.txt) \
+    || (echo "pip requirements retry 4" && sleep 24 && pip install --timeout=300 --retries=10 -r requirements.txt) \
+    || (echo "pip requirements retry 5" && sleep 32 && pip install --timeout=300 --retries=10 -r requirements.txt)
 
 COPY . .
 
