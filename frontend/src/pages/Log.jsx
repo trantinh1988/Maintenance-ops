@@ -33,6 +33,7 @@ const MODULE_OPTIONS = [
   { value: 'assignments', label: 'Phân công' },
   { value: 'hr', label: 'Nhân sự' },
   { value: 'materials', label: 'Vật tư' },
+  { value: 'construction', label: 'Hạng mục nhỏ' },
 ]
 
 const ACTION_OPTIONS = [
@@ -65,6 +66,7 @@ const MODULE_TAG_COLOR = {
   assignments: 'magenta',
   hr:          'processing',
   materials:   'orange',
+  construction: '#2f54eb',
 }
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: `Tháng ${i + 1}` }))
@@ -264,19 +266,32 @@ const Log = () => {
       title: 'Đối tượng',
       dataIndex: 'object_name',
       key: 'object_name',
-      ellipsis: true,
-      render: (name) => name || <span style={{ color: '#bbb' }}>—</span>,
+      width: 220,
+      render: (name) => name ? (
+        <Tooltip title={name}>
+          <span style={{ whiteSpace: 'normal' }}>{name}</span>
+        </Tooltip>
+      ) : <span style={{ color: '#bbb' }}>—</span>,
     },
     {
       title: 'Mô tả',
       dataIndex: 'description',
       key: 'description',
-      ellipsis: true,
-      render: (desc) => (
-        <Tooltip title={desc}>
-          <span style={{ color: '#555', fontSize: 13 }}>{desc || '—'}</span>
-        </Tooltip>
-      ),
+      width: 360,
+      render: (desc) => desc ? (
+        <div
+          style={{
+            color: '#555',
+            fontSize: 13,
+            whiteSpace: 'pre-line',
+            lineHeight: 1.45,
+            maxHeight: 140,
+            overflow: 'auto',
+          }}
+        >
+          {desc}
+        </div>
+      ) : <span style={{ color: '#bbb' }}>—</span>,
     },
     {
       title: 'IP',
@@ -687,7 +702,7 @@ const Log = () => {
               dataSource={logs}
               rowKey="id"
               loading={loading}
-              scroll={{ x: 1000 }}
+              scroll={{ x: 1280 }}
               pagination={{
                 current: page,
                 pageSize,

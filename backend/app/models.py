@@ -2976,6 +2976,7 @@ class ActivityLog(models.Model):
         ('assignments', 'Phân công'),
         ('hr', 'Nhân sự'),
         ('materials', 'Vật tư'),
+        ('construction', 'Hạng mục nhỏ'),
     ]
 
     timestamp = models.DateTimeField(auto_now_add=True, db_index=True)

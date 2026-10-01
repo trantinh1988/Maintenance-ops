@@ -43,6 +43,11 @@ class CurrentUserMiddleware:
             user = _user_from_bearer(request)
         set_current_user(user)
         try:
+            from app.signals_activity_log import reset_request_activity_dedup
+            reset_request_activity_dedup()
+        except Exception:
+            pass
+        try:
             return self.get_response(request)
         finally:
             set_current_user(None)

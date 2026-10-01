@@ -393,7 +393,21 @@ def resolve_next_maintenance_task(borrower_id, after_task=None):
     )
 
 
+def _without_activity_log(fn):
+    """Hiệu ứng phụ (đổi công trình phiếu kho) không tạo thêm dòng log."""
+
+    def wrapper(*args, **kwargs):
+        from app.signals_activity_log import mute_activity_log
+        with mute_activity_log():
+            return fn(*args, **kwargs)
+
+    wrapper.__name__ = getattr(fn, '__name__', 'wrapper')
+    wrapper.__doc__ = getattr(fn, '__doc__', None)
+    return wrapper
+
+
 @transaction.atomic
+@_without_activity_log
 def advance_assets_after_personnel_task_completed(task):
     """
     Khi task bảo trì/sự cố hoàn thành: chuyển thiết bị đang mượn
@@ -542,6 +556,7 @@ def _last_construction_by_end(works):
 
 
 @transaction.atomic
+@_without_activity_log
 def advance_assets_after_construction_work_completed(work):
     """
     Khi hạng mục thi công hoàn thành: chuyển thiết bị đang mượn cho thi công
@@ -1229,6 +1244,7 @@ def apply_lifecycle_action(*, asset_id, actor, action, notes=''):
 
 
 @transaction.atomic
+@_without_activity_log
 def sync_asset_after_repair_completed(repair):
     """Khi phiếu SC hoàn thành/đã trả → đưa vật tư kho về Trong kho (nếu đang under_repair)."""
     if not repair or not repair.equipment_asset_id:

@@ -32,6 +32,7 @@ const MODULE_TAG_COLOR = {
   assignments: 'magenta',
   hr: 'processing',
   materials: 'orange',
+  construction: '#2f54eb',
 }
 
 const BORDER = {
@@ -56,7 +57,6 @@ const LogMobileList = ({ items = [], loading = false }) => {
         const actionCfg = ACTION_TAG[record.action] || { color: 'default', icon: <InfoCircleOutlined /> }
         const message =
           record.description || record.object_name || record.action_display || record.action || '—'
-        const snippet = String(message).length > 120 ? `${String(message).slice(0, 120)}…` : message
 
         return (
           <MaintenanceMobileCard
@@ -82,7 +82,7 @@ const LogMobileList = ({ items = [], loading = false }) => {
                   {record.module_display || record.module || '—'}
                 </Tag>
               </span>
-              <span style={{ color: '#555' }}>{snippet}</span>
+              <span style={{ color: '#555', whiteSpace: 'pre-line' }}>{message}</span>
             </div>
           </MaintenanceMobileCard>
         )
