@@ -38,6 +38,33 @@
   padding-bottom: 10px;
 }
 
+/* Phiếu có thu phí — nền ấm nhẹ, dùng chung tab Sửa chữa và Doanh thu */
+.repairs-page-table .ant-table-tbody > tr.task-row-chargeable > td,
+.revenue-table .ant-table-tbody > tr.task-row-chargeable > td,
+.repairs-page-table .ant-table-tbody > tr.task-row-chargeable > .ant-table-cell-row-hover,
+.revenue-table .ant-table-tbody > tr.task-row-chargeable > .ant-table-cell-row-hover {
+  background: #fff8e8;
+}
+
+.repairs-page-table .ant-table-tbody > tr.task-row-chargeable:hover > td,
+.revenue-table .ant-table-tbody > tr.task-row-chargeable:hover > td,
+.repairs-page-table .ant-table-tbody > tr.task-row-chargeable:hover > .ant-table-cell-row-hover,
+.revenue-table .ant-table-tbody > tr.task-row-chargeable:hover > .ant-table-cell-row-hover {
+  background: #fff1cc;
+}
+
+.repairs-page-table .ant-table-tbody > tr.task-row-chargeable > td:first-child,
+.revenue-table .ant-table-tbody > tr.task-row-chargeable > td:first-child {
+  box-shadow: inset 3px 0 0 #d48806;
+}
+
+.mnt-m-card.task-card-chargeable {
+  background: #fff8e8;
+  border-top-color: #ffe7ba;
+  border-right-color: #ffe7ba;
+  border-bottom-color: #ffe7ba;
+}
+
 .repairs-title-cell {
   display: flex;
   flex-direction: column;

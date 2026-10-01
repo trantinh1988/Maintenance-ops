@@ -33,6 +33,8 @@ import RevenueMobileList from './components/mobile/RevenueMobileList'
 import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import { exportRevenueExcel, exportRevenuePdf, printRevenueReport, resolveRevenueFilterLabels } from './exportHelpers'
 import { formatReturnDate, formatVnd, getRevenueDate, getRevenueTitle } from './utils'
+import { isChargeableRepair } from '../repairs/utils'
+import '../repairs/repairs.css'
 import useIsMobile from '../../hooks/useIsMobile'
 import './repairRevenue.css'
 import '../Maintenance/maintenance.css'
@@ -608,6 +610,10 @@ const RepairRevenuePage = () => {
                   rowKey="id"
                   tableLayout="fixed"
                   pagination={false}
+                  rowClassName={(record) => (isChargeableRepair(record) ? 'task-row-chargeable' : '')}
+                  onRow={(record) => ({
+                    title: isChargeableRepair(record) ? 'Có thu phí' : undefined,
+                  })}
                   locale={{ emptyText: <Empty description="Không có dữ liệu doanh thu sửa chữa" /> }}
                   summary={() => (
                     <Table.Summary fixed>

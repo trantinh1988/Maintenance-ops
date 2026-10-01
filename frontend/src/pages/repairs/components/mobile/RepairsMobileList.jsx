@@ -3,6 +3,7 @@ import { CheckOutlined, DeleteOutlined, HomeOutlined, ToolOutlined } from '@ant-
 import dayjs from 'dayjs'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { colorRepairStatus, labelRepairStatus } from '../../../../constants/incidentRepairLabels'
+import { isChargeableRepair } from '../../utils'
 
 const RepairsMobileList = ({
   items = [],
@@ -25,6 +26,7 @@ const RepairsMobileList = ({
         return (
           <MaintenanceMobileCard
             key={record.id}
+            className={isChargeableRepair(record) ? 'task-card-chargeable' : ''}
             borderColor={
               status === 'completed' || status === 'returned'
                 ? '#52c41a'

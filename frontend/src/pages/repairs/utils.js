@@ -12,6 +12,12 @@ export const AFTER_IMAGE_FIELDS = [
   ['after_image_3', 2],
 ]
 
+/** Phiếu đánh dấu Tính phí (API có thể trả boolean hoặc 0/1). */
+export function isChargeableRepair(record) {
+  const value = record?.is_chargeable
+  return value === true || value === 1 || value === '1' || value === 'true'
+}
+
 export const REPAIR_LOCATION_OPTIONS = [
   { label: 'Sửa tại công ty', value: 'at_company' },
   { label: 'Sửa tại công trình', value: 'at_site' },

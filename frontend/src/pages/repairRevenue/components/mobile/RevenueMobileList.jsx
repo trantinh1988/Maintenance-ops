@@ -2,6 +2,7 @@ import { Empty, Tag } from 'antd'
 import { CalendarOutlined, HomeOutlined, ToolOutlined } from '@ant-design/icons'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 import { formatReturnDate, formatVnd, getRevenueDate, getRevenueTitle } from '../../utils'
+import { isChargeableRepair } from '../../../repairs/utils'
 
 const RevenueMobileList = ({ items = [], totalCost = 0 }) => {
   if (!items.length) {
@@ -15,7 +16,11 @@ const RevenueMobileList = ({ items = [], totalCost = 0 }) => {
         <strong style={{ color: '#389e0d' }}>{formatVnd(totalCost)}</strong>
       </div>
       {items.map((record) => (
-        <MaintenanceMobileCard key={record.id} borderColor="#52c41a">
+        <MaintenanceMobileCard
+          key={record.id}
+          className={isChargeableRepair(record) ? 'task-card-chargeable' : ''}
+          borderColor="#52c41a"
+        >
           <div className="mnt-m-card-header">
             <span className="mnt-m-card-title">{getRevenueTitle(record)}</span>
             <Tag color="green" style={{ margin: 0 }}>

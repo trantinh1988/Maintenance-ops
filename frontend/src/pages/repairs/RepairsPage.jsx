@@ -60,6 +60,7 @@ import {
 import {
   REPAIR_LOCATION_OPTIONS,
   getRepairTitle,
+  isChargeableRepair,
 } from './utils'
 import './repairs.css'
 import '../Maintenance/maintenance.css'
@@ -909,8 +910,10 @@ const RepairsPage = () => {
               rowKey="id"
               tableLayout="fixed"
               pagination={false}
+              rowClassName={(record) => (isChargeableRepair(record) ? 'task-row-chargeable' : '')}
               onRow={(record) => ({
                 onClick: () => openRepair(record),
+                title: isChargeableRepair(record) ? 'Có thu phí' : undefined,
               })}
               locale={{ emptyText: <Empty description="Không có dữ liệu sửa chữa" /> }}
             />
