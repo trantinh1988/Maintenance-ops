@@ -20,6 +20,8 @@ import {
   HistoryOutlined,
   ImportOutlined,
   PlusOutlined,
+  PushpinFilled,
+  PushpinOutlined,
   SwapOutlined,
   ToolOutlined,
 } from '@ant-design/icons'
@@ -205,12 +207,17 @@ function AssetCard({
               {row.lifecycle_status !== 'allocated_personal' && row.current_movement && (
                 <Button
                   size="small"
+                  icon={
+                    row.location_locked ? (
+                      <PushpinFilled style={{ color: '#d48806' }} />
+                    ) : (
+                      <PushpinOutlined />
+                    )
+                  }
                   onClick={() => onToggleLocationLock(row)}
                   title={row.location_locked ? 'Bỏ cố định' : 'Cố định tại công trình'}
                   aria-label={row.location_locked ? 'Bỏ cố định' : 'Cố định tại công trình'}
-                >
-                  {row.location_locked ? 'Bỏ' : 'Cố định'}
-                </Button>
+                />
               )}
             </>
           )}
