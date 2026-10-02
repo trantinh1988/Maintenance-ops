@@ -3,6 +3,7 @@ import { Button, Drawer, Form, Input, Select, Space, Upload, message } from 'ant
 import { InboxOutlined } from '@ant-design/icons'
 import { RESOURCE_ACCEPT, foldSearch, groupBrandOptions, resourceFileExt } from '../constants'
 import api, { getResponseData } from '../../../utils/api'
+import AddBrandButton from './AddBrandButton'
 
 const MAX_BYTES = 25 * 1024 * 1024
 const ALLOWED_EXT = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'])
@@ -18,8 +19,10 @@ export default function ResourceFormDrawer({
   form,
   saving = false,
   isMobile = false,
+  canCreate = false,
   onClose,
   onSubmit,
+  onBrandCreated,
 }) {
   const byBrand = scope === 'brand'
   const buildingId = Form.useWatch('building', form)
@@ -154,6 +157,24 @@ export default function ResourceFormDrawer({
               filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
             />
           </Form.Item>
+        )}
+        {byBrand && canCreate && !editing && (
+          <div style={{ marginTop: -8, marginBottom: 16 }}>
+            <AddBrandButton
+              systemTypeId={systemTypeId}
+              systemName={systems.find((item) => item.id === systemTypeId)?.name || ''}
+              onCreated={(brand) => {
+                setBrands((current) => {
+                  const next = current.filter((item) => item.id !== brand.id)
+                  next.push(brand)
+                  next.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'))
+                  return next
+                })
+                form.setFieldValue('brand', brand.id)
+                onBrandCreated?.(brand)
+              }}
+            />
+          </div>
         )}
         <Form.Item name="name" label="Tên tài liệu">
           <Input placeholder="Để trống sẽ lấy tên file" maxLength={255} />

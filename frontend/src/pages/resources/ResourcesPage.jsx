@@ -27,6 +27,7 @@ import dayjs from 'dayjs'
 import api, { getResponseData } from '../../utils/api'
 import useIsMobile from '../../hooks/useIsMobile'
 import useModulePermission from '../../hooks/useModulePermission'
+import AddBrandButton from './components/AddBrandButton'
 import ResourceFormDrawer from './components/ResourceFormDrawer'
 import ResourcesMobileList from './components/mobile/ResourcesMobileList'
 import {
@@ -427,20 +428,38 @@ export default function ResourcesPage() {
           />
         )}
         {byBrand ? (
-          <Select
-            allowClear
-            showSearch
-            placeholder={systemTypeId ? 'Hãng (A–Z)' : 'Chọn hệ thống trước'}
-            value={brandId}
-            options={groupBrandOptions(brands)}
-            disabled={!systemTypeId}
-            filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
-            onChange={(value) => {
-              setBrandId(value)
-              setPage(1)
-            }}
-            style={{ minWidth: isMobile ? '100%' : 220 }}
-          />
+          <>
+            <Select
+              allowClear
+              showSearch
+              placeholder={systemTypeId ? 'Hãng (A–Z)' : 'Chọn hệ thống trước'}
+              value={brandId}
+              options={groupBrandOptions(brands)}
+              disabled={!systemTypeId}
+              filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
+              onChange={(value) => {
+                setBrandId(value)
+                setPage(1)
+              }}
+              style={{ minWidth: isMobile ? '100%' : 220 }}
+            />
+            {canCreate && (
+              <AddBrandButton
+                systemTypeId={systemTypeId}
+                systemName={systems.find((item) => item.id === systemTypeId)?.name || ''}
+                onCreated={(brand) => {
+                  setBrands((current) => {
+                    const next = current.filter((item) => item.id !== brand.id)
+                    next.push(brand)
+                    next.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'))
+                    return next
+                  })
+                  setBrandId(brand.id)
+                  setPage(1)
+                }}
+              />
+            )}
+          </>
         ) : (
           <Select
             allowClear
@@ -535,8 +554,18 @@ export default function ResourcesPage() {
         form={form}
         saving={saving}
         isMobile={isMobile}
+        canCreate={canCreate}
         onClose={closeForm}
         onSubmit={handleSubmit}
+        onBrandCreated={(brand) => {
+          if (!systemTypeId || String(brand.system_type) !== String(systemTypeId)) return
+          setBrands((current) => {
+            const next = current.filter((item) => item.id !== brand.id)
+            next.push(brand)
+            next.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'))
+            return next
+          })
+        }}
       />
     </div>
   )

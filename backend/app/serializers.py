@@ -3195,6 +3195,7 @@ def _resource_file_signature_ok(uploaded, ext):
 class ResourceBrandSerializer(serializers.ModelSerializer):
     letter = serializers.SerializerMethodField()
     system_type_name = serializers.CharField(source='system_type.name', read_only=True)
+    name = serializers.CharField(max_length=120)
 
     class Meta:
         model = ResourceBrand
@@ -3203,6 +3204,28 @@ class ResourceBrandSerializer(serializers.ModelSerializer):
     def get_letter(self, obj):
         name = (obj.name or '').strip()
         return name[:1].upper() if name else '#'
+
+    def validate(self, attrs):
+        from .text_fold import fold_text
+
+        name = ' '.join(str(attrs.get('name') or '').split())
+        if not name:
+            raise serializers.ValidationError({'name': 'Vui lòng nhập tên hãng.'})
+        system = attrs.get('system_type')
+        if system is None:
+            raise serializers.ValidationError({'system_type': 'Vui lòng chọn hệ thống.'})
+        key = fold_text(name)
+        names = ResourceBrand.objects.filter(system_type=system).values_list('name', flat=True)
+        if any(fold_text(existing) == key for existing in names):
+            raise serializers.ValidationError({'name': 'Hãng này đã có trong hệ thống.'})
+        attrs['name'] = name
+        return attrs
+
+    def create(self, validated_data):
+        try:
+            return super().create(validated_data)
+        except IntegrityError:
+            raise serializers.ValidationError({'name': 'Hãng này đã có trong hệ thống.'})
 
 
 class ResourceFileSerializer(serializers.ModelSerializer):

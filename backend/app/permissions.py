@@ -211,6 +211,23 @@ RESOURCE_CATEGORY_MODULES = {
 }
 
 
+class ResourceBrandPermission(permissions.BasePermission):
+    """Thêm hãng: cần quyền tạo tài liệu trên Hướng dẫn vận hành hoặc Tài liệu hệ thống."""
+
+    message = 'Bạn không có quyền thêm hãng.'
+
+    def has_permission(self, request, view):
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        return any(
+            user_has_module_action(user, module, 'create')
+            for module in ('resources_operation', 'resources_system')
+        )
+
+
 class ResourceFilePermission(permissions.BasePermission):
     """Quyền theo category: mỗi trang Tài Nguyên là một module riêng."""
 

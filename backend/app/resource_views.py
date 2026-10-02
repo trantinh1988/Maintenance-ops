@@ -2,14 +2,14 @@
 import logging
 
 from django.db.models import Case, IntegerField, Prefetch, Q, Value, When
-from rest_framework import viewsets, status as http_status
+from rest_framework import mixins, viewsets, status as http_status
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .models import Building, BuildingSystemType, ConstructionWork, Project, ResourceBrand, ResourceFile
-from .permissions import ResourceFilePermission
+from .permissions import ResourceBrandPermission, ResourceFilePermission
 from .serializers import ResourceBrandSerializer, ResourceFileSerializer
 from .text_fold import fold_text
 
@@ -75,11 +75,11 @@ def build_resource_sites():
     return rows
 
 
-class ResourceBrandViewSet(viewsets.ReadOnlyModelViewSet):
-    """Thư viện hãng theo hệ thống, sắp A–Z."""
+class ResourceBrandViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
+    """Thư viện hãng theo hệ thống, sắp A–Z. Cho phép thêm hãng vào hệ thống đã chọn."""
     queryset = ResourceBrand.objects.select_related('system_type').order_by('name')
     serializer_class = ResourceBrandSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ResourceBrandPermission]
     filterset_fields = ['system_type']
     pagination_class = None
 
