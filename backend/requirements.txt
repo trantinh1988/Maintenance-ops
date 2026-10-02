@@ -16,6 +16,9 @@ django-filter==23.5
 # Redis cache backend (optional - enabled when REDIS_URL is set)
 django-redis==5.4.0
 
+# CPU, RAM, ổ đĩa cho trang Cấu hình máy chủ
+psutil>=5.9.0
+
 # Production WSGI server (thay thế runserver đơn luồng)
 gunicorn>=21.2.0
 

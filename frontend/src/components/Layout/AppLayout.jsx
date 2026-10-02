@@ -42,6 +42,7 @@ import {
   FolderOpenOutlined,
   FileTextOutlined,
   ProfileOutlined,
+  CloudServerOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { filterMenuItems } from '../../utils/permissions'
@@ -85,6 +86,7 @@ const MENU_ICON_MAP = {
   FolderOpenOutlined: <FolderOpenOutlined />,
   FileTextOutlined: <FileTextOutlined />,
   ProfileOutlined: <ProfileOutlined />,
+  CloudServerOutlined: <CloudServerOutlined />,
 }
 
 const resolveMenuIcon = (iconName) => MENU_ICON_MAP[iconName] || <AppstoreOutlined />
@@ -120,7 +122,12 @@ function getOpenMenuGroups(pathname) {
   ) {
     groups.push('/incidents-repairs')
   }
-  if (pathname.startsWith('/users') || pathname.startsWith('/backup') || pathname.startsWith('/log')) {
+  if (
+    pathname.startsWith('/users')
+    || pathname.startsWith('/backup')
+    || pathname.startsWith('/log')
+    || pathname.startsWith('/system/host')
+  ) {
     groups.push('/users-menu')
   }
   if (pathname.startsWith('/hr') || pathname.startsWith('/reports')) {
@@ -143,7 +150,12 @@ function getSelectedMenuKeys(pathname, search = '') {
   if (pathname.startsWith('/buildings')) keys.push('/buildings/list', '/buildings')
   if (pathname.startsWith('/projects')) keys.push('/projects')
   if (pathname.startsWith('/construction-mgmt')) keys.push('/construction-mgmt/overview')
-  if (pathname.startsWith('/users') || pathname.startsWith('/backup') || pathname.startsWith('/log')) {
+  if (
+    pathname.startsWith('/users')
+    || pathname.startsWith('/backup')
+    || pathname.startsWith('/log')
+    || pathname.startsWith('/system/host')
+  ) {
     keys.push('/users-menu')
   }
   if (

@@ -346,6 +346,16 @@ export const NAVIGATION_TREE = [
         routes: ['/log'],
         adminOnly: true,
       },
+      {
+        key: 'system_host',
+        label: 'Cấu hình máy chủ',
+        path: '/system/host',
+        iconName: 'CloudServerOutlined',
+        module: 'system_host',
+        actions: ['view'],
+        routes: ['/system/host'],
+        adminOnly: true,
+      },
     ],
   },
 ]

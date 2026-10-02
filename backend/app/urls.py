@@ -27,6 +27,7 @@ from .views import (
     ActivityLogViewSet,
 )
 from .backup_views import BackupViewSet
+from .host_status_views import HostStatusView
 from .resource_views import ResourceBrandViewSet, ResourceFileViewSet
 from .backup_schedule_views import BackupScheduleViewSet
 from .work_schedule_settings_views import WorkScheduleSettingsView
@@ -240,5 +241,6 @@ urlpatterns = [
         name='work-schedule-staff-assignment-stats-details',
     ),
     path('hr/overview/', HROverviewView.as_view(), name='hr-overview'),
+    path('system/host/', HostStatusView.as_view(), name='system-host'),
     path('', include(router.urls)),
 ]

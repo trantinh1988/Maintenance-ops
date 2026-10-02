@@ -26,6 +26,7 @@ import ResourcesPage from './pages/resources'
 // import KPIPage from './pages/hr/KPIPage'
 import Backup from './pages/Backup'
 import Log from './pages/Log'
+import SystemHost from './pages/SystemHost'
 import { useAuthStore } from './store/authStore'
 import ProtectedRoute from './components/ProtectedRoute'
 import AdminRoute from './components/AdminRoute'
@@ -194,6 +195,7 @@ function App() {
           
           {/* Log Routes - Chỉ admin mới có quyền */}
           <Route path="log" element={<AdminRoute><Log /></AdminRoute>} />
+          <Route path="system/host" element={<AdminRoute><SystemHost /></AdminRoute>} />
           
           {/* Assignments Routes */}
           <Route path="assignments" element={<Assignments />} />
