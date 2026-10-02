@@ -275,6 +275,41 @@ export const NAVIGATION_TREE = [
     // Vai trò Thủ kho (warehouse_keeper): dashboard + materials CRUD
   },
   {
+    key: 'resources-group',
+    label: 'Tài Nguyên',
+    iconName: 'FolderOpenOutlined',
+    menuKey: '/resources',
+    children: [
+      {
+        key: 'resources_operation',
+        label: 'Hướng dẫn vận hành',
+        path: '/resources/operation',
+        iconName: 'FileTextOutlined',
+        module: 'resources_operation',
+        actions: CRUD_ACTIONS,
+        routes: ['/resources/operation'],
+      },
+      {
+        key: 'resources_system',
+        label: 'Tài liệu hệ thống',
+        path: '/resources/system-info',
+        iconName: 'ProfileOutlined',
+        module: 'resources_system',
+        actions: CRUD_ACTIONS,
+        routes: ['/resources/system-info'],
+      },
+      {
+        key: 'resources_technical',
+        label: 'Tài liệu theo công trình',
+        path: '/resources/technical',
+        iconName: 'FileOutlined',
+        module: 'resources_technical',
+        actions: CRUD_ACTIONS,
+        routes: ['/resources/technical'],
+      },
+    ],
+  },
+  {
     key: 'system-group',
     label: 'Hệ thống',
     iconName: 'SettingOutlined',

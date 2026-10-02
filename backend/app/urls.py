@@ -27,6 +27,7 @@ from .views import (
     ActivityLogViewSet,
 )
 from .backup_views import BackupViewSet
+from .resource_views import ResourceBrandViewSet, ResourceFileViewSet
 from .backup_schedule_views import BackupScheduleViewSet
 from .work_schedule_settings_views import WorkScheduleSettingsView
 from .work_schedule_project_views import WorkScheduleProjectEntriesView
@@ -186,6 +187,8 @@ router.register(r'maintenance/reports', MaintenanceReportViewSet, basename='main
 router.register(r'reports', ReportsViewSet, basename='reports')
 router.register(r'construction-works', ConstructionWorkViewSet, basename='construction-work')
 router.register(r'construction-work-files', ConstructionWorkFileViewSet, basename='construction-work-file')
+router.register(r'resource-files', ResourceFileViewSet, basename='resource-file')
+router.register(r'resource-brands', ResourceBrandViewSet, basename='resource-brand')
 router.register(r'warranty-projects', WarrantyProjectViewSet, basename='warranty-project')
 router.register(r'backups', BackupViewSet, basename='backup')
 router.register(r'backup-schedules', BackupScheduleViewSet, basename='backup-schedule')

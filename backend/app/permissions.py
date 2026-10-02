@@ -202,3 +202,55 @@ class HasModulePermission(permissions.BasePermission):
 
         required = resolve_required_module_action(view, request)
         return user_has_module_action(request.user, module, required)
+
+
+RESOURCE_CATEGORY_MODULES = {
+    'operation': 'resources_operation',
+    'technical': 'resources_technical',
+    'system_info': 'resources_system',
+}
+
+
+class ResourceFilePermission(permissions.BasePermission):
+    """Quyền theo category: mỗi trang Tài Nguyên là một module riêng."""
+
+    message = 'Bạn không có quyền thực hiện thao tác này.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+
+        action_name = getattr(view, 'action', None) or ''
+        if action_name == 'list':
+            category = request.query_params.get('category')
+            if category:
+                module = RESOURCE_CATEGORY_MODULES.get(category)
+                if not module:
+                    return False
+                return user_has_module_action(user, module, 'view')
+            return any(
+                user_has_module_action(user, module, 'view')
+                for module in RESOURCE_CATEGORY_MODULES.values()
+            )
+
+        if action_name == 'sites':
+            return user_has_module_action(user, 'resources_technical', 'view')
+
+        if action_name == 'create':
+            category = None
+            if hasattr(request, 'data') and hasattr(request.data, 'get'):
+                category = request.data.get('category')
+            module = RESOURCE_CATEGORY_MODULES.get(category)
+            if not module:
+                return False
+            return user_has_module_action(user, module, 'create')
+
+        return True
+
+    def has_object_permission(self, request, view, obj):
+        module = RESOURCE_CATEGORY_MODULES.get(getattr(obj, 'category', None))
+        if not module:
+            return False
+        required = resolve_required_module_action(view, request)
+        return user_has_module_action(request.user, module, required)

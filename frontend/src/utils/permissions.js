@@ -90,6 +90,14 @@ export function hasPermission(user, module, action = 'view') {
       if (action === 'delete') return false
       return action === 'view' || action === 'create' || action === 'edit'
     }
+    if (
+      module === 'resources_operation'
+      || module === 'resources_technical'
+      || module === 'resources_system'
+    ) {
+      if (action === 'delete') return false
+      return action === 'view' || action === 'create' || action === 'edit'
+    }
     if (module !== 'projects') return false
     if (action === 'delete') return false
     return action === 'view' || action === 'create' || action === 'edit'
@@ -165,6 +173,7 @@ export function canAccessPath(user, pathname) {
       pathname.startsWith('/projects')
       || pathname.startsWith('/construction-mgmt')
       || pathname.startsWith('/assignments/construction')
+      || pathname.startsWith('/resources')
     )
   }
 

@@ -39,6 +39,9 @@ import {
   InboxOutlined,
   FundProjectionScreenOutlined,
   SearchOutlined,
+  FolderOpenOutlined,
+  FileTextOutlined,
+  ProfileOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { filterMenuItems } from '../../utils/permissions'
@@ -79,6 +82,9 @@ const MENU_ICON_MAP = {
   ApartmentOutlined: <ApartmentOutlined />,
   InboxOutlined: <InboxOutlined />,
   FundProjectionScreenOutlined: <FundProjectionScreenOutlined />,
+  FolderOpenOutlined: <FolderOpenOutlined />,
+  FileTextOutlined: <FileTextOutlined />,
+  ProfileOutlined: <ProfileOutlined />,
 }
 
 const resolveMenuIcon = (iconName) => MENU_ICON_MAP[iconName] || <AppstoreOutlined />
@@ -123,6 +129,9 @@ function getOpenMenuGroups(pathname) {
   if (pathname.startsWith('/materials')) {
     // leaf item — no group
   }
+  if (pathname.startsWith('/resources')) {
+    groups.push('/resources')
+  }
   return groups
 }
 
@@ -147,6 +156,7 @@ function getSelectedMenuKeys(pathname, search = '') {
   }
   if (pathname.startsWith('/repairs')) keys.push('/repairs')
   if (pathname.startsWith('/hr')) keys.push('/hr-menu')
+  if (pathname.startsWith('/resources')) keys.push('/resources')
   return keys
 }
 

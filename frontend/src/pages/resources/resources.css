@@ -1,0 +1,34 @@
+.resources-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.resources-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.resources-header h4.ant-typography {
+  margin: 0;
+}
+
+.resources-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.resources-filters .ant-select,
+.resources-filters .ant-input-search {
+  min-width: 180px;
+}
+
+.resources-page--mobile .resources-filters .ant-select,
+.resources-page--mobile .resources-filters .ant-input-search {
+  width: 100%;
+  min-width: 0;
+}

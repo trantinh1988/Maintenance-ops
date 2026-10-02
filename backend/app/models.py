@@ -2584,6 +2584,114 @@ class ConstructionWorkFile(models.Model):
 
 
 # =====================================================
+# RESOURCE BRAND – Thư viện hãng theo hệ thống
+# =====================================================
+class ResourceBrand(models.Model):
+    system_type = models.ForeignKey(
+        SystemType, on_delete=models.CASCADE, related_name='resource_brands',
+    )
+    name = models.CharField(max_length=120)
+
+    class Meta:
+        db_table = 'resource_brands'
+        ordering = ['name']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['system_type', 'name'],
+                name='res_brand_system_name_uniq',
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+# =====================================================
+# RESOURCE FILE – Tài liệu theo hệ thống / hãng hoặc công trình
+# =====================================================
+class ResourceFile(models.Model):
+    CATEGORY_CHOICES = [
+        ('operation', 'Hướng dẫn vận hành'),
+        ('technical', 'Tài liệu theo công trình'),
+        ('system_info', 'Tài liệu hệ thống'),
+    ]
+    BRAND_CATEGORIES = ('operation', 'system_info')
+
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, db_index=True)
+    building = models.ForeignKey(
+        Building,
+        on_delete=models.CASCADE,
+        related_name='resource_files',
+        null=True,
+        blank=True,
+    )
+    system_type = models.ForeignKey(SystemType, on_delete=models.CASCADE, related_name='resource_files')
+    brand = models.ForeignKey(
+        ResourceBrand,
+        on_delete=models.PROTECT,
+        related_name='files',
+        null=True,
+        blank=True,
+    )
+    site_name = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='Tên công trình khi chưa có trong cây danh mục (Dự án / Hạng mục nhỏ)',
+    )
+    name = models.CharField(max_length=255, help_text='Tên tài liệu')
+    file = models.FileField(upload_to='resource_files/%Y/%m/', max_length=500)
+    file_size = models.PositiveIntegerField(default=0)
+    notes = models.TextField(blank=True, default='')
+    search_text = models.TextField(blank=True, default='')
+    uploaded_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='uploaded_resource_files',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'resource_files'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['category', 'system_type'], name='res_file_cat_system_idx'),
+            models.Index(fields=['category', 'brand'], name='res_file_cat_brand_idx'),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def refresh_search_text(self):
+        from .text_fold import fold_text
+
+        brand_name = ''
+        system_name = ''
+        building_name = ''
+        if self.brand_id:
+            brand_name = getattr(self.brand, 'name', '') or ''
+        if self.system_type_id:
+            system_name = getattr(self.system_type, 'name', '') or ''
+        if self.building_id:
+            building_name = getattr(self.building, 'name', '') or ''
+        elif self.site_name:
+            building_name = self.site_name
+        filename = ''
+        if self.file:
+            filename = self.file.name or ''
+        self.search_text = fold_text(' '.join([
+            self.name, self.notes, brand_name, system_name, building_name, filename,
+        ]))[:4000]
+
+    def save(self, *args, **kwargs):
+        self.refresh_search_text()
+        super().save(*args, **kwargs)
+
+
+# =====================================================
 # WARRANTY PROJECT – Công trình bảo hành (độc lập)
 # =====================================================
 class WarrantyProject(models.Model):
@@ -2977,6 +3085,7 @@ class ActivityLog(models.Model):
         ('hr', 'Nhân sự'),
         ('materials', 'Vật tư'),
         ('construction', 'Hạng mục nhỏ'),
+        ('resources', 'Tài nguyên'),
     ]
 
     timestamp = models.DateTimeField(auto_now_add=True, db_index=True)

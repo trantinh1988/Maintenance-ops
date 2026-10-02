@@ -33,6 +33,9 @@ const getDocumentDownloadPath = (doc) => {
   if (doc?._downloadEndpoint === 'construction-work-files') {
     return `/construction-work-files/${doc.id}/download/`
   }
+  if (doc?._downloadEndpoint === 'resource-files') {
+    return `/resource-files/${doc.id}/download/`
+  }
   return `/project-task-documents/${doc.id}/download/`
 }
 

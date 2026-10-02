@@ -1042,3 +1042,43 @@ def equipment_movement_delete_activity(sender, instance, **kwargs):
     type_label = _MOVEMENT_TYPE_LABEL.get(mtype, 'Phiếu kho')
     _log('delete', 'materials', object_name=code, object_id=instance.pk,
          description=f'Xóa {type_label}: {code}')
+
+
+# ─── ResourceFile ─────────────────────────────────────────────────────────────
+
+_RESOURCE_CATEGORY_LABEL = {
+    'operation': 'Hướng dẫn vận hành',
+    'technical': 'Tài liệu theo công trình',
+    'system_info': 'Tài liệu hệ thống',
+}
+
+
+def _delete_resource_stored_file(instance):
+    file_field = getattr(instance, 'file', None)
+    name = getattr(file_field, 'name', '') if file_field else ''
+    if not name:
+        return
+    try:
+        file_field.delete(save=False)
+    except Exception:
+        pass
+
+
+@receiver(post_save, sender='app.ResourceFile')
+def resource_file_activity(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    label = getattr(instance, 'name', '') or f'File #{instance.pk}'
+    cat = _RESOURCE_CATEGORY_LABEL.get(getattr(instance, 'category', ''), '')
+    action = 'create' if created else 'update'
+    description = f'{cat}: {label}' if cat else label
+    _log(action, 'resources', object_name=label, object_id=instance.pk, description=description)
+
+
+@receiver(post_delete, sender='app.ResourceFile')
+def resource_file_delete_activity(sender, instance, **kwargs):
+    label = getattr(instance, 'name', '') or f'File #{instance.pk}'
+    cat = _RESOURCE_CATEGORY_LABEL.get(getattr(instance, 'category', ''), '')
+    description = f'Xóa {cat}: {label}' if cat else f'Xóa tài liệu: {label}'
+    _delete_resource_stored_file(instance)
+    _log('delete', 'resources', object_name=label, object_id=instance.pk, description=description)

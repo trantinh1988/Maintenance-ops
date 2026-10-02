@@ -446,6 +446,8 @@ def _run_backup_sync(backup_id, storage_path):
         'app.PersonnelTask', 'app.UserBuildingAssignment', 'app.PersonnelTaskDailyStaffing',
         'app.WorkLog', 'app.EmployeeEvaluation',
         'app.ConstructionWork', 'app.ConstructionWorkAssignment', 'app.ConstructionWorkDailyStaffing',
+        'app.ResourceBrand',
+        'app.ResourceFile',
         'app.WarrantyProject',
         'app.Alert', 'app.AuditLog', 'app.LoginHistory', 'app.BackupSchedule',
     ]
@@ -498,7 +500,10 @@ def _run_backup_sync(backup_id, storage_path):
                         pass
                 except Exception as e:
                     logger.warning(f"[BACKUP] MySQL dump failed: {e}")
-            logger.info("[BACKUP] Skipping media files to keep backup lightweight")
+            packed = _zip_resource_media(zipf)
+            if packed:
+                logger.info(f"[BACKUP] ✓ Packed {packed} resource file(s)")
+            logger.info("[BACKUP] Skipping other media files to keep backup lightweight")
         file_size = os.path.getsize(file_path)
         backup.filename = filename
         backup.file_path = file_path
@@ -549,6 +554,27 @@ def start_backup(*, user, description='', schedule=None, storage_path=None, sync
     )
     thread.start()
     return backup
+
+
+def _zip_resource_media(zipf):
+    """Đóng gói media/resource_files vào zip. Các thư mục media khác vẫn bỏ qua."""
+    media_root = getattr(settings, 'MEDIA_ROOT', None)
+    if not media_root:
+        return 0
+    root = os.path.join(str(media_root), 'resource_files')
+    if not os.path.isdir(root):
+        return 0
+    count = 0
+    media_root_norm = os.path.normpath(str(media_root))
+    for dirpath, _, filenames in os.walk(root):
+        for filename in filenames:
+            abs_path = os.path.join(dirpath, filename)
+            rel = os.path.relpath(abs_path, media_root_norm).replace('\\', '/')
+            if not rel or rel.startswith('..') or '/../' in f'/{rel}/':
+                continue
+            zipf.write(abs_path, f'media/{rel}')
+            count += 1
+    return count
 
 
 def _restore_media_from_zip(zipf):

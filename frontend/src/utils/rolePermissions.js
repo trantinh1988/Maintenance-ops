@@ -33,6 +33,15 @@ export function projectManagerPermissions() {
     'assignments_construction:view',
     'assignments_construction:create',
     'assignments_construction:edit',
+    'resources_operation:view',
+    'resources_operation:create',
+    'resources_operation:edit',
+    'resources_technical:view',
+    'resources_technical:create',
+    'resources_technical:edit',
+    'resources_system:view',
+    'resources_system:create',
+    'resources_system:edit',
   ])
   return buildModulePermissions(enabled)
 }

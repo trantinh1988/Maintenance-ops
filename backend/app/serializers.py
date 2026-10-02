@@ -20,7 +20,8 @@ from .models import (
     Project, ProjectPhase, ProjectItem, ProjectAssignment, ProjectTask, ProjectTaskAssignment, ProjectAcceptance,
     ProjectTaskDocument, ProjectFile, ProjectScheduleDependency, ProjectScheduleLog,
     ProjectBaseline, ProjectBaselineItem,
-    MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, ConstructionWorkFile, WarrantyProject,
+    MaintenanceCycle, Repair, ConstructionWork, ConstructionWorkAssignment, ConstructionWorkFile,
+    ResourceBrand, ResourceFile, WarrantyProject,
     Backup, BackupSchedule, LoginHistory, SystemLog, AdminActivityEvent, BellEvent,
     WorkScheduleSettings,
     Timesheet, LeaveRequest, EmployeeKPI, LeaveBalance, OvertimeRecord, PublicHoliday,
@@ -3163,3 +3164,162 @@ class EquipmentMovementSerializer(serializers.ModelSerializer):
 
     def get_is_overdue(self, obj):
         return obj.is_overdue
+
+
+ALLOWED_RESOURCE_EXTENSIONS = {
+    '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.jpg', '.jpeg', '.png',
+}
+MAX_RESOURCE_FILE_BYTES = 25 * 1024 * 1024
+
+
+def _resource_file_signature_ok(uploaded, ext):
+    """Đối chiếu vài byte đầu với đuôi file để chặn file đổi tên."""
+    head = uploaded.read(8)
+    try:
+        uploaded.seek(0)
+    except Exception:
+        return False
+    if ext == '.pdf':
+        return head.startswith(b'%PDF')
+    if ext == '.png':
+        return head.startswith(b'\x89PNG')
+    if ext in ('.jpg', '.jpeg'):
+        return head.startswith(b'\xff\xd8\xff')
+    if ext in ('.docx', '.xlsx'):
+        return head.startswith(b'PK')
+    if ext in ('.doc', '.xls'):
+        return head.startswith(b'\xd0\xcf\x11\xe0')
+    return False
+
+
+class ResourceBrandSerializer(serializers.ModelSerializer):
+    letter = serializers.SerializerMethodField()
+    system_type_name = serializers.CharField(source='system_type.name', read_only=True)
+
+    class Meta:
+        model = ResourceBrand
+        fields = ['id', 'system_type', 'system_type_name', 'name', 'letter']
+
+    def get_letter(self, obj):
+        name = (obj.name or '').strip()
+        return name[:1].upper() if name else '#'
+
+
+class ResourceFileSerializer(serializers.ModelSerializer):
+    uploaded_by_name = serializers.CharField(source='uploaded_by.full_name', read_only=True)
+    building_name = serializers.SerializerMethodField()
+    system_type_name = serializers.CharField(source='system_type.name', read_only=True)
+    brand_name = serializers.SerializerMethodField()
+    name = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    site_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
+
+    class Meta:
+        model = ResourceFile
+        fields = [
+            'id', 'category', 'building', 'building_name', 'site_name', 'system_type', 'system_type_name',
+            'brand', 'brand_name',
+            'name', 'file', 'file_size', 'notes', 'uploaded_by', 'uploaded_by_name',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at', 'uploaded_by', 'file_size']
+
+    def get_building_name(self, obj):
+        if obj.building_id:
+            return obj.building.name
+        return obj.site_name or None
+
+    def get_brand_name(self, obj):
+        if not obj.brand_id:
+            return None
+        return obj.brand.name
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance is not None:
+            for field_name in ('category', 'building', 'site_name', 'system_type', 'brand', 'file'):
+                self.fields[field_name].read_only = True
+
+    def validate_file(self, value):
+        if not value:
+            return value
+        filename = os.path.basename(getattr(value, 'name', '') or '')
+        ext = os.path.splitext(filename)[1].lower()
+        if ext not in ALLOWED_RESOURCE_EXTENSIONS:
+            raise serializers.ValidationError(
+                'Chỉ nhận file PDF, Word, Excel, JPG, PNG.'
+            )
+        size = getattr(value, 'size', None) or 0
+        if size <= 0:
+            raise serializers.ValidationError('File trống.')
+        if size > MAX_RESOURCE_FILE_BYTES:
+            raise serializers.ValidationError('Mỗi file tối đa 25 MB.')
+        if not _resource_file_signature_ok(value, ext):
+            raise serializers.ValidationError('Nội dung file không khớp định dạng.')
+        return value
+
+    def validate(self, attrs):
+        if self.instance is not None:
+            return attrs
+        if not attrs.get('file'):
+            raise serializers.ValidationError({'file': 'Vui lòng chọn file.'})
+        category = attrs.get('category')
+        system_type = attrs.get('system_type')
+        if category in ResourceFile.BRAND_CATEGORIES:
+            brand = attrs.get('brand')
+            if brand is None:
+                raise serializers.ValidationError({'brand': 'Vui lòng chọn hãng.'})
+            if system_type is not None and brand.system_type_id != system_type.id:
+                raise serializers.ValidationError({
+                    'brand': 'Hãng không thuộc hệ thống đã chọn.',
+                })
+            attrs['building'] = None
+            attrs['site_name'] = ''
+            return attrs
+        site_name = ' '.join(str(attrs.pop('site_name', '') or '').split())
+        building = attrs.get('building')
+        if building is None and site_name:
+            catalog = Building.objects.filter(building_type='building', name__iexact=site_name)
+            linked = None
+            if system_type is not None:
+                linked = catalog.filter(
+                    building_system_types__system_type=system_type,
+                    building_system_types__is_active=True,
+                ).first()
+            building = linked or catalog.first()
+            if building is not None:
+                attrs['building'] = building
+                site_name = ''
+        if building is None:
+            if not site_name:
+                raise serializers.ValidationError({'building': 'Vui lòng chọn công trình.'})
+            attrs['site_name'] = site_name[:255]
+            attrs['brand'] = None
+            return attrs
+        if getattr(building, 'building_type', None) != 'building':
+            raise serializers.ValidationError({'building': 'Chỉ gắn tài liệu cho công trình.'})
+        attrs['site_name'] = ''
+        if system_type is not None:
+            linked = BuildingSystemType.objects.filter(
+                building=building,
+                system_type=system_type,
+                is_active=True,
+            ).exists()
+            if not linked:
+                raise serializers.ValidationError({
+                    'system_type': 'Hệ thống chưa được gán cho công trình này.',
+                })
+        attrs['brand'] = None
+        return attrs
+
+    def create(self, validated_data):
+        upload = validated_data.get('file')
+        if upload is not None:
+            validated_data['file_size'] = getattr(upload, 'size', 0) or 0
+        name = (validated_data.get('name') or '').strip()
+        if not name and upload is not None:
+            name = os.path.basename(getattr(upload, 'name', '') or '') or 'Tài liệu'
+        validated_data['name'] = name[:255]
+        request = self.context.get('request')
+        if request and getattr(request.user, 'is_authenticated', False):
+            validated_data['uploaded_by'] = request.user
+        return super().create(validated_data)

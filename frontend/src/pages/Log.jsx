@@ -34,6 +34,7 @@ const MODULE_OPTIONS = [
   { value: 'hr', label: 'Nhân sự' },
   { value: 'materials', label: 'Vật tư' },
   { value: 'construction', label: 'Hạng mục nhỏ' },
+  { value: 'resources', label: 'Tài nguyên' },
 ]
 
 const ACTION_OPTIONS = [
