@@ -40,6 +40,24 @@
   padding: 4px 6px !important;
 }
 
+/* Chủ nhật — header, ô ca và dòng tổng cùng một màu cam để nhận cột */
+.assignment-daily-staffing-table .ant-table-thead > tr > th.assignment-col-sunday,
+.assignment-daily-staffing-table .ant-table-summary > tr > td.assignment-col-sunday {
+  color: #d46b08 !important;
+  background: #fff7e6 !important;
+}
+
+.assignment-daily-staffing-table .ant-table-tbody > tr > td.assignment-col-sunday,
+.assignment-daily-staffing-table .ant-table-tbody > tr:hover > td.assignment-col-sunday,
+.assignment-daily-staffing-table .ant-table-tbody > tr > td.assignment-col-sunday.ant-table-cell-row-hover {
+  background: #fff7e6 !important;
+}
+
+.assignment-day-header--sunday {
+  color: #d46b08;
+  font-weight: 700;
+}
+
 .assignment-daily-staffing-add {
   margin-top: 8px;
 }
@@ -84,5 +102,11 @@
   color: #389e0d;
   border-color: #b7eb8f;
   background: #f6ffed;
+}
+
+.assignment-shift-cell--sunday.assignment-shift-cell--empty {
+  color: #d46b08;
+  border-color: #ffd591;
+  background: #fff7e6;
 }
 

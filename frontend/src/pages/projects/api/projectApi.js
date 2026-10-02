@@ -90,17 +90,6 @@ export const fetchProjectProgressSeries = async (projectId, { asOf, points } = {
   return getResponseObject(res)
 }
 
-export const fetchProjectResourceUtilization = async (
-  projectId,
-  { weeks, includeLeveling = false } = {},
-) => {
-  const params = {}
-  if (weeks != null) params.weeks = weeks
-  if (includeLeveling) params.include_leveling = '1'
-  const res = await api.get(`/projects/${projectId}/resource-utilization/`, { params })
-  return getResponseObject(res)
-}
-
 export const fetchProjectPersonnelContribution = async (projectId, { asOf } = {}) => {
   const params = {}
   if (asOf) params.as_of = asOf

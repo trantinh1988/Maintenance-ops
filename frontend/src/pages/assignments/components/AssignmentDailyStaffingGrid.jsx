@@ -12,6 +12,7 @@ import {
 import './assignmentDailyStaffing.css'
 
 const fmtDayHeader = (d) => dayjs(d).format('DD/MM')
+const isSundayDate = (d) => dayjs(d).day() === 0
 
 /**
  * Lưới phân công NV theo ngày — controlled.
@@ -175,26 +176,36 @@ const AssignmentDailyStaffingGrid = ({
         return `${base}${code}`
       },
     },
-    ...dateColumns.map((d) => ({
-      title: fmtDayHeader(d),
-      key: d,
-      width: 44,
-      align: 'center',
-      render: (_, row) => {
-        const shift = getCellShift(checked, row.userId, d)
-        const label = shift ? SHIFT_LABEL_SHORT[shift] : '·'
-        return (
-          <button
-            type="button"
-            className={`assignment-shift-cell assignment-shift-cell--${shift || 'empty'}`}
-            disabled={!canEdit}
-            onClick={() => cycleCell(row.userId, d)}
-          >
-            {label}
-          </button>
-        )
-      },
-    })),
+    ...dateColumns.map((d) => {
+      const sunday = isSundayDate(d)
+      return {
+        title: (
+          <span className={sunday ? 'assignment-day-header assignment-day-header--sunday' : undefined} title={sunday ? 'Chủ nhật' : undefined}>
+            {fmtDayHeader(d)}
+          </span>
+        ),
+        key: d,
+        width: 44,
+        align: 'center',
+        onHeaderCell: () => (sunday ? { className: 'assignment-col-sunday' } : {}),
+        onCell: () => (sunday ? { className: 'assignment-col-sunday' } : {}),
+        render: (_, row) => {
+          const shift = getCellShift(checked, row.userId, d)
+          const label = shift ? SHIFT_LABEL_SHORT[shift] : '·'
+          return (
+            <button
+              type="button"
+              className={`assignment-shift-cell assignment-shift-cell--${shift || 'empty'}${sunday ? ' assignment-shift-cell--sunday' : ''}`}
+              title={sunday ? 'Chủ nhật' : undefined}
+              disabled={!canEdit}
+              onClick={() => cycleCell(row.userId, d)}
+            >
+              {label}
+            </button>
+          )
+        },
+      }
+    }),
     ...(canEdit
       ? [{
           title: '',
@@ -251,16 +262,24 @@ const AssignmentDailyStaffingGrid = ({
               <Table.Summary.Cell index={0}>
                 <strong>Tổng NS / NC</strong>
               </Table.Summary.Cell>
-              {dateColumns.map((d, i) => (
-                <Table.Summary.Cell key={d} index={i + 1} align="center">
-                  <strong>
-                    {dailyTotals[d]?.headcount || 0}
-                    <span style={{ opacity: 0.65, fontWeight: 500 }}>
-                      /{dailyTotals[d]?.personDays || 0}
-                    </span>
-                  </strong>
-                </Table.Summary.Cell>
-              ))}
+              {dateColumns.map((d, i) => {
+                const sunday = isSundayDate(d)
+                return (
+                  <Table.Summary.Cell
+                    key={d}
+                    index={i + 1}
+                    align="center"
+                    className={sunday ? 'assignment-col-sunday' : undefined}
+                  >
+                    <strong className={sunday ? 'assignment-day-header--sunday' : undefined} title={sunday ? 'Chủ nhật' : undefined}>
+                      {dailyTotals[d]?.headcount || 0}
+                      <span style={{ opacity: 0.65, fontWeight: 500 }}>
+                        /{dailyTotals[d]?.personDays || 0}
+                      </span>
+                    </strong>
+                  </Table.Summary.Cell>
+                )
+              })}
               {canEdit ? <Table.Summary.Cell index={dateColumns.length + 1} /> : null}
             </Table.Summary.Row>
           </Table.Summary>

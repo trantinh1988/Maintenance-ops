@@ -10,7 +10,6 @@ import {
   findWbsNodeByEntityId,
 } from './staffingUtils'
 import { canEditTask } from '../permissions'
-import ResourceUtilizationPanel from '../ResourceUtilizationPanel'
 import './projectStaffing.css'
 
 const ProjectStaffingTab = ({
@@ -127,10 +126,6 @@ const ProjectStaffingTab = ({
           </Button>
         </Space>
       </div>
-
-      {!isMobile && projectId ? (
-        <ResourceUtilizationPanel projectId={projectId} weeks={8} />
-      ) : null}
 
       {isMobile ? (
         <>

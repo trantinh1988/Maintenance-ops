@@ -23,7 +23,6 @@ import {
 } from './constants'
 import { NODE_TYPES } from './workspace/buildWbsTree'
 import { formatDisplayDate } from './workspace/ganttUtils'
-import ResourceUtilizationPanel from './ResourceUtilizationPanel'
 import ProjectAnalyticsPanel from './ProjectAnalyticsPanel'
 
 const formatDurationDays = (value) => (value != null && value > 0 ? `${value}` : '—')
@@ -96,7 +95,6 @@ const ProjectOverviewTab = ({
 }) => {
   const isMobile = useIsMobile()
   const [showAnalytics, setShowAnalytics] = useState(false)
-  const [showUtilization, setShowUtilization] = useState(false)
   const [showProjectInfo, setShowProjectInfo] = useState(!isMobile)
   const projectId = project?.id
   const phaseRows = useMemo(() => {
@@ -474,15 +472,6 @@ const ProjectOverviewTab = ({
           </table>
         </>
       )}
-
-      {projectId && (!isMobile || showUtilization) ? (
-        <ResourceUtilizationPanel projectId={projectId} weeks={isMobile ? 4 : 12} />
-      ) : null}
-      {projectId && isMobile && !showUtilization ? (
-        <Button block style={{ marginTop: 8 }} onClick={() => setShowUtilization(true)}>
-          Xem tải nhân sự theo tuần
-        </Button>
-      ) : null}
     </div>
   )
 }

@@ -594,6 +594,11 @@
   cursor: default;
 }
 
+.staffing-date-ot-header.is-sunday {
+  color: #d46b08;
+  font-weight: 700;
+}
+
 .staffing-date-ot-badge {
   display: inline-flex;
   align-items: center;
@@ -647,6 +652,21 @@
   background: #f9f0ff;
   color: #531dab;
   font-weight: 700;
+}
+
+.staffing-date-ot-chip.is-sunday,
+.staffing-date-chip.is-sunday,
+.staffing-date-chip.total.is-sunday,
+.staffing-date-chip--shift.is-sunday {
+  border-color: #ffd591;
+  background: #fff7e6;
+  color: #d46b08;
+  font-weight: 700;
+}
+
+.staffing-date-chip.total.is-sunday .staffing-date-chip-mark,
+.staffing-date-chip.total.is-sunday.has-staff .staffing-date-chip-mark {
+  color: #d46b08;
 }
 
 .staffing-mobile-add-user {
