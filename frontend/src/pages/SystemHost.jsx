@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Button,
-  Card,
   Col,
   Empty,
   Progress,
@@ -12,10 +11,17 @@ import {
   Tag,
   Tooltip,
 } from 'antd'
-import { CloudServerOutlined, ReloadOutlined } from '@ant-design/icons'
+import {
+  CloudServerOutlined,
+  DatabaseOutlined,
+  FolderOpenOutlined,
+  BarChartOutlined,
+  ReloadOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../utils/api'
-import useIsMobile from '../hooks/useIsMobile'
+import './systemHost.css'
 
 const formatBytes = (bytes) => {
   const value = Number(bytes)
@@ -70,25 +76,26 @@ const formatUptime = (seconds) => {
   return `${minutes} phút`
 }
 
-const Meter = ({ label, main, hint, percent }) => (
-  <Card size="small" styles={{ body: { padding: '12px 14px' } }}>
-    <div style={{ fontSize: 12, color: '#888' }}>{label}</div>
-    <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.3, marginTop: 2 }}>{main}</div>
+const MetricCard = ({ label, value, detail, percent, accent, icon }) => (
+  <div className="host-metric" style={{ '--accent': accent }}>
+    <div className="host-metric-head">
+      <div className="host-metric-label">{label}</div>
+      <div className="host-metric-icon" style={{ background: `${accent}18`, color: accent }}>{icon}</div>
+    </div>
+    <div className="host-metric-value">{value}</div>
+    {detail ? <div className="host-metric-sub">{detail}</div> : null}
     {Number.isFinite(Number(percent)) ? (
       <Progress
         percent={Math.min(100, Number(percent))}
         showInfo={false}
         strokeColor={usageColor(percent)}
-        size="small"
-        style={{ margin: '6px 0 2px' }}
+        strokeWidth={8}
       />
     ) : null}
-    {hint ? <div style={{ fontSize: 12, color: '#888', marginTop: 4 }}>{hint}</div> : null}
-  </Card>
+  </div>
 )
 
 const SystemHost = () => {
-  const isMobile = useIsMobile()
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -121,6 +128,9 @@ const SystemHost = () => {
   const disks = Array.isArray(host.disks) ? host.disks : []
   const modules = Array.isArray(data?.modules) ? data.modules : []
   const grand = Number(data?.totals?.total_bytes) || modules.reduce((sum, row) => sum + (Number(row.total_bytes) || 0), 0)
+  const appDisk = disks.find((disk) => disk.contains_app)
+    || [...disks].sort((a, b) => (Number(b.total_bytes) || 0) - (Number(a.total_bytes) || 0))[0]
+  const diskTotal = Number(appDisk?.total_bytes) || 0
 
   const rows = useMemo(() => {
     const buckets = new Map(MENU_ORDER.map((menu) => [menu, {
@@ -155,24 +165,15 @@ const SystemHost = () => {
     ]
     return ordered.map((row) => ({
       ...row,
-      share: grand > 0 ? row.total_bytes / grand * 100 : 0,
+      share: diskTotal > 0 ? (row.total_bytes / diskTotal) * 100 : null,
     }))
-  }, [modules, grand])
-
-  const hostMeta = [
-    host.os,
-    host.python ? `Python ${host.python}` : null,
-    host.django ? `Django ${host.django}` : null,
-    host.uptime_seconds != null ? `Uptime ${formatUptime(host.uptime_seconds)}` : null,
-    host.swap?.total_bytes
-      ? `Swap ${formatBytes(host.swap.used_bytes)} / ${formatBytes(host.swap.total_bytes)}`
-      : null,
-  ].filter(Boolean).join(' · ')
+  }, [modules, diskTotal])
 
   const columns = [
     {
       title: 'Menu',
       dataIndex: 'menu',
+      render: (text) => <span className="host-menu-name">{text}</span>,
     },
     {
       title: 'Bản ghi',
@@ -207,45 +208,62 @@ const SystemHost = () => {
       render: (value) => <strong>{formatBytes(value)}</strong>,
     },
     {
-      title: 'Tỷ lệ',
+      title: '% ổ đĩa',
       dataIndex: 'share',
-      width: 140,
-      sorter: (a, b) => a.share - b.share,
-      render: (share) => (
-        <Tooltip title={formatPercent(share)}>
-          <Progress
-            percent={Math.min(100, share)}
-            size="small"
-            format={() => formatPercent(share)}
-          />
-        </Tooltip>
-      ),
+      width: 150,
+      sorter: (a, b) => (a.share || 0) - (b.share || 0),
+      render: (share) => {
+        if (share == null) return '—'
+        const label = share > 0 && share < 0.1 ? '<0.1%' : formatPercent(share)
+        return (
+          <Tooltip title={diskTotal ? `${label} của ổ ${formatBytes(diskTotal)}` : label}>
+            <Progress
+              className="host-share"
+              percent={Math.min(100, share)}
+              strokeWidth={8}
+              format={() => label}
+            />
+          </Tooltip>
+        )
+      },
     },
   ]
 
-  const cpuHint = [
-    cpu.model,
+  const cpuSpec = [
     cpu.physical_cores ? `${cpu.physical_cores} nhân` : null,
     cpu.logical_cores ? `${cpu.logical_cores} luồng` : null,
     cpu.frequency_mhz ? `${cpu.frequency_mhz} MHz` : null,
   ].filter(Boolean).join(' · ')
+  const cpuDetail = cpu.model || cpuSpec ? (
+    <>
+      {cpu.model ? <div>{cpu.model}</div> : null}
+      {cpuSpec ? <div>{cpuSpec}</div> : null}
+    </>
+  ) : 'Chưa đọc được thông tin CPU'
+
+  const chips = [
+    host.os,
+    host.python ? `Python ${host.python}` : null,
+    host.django ? `Django ${host.django}` : null,
+    host.uptime_seconds != null ? `Uptime ${formatUptime(host.uptime_seconds)}` : null,
+    host.swap?.total_bytes ? `Swap ${formatBytes(host.swap.used_bytes)} / ${formatBytes(host.swap.total_bytes)}` : null,
+    data?.collected_at ? dayjs(data.collected_at).format('HH:mm:ss DD/MM/YYYY') : null,
+  ].filter(Boolean)
 
   return (
-    <div style={{ minHeight: '100%' }}>
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: isMobile ? 'stretch' : 'center',
-        flexDirection: isMobile ? 'column' : 'row',
-        gap: 8,
-        marginBottom: 12,
-      }}
-      >
-        <div style={{ color: '#666', fontSize: 13 }}>
-          <CloudServerOutlined style={{ marginRight: 6 }} />
-          Máy đang chạy ứng dụng
-          {host.hostname ? ` · ${host.hostname}` : ''}
-          {data?.collected_at ? ` · ${dayjs(data.collected_at).format('HH:mm:ss DD/MM/YYYY')}` : ''}
+    <div className="host-page">
+      <div className="host-toolbar">
+        <div>
+          <div className="host-kicker">
+            <CloudServerOutlined style={{ marginRight: 6 }} />
+            Máy đang chạy ứng dụng
+          </div>
+          <div className="host-title">{host.hostname || 'Máy chủ'}</div>
+          {chips.length > 0 ? (
+            <div className="host-chips">
+              {chips.map((chip) => <span className="host-chip" key={chip}>{chip}</span>)}
+            </div>
+          ) : null}
         </div>
         <Button icon={<ReloadOutlined />} onClick={() => load(true)} loading={loading}>
           Làm mới
@@ -259,35 +277,43 @@ const SystemHost = () => {
       <Spin spinning={loading && !data}>
         <Row gutter={[12, 12]}>
           <Col xs={24} sm={12} lg={6}>
-            <Meter
+            <MetricCard
               label="CPU"
-              main={formatPercent(cpu.usage_percent)}
+              accent="#2563eb"
+              icon={<ThunderboltOutlined />}
+              value={formatPercent(cpu.usage_percent)}
               percent={cpu.usage_percent}
-              hint={cpuHint || 'Chưa đọc được thông tin CPU'}
+              detail={cpuDetail}
             />
           </Col>
           <Col xs={24} sm={12} lg={6}>
-            <Meter
+            <MetricCard
               label="RAM"
-              main={memory ? formatBytes(memory.used_bytes) : '—'}
+              accent="#0f766e"
+              icon={<BarChartOutlined />}
+              value={memory ? formatBytes(memory.used_bytes) : '—'}
               percent={memory?.usage_percent}
-              hint={memory
-                ? `${formatPercent(memory.usage_percent)} · trống ${formatBytes(memory.available_bytes)} / ${formatBytes(memory.total_bytes)}`
+              detail={memory
+                ? `${formatPercent(memory.usage_percent)} đang dùng · trống ${formatBytes(memory.available_bytes)} / ${formatBytes(memory.total_bytes)}`
                 : 'Chưa đọc được RAM'}
             />
           </Col>
           <Col xs={24} sm={12} lg={6}>
-            <Meter
+            <MetricCard
               label="Database"
-              main={formatBytes(data?.database?.size_bytes)}
-              hint={[data?.database?.engine, data?.database?.name].filter(Boolean).join(' · ') || 'Chưa đọc được database'}
+              accent="#7c3aed"
+              icon={<DatabaseOutlined />}
+              value={formatBytes(data?.database?.size_bytes)}
+              detail={[data?.database?.engine, data?.database?.name].filter(Boolean).join(' · ') || 'Chưa đọc được database'}
             />
           </Col>
           <Col xs={24} sm={12} lg={6}>
-            <Meter
+            <MetricCard
               label="File đính kèm"
-              main={formatBytes(data?.media?.size_bytes)}
-              hint="Ảnh, PDF, tài liệu, bản backup"
+              accent="#c2410c"
+              icon={<FolderOpenOutlined />}
+              value={formatBytes(data?.media?.size_bytes)}
+              detail="Ảnh, PDF, tài liệu, bản backup"
             />
           </Col>
         </Row>
@@ -295,63 +321,70 @@ const SystemHost = () => {
         <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
           {disks.length === 0 ? (
             <Col span={24}>
-              <Card size="small">Chưa đọc được ổ đĩa.</Card>
+              <div className="host-disk">Chưa đọc được ổ đĩa.</div>
             </Col>
           ) : disks.map((disk) => (
             <Col xs={24} md={12} xl={8} key={disk.mount}>
-              <Card size="small" styles={{ body: { padding: '12px 14px' } }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                  <strong>{disk.mount}</strong>
+              <div className="host-disk">
+                <div className="host-disk-top">
+                  <div>
+                    <div className="host-disk-mount">{disk.mount}</div>
+                    {[disk.fstype, disk.device].filter(Boolean).length > 0 ? (
+                      <div className="host-disk-meta">
+                        {[disk.fstype, disk.device].filter(Boolean).join(' · ')}
+                      </div>
+                    ) : null}
+                  </div>
                   {disk.contains_app ? <Tag color="blue">Ổ ứng dụng</Tag> : null}
-                </div>
-                <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>
-                  {[disk.fstype, disk.device].filter(Boolean).join(' · ')}
                 </div>
                 <Progress
                   percent={Math.min(100, Number(disk.usage_percent) || 0)}
                   strokeColor={usageColor(disk.usage_percent)}
+                  strokeWidth={10}
                   format={() => formatPercent(disk.usage_percent)}
-                  style={{ margin: '8px 0 4px' }}
+                  style={{ margin: '10px 0 4px' }}
                 />
-                <div style={{ fontSize: 12, color: '#666' }}>
-                  Đã dùng {formatBytes(disk.used_bytes)} / {formatBytes(disk.total_bytes)}
-                  {' · '}
-                  còn {formatBytes(disk.free_bytes)}
+                <div className="host-disk-split">
+                  <div>
+                    <span>Đã dùng</span>
+                    <strong>{formatBytes(disk.used_bytes)}</strong>
+                  </div>
+                  <div>
+                    <span>Còn trống</span>
+                    <strong>{formatBytes(disk.free_bytes)}</strong>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <span>Tổng</span>
+                    <strong>{formatBytes(disk.total_bytes)}</strong>
+                  </div>
                 </div>
-              </Card>
+              </div>
             </Col>
           ))}
         </Row>
 
-        <Card
-          size="small"
-          style={{ marginTop: 12 }}
-          styles={{ body: { padding: isMobile ? 8 : 12 } }}
-          title="Dung lượng theo menu"
-        >
-          {hostMeta ? (
-            <div style={{ fontSize: 12, color: '#888', marginBottom: 8 }}>{hostMeta}</div>
-          ) : null}
-          <div style={{ fontSize: 12, color: '#888', marginBottom: 8 }}>
-            Mỗi dòng là một menu trên sidebar. Dung lượng gồm database và file của các trang trong menu đó.
-            Tổng ứng dụng {formatBytes(grand)}.
-            {data?.database?.records_estimated
-              ? ' Số bản ghi MySQL là ước lượng của InnoDB.'
-              : ''}
+        <div className="host-panel">
+          <div className="host-panel-title">Dung lượng theo menu</div>
+          <div className="host-panel-note">
+            Mỗi dòng là một menu trên sidebar. Cột % là phần menu đó chiếm trên ổ chứa ứng dụng
+            {diskTotal ? ` (${formatBytes(diskTotal)})` : ''}.
+            {' '}Tổng dữ liệu ứng dụng {formatBytes(grand)}.
+            {data?.database?.records_estimated ? ' Số bản ghi MySQL là ước lượng của InnoDB.' : ''}
           </div>
           {rows.length === 0 && !loading ? (
             <Empty description="Chưa có số liệu dung lượng" />
           ) : (
             <Table
+              className="host-table"
               rowKey="key"
-              size="small"
+              size="middle"
               columns={columns}
               dataSource={rows}
               pagination={false}
               scroll={{ x: 720 }}
             />
           )}
-        </Card>
+        </div>
       </Spin>
     </div>
   )

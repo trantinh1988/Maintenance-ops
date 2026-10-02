@@ -1,0 +1,241 @@
+.host-page {
+  min-height: 100%;
+  color: #0f172a;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+.host-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.host-kicker {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #475569;
+}
+
+.host-title {
+  margin-top: 2px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: #0f172a;
+}
+
+.host-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.host-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.host-metric,
+.host-disk,
+.host-panel {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.host-metric {
+  position: relative;
+  height: 100%;
+  padding: 14px 16px 12px;
+  overflow: hidden;
+}
+
+.host-metric::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--accent, #2563eb);
+}
+
+.host-metric-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.host-metric-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.host-metric-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--accent, #2563eb) 14%, white);
+  color: var(--accent, #2563eb);
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.host-metric-value {
+  margin-top: 10px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+}
+
+.host-metric-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #334155;
+}
+
+.host-metric .ant-progress {
+  margin-top: 10px;
+  margin-bottom: 0;
+}
+
+.host-metric .ant-progress-inner,
+.host-disk .ant-progress-inner,
+.host-share .ant-progress-inner {
+  background: #e8eef5;
+}
+
+.host-disk {
+  height: 100%;
+  padding: 14px 16px 12px;
+}
+
+.host-disk-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.host-disk-mount {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+  word-break: break-all;
+}
+
+.host-disk-meta {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.host-disk-split {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.host-disk-split strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+}
+
+.host-disk-split span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.host-panel {
+  margin-top: 12px;
+  padding: 14px 16px 8px;
+}
+
+.host-panel-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.host-panel-note {
+  margin: 4px 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: #334155;
+}
+
+.host-table .ant-table {
+  color: #0f172a;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.host-table .ant-table-thead > tr > th {
+  background: #f8fafc !important;
+  color: #1e293b !important;
+  font-weight: 700 !important;
+  font-size: 13px;
+}
+
+.host-table .ant-table-tbody > tr > td {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.host-menu-name {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.host-share {
+  min-width: 108px;
+}
+
+@media (max-width: 767px) {
+  .host-toolbar {
+    flex-direction: column;
+  }
+
+  .host-title {
+    font-size: 18px;
+  }
+
+  .host-metric-value {
+    font-size: 24px;
+  }
+}
