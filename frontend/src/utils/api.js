@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { clearToolDrafts } from './toolDraft'
 
 // Sử dụng relative path để gọi API qua Nginx reverse proxy
 // Nginx sẽ route /api/* → backend:8000/api/*
@@ -257,6 +258,7 @@ api.interceptors.response.use(
       // Nếu không phải login request và không phải đang ở trang login, mới redirect
       if (!isLoginRequest && !isLoginPage) {
         cancelAllPendingRequests()
+        clearToolDrafts()
         sessionStorage.removeItem('auth-storage')
         window.location.href = '/login'
       }

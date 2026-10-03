@@ -19,6 +19,7 @@ import {
   ADMIN_ONLY_MODULES,
   MODULE_ACTIONS,
 } from './moduleConfig'
+import { flattenNavigationLeaves } from './navigationConfig'
 export const MODULE_MENU_MAP = _MODULE_MENU_MAP
 
 const RESTRICTED_ADMIN_MODULE_SET = new Set(ADMIN_ONLY_MODULES)
@@ -144,9 +145,29 @@ export function resolveModuleForPath(pathname) {
   return null
 }
 
+/** Leaf dùng `accessAny`: vào được nếu có quyền xem một trong các module liệt kê. */
+function explicitAccessAny(pathname) {
+  const path = String(pathname || '').split('?')[0]
+  for (const leaf of flattenNavigationLeaves()) {
+    if (!leaf.accessAny?.length) continue
+    const routes = (leaf.routes?.length ? leaf.routes : leaf.path ? [leaf.path] : [])
+      .map((route) => String(route).split('?')[0])
+    if (routes.some((route) => path === route || path.startsWith(`${route}/`))) {
+      return leaf.accessAny
+    }
+  }
+  return null
+}
+
 export function canAccessPath(user, pathname) {
   if (!user) return false
   if (isNoUiRole(user)) return false
+
+  const accessAny = explicitAccessAny(pathname)
+  if (accessAny) {
+    if (!hasPermissionMatrix(user) && FULL_ACCESS_ROLES.includes(user.role)) return true
+    return accessAny.some((module) => canViewModule(user, module))
+  }
 
   if (hasPermissionMatrix(user)) {
     if (pathname.startsWith('/projects')) {
@@ -196,6 +217,10 @@ export function filterMenuItems(items, user) {
           return { ...item, children }
         }
         const menuPath = (item.key || '').split('?')[0]
+        const accessAny = explicitAccessAny(menuPath)
+        if (accessAny) {
+          return accessAny.some((mod) => canViewModule(user, mod)) ? item : null
+        }
         const module =
           item.module ||
           MODULE_MENU_MAP[menuPath] ||

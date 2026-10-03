@@ -307,6 +307,16 @@ export const NAVIGATION_TREE = [
         actions: CRUD_ACTIONS,
         routes: ['/resources/technical'],
       },
+      {
+        key: 'resources_tools',
+        label: 'Công cụ',
+        path: '/resources/tools',
+        iconName: 'CalculatorOutlined',
+        // Tiện ích tính trên trình duyệt, không lưu dữ liệu.
+        // Hiện với ai đã xem được ít nhất một mục Tài nguyên — không tạo module quyền mới.
+        accessAny: ['resources_operation', 'resources_technical', 'resources_system'],
+        routes: ['/resources/tools'],
+      },
     ],
   },
   {

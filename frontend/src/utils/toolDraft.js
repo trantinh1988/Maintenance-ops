@@ -1,0 +1,93 @@
+/** Bản nháp công cụ, gắn với phiên đăng nhập (sessionStorage), không sống qua lần đăng xuất. */
+
+const PREFIX = 'mo:tool-draft:'
+
+function keyFor(userId, slice) {
+  return `${PREFIX}${userId}:${slice}`
+}
+
+export function readToolDraft(userId, slice) {
+  if (userId == null || userId === '') return null
+  try {
+    const raw = sessionStorage.getItem(keyFor(userId, slice))
+    if (!raw) return null
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+export function writeToolDraft(userId, slice, value) {
+  if (userId == null || userId === '') return
+  try {
+    sessionStorage.setItem(keyFor(userId, slice), JSON.stringify(value))
+  } catch {
+    // Phiên riêng tư hoặc hết chỗ lưu — form vẫn dùng được trong lần mở này.
+  }
+}
+
+export function clearToolDrafts() {
+  try {
+    const keys = []
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const key = sessionStorage.key(i)
+      if (key && key.startsWith(PREFIX)) keys.push(key)
+    }
+    keys.forEach((key) => sessionStorage.removeItem(key))
+  } catch {
+    // sessionStorage không dùng được.
+  }
+}
+
+function nullableNumber(value) {
+  if (value == null || value === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
+export function sanitizeSubnetDraft(value) {
+  if (!value || typeof value !== 'object') return null
+  const demands = Array.isArray(value.demands) && value.demands.length
+    ? value.demands.map((row, index) => ({
+      id: Number(row?.id) > 0 ? Number(row.id) : index + 1,
+      name: String(row?.name || ''),
+      hosts: nullableNumber(row?.hosts),
+    }))
+    : [{ id: 1, name: '', hosts: null }]
+  return {
+    mode: ['single', 'equal', 'vlsm'].includes(value.mode) ? value.mode : 'single',
+    ip: String(value.ip || ''),
+    prefix: nullableNumber(value.prefix),
+    maskText: String(value.maskText || ''),
+    maskInvalid: Boolean(value.maskInvalid),
+    equalBy: value.equalBy === 'hosts' ? 'hosts' : 'subnets',
+    equalCount: nullableNumber(value.equalCount),
+    demands,
+  }
+}
+
+export function sanitizeUpsDraft(value) {
+  if (!value || typeof value !== 'object') return null
+  const loads = Array.isArray(value.loads) && value.loads.length
+    ? value.loads.map((row, index) => ({
+      id: Number(row?.id) > 0 ? Number(row.id) : index + 1,
+      name: String(row?.name || ''),
+      qty: nullableNumber(row?.qty),
+      watts: nullableNumber(row?.watts),
+      pf: nullableNumber(row?.pf),
+      kind: String(row?.kind || ''),
+    }))
+    : [{ id: 1, name: '', qty: null, watts: null, pf: null, kind: '' }]
+  return {
+    loads,
+    marginPercent: nullableNumber(value.marginPercent),
+    upsKva: nullableNumber(value.upsKva),
+    upsPowerFactor: nullableNumber(value.upsPowerFactor),
+    runtimeMinutes: nullableNumber(value.runtimeMinutes),
+    cellVoltage: nullableNumber(value.cellVoltage),
+    cellAmpHours: nullableNumber(value.cellAmpHours),
+    seriesCount: nullableNumber(value.seriesCount),
+    parallelCount: nullableNumber(value.parallelCount),
+    efficiencyPercent: nullableNumber(value.efficiencyPercent),
+  }
+}

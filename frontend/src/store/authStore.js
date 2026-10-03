@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import api, { cancelAllPendingRequests } from '../utils/api'
+import { clearToolDrafts } from '../utils/toolDraft'
 
 const useAuthStore = create(
   persist(
@@ -133,6 +134,7 @@ const useAuthStore = create(
           isAuthenticated: false,
         })
         delete api.defaults.headers.common['Authorization']
+        clearToolDrafts()
         sessionStorage.removeItem('auth-storage')
       },
 
