@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Button,
   Input,
   InputNumber,
   Segmented,
+  Select,
   Space,
   Table,
   message,
@@ -15,8 +16,10 @@ import { readToolDraft, sanitizeSubnetDraft } from '../../utils/toolDraft'
 import { openToolReport } from './exportToolReport'
 import { useSaveToolDraft } from './useToolDraft'
 import {
-  calcSingle,
-  classLabel,
+  calcIpv4,
+  calcIpv6,
+  classMinPrefix,
+  formatBig,
   formatCount,
   intToIp,
   ipToInt,
@@ -24,13 +27,20 @@ import {
   prefixToMask,
   splitEqual,
   splitVlsm,
+  subnetChoices,
 } from './subnetMath'
 
 const MODE_HINT = {
-  single: 'Nhập một địa chỉ và prefix để xem mạng, dải host và broadcast.',
+  ipv4: 'Chọn lớp mạng, subnet và địa chỉ IPv4 để xem mạng, dải host và các mạng cùng khối.',
+  ipv6: 'Chọn prefix và địa chỉ IPv6 để xem mạng, dải địa chỉ và số lượng.',
   equal: 'Chia mạng gốc thành các subnet cùng kích thước.',
   vlsm: 'Cấp block nhỏ nhất cho từng vùng. Vùng cần nhiều host hơn được ưu tiên.',
 }
+
+const V6_PREFIXES = Array.from({ length: 128 }, (_, index) => {
+  const prefix = 128 - index
+  return { value: prefix, label: `/${prefix}` }
+})
 
 function readSubnetInitial() {
   return sanitizeSubnetDraft(readToolDraft(useAuthStore.getState().user?.id, 'subnet'))
@@ -40,44 +50,113 @@ function nextRowId(rows) {
   return rows.reduce((max, row) => Math.max(max, Number(row.id) || 0), 0) + 1
 }
 
-function pairsFromInfo(info) {
-  return [
-    { label: 'Địa chỉ mạng', value: info.cidr },
-    { label: 'Subnet mask', value: info.maskIp },
-    { label: 'Wildcard', value: info.wildcardIp },
-    { label: 'Broadcast', value: info.broadcastIp },
-    { label: 'Host đầu', value: info.firstIp },
-    { label: 'Host cuối', value: info.lastIp },
-    { label: 'Host dùng được', value: formatCount(info.usable) },
-    { label: 'Tổng địa chỉ', value: formatCount(info.size) },
-    { label: 'Lớp', value: classLabel(info.ipClass) },
+function ipv4FactRows(facts) {
+  const rows = [
+    { label: 'Địa chỉ IP', value: facts.ip },
+    { label: 'Địa chỉ mạng', value: facts.network },
+    { label: 'Dải host dùng được', value: facts.hostRange || 'Không có' },
+    { label: 'Địa chỉ broadcast', value: facts.broadcast },
+    { label: 'Tổng số host', value: formatCount(facts.totalHosts) },
+    { label: 'Host dùng được', value: formatCount(facts.usableHosts) },
+    { label: 'Subnet mask', value: facts.mask },
+    { label: 'Wildcard mask', value: facts.wildcard },
+    { label: 'Subnet mask nhị phân', value: facts.binaryMask, mono: true },
   ]
+  if (facts.ipClass) rows.push({ label: 'Lớp IP', value: `Lớp ${facts.ipClass}` })
+  rows.push(
+    { label: 'CIDR', value: facts.cidr },
+    { label: 'Loại IP', value: facts.ipType },
+    { label: 'Dạng ngắn', value: facts.short },
+    { label: 'ID nhị phân', value: facts.binaryId, mono: true },
+    { label: 'ID số nguyên', value: facts.integerId },
+    { label: 'ID hex', value: facts.hexId, mono: true },
+    { label: 'in-addr.arpa', value: facts.arpa, mono: true },
+    { label: 'Địa chỉ IPv4 ánh xạ', value: facts.mapped, mono: true },
+    { label: 'Tiền tố 6to4', value: facts.sixToFour, mono: true },
+  )
+  return rows
+}
+
+function ipv6FactRows(result) {
+  const rows = [
+    { label: 'Địa chỉ IP', value: result.entered },
+    { label: 'Địa chỉ đầy đủ', value: result.full, mono: true },
+    { label: 'Tổng địa chỉ', value: formatBig(result.total) },
+  ]
+  if (result.networks64 != null) {
+    rows.push({ label: 'Số mạng /64', value: formatBig(result.networks64) })
+  }
+  rows.push(
+    { label: 'Mạng', value: result.network, mono: true },
+    { label: 'Dải địa chỉ', value: `${result.rangeStart} – ${result.rangeEnd}`, mono: true },
+  )
+  return rows
+}
+
+function siblingTitle(siblings) {
+  const count = formatCount(siblings.count)
+  if (siblings.label) return `Tất cả ${count} mạng /${siblings.prefix} có thể của ${siblings.label}`
+  return `Tất cả ${count} mạng /${siblings.prefix} có thể`
+}
+
+function FactList({ rows }) {
+  return (
+    <div className="subnet-facts">
+      {rows.map((row) => (
+        <div className="subnet-fact" key={row.label}>
+          <em>{row.label}</em>
+          <b className={row.mono ? 'mono' : undefined}>{row.value}</b>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 export default function SubnetTool() {
   const preparedBy = useAuthStore((state) => state.user?.full_name || state.user?.username || '')
   const [initial] = useState(readSubnetInitial)
-  const [mode, setMode] = useState(initial?.mode ?? 'single')
+  const [mode, setMode] = useState(initial?.mode ?? 'ipv4')
   const [ip, setIp] = useState(initial?.ip ?? '')
   const [prefix, setPrefix] = useState(initial?.prefix ?? null)
   const [maskText, setMaskText] = useState(initial?.maskText ?? '')
   const [maskInvalid, setMaskInvalid] = useState(initial?.maskInvalid ?? false)
+  const [netClass, setNetClass] = useState(initial?.netClass ?? 'any')
+  const [v6ip, setV6ip] = useState(initial?.v6ip ?? '')
+  const [v6prefix, setV6prefix] = useState(initial?.v6prefix ?? null)
   const [equalBy, setEqualBy] = useState(initial?.equalBy ?? 'subnets')
   const [equalCount, setEqualCount] = useState(initial?.equalCount ?? null)
   const [demands, setDemands] = useState(initial?.demands ?? [{ id: 1, name: '', hosts: null }])
+  const [siblingPage, setSiblingPage] = useState(1)
 
   useSaveToolDraft('subnet', {
-    mode, ip, prefix, maskText, maskInvalid, equalBy, equalCount, demands,
+    mode, ip, prefix, maskText, maskInvalid, netClass, v6ip, v6prefix, equalBy, equalCount, demands,
   })
 
+  const choices = useMemo(() => subnetChoices(netClass), [netClass])
+
   const result = useMemo(() => {
+    if (mode === 'ipv6') return calcIpv6(v6ip, v6prefix)
     if (maskInvalid) {
       return { ok: false, error: 'Subnet mask phải là dải bit 1 liên tục. Ví dụ: 255.255.255.0.' }
     }
-    if (mode === 'single') return calcSingle(ip, prefix)
+    if (mode === 'ipv4') return calcIpv4(ip, prefix)
     if (mode === 'equal') return splitEqual(ip, prefix, { by: equalBy, count: equalCount })
     return splitVlsm(ip, prefix, demands)
-  }, [mode, ip, prefix, maskInvalid, equalBy, equalCount, demands])
+  }, [mode, ip, prefix, maskInvalid, equalBy, equalCount, demands, v6ip, v6prefix])
+
+  const siblingIndex = result.ok && result.siblings
+    ? result.siblings.rows.findIndex((row) => row.current)
+    : -1
+  const siblingKey = result.ok && result.kind === 'ipv4' ? `${result.entered}/${result.info.prefix}` : ''
+
+  useEffect(() => {
+    if (siblingIndex >= 0) setSiblingPage(Math.floor(siblingIndex / 8) + 1)
+  }, [siblingIndex, siblingKey])
+
+  const onClass = (value) => {
+    setNetClass(value)
+    if (prefix != null && prefix < classMinPrefix(value)) setPrefix(null)
+  }
 
   const onPrefix = (value) => {
     if (value == null) {
@@ -112,18 +191,50 @@ export default function SubnetTool() {
     setPrefix(nextPrefix)
   }
 
+  const clearForm = () => {
+    if (mode === 'ipv6') {
+      setV6ip('')
+      setV6prefix(null)
+      return
+    }
+    setIp('')
+    setPrefix(null)
+    setMaskText('')
+    setMaskInvalid(false)
+    setNetClass('any')
+    if (mode === 'equal') setEqualCount(null)
+    if (mode === 'vlsm') setDemands([{ id: 1, name: '', hosts: null }])
+  }
+
   const updateDemand = (id, patch) => {
     setDemands((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)))
   }
 
   const exportPdf = () => {
     if (!result.ok) return
-    const parentPairs = result.kind === 'single'
-      ? [
-        { label: 'Địa chỉ nhập', value: result.entered },
-        ...pairsFromInfo(result.info),
-      ]
-      : [
+    const sections = []
+    if (result.kind === 'ipv4') {
+      sections.push({ type: 'pairs', heading: 'Thông tin mạng IPv4', rows: ipv4FactRows(result.facts) })
+      if (result.siblings) {
+        sections.push({
+          type: 'table',
+          heading: siblingTitle(result.siblings),
+          columns: [
+            { key: 'network', label: 'Địa chỉ mạng' },
+            { key: 'hosts', label: 'Dải host dùng được' },
+            { key: 'broadcast', label: 'Broadcast' },
+          ],
+          rows: result.siblings.rows.map((row) => ({
+            network: row.networkIp,
+            hosts: row.listRange,
+            broadcast: row.broadcastIp,
+          })),
+        })
+      }
+    } else if (result.kind === 'ipv6') {
+      sections.push({ type: 'pairs', heading: 'Thông tin mạng IPv6', rows: ipv6FactRows(result) })
+    } else {
+      const parentPairs = [
         { label: 'Mạng gốc', value: result.parent.cidr },
         { label: 'Subnet mask', value: result.parent.maskIp },
         { label: 'Dải gốc', value: `${result.parent.firstIp} – ${result.parent.lastIp}` },
@@ -137,38 +248,33 @@ export default function SubnetTool() {
           }]
           : []),
       ]
-
-    const showRequested = result.kind !== 'single' && result.rows.some((row) => row.requestedHosts != null)
-    const columns = [
-      { key: 'stt', label: 'STT' },
-      { key: 'name', label: 'Tên' },
-      { key: 'cidr', label: 'Mạng' },
-      { key: 'mask', label: 'Mask' },
-      { key: 'hosts', label: 'Dải host' },
-      { key: 'broadcast', label: 'Broadcast' },
-      { key: 'usable', label: 'Host dùng được' },
-      ...(showRequested ? [{ key: 'requested', label: 'Host yêu cầu' }] : []),
-    ]
-    const tableRows = (result.rows || []).map((row, index) => ({
-      stt: String(index + 1),
-      name: row.name,
-      cidr: row.cidr,
-      mask: row.maskIp,
-      hosts: row.hostRange,
-      broadcast: row.broadcastIp,
-      usable: formatCount(row.usable),
-      requested: row.requestedHosts != null ? formatCount(row.requestedHosts) : '—',
-    }))
-
-    const sections = [
-      { type: 'pairs', heading: result.kind === 'single' ? 'Thông tin mạng' : 'Mạng gốc', rows: parentPairs },
-    ]
-    if (result.note) sections.push({ type: 'note', text: result.note })
-    if (tableRows.length) {
-      sections.push({ type: 'table', heading: 'Các subnet', columns, rows: tableRows })
-    }
-    if (result.kind === 'single' && result.info.note) {
-      sections.push({ type: 'note', text: result.info.note })
+      const showRequested = result.rows.some((row) => row.requestedHosts != null)
+      sections.push({ type: 'pairs', heading: 'Mạng gốc', rows: parentPairs })
+      if (result.note) sections.push({ type: 'note', text: result.note })
+      sections.push({
+        type: 'table',
+        heading: 'Các subnet',
+        columns: [
+          { key: 'stt', label: 'STT' },
+          { key: 'name', label: 'Tên' },
+          { key: 'cidr', label: 'Mạng' },
+          { key: 'mask', label: 'Mask' },
+          { key: 'hosts', label: 'Dải host' },
+          { key: 'broadcast', label: 'Broadcast' },
+          { key: 'usable', label: 'Host dùng được' },
+          ...(showRequested ? [{ key: 'requested', label: 'Host yêu cầu' }] : []),
+        ],
+        rows: result.rows.map((row, index) => ({
+          stt: String(index + 1),
+          name: row.name,
+          cidr: row.cidr,
+          mask: row.maskIp,
+          hosts: row.hostRange,
+          broadcast: row.broadcastIp,
+          usable: formatCount(row.usable),
+          requested: row.requestedHosts != null ? formatCount(row.requestedHosts) : '—',
+        })),
+      })
     }
 
     const printed = openToolReport({
@@ -180,7 +286,8 @@ export default function SubnetTool() {
     else message.success('Đang mở cửa sổ in PDF...')
   }
 
-  const showRequested = result.ok && result.kind !== 'single' && result.rows.some((row) => row.requestedHosts != null)
+  const showRequested = result.ok && result.kind !== 'ipv4' && result.kind !== 'ipv6'
+    && result.rows?.some((row) => row.requestedHosts != null)
   const columns = [
     { title: 'Tên', dataIndex: 'name', width: 130 },
     { title: 'Mạng', dataIndex: 'cidr', width: 150 },
@@ -205,13 +312,21 @@ export default function SubnetTool() {
       : []),
   ]
 
-  const subnetBlank = !String(ip).trim() && prefix == null && !String(maskText).trim()
+  const ipv4Blank = !String(ip).trim() && prefix == null
+  const ipv6Blank = !String(v6ip).trim() && v6prefix == null
+  const splitBlank = !String(ip).trim() && prefix == null && !String(maskText).trim()
+  const blank = mode === 'ipv6' ? ipv6Blank : mode === 'ipv4' ? ipv4Blank : splitBlank
 
-  const hero = !result.ok
-    ? 'Chưa có kết quả'
-    : result.kind === 'single'
-      ? result.info.cidr
-      : `${formatCount(result.rows.length)} subnet`
+  let hero = 'Chưa có kết quả'
+  if (result.ok && result.kind === 'ipv4') hero = result.info.cidr
+  else if (result.ok && result.kind === 'ipv6') hero = result.network
+  else if (result.ok) hero = `${formatCount(result.rows.length)} subnet`
+
+  const siblingColumns = [
+    { title: 'Địa chỉ mạng', dataIndex: 'networkIp', width: 150 },
+    { title: 'Dải host dùng được', dataIndex: 'listRange' },
+    { title: 'Broadcast', dataIndex: 'broadcastIp', width: 150 },
+  ]
 
   return (
     <div className="tool-layout">
@@ -221,46 +336,118 @@ export default function SubnetTool() {
           value={mode}
           onChange={setMode}
           options={[
-            { label: 'Một mạng', value: 'single' },
+            { label: 'IPv4', value: 'ipv4' },
+            { label: 'IPv6', value: 'ipv6' },
             { label: 'Chia đều', value: 'equal' },
             { label: 'VLSM', value: 'vlsm' },
           ]}
         />
         <p className="tool-hint">{MODE_HINT[mode]}</p>
 
-        <div className="tool-form-grid">
-          <label className="tool-field">
-            <span>Địa chỉ IP</span>
-            <Input
-              value={ip}
-              spellCheck={false}
-              placeholder="192.168.10.0"
-              status={ip && ipToInt(ip) == null ? 'error' : undefined}
-              onChange={(event) => setIp(event.target.value)}
-            />
-          </label>
-          <label className="tool-field">
-            <span>Prefix</span>
-            <InputNumber
-              min={0}
-              max={32}
-              precision={0}
-              value={prefix}
-              onChange={onPrefix}
-              addonBefore="/"
-            />
-          </label>
-        </div>
-        <label className="tool-field">
-          <span>Subnet mask</span>
-          <Input
-            value={maskText}
-            spellCheck={false}
-            placeholder="255.255.255.0"
-            status={maskInvalid ? 'error' : undefined}
-            onChange={(event) => onMask(event.target.value)}
-          />
-        </label>
+        {mode === 'ipv6' ? (
+          <>
+            <label className="tool-field">
+              <span>Prefix</span>
+              <Select
+                showSearch
+                optionFilterProp="label"
+                placeholder="Chọn prefix"
+                value={v6prefix}
+                options={V6_PREFIXES}
+                onChange={setV6prefix}
+              />
+            </label>
+            <label className="tool-field">
+              <span>Địa chỉ IPv6</span>
+              <Input
+                value={v6ip}
+                spellCheck={false}
+                placeholder="2001:db8::1"
+                onChange={(event) => setV6ip(event.target.value)}
+              />
+            </label>
+          </>
+        ) : (
+          <>
+            {mode === 'ipv4' && (
+              <label className="tool-field">
+                <span>Lớp mạng</span>
+                <Segmented
+                  block
+                  value={netClass}
+                  onChange={onClass}
+                  options={[
+                    { label: 'Bất kỳ', value: 'any' },
+                    { label: 'A', value: 'a' },
+                    { label: 'B', value: 'b' },
+                    { label: 'C', value: 'c' },
+                  ]}
+                />
+              </label>
+            )}
+            {mode === 'ipv4' ? (
+              <>
+                <label className="tool-field">
+                  <span>Subnet</span>
+                  <Select
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder="255.255.255.0 /24"
+                    value={prefix}
+                    options={choices.map((item) => ({ value: item.prefix, label: item.label }))}
+                    onChange={onPrefix}
+                  />
+                </label>
+                <label className="tool-field">
+                  <span>Địa chỉ IP</span>
+                  <Input
+                    value={ip}
+                    spellCheck={false}
+                    placeholder="192.168.10.0"
+                    status={ip && ipToInt(ip) == null ? 'error' : undefined}
+                    onChange={(event) => setIp(event.target.value)}
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <div className="tool-form-grid">
+                  <label className="tool-field">
+                    <span>Địa chỉ IP</span>
+                    <Input
+                      value={ip}
+                      spellCheck={false}
+                      placeholder="192.168.10.0"
+                      status={ip && ipToInt(ip) == null ? 'error' : undefined}
+                      onChange={(event) => setIp(event.target.value)}
+                    />
+                  </label>
+                  <label className="tool-field">
+                    <span>Prefix</span>
+                    <InputNumber
+                      min={0}
+                      max={32}
+                      precision={0}
+                      value={prefix}
+                      onChange={onPrefix}
+                      addonBefore="/"
+                    />
+                  </label>
+                </div>
+                <label className="tool-field">
+                  <span>Subnet mask</span>
+                  <Input
+                    value={maskText}
+                    spellCheck={false}
+                    placeholder="255.255.255.0"
+                    status={maskInvalid ? 'error' : undefined}
+                    onChange={(event) => onMask(event.target.value)}
+                  />
+                </label>
+              </>
+            )}
+          </>
+        )}
 
         {mode === 'equal' && (
           <Space direction="vertical" size={10} style={{ width: '100%' }}>
@@ -286,6 +473,8 @@ export default function SubnetTool() {
             </label>
           </Space>
         )}
+
+        <Button type="link" className="tool-add" onClick={clearForm}>Xóa</Button>
 
         {mode === 'vlsm' && (
           <div className="demand-list">
@@ -333,10 +522,13 @@ export default function SubnetTool() {
           <div>
             <div className="tool-kicker">Kết quả</div>
             <div className="tool-hero-value">{hero}</div>
-            {result.ok && result.kind === 'single' && !result.aligned && (
-              <div className="tool-sub">Địa chỉ {result.entered} thuộc mạng này.</div>
+            {result.ok && result.kind === 'ipv4' && (
+              <div className="tool-sub">{result.facts.short} · {result.facts.ipType}</div>
             )}
-            {result.ok && result.kind !== 'single' && (
+            {result.ok && result.kind === 'ipv6' && (
+              <div className="tool-sub">{formatBig(result.total)} địa chỉ</div>
+            )}
+            {result.ok && result.kind !== 'ipv4' && result.kind !== 'ipv6' && (
               <div className="tool-sub">Mạng gốc {result.parent.cidr}</div>
             )}
           </div>
@@ -350,26 +542,45 @@ export default function SubnetTool() {
           </Button>
         </div>
 
-        {subnetBlank && (
-          <Alert type="info" showIcon message="Nhập địa chỉ IP và prefix để xem kết quả." />
+        {blank && (
+          <Alert
+            type="info"
+            showIcon
+            message={mode === 'ipv6'
+              ? 'Chọn prefix và nhập địa chỉ IPv6 để xem kết quả.'
+              : 'Nhập địa chỉ IP và chọn subnet để xem kết quả.'}
+          />
         )}
-        {!subnetBlank && !result.ok && <Alert type="warning" showIcon message={result.error} />}
+        {!blank && !result.ok && <Alert type="warning" showIcon message={result.error} />}
 
-        {result.ok && result.kind === 'single' && (
+        {result.ok && result.kind === 'ipv4' && (
           <>
-            {result.info.note && <Alert type="info" showIcon message={result.info.note} />}
-            <div className="tool-stats">
-              {pairsFromInfo(result.info).map((item) => (
-                <div className="tool-stat" key={item.label}>
-                  <em>{item.label}</em>
-                  <b>{item.value}</b>
-                </div>
-              ))}
-            </div>
+            <FactList rows={ipv4FactRows(result.facts)} />
+            {result.siblings && (
+              <>
+                <div className="tool-section-title">{siblingTitle(result.siblings)}</div>
+                <Table
+                  size="small"
+                  rowKey="cidr"
+                  columns={siblingColumns}
+                  dataSource={result.siblings.rows}
+                  rowClassName={(row) => (row.current ? 'subnet-current' : '')}
+                  pagination={result.siblings.rows.length > 8 ? {
+                    current: siblingPage,
+                    pageSize: 8,
+                    showSizeChanger: false,
+                    onChange: setSiblingPage,
+                  } : false}
+                  scroll={{ x: 640 }}
+                />
+              </>
+            )}
           </>
         )}
 
-        {result.ok && result.note && result.kind !== 'single' && (
+        {result.ok && result.kind === 'ipv6' && <FactList rows={ipv6FactRows(result)} />}
+
+        {result.ok && result.note && result.kind !== 'ipv4' && result.kind !== 'ipv6' && (
           <Alert type="info" showIcon message={result.note} />
         )}
 
@@ -381,7 +592,7 @@ export default function SubnetTool() {
           </div>
         )}
 
-        {result.ok && result.kind !== 'single' && (
+        {result.ok && result.kind !== 'ipv4' && result.kind !== 'ipv6' && (
           <Table
             size="small"
             rowKey={(row) => row.cidr}

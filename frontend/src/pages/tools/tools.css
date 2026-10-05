@@ -304,6 +304,107 @@
   height: auto;
 }
 
+.subnet-facts {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid #efeaf8;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.subnet-fact {
+  display: grid;
+  grid-template-columns: minmax(132px, 190px) minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #f3eef8;
+}
+
+.subnet-fact:last-child {
+  border-bottom: 0;
+}
+
+.subnet-fact em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 650;
+  color: #6b6280;
+}
+
+.subnet-fact b {
+  font-weight: 650;
+  color: #24184a;
+  word-break: break-word;
+}
+
+.subnet-fact b.mono {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.subnet-current td {
+  background: #f3eeff !important;
+}
+
+.password-length {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  gap: 12px;
+  align-items: center;
+}
+
+.password-length .ant-slider {
+  margin: 8px 6px 8px 4px;
+}
+
+.password-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.password-value {
+  margin-top: 4px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+  word-break: break-all;
+  color: #24184a;
+}
+
+.password-value.long {
+  font-size: 16px;
+  letter-spacing: 0;
+}
+
+.strength-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.strength-row > span {
+  color: #5c5670;
+  font-size: 13px;
+}
+
+.strength-meter {
+  display: flex;
+  gap: 4px;
+}
+
+.strength-meter i {
+  display: block;
+  width: 28px;
+  height: 8px;
+  border-radius: 99px;
+}
+
 @media (max-width: 1100px) {
   .tool-layout,
   .ups-layout {

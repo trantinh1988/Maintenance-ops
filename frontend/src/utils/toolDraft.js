@@ -54,12 +54,20 @@ export function sanitizeSubnetDraft(value) {
       hosts: nullableNumber(row?.hosts),
     }))
     : [{ id: 1, name: '', hosts: null }]
+  const mode = value.mode === 'single' ? 'ipv4' : value.mode
+  const prefix = nullableNumber(value.prefix)
   return {
-    mode: ['single', 'equal', 'vlsm'].includes(value.mode) ? value.mode : 'single',
+    mode: ['ipv4', 'ipv6', 'equal', 'vlsm'].includes(mode) ? mode : 'ipv4',
     ip: String(value.ip || ''),
-    prefix: nullableNumber(value.prefix),
+    prefix: prefix != null && prefix >= 0 && prefix <= 32 ? prefix : null,
     maskText: String(value.maskText || ''),
     maskInvalid: Boolean(value.maskInvalid),
+    netClass: ['any', 'a', 'b', 'c'].includes(value.netClass) ? value.netClass : 'any',
+    v6ip: String(value.v6ip || ''),
+    v6prefix: (() => {
+      const next = nullableNumber(value.v6prefix)
+      return next != null && next >= 1 && next <= 128 ? next : null
+    })(),
     equalBy: value.equalBy === 'hosts' ? 'hosts' : 'subnets',
     equalCount: nullableNumber(value.equalCount),
     demands,
