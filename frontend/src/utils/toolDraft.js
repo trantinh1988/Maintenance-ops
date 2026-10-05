@@ -74,6 +74,39 @@ export function sanitizeSubnetDraft(value) {
   }
 }
 
+const BANDWIDTH_MODES = ['convert', 'download', 'website', 'hosting']
+const DATA_CODES = ['b', 'kb', 'mb', 'gb', 'tb', 'B', 'KB', 'MB', 'GB', 'TB']
+const BYTE_CODES = ['B', 'KB', 'MB', 'GB', 'TB']
+const RATE_CODES = ['b', 'kb', 'mb', 'gb', 'tb']
+const PERIOD_CODES = ['second', 'minute', 'hour', 'day', 'week', 'month', 'year']
+
+function oneOf(value, allowed, fallback) {
+  return allowed.includes(value) ? value : fallback
+}
+
+export function sanitizeBandwidthDraft(value) {
+  if (!value || typeof value !== 'object') return null
+  return {
+    mode: oneOf(value.mode, BANDWIDTH_MODES, 'convert'),
+    amount: nullableNumber(value.amount),
+    amountUnit: oneOf(value.amountUnit, DATA_CODES, 'MB'),
+    fileSize: nullableNumber(value.fileSize),
+    fileUnit: oneOf(value.fileUnit, BYTE_CODES, 'MB'),
+    rate: nullableNumber(value.rate),
+    rateUnit: oneOf(value.rateUnit, RATE_CODES, 'mb'),
+    views: nullableNumber(value.views),
+    viewPeriod: oneOf(value.viewPeriod, PERIOD_CODES, 'day'),
+    pageSize: nullableNumber(value.pageSize),
+    pageUnit: oneOf(value.pageUnit, BYTE_CODES, 'KB'),
+    factor: nullableNumber(value.factor),
+    usage: nullableNumber(value.usage),
+    usageUnit: oneOf(value.usageUnit, BYTE_CODES, 'GB'),
+    hostRate: nullableNumber(value.hostRate),
+    hostRateUnit: oneOf(value.hostRateUnit, RATE_CODES, 'mb'),
+    hostingSource: value.hostingSource === 'rate' ? 'rate' : 'usage',
+  }
+}
+
 export function sanitizeUpsDraft(value) {
   if (!value || typeof value !== 'object') return null
   const loads = Array.isArray(value.loads) && value.loads.length

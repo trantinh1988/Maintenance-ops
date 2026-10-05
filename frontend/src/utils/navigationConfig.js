@@ -308,6 +308,15 @@ export const NAVIGATION_TREE = [
         routes: ['/resources/technical'],
       },
       {
+        key: 'resources_system_config',
+        label: 'Quản lý cấu hình hệ thống',
+        path: '/resources/system-config',
+        iconName: 'KeyOutlined',
+        module: 'resources_system_config',
+        actions: CRUD_ACTIONS,
+        routes: ['/resources/system-config'],
+      },
+      {
         key: 'resources_tools',
         label: 'Công cụ',
         path: '/resources/tools',

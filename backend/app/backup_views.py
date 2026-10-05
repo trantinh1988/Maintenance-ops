@@ -448,6 +448,7 @@ def _run_backup_sync(backup_id, storage_path):
         'app.ConstructionWork', 'app.ConstructionWorkAssignment', 'app.ConstructionWorkDailyStaffing',
         'app.ResourceBrand',
         'app.ResourceFile',
+        'app.SystemDeviceConfig',
         'app.WarrantyProject',
         'app.Alert', 'app.AuditLog', 'app.LoginHistory', 'app.BackupSchedule',
     ]

@@ -1082,3 +1082,33 @@ def resource_file_delete_activity(sender, instance, **kwargs):
     description = f'Xóa {cat}: {label}' if cat else f'Xóa tài liệu: {label}'
     _delete_resource_stored_file(instance)
     _log('delete', 'resources', object_name=label, object_id=instance.pk, description=description)
+
+
+def _system_config_parts(instance):
+    device = getattr(instance, 'device_name', '') or f'Cấu hình #{instance.pk}'
+    try:
+        site = instance.display_site()
+    except Exception:
+        site = getattr(instance, 'site_name', '') or ''
+    system = ''
+    system_obj = getattr(instance, 'system_type', None)
+    if system_obj is not None:
+        system = getattr(system_obj, 'name', '') or ''
+    label = ' / '.join(part for part in (site, system, device) if part)
+    return device, label or device
+
+
+@receiver(post_save, sender='app.SystemDeviceConfig')
+def system_device_config_activity(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
+    device, label = _system_config_parts(instance)
+    action = 'create' if created else 'update'
+    verb = 'Thêm' if created else 'Sửa'
+    _log(action, 'resources', object_name=device, object_id=instance.pk, description=f'{verb} cấu hình: {label}')
+
+
+@receiver(post_delete, sender='app.SystemDeviceConfig')
+def system_device_config_delete_activity(sender, instance, **kwargs):
+    device, label = _system_config_parts(instance)
+    _log('delete', 'resources', object_name=device, object_id=instance.pk, description=f'Xóa cấu hình: {label}')

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Tabs, Typography } from 'antd'
-import { ApartmentOutlined, KeyOutlined, PercentageOutlined, ThunderboltOutlined } from '@ant-design/icons'
+import { ApartmentOutlined, KeyOutlined, PercentageOutlined, ThunderboltOutlined, WifiOutlined } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { readToolDraft } from '../../utils/toolDraft'
+import BandwidthTool from './BandwidthTool'
 import PasswordTool from './PasswordTool'
 import SubnetTool from './SubnetTool'
 import TaxTool from './TaxTool'
@@ -12,7 +13,7 @@ import './tools.css'
 
 function readTab() {
   const saved = readToolDraft(useAuthStore.getState().user?.id, 'tab')
-  return saved === 'ups' || saved === 'tax' || saved === 'password' ? saved : 'subnet'
+  return saved === 'ups' || saved === 'tax' || saved === 'password' || saved === 'bandwidth' ? saved : 'subnet'
 }
 
 export default function ToolsPage() {
@@ -24,7 +25,7 @@ export default function ToolsPage() {
       <div className="tools-header">
         <Typography.Title level={4}>Công cụ</Typography.Title>
         <Typography.Text type="secondary">
-          Tính subnet IPv4, IPv6, công suất UPS, thuế VAT và tạo mật khẩu. Mỗi kết quả xuất được báo cáo PDF.
+          Tính subnet, băng thông, công suất UPS, thuế VAT và tạo mật khẩu. Mỗi kết quả xuất được báo cáo PDF.
         </Typography.Text>
       </div>
       <Tabs
@@ -58,6 +59,15 @@ export default function ToolsPage() {
               </span>
             ),
             children: <TaxTool />,
+          },
+          {
+            key: 'bandwidth',
+            label: (
+              <span>
+                <WifiOutlined /> Tính băng thông
+              </span>
+            ),
+            children: <BandwidthTool />,
           },
           {
             key: 'password',

@@ -208,7 +208,13 @@ api.interceptors.request.use(
         delete config.headers['Content-Type']
         delete config.headers['content-type']
       }
-    } else if (config.data && typeof config.data === 'object' && !(config.data instanceof FormData)) {
+    } else if (
+      config.data
+      && typeof config.data === 'object'
+      && !(config.data instanceof FormData)
+      && !(typeof Blob !== 'undefined' && config.data instanceof Blob)
+      && !(config.data instanceof ArrayBuffer)
+    ) {
       // Nếu là object (JSON), set Content-Type là application/json
       if (!config.headers['Content-Type'] && !config.headers['content-type']) {
         config.headers['Content-Type'] = 'application/json'

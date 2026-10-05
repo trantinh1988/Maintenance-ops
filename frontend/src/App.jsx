@@ -22,6 +22,7 @@ import HRManagement from './pages/hr/HRManagement'
 import AttendancePage from './pages/hr/AttendancePage'
 import MaterialsPage from './pages/hr/MaterialsPage'
 import ResourcesPage from './pages/resources'
+import SystemConfigPage from './pages/resources/SystemConfigPage'
 import ToolsPage from './pages/tools/ToolsPage'
 // Tạm ẩn KPI — chờ phát triển sau
 // import KPIPage from './pages/hr/KPIPage'
@@ -183,6 +184,7 @@ function App() {
 
           <Route path="materials" element={<MaterialsPage />} />
           <Route path="hr/materials" element={<Navigate to="/materials" replace />} />
+          <Route path="resources/system-config" element={<SystemConfigPage />} />
           <Route path="resources/tools" element={<ToolsPage />} />
           <Route path="resources/operation" element={<ResourcesPage />} />
           <Route path="resources/technical" element={<ResourcesPage />} />

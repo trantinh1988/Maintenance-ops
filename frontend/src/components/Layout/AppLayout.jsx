@@ -44,6 +44,7 @@ import {
   ProfileOutlined,
   CloudServerOutlined,
   CalculatorOutlined,
+  KeyOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../../store/authStore'
 import { filterMenuItems } from '../../utils/permissions'
@@ -89,6 +90,7 @@ const MENU_ICON_MAP = {
   ProfileOutlined: <ProfileOutlined />,
   CloudServerOutlined: <CloudServerOutlined />,
   CalculatorOutlined: <CalculatorOutlined />,
+  KeyOutlined: <KeyOutlined />,
 }
 
 const resolveMenuIcon = (iconName) => MENU_ICON_MAP[iconName] || <AppstoreOutlined />

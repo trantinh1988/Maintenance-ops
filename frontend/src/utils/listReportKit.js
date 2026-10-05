@@ -1,5 +1,6 @@
 import dayjs from 'dayjs'
 import { generateHeaderHTML } from './reportLogo'
+import { downloadXlsxWorkbook } from './xlsxDownload'
 import {
   COMPANY_NAME,
   COMPANY_HOTLINE,
@@ -266,7 +267,7 @@ export async function exportStyledListExcel({
   })
 
   const filename = `${filenamePrefix}_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`
-  XLSX.writeFile(wb, filename)
+  await downloadXlsxWorkbook(XLSX, wb, filename)
   return { ok: true, filename, count: rows.length }
 }
 
@@ -384,7 +385,7 @@ export async function exportStyledDetailExcel({
   }
 
   const filename = `${filenamePrefix}_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`
-  XLSX.writeFile(wb, filename)
+  await downloadXlsxWorkbook(XLSX, wb, filename)
   return { ok: true, filename }
 }
 

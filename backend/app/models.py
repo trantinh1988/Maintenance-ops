@@ -2692,6 +2692,95 @@ class ResourceFile(models.Model):
 
 
 # =====================================================
+# SYSTEM DEVICE CONFIG – Thông tin đăng nhập thiết bị theo công trình / hệ thống
+# =====================================================
+class SystemDeviceConfig(models.Model):
+    building = models.ForeignKey(
+        Building,
+        on_delete=models.CASCADE,
+        related_name='system_device_configs',
+        null=True,
+        blank=True,
+    )
+    site_name = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='Tên công trình khi chưa có trong cây danh mục',
+    )
+    system_type = models.ForeignKey(
+        SystemType,
+        on_delete=models.CASCADE,
+        related_name='system_device_configs',
+    )
+    device_name = models.CharField(max_length=255)
+    host = models.CharField(max_length=255, help_text='IP hoặc tên miền')
+    port = models.PositiveIntegerField(null=True, blank=True)
+    username = models.CharField(max_length=255)
+    password_encrypted = models.TextField(blank=True, default='')
+    search_text = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='system_device_configs_created',
+    )
+    updated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='system_device_configs_updated',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'system_device_configs'
+        ordering = ['device_name', 'id']
+        indexes = [
+            models.Index(fields=['system_type'], name='syscfg_system_idx'),
+            models.Index(fields=['building'], name='syscfg_building_idx'),
+        ]
+
+    def __str__(self):
+        return self.device_name
+
+    def display_site(self):
+        if self.building_id:
+            building = getattr(self, 'building', None)
+            name = getattr(building, 'name', '') if building is not None else ''
+            if name:
+                return name
+            return Building.objects.filter(pk=self.building_id).values_list('name', flat=True).first() or ''
+        return self.site_name or ''
+
+    def refresh_search_text(self):
+        from .text_fold import fold_text
+
+        system_name = ''
+        if self.system_type_id:
+            system = getattr(self, 'system_type', None)
+            system_name = getattr(system, 'name', '') if system is not None else ''
+            if not system_name:
+                system_name = SystemType.objects.filter(pk=self.system_type_id).values_list('name', flat=True).first() or ''
+        port = '' if self.port is None else str(self.port)
+        self.search_text = fold_text(' '.join([
+            self.display_site(),
+            system_name,
+            self.device_name or '',
+            self.host or '',
+            port,
+            self.username or '',
+        ]))[:4000]
+
+    def save(self, *args, **kwargs):
+        self.refresh_search_text()
+        super().save(*args, **kwargs)
+
+
+# =====================================================
 # WARRANTY PROJECT – Công trình bảo hành (độc lập)
 # =====================================================
 class WarrantyProject(models.Model):

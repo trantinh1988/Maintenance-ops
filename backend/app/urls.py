@@ -29,6 +29,8 @@ from .views import (
 from .backup_views import BackupViewSet
 from .host_status_views import HostStatusView
 from .resource_views import ResourceBrandViewSet, ResourceFileViewSet
+from .system_config_views import SystemDeviceConfigViewSet
+from .xlsx_download import XlsxDownloadFileView, XlsxDownloadTicketView
 from .backup_schedule_views import BackupScheduleViewSet
 from .work_schedule_settings_views import WorkScheduleSettingsView
 from .work_schedule_project_views import WorkScheduleProjectEntriesView
@@ -190,6 +192,7 @@ router.register(r'construction-works', ConstructionWorkViewSet, basename='constr
 router.register(r'construction-work-files', ConstructionWorkFileViewSet, basename='construction-work-file')
 router.register(r'resource-files', ResourceFileViewSet, basename='resource-file')
 router.register(r'resource-brands', ResourceBrandViewSet, basename='resource-brand')
+router.register(r'system-device-configs', SystemDeviceConfigViewSet, basename='system-device-config')
 router.register(r'warranty-projects', WarrantyProjectViewSet, basename='warranty-project')
 router.register(r'backups', BackupViewSet, basename='backup')
 router.register(r'backup-schedules', BackupScheduleViewSet, basename='backup-schedule')
@@ -242,5 +245,7 @@ urlpatterns = [
     ),
     path('hr/overview/', HROverviewView.as_view(), name='hr-overview'),
     path('system/host/', HostStatusView.as_view(), name='system-host'),
+    path('downloads/xlsx-ticket/', XlsxDownloadTicketView.as_view(), name='xlsx-download-ticket'),
+    path('downloads/xlsx-file/<str:ticket>/', XlsxDownloadFileView.as_view(), name='xlsx-download-file'),
     path('', include(router.urls)),
 ]

@@ -304,6 +304,29 @@
   height: auto;
 }
 
+.bandwidth-amount {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.bandwidth-number {
+  width: 100%;
+}
+
+.bandwidth-unit {
+  height: 32px;
+  max-width: 190px;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  padding: 0 8px;
+  background: #fff;
+  color: #24184a;
+  font: inherit;
+  font-size: 14px;
+}
+
 .subnet-facts {
   display: flex;
   flex-direction: column;

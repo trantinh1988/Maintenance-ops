@@ -53,6 +53,7 @@ MODULE_ACTIONS = {
     'resources_operation': ['view', 'create', 'edit', 'delete'],
     'resources_technical': ['view', 'create', 'edit', 'delete'],
     'resources_system': ['view', 'create', 'edit', 'delete'],
+    'resources_system_config': ['view', 'create', 'edit', 'delete'],
     'users_admin': ['view', 'create', 'edit', 'delete'],
 
     'system_backup': ['view', 'create', 'edit', 'delete'],
@@ -87,7 +88,7 @@ def project_manager_permissions():
         'edit': True,
         'delete': False,
     }
-    for module in ('resources_operation', 'resources_technical', 'resources_system'):
+    for module in ('resources_operation', 'resources_technical', 'resources_system', 'resources_system_config'):
         perms[module] = {
             'view': True,
             'create': True,

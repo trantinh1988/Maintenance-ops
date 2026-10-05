@@ -95,6 +95,7 @@ export function hasPermission(user, module, action = 'view') {
       module === 'resources_operation'
       || module === 'resources_technical'
       || module === 'resources_system'
+      || module === 'resources_system_config'
     ) {
       if (action === 'delete') return false
       return action === 'view' || action === 'create' || action === 'edit'

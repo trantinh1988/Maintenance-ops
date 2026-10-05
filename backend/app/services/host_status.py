@@ -145,6 +145,10 @@ MODULE_SPECS = [
         'key': 'resources_technical', 'label': 'Tài liệu theo công trình', 'group': 'Tài Nguyên',
         'tables': [],
     },
+    {
+        'key': 'resources_system_config', 'label': 'Quản lý cấu hình hệ thống', 'group': 'Tài Nguyên',
+        'tables': ['system_device_configs'],
+    },
     {'key': 'users_admin', 'label': 'Quản trị viên', 'group': 'Hệ thống', 'tables': ['roles']},
     {
         'key': 'system_backup', 'label': 'Backup', 'group': 'Hệ thống',

@@ -84,6 +84,7 @@ const ROUTE_ENTRIES = [
   // { path: '/hr/kpi', title: 'KPI Nhân viên' },
   { path: '/hr', title: 'Nhân viên' },
   { path: '/materials', title: 'Quản lý vật tư' },
+  { path: '/resources/system-config', title: 'Quản lý cấu hình hệ thống' },
   { path: '/resources/tools', title: 'Công cụ' },
   { path: '/resources/operation', title: 'Hướng dẫn vận hành' },
   { path: '/resources/system-info', title: 'Tài liệu hệ thống' },
