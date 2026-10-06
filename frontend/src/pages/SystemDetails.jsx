@@ -846,27 +846,8 @@ const SystemDetails = () => {
             </Card>
           </div>
 
-          <Row gutter={[16, 16]} className="buildings-drilldown__section">
-            <Col xs={24} lg={14}>
-              <Card
-                className="buildings-tint-card buildings-tint-card--equipment"
-                title="Danh sách thiết bị"
-                extra={<Tag color="blue">{systemDetail.equipment.length} thiết bị</Tag>}
-              >
-                <Table
-                  columns={columns}
-                  dataSource={systemDetail.equipment}
-                  rowKey="id"
-                  pagination={{
-                    pageSize: 10,
-                    showSizeChanger: true,
-                    showTotal: (total) => `Tổng ${total} thiết bị`,
-                  }}
-                  size="middle"
-                />
-              </Card>
-            </Col>
-            <Col xs={24} lg={10}>
+          <Row gutter={[16, 16]} className="buildings-drilldown__section buildings-drilldown__pair">
+            <Col xs={24} lg={12}>
               <Card
                 className="buildings-tint-card buildings-tint-card--batches"
                 title="Danh sách đợt bảo trì"
@@ -906,11 +887,11 @@ const SystemDetails = () => {
                   <Empty description="Chưa có đợt bảo trì" image={Empty.PRESENTED_IMAGE_SIMPLE} />
                 )}
               </Card>
-
+            </Col>
+            <Col xs={24} lg={12}>
               <Card
                 className="buildings-tint-card buildings-tint-card--notes"
                 title="Ghi chú"
-                style={{ marginTop: 16 }}
                 extra={
                   systemDetail.notes_updated_at ? (
                     <span style={{ fontSize: 12, color: '#888' }}>
@@ -1096,6 +1077,26 @@ const SystemDetails = () => {
               </Card>
             </Col>
           </Row>
+
+          <div className="buildings-drilldown__section">
+            <Card
+              className="buildings-tint-card buildings-tint-card--equipment"
+              title="Danh sách thiết bị"
+              extra={<Tag color="blue">{systemDetail.equipment.length} thiết bị</Tag>}
+            >
+              <Table
+                columns={columns}
+                dataSource={systemDetail.equipment}
+                rowKey="id"
+                pagination={{
+                  pageSize: 10,
+                  showSizeChanger: true,
+                  showTotal: (total) => `Tổng ${total} thiết bị`,
+                }}
+                size="middle"
+              />
+            </Card>
+          </div>
         </div>
       )}
     </BuildingsPageShell>

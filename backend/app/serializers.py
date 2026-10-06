@@ -431,16 +431,15 @@ class BuildingSerializer(serializers.ModelSerializer):
         system_type_ids = validated_data.pop('system_type_ids', [])
         building = super().create(validated_data)
         
-        # Create BuildingSystemType relationships
+        # Gán hệ thống kỹ thuật. Không tạo MaintenanceSchedule —
+        # Kế hoạch bảo trì chỉ được lập trên trang Kế hoạch bảo trì.
         if system_type_ids:
-            from .maintenance_sync import ensure_maintenance_schedule
             for system_type_id in system_type_ids:
                 BuildingSystemType.objects.get_or_create(
                     building=building,
                     system_type_id=system_type_id,
                     defaults={'is_active': True}
                 )
-                ensure_maintenance_schedule(building.id, system_type_id)
         
         return building
 
@@ -469,7 +468,6 @@ class BuildingSerializer(serializers.ModelSerializer):
             
             # Create/activate new relationships (even if empty array, this will just deactivate all)
             if system_type_ids and len(system_type_ids) > 0:
-                from .maintenance_sync import ensure_maintenance_schedule
                 for system_type_id in system_type_ids:
                     try:
                         BuildingSystemType.objects.update_or_create(
@@ -477,8 +475,7 @@ class BuildingSerializer(serializers.ModelSerializer):
                             system_type_id=system_type_id,
                             defaults={'is_active': True}
                         )
-                        ensure_maintenance_schedule(building.id, system_type_id)
-                    except Exception as e:
+                    except Exception:
                         # If system_type doesn't exist, skip it
                         pass
         
