@@ -46,7 +46,7 @@ export const getCategoriesFromTree = (buildingsTree) => {
 export const getZonesByCategoryFromTree = (buildingsTree, categoryId) => {
   if (!buildingsTree || !Array.isArray(buildingsTree) || !categoryId) return []
   const category = buildingsTree.find(
-    (node) => node.id === categoryId && node.building_type === 'category'
+    (node) => String(node.id) === String(categoryId) && node.building_type === 'category'
   )
   if (!category || !category.children) return []
   return category.children.filter((node) => node.building_type === 'zone')

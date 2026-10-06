@@ -107,7 +107,12 @@ const BuildingFormModal = ({
           >
             <Select
               placeholder={formType === 'building' ? 'Chọn khu vực' : 'Chọn cấp cha'}
-              disabled={!!parentForForm || (formType === 'building' && !selectedCategoryInModal)}
+              showSearch
+              optionFilterProp="children"
+              disabled={
+                !editingBuilding &&
+                (!!parentForForm || (formType === 'building' && !selectedCategoryInModal))
+              }
             >
               {buildings
                 .filter((b) => {
@@ -120,7 +125,7 @@ const BuildingFormModal = ({
                         buildingsTree,
                         selectedCategoryInModal
                       )
-                      return zones.some((z) => z.id === b.id)
+                      return zones.some((z) => String(z.id) === String(b.id))
                     }
                     return true
                   }

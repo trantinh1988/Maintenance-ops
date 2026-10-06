@@ -213,11 +213,13 @@ const BuildingsPage = () => {
         .map((id) => String(id))
 
       let categoryId = null
-      if (type === 'building' && building.parent) {
-        const zone = buildings.find((b) => b.id === building.parent && b.building_type === 'zone')
-        if (zone && zone.parent) {
+      if (type === 'building' && building.parent != null) {
+        const zone = buildings.find(
+          (b) => String(b.id) === String(building.parent) && b.building_type === 'zone'
+        )
+        if (zone?.parent != null) {
           const category = buildings.find(
-            (b) => b.id === zone.parent && b.building_type === 'category'
+            (b) => String(b.id) === String(zone.parent) && b.building_type === 'category'
           )
           if (category) {
             categoryId = category.id
@@ -335,12 +337,12 @@ const BuildingsPage = () => {
       }
 
       if (formType !== 'category') {
-        if (editingBuilding && editingBuilding.parent) {
-          payload.parent = editingBuilding.parent
-        } else if (parentForForm) {
-          payload.parent = parentForForm.id
-        } else if (values.parent) {
+        if (values.parent != null && values.parent !== '') {
           payload.parent = values.parent
+        } else if (!editingBuilding && parentForForm?.id != null) {
+          payload.parent = parentForForm.id
+        } else if (editingBuilding?.parent != null) {
+          payload.parent = editingBuilding.parent
         }
       }
 

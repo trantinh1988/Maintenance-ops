@@ -67,15 +67,18 @@ class SystemDeviceConfigApiTests(TransactionTestCase):
             'port': None,
             'username': 'admin',
             'password': 'secret-1',
+            'note': '  Gọi ngoài giờ  ',
         }, format='json')
         self.assertEqual(created.status_code, 201, created.data)
         self.assertEqual(created.data['password'], 'secret-1')
+        self.assertEqual(created.data['note'], 'Gọi ngoài giờ')
         self.assertIsNone(created.data['port'])
         item_id = created.data['id']
 
         stored = SystemDeviceConfig.objects.get(pk=item_id)
         self.assertNotIn('secret', stored.search_text)
         self.assertIn('dau ghi', stored.search_text)
+        self.assertIn('goi ngoai gio', stored.search_text)
 
         listed = self.client.get('/api/system-device-configs/', {'search': 'dau ghi 192.168'})
         self.assertEqual(listed.status_code, 200)

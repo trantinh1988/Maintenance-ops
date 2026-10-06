@@ -14,6 +14,12 @@ def clean_password(value):
     return str(value or '').strip()
 
 
+def clean_note(value, limit=2000):
+    text = str(value or '').replace('\u00a0', ' ').replace('\r\n', '\n').replace('\r', '\n')
+    lines = [' '.join(line.split()) for line in text.split('\n')]
+    return '\n'.join(lines).strip()[:limit]
+
+
 def parse_port(value):
     if value is None or value is False:
         return None, None
@@ -112,6 +118,7 @@ def save_prepared(prepared, user):
             host=prepared['host'],
             port=prepared['port'],
             username=prepared['username'],
+            note=prepared.get('note') or '',
             password_encrypted=encrypt_secret(password),
             created_by=user if getattr(user, 'is_authenticated', False) else None,
             updated_by=user if getattr(user, 'is_authenticated', False) else None,
@@ -126,6 +133,7 @@ def save_prepared(prepared, user):
     existing.host = prepared['host']
     existing.port = prepared['port']
     existing.username = prepared['username']
+    existing.note = prepared.get('note') or ''
     if password:
         existing.password_encrypted = encrypt_secret(password)
     if getattr(user, 'is_authenticated', False):

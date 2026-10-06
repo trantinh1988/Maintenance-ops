@@ -183,7 +183,7 @@ const BuildingMasterList = ({
                       <span className="buildings-m-zone-chip__name">{zone.name}</span>
                       <Tag
                         color={active ? 'purple' : 'default'}
-                        style={{ margin: 0, lineHeight: '18px', fontSize: 11 }}
+                        style={{ margin: 0, lineHeight: '18px' }}
                       >
                         {count}
                       </Tag>

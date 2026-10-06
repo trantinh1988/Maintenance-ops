@@ -10,6 +10,7 @@ from .permissions import HasModulePermission
 from .resource_views import build_resource_sites
 from .secret_box import decrypt_secret, encrypt_secret
 from .system_config_service import (
+    clean_note,
     clean_password,
     clean_text,
     find_system,
@@ -42,6 +43,7 @@ class SystemDeviceConfigSerializer(serializers.ModelSerializer):
             'host',
             'port',
             'username',
+            'note',
             'password',
             'created_at',
             'updated_at',
@@ -93,6 +95,9 @@ class SystemDeviceConfigSerializer(serializers.ModelSerializer):
         if place_error:
             raise serializers.ValidationError({'system_type': place_error})
 
+        if instance is None or 'note' in attrs:
+            attrs['note'] = clean_note(attrs.get('note', ''))
+
         password = clean_password(attrs.get('password', ''))
         if instance is None and not password:
             raise serializers.ValidationError({'password': 'Vui lòng nhập mật khẩu.'})
@@ -121,6 +126,7 @@ class SystemDeviceConfigSerializer(serializers.ModelSerializer):
             'host': validated_data['host'],
             'port': validated_data.get('port'),
             'username': validated_data['username'],
+            'note': validated_data.get('note') or '',
             'password': password,
         }
         item, _action = save_prepared(prepared, user)
@@ -138,6 +144,8 @@ class SystemDeviceConfigSerializer(serializers.ModelSerializer):
         instance.host = validated_data.get('host', instance.host)
         instance.port = validated_data.get('port', instance.port)
         instance.username = validated_data.get('username', instance.username)
+        if 'note' in validated_data:
+            instance.note = validated_data.get('note') or ''
         if password:
             instance.password_encrypted = encrypt_secret(password)
         if user is not None and getattr(user, 'is_authenticated', False):

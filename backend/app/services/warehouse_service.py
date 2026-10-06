@@ -16,6 +16,8 @@ from app.models import (
     PersonnelTask,
     ConstructionWork,
     ConstructionWorkAssignment,
+    ConstructionWorkDailyStaffing,
+    ProjectTaskDailyStaffing,
     UserBuildingAssignment,
 )
 
@@ -364,6 +366,46 @@ def resolve_borrower_assignment(borrower_id, destination_type):
         })
         return result
 
+    if destination_type == EquipmentMovement.DEST_CONSTRUCTION:
+        work = _pick_construction_work_for_checkout(borrower_id)
+        if work:
+            active = _construction_works_for_checkout(borrower_id)
+            last = _last_construction_by_end(active)
+            current_end = work.end_date or work.start_date
+            expected = (last.end_date or last.start_date) if last else current_end
+            place = work.building_name or work.name
+            result.update({
+                'construction_work_id': work.id,
+                'construction_work_name': work.name,
+                'building_name': place,
+                'expected_return_at': expected.isoformat() if expected else None,
+                'current_expected_return_at': current_end.isoformat() if current_end else None,
+                'purpose_label': f'Thi công {place}',
+                'current_task_label': work.name,
+            })
+            return result
+
+        project = _project_assigned_today(borrower_id)
+        if project:
+            end = project.planned_end_date
+            label = f'{project.code or ""} {project.name}'.strip()
+            result.update({
+                'project_id': project.id,
+                'project_name': project.name,
+                'project_code': project.code,
+                'building_name': project.building.name if project.building_id else project.name,
+                'planned_end_date': end.isoformat() if end else None,
+                'expected_return_at': end.isoformat() if end else None,
+                'current_expected_return_at': end.isoformat() if end else None,
+                'purpose_label': f'Dự án {label}',
+                'current_task_label': label,
+            })
+            return result
+
+        raise ValidationError({
+            'borrower_id': 'Người này chưa có công trình thi công đang được giao.',
+        })
+
     return result
 
 
@@ -491,6 +533,71 @@ def _construction_user_ids(work):
         except (TypeError, ValueError):
             continue
     return ids
+
+
+def _construction_works_for_checkout(borrower_id):
+    """Hạng mục đang mở của người mượn, gồm cả phân công theo ngày hôm nay."""
+    works = list(_active_construction_works_for_user(borrower_id))
+    seen = {w.id for w in works}
+    today = timezone.localdate()
+    extra_ids = ConstructionWorkDailyStaffing.objects.filter(
+        user_id=borrower_id,
+        work_date=today,
+    ).values_list('construction_work_id', flat=True)
+    if extra_ids:
+        for work in ConstructionWork.objects.filter(
+            pk__in=list(extra_ids),
+            status__in=('pending', 'in_progress', 'active'),
+        ):
+            if work.id not in seen:
+                works.append(work)
+                seen.add(work.id)
+    return works
+
+
+def _overlaps_now(work, now):
+    start = _as_aware(work.start_date)
+    end = _as_aware(work.end_date) or start
+    if not start or not end:
+        return False
+    return start <= now <= end
+
+
+def _pick_construction_work_for_checkout(borrower_id):
+    """Hạng mục thi công để điền form xuất: ưu tiên ngày hôm nay, rồi hạng mục đang diễn ra."""
+    works = _construction_works_for_checkout(borrower_id)
+    if not works:
+        return None
+    now = timezone.now()
+    today = timezone.localdate()
+    staffed_today = set(
+        ConstructionWorkDailyStaffing.objects.filter(
+            user_id=borrower_id,
+            work_date=today,
+        ).values_list('construction_work_id', flat=True)
+    )
+    today_works = [w for w in works if w.id in staffed_today]
+    if today_works:
+        return max(today_works, key=lambda w: _as_aware(w.start_date) or now)
+    overlapping = [w for w in works if _overlaps_now(w, now)]
+    if overlapping:
+        return max(overlapping, key=lambda w: _as_aware(w.start_date) or now)
+    return resolve_next_construction_work(borrower_id)
+
+
+def _project_assigned_today(borrower_id):
+    today = timezone.localdate()
+    row = (
+        ProjectTaskDailyStaffing.objects
+        .filter(user_id=borrower_id, work_date=today)
+        .select_related('task', 'task__project', 'task__project__building')
+        .order_by('-id')
+        .first()
+    )
+    project = row.task.project if row and row.task_id else None
+    if not project or project.status not in ('in_progress', 'planning'):
+        return None
+    return project
 
 
 def _active_construction_works_for_user(borrower_id):

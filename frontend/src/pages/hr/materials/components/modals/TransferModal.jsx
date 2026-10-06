@@ -55,11 +55,11 @@ const TransferModal = ({
               purpose_label: changed.destination_type === 'personal' ? 'Điều động → Cá nhân' : undefined,
               location_locked: changed.destination_type === 'personal' ? false : all.location_locked,
             })
-            if (all.borrower_id && ['maintenance', 'incident'].includes(changed.destination_type)) {
+            if (all.borrower_id && ['maintenance', 'incident', 'construction'].includes(changed.destination_type)) {
               onFetchBorrowerContext(all.borrower_id, changed.destination_type)
             }
           }
-          if (changed.borrower_id && ['maintenance', 'incident'].includes(all.destination_type)) {
+          if (changed.borrower_id && ['maintenance', 'incident', 'construction'].includes(all.destination_type)) {
             onFetchBorrowerContext(changed.borrower_id, all.destination_type)
           }
           if (changed.project_id) {
@@ -137,12 +137,39 @@ const TransferModal = ({
             <Select
               showSearch
               optionFilterProp="label"
-              options={constructionWorks.map((w) => ({
-                value: w.id,
-                label: `${w.name}${w.building_name ? ` – ${w.building_name}` : ''}`,
-              }))}
+              options={[
+                ...constructionWorks.map((w) => ({
+                  value: w.id,
+                  label: `${w.name}${w.building_name ? ` – ${w.building_name}` : ''}`,
+                })),
+                ...(borrowerHint?.construction_work_id &&
+                !constructionWorks.some((w) => w.id === borrowerHint.construction_work_id)
+                  ? [{
+                      value: borrowerHint.construction_work_id,
+                      label: `${borrowerHint.construction_work_name || borrowerHint.building_name || 'Thi công'}${
+                        borrowerHint.building_name && borrowerHint.construction_work_name
+                          ? ` – ${borrowerHint.building_name}`
+                          : ''
+                      }`,
+                    }]
+                  : []),
+              ]}
             />
           </Form.Item>
+        )}
+
+        {transferDestType === 'construction' && borrowerHint?.building_name && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="Công trình lấy từ phân công thi công của người giữ"
+            description={
+              <div>
+                <strong>Đang tại:</strong> {borrowerHint.building_name}
+              </div>
+            }
+          />
         )}
 
         {(transferDestType === 'maintenance' || transferDestType === 'incident') && borrowerHint && (

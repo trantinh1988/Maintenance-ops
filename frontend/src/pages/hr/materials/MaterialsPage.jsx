@@ -119,26 +119,42 @@ const MaterialsPage = () => {
     targetForm = checkoutForm,
     minCheckoutAt = null,
   ) => {
-    if (!borrowerId || !['maintenance', 'incident'].includes(destinationType)) {
+    if (!borrowerId || !['maintenance', 'incident', 'construction'].includes(destinationType)) {
       setBorrowerHint(null)
-      return
+      return null
     }
     try {
       const res = await api.get('/equipment-movements/borrower-context/', {
         params: { borrower_id: borrowerId, destination_type: destinationType },
       })
-      setBorrowerHint(res.data)
       const locked = targetForm.getFieldValue('location_locked')
       const rawDue = locked
         ? res.data?.current_expected_return_at || res.data?.expected_return_at
         : res.data?.expected_return_at
+      const checkoutAt = targetForm.getFieldValue('checkout_at') || minCheckoutAt
+      const patch = {}
       if (rawDue) {
-        const checkoutAt = targetForm.getFieldValue('checkout_at') || minCheckoutAt
-        targetForm.setFieldsValue({
-          expected_return_at: clampExpectedReturn(rawDue, checkoutAt),
-          purpose_label: res.data.purpose_label || undefined,
-        })
+        patch.expected_return_at = clampExpectedReturn(rawDue, checkoutAt)
+        patch.purpose_label = res.data.purpose_label || undefined
       }
+      if (destinationType === 'construction') {
+        if (res.data?.construction_work_id) {
+          patch.site_ref = `construction:${res.data.construction_work_id}`
+          patch.construction_work_id = res.data.construction_work_id
+          patch.project_id = undefined
+          patch.repair_id = undefined
+        } else if (res.data?.project_id) {
+          patch.site_ref = `project:${res.data.project_id}`
+          patch.project_id = res.data.project_id
+          patch.construction_work_id = undefined
+          patch.repair_id = undefined
+        }
+      }
+      if (Object.keys(patch).length) {
+        targetForm.setFieldsValue(patch)
+      }
+      setBorrowerHint(res.data)
+      return res.data
     } catch (err) {
       setBorrowerHint(null)
       const data = err?.response?.data

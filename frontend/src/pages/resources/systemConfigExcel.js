@@ -17,6 +17,7 @@ const EXPORT_COLUMNS = [
   { key: 'portLabel', label: 'Port', width: 10, align: 'center' },
   { key: 'username', label: 'Tên đăng nhập', width: 20 },
   { key: 'password', label: 'Mật khẩu', width: 22 },
+  { key: 'note', label: 'Ghi chú', width: 36 },
 ]
 
 function toExportRows(items) {

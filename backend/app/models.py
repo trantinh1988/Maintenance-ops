@@ -2717,6 +2717,7 @@ class SystemDeviceConfig(models.Model):
     host = models.CharField(max_length=255, help_text='IP hoặc tên miền')
     port = models.PositiveIntegerField(null=True, blank=True)
     username = models.CharField(max_length=255)
+    note = models.TextField(blank=True, default='')
     password_encrypted = models.TextField(blank=True, default='')
     search_text = models.TextField(blank=True, default='')
     created_by = models.ForeignKey(
@@ -2773,6 +2774,7 @@ class SystemDeviceConfig(models.Model):
             self.host or '',
             port,
             self.username or '',
+            self.note or '',
         ]))[:4000]
 
     def save(self, *args, **kwargs):

@@ -1,19 +1,33 @@
 /* Buildings page — Split-View / Master-Detail layout */
 
 .buildings-page {
-  --b-text: #1f1f1f;
-  --b-text-secondary: #434343;
-  --b-text-muted: #595959;
-  --b-text-faint: #8c8c8c;
-  --b-weight-title: 700;
-  --b-weight-body: 600;
-  --b-weight-label: 600;
+  --b-text: rgba(0, 0, 0, 0.88);
+  --b-text-secondary: rgba(0, 0, 0, 0.65);
+  --b-text-muted: rgba(0, 0, 0, 0.45);
+  --b-text-faint: rgba(0, 0, 0, 0.25);
+  --b-weight-title: 600;
+  --b-weight-body: 400;
+  --b-weight-label: 400;
 
   background: #f5f5f5;
   min-height: 100%;
   padding: 0;
   margin: -24px;
   color: var(--b-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'Noto Sans', sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5715;
+}
+
+.buildings-page button,
+.buildings-page input,
+.buildings-page textarea,
+.buildings-page select,
+.buildings-nav-drawer button,
+.buildings-detail-drawer button {
+  font-family: inherit;
 }
 
 .buildings-page__inner {
@@ -550,6 +564,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  font-size: 14px;
   font-weight: var(--b-weight-title);
   color: var(--b-text);
   padding: 12px 14px;
@@ -616,7 +631,8 @@
   border-radius: 8px;
   cursor: pointer;
   color: inherit;
-  font-size: 13px;
+  font-family: inherit;
+  font-size: 14px;
   font-weight: inherit;
 }
 
@@ -680,7 +696,7 @@
 
 .buildings-master-list__title {
   font-weight: var(--b-weight-title);
-  font-size: 15px;
+  font-size: 14px;
   color: var(--b-text);
 }
 
@@ -733,7 +749,7 @@
   padding: 10px 16px;
   background: #fafafa;
   border-bottom: 1px solid #f0f0f0;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: var(--b-weight-title);
   color: var(--b-text-secondary);
   position: sticky;
@@ -756,7 +772,8 @@
   border-bottom: 1px solid #f5f5f5;
   cursor: pointer;
   transition: background 0.15s;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 400;
   color: var(--b-text);
 }
 
@@ -779,7 +796,7 @@
 
 .buildings-master-row__addr {
   color: var(--b-text-muted);
-  font-weight: 500;
+  font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -834,13 +851,13 @@
   width: 110px;
   flex-shrink: 0;
   color: var(--b-text-muted);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: var(--b-weight-label);
 }
 
 .buildings-detail-panel__row > span:last-child {
   color: var(--b-text);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .buildings-detail-panel__footer {
@@ -871,7 +888,7 @@
 
 .buildings-dash-preview__title {
   font-weight: var(--b-weight-title);
-  font-size: 13px;
+  font-size: 14px;
   color: var(--b-text);
 }
 
@@ -886,9 +903,9 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--b-text);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .buildings-dash-preview__stats strong {
@@ -919,9 +936,9 @@
 
 .buildings-dash-preview__systems li {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--b-text);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .buildings-dash-preview__sys-link {
@@ -1105,8 +1122,10 @@
     border-radius: 999px;
     border: 1px solid #e8e8e8;
     background: #fff;
-    color: rgba(0, 0, 0, 0.75);
-    font-size: 13px;
+    color: rgba(0, 0, 0, 0.88);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 400;
     cursor: pointer;
     box-shadow: 0 1px 4px rgba(15, 28, 56, 0.06);
   }

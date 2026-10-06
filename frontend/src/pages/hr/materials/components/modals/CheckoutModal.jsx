@@ -46,6 +46,29 @@ const CheckoutModal = ({
       label: `[Thi công] ${w.name}${w.building_name ? ` – ${w.building_name}` : ''}`,
     })),
   ]
+  if (
+    borrowerHint?.construction_work_id &&
+    !constructionSiteOptions.some((o) => o.value === `construction:${borrowerHint.construction_work_id}`)
+  ) {
+    const place = borrowerHint.building_name || borrowerHint.construction_work_name || ''
+    constructionSiteOptions.push({
+      value: `construction:${borrowerHint.construction_work_id}`,
+      label: `[Thi công] ${borrowerHint.construction_work_name || place}${
+        borrowerHint.building_name && borrowerHint.construction_work_name
+          ? ` – ${borrowerHint.building_name}`
+          : ''
+      }`,
+    })
+  }
+  if (
+    borrowerHint?.project_id &&
+    !constructionSiteOptions.some((o) => o.value === `project:${borrowerHint.project_id}`)
+  ) {
+    constructionSiteOptions.push({
+      value: `project:${borrowerHint.project_id}`,
+      label: `[Dự án] ${`${borrowerHint.project_code || ''} ${borrowerHint.project_name || borrowerHint.building_name || ''}`.trim()}`,
+    })
+  }
 
   const incidentRepairOptions = [
     ...activeIncidents.map((i) => ({
@@ -95,6 +118,13 @@ const CheckoutModal = ({
     }
     if (kind === 'construction') {
       const w = constructionWorks.find((x) => x.id === id)
+      if (!w) {
+        form.setFieldsValue({
+          ...clearIds,
+          construction_work_id: id,
+        })
+        return
+      }
       setBorrowerHint(null)
       form.setFieldsValue({
         ...clearIds,
@@ -169,16 +199,17 @@ const CheckoutModal = ({
               purpose_label: changed.destination_type === 'personal' ? 'Cá nhân' : undefined,
               location_locked: changed.destination_type === 'personal' ? false : all.location_locked,
             })
-            if (
-              all.borrower_id &&
-              changed.destination_type === 'maintenance'
-            ) {
+            if (all.borrower_id && changed.destination_type === 'maintenance') {
               onFetchBorrowerContext(all.borrower_id, 'maintenance')
+            } else if (all.borrower_id && changed.destination_type === 'construction_site') {
+              onFetchBorrowerContext(all.borrower_id, 'construction')
             }
           }
           if (changed.borrower_id) {
             if (all.destination_type === 'maintenance') {
               onFetchBorrowerContext(changed.borrower_id, 'maintenance')
+            } else if (all.destination_type === 'construction_site') {
+              onFetchBorrowerContext(changed.borrower_id, 'construction')
             } else if (
               all.destination_type === 'incident_repair' &&
               typeof all.site_ref === 'string' &&
@@ -272,6 +303,21 @@ const CheckoutModal = ({
               options={incidentRepairOptions}
             />
           </Form.Item>
+        )}
+
+        {destType === 'construction_site' && borrowerHint && (borrowerHint.building_name || borrowerHint.project_name) && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="Công trình lấy từ phân công thi công của người mượn"
+            description={
+              <div>
+                <strong>Đang tại:</strong>{' '}
+                {borrowerHint.building_name || borrowerHint.project_name || '—'}
+              </div>
+            }
+          />
         )}
 
         {destType === 'maintenance' && borrowerHint && (

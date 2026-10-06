@@ -56,6 +56,7 @@ export default function SystemConfigMobileList({
             <span>{record.system_type_name || '—'}</span>
             <span>{record.host}{record.port ? `:${record.port}` : ''}</span>
             <span>{record.username}</span>
+            {record.note ? <span>{record.note}</span> : null}
           </div>
           <div style={{ marginTop: 6 }}>
             <ConfigSecret

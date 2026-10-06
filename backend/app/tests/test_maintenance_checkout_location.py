@@ -1,5 +1,5 @@
 """Thiết bị xuất cho công trình bảo trì không đi theo nhân viên sang công trình thi công."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from uuid import uuid4
 
 from django.test import TestCase
@@ -15,9 +15,12 @@ from app.models import (
     User,
 )
 from app.services.staff_presence_service import resolve_asset_live_location
+from django.utils import timezone
+
 from app.services.warehouse_service import (
     advance_assets_after_construction_work_completed,
     advance_assets_after_personnel_task_completed,
+    resolve_borrower_assignment,
 )
 
 
@@ -416,7 +419,7 @@ class MaintenanceCheckoutLocationTests(TestCase):
             building=nxt_building,
             work_type='maintenance',
             execution_date=datetime(2026, 10, 1, 8, 0, 0),
-            end_date=datetime(2026, 10, 5, 17, 0, 0),
+            end_date=timezone.now() + timedelta(days=5),
             status='active',
             leader=self.worker,
         )
@@ -502,3 +505,28 @@ class MaintenanceCheckoutLocationTests(TestCase):
         self.assertEqual(loc['display_name'], 'Công trình ghim')
         self.assertEqual(loc['source_label'], 'Cố định tại công trình')
         self.assertTrue(loc['location_locked'])
+
+    def test_construction_borrower_context_fills_assigned_work(self):
+        now = timezone.now()
+        ConstructionWork.objects.create(
+            name='Hạng mục cũ',
+            building_name='Công trình cũ',
+            status='in_progress',
+            leader=self.worker,
+            start_date=now - timedelta(days=20),
+            end_date=now - timedelta(days=2),
+        )
+        current = ConstructionWork.objects.create(
+            name='Hạng mục đang giao',
+            building_name='Công trình đang giao',
+            status='in_progress',
+            employee=self.worker,
+            start_date=now - timedelta(hours=2),
+            end_date=now + timedelta(days=3),
+        )
+
+        data = resolve_borrower_assignment(self.worker.id, EquipmentMovement.DEST_CONSTRUCTION)
+
+        self.assertEqual(data['construction_work_id'], current.id)
+        self.assertEqual(data['building_name'], 'Công trình đang giao')
+        self.assertIn('Công trình đang giao', data['purpose_label'])

@@ -156,6 +156,7 @@ export default function SystemConfigPage() {
       host: record.host,
       port: record.port ?? undefined,
       username: record.username,
+      note: record.note || '',
       password: '',
     })
     setFormOpen(true)
@@ -181,6 +182,7 @@ export default function SystemConfigPage() {
       host: String(values.host || '').trim(),
       port: values.port ?? null,
       username: String(values.username || '').trim(),
+      note: String(values.note || '').trim(),
       password: values.password || '',
     }
     try {
@@ -192,7 +194,7 @@ export default function SystemConfigPage() {
         message.success('Đã thêm cấu hình')
       }
       if (keepOpen && !editing) {
-        form.resetFields(['device_name', 'host', 'port', 'username', 'password'])
+        form.resetFields(['device_name', 'host', 'port', 'username', 'password', 'note'])
       } else {
         closeForm()
       }
@@ -250,6 +252,12 @@ export default function SystemConfigPage() {
           onToggle={() => toggleSecret(record.id)}
         />
       ),
+    },
+    {
+      title: 'Ghi chú',
+      dataIndex: 'note',
+      ellipsis: true,
+      render: (value) => value || '—',
     },
     {
       title: '',
@@ -338,7 +346,7 @@ export default function SystemConfigPage() {
         />
         <Input.Search
           allowClear
-          placeholder="Tìm công trình, hệ thống, thiết bị, IP, tài khoản"
+          placeholder="Tìm công trình, hệ thống, thiết bị, IP, tài khoản, ghi chú"
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
           onSearch={(value) => setSearchInput(value)}
@@ -381,7 +389,7 @@ export default function SystemConfigPage() {
           loading={loading}
           columns={columns}
           dataSource={items}
-          scroll={{ x: 1100 }}
+          scroll={{ x: 1280 }}
           pagination={{
             current: page,
             pageSize,

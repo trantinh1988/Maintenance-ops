@@ -116,6 +116,13 @@ export default function SystemConfigDrawer({
             autoComplete="new-password"
           />
         </Form.Item>
+        <Form.Item name="note" label="Ghi chú">
+          <Input.TextArea
+            placeholder="Không bắt buộc"
+            maxLength={2000}
+            autoSize={{ minRows: 2, maxRows: 6 }}
+          />
+        </Form.Item>
       </Form>
     </Drawer>
   )
