@@ -80,6 +80,79 @@
   font-weight: 700;
 }
 
+/* Một hàng mỏng ở cuối khung Bảo trì */
+.ir-overview-carryover {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid #f0f0f0;
+  background: #fafafa;
+}
+
+.ir-overview-carryover.is-pending {
+  border-color: #ffd591;
+  background: #fff7e6;
+}
+
+.ir-overview-carryover-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 650;
+  color: #434343;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ir-overview-carryover.is-pending .ir-overview-carryover-title {
+  color: #874d00;
+}
+
+.ir-overview-carryover-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #262626;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.ir-overview-carryover-chip strong {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ir-overview-carryover-chip:hover {
+  color: #0958d9;
+}
+
+.ir-overview-carryover-chip:focus-visible {
+  outline: 2px solid #0958d9;
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+@media (max-width: 768px) {
+  .ir-overview-carryover {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+}
+
 .ir-overview-chart-title {
   flex: 0 0 auto;
   font-size: 12px;

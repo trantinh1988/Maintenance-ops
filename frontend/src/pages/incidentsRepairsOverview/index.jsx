@@ -108,6 +108,34 @@ function monthDateRange(year, month) {
   }
 }
 
+function PreviousMonthUnfinished({ kpi, onOpen }) {
+  if (!kpi) return null
+  const pending = kpi.total > 0
+  return (
+    <div className={`ir-overview-carryover${pending ? ' is-pending' : ' is-clear'}`}>
+      <span className="ir-overview-carryover-title">
+        Quá hạn {kpi.overdueTotal} · trước tháng {kpi.month}/{kpi.year}
+      </span>
+      <button
+        type="button"
+        className="ir-overview-carryover-chip"
+        onClick={() => onOpen({ status: 'planned' })}
+      >
+        <span>Chưa làm</span>
+        <strong>{kpi.planned}</strong>
+      </button>
+      <button
+        type="button"
+        className="ir-overview-carryover-chip"
+        onClick={() => onOpen({ status: 'in_progress' })}
+      >
+        <span>Đang BT</span>
+        <strong>{kpi.in_progress}</strong>
+      </button>
+    </div>
+  )
+}
+
 function buildMaintenanceChartItems(kpi) {
   return [
     {
@@ -172,6 +200,8 @@ const IncidentsRepairsOverviewPage = () => {
     monthOptions,
     loading,
     maintenanceKpi,
+    previousMonthKpi,
+    overdueTotal,
     incidentKpi,
     repairKpi,
     revenueKpi,
@@ -182,19 +212,44 @@ const IncidentsRepairsOverviewPage = () => {
     refresh,
   } = useIncidentsRepairsOverview()
 
-  const goMaintenance = ({ status } = {}) => {
+  const goMaintenance = ({ status, year: targetYear, month: targetMonth } = {}) => {
     const params = new URLSearchParams()
+    const oy = targetYear ?? year
+    const om = targetMonth !== undefined ? targetMonth : month
+    if (status === 'planned' || status === 'in_progress') {
+      params.set('tab', 'overdue')
+      if (oy) params.set('operating_year', String(oy))
+      if (oy) params.set('overdue_year', String(oy))
+      if (om) params.set('overdue_month', String(om))
+      params.set('overdue_status', status)
+      navigate(`/maintenance/projects?${params.toString()}`)
+      return
+    }
     params.set('tab', 'plan')
-    if (year) params.set('operating_year', String(year))
-    // Khớp Tổng quan bảo trì: lọc CT theo tháng + trạng thái đợt
-    if (month) {
-      params.set('month', String(month))
+    if (oy) params.set('operating_year', String(oy))
+    if (om) {
+      params.set('month', String(om))
       params.set('all_dots', '1')
     }
     if (status) {
       params.set('trang_thai', status)
       params.set('all_dots', '1')
     }
+    navigate(`/maintenance/projects?${params.toString()}`)
+  }
+
+  const goEarlierOverdue = ({ status } = {}) => {
+    const params = new URLSearchParams()
+    params.set('tab', 'overdue')
+    if (year) {
+      params.set('operating_year', String(year))
+      params.set('overdue_year', String(year))
+    }
+    if (month) {
+      params.set('overdue_month', String(month))
+      params.set('overdue_before', '1')
+    }
+    if (status) params.set('overdue_status', status)
     navigate(`/maintenance/projects?${params.toString()}`)
   }
 
@@ -361,6 +416,12 @@ const IncidentsRepairsOverviewPage = () => {
             loading={loading}
             onOpenList={() => goMaintenance()}
             onCardClick={(card) => goMaintenance({ status: card.status })}
+            afterStats={
+              <PreviousMonthUnfinished
+                kpi={previousMonthKpi ? { ...previousMonthKpi, overdueTotal } : null}
+                onOpen={({ status }) => goEarlierOverdue({ status })}
+              />
+            }
             statsCols={4}
             isMobile={isMobile}
           />

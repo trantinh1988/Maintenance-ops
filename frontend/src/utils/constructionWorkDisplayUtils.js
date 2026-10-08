@@ -164,10 +164,8 @@ export function getAssignedStaffingDates(dailyStaffing) {
 }
 
 /**
- * Ngày dùng để tính timeline:
- * - Ưu tiên ngày đã phân công NV (daily_staffing)
- * - Đã lập lịch theo ngày nhưng chưa tick → []
- * - Legacy (chưa có lịch theo ngày) → [start, end] trừ tạm ngưng
+ * Ngày đã phân công NV, hoặc khoảng start–end khi chưa lập lịch theo ngày.
+ * Thanh % timeline không dùng hàm này — % tính trên toàn bộ thời hạn thi công.
  */
 export function getConstructionTimelineDays(
   startDate,
@@ -194,18 +192,20 @@ function countPassedTimelineDays(working, todayKey) {
 }
 
 /**
- * Timeline theo ngày được phân công (fallback khoảng start–end khi chưa lập lịch ngày).
- * Ví dụ 2 ngày phân công: ngày 1 = 50%, ngày 2 = 100%.
+ * % timeline theo thời hạn thi công [start, end], trừ ngày tạm ngưng.
+ * Đếm đủ cả ngày bắt đầu và ngày kết thúc.
+ * Ví dụ 01/10–10/10 là 10 ngày; hôm nay 08/10 → 8/10 = 80%.
+ * dailyStaffing giữ trong chữ ký để chỗ gọi cũ không phải đổi.
  */
 export function getConstructionTimelineProgress(
   startDate,
   endDate,
   status,
   excludedDates = [],
-  dailyStaffing = null,
+  _dailyStaffing = null,
 ) {
   if (status === 'completed') return 100
-  const working = getConstructionTimelineDays(startDate, endDate, excludedDates, dailyStaffing)
+  const working = getConstructionWorkingDays(startDate, endDate, excludedDates)
   if (!working.length) return 0
 
   const today = dayjs().startOf('day').format('YYYY-MM-DD')
@@ -213,20 +213,17 @@ export function getConstructionTimelineProgress(
   return Math.min(100, Math.max(0, Math.round((completedCount / working.length) * 100)))
 }
 
-/** Màu timeline theo trạng thái (mỗi trạng thái một màu riêng). */
+/** Xanh khi còn trong hạn; cam khi quá ngày kết thúc; đỏ khi đã hủy. */
 export function getConstructionTimelineColor(startDate, endDate, status) {
   if (status === 'cancelled') return '#ff4d4f'
   if (status === 'completed') return '#52c41a'
-  if (status === 'in_progress') {
-    // Quá hạn vẫn giữ tông cảnh báo riêng trong lúc đang thực hiện
-    if (endDate && dayjs(endDate).isValid()) {
-      const end = dayjs(endDate).startOf('day')
-      if (dayjs().startOf('day').isAfter(end)) return '#fa8c16'
-    }
-    return '#1677ff'
+  if (endDate && dayjs(endDate).isValid()) {
+    const end = dayjs(endDate).startOf('day')
+    if (dayjs().startOf('day').isAfter(end)) return '#fa8c16'
   }
-  // pending / chưa bắt đầu
-  return '#8c8c8c'
+  if (!startDate || !dayjs(startDate).isValid()) return '#8c8c8c'
+  if (dayjs().startOf('day').isBefore(dayjs(startDate).startOf('day'))) return '#8c8c8c'
+  return '#52c41a'
 }
 
 export function getConstructionTimelineTooltip(
@@ -239,14 +236,8 @@ export function getConstructionTimelineTooltip(
   if (status === 'cancelled') return 'Đã hủy'
   if (status === 'completed') return 'Hoàn thành'
 
-  const assigned = getAssignedStaffingDates(dailyStaffing)
-  const usingAssigned = assigned.length > 0
-  const working = getConstructionTimelineDays(startDate, endDate, excludedDates, dailyStaffing)
-  if (!working.length) {
-    return dailyStaffing?.staffing_summary?.staffing_mode === 'daily'
-      ? 'Chưa có ngày phân công'
-      : 'Chưa có thời gian'
-  }
+  const working = getConstructionWorkingDays(startDate, endDate, excludedDates)
+  if (!working.length) return 'Chưa có thời gian'
 
   const today = dayjs().startOf('day')
   const todayKey = today.format('YYYY-MM-DD')
@@ -258,9 +249,8 @@ export function getConstructionTimelineTooltip(
     excludedDates,
     dailyStaffing,
   )
-  const pauseCount = usingAssigned ? 0 : normalizeExcludedDateSet(excludedDates).size
+  const pauseCount = normalizeExcludedDateSet(excludedDates).size
   const pauseNote = pauseCount > 0 ? ` · tạm ngưng ${pauseCount} ngày` : ''
-  const dayLabel = usingAssigned ? 'Ngày phân công' : 'Ngày làm'
 
   if (todayKey < working[0]) {
     const days = dayjs(working[0]).diff(today, 'day')
@@ -271,16 +261,12 @@ export function getConstructionTimelineTooltip(
   if (todayKey > working[working.length - 1]) {
     const days = today.diff(dayjs(working[working.length - 1]), 'day')
     return days > 0
-      ? `Đã quá hạn ${days} ngày${pauseNote}`
-      : `Kết thúc hôm nay${pauseNote}`
+      ? `Đã quá hạn ${days} ngày · ${percent}%${pauseNote}`
+      : `Kết thúc hôm nay · ${percent}%${pauseNote}`
   }
 
-  let currentDay = 0
-  for (const d of working) {
-    currentDay += 1
-    if (d >= todayKey) break
-  }
-  return `${dayLabel} ${currentDay}/${totalDays} · ${percent}%${pauseNote}`
+  const elapsed = countPassedTimelineDays(working, todayKey)
+  return `Đã qua ${elapsed}/${totalDays} ngày thi công · ${percent}%${pauseNote}`
 }
 
 export function countByStatus(items, statusKey = 'status') {

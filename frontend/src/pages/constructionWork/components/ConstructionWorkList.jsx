@@ -178,7 +178,7 @@ const ConstructionWorkList = ({
       {
         title: 'Timeline',
         key: 'timeline',
-        width: 72,
+        width: 132,
         className: 'construction-work-col-timeline',
         render: (_, record) => {
           const isCompleted = record.status === 'completed'
@@ -208,8 +208,12 @@ const ConstructionWorkList = ({
                   percent={percent}
                   size="small"
                   strokeColor={strokeColor}
+                  trailColor="#f0f0f0"
                   showInfo={false}
                 />
+                <span className="construction-work-timeline-percent" style={{ color: strokeColor }}>
+                  {percent}%
+                </span>
                 {isCompleted ? (
                   <CheckCircleFilled className="construction-work-timeline-tick" />
                 ) : null}
@@ -367,7 +371,7 @@ const ConstructionWorkList = ({
         sticky={{ offsetHeader: stickyOffsetHeader }}
         rowClassName={(record) => `ant-table-row-status-${record.status || 'pending'}`}
         pagination={false}
-        scroll={{ x: 1150 }}
+        scroll={{ x: 1210 }}
       />
       <ListPaginationBar
         totalCount={totalCount}

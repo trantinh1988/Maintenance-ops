@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dayjs from 'dayjs'
 import api, { getResponseObject } from '../../../utils/api'
 import { useAuthStore } from '../../../store/authStore'
@@ -14,36 +14,60 @@ export const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
   label: `Tháng ${i + 1}`,
 }))
 
-/** Map dashboard-summary (planned/in_progress/done) → KPI panel Bảo trì. */
-function mapPlansSummaryToMaintenanceKpi(plansSummary, month) {
-  if (!plansSummary) return null
-
+/** Hoàn thành theo lịch tháng (ngày bắt đầu). Chưa làm / Đang BT lấy từ quá hạn. */
+function scheduleDoneCount(plansSummary, month) {
+  if (!plansSummary) return 0
   if (month) {
-    const bucket =
-      (plansSummary.by_month || []).find((row) => row.month === month) || {
-        total: 0,
-        planned: 0,
-        in_progress: 0,
-        done: 0,
-      }
-    return {
-      total: bucket.total ?? 0,
-      by_status: {
-        planned: bucket.planned ?? 0,
-        in_progress: bucket.in_progress ?? 0,
-        done: bucket.done ?? 0,
-      },
-    }
+    const bucket = (plansSummary.by_month || []).find((row) => row.month === month)
+    return bucket?.done ?? 0
   }
+  return plansSummary.by_status?.done ?? 0
+}
 
-  const byStatus = plansSummary.by_status || {}
+function emptyOverdueCounts() {
+  return { planned: 0, in_progress: 0, total: 0 }
+}
+
+function addOverdueCounts(acc, row) {
+  const planned = row?.planned ?? 0
+  const inProgress = row?.in_progress ?? 0
+  acc.planned += planned
+  acc.in_progress += inProgress
+  acc.total += row?.total ?? (planned + inProgress)
+}
+
+/**
+ * Chưa làm / Đang BT = cùng dòng với Dashboard "Quá hạn" và tab Bảo trì quá hạn
+ * (tên công trình + ngày đến hạn). Tháng đang xem + các tháng trước = overdue_count.
+ */
+export function splitOverdueKpi(plansSummary, year, month) {
+  const current = emptyOverdueCounts()
+  const earlier = emptyOverdueCounts()
+  for (const row of plansSummary?.overdue_by_month || []) {
+    const rowYear = row?.year
+    const rowMonth = row?.month
+    const isCurrent = Boolean(month) && rowYear === year && rowMonth === month
+    const isEarlier = Boolean(month) && (
+      rowYear < year || (rowYear === year && rowMonth < month)
+    )
+    if (!month || isCurrent) addOverdueCounts(current, row)
+    else if (isEarlier) addOverdueCounts(earlier, row)
+  }
+  const done = scheduleDoneCount(plansSummary, month)
+  const overdueTotal = plansSummary?.overdue_count ?? (current.total + earlier.total)
   return {
-    total: plansSummary.total_batches ?? 0,
-    by_status: {
-      planned: byStatus.planned ?? 0,
-      in_progress: byStatus.in_progress ?? 0,
-      done: byStatus.done ?? 0,
+    maintenanceKpi: {
+      total: current.planned + current.in_progress + done,
+      by_status: {
+        planned: current.planned,
+        in_progress: current.in_progress,
+        done,
+      },
     },
+    earlierOverdue: month
+      ? { ...earlier, overdueTotal, month, year }
+      : null,
+    overdueTotal,
   }
 }
 
@@ -68,6 +92,7 @@ export function useIncidentsRepairsOverview() {
   const [incidentKpi, setIncidentKpi] = useState(null)
   const [repairKpi, setRepairKpi] = useState(null)
   const [revenueKpi, setRevenueKpi] = useState(null)
+  const fetchGen = useRef(0)
 
   const yearOptions = useMemo(() => {
     const years = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1]
@@ -75,10 +100,13 @@ export function useIncidentsRepairsOverview() {
     return [...new Set(years)].sort((a, b) => b - a).map((y) => ({ label: String(y), value: y }))
   }, [currentYear, year])
 
-  const maintenanceKpi = useMemo(
-    () => mapPlansSummaryToMaintenanceKpi(plansSummary, month),
-    [plansSummary, month]
+  const overdueSplit = useMemo(
+    () => splitOverdueKpi(plansSummary, year, month),
+    [plansSummary, year, month]
   )
+  const maintenanceKpi = plansSummary ? overdueSplit.maintenanceKpi : null
+  const previousMonthKpi = plansSummary ? overdueSplit.earlierOverdue : null
+  const overdueTotal = overdueSplit.overdueTotal
 
   const fetchOverview = useCallback(async ({ force = false } = {}) => {
     if (
@@ -95,6 +123,7 @@ export function useIncidentsRepairsOverview() {
       return
     }
 
+    const gen = ++fetchGen.current
     setLoading(true)
     try {
       const params = {}
@@ -164,7 +193,7 @@ export function useIncidentsRepairsOverview() {
 
       await Promise.all(tasks)
     } finally {
-      setLoading(false)
+      if (gen === fetchGen.current) setLoading(false)
     }
   }, [
     canViewOverview,
@@ -189,6 +218,8 @@ export function useIncidentsRepairsOverview() {
     monthOptions: MONTH_OPTIONS,
     loading,
     maintenanceKpi,
+    previousMonthKpi,
+    overdueTotal,
     incidentKpi,
     repairKpi,
     revenueKpi,

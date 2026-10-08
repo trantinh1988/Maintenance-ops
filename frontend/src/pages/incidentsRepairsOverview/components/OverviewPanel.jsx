@@ -17,6 +17,7 @@ function OverviewPanel({
   onCardClick,
   statsCols,
   isMobile = false,
+  afterStats = null,
   chartMode = 'status',
   rankingItems = [],
   rankingEmptyText,
@@ -86,6 +87,7 @@ function OverviewPanel({
               </div>
             )}
           </div>
+          {afterStats}
         </div>
       </Spin>
     </Card>

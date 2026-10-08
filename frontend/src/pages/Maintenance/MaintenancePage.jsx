@@ -740,8 +740,30 @@ const MaintenancePage = () => {
     })
 
     const uniqueOverdue = Array.from(uniqueOverdueMap.values())
-    return sortOverdueItemsByExpectedDate(uniqueOverdue)
-  }, [buildingsTree, currentTime, filteredOverdueBatches, overdueFilters.search])
+    const sorted = sortOverdueItemsByExpectedDate(uniqueOverdue)
+    const linkMonth = parseInt(searchParams.get('overdue_month') || '', 10)
+    const linkYear = parseInt(searchParams.get('overdue_year') || '', 10)
+    const linkBefore = searchParams.get('overdue_before') === '1'
+    const linkStatus = String(searchParams.get('overdue_status') || '').toLowerCase()
+    const hasMonth = Number.isFinite(linkMonth) && linkMonth >= 1 && linkMonth <= 12
+    const hasStatus = linkStatus === 'planned' || linkStatus === 'in_progress'
+    if (!hasMonth && !hasStatus) return sorted
+
+    return sorted.filter((item) => {
+      if (hasStatus) {
+        const raw = String(item?.trang_thai || '').toLowerCase()
+        const st = raw === 'in_progress' || raw === 'doing' ? 'in_progress' : 'planned'
+        if (st !== linkStatus) return false
+      }
+      if (!hasMonth) return true
+      const rawDate = item?.ngay_toi_han || item?.dueDate || item?.ngay_du_kien
+      const d = dayjs(rawDate)
+      if (!d.isValid()) return false
+      const y = Number.isFinite(linkYear) ? linkYear : d.year()
+      if (linkBefore) return d.year() < y || (d.year() === y && d.month() + 1 < linkMonth)
+      return d.year() === y && d.month() + 1 === linkMonth
+    })
+  }, [buildingsTree, currentTime, filteredOverdueBatches, overdueFilters.search, searchParams])
 
   // Base list cho tab DUE: khớp dueItems (dedupe building_id + system_type_id — giống Dashboard)
   const dueItemsStatsBase = useMemo(() => {

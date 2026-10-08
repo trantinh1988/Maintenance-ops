@@ -8165,7 +8165,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         cache_ver = _get_from_schedules_cache_version()
         _year_slug = operating_year if operating_year else 'all'
         # g7: by_month/by_status chỉ đếm đợt có ngay_bat_dau thuộc operating_year
-        summary_cache_key = f"mo:dash_summary:v{cache_ver}:g7:{_year_slug}"
+        summary_cache_key = f"mo:dash_summary:v{cache_ver}:g8:{_year_slug}"
 
         _cache_ttl_param = request.query_params.get('cache_ttl')
         if _cache_ttl_param is not None:
@@ -8414,6 +8414,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                             'daysOverdue': abs(overdue_days_until),
                             'so_thu_tu_dot': overdue_dot_num,
                             'cycle_months': _cy,
+                            'trang_thai': (overdue_representative or {}).get('trang_thai'),
                         })
 
         # --- Gom due: cùng TÊN công trình + ngày (+ đợt) → 1 dòng, gộp hệ thống ---
@@ -8621,6 +8622,33 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             by_status[st] += 1
         total_by_building = len(status_by_key)
 
+        # Quá hạn theo tháng của ngày đến hạn — cùng dòng với overdue_count.
+        overdue_month_map = {}
+        for row in overdue_sorted:
+            d = _pd(row.get('dueDate') or row.get('ngay_du_kien'))
+            if not d:
+                continue
+            st = _norm_batch_status(row.get('trang_thai'))
+            if st == 'done':
+                st = 'planned'
+            key = (d.year, d.month)
+            bucket = overdue_month_map.get(key)
+            if bucket is None:
+                bucket = {
+                    'year': d.year,
+                    'month': d.month,
+                    'planned': 0,
+                    'in_progress': 0,
+                    'total': 0,
+                }
+                overdue_month_map[key] = bucket
+            if st == 'in_progress':
+                bucket['in_progress'] += 1
+            else:
+                bucket['planned'] += 1
+            bucket['total'] += 1
+        overdue_by_month = [overdue_month_map[key] for key in sorted(overdue_month_map.keys())]
+
         return {
             'in_progress_buildings': in_progress_buildings,
             'due_count': due_count,
@@ -8633,6 +8661,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             'total_batches': total_by_building,
             'by_status': by_status,
             'by_month': by_month,
+            'overdue_by_month': overdue_by_month,
         }
 
     def _from_schedules_impl(self, request):
