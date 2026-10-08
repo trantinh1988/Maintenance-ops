@@ -37,8 +37,8 @@ function addOverdueCounts(acc, row) {
 }
 
 /**
- * Chưa làm / Đang BT = cùng dòng với Dashboard "Quá hạn" và tab Bảo trì quá hạn
- * (tên công trình + ngày đến hạn). Tháng đang xem + các tháng trước = overdue_count.
+ * Chưa làm / Đang BT = mỗi công trình quá hạn tính 1 lần (nhiều hệ thống gộp lại).
+ * Tháng đang xem + các tháng trước = overdue_count trên Dashboard và tab quá hạn.
  */
 export function splitOverdueKpi(plansSummary, year, month) {
   const current = emptyOverdueCounts()

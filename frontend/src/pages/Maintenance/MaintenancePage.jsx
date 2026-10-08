@@ -749,20 +749,44 @@ const MaintenancePage = () => {
     const hasStatus = linkStatus === 'planned' || linkStatus === 'in_progress'
     if (!hasMonth && !hasStatus) return sorted
 
-    return sorted.filter((item) => {
-      if (hasStatus) {
-        const raw = String(item?.trang_thai || '').toLowerCase()
-        const st = raw === 'in_progress' || raw === 'doing' ? 'in_progress' : 'planned'
-        if (st !== linkStatus) return false
-      }
-      if (!hasMonth) return true
-      const rawDate = item?.ngay_toi_han || item?.dueDate || item?.ngay_du_kien
-      const d = dayjs(rawDate)
-      if (!d.isValid()) return false
-      const y = Number.isFinite(linkYear) ? linkYear : d.year()
-      if (linkBefore) return d.year() < y || (d.year() === y && d.month() + 1 < linkMonth)
-      return d.year() === y && d.month() + 1 === linkMonth
+    const buildingKeyOf = (item) => {
+      const name = String(item?.building_name || '').trim().toLowerCase()
+      if (name) return name
+      const id = String(item?.building_id ?? '').trim()
+      return id ? `id:${id}` : ''
+    }
+    const isInProgress = (item) => {
+      const raw = String(item?.trang_thai || '').toLowerCase()
+      return raw === 'in_progress' || raw === 'doing'
+    }
+    const groups = new Map()
+    sorted.forEach((item) => {
+      const key = buildingKeyOf(item)
+      if (!key) return
+      const list = groups.get(key) || []
+      list.push(item)
+      groups.set(key, list)
     })
+    const matched = new Set()
+    groups.forEach((items, key) => {
+      const rep = items.reduce((best, item) => (
+        (item?.daysOverdue ?? 0) > (best?.daysOverdue ?? 0) ? item : best
+      ), items[0])
+      const st = items.some(isInProgress) ? 'in_progress' : 'planned'
+      if (hasStatus && st !== linkStatus) return
+      if (hasMonth) {
+        const rawDate = rep?.ngay_toi_han || rep?.dueDate || rep?.ngay_du_kien
+        const d = dayjs(rawDate)
+        if (!d.isValid()) return
+        const y = Number.isFinite(linkYear) ? linkYear : d.year()
+        const inRange = linkBefore
+          ? d.year() < y || (d.year() === y && d.month() + 1 < linkMonth)
+          : d.year() === y && d.month() + 1 === linkMonth
+        if (!inRange) return
+      }
+      matched.add(key)
+    })
+    return sorted.filter((item) => matched.has(buildingKeyOf(item)))
   }, [buildingsTree, currentTime, filteredOverdueBatches, overdueFilters.search, searchParams])
 
   // Base list cho tab DUE: khớp dueItems (dedupe building_id + system_type_id — giống Dashboard)
@@ -794,53 +818,63 @@ const MaintenancePage = () => {
     return Array.from(map.values())
   }, [dueItems])
 
-  // Nhóm đếm thống kê card: cùng công trình + cùng ngày đến hạn (đợt tiếp theo) = 1
+  // Nhóm đếm thống kê card: mỗi công trình tới hạn = 1, dù nhiều hệ thống.
+  // Ngày đại diện là ngày đến hạn sớm nhất.
   const dueStatsGrouped = useMemo(() => {
-    const normalizeDueDateKey = (raw) => {
-      const v = raw || ''
-      const d = dayjs(v)
-      if (d.isValid()) return d.format('YYYY-MM-DD')
-      return String(v).trim()
-    }
-
     const map = new Map()
     ;(Array.isArray(dueItemsStatsBase) ? dueItemsStatsBase : []).forEach((item) => {
+      const buildingName = String(item?.building_name ?? '').trim().toLowerCase()
       const buildingId = String(item?.building_id ?? '').trim()
-      const buildingName = String(item?.building_name ?? '').trim()
-      const dueDateKey = normalizeDueDateKey(
-        item?.ngay_toi_han || item?.dueDate || item?.next_maintenance_date
-      )
-      if ((!buildingId && !buildingName) || !dueDateKey) return
-      const key = buildingId ? `${buildingId}|${dueDateKey}` : `${buildingName}|${dueDateKey}`
-
-      if (!map.has(key)) {
-        map.set(key, { daysUntil: item?.daysUntil ?? 0 })
-        return
-      }
-
+      const key = buildingName || (buildingId ? `id:${buildingId}` : '')
+      if (!key) return
+      const days = item?.daysUntil ?? 0
       const existing = map.get(key)
-      const newDays = item?.daysUntil ?? 0
-      if (newDays < (existing?.daysUntil ?? 0)) {
-        map.set(key, { daysUntil: newDays })
+      if (!existing || days < (existing.daysUntil ?? 0)) {
+        map.set(key, { daysUntil: days })
       }
     })
     return Array.from(map.values())
   }, [dueItemsStatsBase])
 
-  // Danh sách DUE sau khi áp dụng filter theo card thống kê
+  // Danh sách DUE sau khi áp dụng filter theo card thống kê.
+  // Mốc ngày là ngày sớm nhất của công trình, để card và danh sách cùng một tập công trình.
   const dueItemsFiltered = useMemo(() => {
     const arr = Array.isArray(dueItemsStatsBase) ? dueItemsStatsBase : []
-    switch (dueStatsFilter) {
-      case 'in7':
-        return arr.filter((x) => (x?.daysUntil || 0) <= 7)
-      case 'in14':
-        return arr.filter((x) => (x?.daysUntil || 0) > 7 && (x?.daysUntil || 0) <= 14)
-      case 'in20':
-        return arr.filter((x) => (x?.daysUntil || 0) > 14 && (x?.daysUntil || 0) <= 20)
-      case 'all':
-      default:
-        return arr
+    const inBucket = (d) => {
+      switch (dueStatsFilter) {
+        case 'in7':
+          return d <= 7
+        case 'in14':
+          return d > 7 && d <= 14
+        case 'in20':
+          return d > 14 && d <= 20
+        case 'all':
+        default:
+          return true
+      }
     }
+    if (!dueStatsFilter || dueStatsFilter === 'all') return arr
+
+    const buildingKeyOf = (item) => {
+      const name = String(item?.building_name || '').trim().toLowerCase()
+      if (name) return name
+      const id = String(item?.building_id ?? '').trim()
+      return id ? `id:${id}` : ''
+    }
+    const groups = new Map()
+    arr.forEach((item) => {
+      const key = buildingKeyOf(item)
+      if (!key) return
+      const list = groups.get(key) || []
+      list.push(item)
+      groups.set(key, list)
+    })
+    const matched = new Set()
+    groups.forEach((items, key) => {
+      const days = Math.min(...items.map((item) => item?.daysUntil ?? 0))
+      if (inBucket(days)) matched.add(key)
+    })
+    return arr.filter((item) => matched.has(buildingKeyOf(item)))
   }, [dueItemsStatsBase, dueStatsFilter])
 
   // Reset page khi đổi filter theo card
@@ -1037,14 +1071,14 @@ const MaintenancePage = () => {
     const currentDotBatches = batchesByDot[activeBatchTab] || []
 
     // Đếm UNIQUE theo Tên công trình (building_name) để tránh đếm trùng.
-    // Nếu có nhiều dòng cùng tên công trình nhưng khác trạng thái, ưu tiên: done > in_progress > planned
-    const statusRank = { planned: 0, in_progress: 1, done: 2 }
+    // Nhiều hệ thống cùng một công trình: đang làm thắng đã xong và chưa làm.
+    const statusRank = { planned: 0, done: 1, in_progress: 2 }
     const normalizeStatus = (s) => {
       if (s === 'done' || s === 'in_progress' || s === 'planned') return s
       return 'planned'
     }
     const buildUniqueKey = (b) => {
-      const buildingName = String(b?.building_name || '').trim()
+      const buildingName = String(b?.building_name || '').trim().toLowerCase()
       if (!buildingName) return null
       return buildingName
     }
@@ -1083,7 +1117,7 @@ const MaintenancePage = () => {
 
   // Thống kê tổng cho tab PLAN (giữ lại để tương thích)
   // Đếm UNIQUE theo Tên công trình (building_name) để tránh đếm trùng.
-  // Nếu có nhiều dòng cùng tên công trình nhưng khác trạng thái, ưu tiên: done > in_progress > planned
+  // Nhiều hệ thống cùng một công trình: đang làm thắng đã xong và chưa làm.
   const planStats = useMemo(() => {
     const allBatches = Array.isArray(batchesFilteredByYear) ? batchesFilteredByYear : []
     if (allBatches.length === 0) {
@@ -1095,13 +1129,13 @@ const MaintenancePage = () => {
       }
     }
 
-    const statusRank = { planned: 0, in_progress: 1, done: 2 }
+    const statusRank = { planned: 0, done: 1, in_progress: 2 }
     const normalizeStatus = (s) => {
       if (s === 'done' || s === 'in_progress' || s === 'planned') return s
       return 'planned'
     }
     const buildUniqueKey = (b) => {
-      const buildingName = String(b?.building_name || '').trim()
+      const buildingName = String(b?.building_name || '').trim().toLowerCase()
       if (!buildingName) return null
       return buildingName
     }
@@ -1138,7 +1172,7 @@ const MaintenancePage = () => {
     }
   }, [batchesFilteredByYear])
 
-  // Thống kê cho tab DUE — đếm theo (công trình + ngày đến hạn), mỗi nhóm = 1
+  // Thống kê cho tab DUE — mỗi công trình = 1 (ngày sớm nhất)
   const dueStats = useMemo(() => {
     const base = Array.isArray(dueStatsGrouped) ? dueStatsGrouped : []
 
@@ -1165,34 +1199,18 @@ const MaintenancePage = () => {
     }
   }, [dueStatsGrouped])
 
-  // Nhóm đếm thống kê card OVERDUE: cùng công trình + cùng ngày đến hạn = 1
+  // Nhóm đếm thống kê card OVERDUE: mỗi công trình = 1, dù nhiều hệ thống.
   const overdueStatsGrouped = useMemo(() => {
-    const normalizeDueDateKey = (raw) => {
-      const v = raw || ''
-      const d = dayjs(v)
-      if (d.isValid()) return d.format('YYYY-MM-DD')
-      return String(v).trim()
-    }
-
     const map = new Map()
     ;(Array.isArray(overdueItems) ? overdueItems : []).forEach((item) => {
+      const buildingName = String(item?.building_name ?? '').trim().toLowerCase()
       const buildingId = String(item?.building_id ?? '').trim()
-      const buildingName = String(item?.building_name ?? '').trim()
-      const dueDateKey = normalizeDueDateKey(
-        item?.ngay_toi_han || item?.dueDate || item?.ngay_du_kien || item?.ngay_bat_dau
-      )
-      if ((!buildingId && !buildingName) || !dueDateKey) return
-      const key = buildingId ? `${buildingId}|${dueDateKey}` : `${buildingName}|${dueDateKey}`
-
-      if (!map.has(key)) {
-        map.set(key, { daysOverdue: item?.daysOverdue ?? 0 })
-        return
-      }
-
+      const key = buildingName || (buildingId ? `id:${buildingId}` : '')
+      if (!key) return
+      const days = item?.daysOverdue ?? 0
       const existing = map.get(key)
-      const newDays = item?.daysOverdue ?? 0
-      if (newDays > (existing?.daysOverdue ?? 0)) {
-        map.set(key, { daysOverdue: newDays })
+      if (!existing || days > (existing.daysOverdue ?? 0)) {
+        map.set(key, { daysOverdue: days })
       }
     })
     return Array.from(map.values())
@@ -1402,9 +1420,9 @@ const MaintenancePage = () => {
       return { total: 0, done: 0, inProgress: 0, planned: 0 }
     }
 
-    const statusRank = { planned: 0, in_progress: 1, done: 2 }
+    const statusRank = { planned: 0, done: 1, in_progress: 2 }
     const buildUniqueKey = (b) => {
-      const buildingName = String(b?.building_name || '').trim()
+      const buildingName = String(b?.building_name || '').trim().toLowerCase()
       if (!buildingName) return null
       return buildingName
     }

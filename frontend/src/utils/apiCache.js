@@ -145,8 +145,8 @@ function normalizeDashboardSummaryParams(params = {}) {
 
 export function dashboardSummaryCacheKey(params = {}) {
   const norm = normalizeDashboardSummaryParams(params)
-  // v3: thêm overdue_by_month (cùng tập với overdue_count)
-  return `v3:${DASHBOARD_SUMMARY_URL}?${JSON.stringify(norm)}`
+  // v5: tới hạn đếm 1 lần mỗi công trình
+  return `v5:${DASHBOARD_SUMMARY_URL}?${JSON.stringify(norm)}`
 }
 
 /** Kiểm tra cache client còn hiệu lực — không gọi network. */
@@ -170,6 +170,8 @@ export function invalidateDashboardSummaryCache() {
   // Xóa luôn key cũ (trước v2) còn sót trong localStorage
   persistRemoveByPrefix('v2:' + DASHBOARD_SUMMARY_URL)
   persistRemoveByPrefix('v3:' + DASHBOARD_SUMMARY_URL)
+  persistRemoveByPrefix('v4:' + DASHBOARD_SUMMARY_URL)
+  persistRemoveByPrefix('v5:' + DASHBOARD_SUMMARY_URL)
 }
 
 /**

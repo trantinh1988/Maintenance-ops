@@ -228,12 +228,12 @@ const MaintenanceOverviewPage = () => {
 
   const planCards = [...PLAN_PRIORITY_CARD_DEFS, ...PLAN_STATUS_CARD_DEFS].map((def) => ({
     ...def,
-    value:
-      def.key === 'due'
-        ? dueItemsMerged.length
-        : def.key === 'overdue'
-          ? overdueItemsMerged.length
-          : planCardValue(plansSummary, planStatusKpi, def.key),
+        value:
+          def.key === 'due'
+            ? (plansSummary?.due_count ?? dueItemsMerged.length)
+            : def.key === 'overdue'
+              ? (plansSummary?.overdue_count ?? overdueItemsMerged.length)
+              : planCardValue(plansSummary, planStatusKpi, def.key),
   }))
 
   const monthChartItems = buildMonthChartItems(plansSummary?.by_month, month)

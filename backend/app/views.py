@@ -8165,7 +8165,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         cache_ver = _get_from_schedules_cache_version()
         _year_slug = operating_year if operating_year else 'all'
         # g7: by_month/by_status chỉ đếm đợt có ngay_bat_dau thuộc operating_year
-        summary_cache_key = f"mo:dash_summary:v{cache_ver}:g8:{_year_slug}"
+        summary_cache_key = f"mo:dash_summary:v{cache_ver}:g10:{_year_slug}"
 
         _cache_ttl_param = request.query_params.get('cache_ttl')
         if _cache_ttl_param is not None:
@@ -8274,15 +8274,9 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         # 1) Lọc công trình "Ngừng" (khớp filterBatchesExcludingStopped trong utils.js)
         active_batches = [b for b in (batches or []) if b.get('building_status') == 'active']
 
-        # 2) in_progress_buildings: unique building keys có ít nhất 1 đợt in_progress
-        ip_keys = set()
-        for b in active_batches:
-            if str(b.get('trang_thai', '')).lower() == 'in_progress':
-                name = str(b.get('building_name') or '').strip()
-                key = name or (f"id:{b['building_id']}" if b.get('building_id') is not None else None)
-                if key:
-                    ip_keys.add(key)
-        in_progress_buildings = len(ip_keys)
+        # 2) in_progress_buildings được gán sau khi có _norm_batch_status
+        # (mỗi công trình = 1, khớp tab Đợt bảo trì — tất cả đợt).
+        in_progress_buildings = 0
 
         # 3) Group by (schedule_id, building_id, system_type_id) — khớp bySchedule trong Dashboard.jsx
         from collections import defaultdict
@@ -8476,6 +8470,42 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             row['so_thu_tu_dot'] = dots[0] if dots else row.get('so_thu_tu_dot')
             row['so_thu_tu_dot_list'] = dots
             due_sorted.append(row)
+
+        # Mỗi công trình tới hạn = 1, dù nhiều hệ thống / nhiều ngày.
+        # Giữ ngày đến hạn sớm nhất để các mốc ≤7 / ≤14 / ≤20 không đếm trùng.
+        due_by_building = {}
+        for row in due_sorted:
+            bname = str(row.get('building_name') or '').strip().lower()
+            key = bname or (
+                f"id:{row.get('building_id')}" if row.get('building_id') is not None else None
+            )
+            if not key:
+                continue
+            ex = due_by_building.get(key)
+            if ex is None:
+                item = dict(row)
+                item['_systems'] = list(row.get('system_type_names') or [])
+                due_by_building[key] = item
+                continue
+            for s in row.get('system_type_names') or []:
+                if s and s not in ex['_systems']:
+                    ex['_systems'].append(s)
+            if row.get('daysUntil', 10 ** 9) < ex.get('daysUntil', 10 ** 9):
+                systems = ex['_systems']
+                ex.clear()
+                ex.update(row)
+                ex['_systems'] = systems
+
+        due_sorted = []
+        for row in sorted(
+            due_by_building.values(),
+            key=lambda x: (x.get('daysUntil', 0), x.get('building_name') or ''),
+        ):
+            systems = row.pop('_systems', [])
+            if systems:
+                row['system_type_name'] = ' + '.join(systems)
+                row['system_type_names'] = systems
+            due_sorted.append(row)
         due_count = len(due_sorted)
 
         # --- Gom overdue: cùng TÊN công trình + ngày (+ đợt) → 1 dòng, gộp hệ thống ---
@@ -8535,6 +8565,54 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             row['system_type_names'] = systems
             row['so_thu_tu_dot'] = dots[0] if dots else row.get('so_thu_tu_dot')
             row['so_thu_tu_dot_list'] = dots
+            overdue_sorted.append(row)
+
+        # Mỗi công trình = 1, dù có nhiều hệ thống / nhiều ngày đến hạn.
+        # Tháng gắn vào ngày quá hạn sớm nhất. Đang bảo trì nếu có ít nhất một hệ đang làm.
+        def _overdue_status(raw):
+            s = str(raw or '').lower().strip()
+            if s in ('in_progress', 'doing', 'dang_lam', 'đang làm'):
+                return 'in_progress'
+            return 'planned'
+
+        by_building_name = {}
+        for row in overdue_sorted:
+            bname = str(row.get('building_name') or '').strip().lower()
+            key = bname or (
+                f"id:{row.get('building_id')}" if row.get('building_id') is not None else None
+            )
+            if not key:
+                continue
+            st = _overdue_status(row.get('trang_thai'))
+            ex = by_building_name.get(key)
+            if ex is None:
+                item = dict(row)
+                item['trang_thai'] = st
+                item['_systems'] = list(row.get('system_type_names') or [])
+                by_building_name[key] = item
+                continue
+            if st == 'in_progress':
+                ex['trang_thai'] = 'in_progress'
+            for s in row.get('system_type_names') or []:
+                if s and s not in ex['_systems']:
+                    ex['_systems'].append(s)
+            if row.get('daysOverdue', 0) > ex.get('daysOverdue', 0):
+                systems = ex['_systems']
+                status = ex['trang_thai']
+                ex.clear()
+                ex.update(row)
+                ex['_systems'] = systems
+                ex['trang_thai'] = status
+
+        overdue_sorted = []
+        for row in sorted(
+            by_building_name.values(),
+            key=lambda x: (-x.get('daysOverdue', 0), x.get('building_name') or ''),
+        ):
+            systems = row.pop('_systems', [])
+            if systems:
+                row['system_type_name'] = ' + '.join(systems)
+                row['system_type_names'] = systems
             overdue_sorted.append(row)
         overdue_count = len(overdue_sorted)
 
@@ -8648,6 +8726,37 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 bucket['planned'] += 1
             bucket['total'] += 1
         overdue_by_month = [overdue_month_map[key] for key in sorted(overdue_month_map.keys())]
+
+        # Đang làm: mỗi công trình = 1. Khớp tab Đợt bảo trì khi xem tất cả đợt.
+        # Có ít nhất một hệ đang làm thì công trình tính là đang làm.
+        def _batch_overlaps_year(b, year):
+            start = _pd(b.get('ngay_bat_dau')) or _pd(b.get('ngay_du_kien'))
+            end = _pd(b.get('ngay_ket_thuc'))
+            if year is None:
+                return True
+            year_start = date(year, 1, 1)
+            year_end = date(year, 12, 31)
+            if start and end:
+                return not (end < year_start or start > year_end)
+            if end:
+                return end.year == year
+            if start:
+                return start.year == year
+            return False
+
+        ip_rank = {'planned': 0, 'done': 1, 'in_progress': 2}
+        ip_status = {}
+        for b in active_batches:
+            if not _batch_overlaps_year(b, oy):
+                continue
+            key = _building_name_key(b)
+            if not key:
+                continue
+            st = _norm_batch_status(b.get('trang_thai'))
+            prev = ip_status.get(key)
+            if prev is None or ip_rank[st] > ip_rank.get(prev, -1):
+                ip_status[key] = st
+        in_progress_buildings = sum(1 for st in ip_status.values() if st == 'in_progress')
 
         return {
             'in_progress_buildings': in_progress_buildings,
