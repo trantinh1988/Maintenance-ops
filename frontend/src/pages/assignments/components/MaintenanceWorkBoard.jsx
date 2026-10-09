@@ -10,7 +10,6 @@ import {
   HomeOutlined,
   RightOutlined,
   ToolOutlined,
-  UserOutlined,
 } from '@ant-design/icons'
 import {
   executorNames,
@@ -273,23 +272,10 @@ const BuildingBlock = ({
         </div>
         {headline ? (
           <div className="mwb-spotlight">
-            <div className="mwb-spotlight-main">
-              <ToolOutlined />
-              <strong>{headline.systems}</strong>
-              <span className="mwb-spotlight-sep">|</span>
-              <span>{headline.range}</span>
-            </div>
-            <div className="mwb-spotlight-people">
-              <UserOutlined />
-              <span>
-                <span className="mwb-k">Phụ trách </span>
-                {headline.leader}
-              </span>
-              <span>
-                <span className="mwb-k">Thực hiện </span>
-                {headline.executors}
-              </span>
-            </div>
+            {headline.chips.map((chip) => (
+              <span className="mwb-chip" key={chip.key}>{chip.label}</span>
+            ))}
+            {headline.meta ? <span className="mwb-spot-meta">{headline.meta}</span> : null}
           </div>
         ) : null}
       </div>

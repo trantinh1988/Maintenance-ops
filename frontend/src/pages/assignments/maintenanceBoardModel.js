@@ -26,15 +26,42 @@ const buildingKeyOf = (record) => (
   record?.building != null ? `id:${record.building}` : `name:${record?.building_name || 'none'}`
 )
 
+const compareByDate = (a, b) => {
+  const byDate = timeValue(a.execution_date) - timeValue(b.execution_date)
+  if (byDate !== 0) return byDate
+  const byDot = dotValue(a.so_thu_tu_dot) - dotValue(b.so_thu_tu_dot)
+  if (byDot !== 0) return byDot
+  return (Number(a.id) || 0) - (Number(b.id) || 0)
+}
+
+/**
+ * Hợp đồng mới bắt đầu khi số đợt giảm trong khi ngày thực hiện vẫn tiến về sau.
+ * Trang Bảo trì chỉ giữ kỳ hợp đồng mới; kỳ cũ xem ở Lịch sử bảo trì.
+ */
 const decorateRounds = (items) => {
-  const sorted = [...items].sort(compareChronological)
-  const active = sorted.filter((item) => isTaskActive(item.status))
-  return sorted.map((item, index) => {
+  const sorted = [...items].sort(compareByDate)
+  const segmentOf = []
+  let segment = 0
+  let peakDot = null
+  sorted.forEach((item) => {
+    const dot = dotValue(item.so_thu_tu_dot)
+    const hasDot = Number.isFinite(dot)
+    if (hasDot && peakDot != null && dot < peakDot) {
+      segment += 1
+      peakDot = dot
+    } else if (hasDot && (peakDot == null || dot > peakDot)) {
+      peakDot = dot
+    }
+    segmentOf.push(segment)
+  })
+  const currentItems = sorted.filter((_, index) => segmentOf[index] === segment)
+  const active = currentItems.filter((item) => isTaskActive(item.status))
+  return currentItems.map((item) => {
     const key = taskStatusKey(item.status)
     let roundTone = key
     if (key === 'completed') {
-      const beforeActive = active.some((current) => compareChronological(item, current) < 0)
-      const hasLater = index < sorted.length - 1
+      const beforeActive = active.some((current) => compareByDate(item, current) < 0)
+      const hasLater = currentItems.some((current) => compareByDate(item, current) < 0)
       if (beforeActive || hasLater) roundTone = 'past'
     }
     return { ...item, roundTone }
@@ -106,16 +133,64 @@ export const formatRoundLabel = (record) => (
 
 const uniqueTexts = (values) => [...new Set(values.filter(Boolean))]
 
-/** Tiêu đề công trình đang bảo trì: mọi hệ đang làm, rồi ngày và người. */
+/** Ngày giờ ngắn cho dòng chip: cùng ngày thì bỏ năm và mũi tên dài. */
+export const compactTaskRange = (record) => {
+  const start = record?.execution_date && dayjs(record.execution_date).isValid()
+    ? dayjs(record.execution_date)
+    : null
+  const end = record?.end_date && dayjs(record.end_date).isValid()
+    ? dayjs(record.end_date)
+    : null
+  if (start && end && start.isSame(end, 'day')) {
+    return `${start.format('DD/MM')} · ${start.format('HH:mm')}–${end.format('HH:mm')}`
+  }
+  if (start && end) return `${start.format('DD/MM HH:mm')} → ${end.format('DD/MM HH:mm')}`
+  if (start) return start.format('DD/MM HH:mm')
+  if (end) return end.format('DD/MM HH:mm')
+  return ''
+}
+
+const peopleSignature = (record) => {
+  const leader = (record?.leader_name || '').trim()
+  const executors = uniqueTexts(executorNames(record))
+  return `${leader}|${executors.join(',')}`
+}
+
+const formatPeopleLine = (record) => {
+  const leader = (record?.leader_name || '').trim()
+  const execText = formatPeople(uniqueTexts(executorNames(record)))
+  if (leader && execText && leader === execText) return leader
+  if (leader && execText) return `Phụ trách ${leader} · Thực hiện ${execText}`
+  return leader || (execText ? `Thực hiện ${execText}` : '')
+}
+
+/** Chip từng hệ đang làm. Ngày và người chỉ viết một lần khi mọi hệ trùng nhau. */
 export const activeHeadline = (jobs = []) => {
   if (!jobs.length) return null
-  const leaders = uniqueTexts(jobs.map((job) => job.record.leader_name))
-  const executors = uniqueTexts(jobs.flatMap((job) => executorNames(job.record)))
+  const ranges = jobs.map((job) => compactTaskRange(job.record))
+  const peopleKeys = jobs.map((job) => peopleSignature(job.record))
+  const sharedRange = uniqueTexts(ranges).length <= 1 ? (ranges.find(Boolean) || '') : ''
+  const sharedPeople = uniqueTexts(peopleKeys).length <= 1
+    ? formatPeopleLine(jobs[0].record)
+    : ''
+  const chips = jobs.map((job) => {
+    const parts = [job.systemName, formatRoundLabel(job.record)]
+    if (!sharedRange) {
+      const range = compactTaskRange(job.record)
+      if (range) parts.push(range)
+    }
+    if (!sharedPeople) {
+      const people = formatPeopleLine(job.record)
+      if (people) parts.push(people)
+    }
+    return {
+      key: job.record?.id ?? `${job.systemName}-${formatRoundLabel(job.record)}`,
+      label: parts.filter(Boolean).join(' · '),
+    }
+  })
   return {
-    systems: jobs.map((job) => `${job.systemName} ${formatRoundLabel(job.record)}`).join(', '),
-    range: uniqueTexts(jobs.map((job) => formatTaskRange(job.record))).join(' · '),
-    leader: leaders.join(', ') || 'Chưa ghi',
-    executors: executors.join(', ') || 'Chưa ghi',
+    chips,
+    meta: [sharedRange, sharedPeople].filter(Boolean).join(' · '),
     jobs,
   }
 }
@@ -178,7 +253,7 @@ export const groupMaintenanceBoard = (records = [], roundRecords = []) => {
         items,
         activeCount: items.filter((item) => isTaskActive(item.status)).length,
       }
-    })
+    }).filter((system) => system.items.length > 0)
     systems.sort((a, b) => {
       const aActive = a.activeCount > 0
       const bActive = b.activeCount > 0
@@ -241,5 +316,5 @@ export const groupMaintenanceBoard = (records = [], roundRecords = []) => {
     return a.buildingName.localeCompare(b.buildingName, 'vi')
   })
 
-  return list
+  return list.filter((building) => building.systems.length > 0)
 }

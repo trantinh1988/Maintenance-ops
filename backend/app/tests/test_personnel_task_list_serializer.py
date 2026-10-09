@@ -95,6 +95,31 @@ class PersonnelTaskListSerializerTests(TestCase):
         view.request = slim_request
         self.assertIs(view.get_serializer_class(), PersonnelTaskSerializer)
 
+    def test_building_ids_limits_list_queryset(self):
+        other = Building.objects.create(
+            organization=self.org,
+            name=f'Other PT {self.building.id}',
+            code=f'BLD-PT-O-{self.building.id}',
+            building_type='building',
+        )
+        other_task = PersonnelTask.objects.create(
+            building=other,
+            work_type='maintenance',
+            execution_date=self.task.execution_date,
+            end_date=self.task.end_date,
+            description='Other building',
+            status='completed',
+            leader=self.user,
+        )
+        view = PersonnelTaskViewSet()
+        view.action = 'list'
+        request = MagicMock()
+        request.query_params = {'building_ids': str(self.building.id)}
+        view.request = request
+        ids = set(view.get_queryset().values_list('id', flat=True))
+        self.assertIn(self.task.id, ids)
+        self.assertNotIn(other_task.id, ids)
+
     def test_check_duplicate_helper_finds_existing_task(self):
         from app.models import SystemType
 

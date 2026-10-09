@@ -6181,6 +6181,16 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             except (ValueError, TypeError):
                 pass
 
+        # Nhiều công trình: timeline tab Theo công trình chỉ kéo đợt của các công trình đang hiện.
+        building_ids = self.request.query_params.get('building_ids')
+        if building_ids:
+            try:
+                ids = [int(x.strip()) for x in str(building_ids).split(',') if x.strip().isdigit()]
+                if ids:
+                    queryset = queryset.filter(building_id__in=ids)
+            except (TypeError, ValueError):
+                pass
+
         # Filter by assigned user: task có nhân viên được phân công
         # Dùng .distinct() để tránh duplicate khi một task có nhiều bản ghi UserBuildingAssignment
         # Hỗ trợ alias user_id (legacy FE)

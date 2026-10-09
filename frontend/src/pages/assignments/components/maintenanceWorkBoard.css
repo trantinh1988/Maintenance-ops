@@ -40,9 +40,9 @@
 .mwb-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 12px;
+  gap: 4px 10px;
   align-items: center;
-  padding: 12px 14px;
+  padding: 7px 12px;
 }
 
 .mwb-toggle {
@@ -140,31 +140,36 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: #f5f9ff;
+  gap: 4px 6px;
+  min-height: 0;
+  margin: 0 0 0 22px;
 }
 
-.mwb-spotlight-main,
-.mwb-spotlight-people {
-  display: flex;
-  flex-wrap: wrap;
+.mwb-chip {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 500;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid #d6e4ff;
+  border-radius: 4px;
+  background: #f5f8ff;
   color: rgba(0, 0, 0, 0.75);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.mwb-spot-meta {
+  color: rgba(0, 0, 0, 0.55);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
 }
 
 .mwb-k {
   color: rgba(0, 0, 0, 0.45);
-  font-weight: 500;
-}
-
-.mwb-spotlight-sep {
-  color: rgba(0, 0, 0, 0.35);
   font-weight: 500;
 }
 

@@ -2,12 +2,24 @@
   margin-top: 4px;
 }
 
+.history-tl-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin-bottom: 14px;
+}
+
 .history-tl-picker {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
-  margin-bottom: 14px;
+  margin-bottom: 0;
+}
+
+.history-tl-contract-select {
+  width: min(360px, 100%);
 }
 
 .history-tl-picker-label {
@@ -62,6 +74,37 @@
   color: rgba(0, 0, 0, 0.65);
   font-size: 12px;
   line-height: 1;
+}
+
+.history-tl-contracts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.history-tl-contracts-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.55);
+}
+
+.history-tl-chip--contract {
+  background: #f0f5ff;
+  color: #1d39c4;
+  font-weight: 600;
+}
+
+.history-tl-contracts + .history-tl-empty,
+.history-tl-wrap > .history-tl-contracts {
+  margin-bottom: 12px;
+}
+
+.history-tl-system-contract {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1d39c4;
+  white-space: nowrap;
 }
 
 .history-tl-legend {

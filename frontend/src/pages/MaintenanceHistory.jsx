@@ -60,6 +60,15 @@ import * as MaintenanceUtils from './Maintenance/utils'
 
 const { RangePicker } = DatePicker
 
+const recordMatchesContract = (record, period) => {
+  if (!period) return true
+  const date = record?.ngay_thuc_hien ? dayjs(record.ngay_thuc_hien).startOf('day') : null
+  if (!date?.isValid()) return false
+  if (period.start && date.isBefore(period.start, 'day')) return false
+  if (period.end && date.isAfter(period.end, 'day')) return false
+  return true
+}
+
 const MaintenanceHistory = () => {
   const navigate = useNavigate()
   const { id } = useParams()
@@ -71,6 +80,8 @@ const MaintenanceHistory = () => {
   
   const [loading, setLoading] = useState(false)
   const [historyList, setHistoryList] = useState([])
+  const [contractSchedules, setContractSchedules] = useState([])
+  const [selectedContractKey, setSelectedContractKey] = useState(null)
   const [historyDetail, setHistoryDetail] = useState(null)
   const [statistics, setStatistics] = useState({
     total: 0,
@@ -652,13 +663,6 @@ const MaintenanceHistory = () => {
 
   const buildingSelected = Boolean(filters.building_id && filters.building_id !== 'all')
 
-  const groupedSystems = useMemo(() => groupHistoryBySystem(historyList), [historyList])
-
-  const pagedSystems = useMemo(() => {
-    const start = (pagination.current - 1) * pagination.pageSize
-    return groupedSystems.slice(start, start + pagination.pageSize)
-  }, [groupedSystems, pagination.current, pagination.pageSize])
-
   const buildingSource = useMemo(() => {
     const categoryFiltered = filters.category_id && filters.category_id !== 'all'
     const zoneFiltered = filters.zone_id && filters.zone_id !== 'all'
@@ -677,6 +681,78 @@ const MaintenanceHistory = () => {
     }
     return options
   }, [buildingSource, buildingSelected, filters.building_id, historyList])
+
+  useEffect(() => {
+    if (!buildingSelected) {
+      setContractSchedules([])
+      return
+    }
+    let cancelled = false
+    api.get('/maintenance/schedules/', {
+      params: { building: filters.building_id, page_size: 200, cache_ttl: 60 },
+    }).then((response) => {
+      if (cancelled) return
+      const items = getResponseData(response)
+      setContractSchedules(Array.isArray(items) ? items : [])
+    }).catch(() => {
+      if (!cancelled) setContractSchedules([])
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [buildingSelected, filters.building_id])
+
+  const contractPeriods = useMemo(() => {
+    const today = dayjs().startOf('day')
+    const map = new Map()
+    contractSchedules.forEach((schedule) => {
+      const start = MaintenanceUtils.getMaintenanceContractStartDate(schedule)
+      const end = MaintenanceUtils.getMaintenanceContractEndDate(schedule)
+      const label = MaintenanceUtils.formatMaintenanceContractPeriod(schedule)
+      if (!label || label === '—') return
+      const key = `${start ? start.format('YYYY-MM-DD') : ''}|${end ? end.format('YYYY-MM-DD') : ''}`
+      const isCurrent = Boolean(start && end)
+        ? !today.isBefore(start, 'day') && !today.isAfter(end, 'day')
+        : !MaintenanceUtils.isMaintenanceContractExpired(schedule, today)
+      const existing = map.get(key)
+      if (!existing) {
+        map.set(key, { key, label, start, end, isCurrent, startValue: start?.valueOf() || 0 })
+      } else if (isCurrent) {
+        existing.isCurrent = true
+      }
+    })
+    return [...map.values()].sort((a, b) => b.startValue - a.startValue)
+  }, [contractSchedules])
+
+  useEffect(() => {
+    if (!contractPeriods.length) {
+      setSelectedContractKey(null)
+      return
+    }
+    setSelectedContractKey((prev) => {
+      if (prev && contractPeriods.some((period) => period.key === prev)) return prev
+      const current = contractPeriods.find((period) => period.isCurrent) || contractPeriods[0]
+      return current.key
+    })
+  }, [contractPeriods])
+
+  const selectedContract = contractPeriods.find((period) => period.key === selectedContractKey) || null
+
+  const visibleHistory = useMemo(() => {
+    if (contractPeriods.length > 0 && !selectedContract) return []
+    return historyList.filter((record) => recordMatchesContract(record, selectedContract))
+  }, [historyList, selectedContract, contractPeriods.length])
+
+  const groupedSystems = useMemo(() => groupHistoryBySystem(visibleHistory), [visibleHistory])
+
+  const pagedSystems = useMemo(() => {
+    const start = (pagination.current - 1) * pagination.pageSize
+    return groupedSystems.slice(start, start + pagination.pageSize)
+  }, [groupedSystems, pagination.current, pagination.pageSize])
+
+  useEffect(() => {
+    setPagination((prev) => (prev.current === 1 ? prev : { ...prev, current: 1 }))
+  }, [selectedContractKey])
 
   const selectedBuildingLabel = useMemo(() => {
     if (!buildingSelected) return { name: '', zone: '' }
@@ -699,7 +775,7 @@ const MaintenanceHistory = () => {
   const handleExportExcel = async () => {
     try {
       setExportLoading(true)
-      const exportData = await fetchAllForExport()
+      const exportData = (await fetchAllForExport()).filter((record) => recordMatchesContract(record, selectedContract))
       if (!exportData.length) {
         message.warning('Không có dữ liệu để xuất')
         return
@@ -766,7 +842,7 @@ const MaintenanceHistory = () => {
     setExportLoading(true)
     let exportData = []
     try {
-      exportData = await fetchAllForExport()
+      exportData = (await fetchAllForExport()).filter((record) => recordMatchesContract(record, selectedContract))
     } catch (error) {
       message.error('Lỗi khi xuất file PDF')
       console.error(error)
@@ -903,31 +979,51 @@ const MaintenanceHistory = () => {
 
   const renderHistoryTimeline = () => (
     <div className="history-tl-wrap">
-      <div className="history-tl-picker">
-        <span className="history-tl-picker-label">Công trình</span>
-        <Select
-          className="history-tl-building-select"
-          placeholder="Chọn công trình để xem lịch sử"
-          allowClear
-          showSearch
-          optionFilterProp="label"
-          value={buildingSelected ? filters.building_id : undefined}
-          onChange={(value) => handleFilterChange('building_id', value ?? null)}
-          options={buildingOptions}
-        />
+      <div className="history-tl-picker-row">
+        <div className="history-tl-picker">
+          <span className="history-tl-picker-label">Công trình</span>
+          <Select
+            className="history-tl-building-select"
+            placeholder="Chọn công trình để xem lịch sử"
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            value={buildingSelected ? filters.building_id : undefined}
+            onChange={(value) => handleFilterChange('building_id', value ?? null)}
+            options={buildingOptions}
+          />
+        </div>
+        {buildingSelected && contractPeriods.length > 0 ? (
+          <div className="history-tl-picker">
+            <span className="history-tl-picker-label">Kỳ hợp đồng</span>
+            <Select
+              className="history-tl-contract-select"
+              value={selectedContractKey || undefined}
+              onChange={setSelectedContractKey}
+              options={contractPeriods.map((period) => ({
+                value: period.key,
+                label: period.isCurrent ? `${period.label} (Hiện tại)` : period.label,
+              }))}
+            />
+          </div>
+        ) : null}
       </div>
       {!buildingSelected ? (
         <Empty
           description="Chọn công trình để xem lịch sử theo từng hệ"
           image={Empty.PRESENTED_IMAGE_SIMPLE}
         />
-      ) : loading && historyList.length === 0 ? (
+      ) : (loading && historyList.length === 0) || (contractPeriods.length > 0 && !selectedContract) ? (
         <div style={{ textAlign: 'center', padding: 40 }}>
           <Spin />
         </div>
       ) : groupedSystems.length === 0 ? (
         <Empty
-          description="Công trình này chưa có lịch sử bảo trì"
+          description={
+            historyList.length > 0
+              ? 'Kỳ hợp đồng này chưa có lịch sử bảo trì'
+              : 'Công trình này chưa có lịch sử bảo trì'
+          }
           image={Empty.PRESENTED_IMAGE_SIMPLE}
         />
       ) : (
@@ -936,7 +1032,7 @@ const MaintenanceHistory = () => {
             systems={pagedSystems}
             buildingName={selectedBuildingLabel.name}
             zoneName={selectedBuildingLabel.zone}
-            taskCount={historyList.length}
+            taskCount={visibleHistory.length}
             systemCount={groupedSystems.length}
             layout={isMobile ? 'vertical' : 'horizontal'}
             canDelete={canDelete}
@@ -977,7 +1073,7 @@ const MaintenanceHistory = () => {
                   <div className="equipment-tab-btn maintenance-history-tab-btn-main btn-ripple">
                     <CalendarOutlined />
                     <span>Lịch sử bảo trì</span>
-                    <Badge count={totalCount} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
+                    <Badge count={buildingSelected ? visibleHistory.length : totalCount} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
                   </div>
                   <Button
                     icon={<FilterOutlined />}

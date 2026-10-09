@@ -112,6 +112,31 @@ export const personnelTaskRoundParams = (params) => {
   return next
 }
 
+/** Đợt của đúng các công trình đang hiện, không kéo cả năm vận hành. */
+export const fetchPersonnelTasksForBuildings = async (params, buildingIds) => {
+  const ids = [...new Set(
+    (buildingIds || []).map((id) => Number(id)).filter((id) => Number.isFinite(id)),
+  )]
+  if (!ids.length) return { results: [], total: 0 }
+  const chunkSize = 40
+  const chunks = []
+  for (let index = 0; index < ids.length; index += chunkSize) {
+    chunks.push(ids.slice(index, index + chunkSize))
+  }
+  const pages = await Promise.all(chunks.map((chunk) => fetchAllPersonnelTasks({
+    ...params,
+    building_ids: chunk.join(','),
+  })))
+  const byId = new Map()
+  pages.forEach((page) => {
+    ;(page.results || []).forEach((item) => {
+      if (item?.id != null) byId.set(item.id, item)
+    })
+  })
+  const results = Array.from(byId.values())
+  return { results, total: results.length }
+}
+
 /** Cùng bộ lọc với danh sách, lấy đủ các trang để gom theo công trình. */
 export const fetchAllPersonnelTasks = async (params) => {
   const { page, page_size, ...rest } = params || {}

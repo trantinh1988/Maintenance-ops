@@ -85,6 +85,7 @@ import {
   buildDefaultMaintenanceDateRange,
   fetchPersonnelTasksPage,
   fetchAllPersonnelTasks,
+  fetchPersonnelTasksForBuildings,
   personnelTaskRoundParams,
   fetchPersonnelTasksFilterMeta,
   fetchPersonnelTasksForExport,
@@ -360,9 +361,15 @@ const Assignments = () => {
       const { results, total } = loadAll
         ? await fetchAllPersonnelTasks(params)
         : await fetchPersonnelTasksPage(params)
-      let roundResults = results
+
+      if (isStale()) return
+
+      setAssignments(results)
+      setListTotal(total)
+      if (loadAll) setBoardRounds(results)
+      setLoading(false)
+
       if (loadAll) {
-        const roundParams = personnelTaskRoundParams(params)
         const narrowed = Boolean(
           params.execution_date_after
           || params.execution_date_before
@@ -372,17 +379,22 @@ const Assignments = () => {
           || params.user
           || params.search
         )
-        if (narrowed) {
-          const rounds = await fetchAllPersonnelTasks(roundParams)
-          roundResults = rounds.results
+        const buildingIds = [...new Set(
+          results.map((item) => item?.building).filter((id) => id != null),
+        )]
+        if (narrowed && buildingIds.length) {
+          try {
+            const rounds = await fetchPersonnelTasksForBuildings(
+              personnelTaskRoundParams(params),
+              buildingIds,
+            )
+            if (isStale()) return
+            if (rounds.results.length) setBoardRounds(rounds.results)
+          } catch {
+            if (isStale()) return
+          }
         }
       }
-
-      if (isStale()) return
-
-      setAssignments(results)
-      setListTotal(total)
-      if (loadAll) setBoardRounds(roundResults)
     } catch (error) {
       if (isStale()) return
       message.error('Lỗi khi tải danh sách phân công')
@@ -2115,7 +2127,7 @@ const Assignments = () => {
           <MaintenanceViewSwitch value={maintenanceView} onChange={setMaintenanceView} />
           <span className="mwb-switch-hint">
             {maintenanceView === 'board'
-              ? 'Công trình đang bảo trì nằm trên. Mở dòng để xem đủ các đợt — đợt đã bảo trì trước có màu tím.'
+              ? 'Chỉ hiện kỳ hợp đồng hiện tại. Đợt đã bảo trì trước có màu tím. Hợp đồng cũ xem ở Lịch sử bảo trì.'
               : 'Danh sách đầy đủ theo bộ lọc hiện tại.'}
           </span>
         </div>
