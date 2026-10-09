@@ -14,14 +14,17 @@ export const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
   label: `Tháng ${i + 1}`,
 }))
 
-/** Hoàn thành theo lịch tháng (ngày bắt đầu). Chưa làm / Đang BT lấy từ quá hạn. */
-function scheduleDoneCount(plansSummary, month) {
+/** Hoàn thành / Đang BT theo lịch tháng (ngày bắt đầu, mỗi công trình một lần). */
+function scheduleMonthCount(plansSummary, month, status) {
   if (!plansSummary) return 0
   if (month) {
     const bucket = (plansSummary.by_month || []).find((row) => row.month === month)
-    return bucket?.done ?? 0
+    return bucket?.[status] ?? 0
   }
-  return plansSummary.by_status?.done ?? 0
+  if (status === 'in_progress') {
+    return plansSummary.in_progress_buildings ?? plansSummary.by_status?.in_progress ?? 0
+  }
+  return plansSummary.by_status?.[status] ?? 0
 }
 
 function emptyOverdueCounts() {
@@ -37,8 +40,8 @@ function addOverdueCounts(acc, row) {
 }
 
 /**
- * Chưa làm / Đang BT = mỗi công trình quá hạn tính 1 lần (nhiều hệ thống gộp lại).
- * Tháng đang xem + các tháng trước = overdue_count trên Dashboard và tab quá hạn.
+ * Chưa làm = công trình quá hạn chưa làm trong tháng.
+ * Đang BT / Hoàn thành = công trình có đợt bắt đầu trong tháng (mỗi công trình một lần).
  */
 export function splitOverdueKpi(plansSummary, year, month) {
   const current = emptyOverdueCounts()
@@ -53,14 +56,15 @@ export function splitOverdueKpi(plansSummary, year, month) {
     if (!month || isCurrent) addOverdueCounts(current, row)
     else if (isEarlier) addOverdueCounts(earlier, row)
   }
-  const done = scheduleDoneCount(plansSummary, month)
+  const done = scheduleMonthCount(plansSummary, month, 'done')
+  const inProgress = scheduleMonthCount(plansSummary, month, 'in_progress')
   const overdueTotal = plansSummary?.overdue_count ?? (current.total + earlier.total)
   return {
     maintenanceKpi: {
-      total: current.planned + current.in_progress + done,
+      total: current.planned + inProgress + done,
       by_status: {
         planned: current.planned,
-        in_progress: current.in_progress,
+        in_progress: inProgress,
         done,
       },
     },

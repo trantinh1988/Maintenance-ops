@@ -8165,7 +8165,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         cache_ver = _get_from_schedules_cache_version()
         _year_slug = operating_year if operating_year else 'all'
         # g7: by_month/by_status chỉ đếm đợt có ngay_bat_dau thuộc operating_year
-        summary_cache_key = f"mo:dash_summary:v{cache_ver}:g10:{_year_slug}"
+        summary_cache_key = f"mo:dash_summary:v{cache_ver}:g11:{_year_slug}"
 
         _cache_ttl_param = request.query_params.get('cache_ttl')
         if _cache_ttl_param is not None:
@@ -8660,6 +8660,8 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             return None
 
         status_rank = {'planned': 0, 'in_progress': 1, 'done': 2}
+        # Trong một tháng: có hệ đang làm thì công trình là đang làm (khớp tab Đợt bảo trì).
+        month_status_rank = {'planned': 0, 'done': 1, 'in_progress': 2}
 
         # 6) Thống kê theo tháng — unique theo tên công trình trong từng tháng
         # Khớp Kế hoạch bảo trì: lọc theo tháng + năm của Ngày bắt đầu (ngay_bat_dau)
@@ -8676,7 +8678,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
             st = _norm_batch_status(b.get('trang_thai'))
             month_map = by_month_maps[d.month - 1]
             prev = month_map.get(key)
-            if prev is None or status_rank[st] > status_rank.get(prev, -1):
+            if prev is None or month_status_rank[st] > month_status_rank.get(prev, -1):
                 month_map[key] = st
 
         by_month = []

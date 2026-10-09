@@ -216,7 +216,16 @@ const IncidentsRepairsOverviewPage = () => {
     const params = new URLSearchParams()
     const oy = targetYear ?? year
     const om = targetMonth !== undefined ? targetMonth : month
-    if (status === 'planned' || status === 'in_progress') {
+    if (status === 'in_progress') {
+      params.set('tab', 'plan')
+      params.set('trang_thai', 'in_progress')
+      params.set('all_dots', '1')
+      if (oy) params.set('operating_year', String(oy))
+      if (om) params.set('month', String(om))
+      navigate(`/maintenance/projects?${params.toString()}`)
+      return
+    }
+    if (status === 'planned') {
       params.set('tab', 'overdue')
       if (oy) params.set('operating_year', String(oy))
       if (oy) params.set('overdue_year', String(oy))

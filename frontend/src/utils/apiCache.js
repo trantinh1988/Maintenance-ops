@@ -145,8 +145,8 @@ function normalizeDashboardSummaryParams(params = {}) {
 
 export function dashboardSummaryCacheKey(params = {}) {
   const norm = normalizeDashboardSummaryParams(params)
-  // v5: tới hạn đếm 1 lần mỗi công trình
-  return `v5:${DASHBOARD_SUMMARY_URL}?${JSON.stringify(norm)}`
+  // v6: Đang BT theo đợt đang làm trong tháng, không lấy từ quá hạn
+  return `v6:${DASHBOARD_SUMMARY_URL}?${JSON.stringify(norm)}`
 }
 
 /** Kiểm tra cache client còn hiệu lực — không gọi network. */
@@ -172,6 +172,7 @@ export function invalidateDashboardSummaryCache() {
   persistRemoveByPrefix('v3:' + DASHBOARD_SUMMARY_URL)
   persistRemoveByPrefix('v4:' + DASHBOARD_SUMMARY_URL)
   persistRemoveByPrefix('v5:' + DASHBOARD_SUMMARY_URL)
+  persistRemoveByPrefix('v6:' + DASHBOARD_SUMMARY_URL)
 }
 
 /**
