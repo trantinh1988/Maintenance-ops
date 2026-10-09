@@ -97,6 +97,33 @@ export const fetchPersonnelTasksPage = async (params) => {
   }
 }
 
+/** Bỏ khoảng ngày, trạng thái, đợt, người — để timeline thấy mọi đợt của công trình. */
+export const personnelTaskRoundParams = (params) => {
+  const next = { ...(params || {}) }
+  delete next.page
+  delete next.page_size
+  delete next.execution_date_after
+  delete next.execution_date_before
+  delete next.status
+  delete next.so_thu_tu_dot
+  delete next.leader
+  delete next.user
+  delete next.search
+  return next
+}
+
+/** Cùng bộ lọc với danh sách, lấy đủ các trang để gom theo công trình. */
+export const fetchAllPersonnelTasks = async (params) => {
+  const { page, page_size, ...rest } = params || {}
+  const data = await getAllPaginatedData('/personnel/tasks/', rest, {
+    pageSize: 100,
+    maxPages: 100,
+    skipConcurrencyQueue: true,
+  })
+  const results = (Array.isArray(data) ? data : []).filter((item) => !item.from_execution_plan)
+  return { results, total: results.length }
+}
+
 export const fetchPersonnelTasksFilterMeta = async (params) => {
   const { page, page_size, ordering, search, ...metaParams } = params || {}
   const response = await api.get('/personnel/tasks/filter-meta/', {

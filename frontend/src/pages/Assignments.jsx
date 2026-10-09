@@ -84,6 +84,8 @@ import {
   buildPersonnelTaskListParams,
   buildDefaultMaintenanceDateRange,
   fetchPersonnelTasksPage,
+  fetchAllPersonnelTasks,
+  personnelTaskRoundParams,
   fetchPersonnelTasksFilterMeta,
   fetchPersonnelTasksForExport,
   checkMaintenanceDuplicate,
@@ -96,6 +98,7 @@ import DispatchTableCard from '../components/workDispatch/DispatchTableCard'
 import { useModulePermission } from '../hooks/useModulePermission'
 import useIsMobile from '../hooks/useIsMobile'
 import AssignmentsMobileList from './assignments/components/mobile/AssignmentsMobileList'
+import MaintenanceWorkBoard, { MaintenanceViewSwitch } from './assignments/components/MaintenanceWorkBoard'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
 import './assignments/assignmentsPage.css'
 import './Maintenance/maintenance.css'
@@ -199,6 +202,9 @@ const Assignments = () => {
     current: 1,
     pageSize: 10,
   })
+  const [maintenanceView, setMaintenanceView] = useState('board')
+  const [boardPage, setBoardPage] = useState({ current: 1, pageSize: 6 })
+  const [boardRounds, setBoardRounds] = useState([])
   const [filterVisible, setFilterVisible] = useState(false)
   const [sortState, setSortState] = useState({
     // Không chọn cột sort mặc định (bỏ mũi tên);
@@ -263,18 +269,29 @@ const Assignments = () => {
   }), [filters, activeOperatingYear])
 
   useEffect(() => {
+    if (isMaintenancePage && maintenanceView === 'board') return undefined
     const filtersChanged = filtersKeyRef.current !== filtersKey
     filtersKeyRef.current = filtersKey
     if (filtersChanged && pagination.current !== 1) {
       setPagination((prev) => ({ ...prev, current: 1 }))
-      return
+      return undefined
     }
     fetchAssignments({
       page: filtersChanged ? 1 : pagination.current,
       pageSize: pagination.pageSize,
+      scope: 'page',
     })
+    return undefined
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchAssignments closes over latest filters/sort
-  }, [filtersKey, pagination.current, pagination.pageSize, sortState.field, sortState.order])
+  }, [filtersKey, pagination.current, pagination.pageSize, sortState.field, sortState.order, isMaintenancePage, maintenanceView])
+
+  useEffect(() => {
+    if (!isMaintenancePage || maintenanceView !== 'board') return undefined
+    setBoardPage((prev) => (prev.current === 1 ? prev : { ...prev, current: 1 }))
+    fetchAssignments({ scope: 'all' })
+    return undefined
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchAssignments closes over latest filters
+  }, [filtersKey, isMaintenancePage, maintenanceView])
 
   useEffect(() => {
     if (!isMaintenancePage) {
@@ -323,7 +340,7 @@ const Assignments = () => {
       .catch(() => {})
   }, [modalVisible, editingAssignment?.id, editingAssignment?.building, isMaintenancePage])
 
-  const fetchAssignments = async ({ page, pageSize } = {}) => {
+  const fetchAssignments = async ({ page, pageSize, scope } = {}) => {
     const fetchId = assignmentsFetchIdRef.current + 1
     assignmentsFetchIdRef.current = fetchId
 
@@ -339,17 +356,39 @@ const Assignments = () => {
         page,
         pageSize,
       })
-      const { results, total } = await fetchPersonnelTasksPage(params)
+      const loadAll = scope === 'all' || (scope !== 'page' && isMaintenancePage && maintenanceView === 'board')
+      const { results, total } = loadAll
+        ? await fetchAllPersonnelTasks(params)
+        : await fetchPersonnelTasksPage(params)
+      let roundResults = results
+      if (loadAll) {
+        const roundParams = personnelTaskRoundParams(params)
+        const narrowed = Boolean(
+          params.execution_date_after
+          || params.execution_date_before
+          || params.status
+          || params.so_thu_tu_dot
+          || params.leader
+          || params.user
+          || params.search
+        )
+        if (narrowed) {
+          const rounds = await fetchAllPersonnelTasks(roundParams)
+          roundResults = rounds.results
+        }
+      }
 
       if (isStale()) return
 
       setAssignments(results)
       setListTotal(total)
+      if (loadAll) setBoardRounds(roundResults)
     } catch (error) {
       if (isStale()) return
       message.error('Lỗi khi tải danh sách phân công')
       setAssignments([])
       setListTotal(0)
+      setBoardRounds([])
     } finally {
       if (!isStale()) {
         setLoading(false)
@@ -642,34 +681,49 @@ const Assignments = () => {
     }
   }
 
-  const handleComplete = async (record) => {
-    if (!record?.id) return
-    if (record.status !== 'in_progress' && record.status !== 'active') return
-    try {
+  const handleComplete = async (recordOrList) => {
+    const list = (Array.isArray(recordOrList) ? recordOrList : [recordOrList]).filter(
+      (record) => record?.id && (record.status === 'in_progress' || record.status === 'active'),
+    )
+    if (!list.length) return
+    const endDate = dayjs().format('YYYY-MM-DDTHH:mm:ss')
+    const results = await Promise.allSettled(list.map((record) => {
       const incidentId =
         record.incident_id
         || (typeof record.incident === 'object' ? record.incident?.id : record.incident)
       const payload = {
         status: 'completed',
-        end_date: dayjs().format('YYYY-MM-DDTHH:mm:ss'),
+        end_date: endDate,
       }
       if (incidentId) payload.incident_id = incidentId
-      await api.patch(`/personnel/tasks/${record.id}/`, payload)
+      return api.patch(`/personnel/tasks/${record.id}/`, payload)
+    }))
+    const failed = results.filter((item) => item.status === 'rejected')
+    const done = results.length - failed.length
+    if (done > 0 && failed.length === 0) {
       message.success(
-        isMaintenancePage
-          ? 'Đã xác nhận hoàn thành công việc bảo trì'
-          : 'Đã xác nhận hoàn thành công việc sự cố'
+        list.length > 1
+          ? `Đã xác nhận hoàn thành ${done} công việc bảo trì`
+          : (isMaintenancePage
+            ? 'Đã xác nhận hoàn thành công việc bảo trì'
+            : 'Đã xác nhận hoàn thành công việc sự cố')
       )
       fetchAssignments()
-    } catch (error) {
-      const errorDetail =
-        error.response?.data?.detail ||
-        (typeof error.response?.data === 'string'
-          ? error.response.data
-          : JSON.stringify(error.response?.data)) ||
-        'Lỗi không xác định'
-      message.error(`Lỗi khi xác nhận hoàn thành: ${errorDetail}`)
+      return
     }
+    if (done > 0) {
+      message.warning(`Đã hoàn thành ${done}/${results.length} công việc. ${failed.length} việc chưa cập nhật được.`)
+      fetchAssignments()
+      return
+    }
+    const error = failed[0]?.reason
+    const errorDetail =
+      error?.response?.data?.detail ||
+      (typeof error?.response?.data === 'string'
+        ? error.response.data
+        : JSON.stringify(error?.response?.data)) ||
+      'Lỗi không xác định'
+    message.error(`Lỗi khi xác nhận hoàn thành: ${errorDetail}`)
   }
 
   const handleView = (record) => {
@@ -1243,9 +1297,12 @@ const Assignments = () => {
     return `#${index + 1} ${building}${system}${dot}`
   }
 
-  const handleExportExcel = async ({ includeDailyDetail = false } = {}) => {
-    const exportData = await loadExportAssignments()
-    if (!exportData) return
+  const handleExportExcel = async ({ includeDailyDetail = false, presetData = null, buildingName = '' } = {}) => {
+    const exportData = presetData || await loadExportAssignments()
+    if (!exportData?.length) {
+      if (presetData) message.warning('Không có dữ liệu để xuất')
+      return
+    }
 
     try {
       const headers = getListExportHeaders()
@@ -1263,6 +1320,7 @@ const Assignments = () => {
         title,
         exportDate,
         summaryLines: [
+          buildingName ? `Công trình: ${buildingName}` : null,
           `Số bản ghi: ${summary.recordCount}`,
           `Tổng ngày công: ${summary.totalPersonDays}`,
           includeDailyDetail ? 'Có kèm chi tiết ngày công' : null,
@@ -1297,9 +1355,12 @@ const Assignments = () => {
       .join('')
   }
 
-  const handleExportPDF = async ({ includeDailyDetail = false } = {}) => {
-    const exportData = await loadExportAssignments()
-    if (!exportData) return
+  const handleExportPDF = async ({ includeDailyDetail = false, presetData = null, buildingName = '' } = {}) => {
+    const exportData = presetData || await loadExportAssignments()
+    if (!exportData?.length) {
+      if (presetData) message.warning('Không có dữ liệu để xuất')
+      return
+    }
 
     try {
       const { title } = getListExportMeta()
@@ -1323,6 +1384,7 @@ const Assignments = () => {
         headerHtml,
         metaItems: [
           { label: 'Loại báo cáo', value: isMaintenancePage ? 'Bảo trì' : 'Phân công' },
+          ...(buildingName ? [{ label: 'Công trình', value: buildingName }] : []),
           { label: 'Ngày xuất', value: exportDate },
           ...(includeDailyDetail ? [{ label: 'Tùy chọn', value: 'Kèm chi tiết ngày công' }] : []),
         ],
@@ -1422,6 +1484,16 @@ const Assignments = () => {
       message.error('Lỗi khi xuất file Excel')
       console.error(error)
     }
+  }
+
+  const handleExportBuilding = async (type, records, buildingName) => {
+    const rows = (records || []).filter((item) => item?.id != null)
+    if (!rows.length) {
+      message.warning('Không có dữ liệu để xuất')
+      return
+    }
+    if (type === 'excel') await handleExportExcel({ presetData: rows, buildingName })
+    else await handleExportPDF({ presetData: rows, buildingName })
   }
 
   const handleConfirmExportOptions = async ({ includeDailyDetail }) => {
@@ -2038,8 +2110,48 @@ const Assignments = () => {
       </Card>
       )}
 
+      {isMaintenancePage && (
+        <div className="mwb-switch-row">
+          <MaintenanceViewSwitch value={maintenanceView} onChange={setMaintenanceView} />
+          <span className="mwb-switch-hint">
+            {maintenanceView === 'board'
+              ? 'Công trình đang bảo trì nằm trên. Mở dòng để xem đủ các đợt — đợt đã bảo trì trước có màu tím.'
+              : 'Danh sách đầy đủ theo bộ lọc hiện tại.'}
+          </span>
+        </div>
+      )}
+
       {/* Table / Mobile list */}
-      {showMobileList ? (
+      {isMaintenancePage && maintenanceView === 'board' ? (
+        <Card
+          className="fade-in glass assignments-table-card mwb-card"
+          style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
+        >
+          <Spin spinning={loading}>
+            <MaintenanceWorkBoard
+              items={sortedAssignments}
+              rounds={boardRounds}
+              loading={loading}
+              page={boardPage.current}
+              pageSize={boardPage.pageSize}
+              onPageChange={(nextPage, nextSize) => {
+                setBoardPage({
+                  current: nextPage,
+                  pageSize: nextSize || boardPage.pageSize,
+                })
+              }}
+              compact={isMobile}
+              canEdit={canEdit}
+              canDelete={canDelete}
+              onView={handleView}
+              onEdit={handleEdit}
+              onComplete={handleComplete}
+              onDelete={handleDelete}
+              onExportBuilding={handleExportBuilding}
+            />
+          </Spin>
+        </Card>
+      ) : showMobileList ? (
         <>
           <Spin spinning={loading}>
             <AssignmentsMobileList

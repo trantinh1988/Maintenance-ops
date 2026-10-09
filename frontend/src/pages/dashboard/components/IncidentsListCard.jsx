@@ -39,11 +39,16 @@ const IncidentsListCard = ({ items = [], loading, onItemClick }) => {
           renderItem={(item) => {
             const createdAt = item?.created_at || item?.reported_at || null
             const { borderColor } = getScheduleTaskStatusDisplay('incident', item.status)
+            const blink = item.status === 'open'
+              ? 'open'
+              : item.status === 'pending' || item.status === 'transferred'
+                ? 'pending'
+                : null
             return (
               <List.Item
-                className="dashboard-list-item"
+                className={`dashboard-list-item${blink ? ` dashboard-incident-blink--${blink}` : ''}`}
                 style={{
-                  borderLeft: `4px solid ${borderColor}`,
+                  borderLeft: blink ? undefined : `4px solid ${borderColor}`,
                   background: `linear-gradient(90deg, ${borderColor}08 0%, #fff 100%)`,
                 }}
                 onClick={() => onItemClick?.(item.id)}

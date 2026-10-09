@@ -60,6 +60,7 @@ import IncidentFormDrawer from './components/IncidentFormDrawer'
 import IncidentDetailDrawer from './components/IncidentDetailDrawer'
 import IncidentTransferModal from './components/IncidentTransferModal'
 import IncidentsMobileList from './components/mobile/IncidentsMobileList'
+import IncidentWorkBoard, { IncidentViewSwitch } from './components/IncidentWorkBoard'
 import { useIncidentLookups } from './hooks/useIncidentLookups'
 import { useIncidentKpi } from './hooks/useIncidentKpi'
 import {
@@ -116,6 +117,12 @@ const IncidentsPage = () => {
   const [filters, setFilters] = useState(() => parseIncidentFiltersFromSearchParams(searchParams))
   const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
   const [totalCount, setTotalCount] = useState(0)
+  const [incidentView, setIncidentView] = useState('board')
+  const [boardItems, setBoardItems] = useState([])
+  const [boardRounds, setBoardRounds] = useState([])
+  const [boardPage, setBoardPage] = useState({ current: 1, pageSize: 6 })
+  const [boardLoading, setBoardLoading] = useState(false)
+  const [boardTick, setBoardTick] = useState(0)
   const incidentsFetchingRef = useRef(false)
   const pendingFetchRef = useRef(null)
   const bypassCacheOnceRef = useRef(false)
@@ -177,6 +184,16 @@ const IncidentsPage = () => {
       return getBuildingsByCategory(tree, f.category).map((b) => b.id)
     }
     return []
+  }
+
+  const fetchIncidentPages = async (params) => {
+    const { page, page_size, ...rest } = params || {}
+    const data = await getAllPaginatedData('/incidents', rest, {
+      pageSize: 50,
+      maxPages: 80,
+      skipConcurrencyQueue: true,
+    })
+    return Array.isArray(data) ? data : []
   }
 
   const buildIncidentParams = (page, pageSize, bypassCache = false) => {
@@ -258,6 +275,7 @@ const IncidentsPage = () => {
   /** Làm mới danh sách ngay sau tạo/sửa/xóa/chuyển — bỏ cache server */
   const refreshIncidentsList = (page = 1) => {
     bypassCacheOnceRef.current = true
+    setBoardTick((n) => n + 1)
     setPagination((p) => ({ ...p, current: page }))
     return fetchIncidents(true, page, pagination.pageSize, true)
   }
@@ -276,6 +294,48 @@ const IncidentsPage = () => {
     fetchIncidents(true, 1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, activeOperatingYear])
+
+  useEffect(() => {
+    if (incidentView !== 'board') return undefined
+    let cancelled = false
+    const loadBoard = async () => {
+      setBoardLoading(true)
+      try {
+        const params = buildIncidentParams(1, 50, true)
+        const visible = await fetchIncidentPages(params)
+        const narrowed = Boolean(
+          params.status || params.start_date || params.end_date || params.search || params.priority
+        )
+        let rounds = visible
+        if (narrowed) {
+          const roundParams = { ...params }
+          delete roundParams.status
+          delete roundParams.start_date
+          delete roundParams.end_date
+          delete roundParams.search
+          delete roundParams.priority
+          delete roundParams.page
+          delete roundParams.page_size
+          rounds = await fetchIncidentPages(roundParams)
+        }
+        if (cancelled) return
+        setBoardItems(visible)
+        setBoardRounds(rounds)
+        setBoardPage((prev) => (prev.current === 1 ? prev : { ...prev, current: 1 }))
+      } catch (error) {
+        if (cancelled) return
+        console.error(error)
+        message.error('Lỗi khi tải danh sách sự cố')
+        setBoardItems([])
+        setBoardRounds([])
+      } finally {
+        if (!cancelled) setBoardLoading(false)
+      }
+    }
+    loadBoard()
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters, activeOperatingYear, incidentView, boardTick])
 
   useEffect(() => {
     setFilters((prev) => mergeIncidentFiltersFromSearchParams(prev, searchParams))
@@ -595,6 +655,34 @@ const IncidentsPage = () => {
     setFormOpen(true)
   }
 
+  const handleQuickResolveMany = async (records) => {
+    const list = (records || []).filter((item) => item?.id && item.status === 'in_progress')
+    if (!list.length) {
+      message.warning('Chỉ xác nhận được sự cố đang xử lý')
+      return
+    }
+    const results = await Promise.allSettled(list.map((incident) => api.post(`/incidents/${incident.id}/complete/`, {
+      status: 'resolved',
+      solution: incident.solution || 'Đã xử lý',
+      set_execution_end_now: true,
+    })))
+    const failed = results.filter((item) => item.status === 'rejected')
+    const done = results.length - failed.length
+    if (done > 0 && failed.length === 0) {
+      message.success(done > 1 ? `Đã xác nhận xử lý xong ${done} sự cố` : 'Đã xác nhận xử lý xong')
+    } else if (done > 0) {
+      message.warning(`Đã xử lý ${done}/${results.length} sự cố. ${failed.length} sự cố chưa cập nhật được.`)
+    } else {
+      message.error(getApiErrorMessage(failed[0]?.reason, 'Lỗi khi xác nhận đã xử lý'))
+    }
+    if (done > 0) {
+      try { reportsCacheManager.clear() } catch (_) {}
+      bypassCacheOnceRef.current = true
+      await refreshIncidentsList(pagination.current)
+      refreshKpi()
+    }
+  }
+
   const handleDelete = async (incidentId) => {
     try {
       await api.delete(`/incidents/${incidentId}/`)
@@ -760,6 +848,21 @@ const IncidentsPage = () => {
     delete base.page
     delete base.page_size
     return getAllPaginatedData('/incidents', base)
+  }
+
+  const handleExportBuilding = async (type, records, buildingName) => {
+    const rows = (records || []).filter((item) => item?.id != null)
+    if (!rows.length) {
+      message.warning('Không có dữ liệu để xuất')
+      return
+    }
+    const filterLabels = resolveIncidentFilterLabels({
+      filters,
+      operatingYear: activeOperatingYear,
+      buildingNames: buildingName ? [buildingName] : [],
+    })
+    if (type === 'excel') await exportIncidentsListExcel(rows, { filterLabels })
+    else await exportIncidentsListPdf(rows, { filterLabels })
   }
 
   const handleExportIncidents = async (type) => {
@@ -972,6 +1075,15 @@ const IncidentsPage = () => {
           onSelectStatus={handleSelectStatus}
         />
 
+        <div className="iwb-switch-row">
+          <IncidentViewSwitch value={incidentView} onChange={setIncidentView} />
+          <span className="iwb-switch-hint">
+            {incidentView === 'board'
+              ? 'Công trình đang xử lý nằm trên. Mở dòng để xem đủ phiếu — phiếu đã xử lý trước có màu tím.'
+              : 'Danh sách đầy đủ theo bộ lọc hiện tại.'}
+          </span>
+        </div>
+
         {isMobile ? (
           <>
             <div className="mnt-m-toolbar">
@@ -1068,18 +1180,44 @@ const IncidentsPage = () => {
               </div>
             </MaintenanceFilterDrawer>
 
-            <Spin spinning={loading}>
-              <IncidentsMobileList
-                items={incidents}
-                canEdit={canEdit}
-                canDelete={canDelete}
-                onView={handleViewDetail}
-                onEdit={handleEdit}
-                onDelete={handleDelete}
-                onQuickResolve={handleQuickResolve}
-              />
-            </Spin>
-            {paginationBar}
+            {incidentView === 'board' ? (
+              <Spin spinning={boardLoading}>
+                <IncidentWorkBoard
+                  items={boardItems}
+                  rounds={boardRounds}
+                  loading={boardLoading}
+                  page={boardPage.current}
+                  pageSize={boardPage.pageSize}
+                  onPageChange={(nextPage, nextSize) => {
+                    setBoardPage({ current: nextPage, pageSize: nextSize || boardPage.pageSize })
+                  }}
+                  compact
+                  canEdit={canEdit}
+                  canDelete={canDelete}
+                  onView={handleViewDetail}
+                  onEdit={handleEdit}
+                  onDelete={handleDelete}
+                  onResolve={handleQuickResolve}
+                  onResolveAll={handleQuickResolveMany}
+                  onExportBuilding={handleExportBuilding}
+                />
+              </Spin>
+            ) : (
+              <>
+                <Spin spinning={loading}>
+                  <IncidentsMobileList
+                    items={incidents}
+                    canEdit={canEdit}
+                    canDelete={canDelete}
+                    onView={handleViewDetail}
+                    onEdit={handleEdit}
+                    onDelete={handleDelete}
+                    onQuickResolve={handleQuickResolve}
+                  />
+                </Spin>
+                {paginationBar}
+              </>
+            )}
           </>
         ) : (
           <>
@@ -1161,22 +1299,47 @@ const IncidentsPage = () => {
               onReset={handleResetFilters}
             />
 
-            <Table
-              className="incidents-page-table"
-              columns={columns}
-              dataSource={incidents}
-              rowKey="id"
-              loading={loading}
-              sticky={{ offsetHeader: 64 }}
-              pagination={false}
-              tableLayout="fixed"
-              scroll={{ x: 1120 }}
-              onRow={(record) => ({
-                onClick: () => handleViewDetail(record),
-              })}
-              locale={{ emptyText: <Empty description="Không có dữ liệu sự cố" /> }}
-            />
-            {paginationBar}
+            {incidentView === 'board' ? (
+              <Spin spinning={boardLoading}>
+                <IncidentWorkBoard
+                  items={boardItems}
+                  rounds={boardRounds}
+                  loading={boardLoading}
+                  page={boardPage.current}
+                  pageSize={boardPage.pageSize}
+                  onPageChange={(nextPage, nextSize) => {
+                    setBoardPage({ current: nextPage, pageSize: nextSize || boardPage.pageSize })
+                  }}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
+                  onView={handleViewDetail}
+                  onEdit={handleEdit}
+                  onDelete={handleDelete}
+                  onResolve={handleQuickResolve}
+                  onResolveAll={handleQuickResolveMany}
+                  onExportBuilding={handleExportBuilding}
+                />
+              </Spin>
+            ) : (
+              <>
+                <Table
+                  className="incidents-page-table"
+                  columns={columns}
+                  dataSource={incidents}
+                  rowKey="id"
+                  loading={loading}
+                  sticky={{ offsetHeader: 64 }}
+                  pagination={false}
+                  tableLayout="fixed"
+                  scroll={{ x: 1120 }}
+                  onRow={(record) => ({
+                    onClick: () => handleViewDetail(record),
+                  })}
+                  locale={{ emptyText: <Empty description="Không có dữ liệu sự cố" /> }}
+                />
+                {paginationBar}
+              </>
+            )}
           </>
         )}
       </Card>
