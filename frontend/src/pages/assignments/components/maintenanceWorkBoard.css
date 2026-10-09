@@ -371,6 +371,27 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.mwb--vertical .mwb-spotlight {
+  width: calc(100% - 22px);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.mwb--vertical .mwb-chip,
+.mwb--vertical .mwb-spot-meta {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.mwb--vertical .mwb-spot-meta {
+  flex: 1 0 100%;
+  min-width: 0;
+  white-space: normal;
+}
+
 .mwb--vertical .mwb-head-side {
   justify-self: end;
   justify-content: flex-end;

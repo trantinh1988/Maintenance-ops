@@ -980,10 +980,11 @@ const MaintenanceHistory = () => {
   const renderHistoryTimeline = () => (
     <div className="history-tl-wrap">
       <div className="history-tl-picker-row">
-        <div className="history-tl-picker">
+        <div className="history-tl-picker history-tl-picker--building">
           <span className="history-tl-picker-label">Công trình</span>
           <Select
             className="history-tl-building-select"
+            style={{ width: '100%' }}
             placeholder="Chọn công trình để xem lịch sử"
             allowClear
             showSearch

@@ -85,6 +85,29 @@ import {
 import './incidents.css'
 import '../Maintenance/maintenance.css'
 
+const mergeIncidentRows = (first = [], extra = []) => {
+  const byId = new Map()
+  ;[...first, ...extra].forEach((item) => {
+    if (item?.id != null) byId.set(item.id, item)
+  })
+  return Array.from(byId.values())
+}
+
+const mapWithLimit = async (items, limit, worker) => {
+  const out = new Array(items.length)
+  let cursor = 0
+  const run = async () => {
+    while (cursor < items.length) {
+      const index = cursor
+      cursor += 1
+      out[index] = await worker(items[index], index)
+    }
+  }
+  const workers = Math.min(limit, items.length)
+  await Promise.all(Array.from({ length: workers }, () => run()))
+  return out
+}
+
 const getStoredOperatingYear = () => {
   try {
     const v = parseInt(localStorage.getItem(OPERATING_YEAR_STORAGE_KEY), 10)
@@ -186,14 +209,55 @@ const IncidentsPage = () => {
     return []
   }
 
-  const fetchIncidentPages = async (params) => {
-    const { page, page_size, ...rest } = params || {}
-    const data = await getAllPaginatedData('/incidents', rest, {
-      pageSize: 50,
-      maxPages: 80,
+  const fetchIncidentBoardPage = async (params, page) => {
+    const response = await api.get('/incidents', {
+      params: { ...params, page, page_size: 50 },
+      timeout: 30000,
       skipConcurrencyQueue: true,
     })
-    return Array.isArray(data) ? data : []
+    return parsePaginatedList(response)
+  }
+
+  /** Trang đầu hiện ngay; các trang sau chạy song song, tối đa 4 request một lúc. */
+  const fetchIncidentBoardPages = async (params, { isCancelled, onFirstPage } = {}) => {
+    const { page, page_size, ...rest } = params || {}
+    const first = await fetchIncidentBoardPage(rest, 1)
+    if (isCancelled?.()) return first.results
+    onFirstPage?.(first.results)
+    const pageSize = 50
+    if (!first.count || first.results.length >= first.count) return first.results
+    const pageCount = Math.min(80, Math.ceil(first.count / pageSize))
+    const pages = []
+    for (let nextPage = 2; nextPage <= pageCount; nextPage += 1) pages.push(nextPage)
+    const restPages = await mapWithLimit(pages, 4, async (nextPage) => {
+      if (isCancelled?.()) return []
+      try {
+        const data = await fetchIncidentBoardPage(rest, nextPage)
+        return data.results
+      } catch (error) {
+        console.error(error)
+        return []
+      }
+    })
+    return mergeIncidentRows(first.results, restPages.flat())
+  }
+
+  const fetchIncidentsForBuildings = async (params, buildingIds, isCancelled) => {
+    const ids = [...new Set(
+      (buildingIds || []).map((id) => Number(id)).filter((id) => Number.isFinite(id)),
+    )]
+    if (!ids.length) return []
+    const chunks = []
+    for (let index = 0; index < ids.length; index += 40) {
+      chunks.push(ids.slice(index, index + 40))
+    }
+    const pages = await mapWithLimit(chunks, 2, (chunk) => (
+      fetchIncidentBoardPages(
+        { ...params, building_ids: chunk.join(',') },
+        { isCancelled },
+      )
+    ))
+    return mergeIncidentRows([], pages.flat())
   }
 
   const buildIncidentParams = (page, pageSize, bypassCache = false) => {
@@ -302,12 +366,27 @@ const IncidentsPage = () => {
       setBoardLoading(true)
       try {
         const params = buildIncidentParams(1, 50, true)
-        const visible = await fetchIncidentPages(params)
+        const visible = await fetchIncidentBoardPages(params, {
+          isCancelled: () => cancelled,
+          onFirstPage: (rows) => {
+            if (cancelled) return
+            setBoardItems(rows)
+            setBoardRounds(rows)
+            setBoardLoading(false)
+            setBoardPage((prev) => (prev.current === 1 ? prev : { ...prev, current: 1 }))
+          },
+        })
+        if (cancelled) return
+        setBoardItems(visible)
+        setBoardRounds(visible)
+        setBoardLoading(false)
         const narrowed = Boolean(
           params.status || params.start_date || params.end_date || params.search || params.priority
         )
-        let rounds = visible
-        if (narrowed) {
+        const buildingIds = [...new Set(
+          visible.map((item) => item?.building).filter((id) => id != null),
+        )]
+        if (narrowed && buildingIds.length) {
           const roundParams = { ...params }
           delete roundParams.status
           delete roundParams.start_date
@@ -316,12 +395,15 @@ const IncidentsPage = () => {
           delete roundParams.priority
           delete roundParams.page
           delete roundParams.page_size
-          rounds = await fetchIncidentPages(roundParams)
+          delete roundParams.building_ids
+          try {
+            const rounds = await fetchIncidentsForBuildings(roundParams, buildingIds, () => cancelled)
+            if (cancelled) return
+            if (rounds.length) setBoardRounds(rounds)
+          } catch (roundError) {
+            if (!cancelled) console.error(roundError)
+          }
         }
-        if (cancelled) return
-        setBoardItems(visible)
-        setBoardRounds(rounds)
-        setBoardPage((prev) => (prev.current === 1 ? prev : { ...prev, current: 1 }))
       } catch (error) {
         if (cancelled) return
         console.error(error)
@@ -1047,6 +1129,7 @@ const IncidentsPage = () => {
   }, [filters])
 
   const reloadList = () => {
+    setBoardTick((n) => n + 1)
     fetchIncidents(true, pagination.current, pagination.pageSize, true)
     refreshKpi()
   }

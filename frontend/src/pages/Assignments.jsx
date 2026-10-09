@@ -1248,15 +1248,29 @@ const Assignments = () => {
 
   const ensureAssignmentStaffingForExport = async (assignment) => {
     if (!assignment?.id) return assignment
-    if (assignment.daily_staffing?.staffing_summary || (assignment.daily_staffing?.days || []).length) {
-      return assignment
-    }
     try {
       const response = await api.get(`/personnel/tasks/${assignment.id}/daily-staffing/`)
       return mergeDailyStaffingPayload(assignment, response?.data)
     } catch {
       return assignment
     }
+  }
+
+  /** Báo cáo dùng cùng lịch ngày công với màn Chi tiết, không ước tính theo cả khoảng ngày. */
+  const hydrateExportStaffing = async (records) => {
+    const list = records || []
+    const pending = list.filter((item) => item?.id != null)
+    if (!pending.length) return list
+    const byId = new Map()
+    const chunkSize = 6
+    for (let index = 0; index < pending.length; index += chunkSize) {
+      const chunk = pending.slice(index, index + chunkSize)
+      const enriched = await Promise.all(chunk.map((item) => ensureAssignmentStaffingForExport(item)))
+      enriched.forEach((item) => {
+        if (item?.id != null) byId.set(item.id, item)
+      })
+    }
+    return list.map((item) => byId.get(item.id) || item)
   }
 
   const loadExportAssignments = async () => {
@@ -1310,10 +1324,18 @@ const Assignments = () => {
   }
 
   const handleExportExcel = async ({ includeDailyDetail = false, presetData = null, buildingName = '' } = {}) => {
-    const exportData = presetData || await loadExportAssignments()
-    if (!exportData?.length) {
+    const loaded = presetData || await loadExportAssignments()
+    if (!loaded?.length) {
       if (presetData) message.warning('Không có dữ liệu để xuất')
       return
+    }
+
+    const hide = message.loading('Đang tính ngày công...', 0)
+    let exportData = loaded
+    try {
+      exportData = await hydrateExportStaffing(loaded)
+    } finally {
+      hide()
     }
 
     try {
@@ -1357,7 +1379,7 @@ const Assignments = () => {
       .map((row) => {
         const cells = row
           .map((cell, idx) => {
-            const isNum = idx === 0 || String(cell).match(/^\d+\*?$/) || String(cell).match(/^\d+–\d+$/)
+            const isNum = idx === 0 || String(cell).match(/^\d+(?:[.,]\d+)?\*?$/) || String(cell).match(/^\d+–\d+$/)
             const cls = idx === 0 ? 'stt num' : isNum ? 'num' : ''
             return `<td class="${cls}">${escapeHtml(cell)}</td>`
           })
@@ -1368,10 +1390,18 @@ const Assignments = () => {
   }
 
   const handleExportPDF = async ({ includeDailyDetail = false, presetData = null, buildingName = '' } = {}) => {
-    const exportData = presetData || await loadExportAssignments()
-    if (!exportData?.length) {
+    const loaded = presetData || await loadExportAssignments()
+    if (!loaded?.length) {
       if (presetData) message.warning('Không có dữ liệu để xuất')
       return
+    }
+
+    const hide = message.loading('Đang tính ngày công...', 0)
+    let exportData = loaded
+    try {
+      exportData = await hydrateExportStaffing(loaded)
+    } finally {
+      hide()
     }
 
     try {

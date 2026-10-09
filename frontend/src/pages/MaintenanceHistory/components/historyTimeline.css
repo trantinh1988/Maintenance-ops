@@ -13,9 +13,15 @@
 .history-tl-picker {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 6px;
   margin-bottom: 0;
+}
+
+.history-tl-picker--building {
+  flex: 1 1 680px;
+  width: min(680px, 100%);
+  max-width: 100%;
 }
 
 .history-tl-contract-select {
@@ -31,7 +37,7 @@
 }
 
 .history-tl-building-select {
-  width: min(480px, 100%);
+  width: 100%;
 }
 
 .history-tl-summary {
