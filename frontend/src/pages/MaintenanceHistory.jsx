@@ -23,6 +23,7 @@ import {
   Upload,
   Divider,
   Statistic,
+  Table,
 } from 'antd'
 import {
   SearchOutlined,
@@ -48,6 +49,7 @@ import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useAuthStore } from '../store/authStore'
 import { useModulePermission } from '../hooks/useModulePermission'
+import { formatNameWithShift, formatPersonDaysNumber } from './assignments/staffingUtils'
 import useIsMobile from '../hooks/useIsMobile'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
 import HistoryBuildingTimeline, {
@@ -59,6 +61,69 @@ import { flattenBuildingsFromTree, useBuildingsTree, useSystemTypes } from './Ma
 import * as MaintenanceUtils from './Maintenance/utils'
 
 const { RangePicker } = DatePicker
+
+const HistoryWorkdayList = ({ detail, formatDate }) => {
+  const days = Array.isArray(detail?.daily_staffing?.days) ? detail.daily_staffing.days : []
+  const total = detail?.daily_staffing?.staffing_summary?.total_person_days
+  const roundLabel = detail?.so_thu_tu_dot ? `Đợt ${detail.so_thu_tu_dot}` : 'Đợt này'
+  const place = [detail?.building_name, detail?.system_type_name, roundLabel].filter(Boolean).join(' · ')
+
+  return (
+    <div style={{ marginBottom: 24 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, marginBottom: 12 }}>
+        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Ngày công</h3>
+        {place ? <span style={{ color: 'rgba(0,0,0,0.45)' }}>{place}</span> : null}
+        {days.length > 0 ? (
+          <Tag color="blue">{formatPersonDaysNumber(total)} ngày công</Tag>
+        ) : null}
+      </div>
+      {days.length > 0 ? (
+        <Table
+          size="small"
+          pagination={false}
+          rowKey="work_date"
+          dataSource={days}
+          columns={[
+            {
+              title: 'Ngày',
+              dataIndex: 'work_date',
+              width: 130,
+              render: (value) => formatDate(value),
+            },
+            {
+              title: 'Nhân sự',
+              dataIndex: 'assignments',
+              render: (assignments) => {
+                const people = Array.isArray(assignments) ? assignments : []
+                if (!people.length) return '-'
+                return (
+                  <Space wrap size={[4, 4]}>
+                    {people.map((person) => (
+                      <Tag key={`${person.user_id}-${person.shift || 'full'}`}>
+                        {formatNameWithShift(person.name, person.shift)}
+                      </Tag>
+                    ))}
+                  </Space>
+                )
+              },
+            },
+            {
+              title: 'Ngày công',
+              dataIndex: 'person_days',
+              width: 110,
+              align: 'right',
+              render: (value) => formatPersonDaysNumber(value),
+            },
+          ]}
+        />
+      ) : (
+        <Card>
+          <span style={{ color: '#999' }}>Chưa có lịch ngày công cho đợt này</span>
+        </Card>
+      )}
+    </div>
+  )
+}
 
 const recordMatchesContract = (record, period) => {
   if (!period) return true
@@ -341,7 +406,7 @@ const MaintenanceHistory = () => {
   const fetchHistoryDetail = async (historyId) => {
     const cacheKey = String(historyId)
     const cached = detailCacheRef.current[cacheKey]
-    if (cached) {
+    if (cached?.daily_staffing) {
       setHistoryDetail(cached)
       return cached
     }
@@ -1532,6 +1597,8 @@ const MaintenanceHistory = () => {
                 )}
               </Descriptions.Item>
             </Descriptions>
+
+            <HistoryWorkdayList detail={historyDetail} formatDate={formatDate} />
 
             {/* Đề xuất Section */}
             <div style={{ marginBottom: 24 }}>

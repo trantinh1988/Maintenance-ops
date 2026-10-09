@@ -10379,7 +10379,8 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                 'building', 'building__parent', 'system_type', 'leader'
             ).prefetch_related(
                 'assignments__user',
-                'work_logs__user'
+                'work_logs__user',
+                'daily_staffing__user',
             ).first()
             
             if not task:
@@ -10451,6 +10452,12 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                         else:
                             trang_thai = 'on_time'
             
+            from app.services.personnel_task_daily_staffing import serialize_daily_staffing_compact
+            daily_staffing = serialize_daily_staffing_compact(
+                task,
+                rows=list(task.daily_staffing.all()),
+            )
+
             data = {
                 'id': task.id,
                 'personnel_task_id': task.id,
@@ -10479,6 +10486,7 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                 'work_description': task.description,
                 'phuong_an_khac_phuc': task.phuong_an_khac_phuc,
                 'work_logs': work_logs,
+                'daily_staffing': daily_staffing,
                 'created_at': task.created_at,
                 'updated_at': task.updated_at,
             }
