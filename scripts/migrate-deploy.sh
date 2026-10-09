@@ -4,10 +4,12 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-COMPOSE="$ROOT/scripts/compose.sh"
+compose() {
+  sh "$ROOT/scripts/compose.sh" "$@"
+}
 
 echo "=== Maintenance Ops: sync migrations ==="
-$COMPOSE exec -T backend python manage.py sync_migrations
+compose exec -T backend python manage.py sync_migrations
 echo "=== Bổ sung ngày công các đợt bảo trì còn thiếu ==="
-$COMPOSE exec -T backend python manage.py restore_maintenance_daily_staffing --quiet
+compose exec -T backend python manage.py restore_maintenance_daily_staffing --quiet
 echo "=== Done ==="
