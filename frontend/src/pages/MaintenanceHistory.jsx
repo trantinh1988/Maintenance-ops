@@ -3,7 +3,6 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Card,
   Tabs,
-  Table,
   Tag,
   Input,
   Select,
@@ -15,7 +14,6 @@ import {
   Empty,
   Descriptions,
   Avatar,
-  Tooltip,
   Row,
   Col,
   Badge,
@@ -25,7 +23,6 @@ import {
   Upload,
   Divider,
   Statistic,
-  Popconfirm,
 } from 'antd'
 import {
   SearchOutlined,
@@ -36,7 +33,6 @@ import {
   FileExcelOutlined,
   FilePdfOutlined,
   PrinterOutlined,
-  EyeOutlined,
   HomeOutlined,
   ToolOutlined,
   EnvironmentOutlined,
@@ -45,7 +41,6 @@ import {
   WarningOutlined,
   UploadOutlined,
   DownloadOutlined,
-  DeleteOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { filterTechnicianUsers } from '../utils/rolePermissions'
@@ -55,9 +50,12 @@ import { useAuthStore } from '../store/authStore'
 import { useModulePermission } from '../hooks/useModulePermission'
 import useIsMobile from '../hooks/useIsMobile'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
-import HistoryMobileList from './MaintenanceHistory/components/mobile/HistoryMobileList'
+import HistoryBuildingTimeline, {
+  groupHistoryBySystem,
+  HistorySystemPager,
+} from './MaintenanceHistory/components/HistoryBuildingTimeline'
 import './Maintenance/maintenance.css'
-import { useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
+import { flattenBuildingsFromTree, useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
 import * as MaintenanceUtils from './Maintenance/utils'
 
 const { RangePicker } = DatePicker
@@ -91,14 +89,14 @@ const MaintenanceHistory = () => {
   const statisticsInflightRef = useRef(null)
   const detailCacheRef = useRef({})
   const detailInflightRef = useRef({})
+  const historyRequestRef = useRef(0)
   const [initialDataLoaded, setInitialDataLoaded] = useState(false)
   const [pagination, setPagination] = useState({
     current: 1,
-    pageSize: 20,
+    pageSize: 10,
   })
   const [totalCount, setTotalCount] = useState(0)
   const [filterVisible, setFilterVisible] = useState(false)
-  const initialLoadTriggeredRef = useRef(false)
   const zonesCacheRef = useRef({ fetchedAt: 0, data: [] })
   const buildingsCacheRef = useRef({ fetchedAt: 0, data: [] })
   const systemTypesCacheRef = useRef({ fetchedAt: 0, data: [] })
@@ -130,11 +128,7 @@ const MaintenanceHistory = () => {
   const { systemTypes: hookSystemTypes } = useSystemTypes()
 
   useEffect(() => {
-    if (initialLoadTriggeredRef.current) return
-    initialLoadTriggeredRef.current = true
-
     const timer = window.setTimeout(() => {
-      fetchHistory(1)
       fetchStatistics()
       setInitialDataLoaded(true)
       window.setTimeout(() => {
@@ -151,8 +145,8 @@ const MaintenanceHistory = () => {
   useEffect(() => {
     if (!initialDataLoaded) return
     setPagination(prev => ({ ...prev, current: 1 }))
-    fetchHistory(1)
-  }, [filters])
+    fetchHistory()
+  }, [filters, initialDataLoaded])
 
   useEffect(() => {
     if (Array.isArray(hookSystemTypes) && hookSystemTypes.length && !systemTypes.length) {
@@ -219,33 +213,54 @@ const MaintenanceHistory = () => {
     return params
   }
 
-  // Fetch a single page — used for table display (server-side pagination)
-  const fetchHistory = async (overridePage = null, overridePageSize = null) => {
+  // Load every page for the selected building so the timeline can show all rounds.
+  const fetchHistory = async () => {
+    const params = buildHistoryParams()
+    const requestId = ++historyRequestRef.current
+    if (!params.building_id) {
+      setHistoryList([])
+      setTotalCount(0)
+      setLoading(false)
+      return
+    }
     try {
       setLoading(true)
-      const params = buildHistoryParams()
-      const page = overridePage ?? pagination.current
-      const pageSize = overridePageSize ?? pagination.pageSize
-      const response = await api.get('/maintenance/history/', { params: { ...params, page, page_size: pageSize } })
-      const responseData = response.data
-      let results = []
-      let count = 0
-      if (Array.isArray(responseData)) {
-        results = responseData
-        count = responseData.length
-      } else if (responseData?.results) {
-        results = responseData.results
-        count = responseData.count ?? results.length
+      setHistoryList([])
+      setTotalCount(0)
+      let allData = []
+      let page = 1
+      let hasMore = true
+      while (hasMore) {
+        const response = await api.get('/maintenance/history/', {
+          params: { ...params, page, page_size: 100 },
+        })
+        if (requestId !== historyRequestRef.current) return
+        const responseData = response.data
+        let results = []
+        if (Array.isArray(responseData)) {
+          results = responseData
+          hasMore = false
+        } else if (responseData?.results) {
+          results = responseData.results
+          hasMore = !!responseData.next
+          page += 1
+        } else {
+          hasMore = false
+        }
+        allData = [...allData, ...results]
+        if (page > 200 || results.length === 0) break
       }
-      setHistoryList(results)
-      setTotalCount(count)
+      if (requestId !== historyRequestRef.current) return
+      setHistoryList(allData)
+      setTotalCount(allData.length)
     } catch (error) {
+      if (requestId !== historyRequestRef.current) return
       message.error('Lỗi khi tải lịch sử bảo trì')
       console.error(error)
       setHistoryList([])
       setTotalCount(0)
     } finally {
-      setLoading(false)
+      if (requestId === historyRequestRef.current) setLoading(false)
     }
   }
 
@@ -510,7 +525,7 @@ const MaintenanceHistory = () => {
       search: '',
     })
     // Reset pagination về trang 1 khi reset filters
-    setPagination({ current: 1, pageSize: 20 })
+    setPagination({ current: 1, pageSize: 10 })
   }
 
   const handleViewDetail = async (record) => {
@@ -635,21 +650,60 @@ const MaintenanceHistory = () => {
     return MaintenanceUtils.getCategories(buildingsTree)
   }, [buildingsTree])
 
-  // Server already filters and paginates — historyList IS the current page.
-  // filteredHistory kept as alias for export functions that reference it.
-  const filteredHistory = historyList
-  const paginatedHistory = historyList
+  const buildingSelected = Boolean(filters.building_id && filters.building_id !== 'all')
+
+  const groupedSystems = useMemo(() => groupHistoryBySystem(historyList), [historyList])
+
+  const pagedSystems = useMemo(() => {
+    const start = (pagination.current - 1) * pagination.pageSize
+    return groupedSystems.slice(start, start + pagination.pageSize)
+  }, [groupedSystems, pagination.current, pagination.pageSize])
+
+  const buildingSource = useMemo(() => {
+    const categoryFiltered = filters.category_id && filters.category_id !== 'all'
+    const zoneFiltered = filters.zone_id && filters.zone_id !== 'all'
+    if (categoryFiltered || zoneFiltered) return filteredBuildings
+    const fromTree = flattenBuildingsFromTree(buildingsTree)
+    return fromTree.length ? fromTree : filteredBuildings
+  }, [filters.category_id, filters.zone_id, filteredBuildings, buildingsTree])
+
+  const buildingOptions = useMemo(() => {
+    const options = buildingSource.map((building) => ({ value: building.id, label: building.name }))
+    if (buildingSelected && !options.some((option) => option.value === filters.building_id)) {
+      options.unshift({
+        value: filters.building_id,
+        label: historyList[0]?.building_name || `Công trình #${filters.building_id}`,
+      })
+    }
+    return options
+  }, [buildingSource, buildingSelected, filters.building_id, historyList])
+
+  const selectedBuildingLabel = useMemo(() => {
+    if (!buildingSelected) return { name: '', zone: '' }
+    const match = buildingOptions.find((option) => option.value === filters.building_id)
+    return {
+      name: match?.label || historyList[0]?.building_name || 'Công trình',
+      zone: historyList.find((item) => item.zone_name)?.zone_name || '',
+    }
+  }, [buildingSelected, buildingOptions, filters.building_id, historyList])
+
+  useEffect(() => {
+    if (!buildingSelected) return
+    const pageCount = Math.max(1, Math.ceil(groupedSystems.length / pagination.pageSize) || 1)
+    if (pagination.current > pageCount) {
+      setPagination((prev) => ({ ...prev, current: pageCount }))
+    }
+  }, [buildingSelected, groupedSystems.length, pagination.pageSize, pagination.current])
 
   // Export functions
   const handleExportExcel = async () => {
-    if (totalCount === 0) {
-      message.warning('Không có dữ liệu để xuất')
-      return
-    }
-
     try {
       setExportLoading(true)
       const exportData = await fetchAllForExport()
+      if (!exportData.length) {
+        message.warning('Không có dữ liệu để xuất')
+        return
+      }
       
       const headers = [
         'Ngày thực hiện',
@@ -709,13 +763,21 @@ const MaintenanceHistory = () => {
   }
 
   const handleExportPDF = async () => {
-    if (totalCount === 0) {
-      message.warning('Không có dữ liệu để xuất')
+    setExportLoading(true)
+    let exportData = []
+    try {
+      exportData = await fetchAllForExport()
+    } catch (error) {
+      message.error('Lỗi khi xuất file PDF')
+      console.error(error)
+      setExportLoading(false)
       return
     }
-
-    setExportLoading(true)
-    const exportData = await fetchAllForExport()
+    if (!exportData.length) {
+      message.warning('Không có dữ liệu để xuất')
+      setExportLoading(false)
+      return
+    }
     const printWindow = window.open('', '_blank')
     const companyName = 'Công Ty TNHH TV TM DV Gia Bảo'
     const hotline = '028 6264 8569'
@@ -799,165 +861,6 @@ const MaintenanceHistory = () => {
     handleExportPDF()
   }
 
-  const columns = [
-    {
-      title: 'STT',
-      key: 'stt',
-      width: 60,
-      fixed: 'left',
-      render: (_value, _record, index) => index + 1,
-    },
-    {
-      title: 'Ngày thực hiện',
-      dataIndex: 'ngay_thuc_hien',
-      key: 'ngay_thuc_hien',
-      width: 130,
-      sorter: (a, b) => {
-        if (!a.ngay_thuc_hien || !b.ngay_thuc_hien) return 0
-        return dayjs(a.ngay_thuc_hien).valueOf() - dayjs(b.ngay_thuc_hien).valueOf()
-      },
-      render: (date) => (
-        <Space>
-          <CalendarOutlined style={{ color: '#52c41a' }} />
-          <span>{formatDate(date)}</span>
-        </Space>
-      ),
-    },
-    {
-      title: 'Ngày kết thúc',
-      dataIndex: 'ngay_ket_thuc',
-      key: 'ngay_ket_thuc',
-      width: 130,
-      sorter: (a, b) => {
-        if (!a.ngay_ket_thuc || !b.ngay_ket_thuc) return 0
-        return dayjs(a.ngay_ket_thuc).valueOf() - dayjs(b.ngay_ket_thuc).valueOf()
-      },
-      render: (date) => (
-        <Space>
-          <CalendarOutlined style={{ color: '#1890ff' }} />
-          <span>{formatDate(date) || '-'}</span>
-        </Space>
-      ),
-    },
-    {
-      title: 'Khu vực',
-      dataIndex: 'zone_name',
-      key: 'zone_name',
-      width: 150,
-      render: (text) => (
-        <Space>
-          <EnvironmentOutlined style={{ color: '#1890ff' }} />
-          <span>{text || '-'}</span>
-        </Space>
-      ),
-    },
-    {
-      title: 'Công trình',
-      dataIndex: 'building_name',
-      key: 'building_name',
-      width: 200,
-      render: (text) => (
-        <Space>
-          <HomeOutlined style={{ color: '#1890ff' }} />
-          <span style={{ fontWeight: 500 }}>{text}</span>
-        </Space>
-      ),
-    },
-    {
-      title: 'Hệ thống',
-      dataIndex: 'system_type_name',
-      key: 'system_type_name',
-      width: 150,
-      render: (text) => (
-        <Space>
-          <ToolOutlined style={{ color: '#722ed1' }} />
-          <span>{text || '-'}</span>
-        </Space>
-      ),
-    },
-    {
-      title: 'Đợt',
-      dataIndex: 'so_thu_tu_dot',
-      key: 'so_thu_tu_dot',
-      width: 100,
-      render: (dot) => dot ? <Tag color="blue">Đợt {dot}</Tag> : '-',
-    },
-    {
-      title: 'Người phụ trách',
-      dataIndex: 'leader_name',
-      key: 'leader_name',
-      width: 150,
-      render: (text) =>
-        text ? (
-          <Space>
-            <Avatar size="small" icon={<UserOutlined />} />
-            <span>{text}</span>
-          </Space>
-        ) : (
-          '-'
-        ),
-    },
-    {
-      title: 'Nhân viên',
-      dataIndex: 'personnel_list',
-      key: 'personnel_list',
-      width: 200,
-      render: (list) => {
-        if (!list || list.length === 0) return '-'
-        return (
-          <div>
-            {list.slice(0, 2).map((person, index) => (
-              <Tag key={index} style={{ marginBottom: 4 }}>
-                <UserOutlined style={{ marginRight: 4 }} />
-                {person.user_name}
-              </Tag>
-            ))}
-            {list.length > 2 && (
-              <Tag>
-                +{list.length - 2} khác
-              </Tag>
-            )}
-          </div>
-        )
-      },
-    },
-    {
-      title: 'Thao tác',
-      key: 'action',
-      width: 120,
-      fixed: 'right',
-      render: (_, record) => (
-        <Space size="small">
-          <Tooltip title="Chi tiết">
-            <Button
-              type="link"
-              icon={<EyeOutlined />}
-              onClick={() => handleViewDetail(record)}
-            />
-          </Tooltip>
-          {canDelete && (
-            <Popconfirm
-              title="Xác nhận xóa"
-              description="Bạn có chắc chắn muốn xóa lịch sử bảo trì này?"
-              onConfirm={() => handleDelete(record.id)}
-              okText="Xóa"
-              okType="danger"
-              cancelText="Hủy"
-            >
-              <Tooltip title="Xóa">
-                <Button
-                  type="link"
-                  danger
-                  icon={<DeleteOutlined />}
-                />
-              </Tooltip>
-            </Popconfirm>
-          )}
-        </Space>
-      ),
-    },
-  ]
-
   const tabBarExtraContent = (
     <Space size="small">
       <Button
@@ -997,6 +900,61 @@ const MaintenanceHistory = () => {
     filters.so_thu_tu_dot && filters.so_thu_tu_dot !== 'all' ? filters.so_thu_tu_dot : null,
     filters.trang_thai,
   ].filter(Boolean).length
+
+  const renderHistoryTimeline = () => (
+    <div className="history-tl-wrap">
+      <div className="history-tl-picker">
+        <span className="history-tl-picker-label">Công trình</span>
+        <Select
+          className="history-tl-building-select"
+          placeholder="Chọn công trình để xem lịch sử"
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          value={buildingSelected ? filters.building_id : undefined}
+          onChange={(value) => handleFilterChange('building_id', value ?? null)}
+          options={buildingOptions}
+        />
+      </div>
+      {!buildingSelected ? (
+        <Empty
+          description="Chọn công trình để xem lịch sử theo từng hệ"
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+        />
+      ) : loading && historyList.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: 40 }}>
+          <Spin />
+        </div>
+      ) : groupedSystems.length === 0 ? (
+        <Empty
+          description="Công trình này chưa có lịch sử bảo trì"
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+        />
+      ) : (
+        <Spin spinning={loading}>
+          <HistoryBuildingTimeline
+            systems={pagedSystems}
+            buildingName={selectedBuildingLabel.name}
+            zoneName={selectedBuildingLabel.zone}
+            taskCount={historyList.length}
+            systemCount={groupedSystems.length}
+            layout={isMobile ? 'vertical' : 'horizontal'}
+            canDelete={canDelete}
+            onView={handleViewDetail}
+            onDelete={handleDelete}
+          />
+          <HistorySystemPager
+            current={pagination.current}
+            pageSize={pagination.pageSize}
+            total={groupedSystems.length}
+            compact={isMobile}
+            onPageChange={(page) => setPagination((prev) => ({ ...prev, current: page }))}
+            onPageSizeChange={(size) => setPagination({ current: 1, pageSize: size })}
+          />
+        </Spin>
+      )}
+    </div>
+  )
 
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
@@ -1176,66 +1134,7 @@ const MaintenanceHistory = () => {
                       </div>
                     </MaintenanceFilterDrawer>
 
-                    <HistoryMobileList
-                      items={paginatedHistory}
-                      loading={loading}
-                      canDelete={canDelete}
-                      onView={handleViewDetail}
-                      onDelete={handleDelete}
-                    />
-
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'flex-end',
-                        gap: 12,
-                        marginTop: 12,
-                        flexWrap: 'wrap',
-                        paddingBottom: 72,
-                      }}
-                    >
-                      <span style={{ color: 'rgba(0,0,0,0.65)', fontSize: 13 }}>
-                        {totalCount === 0
-                          ? 'Không có bản ghi'
-                          : `${(pagination.current - 1) * pagination.pageSize + 1}-${Math.min(
-                              pagination.current * pagination.pageSize,
-                              totalCount
-                            )} / ${totalCount}`}
-                      </span>
-                      <Select
-                        value={pagination.pageSize}
-                        style={{ width: 90 }}
-                        size="small"
-                        onChange={(size) => {
-                          setPagination({ current: 1, pageSize: size })
-                          fetchHistory(1, size)
-                        }}
-                        options={[10, 20, 50, 100].map((n) => ({ value: n, label: `${n}/trang` }))}
-                      />
-                      <Button
-                        size="small"
-                        disabled={pagination.current <= 1}
-                        onClick={() => {
-                          const p = pagination.current - 1
-                          setPagination((prev) => ({ ...prev, current: p }))
-                          fetchHistory(p)
-                        }}
-                      >
-                        Trước
-                      </Button>
-                      <Button
-                        size="small"
-                        disabled={pagination.current * pagination.pageSize >= totalCount}
-                        onClick={() => {
-                          const p = pagination.current + 1
-                          setPagination((prev) => ({ ...prev, current: p }))
-                          fetchHistory(p)
-                        }}
-                      >
-                        Sau
-                      </Button>
-                    </div>
+                    {renderHistoryTimeline()}
                   </>
                 ) : (
 
@@ -1421,85 +1320,7 @@ const MaintenanceHistory = () => {
         )}
       </div>
 
-      {/* Table */}
-      <div style={{ marginTop: 16 }}>
-        <Table
-          columns={columns}
-          dataSource={paginatedHistory}
-          rowKey="id"
-          loading={loading}
-          sticky={{ offsetHeader: 64 }}
-          pagination={false}
-          scroll={{
-            x: 1400,
-          }}
-        />
-        {/* Thanh phân trang tùy chỉnh */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            gap: 16,
-            marginTop: 16,
-            flexWrap: 'wrap',
-          }}
-        >
-          <span style={{ color: 'rgba(0,0,0,0.65)' }}>
-            {totalCount === 0
-              ? 'Không có bản ghi nào'
-              : `${(pagination.current - 1) * pagination.pageSize + 1}-${Math.min(
-                  pagination.current * pagination.pageSize,
-                  totalCount
-                )} của ${totalCount} bản ghi`}
-          </span>
-          <Space>
-            <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 14 }}>Hiển thị:</span>
-            <Select
-              value={pagination.pageSize}
-              onChange={(size) => {
-                setPagination({ current: 1, pageSize: Number(size) })
-                fetchHistory(1, Number(size))
-              }}
-              getPopupContainer={(node) => node?.parentElement || document.body}
-              options={[
-                { value: 10, label: '10 / trang' },
-                { value: 20, label: '20 / trang' },
-                { value: 50, label: '50 / trang' },
-                { value: 100, label: '100 / trang' },
-              ]}
-              style={{ width: 120 }}
-            />
-          </Space>
-          <Space>
-            <Button
-              size="small"
-              disabled={pagination.current <= 1 || totalCount === 0}
-              onClick={() => {
-                const prev = pagination.current - 1
-                setPagination((p) => ({ ...p, current: prev }))
-                fetchHistory(prev)
-              }}
-            >
-              Trước
-            </Button>
-            <span style={{ fontSize: 14 }}>
-              Trang {pagination.current} / {Math.max(1, Math.ceil(totalCount / pagination.pageSize))}
-            </span>
-            <Button
-              size="small"
-              disabled={pagination.current >= Math.ceil(totalCount / pagination.pageSize) || totalCount === 0}
-              onClick={() => {
-                const next = pagination.current + 1
-                setPagination((p) => ({ ...p, current: next }))
-                fetchHistory(next)
-              }}
-            >
-              Sau
-            </Button>
-          </Space>
-        </div>
-      </div>
+      {renderHistoryTimeline()}
                 </>
                 )
               ),
