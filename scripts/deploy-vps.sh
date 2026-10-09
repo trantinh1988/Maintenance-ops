@@ -30,9 +30,11 @@ echo "=== 3/4 Recreate frontend (mount dist mới) ==="
 $COMPOSE up -d --no-build --force-recreate frontend
 $COMPOSE restart backend nginx 2>/dev/null || true
 
-echo "=== 4/4 Sync migrations ==="
+echo "=== 4/5 Sync migrations ==="
 if $COMPOSE ps --status running backend 2>/dev/null | grep -q backend; then
   $COMPOSE exec -T backend python manage.py sync_migrations
+  echo "=== 5/5 Bổ sung ngày công các đợt bảo trì còn thiếu ==="
+  $COMPOSE exec -T backend python manage.py restore_maintenance_daily_staffing --quiet
 else
   echo "Backend chưa chạy — bỏ qua sync_migrations. Kiểm tra: $COMPOSE ps"
 fi

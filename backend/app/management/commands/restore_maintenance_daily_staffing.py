@@ -32,9 +32,15 @@ class Command(BaseCommand):
             action='store_true',
             help='Gồm cả công việc đã hủy',
         )
+        parser.add_argument(
+            '--quiet',
+            action='store_true',
+            help='Chỉ in tổng kết, không liệt kê từng đợt',
+        )
 
     def handle(self, *args, **options):
         dry_run = options['dry_run']
+        quiet = options['quiet']
         qs = PersonnelTask.objects.filter(
             work_type='maintenance',
             from_execution_plan=False,
@@ -66,7 +72,8 @@ class Command(BaseCommand):
                 f'Task#{task.id} {building} / {system} / Đợt {task.so_thu_tu_dot} '
                 f'pool={pool} {task.execution_date}~{task.end_date}'
             )
-            self.stdout.write(label)
+            if not quiet:
+                self.stdout.write(label)
             if dry_run:
                 restored += 1
                 continue
