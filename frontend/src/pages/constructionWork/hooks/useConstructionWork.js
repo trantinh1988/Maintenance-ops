@@ -179,7 +179,7 @@ export function useConstructionWork() {
   const watchedStartDate = Form.useWatch('start_date', form)
   const watchedEndDate = Form.useWatch('end_date', form)
   const [warrantyForm] = Form.useForm()
-  const [pagination, setPagination] = useState({ current: 1, pageSize: 10 })
+  const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
   const [warrantyModalOpen, setWarrantyModalOpen] = useState(false)
   const [warrantyTargetWork, setWarrantyTargetWork] = useState(null)
   const [warrantySubmitting, setWarrantySubmitting] = useState(false)

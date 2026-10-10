@@ -182,6 +182,63 @@ class TimesheetInitService:
         return TimesheetInitService.init_month(today.year, today.month)
 
 
+def _attendance_day_number(value: float) -> int | float:
+    """Số nguyên giữ int; nửa ngày giữ .5 (khớp cột Tổng bảng chấm công)."""
+    if value == int(value):
+        return int(value)
+    return value
+
+
+def summarize_year_to_date_attendance(as_of: date | None = None) -> dict:
+    """
+    Số ngày đi làm và ngày nghỉ phép từ đầu năm đến as_of, lấy từ Timesheet.
+
+    Cùng quy tắc cột Tổng của bảng chấm công:
+      FULL = 1 ngày đi làm
+      MORNING / AFTERNOON = 0.5 đi làm + 0.5 nghỉ phép
+      LEAVE = 1 ngày nghỉ phép
+      ABSENT, HOLIDAY và ngày không có bản ghi: không tính
+    Ngày sau as_of (ô được khởi tạo sẵn trong tháng) không tính.
+    """
+    from app.models import Timesheet
+
+    as_of = as_of or date.today()
+    rows = (
+        Timesheet.objects
+        .filter(year=as_of.year)
+        .filter(
+            models_Q(month__lt=as_of.month)
+            | models_Q(month=as_of.month, day__lte=as_of.day)
+        )
+        .values('employee_id')
+        .annotate(
+            full_days=models_Count('id', filter=models_Q(status=Timesheet.AttendanceStatus.FULL)),
+            half_days=models_Count(
+                'id',
+                filter=models_Q(status__in=[
+                    Timesheet.AttendanceStatus.MORNING,
+                    Timesheet.AttendanceStatus.AFTERNOON,
+                ]),
+            ),
+            leave_full=models_Count('id', filter=models_Q(status=Timesheet.AttendanceStatus.LEAVE)),
+        )
+    )
+    by_employee = {}
+    for row in rows:
+        half = row['half_days'] or 0
+        work = (row['full_days'] or 0) + half * 0.5
+        leave = (row['leave_full'] or 0) + half * 0.5
+        by_employee[str(row['employee_id'])] = {
+            'work_days': _attendance_day_number(work),
+            'leave_days': _attendance_day_number(leave),
+        }
+    return {
+        'year': as_of.year,
+        'as_of': as_of.isoformat(),
+        'by_employee': by_employee,
+    }
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. OT SYNC SERVICE
 # ─────────────────────────────────────────────────────────────────────────────

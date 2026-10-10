@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Table, Button, Space, Avatar, Tag, Tooltip, Popconfirm,
   Input, Select, Badge, Typography, message, Dropdown, Pagination, Spin,
@@ -9,7 +9,7 @@ import {
   FileExcelOutlined, FilePdfOutlined, DownloadOutlined,
   FilterOutlined, ReloadOutlined,
 } from '@ant-design/icons'
-import api from '../../../utils/api'
+import api, { getResponseObject } from '../../../utils/api'
 import useIsMobile from '../../../hooks/useIsMobile'
 import ExportMenuButton from '../../Maintenance/components/ExportMenuButton'
 import MaintenanceFilterDrawer from '../../Maintenance/components/mobile/MaintenanceFilterDrawer'
@@ -35,6 +35,12 @@ const CONTRACT_TYPE_COLORS = {
   CONTRACTOR: 'orange',
 }
 
+const formatDayCount = (value) => {
+  if (value == null || Number.isNaN(Number(value))) return '—'
+  const n = Number(value)
+  return n % 1 === 0 ? String(n) : n.toFixed(1)
+}
+
 const HREmployeeTab = ({
   users = [],
   loading,
@@ -44,6 +50,7 @@ const HREmployeeTab = ({
   onDelete,
   onRefresh,
   tabLabel = 'Nhân viên',
+  showYearAttendance = false,
   canCreate = true,
   canEdit = true,
   canDelete = true,
@@ -56,8 +63,32 @@ const HREmployeeTab = ({
   const [terminateOpen, setTerminateOpen]     = useState(false)
   const [terminatingUser, setTerminatingUser] = useState(null)
   const [pagination, setPagination]           = useState({ current: 1, pageSize: 20 })
+  const [yearAttendance, setYearAttendance]   = useState(null)
+  const [attendanceLoading, setAttendanceLoading] = useState(false)
 
   const activeFilterCount = [searchText, filterDept, filterStatus].filter(Boolean).length
+
+  useEffect(() => {
+    if (!showYearAttendance || loading) return undefined
+    let cancelled = false
+    setAttendanceLoading(true)
+    api.get('/hr/timesheets/year-to-date/')
+      .then((res) => {
+        if (cancelled) return
+        const data = getResponseObject(res)
+        setYearAttendance(data?.by_employee || {})
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setYearAttendance({})
+          message.error('Không tải được số ngày công trong năm')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAttendanceLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [showYearAttendance, loading])
 
   // ─── Filter + Sort ───────────────────────────────────────────────────────────
   const filteredUsers = users
@@ -104,6 +135,10 @@ const HREmployeeTab = ({
       message.error(err?.response?.data?.detail || 'Không thể thực hiện. Vui lòng thử lại.')
     }
   }
+
+  const attendanceExport = showYearAttendance
+    ? { yearAttendance: yearAttendance || {} }
+    : undefined
 
   const handleReinstate = async (user) => {
     try {
@@ -162,7 +197,7 @@ const HREmployeeTab = ({
       width: 140,
       render: t => t ? <Tag color="blue">{t}</Tag> : <Text type="secondary">-</Text>,
     },
-    {
+    ...(!showYearAttendance ? [{
       title: 'Hợp đồng',
       dataIndex: 'contract_type',
       key: 'contract_type',
@@ -170,7 +205,35 @@ const HREmployeeTab = ({
       render: t => t ? (
         <Tag color={CONTRACT_TYPE_COLORS[t] || 'default'}>{CONTRACT_TYPE_LABELS[t] || t}</Tag>
       ) : <Text type="secondary">-</Text>,
-    },
+    }] : [
+      {
+        title: <Tooltip title="Từ đầu năm đến hôm nay, lấy từ bảng chấm công">Ngày đi làm</Tooltip>,
+        key: 'work_days',
+        width: 110,
+        align: 'center',
+        render: (_, r) => {
+          if (attendanceLoading || !yearAttendance) return <Text type="secondary">…</Text>
+          const stats = yearAttendance[String(r.id)]
+          return <Text style={{ color: '#52c41a', fontWeight: 600 }}>{formatDayCount(stats?.work_days ?? 0)}</Text>
+        },
+      },
+      {
+        title: <Tooltip title="Từ đầu năm đến hôm nay, lấy từ bảng chấm công">Ngày nghỉ phép</Tooltip>,
+        key: 'leave_days',
+        width: 120,
+        align: 'center',
+        render: (_, r) => {
+          if (attendanceLoading || !yearAttendance) return <Text type="secondary">…</Text>
+          const stats = yearAttendance[String(r.id)]
+          const days = stats?.leave_days ?? 0
+          return (
+            <Text style={{ color: Number(days) > 0 ? '#ff4d4f' : undefined, fontWeight: 600 }}>
+              {formatDayCount(days)}
+            </Text>
+          )
+        },
+      },
+    ]),
     {
       title: 'SĐT',
       dataIndex: 'phone',
@@ -268,9 +331,9 @@ const HREmployeeTab = ({
                 )}
                 <ExportMenuButton
                   iconOnly
-                  onExcel={() => exportEmployeeExcel(filteredUsers, tabLabel)}
-                  onPdf={() => exportEmployeePDF(filteredUsers, tabLabel)}
-                  onPrint={() => exportEmployeePDF(filteredUsers, tabLabel)}
+                  onExcel={() => exportEmployeeExcel(filteredUsers, tabLabel, attendanceExport)}
+                  onPdf={() => exportEmployeePDF(filteredUsers, tabLabel, attendanceExport)}
+                  onPrint={() => exportEmployeePDF(filteredUsers, tabLabel, attendanceExport)}
                 />
               </div>
             </div>
@@ -329,6 +392,8 @@ const HREmployeeTab = ({
               onDelete={onDelete}
               onTerminate={handleTerminate}
               onReinstate={handleReinstate}
+              yearAttendance={showYearAttendance ? yearAttendance : undefined}
+              attendanceLoading={showYearAttendance && (attendanceLoading || !yearAttendance)}
             />
           </Spin>
 
@@ -386,13 +451,13 @@ const HREmployeeTab = ({
                     key: 'excel',
                     icon: <FileExcelOutlined style={{ color: '#217346' }} />,
                     label: 'Xuất Excel (.xlsx)',
-                    onClick: () => exportEmployeeExcel(filteredUsers, tabLabel),
+                    onClick: () => exportEmployeeExcel(filteredUsers, tabLabel, attendanceExport),
                   },
                   {
                     key: 'pdf',
                     icon: <FilePdfOutlined style={{ color: '#e74c3c' }} />,
                     label: 'In / Xuất PDF',
-                    onClick: () => exportEmployeePDF(filteredUsers, tabLabel),
+                    onClick: () => exportEmployeePDF(filteredUsers, tabLabel, attendanceExport),
                   },
                 ],
               }}
@@ -415,7 +480,7 @@ const HREmployeeTab = ({
             columns={columns}
             loading={loading}
             size="small"
-            scroll={{ x: 1010 }}
+            scroll={{ x: showYearAttendance ? 1120 : 1010 }}
             pagination={{
               ...pagination,
               total: filteredUsers.length,

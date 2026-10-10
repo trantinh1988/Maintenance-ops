@@ -246,6 +246,7 @@ const HRManagement = () => {
           onDelete={handleDeleteUser}
           onRefresh={fetchUsers}
           tabLabel="Nhân viên"
+          showYearAttendance
           canCreate={canCreate}
           canEdit={canEdit}
           canDelete={canDelete}

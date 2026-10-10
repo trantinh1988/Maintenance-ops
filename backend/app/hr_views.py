@@ -4,6 +4,7 @@ HR Views – ViewSets cho module Quản lý Nhân sự.
 Endpoints:
   POST   /api/hr/users/{id}/terminate/           → Xác nhận nghỉ việc
   GET    /api/hr/timesheets/                      → Bảng chấm công (filter year/month)
+  GET    /api/hr/timesheets/year-to-date/         → Ngày đi làm / nghỉ phép từ đầu năm đến hôm nay
   POST   /api/hr/timesheets/init_month/           → Khởi tạo bảng công đầu tháng
   PATCH  /api/hr/timesheets/{id}/                 → Sửa 1 ô chấm công
   POST   /api/hr/timesheets/bulk_update/          → Cập nhật nhiều ô một lúc
@@ -95,6 +96,19 @@ class IsAdminOrManager(IsAuthenticated):
         if request.method in ('GET', 'HEAD', 'OPTIONS'):
             return True
         return _is_admin_or_manager(request.user)
+
+
+class IsEmployeeYearAttendance(IsAuthenticated):
+    """Đọc thống kê năm trên tab Nhân viên: hr_employees.view hoặc hr_attendance.view."""
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        user = request.user
+        return (
+            _can_access_hr_attendance(user, write=False)
+            or _user_has_module_action(user, 'hr_employees', 'view')
+        )
 
 
 class IsHRAttendanceAccess(IsAuthenticated):
@@ -326,6 +340,20 @@ class TimesheetViewSet(viewsets.ModelViewSet):
                     errors.append({'id': ts_id, 'error': str(e)})
 
         return Response({'updated': updated_ids, 'errors': errors}, status=http_status.HTTP_200_OK)
+
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='year-to-date',
+        permission_classes=[IsEmployeeYearAttendance],
+    )
+    def year_to_date(self, request):
+        """
+        GET /api/hr/timesheets/year-to-date/
+        Số ngày đi làm và nghỉ phép từ 01/01 năm nay đến hôm nay, theo nhân viên.
+        """
+        from .services.hr_services import summarize_year_to_date_attendance
+        return Response(summarize_year_to_date_attendance(), status=http_status.HTTP_200_OK)
 
 
 # ─── 2b. PUBLIC HOLIDAY VIEWSET ───────────────────────────────────────────────

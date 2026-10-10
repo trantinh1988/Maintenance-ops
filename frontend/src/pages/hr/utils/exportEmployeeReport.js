@@ -35,7 +35,21 @@ const cell = (value, opts = {}) => ({
   },
 })
 
-export const exportEmployeeExcel = (employees, tabLabel = 'Nhân viên') => {
+const formatDayCount = (value) => {
+  if (value == null || Number.isNaN(Number(value))) return '0'
+  const n = Number(value)
+  return n % 1 === 0 ? String(n) : n.toFixed(1)
+}
+
+const dayStats = (employee, yearAttendance) => {
+  const stats = yearAttendance?.[String(employee.id)] || {}
+  return {
+    work: formatDayCount(stats.work_days ?? 0),
+    leave: formatDayCount(stats.leave_days ?? 0),
+  }
+}
+
+export const exportEmployeeExcel = (employees, tabLabel = 'Nhân viên', options = {}) => {
   const wb   = XLSX.utils.book_new()
   const data = []
 
@@ -50,8 +64,11 @@ export const exportEmployeeExcel = (employees, tabLabel = 'Nhân viên') => {
   }])
   data.push([]) // blank
 
-  // Header row
-  const HEADERS = ['STT', 'Mã NV', 'Họ và tên', 'Phòng ban', 'Hợp đồng', 'SĐT', 'Ngày sinh', 'Địa chỉ', 'Trạng thái']
+  const withAttendance = options.yearAttendance != null
+  // Header row — tab Nhân viên đổi Hợp đồng thành 2 cột ngày công
+  const HEADERS = withAttendance
+    ? ['STT', 'Mã NV', 'Họ và tên', 'Phòng ban', 'Ngày đi làm', 'Ngày nghỉ phép', 'SĐT', 'Ngày sinh', 'Địa chỉ', 'Trạng thái']
+    : ['STT', 'Mã NV', 'Họ và tên', 'Phòng ban', 'Hợp đồng', 'SĐT', 'Ngày sinh', 'Địa chỉ', 'Trạng thái']
   data.push(HEADERS.map(h =>
     cell(h, { bold: true, fill: 'FF1677FF', align: 'center', color: 'FFFFFFFF' }),
   ))
@@ -65,7 +82,12 @@ export const exportEmployeeExcel = (employees, tabLabel = 'Nhân viên') => {
       cell(u.employee_code || '',                              { align: 'center', fill: rowFill }),
       cell(u.full_name || u.username || '',                    { bold: true,      fill: rowFill }),
       cell(u.department || '',                                 { fill: rowFill }),
-      cell(CONTRACT_LABELS[u.contract_type] || u.contract_type || '', { fill: rowFill }),
+      ...(withAttendance
+        ? [
+            cell(dayStats(u, options.yearAttendance).work,    { align: 'center', fill: rowFill }),
+            cell(dayStats(u, options.yearAttendance).leave,   { align: 'center', fill: rowFill }),
+          ]
+        : [cell(CONTRACT_LABELS[u.contract_type] || u.contract_type || '', { fill: rowFill })]),
       cell(u.phone || '',                                      { fill: rowFill }),
       cell(u.date_of_birth ? dayjs(u.date_of_birth).format('DD/MM/YYYY') : '', { align: 'center', fill: rowFill }),
       cell(u.address || '',                                    { fill: rowFill }),
@@ -78,20 +100,33 @@ export const exportEmployeeExcel = (employees, tabLabel = 'Nhân viên') => {
   const ws = XLSX.utils.aoa_to_sheet(data)
 
   // Merge title across all columns
-  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }]
+  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: HEADERS.length - 1 } }]
 
   // Column widths
-  ws['!cols'] = [
-    { wch: 5 },   // STT
-    { wch: 12 },  // Mã NV
-    { wch: 26 },  // Họ tên
-    { wch: 22 },  // Phòng ban
-    { wch: 16 },  // Hợp đồng
-    { wch: 14 },  // SĐT
-    { wch: 14 },  // Ngày sinh
-    { wch: 32 },  // Địa chỉ
-    { wch: 14 },  // Trạng thái
-  ]
+  ws['!cols'] = withAttendance
+    ? [
+        { wch: 5 },
+        { wch: 12 },
+        { wch: 26 },
+        { wch: 22 },
+        { wch: 14 },
+        { wch: 16 },
+        { wch: 14 },
+        { wch: 14 },
+        { wch: 32 },
+        { wch: 14 },
+      ]
+    : [
+        { wch: 5 },   // STT
+        { wch: 12 },  // Mã NV
+        { wch: 26 },  // Họ tên
+        { wch: 22 },  // Phòng ban
+        { wch: 16 },  // Hợp đồng
+        { wch: 14 },  // SĐT
+        { wch: 14 },  // Ngày sinh
+        { wch: 32 },  // Địa chỉ
+        { wch: 14 },  // Trạng thái
+      ]
 
   // Row heights
   ws['!rows'] = [{ hpt: 28 }, { hpt: 6 }, { hpt: 22 }, ...employees.map(() => ({ hpt: 20 }))]
@@ -102,18 +137,22 @@ export const exportEmployeeExcel = (employees, tabLabel = 'Nhân viên') => {
 
 // ─── PDF export (browser print window) ────────────────────────────────────────
 
-export const exportEmployeePDF = (employees, tabLabel = 'Nhân viên') => {
+export const exportEmployeePDF = (employees, tabLabel = 'Nhân viên', options = {}) => {
   const now = dayjs().format('DD/MM/YYYY HH:mm')
+  const withAttendance = options.yearAttendance != null
 
   const rows = employees.map((u, i) => {
     const statusColor = u.is_terminated ? '#ff4d4f' : (u.status === 'active' ? '#52c41a' : '#faad14')
+    const middle = withAttendance
+      ? `<td class="center">${dayStats(u, options.yearAttendance).work}</td><td class="center">${dayStats(u, options.yearAttendance).leave}</td>`
+      : `<td class="center">${CONTRACT_LABELS[u.contract_type] || u.contract_type || '-'}</td>`
     return `
       <tr class="${u.is_terminated ? 'terminated' : (i % 2 === 0 ? 'even' : '')}">
         <td class="center">${i + 1}</td>
         <td class="center code">${u.employee_code || '-'}</td>
         <td class="name">${u.full_name || u.username || '-'}</td>
         <td>${u.department || '-'}</td>
-        <td class="center">${CONTRACT_LABELS[u.contract_type] || u.contract_type || '-'}</td>
+        ${middle}
         <td class="center">${u.phone || '-'}</td>
         <td class="center" style="color:${statusColor};font-weight:600">${statusLabel(u)}</td>
       </tr>`
@@ -165,7 +204,9 @@ export const exportEmployeePDF = (employees, tabLabel = 'Nhân viên') => {
         <th style="width:90px">Mã NV</th>
         <th>Họ và tên</th>
         <th>Phòng ban</th>
-        <th style="width:100px">Hợp đồng</th>
+        ${withAttendance
+          ? '<th style="width:90px">Ngày đi làm</th><th style="width:100px">Ngày nghỉ phép</th>'
+          : '<th style="width:100px">Hợp đồng</th>'}
         <th style="width:105px">SĐT</th>
         <th style="width:100px">Trạng thái</th>
       </tr>
