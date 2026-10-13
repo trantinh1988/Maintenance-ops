@@ -4,6 +4,13 @@
   gap: 12px;
 }
 
+.users-admin-pager {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 8px;
+}
+
 .users-admin-head {
   display: flex;
   flex-wrap: wrap;

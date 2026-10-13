@@ -5,22 +5,37 @@
  * Mọi role (kể cả admin/manager) đều tuân theo ma trận khi đã có dữ liệu.
  */
 
-export const PROJECT_MANAGER_ROLE = 'project_manager'
-export const WAREHOUSE_KEEPER_ROLE = 'warehouse_keeper'
-
-/** Roles with unconditional full access ONLY when JSON permissions are empty. */
-export const FULL_ACCESS_ROLES = ['admin', 'manager']
-
-/** Roles that must not access the web UI at all. */
-export const NO_UI_ROLES = ['technician']
-
 import {
   MODULE_MENU_MAP as _MODULE_MENU_MAP,
   ADMIN_ONLY_MODULES,
   MODULE_ACTIONS,
 } from './moduleConfig'
 import { flattenNavigationLeaves } from './navigationConfig'
+
 export const MODULE_MENU_MAP = _MODULE_MENU_MAP
+export const PROJECT_MANAGER_ROLE = 'project_manager'
+export const WAREHOUSE_KEEPER_ROLE = 'warehouse_keeper'
+
+/** Roles with unconditional full access ONLY when JSON permissions are empty. */
+export const FULL_ACCESS_ROLES = ['admin', 'manager']
+
+/** Roles that stay off the web until the role matrix grants at least one action. */
+export const NO_UI_ROLES = ['technician']
+
+function grantsAnyAction(permissions) {
+  if (!permissions || typeof permissions !== 'object') return false
+  return Object.values(permissions).some((actions) => (
+    actions
+    && typeof actions === 'object'
+    && Object.values(actions).some((granted) => granted === true)
+  ))
+}
+
+export function isNoUiRole(user) {
+  if (!NO_UI_ROLES.includes(user?.role)) return false
+  // Đã cấp quyền trên tab Vai trò → vào web theo ma trận, giống các vai trò khác
+  return !grantsAnyAction(user?.permissions)
+}
 
 const RESTRICTED_ADMIN_MODULE_SET = new Set(ADMIN_ONLY_MODULES)
 
@@ -42,10 +57,6 @@ export function isWarehouseKeeperRole(user) {
 
 export function isAdminRole(user) {
   return user?.role === 'admin'
-}
-
-export function isNoUiRole(user) {
-  return NO_UI_ROLES.includes(user?.role)
 }
 
 function hasPermissionMatrix(user) {
@@ -118,19 +129,24 @@ function isMobileViewport() {
 }
 
 export function getDefaultRoute(user) {
-  if (isNoUiRole(user)) return '/no-access'
-  if (isWarehouseKeeperRole(user)) return '/materials'
+  if (!user || isNoUiRole(user)) return '/no-access'
+  if (isWarehouseKeeperRole(user) && canViewModule(user, 'materials')) return '/materials'
   if (isProjectManagerRole(user)) {
     // Mobile: trang mặc định = Tổng quan; Desktop: Dự án
     if (isMobileViewport() && canViewModule(user, 'construction_overview')) {
       return '/construction-mgmt/overview'
     }
-    return '/projects'
+    if (canViewModule(user, 'projects')) return '/projects'
   }
   if (canViewModule(user, 'dashboard')) return '/'
-  if (canViewModule(user, 'materials')) return '/materials'
-  if (canViewModule(user, 'projects')) return '/projects'
-  return '/'
+
+  for (const leaf of flattenNavigationLeaves()) {
+    if (!leaf.module || leaf.hidden) continue
+    if (!canViewModule(user, leaf.module)) continue
+    const path = String(leaf.path || leaf.routes?.[0] || '').split('?')[0]
+    if (path) return path
+  }
+  return '/no-access'
 }
 
 export function resolveModuleForPath(pathname) {

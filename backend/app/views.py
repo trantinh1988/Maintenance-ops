@@ -6322,7 +6322,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         # Áp dụng filter theo role giống list nếu cần (giữ logic phân quyền)
         user = request.user
         if getattr(user, 'role', None) == 'technician':
-            qs = qs.filter(Q(leader=user) | Q(assignments__user=user)).distinct()
+            from app.services.staff_task_service import maintenance_tasks_for_user
+            qs = maintenance_tasks_for_user(qs, user)
 
         # unique theo building + execution_day
         unique_count = qs.annotate(exec_day=TruncDate('execution_date')).values('building_id', 'exec_day').distinct().count()
@@ -10065,9 +10066,8 @@ class DashboardView(viewsets.ViewSet):
                 hist_qs = PersonnelTask.objects.filter(work_type='maintenance')
                 user = request.user
                 if user.role == 'technician':
-                    hist_qs = hist_qs.filter(
-                        Q(leader=user) | Q(assignments__user=user)
-                    ).distinct()
+                    from app.services.staff_task_service import maintenance_tasks_for_user
+                    hist_qs = maintenance_tasks_for_user(hist_qs, user)
                 if operating_year:
                     try:
                         hist_qs = hist_qs.filter(execution_date__year=int(operating_year))
@@ -10172,11 +10172,8 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             # Filter theo role
             user = request.user
             if user.role == 'technician':
-                # Technician chỉ xem lịch sử của mình
-                queryset = queryset.filter(
-                    Q(leader=user) | 
-                    Q(assignments__user=user)
-                ).distinct()
+                from app.services.staff_task_service import maintenance_tasks_for_user
+                queryset = maintenance_tasks_for_user(queryset, user)
             
             # Filter theo category_id (thông qua building)
             category_id = request.query_params.get('category_id')
@@ -10558,10 +10555,8 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
         # Filter theo role
         user = request.user
         if user.role == 'technician':
-            queryset = queryset.filter(
-                Q(leader=user) | 
-                Q(assignments__user=user)
-            ).distinct()
+            from app.services.staff_task_service import maintenance_tasks_for_user
+            queryset = maintenance_tasks_for_user(queryset, user)
         
         # Filter theo operating_year (năm vận hành): lọc theo execution_date__year
         operating_year = request.query_params.get('operating_year')

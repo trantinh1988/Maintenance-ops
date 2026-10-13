@@ -120,7 +120,7 @@ const RolesMobileList = ({
             </div>
             <div className="mnt-m-card-meta">
               <span>
-                {record.code === 'technician'
+                {record.code === 'technician' && stats.granted === 0
                   ? 'Không vào web'
                   : missing
                     ? 'Chưa cấp quyền'

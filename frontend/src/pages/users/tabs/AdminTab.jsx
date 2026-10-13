@@ -12,6 +12,7 @@ import {
   filterAdminUsers,
   formatLastLogin,
   roleMissingPermissions,
+  sortRoles,
 } from '../userAdminUtils'
 import '../../Maintenance/maintenance.css'
 import '../usersPage.css'
@@ -62,10 +63,7 @@ const AdminTab = ({
     return [...names].sort((a, b) => a.localeCompare(b, 'vi'))
   }, [users])
 
-  const roleOptions = useMemo(
-    () => (roles || []).filter((role) => role.code !== 'technician'),
-    [roles],
-  )
+  const roleOptions = useMemo(() => sortRoles(roles || []), [roles])
 
   const chips = useMemo(() => ([
     { key: 'all', label: 'Tất cả', total: users.length, color: '#ff4d4f' },
@@ -391,12 +389,15 @@ const AdminTab = ({
     )
   }
 
+  const start = (pagination.current - 1) * pagination.pageSize
+  const pageItems = filtered.slice(start, start + pagination.pageSize)
+
   return (
     <div className="users-admin-layout">
       {toolbar}
       <Table
         columns={columns}
-        dataSource={filtered}
+        dataSource={pageItems}
         rowKey="id"
         loading={loading}
         scroll={{ x: 1100 }}
@@ -408,17 +409,22 @@ const AdminTab = ({
             />
           ),
         }}
-        pagination={{
-          current: pagination.current,
-          pageSize: pagination.pageSize,
-          showSizeChanger: true,
-          showTotal: (total) => `Tổng ${total} tài khoản`,
-          onChange: (page, pageSize) =>
-            onPaginationChange({ current: page, pageSize: pageSize || pagination.pageSize }),
-          onShowSizeChange: (_, size) =>
-            onPaginationChange({ current: 1, pageSize: size }),
-        }}
+        pagination={false}
       />
+      {filtered.length > 0 && (
+        <Pagination
+          className="users-admin-pager"
+          current={pagination.current}
+          pageSize={pagination.pageSize}
+          total={filtered.length}
+          showSizeChanger
+          pageSizeOptions={[10, 20, 50]}
+          showTotal={(total) => `Tổng ${total} tài khoản`}
+          onChange={(page, pageSize) =>
+            onPaginationChange({ current: page, pageSize: pageSize || pagination.pageSize })
+          }
+        />
+      )}
     </div>
   )
 }

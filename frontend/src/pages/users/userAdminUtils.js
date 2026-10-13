@@ -137,3 +137,38 @@ export function filterRoles(roles, users, filters = {}) {
     return fold([role.code, role.name, role.description].join(' ')).includes(query)
   })
 }
+
+function preferRosterRow(next, current) {
+  const nextCode = Boolean((next.employee_code || '').trim())
+  const currentCode = Boolean((current.employee_code || '').trim())
+  if (nextCode !== currentCode) return nextCode
+  if (next.status === 'active' && current.status !== 'active') return true
+  return false
+}
+
+/** Hồ sơ tab Nhân viên và Đội ngoài, bỏ bản ghi trùng tên / mã / số điện thoại. */
+export function rosterForAdminNamePicker(users = []) {
+  const buckets = new Map()
+  ;(users || []).forEach((user) => {
+    if (!user || !isEmployeeTabRole(user.role) || user.is_terminated) return
+    const name = String(user.full_name || '').trim()
+    if (!name) return
+    const code = String(user.employee_code || '').trim().toLowerCase()
+    const phone = String(user.phone || '').replace(/\s+/g, '')
+    const key = `${fold(name)}|${code || phone}`
+    const existing = buckets.get(key)
+    if (!existing || preferRosterRow(user, existing)) buckets.set(key, user)
+  })
+  const rows = [...buckets.values()]
+  const codedNames = new Set(
+    rows
+      .filter((user) => String(user.employee_code || '').trim())
+      .map((user) => fold(user.full_name)),
+  )
+  return rows
+    .filter((user) => {
+      const hasCode = Boolean(String(user.employee_code || '').trim())
+      return hasCode || !codedNames.has(fold(user.full_name))
+    })
+    .sort((a, b) => String(a.full_name).localeCompare(String(b.full_name), 'vi'))
+}

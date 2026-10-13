@@ -711,13 +711,13 @@ function weekParam(anchor) {
   return start.isSame(startOfWeek(dayjs()), 'day') ? '' : start.format('YYYY-MM-DD')
 }
 
-function TimelineLegend() {
+function TimelineLegend({ compact = false }) {
   return (
     <div className="task-legend">
       <span><i className="is-wait" />Chờ thực hiện</span>
       <span><i className="is-doing" />Đang làm</span>
-      <span><i className="is-done" />Đã làm trong ngày</span>
-      <span><b>Ảnh</b>Có ảnh hiện trường</span>
+      <span><i className="is-done" />{compact ? 'Đã làm' : 'Đã làm trong ngày'}</span>
+      <span><b>Ảnh</b>{compact ? null : 'Có ảnh hiện trường'}</span>
     </div>
   )
 }
@@ -1139,7 +1139,7 @@ export default function TasksPage() {
               })
             }}
           />
-          {!archiveView ? <TimelineLegend /> : null}
+          {!archiveView ? <TimelineLegend compact={narrow} /> : null}
         </div>
         <div className="task-toolbar__tools">
           <div className="task-toolbar__filters">
@@ -1257,6 +1257,7 @@ export default function TasksPage() {
         }}
         assignees={assignees}
         currentUserId={user?.id}
+        viewerOwns={!oversee}
         canEdit={canEdit}
         onChanged={applyUpdatedTask}
       />

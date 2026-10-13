@@ -1,8 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Drawer, Form, Input, Select, Space, AutoComplete, Button } from 'antd'
 import { UserOutlined } from '@ant-design/icons'
 import useIsMobile from '../../../hooks/useIsMobile'
-import { roleMissingPermissions } from '../userAdminUtils'
+import { fold, roleMissingPermissions, rosterForAdminNamePicker, sortRoles } from '../userAdminUtils'
 import '../../Maintenance/maintenance.css'
 
 /**
@@ -38,25 +38,27 @@ const UserFormModal = ({
 
   const selectedRoleCode = Form.useWatch('role', form)
   const phoneValue = Form.useWatch('phone', form)
+  const employeeSourceId = Form.useWatch('employee_source_id', form)
+  const pickingName = useRef(false)
   const isAdminCreate = mode === 'admin' && !editingUser
   const isProjectManagerCreate = selectedRoleCode === 'project_manager' && isAdminCreate
   const isEmployeeCreate = mode === 'employee' && !editingUser
 
-  // Vai trò form quản trị: bỏ kỹ thuật viên và vai trò đang ngừng (trừ vai trò hiện tại khi sửa)
-  const adminRoles = (roles || []).filter((role) => {
-    if (role.code === 'technician') return false
-    const inactive = (role.status || 'active') === 'inactive'
-    if (inactive && role.code !== editingUser?.role) return false
-    return true
-  })
+  // Toàn bộ vai trò từ tab Vai trò — kể cả kỹ thuật viên và vai trò tùy chỉnh
+  const adminRoles = sortRoles(roles || [])
   const selectedRole = (roles || []).find((role) => role.code === selectedRoleCode)
   const selectedRoleMissing = roleMissingPermissions(selectedRole)
-  const phoneConflict = (peerUsers || []).find((user) => (
-    user?.phone
-    && phoneValue
-    && String(user.phone).trim() === String(phoneValue).trim()
-    && user.id !== editingUser?.id
-  ))
+  const selectedEmployee = (employeeUsers || []).find(
+    (user) => String(user.id) === String(employeeSourceId || ''),
+  )
+  const phoneConflict = (peerUsers || []).find((user) => {
+    if (!user?.phone || !phoneValue) return false
+    if (String(user.phone).trim() !== String(phoneValue).trim()) return false
+    if (editingUser && user.id === editingUser.id) return false
+    if (employeeSourceId && String(user.id) === String(employeeSourceId)) return false
+    if (selectedEmployee && fold(selectedEmployee.full_name) === fold(user.full_name)) return false
+    return true
+  })
 
   useEffect(() => {
     if (!open) return
@@ -107,27 +109,27 @@ const UserFormModal = ({
     }
   }
 
-  // Danh sách gợi ý nhân viên cho trường "Họ và tên" khi tạo admin
-  // Nguồn: hồ sơ nhân viên (Kỹ thuật và Đội ngoài), đã lọc sẵn từ props
-  const employeeNameOptions = (employeeUsers || []).map((u) => ({
-    value: u.full_name || u.username,
-    label: (
-      <span>
-        {u.full_name || u.username}
-        {u.employee_code && (
-          <span style={{ color: '#1677ff', marginLeft: 6, fontSize: 11 }}>[{u.employee_code}]</span>
-        )}
-        {u.department && <span style={{ color: '#999', marginLeft: 6 }}>— {u.department}</span>}
-      </span>
-    ),
-    employeeId: u.id,
-  }))
+  const nameRoster = rosterForAdminNamePicker(employeeUsers)
+  const sharedNames = nameRoster.reduce((counts, user) => {
+    const key = (user.full_name || '').trim().toLocaleLowerCase('vi')
+    counts.set(key, (counts.get(key) || 0) + 1)
+    return counts
+  }, new Map())
+  const employeeNameOptions = nameRoster.map((user) => {
+    const name = (user.full_name || '').trim()
+    const shared = sharedNames.get(name.toLocaleLowerCase('vi')) > 1
+    const code = (user.employee_code || '').trim()
+    const label = shared && code ? `${name} · ${code}` : name
+    return { value: label, label, employeeId: user.id }
+  })
 
   // Khi người dùng chọn tên từ danh sách nhân viên → tự động điền các trường liên quan
   const handleEmployeeSelect = (_value, option) => {
-    const emp = (employeeUsers || []).find((u) => u.id === option.employeeId)
+    const emp = nameRoster.find((user) => user.id === option?.employeeId)
     if (!emp) return
+    pickingName.current = true
     const updates = {
+      full_name: (emp.full_name || '').trim(),
       employee_source_id: emp.id,
       phone: emp.phone || '',
       department: emp.department || '',
@@ -141,8 +143,16 @@ const UserFormModal = ({
 
   // Khi người dùng tự nhập tên (không chọn từ danh sách) → xoá liên kết nhân viên
   const handleFullNameChange = (value) => {
-    const matched = (employeeUsers || []).find((u) => (u.full_name || u.username) === value)
-    if (!matched) {
+    if (pickingName.current) {
+      pickingName.current = false
+      return
+    }
+    const text = String(value || '').trim()
+    const source = nameRoster.find((user) => String(user.id) === String(form.getFieldValue('employee_source_id') || ''))
+    if (source && text === (source.full_name || '').trim()) return
+    const picked = employeeNameOptions.some((option) => option.value === text)
+    const matched = nameRoster.some((user) => (user.full_name || '').trim() === text)
+    if (!picked && !matched) {
       form.setFieldsValue({ employee_source_id: undefined })
     }
   }
@@ -220,21 +230,21 @@ const UserFormModal = ({
           name="full_name"
           label="Họ và tên"
           rules={[{ required: true, message: 'Vui lòng nhập họ và tên' }]}
-          help={isAdminCreate && (employeeUsers || []).length > 0
-            ? 'Nhập để tìm kiếm nhân viên (gồm Đội ngoài), chọn để tự động điền thông tin'
+          help={isAdminCreate && nameRoster.length > 0
+            ? 'Chọn nhân viên hoặc Đội ngoài để điền số điện thoại và phòng ban'
             : undefined}
         >
           {isAdminCreate ? (
             <AutoComplete
               options={employeeNameOptions}
-              placeholder="Nhập tên hoặc mã NV để tìm kiếm"
+              placeholder="Nhập họ và tên"
               filterOption={(inputValue, option) => {
-                const q = inputValue.toLowerCase()
-                const emp = (employeeUsers || []).find((u) => u.id === option.employeeId)
+                const q = String(inputValue || '').toLowerCase()
+                const emp = nameRoster.find((user) => user.id === option?.employeeId)
                 return (
-                  String(option.value).toLowerCase().includes(q) ||
-                  (emp?.employee_code || '').toLowerCase().includes(q) ||
-                  (emp?.department || '').toLowerCase().includes(q)
+                  String(option.value).toLowerCase().includes(q)
+                  || (emp?.employee_code || '').toLowerCase().includes(q)
+                  || (emp?.full_name || '').toLowerCase().includes(q)
                 )
               }}
               onSelect={handleEmployeeSelect}
@@ -296,14 +306,9 @@ const UserFormModal = ({
             name="role"
             label="Vai trò"
             rules={[{ required: true, message: 'Vui lòng chọn vai trò' }]}
-            extra={selectedRole ? (
-              <span style={{ color: selectedRoleMissing ? '#d48806' : undefined }}>
-                {[
-                  selectedRole.description,
-                  selectedRoleMissing
-                    ? 'Vai trò này chưa được cấp quyền — tài khoản sẽ không mở được menu'
-                    : null,
-                ].filter(Boolean).join(' · ')}
+            extra={selectedRoleMissing ? (
+              <span style={{ color: '#d48806' }}>
+                Vai trò này chưa được cấp quyền — tài khoản sẽ không mở được menu
               </span>
             ) : null}
           >

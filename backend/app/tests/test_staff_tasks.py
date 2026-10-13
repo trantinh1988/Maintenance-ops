@@ -260,6 +260,53 @@ class StaffTaskFlowTests(TransactionTestCase):
         self.assertIn(own.id, source_ids)
         self.assertNotIn(foreign.id, source_ids)
 
+    def test_technician_login_without_employee_code_sees_same_name_profile(self):
+        suffix = uuid4().hex[:8]
+        name = f'Đàm Trung Phát {suffix}'
+        technician = User.objects.create_user(
+            username=f'nv_{suffix}',
+            email=f'nv_{suffix}@test.com',
+            password='test',
+            full_name=name,
+            role='technician',
+            department='Kỹ thuật',
+            employee_code=f'NV{suffix[:6]}',
+        )
+        login = User.objects.create_user(
+            username=f'nv_{suffix}.web',
+            email=f'web_{suffix}@test.com',
+            password='test',
+            full_name=name,
+            role='technician',
+            department='Kỹ thuật',
+            permissions={'tasks': {'view': True, 'edit': False}},
+        )
+        org = Organization.objects.create(name=f'OrgT {suffix}', code=f'ORGT-{suffix}')
+        building = Building.objects.create(
+            organization=org,
+            name=f'Nhà {suffix}',
+            code=f'BT-{suffix}',
+            building_type='building',
+        )
+        system = SystemType.objects.create(name=f'Camera {suffix}', code=f'CM-{suffix}')
+        own = PersonnelTask.objects.create(
+            building=building,
+            system_type=system,
+            work_type='maintenance',
+            execution_date=timezone.now(),
+            status='in_progress',
+            leader=technician,
+        )
+        sync_source('maintenance', own.id)
+        self.client.force_authenticate(login)
+        listed = self.client.get('/api/staff-tasks/')
+        self.assertEqual(listed.status_code, 200)
+        self.assertIn(own.id, {
+            row['source_id']
+            for row in listed.data['results']
+            if row['source_type'] == 'maintenance'
+        })
+
     def test_custom_role_from_external_team_sees_assigned_work_types(self):
         suffix = uuid4().hex[:8]
         name = f'Đội ngoài {suffix}'

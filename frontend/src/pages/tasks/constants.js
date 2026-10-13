@@ -68,8 +68,8 @@ export function displayStatus(task) {
 }
 
 export const STATUS_FILTERS = [
-  { value: OPEN_STATUSES, label: 'Đang giữ' },
-  { value: 'done', label: 'Đã xong' },
-  { value: 'handed_over', label: 'Đã bàn giao' },
-  { value: ALL_STATUSES, label: 'Tất cả' },
+  { value: OPEN_STATUSES, label: 'Đang giữ', className: 'is-open' },
+  { value: 'done', label: 'Đã xong', className: 'is-done' },
+  { value: 'handed_over', label: 'Đã bàn giao', className: 'is-handover' },
+  { value: ALL_STATUSES, label: 'Tất cả', className: 'is-all' },
 ]

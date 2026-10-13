@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta
 
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -115,31 +116,34 @@ def linked_staff_user_id(user):
     if user is None:
         return None
     role = getattr(user, 'role', None)
-    if role == UserRole.TECHNICIAN and getattr(user, 'employee_code', None):
-        return user.id
     username = (getattr(user, 'username', None) or '').strip()
-    if role != UserRole.TECHNICIAN and username.endswith('.pm'):
+    if username.endswith('.pm'):
         base = username[:-3]
-        if not base:
-            return None
-        return User.objects.filter(
-            username=base,
-            role=UserRole.TECHNICIAN,
-        ).exclude(employee_code__isnull=True).exclude(employee_code='').values_list('id', flat=True).first()
+        if base:
+            linked = User.objects.filter(
+                username=base,
+                role=UserRole.TECHNICIAN,
+            ).exclude(employee_code__isnull=True).exclude(employee_code='').values_list('id', flat=True).first()
+            if linked and linked != user.id:
+                return linked
+    if role == UserRole.TECHNICIAN and (getattr(user, 'employee_code', None) or '').strip():
+        return user.id
     return None
 
 
 def _technician_ids_with_same_name(user):
     """Hồ sơ nhân viên cùng họ tên với tài khoản đăng nhập.
 
-    Mọi vai trò quản trị (kể cả vai trò tự tạo như Phụ trách dự án), không chỉ
-    project_manager. Bảo trì và hạng mục ghi người phụ trách trên hồ sơ
-    technician — Kỹ thuật hoặc Đội ngoài — trong khi người đó đăng nhập bằng
-    tài khoản quản trị cùng tên.
+    Việc được ghi trên hồ sơ technician (Kỹ thuật hoặc Đội ngoài). Tài khoản
+    đăng nhập cùng tên — kể cả khi vai trò là kỹ thuật viên nhưng không phải
+    hồ sơ có mã nhân viên — phải thấy các việc đó.
     """
     if user is None or user_oversees_tasks(user):
         return set()
-    if getattr(user, 'role', None) == UserRole.TECHNICIAN:
+    if (
+        getattr(user, 'role', None) == UserRole.TECHNICIAN
+        and (getattr(user, 'employee_code', None) or '').strip()
+    ):
         return set()
     name = ' '.join((getattr(user, 'full_name', None) or '').split())
     if not name:
@@ -148,8 +152,20 @@ def _technician_ids_with_same_name(user):
         User.objects.filter(
             role=UserRole.TECHNICIAN,
             full_name__iexact=name,
-        ).exclude(employee_code__isnull=True).exclude(employee_code='').values_list('id', flat=True)
+        ).exclude(pk=user.id).exclude(employee_code__isnull=True).exclude(employee_code='').values_list('id', flat=True)
     )
+
+
+def maintenance_tasks_for_user(queryset, user):
+    """Kỹ thuật viên thấy bảo trì mình phụ trách hoặc được phân bổ, kể cả hồ sơ cùng tên."""
+    if getattr(user, 'role', None) != UserRole.TECHNICIAN:
+        return queryset
+    ids = list(task_subject_ids(user))
+    return queryset.filter(
+        Q(leader_id__in=ids)
+        | Q(assignments__user_id__in=ids)
+        | Q(daily_staffing__user_id__in=ids)
+    ).distinct()
 
 
 def task_subject_ids(user):

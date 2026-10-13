@@ -170,9 +170,22 @@ export function isEmployeeTabRole(roleCode) {
   return EMPLOYEE_TAB_ROLES.includes(roleCode)
 }
 
-/** Tài khoản đăng nhập UI từ tab Quản trị (mọi role trừ technician) */
+/** Tài khoản đăng nhập UI từ tab Quản trị (mọi role trừ hồ sơ nhân viên). */
 export function isAdminTabRole(roleCode) {
   return Boolean(roleCode) && !isEmployeeTabRole(roleCode)
+}
+
+/**
+ * Hồ sơ nhân viên (có mã NV) ở trang Nhân viên.
+ * Tài khoản tạo từ Quản trị rồi gán vai trò Kỹ thuật viên không có mã NV,
+ * nên vẫn hiện ở danh sách Quản trị.
+ */
+export function isEmployeeProfile(user) {
+  return Boolean(
+    user &&
+    isEmployeeTabRole(user.role) &&
+    String(user.employee_code || '').trim(),
+  )
 }
 
 export function filterEmployeeTabUsers(users = []) {
@@ -180,7 +193,7 @@ export function filterEmployeeTabUsers(users = []) {
 }
 
 export function filterAdminTabUsers(users = []) {
-  return (users || []).filter((u) => u && isAdminTabRole(u.role))
+  return (users || []).filter((u) => u && !isEmployeeProfile(u))
 }
 
 /** Kỹ thuật viên đang hoạt động — dùng cho dropdown phân công bảo trì/điều phối */

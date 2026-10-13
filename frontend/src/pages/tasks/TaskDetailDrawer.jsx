@@ -164,6 +164,7 @@ export default function TaskDetailDrawer({
   onClose,
   assignees,
   currentUserId,
+  viewerOwns = false,
   canEdit,
   onChanged,
 }) {
@@ -304,7 +305,7 @@ export default function TaskDetailDrawer({
   const canChangeStatus = projectTask
     ? statusActions.some((item) => item.value === task.source_status)
     : openTask || task.status === 'done'
-  const mine = Number(task.assignee_id) === Number(currentUserId)
+  const mine = viewerOwns || Number(task.assignee_id) === Number(currentUserId)
 
   const canWriteNote = (mine || canEdit) && (openTask || canChangeStatus)
   const todayKey = dayjs().format('YYYY-MM-DD')

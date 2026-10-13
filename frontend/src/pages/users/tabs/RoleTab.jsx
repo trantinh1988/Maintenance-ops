@@ -20,10 +20,10 @@ import '../../Maintenance/maintenance.css'
 import '../usersPage.css'
 
 function PermMeter({ role }) {
-  if (role?.code === 'technician') {
+  const stats = permissionStats(role?.permissions)
+  if (role?.code === 'technician' && stats.granted === 0) {
     return <span className="users-muted">Không vào web</span>
   }
-  const stats = permissionStats(role?.permissions)
   const missing = stats.granted === 0
   const pct = stats.total ? Math.round((stats.granted / stats.total) * 100) : 0
   return (
