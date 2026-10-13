@@ -33,10 +33,22 @@ class HrOverviewProjectOnsiteTests(TestCase):
             role=UserRole.TECHNICIAN,
             department='Kỹ thuật',
             status='active',
+            employee_code='NV-T1',
         )
         self.office_only = User.objects.create_user(
             username='hr_kt_2',
             email='hr_kt_2@test.com',
+            password='test',
+            full_name='Nguyễn Văn Hoàng',
+            role=UserRole.TECHNICIAN,
+            department='Kỹ thuật',
+            status='active',
+            employee_code='NV-T2',
+        )
+        # Tài khoản Quản trị trùng tên, không có mã NV — không được vào Văn phòng
+        self.admin_login = User.objects.create_user(
+            username='hr_kt_2_login',
+            email='hr_kt_2_login@test.com',
             password='test',
             full_name='Nguyễn Văn Hoàng',
             role=UserRole.TECHNICIAN,
@@ -83,6 +95,7 @@ class HrOverviewProjectOnsiteTests(TestCase):
         self.assertIn(self.worker.id, onsite_ids)
         self.assertNotIn(self.worker.id, office_ids)
         self.assertIn(self.office_only.id, office_ids)
+        self.assertNotIn(self.admin_login.id, office_ids)
         self.assertEqual(kt['on_site'], 1)
         self.assertEqual(kt['at_office'], 1)
 

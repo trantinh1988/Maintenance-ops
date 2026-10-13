@@ -3,6 +3,7 @@ import {
   AlertOutlined,
   BellOutlined,
   BuildOutlined,
+  FileDoneOutlined,
   InboxOutlined,
   ProjectOutlined,
   ToolOutlined,
@@ -10,9 +11,10 @@ import {
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
 import useBellNotifications from '../../hooks/useBellNotifications'
-import { getBellEventMeta, groupBellEvents } from '../../utils/bellMessages'
+import { formatBellMessage, getBellEventMeta, groupBellEvents } from '../../utils/bellMessages'
 
 const GROUP_ORDER = [
+  { key: 'work', icon: FileDoneOutlined, title: 'Cập nhật công việc', color: '#13c2c2' },
   { key: 'incident', icon: AlertOutlined, title: 'Sự cố mới', color: '#ff4d4f' },
   { key: 'repair', icon: ToolOutlined, title: 'Sửa chữa mới', color: '#1890ff' },
   { key: 'project', icon: ProjectOutlined, title: 'Dự án mới', color: '#1677ff' },
@@ -48,16 +50,23 @@ function buildEventItems(events, navigate) {
     const show = rows.slice(-5).reverse()
     for (const ev of show) {
       const meta = getBellEventMeta(ev.event_type)
+      const text = formatBellMessage(ev)
       items.push({
         key: `bell-${ev.id}`,
         label: (
           <div style={{ padding: '4px 0' }}>
-            <div style={{ fontSize: 13, fontWeight: 500 }}>
-              {ev.entity_label || meta.title}
+            <div style={{ fontSize: 13, fontWeight: 500, whiteSpace: 'normal', lineHeight: 1.4 }}>
+              {text || ev.entity_label || meta.title}
             </div>
             <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>
-              {ev.actor_name || '—'}
-              {ev.created_at ? ` • ${dayjs(ev.created_at).format('DD/MM/YY HH:mm')}` : ''}
+              {text
+                ? (ev.created_at ? dayjs(ev.created_at).format('DD/MM/YY HH:mm') : '')
+                : (
+                  <>
+                    {ev.actor_name || '—'}
+                    {ev.created_at ? ` • ${dayjs(ev.created_at).format('DD/MM/YY HH:mm')}` : ''}
+                  </>
+                )}
             </div>
           </div>
         ),

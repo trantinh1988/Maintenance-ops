@@ -1,4 +1,19 @@
+import { formatWorkLeadMessage } from './workLeadMessages'
+
 /** Bell event type → display meta for chuông thông báo. */
+
+const ALL_TASK_STATUSES = 'assigned,in_progress,done,handed_over'
+
+function taskLeadPath(ev) {
+  const meta = ev?.metadata || {}
+  const params = new URLSearchParams()
+  if (meta.source_type) params.set('source_type', String(meta.source_type))
+  if (ev?.entity_id != null && ev.entity_id !== '') params.set('source_id', String(ev.entity_id))
+  if (meta.task_id != null && meta.task_id !== '') params.set('task', String(meta.task_id))
+  if (meta.work_date) params.set('day', String(meta.work_date))
+  params.set('status', ALL_TASK_STATUSES)
+  return `/tasks?${params.toString()}`
+}
 
 function buildDeepLink(path, { id, search } = {}) {
   const params = new URLSearchParams()
@@ -46,6 +61,27 @@ export const BELL_EVENT_META = {
         search: ev.entity_label,
       }),
   },
+  work_photo_uploaded: {
+    group: 'work',
+    title: 'Đã tải ảnh',
+    color: '#13c2c2',
+    path: taskLeadPath,
+    message: formatWorkLeadMessage,
+  },
+  work_completed: {
+    group: 'work',
+    title: 'Đã xác nhận hoàn thành',
+    color: '#52c41a',
+    path: taskLeadPath,
+    message: formatWorkLeadMessage,
+  },
+  work_day_done: {
+    group: 'work',
+    title: 'Đã làm ngày này',
+    color: '#1677ff',
+    path: taskLeadPath,
+    message: formatWorkLeadMessage,
+  },
 }
 
 export function getBellEventMeta(eventType) {
@@ -57,12 +93,23 @@ export function getBellEventMeta(eventType) {
   }
 }
 
+export function formatBellMessage(event) {
+  const meta = getBellEventMeta(event?.event_type)
+  if (typeof meta.message !== 'function') return ''
+  try {
+    return meta.message(event) || ''
+  } catch {
+    return ''
+  }
+}
+
 export function groupBellEvents(events) {
   const groups = {
     incident: [],
     repair: [],
     project: [],
     construction: [],
+    work: [],
   }
   for (const ev of events) {
     const meta = getBellEventMeta(ev.event_type)

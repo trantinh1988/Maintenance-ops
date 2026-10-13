@@ -23,7 +23,7 @@ import HREmployeeTab from './tabs/HREmployeeTab'
 import DepartmentTab     from '../users/tabs/DepartmentTab'
 import UserFormModal     from '../users/modals/UserFormModal'
 import DepartmentFormModal from '../users/modals/DepartmentFormModal'
-import { mergeSystemRoles, permissionsForRoleCode, isEmployeeTabRole } from '../../utils/rolePermissions'
+import { mergeSystemRoles, permissionsForRoleCode, isEmployeeProfile } from '../../utils/rolePermissions'
 
 // ─── Stats card ───────────────────────────────────────────────────────────────
 
@@ -112,8 +112,8 @@ const HRManagement = () => {
 
   // ─── Stats ─────────────────────────────────────────────────────────────────
 
-  // Chỉ hồ sơ technician — không lấy tài khoản tab Quản trị (office/sale/custom/...)
-  const employees         = users.filter((u) => isEmployeeTabRole(u.role))
+  // Hồ sơ nhân viên có mã NV. Tài khoản tạo từ Quản trị (kể cả vai trò kỹ thuật viên, không mã NV) không vào danh sách.
+  const employees         = users.filter(isEmployeeProfile)
   const internalEmployees = employees.filter(e => matchInternalDept(e.department))
   const externalEmployees = employees.filter(e => matchExternalDept(e.department))
 

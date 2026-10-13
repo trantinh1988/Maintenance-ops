@@ -340,10 +340,10 @@ export default function TaskDetailDrawer({
         setSavedNotes((current) => ({ ...current, [noteDay]: saved.body || '' }))
       }
       if (saved?.task) {
-        message.success('Đã hoàn thành phiếu vì đây là ngày làm cuối')
+        message.success('Đã xác nhận đã làm ngày này và hoàn thành phiếu')
         onChanged(saved.task)
       } else {
-        message.success(done ? 'Đã đánh dấu ngày này' : 'Đã bỏ đánh dấu ngày này')
+        message.success(done ? 'Đã xác nhận đã làm ngày này' : 'Đã bỏ đánh dấu ngày này')
         onChanged()
       }
     } catch (err) {
@@ -412,7 +412,7 @@ export default function TaskDetailDrawer({
       setSavedNotes((current) => ({ ...current, [noteDay]: note }))
       const updated = await updateStaffTaskStatus(task.id, { status: next, progress_note: note })
       const label = statusActions.find((item) => item.value === next)?.label || 'trạng thái mới'
-      message.success(`Đã chuyển sang ${label}`)
+      message.success(next === 'done' ? 'Đã xác nhận hoàn thành' : `Đã chuyển sang ${label}`)
       onChanged(updated)
     } catch (err) {
       message.error(err?.response?.data?.detail || 'Không cập nhật được trạng thái')
@@ -451,7 +451,7 @@ export default function TaskDetailDrawer({
         caption,
         file,
       })
-      message.success('Đã thêm ảnh')
+      message.success('Đã tải ảnh hiện trường')
       setCaption('')
       await reloadPhotos()
       onChanged()

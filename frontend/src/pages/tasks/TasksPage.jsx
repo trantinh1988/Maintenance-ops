@@ -749,6 +749,7 @@ export default function TasksPage() {
   const [activeDay, setActiveDay] = useState('')
   const [visibleCounts, setVisibleCounts] = useState({})
   const loadSeq = useRef(0)
+  const appliedTaskLink = useRef('')
   const archiveView = status === 'done' || status === 'handed_over'
   const allView = status === ALL_STATUSES
 
@@ -919,11 +920,26 @@ export default function TasksPage() {
   }, [allView, archiveTasks, archiveView])
 
   useEffect(() => {
-    const requested = Number(searchParams.get('task'))
-    if (!requested || active) return
-    const found = tasks.find((task) => task.id === requested)
-    if (found) setActive(found)
-  }, [active, searchParams, tasks])
+    const requested = searchParams.get('task') || ''
+    if (!requested) {
+      appliedTaskLink.current = ''
+      return
+    }
+    if (appliedTaskLink.current === requested) return
+    const nextStatus = searchParams.get('status')
+    if (nextStatus) {
+      setStatus(allowedStatus(nextStatus, Boolean(searchParams.get('source_id'))))
+    }
+    if (searchParams.has('source_type')) {
+      setSourceType(searchParams.get('source_type') || '')
+    }
+    const day = searchParams.get('day') || ''
+    if (day) setActiveDay(day)
+    const found = tasks.find((task) => String(task.id) === requested)
+    if (!found) return
+    appliedTaskLink.current = requested
+    setActive(found)
+  }, [searchParams, tasks])
 
   useEffect(() => {
     if (!active) return
@@ -1254,6 +1270,7 @@ export default function TasksPage() {
         onClose={() => {
           setActive(null)
           setActiveDay('')
+          writeParams({ task: '', day: '' })
         }}
         assignees={assignees}
         currentUserId={user?.id}

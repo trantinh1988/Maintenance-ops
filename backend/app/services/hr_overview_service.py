@@ -287,11 +287,13 @@ class HROverviewService:
 
         rows = list(
             User.objects.filter(role=UserRole.TECHNICIAN).values(
-                'id', 'full_name', 'username', 'department',
+                'id', 'full_name', 'username', 'department', 'employee_code',
                 'status', 'is_terminated', 'contract_type', 'termination_date',
             )
         )
-        return rows
+        # Tài khoản tạo từ tab Quản trị có thể gán vai trò kỹ thuật viên
+        # nhưng không có mã NV — đó không phải hồ sơ nhân sự.
+        return [row for row in rows if (row.get('employee_code') or '').strip()]
 
     @classmethod
     def _workforce_snapshot(cls, employees: list[dict], month_start: date | None = None, month_end: date | None = None) -> dict:

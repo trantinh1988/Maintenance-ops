@@ -3034,6 +3034,9 @@ class AdminActivityEvent(models.Model):
         ('construction_created', 'Tạo công việc thi công'),
         ('construction_status_changed', 'Đổi trạng thái công việc thi công'),
         ('user_login', 'Đăng nhập hệ thống'),
+        ('work_photo_uploaded', 'Người phụ trách tải ảnh'),
+        ('work_completed', 'Người phụ trách xác nhận hoàn thành'),
+        ('work_day_done', 'Người phụ trách xác nhận đã làm ngày này'),
     ]
 
     event_type = models.CharField(max_length=64, db_index=True, choices=EVENT_TYPE_CHOICES)
@@ -3073,6 +3076,9 @@ class BellEvent(models.Model):
         ('repair_created', 'Tạo sửa chữa'),
         ('project_created', 'Tạo dự án'),
         ('construction_work_created', 'Tạo hạng mục nhỏ'),
+        ('work_photo_uploaded', 'Người phụ trách tải ảnh'),
+        ('work_completed', 'Người phụ trách xác nhận hoàn thành'),
+        ('work_day_done', 'Người phụ trách xác nhận đã làm ngày này'),
     ]
 
     event_type = models.CharField(max_length=64, db_index=True, choices=EVENT_TYPE_CHOICES)

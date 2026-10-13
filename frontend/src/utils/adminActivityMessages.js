@@ -1,3 +1,5 @@
+import { formatWorkLeadMessage } from './workLeadMessages'
+
 const EVENT_MESSAGES = {
   project_created: (e) =>
     `${e.actor_name} đã tạo dự án "${e.entity_label}"`,
@@ -41,6 +43,8 @@ const EVENT_MESSAGES = {
 
 export function formatAdminActivityMessage(event) {
   if (!event?.event_type) return null
+  const leadMessage = formatWorkLeadMessage(event)
+  if (leadMessage) return leadMessage
   const fn = EVENT_MESSAGES[event.event_type]
   if (!fn) return null
   try {

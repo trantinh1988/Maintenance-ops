@@ -12,6 +12,9 @@ from PIL import Image
 from rest_framework.test import APIClient
 
 from app.models import (
+    ActivityLog,
+    AdminActivityEvent,
+    BellEvent,
     Building,
     ConstructionWork,
     ConstructionWorkDailyStaffing,
@@ -25,7 +28,13 @@ from app.models import (
     User,
     WorkPhoto,
 )
-from app.services.staff_task_service import add_work_photo, sync_open_sources, sync_source
+from app.services.staff_task_service import (
+    add_work_photo,
+    mark_work_day,
+    set_task_status,
+    sync_open_sources,
+    sync_source,
+)
 
 
 def _jpeg_bytes():
@@ -876,3 +885,94 @@ class StaffTaskFlowTests(TransactionTestCase):
         self.assertNotIn('task', marked.data)
         project.refresh_from_db()
         self.assertEqual(project.status, 'planning')
+
+    def test_lead_actions_write_bell_popup_and_log(self):
+        media_root = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(media_root, ignore_errors=True))
+        with override_settings(MEDIA_ROOT=media_root):
+            sync_source('construction', self.work.id)
+            task = StaffTask.objects.get(assignee=self.owner, source_id=self.work.id)
+            photo = add_work_photo(
+                self.owner,
+                source_type='construction',
+                source_id=self.work.id,
+                work_date=date(2026, 10, 10),
+                phase='during',
+                caption='Hiện trường',
+                uploaded=SimpleUploadedFile('site.jpg', _jpeg_bytes(), content_type='image/jpeg'),
+            )
+            add_work_photo(
+                self.owner,
+                source_type='construction',
+                source_id=self.work.id,
+                work_date=date(2026, 10, 10),
+                phase='during',
+                caption='Trùng',
+                uploaded=SimpleUploadedFile('site2.jpg', _jpeg_bytes(), content_type='image/jpeg'),
+            )
+            self.assertEqual(photo.id, WorkPhoto.objects.get(source_id=self.work.id).id)
+            self._assert_lead_notice('work_photo_uploaded', 'Đã tải ảnh hiện trường ngày 10/10/2026')
+
+            set_task_status(task, StaffTask.STATUS_IN_PROGRESS, actor=self.owner)
+            self.assertFalse(BellEvent.objects.filter(event_type='work_completed').exists())
+
+            set_task_status(task, StaffTask.STATUS_DONE, actor=self.owner)
+            self._assert_lead_notice('work_completed', 'Đã xác nhận hoàn thành')
+            set_task_status(task, StaffTask.STATUS_DONE, actor=self.owner)
+            self.assertEqual(BellEvent.objects.filter(event_type='work_completed').count(), 1)
+
+        today = timezone.localdate()
+        past = today - timedelta(days=1)
+        start = timezone.make_aware(datetime.combine(past, datetime.min.time()))
+        end = timezone.make_aware(datetime.combine(today, datetime.max.time().replace(microsecond=0)))
+        ongoing = ConstructionWork.objects.create(
+            name='Việc nhiều ngày',
+            building_name='Công trình ngày',
+            leader=self.owner,
+            start_date=start,
+            end_date=end,
+            status='in_progress',
+        )
+        ConstructionWorkDailyStaffing.objects.create(
+            construction_work=ongoing, user=self.owner, work_date=past,
+        )
+        ConstructionWorkDailyStaffing.objects.create(
+            construction_work=ongoing, user=self.owner, work_date=today,
+        )
+        sync_source('construction', ongoing.id)
+        before_complete = BellEvent.objects.filter(event_type='work_completed').count()
+        note, completed = mark_work_day(
+            self.owner,
+            source_type='construction',
+            source_id=ongoing.id,
+            work_date=past,
+            done=True,
+        )
+        self.assertIsNotNone(note)
+        self.assertIsNone(completed)
+        self._assert_lead_notice('work_day_done', f'Đã xác nhận đã làm ngày {past.strftime("%d/%m/%Y")}')
+        mark_work_day(
+            self.owner,
+            source_type='construction',
+            source_id=ongoing.id,
+            work_date=past,
+            done=True,
+        )
+        self.assertEqual(
+            BellEvent.objects.filter(event_type='work_day_done', entity_id=ongoing.id).count(),
+            1,
+        )
+        self.assertEqual(BellEvent.objects.filter(event_type='work_completed').count(), before_complete)
+
+    def _assert_lead_notice(self, event_type, description):
+        bell = BellEvent.objects.filter(event_type=event_type).latest('id')
+        popup = AdminActivityEvent.objects.filter(event_type=event_type).latest('id')
+        log = ActivityLog.objects.filter(description=description).latest('id')
+        self.assertEqual(bell.actor_id, self.owner.id)
+        self.assertEqual(bell.actor_name, 'Người giữ việc')
+        self.assertEqual(popup.actor_id, self.owner.id)
+        self.assertEqual(popup.metadata.get('source_label'), 'Hạng mục nhỏ')
+        self.assertEqual(log.user_id, self.owner.id)
+        self.assertEqual(log.module, 'construction')
+        expected = 'Việc nhiều ngày' if event_type == 'work_day_done' else 'Lắp đặt'
+        self.assertIn(expected, bell.entity_label)

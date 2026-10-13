@@ -46,6 +46,7 @@ class HrOverviewIncidentOnsiteTests(TestCase):
             role=UserRole.TECHNICIAN,
             department='Kỹ thuật',
             status='active',
+            employee_code='NV-N1',
         )
         self.chi = User.objects.create_user(
             username='hr_chi',
@@ -55,6 +56,7 @@ class HrOverviewIncidentOnsiteTests(TestCase):
             role=UserRole.TECHNICIAN,
             department='Kỹ thuật',
             status='active',
+            employee_code='NV-C1',
         )
         self.phat = User.objects.create_user(
             username='hr_phat',
@@ -64,6 +66,7 @@ class HrOverviewIncidentOnsiteTests(TestCase):
             role=UserRole.TECHNICIAN,
             department='Kỹ thuật',
             status='active',
+            employee_code='NV-P1',
         )
         self.day = date(2026, 7, 28)
 
@@ -139,10 +142,12 @@ class HrOverviewRepairDailyStaffingTests(TestCase):
         self.a = User.objects.create_user(
             username='rp_a', email='rp_a@test.com', password='test',
             full_name='NV A', role=UserRole.TECHNICIAN, department='Kỹ thuật', status='active',
+            employee_code='NV-A1',
         )
         self.b = User.objects.create_user(
             username='rp_b', email='rp_b@test.com', password='test',
             full_name='NV B', role=UserRole.TECHNICIAN, department='Kỹ thuật', status='active',
+            employee_code='NV-B1',
         )
         self.equipment = Equipment.objects.create(
             name='EQ1', building=self.building, system_type=self.system,

@@ -189,7 +189,7 @@ export function isEmployeeProfile(user) {
 }
 
 export function filterEmployeeTabUsers(users = []) {
-  return (users || []).filter((u) => u && isEmployeeTabRole(u.role))
+  return (users || []).filter(isEmployeeProfile)
 }
 
 export function filterAdminTabUsers(users = []) {

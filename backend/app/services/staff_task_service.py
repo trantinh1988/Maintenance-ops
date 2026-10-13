@@ -1238,6 +1238,7 @@ def set_task_status(task, status, *, actor, progress_note=None):
         raise StaffTaskError('Việc đã bàn giao hoặc đã hủy, không đổi trạng thái.')
     if task.assignee_id not in task_subject_ids(actor) and not user_oversees_tasks(actor):
         raise StaffTaskError('Bạn chỉ cập nhật việc của mình.')
+    previous = task.status
     task.status = status
     if progress_note is not None:
         task.progress_note = _clip(progress_note, 2000)
@@ -1247,6 +1248,14 @@ def set_task_status(task, status, *, actor, progress_note=None):
         task.completed_at = None
     task.save(update_fields=['status', 'progress_note', 'completed_at', 'updated_at'])
     reflect_source_status(task)
+    if status == StaffTask.STATUS_DONE and previous != StaffTask.STATUS_DONE:
+        _notify_lead(
+            'work_completed',
+            actor=actor,
+            source_type=task.source_type,
+            source_id=task.source_id,
+            task=task,
+        )
     return task
 
 
@@ -1432,6 +1441,14 @@ def add_work_photo(user, *, source_type, source_id, work_date, phase, caption, u
     photo.file.save(f'{token}.jpg', ContentFile(data), save=False)
     photo.thumb.save(f'{token}.jpg', ContentFile(thumb), save=False)
     photo.save()
+    _notify_lead(
+        'work_photo_uploaded',
+        actor=user,
+        source_type=source_type,
+        source_id=source_id,
+        task=task,
+        work_date=work_date,
+    )
     return photo
 
 
@@ -1530,6 +1547,7 @@ def mark_work_day(user, *, source_type, source_id, work_date, done):
         work_date=work_date,
     )
     note = existing.first()
+    was_done = note is not None and note.done_at is not None
     if not done:
         if note is None:
             return None, None
@@ -1573,4 +1591,28 @@ def mark_work_day(user, *, source_type, source_id, work_date, done):
                     actor=user,
                     progress_note=(note.body or '').strip() or None,
                 )
+    if not was_done:
+        _notify_lead(
+            'work_day_done',
+            actor=user,
+            source_type=source_type,
+            source_id=source_id,
+            task=completed or task,
+            work_date=work_date,
+        )
     return note, completed
+
+
+def _notify_lead(event_type, *, actor, source_type, source_id, task=None, work_date=None):
+    try:
+        from app.services.staff_task_notify import notify_lead_action
+        notify_lead_action(
+            event_type,
+            actor=actor,
+            source_type=source_type,
+            source_id=source_id,
+            task=task,
+            work_date=work_date,
+        )
+    except Exception:
+        logger.exception('lead action notify failed type=%s', event_type)
