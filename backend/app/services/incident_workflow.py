@@ -294,7 +294,7 @@ def assign_incident_work(
             next_status = 'pending'
         if next_status not in ASSIGN_STATUSES:
             raise ValidationError({
-                'status': 'Trạng thái phân công phải là "Chờ thực hiện" hoặc "Đang xử lý"',
+                'status': 'Trạng thái phân công phải là "Chờ thực hiện" hoặc "Đang làm"',
             })
 
     prev_leader_id = incident.leader_id

@@ -12,8 +12,8 @@ export const isIncidentActive = (status) => incidentStatusKey(status) === 'in_pr
 const BUILDING_STATUS_ORDER = [
   { key: 'open', label: 'Ghi nhận', color: 'error' },
   { key: 'pending', label: 'Chờ thực hiện', color: 'warning' },
-  { key: 'in_progress', label: 'Đang xử lý', color: 'processing' },
-  { key: 'resolved', label: 'Đã xử lý', color: 'success' },
+  { key: 'in_progress', label: 'Đang làm', color: 'processing' },
+  { key: 'resolved', label: 'Hoàn thành', color: 'success' },
 ]
 
 export const buildingStatusBadges = (items = []) => {
@@ -38,7 +38,7 @@ export const buildingStatusBadges = (items = []) => {
 }
 
 export const incidentToneLabel = (tone) => {
-  if (tone === 'past') return 'Đã xử lý trước'
+  if (tone === 'past') return 'Hoàn thành trước'
   return labelIncidentStatus(tone) || tone || ''
 }
 

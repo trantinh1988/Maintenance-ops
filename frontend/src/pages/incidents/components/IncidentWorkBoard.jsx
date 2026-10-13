@@ -104,8 +104,8 @@ const IncidentCard = ({
           />
           {active && canEdit && (
             <Popconfirm
-              title="Xác nhận đã xử lý?"
-              description="Trạng thái → Đã xử lý. Thời gian kết thúc = lúc xác nhận."
+              title="Xác nhận hoàn thành?"
+              description="Trạng thái → Hoàn thành. Thời gian kết thúc = lúc xác nhận."
               onConfirm={() => onResolve?.(record)}
               okText="Xác nhận"
               cancelText="Hủy"
@@ -216,11 +216,11 @@ const BuildingBlock = ({
             <Tooltip title="Xác nhận hoàn thành các công việc đang xử lý">
               <span className="iwb-complete-tip">
                 <Popconfirm
-                  title="Xác nhận đã xử lý"
+                  title="Xác nhận hoàn thành"
                   description={
                     activeRecords.length > 1
                       ? `Đánh dấu đã xử lý ${activeRecords.length} sự cố đang xử lý của công trình này?`
-                      : 'Trạng thái → Đã xử lý. Thời gian kết thúc = lúc xác nhận.'
+                      : 'Trạng thái → Hoàn thành. Thời gian kết thúc = lúc xác nhận.'
                   }
                   onConfirm={() => onResolveAll?.(activeRecords)}
                   okText="Xác nhận"
@@ -347,11 +347,11 @@ const IncidentWorkBoard = ({
   return (
     <div className={`iwb${compact ? ' iwb--vertical' : ''}`}>
       <div className="iwb-legend" aria-hidden="true">
-        <span><i className="iwb-dot iwb-dot--in_progress" /> Đang xử lý</span>
-        <span><i className="iwb-dot iwb-dot--past" /> Đã xử lý trước</span>
+        <span><i className="iwb-dot iwb-dot--in_progress" /> Đang làm</span>
+        <span><i className="iwb-dot iwb-dot--past" /> Hoàn thành trước</span>
         <span><i className="iwb-dot iwb-dot--open" /> Ghi nhận</span>
         <span><i className="iwb-dot iwb-dot--pending" /> Chờ thực hiện</span>
-        <span><i className="iwb-dot iwb-dot--resolved" /> Đã xử lý</span>
+        <span><i className="iwb-dot iwb-dot--resolved" /> Hoàn thành</span>
       </div>
       <div className="iwb-list">
         {visible.map((building) => (

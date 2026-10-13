@@ -39,14 +39,7 @@ const CONSTRUCTION_CARD_DEFS = [
   { key: 'all', title: 'Tổng', color: '#1677ff', icon: ApartmentOutlined, status: null },
   ...CONSTRUCTION_STATUS_STATS.map((s) => ({
     key: s.key,
-    title:
-      s.key === 'pending'
-        ? 'Chưa bắt đầu'
-        : s.key === 'in_progress'
-          ? 'Đang làm'
-          : s.key === 'completed'
-            ? 'Hoàn thành'
-            : 'Đã hủy',
+    title: s.label,
     color: s.color,
     icon:
       s.key === 'pending'

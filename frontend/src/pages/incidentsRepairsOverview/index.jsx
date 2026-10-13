@@ -76,16 +76,16 @@ const MAINTENANCE_CARD_DEFS = [
 const INCIDENT_CARD_DEFS = [
   { key: 'all', title: 'Tổng', color: '#0958d9', icon: AlertOutlined, status: null },
   { key: 'open', title: 'Mở', color: INCIDENT_STATUS_HEX.open, icon: AlertOutlined, status: 'open' },
-  { key: 'in_progress', title: 'Đang XL', color: INCIDENT_STATUS_HEX.in_progress, icon: SyncOutlined, status: 'in_progress' },
-  { key: 'resolved', title: 'Đã XL', color: INCIDENT_STATUS_HEX.resolved, icon: CheckCircleOutlined, status: 'resolved' },
+  { key: 'in_progress', title: 'Đang làm', color: INCIDENT_STATUS_HEX.in_progress, icon: SyncOutlined, status: 'in_progress' },
+  { key: 'resolved', title: 'Hoàn thành', color: INCIDENT_STATUS_HEX.resolved, icon: CheckCircleOutlined, status: 'resolved' },
   { key: 'closed', title: 'Đã đóng', color: INCIDENT_STATUS_HEX.closed, icon: CloseCircleOutlined, status: 'closed' },
   { key: 'transferred', title: 'Chuyển', color: INCIDENT_STATUS_HEX.transferred, icon: SwapOutlined, status: 'transferred' },
 ]
 
 const REPAIR_CARD_DEFS = [
   { key: 'all', title: 'Tổng', color: '#0958d9', icon: ToolOutlined, status: null },
-  { key: 'received', title: 'Tiếp nhận', color: REPAIR_STATUS_HEX.received, icon: InboxOutlined, status: 'received' },
-  { key: 'in_progress', title: 'Đang SC', color: REPAIR_STATUS_HEX.in_progress, icon: SyncOutlined, status: 'in_progress' },
+  { key: 'received', title: 'Chờ thực hiện', color: REPAIR_STATUS_HEX.received, icon: InboxOutlined, status: 'received' },
+  { key: 'in_progress', title: 'Đang làm', color: REPAIR_STATUS_HEX.in_progress, icon: SyncOutlined, status: 'in_progress' },
   { key: 'completed', title: 'Hoàn thành', color: REPAIR_STATUS_HEX.completed, icon: CheckCircleOutlined, status: 'completed' },
   { key: 'returned', title: 'Đã trả', color: REPAIR_STATUS_HEX.returned, icon: ClockCircleOutlined, status: 'returned' },
   { key: 'cancelled', title: 'Đã hủy', color: REPAIR_STATUS_HEX.cancelled, icon: CloseCircleOutlined, status: 'cancelled' },

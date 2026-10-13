@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../utils/api'
+import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import {
   getEmployeeNamesText,
   getConstructionStatusColor,
@@ -106,6 +107,7 @@ const ConstructionWorkViewModal = ({
     >
       {viewingWork && (
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          {viewingWork?.id ? <SourceTaskStrip sourceType="construction" sourceId={viewingWork.id} /> : null}
           <Descriptions
             bordered
             size="small"

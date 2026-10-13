@@ -44,6 +44,7 @@ MODULE_ACTIONS = {
     'assignments_maintenance': ['view', 'create', 'edit', 'delete'],
     'assignments_incidents': ['view', 'create', 'edit', 'delete'],
     'assignments_construction': ['view', 'create', 'edit', 'delete'],
+    'tasks': ['view', 'edit'],
     'hr_overview': ['view'],
     'hr_employees': ['view', 'create', 'edit', 'delete'],
     'hr_attendance': ['view', 'create', 'edit', 'delete'],
@@ -88,6 +89,7 @@ def project_manager_permissions():
         'edit': True,
         'delete': False,
     }
+    perms['tasks'] = {'view': True, 'edit': True}
     for module in ('resources_operation', 'resources_technical', 'resources_system', 'resources_system_config'):
         perms[module] = {
             'view': True,
@@ -161,6 +163,7 @@ def hr_permissions():
         'delete': True,
     }
     perms['hr_schedule'] = {'view': True}
+    perms['tasks'] = {'view': True, 'edit': False}
     perms['hr_kpi'] = {
         'view': True,
         'create': True,

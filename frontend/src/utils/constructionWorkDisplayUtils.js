@@ -1,8 +1,8 @@
 import dayjs from 'dayjs'
 
 export const CONSTRUCTION_STATUS_LABELS = {
-  pending: 'Chưa bắt đầu',
-  in_progress: 'Đang thực hiện',
+  pending: 'Chờ thực hiện',
+  in_progress: 'Đang làm',
   completed: 'Hoàn thành',
   cancelled: 'Đã hủy',
 }
@@ -22,13 +22,13 @@ export const CONSTRUCTION_STATUS_BORDER_COLORS = {
 }
 
 export const CONSTRUCTION_STATUS_STATS = [
-  { key: 'pending', label: 'Chưa bắt đầu', color: '#8c8c8c', bg: '#fafafa' },
-  { key: 'in_progress', label: 'Đang thực hiện', color: '#1677ff', bg: '#e6f4ff' },
+  { key: 'pending', label: 'Chờ thực hiện', color: '#8c8c8c', bg: '#fafafa' },
+  { key: 'in_progress', label: 'Đang làm', color: '#1677ff', bg: '#e6f4ff' },
   { key: 'completed', label: 'Hoàn thành', color: '#52c41a', bg: '#f6ffed' },
   { key: 'cancelled', label: 'Đã hủy', color: '#ff4d4f', bg: '#fff2f0' },
 ]
 
-/** Ưu tiên hiển thị: Đang thực hiện → Chưa bắt đầu → Hoàn thành → Đã hủy */
+/** Ưu tiên hiển thị: Đang làm → Chờ thực hiện → Hoàn thành → Đã hủy */
 export const CONSTRUCTION_STATUS_SORT_PRIORITY = {
   in_progress: 0,
   pending: 1,
@@ -288,7 +288,7 @@ export function canMutateConstructionWork(
   return true
 }
 
-/** Luồng chuyển trạng thái nhanh: Chưa bắt đầu → Đang thực hiện → Hoàn thành */
+/** Luồng chuyển trạng thái nhanh: Chờ thực hiện → Đang làm → Hoàn thành */
 export const CONSTRUCTION_STATUS_ADVANCE = {
   pending: 'in_progress',
   in_progress: 'completed',
@@ -313,10 +313,10 @@ export function getConstructionStatusAdvanceMeta(status) {
     return {
       nextStatus: 'in_progress',
       title: 'Bắt đầu thực hiện',
-      description: 'Chuyển công việc sang trạng thái Đang thực hiện?',
-      okText: 'Bắt đầu',
-      tooltip: 'Chuyển sang Đang thực hiện',
-      successMessage: 'Đã chuyển sang Đang thực hiện',
+      description: 'Chuyển công việc sang trạng thái Đang làm?',
+      okText: 'Đang làm',
+      tooltip: 'Chuyển sang Đang làm',
+      successMessage: 'Đã chuyển sang Đang làm',
       color: '#1677ff',
     }
   }

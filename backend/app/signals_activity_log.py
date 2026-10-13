@@ -141,10 +141,10 @@ _TASK_TRACKED_FIELDS = {
 }
 
 _PERSONNEL_STATUS_LABEL = {
-    'active': 'Đang thực hiện',
-    'in_progress': 'Đang thực hiện',
+    'active': 'Đang làm',
+    'in_progress': 'Đang làm',
     'completed': 'Hoàn thành',
-    'pending': 'Chưa bắt đầu',
+    'pending': 'Chờ thực hiện',
     'cancelled': 'Đã hủy',
     'on_hold': 'Tạm dừng',
 }

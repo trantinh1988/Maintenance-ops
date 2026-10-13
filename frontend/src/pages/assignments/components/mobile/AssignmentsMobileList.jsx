@@ -12,7 +12,7 @@ import dayjs from 'dayjs'
 import MaintenanceMobileCard from '../../../Maintenance/components/mobile/MaintenanceMobileCard'
 
 const STATUS_META = {
-  pending: { color: 'default', border: '#bfbfbf', label: 'Chưa làm' },
+  pending: { color: 'default', border: '#bfbfbf', label: 'Chờ thực hiện' },
   in_progress: { color: 'processing', border: '#1677ff', label: 'Đang làm' },
   active: { color: 'processing', border: '#1677ff', label: 'Đang làm' },
   completed: { color: 'success', border: '#52c41a', label: 'Hoàn thành' },
@@ -21,10 +21,10 @@ const STATUS_META = {
 
 const statusLabel = (status) => {
   if (status === 'in_progress' || status === 'active') {
-    return 'Đang bảo trì'
+    return 'Đang làm'
   }
   if (status === 'pending') {
-    return 'Chưa làm'
+    return 'Chờ thực hiện'
   }
   return (STATUS_META[status] || STATUS_META.pending).label
 }

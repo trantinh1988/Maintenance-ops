@@ -70,6 +70,7 @@ const ROUTE_ENTRIES = [
   { path: '/repairs', title: 'Sửa chữa' },
   { path: '/construction-mgmt/overview', title: 'Tổng quan công trình' },
   { path: '/construction-mgmt', title: 'Tổng quan công trình' },
+  { path: '/tasks', title: 'Bảng công việc' },
   { path: '/assignments/construction', title: 'Hạng mục nhỏ' },
   { path: '/assignments/add', title: 'Bảo trì' },
   { path: '/assignments', title: 'Bảo trì' },

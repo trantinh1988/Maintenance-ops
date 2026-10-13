@@ -3719,6 +3719,11 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             bump_dashboard_schedule_cache_version()
         except Exception:
             pass
+        try:
+            from app.services.staff_task_service import sync_source
+            sync_source('incident', incident.pk)
+        except Exception:
+            logger.exception('sync staff task after incident staffing')
         return Response(payload)
 
     @action(detail=True, methods=['post'])
@@ -4159,6 +4164,11 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             cache = getattr(repair, '_prefetched_objects_cache', None)
             if isinstance(cache, dict):
                 cache.pop('daily_staffing', None)
+            try:
+                from app.services.staff_task_service import sync_source
+                sync_source('repair', repair.pk)
+            except Exception:
+                logger.exception('sync staff task after repair staffing')
 
     @action(detail=True, methods=['get'], url_path=r'image/(?P<field>[^/.]+)')
     def serve_image(self, request, pk=None, field=None):
@@ -6472,6 +6482,12 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             personnel_ids=data.get('personnel_ids'),
             created_by=request.user if request.user.is_authenticated else None,
         )
+        if getattr(task, 'work_type', None) == 'maintenance':
+            try:
+                from app.services.staff_task_service import sync_source
+                sync_source('maintenance', task.pk)
+            except Exception:
+                logger.exception('sync staff task after maintenance staffing')
         return Response(payload)
 
     def create(self, request, *args, **kwargs):
@@ -11489,6 +11505,11 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             personnel_ids=data.get('personnel_ids'),
             created_by=request.user if request.user.is_authenticated else None,
         )
+        try:
+            from app.services.staff_task_service import sync_source
+            sync_source('construction', work.pk)
+        except Exception:
+            logger.exception('sync staff task after construction staffing')
         return Response(payload)
 
     def destroy(self, request, *args, **kwargs):

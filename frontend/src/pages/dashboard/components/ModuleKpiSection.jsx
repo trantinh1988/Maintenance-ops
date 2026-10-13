@@ -48,7 +48,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
         },
         {
           key: 'work_in_progress',
-          title: 'Hạng mục nhỏ · Đang thực hiện',
+          title: 'Hạng mục nhỏ · Đang làm',
           value: construction.workInProgress ?? 0,
           color: '#13c2c2',
           icon: ToolOutlined,
@@ -56,7 +56,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
         },
         {
           key: 'work_pending',
-          title: 'Hạng mục nhỏ · Chưa bắt đầu',
+          title: 'Hạng mục nhỏ · Chờ thực hiện',
           value: construction.workPending ?? 0,
           color: '#faad14',
           icon: ToolOutlined,

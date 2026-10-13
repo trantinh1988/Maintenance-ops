@@ -2050,8 +2050,8 @@ class AuditLog(models.Model):
 # =====================================================
 class Repair(models.Model):
     STATUS_CHOICES = [
-        ('received', 'Đã tiếp nhận'),
-        ('in_progress', 'Đang sửa chữa'),
+        ('received', 'Chờ thực hiện'),
+        ('in_progress', 'Đang làm'),
         ('completed', 'Hoàn thành'),
         ('returned', 'Đã trả'),
         ('cancelled', 'Đã hủy'),
@@ -2481,8 +2481,8 @@ class EquipmentMovement(models.Model):
 # =====================================================
 class ConstructionWork(models.Model):
     STATUS_CHOICES = [
-        ('pending', 'Chưa bắt đầu'),
-        ('in_progress', 'Đang thực hiện'),
+        ('pending', 'Chờ thực hiện'),
+        ('in_progress', 'Đang làm'),
         ('completed', 'Hoàn thành'),
         ('cancelled', 'Đã hủy'),
     ]
@@ -3549,3 +3549,188 @@ class WorkScheduleSettings(models.Model):
 
     def __str__(self):
         return f'Giờ HC {self.business_hour_start:%H:%M}–{self.business_hour_end:%H:%M}'
+
+
+# =====================================================
+# STAFF TASK – Việc được giao cho từng nhân viên
+# =====================================================
+class StaffTask(models.Model):
+    """Một phần việc của một nhân viên trên phiếu Hạng mục nhỏ / Bảo trì / Sự cố / Sửa chữa."""
+
+    SOURCE_CONSTRUCTION = 'construction'
+    SOURCE_MAINTENANCE = 'maintenance'
+    SOURCE_INCIDENT = 'incident'
+    SOURCE_REPAIR = 'repair'
+    SOURCE_PROJECT = 'project'
+    SOURCE_CHOICES = [
+        (SOURCE_CONSTRUCTION, 'Hạng mục nhỏ'),
+        (SOURCE_MAINTENANCE, 'Bảo trì'),
+        (SOURCE_INCIDENT, 'Sự cố'),
+        (SOURCE_REPAIR, 'Sửa chữa'),
+        (SOURCE_PROJECT, 'Dự án'),
+    ]
+
+    ROLE_LEAD = 'lead'
+    ROLE_WORKER = 'worker'
+    ROLE_BOTH = 'both'
+    ROLE_CHOICES = [
+        (ROLE_LEAD, 'Phụ trách'),
+        (ROLE_WORKER, 'Thực hiện'),
+        (ROLE_BOTH, 'Phụ trách + Thực hiện'),
+    ]
+
+    STATUS_ASSIGNED = 'assigned'
+    STATUS_IN_PROGRESS = 'in_progress'
+    STATUS_DONE = 'done'
+    STATUS_HANDED_OVER = 'handed_over'
+    STATUS_CANCELLED = 'cancelled'
+    STATUS_CHOICES = [
+        (STATUS_ASSIGNED, 'Chờ thực hiện'),
+        (STATUS_IN_PROGRESS, 'Đang làm'),
+        (STATUS_DONE, 'Hoàn thành'),
+        (STATUS_HANDED_OVER, 'Đã bàn giao'),
+        (STATUS_CANCELLED, 'Đã hủy'),
+    ]
+    OPEN_STATUSES = (STATUS_ASSIGNED, STATUS_IN_PROGRESS)
+
+    source_type = models.CharField(max_length=20, choices=SOURCE_CHOICES, db_index=True)
+    source_id = models.PositiveIntegerField(db_index=True)
+    assignee = models.ForeignKey(User, on_delete=models.CASCADE, related_name='staff_tasks')
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default=ROLE_WORKER, db_index=True)
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_ASSIGNED,
+        db_index=True,
+    )
+    title = models.CharField(max_length=255, blank=True, default='')
+    site_name = models.CharField(max_length=255, blank=True, default='')
+    summary = models.TextField(blank=True, default='')
+    start_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    due_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    progress_note = models.TextField(blank=True, default='')
+    handed_over_to = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='staff_tasks_received',
+    )
+    handover_reason = models.TextField(blank=True, default='')
+    handover_note = models.TextField(blank=True, default='')
+    handed_over_at = models.DateTimeField(null=True, blank=True)
+    parent_task = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='handoff_children',
+    )
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'staff_tasks'
+        ordering = ['due_at', 'start_at', '-id']
+        indexes = [
+            models.Index(fields=['assignee', 'status'], name='staff_task_user_status_idx'),
+            models.Index(fields=['source_type', 'source_id'], name='staff_task_source_idx'),
+            models.Index(fields=['status', 'due_at'], name='staff_task_status_due_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.get_source_type_display()} #{self.source_id} → {self.assignee_id}'
+
+
+class WorkPhoto(models.Model):
+    """Ảnh hiện trường theo ngày, gắn phiếu nguồn (đi theo phiếu khi bàn giao)."""
+
+    PHASE_BEFORE = 'before'
+    PHASE_DURING = 'during'
+    PHASE_AFTER = 'after'
+    PHASE_ISSUE = 'issue'
+    PHASE_HANDOVER = 'handover'
+    PHASE_COMPLETE = 'complete'
+    PHASE_CHOICES = [
+        (PHASE_BEFORE, 'Trước'),
+        (PHASE_DURING, 'Đang làm'),
+        (PHASE_AFTER, 'Sau'),
+        (PHASE_ISSUE, 'Phát sinh'),
+        (PHASE_HANDOVER, 'Bàn giao'),
+        (PHASE_COMPLETE, 'Hoàn thành'),
+    ]
+
+    source_type = models.CharField(max_length=20, choices=StaffTask.SOURCE_CHOICES, db_index=True)
+    source_id = models.PositiveIntegerField(db_index=True)
+    staff_task = models.ForeignKey(
+        StaffTask,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='photos',
+    )
+    work_date = models.DateField(db_index=True)
+    phase = models.CharField(max_length=20, choices=PHASE_CHOICES, default=PHASE_DURING, db_index=True)
+    file = models.ImageField(upload_to='work_photos/%Y/%m/', max_length=500)
+    thumb = models.ImageField(upload_to='work_photos/thumbs/%Y/%m/', max_length=500, blank=True)
+    caption = models.CharField(max_length=300, blank=True, default='')
+    taken_at = models.DateTimeField(null=True, blank=True)
+    uploaded_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='work_photos',
+    )
+    checksum = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    width = models.PositiveIntegerField(default=0)
+    height = models.PositiveIntegerField(default=0)
+    file_size = models.PositiveIntegerField(default=0)
+    deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'work_photos'
+        ordering = ['-work_date', '-created_at']
+        indexes = [
+            models.Index(fields=['source_type', 'source_id', 'work_date'], name='work_photo_source_date_idx'),
+            models.Index(fields=['uploaded_by', 'work_date'], name='work_photo_user_date_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.source_type}#{self.source_id} {self.work_date} {self.phase}'
+
+
+class WorkDailyNote(models.Model):
+    """Ghi chú tiến độ theo ngày, gắn phiếu nguồn."""
+
+    source_type = models.CharField(max_length=20, choices=StaffTask.SOURCE_CHOICES, db_index=True)
+    source_id = models.PositiveIntegerField(db_index=True)
+    work_date = models.DateField(db_index=True)
+    body = models.TextField(blank=True, default='')
+    done_at = models.DateTimeField(null=True, blank=True)
+    done_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='work_days_marked',
+    )
+    updated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='work_daily_notes',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'work_daily_notes'
+        unique_together = [['source_type', 'source_id', 'work_date']]
+        ordering = ['-work_date', '-id']
+
+    def __str__(self):
+        return f'{self.source_type}#{self.source_id} {self.work_date}'

@@ -11,14 +11,14 @@ export const isTaskActive = (status) => taskStatusKey(status) === 'in_progress'
 
 export const taskStatusLabel = (status) => {
   const key = taskStatusKey(status)
-  if (key === 'in_progress') return 'Đang bảo trì'
+  if (key === 'in_progress') return 'Đang làm'
   if (key === 'completed') return 'Hoàn thành'
-  if (key === 'pending') return 'Chưa làm'
-  return status || 'Chưa làm'
+  if (key === 'pending') return 'Chờ thực hiện'
+  return status || 'Chờ thực hiện'
 }
 
 export const roundToneLabel = (tone) => {
-  if (tone === 'past') return 'Đã bảo trì'
+  if (tone === 'past') return 'Hoàn thành trước'
   return taskStatusLabel(tone)
 }
 
@@ -265,8 +265,8 @@ export const groupMaintenanceBoard = (records = [], roundRecords = []) => {
     const activeItems = allItems.filter((item) => isTaskActive(item.status))
     const idleKeys = new Set(allItems.map((item) => taskStatusKey(item.status)))
     let idleLabel = 'Không có việc đang làm'
-    if (idleKeys.has('pending') && idleKeys.has('completed')) idleLabel = 'Chưa làm · Hoàn thành'
-    else if (idleKeys.has('pending')) idleLabel = 'Chưa làm'
+    if (idleKeys.has('pending') && idleKeys.has('completed')) idleLabel = 'Chờ thực hiện · Hoàn thành'
+    else if (idleKeys.has('pending')) idleLabel = 'Chờ thực hiện'
     else if (idleKeys.has('completed')) idleLabel = 'Hoàn thành'
     const activeJobs = systems.flatMap((system) => (
       system.items

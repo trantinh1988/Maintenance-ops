@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  Drawer, Form, Input, Select, Space, Row, Col, Divider, Button, Checkbox, Tag,
+  Drawer, Form, Input, Select, Space, Row, Col, Divider, Button, Checkbox, Tag, Modal, message,
 } from 'antd'
 import {
   LockOutlined, CheckCircleOutlined, CloseCircleOutlined,
@@ -15,6 +15,7 @@ import {
 } from '@ant-design/icons'
 import { PERMISSION_MATRIX_TREE, PERMISSION_MATRIX_MODULES } from '../../../utils/moduleConfig'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { fold } from '../userAdminUtils'
 import '../../Maintenance/maintenance.css'
 
 const { Group: CheckboxGroup } = Checkbox
@@ -99,12 +100,22 @@ function collectModuleKeys(nodes) {
  * Props:
  *   open         - boolean
  *   editingRole  - object | null
+ *   roles        - array  (để sao chép quyền từ vai trò khác)
  *   onSave(submitData) - gọi với { code, name, color, status, description, permissions }
  *   onClose()    - đóng modal
  */
-const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
+const RoleFormModal = ({ open, editingRole, roles, onSave, onClose }) => {
   const isMobile = useIsMobile()
   const [form] = Form.useForm()
+  const [permQuery, setPermQuery] = useState('')
+  const [copyNonce, setCopyNonce] = useState(0)
+  const selectedPerms = Form.useWatch('permissions', form) || []
+  const knownPerms = new Set(
+    ROLE_MODULES.flatMap((mod) => (mod.permissions || []).map((action) => `${mod.key}:${action}`)),
+  )
+  const totalPerms = knownPerms.size
+  const selectedCount = selectedPerms.filter((value) => knownPerms.has(value)).length
+  const needle = fold(permQuery)
 
   useEffect(() => {
     if (!open) return
@@ -121,6 +132,7 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
       form.resetFields()
       form.setFieldsValue({ status: 'active', permissions: [] })
     }
+    setPermQuery('')
   }, [open, editingRole, form])
 
   const handleCancel = () => {
@@ -129,11 +141,25 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
   }
 
   const handleFinish = (values) => {
-    const { permissions: checkboxValues, ...restValues } = values
-    onSave({
-      ...restValues,
-      permissions: checkboxValuesToPermissions(checkboxValues || []),
-    })
+    const submit = () => {
+      const { permissions: checkboxValues, ...restValues } = values
+      onSave({
+        ...restValues,
+        permissions: checkboxValuesToPermissions(checkboxValues || []),
+      })
+    }
+    const code = values.code || editingRole?.code
+    if (!(values.permissions || []).length && code !== 'technician') {
+      Modal.confirm({
+        title: 'Vai trò chưa có quyền',
+        content: 'Tài khoản thuộc vai trò này sẽ không mở được menu. Bạn vẫn muốn lưu?',
+        okText: 'Vẫn lưu',
+        cancelText: 'Quay lại',
+        onOk: submit,
+      })
+      return
+    }
+    submit()
   }
 
   const handleSelectAll = (e) => {
@@ -178,10 +204,11 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
     form.setFieldsValue({ permissions: current.filter((v) => !drop.has(v)) })
   }
 
-  const renderModuleRow = (mod, { nested = false } = {}) => (
+  const renderModuleRow = (mod, { nested = false, hidden = false } = {}) => (
     <div
       key={mod.key}
       style={{
+        display: hidden ? 'none' : undefined,
         background: '#fff',
         border: '1px solid #f0f0f0',
         borderRadius: 6,
@@ -234,14 +261,30 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
     </div>
   )
 
-  const renderTreeNodes = (nodes) =>
+  const labelHit = (node) => {
+    if (!needle) return true
+    return fold(node.label).includes(needle) || fold(node.key).includes(needle)
+  }
+
+  const groupVisible = (node) => {
+    if (!needle) return true
+    if (labelHit(node)) return true
+    return (node.children || []).some((child) => (
+      child.type === 'group' ? groupVisible(child) : labelHit(child)
+    ))
+  }
+
+  const renderTreeNodes = (nodes, parentHit = false) =>
     nodes.map((node) => {
       if (node.type === 'group') {
         const childKeys = collectModuleKeys(node.children || [])
+        const selfHit = !needle || fold(node.label).includes(needle)
+        const visible = parentHit || groupVisible(node)
         return (
           <div
             key={node.key}
             style={{
+              display: visible ? undefined : 'none',
               background: '#fff',
               border: '1px solid #e6f4ff',
               borderRadius: 8,
@@ -256,7 +299,7 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
                     {resolveIcon(node.iconName)}
                   </span>
                   <span style={{ fontWeight: 700, fontSize: 13.5 }}>{node.label}</span>
-                  <Tag style={{ margin: 0, fontSize: 11 }}>{childKeys.length} quyền</Tag>
+                  <Tag style={{ margin: 0, fontSize: 11 }}>{childKeys.length} trang</Tag>
                 </Space>
               </Col>
               <Col>
@@ -286,14 +329,17 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {(node.children || []).map((child) =>
                 child.type === 'group'
-                  ? renderTreeNodes([child])
-                  : renderModuleRow(child, { nested: true })
+                  ? renderTreeNodes([child], parentHit || selfHit)
+                  : renderModuleRow(child, {
+                    nested: true,
+                    hidden: !!needle && !(parentHit || selfHit || labelHit(child)),
+                  })
               )}
             </div>
           </div>
         )
       }
-      return renderModuleRow(node)
+      return renderModuleRow(node, { hidden: !!needle && !labelHit(node) })
     })
 
   return (
@@ -347,6 +393,7 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
                 <Select.Option value="green"><Tag color="green">Xanh lá</Tag></Select.Option>
                 <Select.Option value="purple"><Tag color="purple">Tím</Tag></Select.Option>
                 <Select.Option value="cyan"><Tag color="cyan">Xanh lơ</Tag></Select.Option>
+                <Select.Option value="gold"><Tag color="gold">Vàng</Tag></Select.Option>
                 <Select.Option value="default"><Tag>Mặc định</Tag></Select.Option>
               </Select>
             </Form.Item>
@@ -369,42 +416,49 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
           <Space>
             <LockOutlined />
             <span style={{ fontWeight: 600 }}>Phân quyền chi tiết</span>
+            <Tag style={{ margin: 0 }}>{selectedCount}/{totalPerms}</Tag>
           </Space>
         </Divider>
 
-        <Form.Item
-          name="permissions"
-          label={
-            <Space style={{ width: '100%', justifyContent: 'space-between', display: 'flex' }}>
-              <span style={{ color: '#666', fontSize: 13 }}>
-                Theo cấp menu sidebar — thêm menu/trang mới sẽ tự xuất hiện tại đây
-              </span>
-              <Space size={4}>
-                <Button
-                  size="small"
-                  type="link"
-                  icon={<CheckCircleOutlined />}
-                  onClick={handleSelectAll}
-                  style={{ padding: 0 }}
-                >
-                  Chọn tất cả
-                </Button>
-                <span style={{ color: '#d9d9d9' }}>|</span>
-                <Button
-                  size="small"
-                  type="link"
-                  danger
-                  icon={<CloseCircleOutlined />}
-                  onClick={handleDeselectAll}
-                  style={{ padding: 0 }}
-                >
-                  Bỏ tất cả
-                </Button>
-              </Space>
-            </Space>
-          }
-          style={{ marginBottom: 0 }}
-        >
+        <div className="users-perm-tools">
+          <Input
+            allowClear
+            placeholder="Tìm trang hoặc nhóm menu"
+            value={permQuery}
+            onChange={(event) => setPermQuery(event.target.value)}
+            style={{ maxWidth: 280 }}
+          />
+          <Space wrap size={8}>
+            <Select
+              key={copyNonce}
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Sao chép quyền từ"
+              style={{ minWidth: 200 }}
+              options={(roles || [])
+                .filter((role) => role.code !== editingRole?.code)
+                .map((role) => ({ value: role.code, label: role.name }))}
+              onChange={(code) => {
+                const source = (roles || []).find((role) => role.code === code)
+                if (!source) return
+                form.setFieldsValue({
+                  permissions: permissionsToCheckboxValues(source.permissions),
+                })
+                message.success(`Đã sao chép quyền từ ${source.name}`)
+                setCopyNonce((value) => value + 1)
+              }}
+            />
+            <Button size="small" type="link" icon={<CheckCircleOutlined />} onClick={handleSelectAll}>
+              Chọn tất cả
+            </Button>
+            <Button size="small" type="link" danger icon={<CloseCircleOutlined />} onClick={handleDeselectAll}>
+              Bỏ tất cả
+            </Button>
+          </Space>
+        </div>
+
+        <Form.Item name="permissions" style={{ marginBottom: 0 }}>
           <CheckboxGroup style={{ width: '100%', display: 'block' }}>
             <div
               style={{
@@ -420,6 +474,11 @@ const RoleFormModal = ({ open, editingRole, onSave, onClose }) => {
                 width: '100%',
               }}
             >
+              {needle && !PERMISSION_MATRIX_TREE.some((node) => (
+                node.type === 'group' ? groupVisible(node) : labelHit(node)
+              )) && (
+                <span className="users-muted">Không có trang khớp từ khóa</span>
+              )}
               {renderTreeNodes(PERMISSION_MATRIX_TREE)}
             </div>
           </CheckboxGroup>

@@ -760,8 +760,8 @@ const WorkSchedule = () => {
               render: (_, record) => {
                 const status = record.status
                 const statusMap = {
-                  'pending': { label: 'Chưa bắt đầu', color: 'default' },
-                  'in_progress': { label: 'Đang thực hiện', color: 'processing' },
+                  'pending': { label: 'Chờ thực hiện', color: 'default' },
+                  'in_progress': { label: 'Đang làm', color: 'processing' },
                   'completed': { label: 'Hoàn thành', color: 'success' },
                   'cancelled': { label: 'Đã hủy', color: 'error' },
                 }

@@ -9,11 +9,11 @@ export const WORK_SCHEDULE_VIEW_MODES = {
 export const STATUS_LABELS = {
   completed: 'Hoàn thành',
   done: 'Hoàn thành',
-  in_progress: 'Đang thực hiện',
+  in_progress: 'Đang làm',
   active: 'Đang hoạt động',
-  pending: 'Chờ xử lý',
+  pending: 'Chờ thực hiện',
   cancelled: 'Đã hủy',
-  received: 'Đã tiếp nhận',
+  received: 'Chờ thực hiện',
   returned: 'Đã trả',
   paused: 'Đang tạm ngừng',
   planning: 'Lập kế hoạch',
@@ -23,7 +23,7 @@ export const STATUS_LABELS = {
   // Sự cố
   open: 'Ghi nhận',
   transferred: 'Chờ thực hiện',
-  resolved: 'Đã xử lý',
+  resolved: 'Hoàn thành',
 }
 
 export const STATUS_COLORS = {

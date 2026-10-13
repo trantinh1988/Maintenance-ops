@@ -343,7 +343,7 @@ export function getEquipmentIds(incident) {
 
 export function labelAssignmentStatus(status) {
   if (status === 'completed') return 'Hoàn thành'
-  if (status === 'in_progress') return 'Đang xử lý'
+  if (status === 'in_progress') return 'Đang làm'
   return 'Đã phân công'
 }
 

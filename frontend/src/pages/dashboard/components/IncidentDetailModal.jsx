@@ -16,7 +16,7 @@ import { formatDateTime } from './detailModal/formatters'
 
 const assignmentStatusMeta = (status) => {
   if (status === 'completed') return { label: 'Hoàn thành', color: 'green', timeline: 'green' }
-  if (status === 'in_progress') return { label: 'Đang xử lý', color: 'blue', timeline: 'blue' }
+  if (status === 'in_progress') return { label: 'Đang làm', color: 'blue', timeline: 'blue' }
   return { label: 'Đã phân công', color: 'default', timeline: 'gray' }
 }
 

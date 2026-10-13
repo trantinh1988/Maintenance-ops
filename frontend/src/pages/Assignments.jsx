@@ -1896,23 +1896,23 @@ const Assignments = () => {
   const getStatusOptions = (workType) => {
     if (workType === 'maintenance') {
       return [
-        { value: 'pending', label: 'Chưa làm' },
-        { value: 'in_progress', label: 'Đang bảo trì' },
+        { value: 'pending', label: 'Chờ thực hiện' },
+        { value: 'in_progress', label: 'Đang làm' },
         { value: 'completed', label: 'Hoàn thành' },
       ]
     } else if (workType === 'incident') {
       return [
-        { value: 'in_progress', label: 'Đang sửa chữa' },
+        { value: 'in_progress', label: 'Đang làm' },
         { value: 'completed', label: 'Hoàn thành' },
       ]
     } else if (workType === 'construction') {
       return [
-        { value: 'in_progress', label: 'Đang thi công' },
+        { value: 'in_progress', label: 'Đang làm' },
         { value: 'completed', label: 'Hoàn thành' },
       ]
     }
     return [
-      { value: 'in_progress', label: 'Đang thực hiện' },
+      { value: 'in_progress', label: 'Đang làm' },
       { value: 'completed', label: 'Hoàn thành' },
     ]
   }
@@ -1928,9 +1928,9 @@ const Assignments = () => {
     
     // Fallback cho các status cũ
     const labels = {
-      pending: 'Chưa làm',
-      active: 'Đang thực hiện',
-      'in_progress': 'Đang thực hiện',
+      pending: 'Chờ thực hiện',
+      active: 'Đang làm',
+      'in_progress': 'Đang làm',
       completed: 'Hoàn thành',
     }
     return labels[status] || status

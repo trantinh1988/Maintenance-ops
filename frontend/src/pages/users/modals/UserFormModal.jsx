@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Drawer, Form, Input, Select, Space, AutoComplete, Button } from 'antd'
 import { UserOutlined } from '@ant-design/icons'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { roleMissingPermissions } from '../userAdminUtils'
 import '../../Maintenance/maintenance.css'
 
 /**
@@ -21,17 +22,41 @@ import '../../Maintenance/maintenance.css'
  *   onSave(values, meta) - { mode, editingUser, employeeSource, keepOpen }
  *   onClose()
  */
-const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUsers, onSave, onClose }) => {
+const UserFormModal = ({
+  open,
+  mode,
+  editingUser,
+  roles,
+  departments,
+  employeeUsers,
+  peerUsers,
+  onSave,
+  onClose,
+}) => {
   const isMobile = useIsMobile()
   const [form] = Form.useForm()
 
   const selectedRoleCode = Form.useWatch('role', form)
+  const phoneValue = Form.useWatch('phone', form)
   const isAdminCreate = mode === 'admin' && !editingUser
   const isProjectManagerCreate = selectedRoleCode === 'project_manager' && isAdminCreate
   const isEmployeeCreate = mode === 'employee' && !editingUser
 
-  // Vai trò hiển thị trong admin form: tất cả trừ technician
-  const adminRoles = (roles || []).filter((r) => r.code !== 'technician')
+  // Vai trò form quản trị: bỏ kỹ thuật viên và vai trò đang ngừng (trừ vai trò hiện tại khi sửa)
+  const adminRoles = (roles || []).filter((role) => {
+    if (role.code === 'technician') return false
+    const inactive = (role.status || 'active') === 'inactive'
+    if (inactive && role.code !== editingUser?.role) return false
+    return true
+  })
+  const selectedRole = (roles || []).find((role) => role.code === selectedRoleCode)
+  const selectedRoleMissing = roleMissingPermissions(selectedRole)
+  const phoneConflict = (peerUsers || []).find((user) => (
+    user?.phone
+    && phoneValue
+    && String(user.phone).trim() === String(phoneValue).trim()
+    && user.id !== editingUser?.id
+  ))
 
   useEffect(() => {
     if (!open) return
@@ -83,7 +108,7 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
   }
 
   // Danh sách gợi ý nhân viên cho trường "Họ và tên" khi tạo admin
-  // Nguồn: "Quản lý nhân sự" -> Tab "Nhân viên" (đã lọc sẵn từ props)
+  // Nguồn: hồ sơ nhân viên (Kỹ thuật và Đội ngoài), đã lọc sẵn từ props
   const employeeNameOptions = (employeeUsers || []).map((u) => ({
     value: u.full_name || u.username,
     label: (
@@ -196,7 +221,7 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
           label="Họ và tên"
           rules={[{ required: true, message: 'Vui lòng nhập họ và tên' }]}
           help={isAdminCreate && (employeeUsers || []).length > 0
-            ? 'Nhập để tìm kiếm, chọn từ danh sách nhân viên để tự động điền thông tin'
+            ? 'Nhập để tìm kiếm nhân viên (gồm Đội ngoài), chọn để tự động điền thông tin'
             : undefined}
         >
           {isAdminCreate ? (
@@ -225,6 +250,11 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
           name="phone"
           label="Số điện thoại"
           rules={[{ required: true, message: 'Vui lòng nhập số điện thoại' }]}
+          extra={phoneConflict ? (
+            <span style={{ color: '#d48806' }}>
+              Số này đang gắn với {phoneConflict.full_name || phoneConflict.username}
+            </span>
+          ) : null}
         >
           <Input placeholder="Nhập số điện thoại" />
         </Form.Item>
@@ -266,14 +296,26 @@ const UserFormModal = ({ open, mode, editingUser, roles, departments, employeeUs
             name="role"
             label="Vai trò"
             rules={[{ required: true, message: 'Vui lòng chọn vai trò' }]}
+            extra={selectedRole ? (
+              <span style={{ color: selectedRoleMissing ? '#d48806' : undefined }}>
+                {[
+                  selectedRole.description,
+                  selectedRoleMissing
+                    ? 'Vai trò này chưa được cấp quyền — tài khoản sẽ không mở được menu'
+                    : null,
+                ].filter(Boolean).join(' · ')}
+              </span>
+            ) : null}
           >
-            <Select placeholder="Chọn vai trò">
-              {adminRoles.map((role) => (
-                <Select.Option key={role.code} value={role.code}>
-                  {role.name}
-                </Select.Option>
-              ))}
-            </Select>
+            <Select
+              placeholder="Chọn vai trò"
+              showSearch
+              optionFilterProp="label"
+              options={adminRoles.map((role) => ({
+                value: role.code,
+                label: role.name,
+              }))}
+            />
           </Form.Item>
         )}
 

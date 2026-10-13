@@ -246,9 +246,9 @@ const SystemDetails = () => {
     const labels = {
       done: 'Hoàn thành',
       completed: 'Hoàn thành',
-      in_progress: 'Đang thực hiện',
-      active: 'Đang thực hiện',
-      pending: 'Chờ xử lý',
+      in_progress: 'Đang làm',
+      active: 'Đang làm',
+      pending: 'Chờ thực hiện',
     }
     return labels[normalized] || status
   }

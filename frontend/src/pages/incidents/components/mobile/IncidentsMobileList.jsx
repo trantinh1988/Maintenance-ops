@@ -48,8 +48,8 @@ const IncidentsMobileList = ({
               <>
                 {canEdit && status === 'in_progress' && (
                   <Popconfirm
-                    title="Xác nhận đã xử lý?"
-                    description="Trạng thái → Đã xử lý. Thời gian kết thúc = lúc xác nhận."
+                    title="Xác nhận hoàn thành?"
+                    description="Trạng thái → Hoàn thành. Thời gian kết thúc = lúc xác nhận."
                     onConfirm={() => onQuickResolve?.(record)}
                     okText="Xác nhận"
                     cancelText="Hủy"
@@ -61,7 +61,7 @@ const IncidentsMobileList = ({
                       style={{ color: '#52c41a' }}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      Đã xử lý
+                      Hoàn thành
                     </Button>
                   </Popconfirm>
                 )}

@@ -34,6 +34,7 @@ import {
 } from '../../../constants/incidentRepairLabels'
 import NameSuggestField from './NameSuggestField'
 import RepairImagesSection from './RepairImagesSection'
+import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 import { useRepairImages } from '../hooks/useRepairImages'
 import {
   NEXT_STATUS,
@@ -234,9 +235,9 @@ export default function RepairDrawer({
 
   const stepItems = useMemo(
     () => [
-      { title: 'Đã tiếp nhận' },
-      { title: 'Đang sửa chữa' },
-      { title: 'Hoàn tất / Trả' },
+      { title: 'Chờ thực hiện' },
+      { title: 'Đang làm' },
+      { title: 'Hoàn thành' },
     ],
     [],
   )
@@ -352,7 +353,7 @@ export default function RepairDrawer({
         const ticket = created?.status
           ? created
           : { ...created, status: 'received' }
-        message.success('Đã tiếp nhận phiếu sửa chữa')
+        message.success('Đã tạo phiếu — Chờ thực hiện')
         setCurrentRepair(ticket)
         setActiveStep(0)
         if (ticket?.id) await images.loadServerImages(ticket)
@@ -565,6 +566,9 @@ export default function RepairDrawer({
       }
     >
       <Spin spinning={loadingDetail || saving}>
+        {!isCreate && currentRepair?.id ? (
+          <SourceTaskStrip sourceType="repair" sourceId={currentRepair.id} />
+        ) : null}
         {!isCreate && (
           <Steps
             size="small"

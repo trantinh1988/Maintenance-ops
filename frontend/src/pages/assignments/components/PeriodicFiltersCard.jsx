@@ -189,8 +189,8 @@ const PeriodicFiltersCard = ({
             }
           >
             <Select.Option value="all">Tất cả</Select.Option>
-            <Select.Option value="pending">Chưa làm</Select.Option>
-            <Select.Option value="in_progress">Đang bảo trì</Select.Option>
+            <Select.Option value="pending">Chờ thực hiện</Select.Option>
+            <Select.Option value="in_progress">Đang làm</Select.Option>
             <Select.Option value="completed">Hoàn thành</Select.Option>
           </Select>
         </div>

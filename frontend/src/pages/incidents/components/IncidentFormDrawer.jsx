@@ -75,7 +75,7 @@ function statusToStep(status) {
 }
 
 const RESULT_STATUS_OPTIONS = [
-  { value: 'resolved', label: 'Đã xử lý' },
+  { value: 'resolved', label: 'Hoàn thành' },
   { value: 'closed', label: 'Đã đóng' },
 ]
 

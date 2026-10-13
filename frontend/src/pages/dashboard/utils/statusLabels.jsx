@@ -18,8 +18,8 @@ export const getRepairStatusColor = (status) => {
 
 export const getRepairStatusLabel = (status) => {
   const labels = {
-    received: 'Đã tiếp nhận',
-    in_progress: 'Đang sửa chữa',
+    received: 'Chờ thực hiện',
+    in_progress: 'Đang làm',
     completed: 'Hoàn thành',
     returned: 'Đã trả',
     cancelled: 'Đã hủy',
@@ -53,7 +53,7 @@ export const getRepairTaskTitle = (item) => {
 
 export const getScheduleTaskStatusDisplay = (workType, status) => {
   if (workType === 'repair' && status === 'received') {
-    return { label: 'Đang thực hiện', tagColor: 'processing', borderColor: '#1890ff' }
+    return { label: 'Chờ thực hiện', tagColor: 'warning', borderColor: '#d48806' }
   }
   if (workType === 'project') {
     const projectLabels = {
@@ -79,13 +79,13 @@ export const getScheduleTaskStatusDisplay = (workType, status) => {
   if (workType === 'incident') {
     const done = ['resolved', 'closed', 'completed', 'done'].includes(status)
     const inProgress = ['in_progress', 'active'].includes(status)
-    const pending = ['pending', 'open', 'transferred'].includes(status)
+    const pending = ['pending', 'transferred'].includes(status)
     const label = done
       ? 'Hoàn thành'
       : inProgress
-        ? 'Đang thực hiện'
+        ? 'Đang làm'
         : pending
-          ? 'Chờ xử lý'
+          ? 'Chờ thực hiện'
           : (INCIDENT_STATUS_LABELS[status] || status || '-')
     const tagColor = done
       ? 'success'
@@ -115,17 +115,17 @@ export const getScheduleTaskStatusDisplay = (workType, status) => {
     status === 'completed' || status === 'done'
       ? 'Hoàn thành'
       : status === 'in_progress' || status === 'active'
-        ? 'Đang thực hiện'
+        ? 'Đang làm'
         : status === 'pending'
-          ? 'Chờ xử lý'
+          ? 'Chờ thực hiện'
           : status === 'received'
-            ? 'Đã tiếp nhận'
+            ? 'Chờ thực hiện'
             : status === 'returned'
               ? 'Đã trả'
               : status === 'cancelled'
                 ? 'Đã hủy'
                 : status === 'resolved'
-                  ? 'Đã xử lý'
+                  ? 'Hoàn thành'
                   : status === 'closed'
                     ? 'Đã đóng'
                     : status || '-'
@@ -197,7 +197,7 @@ export const renderScheduleStatusTag = (label, tagColor) => {
   if (label === 'Hoàn thành' || label === 'Đã xử lý' || label === 'Đã đóng') {
     return renderCompactIconTag(label, tagColor, <CheckCircleOutlined />)
   }
-  if (label === 'Đang thực hiện' || label === 'Đang xử lý') {
+  if (label === 'Đang làm' || label === 'Đang thực hiện' || label === 'Đang xử lý') {
     return renderCompactIconTag(label, tagColor, <SyncOutlined spin />)
   }
   return (
@@ -213,8 +213,8 @@ export const renderRepairStatusTag = (status) => {
   if (label === 'Hoàn thành') {
     return renderCompactIconTag('Hoàn thành', tagColor, <CheckCircleOutlined />)
   }
-  if (label === 'Đang sửa chữa') {
-    return renderCompactIconTag('Đang sửa chữa', tagColor, <SyncOutlined spin />)
+  if (label === 'Đang làm') {
+    return renderCompactIconTag('Đang làm', tagColor, <SyncOutlined spin />)
   }
   return (
     <Tag color={tagColor} style={{ margin: 0 }}>

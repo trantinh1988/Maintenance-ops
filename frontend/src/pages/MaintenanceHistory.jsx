@@ -655,8 +655,8 @@ const MaintenanceHistory = () => {
   /** Trạng thái công việc định kỳ (PersonnelTask.status) -> tiếng Việt */
   const getWorkStatusLabel = (status) => {
     const labels = {
-      active: 'Đang thực hiện',
-      in_progress: 'Đang thực hiện',
+      active: 'Đang làm',
+      in_progress: 'Đang làm',
       pending: 'Chờ thực hiện',
       completed: 'Hoàn thành',
       cancelled: 'Đã hủy',

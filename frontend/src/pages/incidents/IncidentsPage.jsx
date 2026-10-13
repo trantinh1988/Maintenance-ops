@@ -1069,13 +1069,13 @@ const IncidentsPage = () => {
         <Space size={0} onClick={(e) => e.stopPropagation()}>
           {canEdit && record.status === 'in_progress' && (
             <Popconfirm
-              title="Xác nhận đã xử lý?"
-              description="Trạng thái → Đã xử lý. Thời gian kết thúc = lúc xác nhận."
+              title="Xác nhận hoàn thành?"
+              description="Trạng thái → Hoàn thành. Thời gian kết thúc = lúc xác nhận."
               onConfirm={() => handleQuickResolve(record)}
               okText="Xác nhận"
               cancelText="Hủy"
             >
-              <Tooltip title="Xác nhận đã xử lý">
+              <Tooltip title="Xác nhận hoàn thành">
                 <Button
                   type="link"
                   size="small"

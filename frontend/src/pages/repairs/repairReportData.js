@@ -98,7 +98,7 @@ export const buildRepairReportPayload = ({ items, filterLabels = {} } = {}) => {
     metaItems,
     kpis: [
       { label: 'Tổng phiếu', value: String(rows.length) },
-      { label: 'Đang SC', value: String(rows.filter((r) => r.status === 'in_progress').length) },
+      { label: 'Đang làm', value: String(rows.filter((r) => r.status === 'in_progress').length) },
       { label: 'Hoàn thành', value: String(rows.filter((r) => r.status === 'completed' || r.status === 'returned').length) },
     ],
     summarySheets: [

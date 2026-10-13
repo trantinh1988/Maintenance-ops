@@ -2461,8 +2461,8 @@ const Reports = () => {
           }
           const labels = {
             done: 'Hoàn thành',
-            in_progress: 'Đang thực hiện',
-            pending: 'Chờ xử lý',
+            in_progress: 'Đang làm',
+            pending: 'Chờ thực hiện',
           }
           return (
             <Tag color={colors[status]} icon={status === 'done' ? <CheckCircleOutlined /> : status === 'in_progress' ? <ClockCircleOutlined /> : <WarningOutlined />}>

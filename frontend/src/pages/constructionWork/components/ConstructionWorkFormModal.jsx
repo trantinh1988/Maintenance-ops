@@ -180,8 +180,8 @@ const ConstructionWorkFormModal = ({
             <Form.Item name="status" label="Trạng thái" initialValue="pending">
               <Select
                 options={[
-                  { label: 'Chưa bắt đầu', value: 'pending' },
-                  { label: 'Đang thực hiện', value: 'in_progress' },
+                  { label: 'Chờ thực hiện', value: 'pending' },
+                  { label: 'Đang làm', value: 'in_progress' },
                   { label: 'Hoàn thành', value: 'completed' },
                   { label: 'Đã hủy', value: 'cancelled' },
                 ]}

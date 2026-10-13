@@ -217,7 +217,7 @@ const BuildingBlock = ({
             color={building.hasActive ? 'processing' : 'default'}
             style={{ margin: 0 }}
           >
-            {building.hasActive ? `Đang bảo trì · ${building.activeCount}` : building.idleLabel}
+            {building.hasActive ? `Đang làm · ${building.activeCount}` : building.idleLabel}
           </Tag>
           {open ? (
             <>
@@ -371,9 +371,9 @@ const MaintenanceWorkBoard = ({
   return (
     <div className={`mwb${compact ? ' mwb--vertical' : ''}`}>
       <div className="mwb-legend" aria-hidden="true">
-        <span><i className="mwb-dot mwb-dot--in_progress" /> Đang bảo trì</span>
-        <span><i className="mwb-dot mwb-dot--past" /> Đã bảo trì trước</span>
-        <span><i className="mwb-dot mwb-dot--pending" /> Chưa làm</span>
+        <span><i className="mwb-dot mwb-dot--in_progress" /> Đang làm</span>
+        <span><i className="mwb-dot mwb-dot--past" /> Hoàn thành trước</span>
+        <span><i className="mwb-dot mwb-dot--pending" /> Chờ thực hiện</span>
         <span><i className="mwb-dot mwb-dot--completed" /> Hoàn thành gần nhất</span>
       </div>
       <div className="mwb-list">

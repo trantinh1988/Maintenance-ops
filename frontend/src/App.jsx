@@ -13,6 +13,7 @@ import Personnel from './pages/Personnel'
 import Assignments from './pages/Assignments'
 import AssignmentsIncidentRedirect from './pages/assignments/AssignmentsIncidentRedirect'
 import ConstructionWork from './pages/ConstructionWork'
+import TasksPage from './pages/tasks/TasksPage'
 import Incidents from './pages/Incidents'
 import Repairs from './pages/Repairs'
 import Users from './pages/Users'
@@ -202,6 +203,7 @@ function App() {
           <Route path="system/host" element={<AdminRoute><SystemHost /></AdminRoute>} />
           
           {/* Assignments Routes */}
+          <Route path="tasks" element={<TasksPage />} />
           <Route path="assignments" element={<Assignments />} />
           <Route path="assignments/add" element={<Assignments />} />
           <Route path="assignments/list" element={<AssignmentsIncidentRedirect />} />

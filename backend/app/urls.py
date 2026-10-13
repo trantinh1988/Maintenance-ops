@@ -43,6 +43,7 @@ from .hr_views import (
     EmployeeKPIViewSet, LeaveBalanceViewSet, OvertimeRecordViewSet,
     PublicHolidayViewSet, HROverviewView,
 )
+from .staff_task_views import StaffTaskViewSet
 from .warehouse_views import (
     EquipmentAssetCategoryViewSet,
     EquipmentAssetViewSet,
@@ -212,6 +213,7 @@ router.register(r'hr/holidays',       PublicHolidayViewSet,  basename='hr-holida
 router.register(r'equipment-asset-categories', EquipmentAssetCategoryViewSet, basename='equipment-asset-category')
 router.register(r'equipment-assets', EquipmentAssetViewSet, basename='equipment-asset')
 router.register(r'equipment-movements', EquipmentMovementViewSet, basename='equipment-movement')
+router.register(r'staff-tasks', StaffTaskViewSet, basename='staff-task')
 
 urlpatterns = [
     path('health/pm-schema/', health_pm_schema, name='health_pm_schema'),

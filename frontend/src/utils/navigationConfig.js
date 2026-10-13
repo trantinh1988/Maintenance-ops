@@ -37,6 +37,15 @@ export const NAVIGATION_TREE = [
     routes: ['/'],
   },
   {
+    key: 'tasks',
+    label: 'Bảng công việc',
+    path: '/tasks',
+    iconName: 'CheckSquareOutlined',
+    module: 'tasks',
+    actions: ['view', 'edit'],
+    routes: ['/tasks'],
+  },
+  {
     key: 'construction-mgmt-group',
     label: 'Quản lý công trình',
     iconName: 'BuildOutlined',

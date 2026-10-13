@@ -31,6 +31,7 @@ import { openIncidentConfirmationPdf } from '../openConfirmationPdf'
 import { printIncidentDetail, exportIncidentDetailExcel } from '../exportHelpers'
 import IncidentAssignmentTimeline from './IncidentAssignmentTimeline'
 import IncidentTransferHistory from './IncidentTransferHistory'
+import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 
 function staffNamesFromDailyPool(incident) {
   // Nhân viên = người thực hiện trên lưới Phân công theo ngày (có thể trùng Người phụ trách)
@@ -180,6 +181,7 @@ export default function IncidentDetailDrawer({
       <Spin spinning={loading}>
         {incident && (
           <div className="incident-detail-body">
+            {incident?.id ? <SourceTaskStrip sourceType="incident" sourceId={incident.id} /> : null}
             <div className="incident-detail-status-row">
               <Tag color={colorIncidentStatus(incident.status)} className="incident-status-tag">
                 {labelIncidentStatus(incident.status)}
@@ -189,7 +191,7 @@ export default function IncidentDetailDrawer({
               </Tag>
               {handlerName ? (
                 <Tag icon={<UserOutlined />} color={isCompleted ? 'success' : 'processing'}>
-                  {isCompleted ? `Đã xử lý bởi: ${handlerName}` : `Phụ trách: ${handlerName}`}
+                  {isCompleted ? `Hoàn thành bởi: ${handlerName}` : `Phụ trách: ${handlerName}`}
                 </Tag>
               ) : (
                 <Tag icon={<UserOutlined />}>Chưa phân công</Tag>

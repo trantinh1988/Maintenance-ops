@@ -3,6 +3,7 @@ import { EyeOutlined, FileExcelOutlined, FilePdfOutlined, PlusOutlined, PrinterO
 import dayjs from 'dayjs'
 import { formatStaffingLaborStats } from '../staffingUtils'
 import DailyLaborDetailPanel from './DailyLaborDetailPanel'
+import SourceTaskStrip from '../../tasks/SourceTaskStrip'
 
 const { Text } = Typography
 const DATE_TIME_FMT = 'DD/MM/YYYY HH:mm'
@@ -98,6 +99,9 @@ const AssignmentDetailModal = ({
     >
       {viewingAssignment && (
         <Form form={viewForm} layout="vertical" size="small">
+          {viewingAssignment?.work_type === 'maintenance' && viewingAssignment?.id ? (
+            <SourceTaskStrip sourceType="maintenance" sourceId={viewingAssignment.id} />
+          ) : null}
           <Descriptions
             bordered
             size="small"
