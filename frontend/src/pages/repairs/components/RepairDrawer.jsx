@@ -102,6 +102,7 @@ export default function RepairDrawer({
   buildingOptions = [],
   systemOptions = [],
   users = [],
+  leaderUsers = [],
   canEdit = true,
   onClose,
   onSaved,
@@ -158,10 +159,6 @@ export default function RepairDrawer({
     const ids = currentRepair?.assigned_to_ids || repair?.assigned_to_ids || []
     const names = currentRepair?.assigned_to_names || repair?.assigned_to_names || []
     ids.forEach((id, idx) => addGhost(id, names[idx]))
-    const leaderId = currentRepair?.leader || currentRepair?.leader_id || repair?.leader || repair?.leader_id
-    if (leaderId != null) {
-      addGhost(leaderId, currentRepair?.leader_name || repair?.leader_name)
-    }
     ;(dailyStaffingChecked || new Map()).forEach((_, uid) => addGhost(uid))
     return Array.from(byId.values())
   }, [users, currentRepair, repair, dailyStaffingChecked])
@@ -756,7 +753,7 @@ export default function RepairDrawer({
                   optionFilterProp="label"
                   placeholder="Chọn người phụ trách (tuỳ chọn)"
                   options={mergeAssigneeSelectOptions(
-                    users,
+                    leaderUsers,
                     leaderSelectedId != null ? [leaderSelectedId] : [],
                     nameHintsFromIdsAndNames(
                       leaderSelectedId != null ? [leaderSelectedId] : [],

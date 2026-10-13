@@ -2049,6 +2049,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
     def kpi_summary(self, request):
         """
         KPI nhẹ Tổng quan Công trình bảo trì — chỉ COUNT, không serialize tree/list.
+        Công trình chỉ tính khi nằm dưới Danh mục → Khu vực.
         Thêm expired_hd_count: HĐ hết hạn trong năm hiện tại (trừ đã gia hạn / Ngừng).
         """
         cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(
@@ -2056,11 +2057,13 @@ class BuildingViewSet(viewsets.ModelViewSet):
         )
         today = date.today()
         # Key theo ngày vì expired_hd_count phụ thuộc ngày hiện tại
-        cache_key = f'mo:buildings_kpi_summary:v2:{today.isoformat()}'
+        cache_key = f'mo:buildings_kpi_summary:v3:{today.isoformat()}'
         if cache_ttl > 0:
             cached = _cache_get_safe(cache_key)
             if cached is not None:
                 return Response(cached)
+
+        from app.services.building_catalog import catalog_building_status_counts
 
         type_rows = (
             Building.objects.values('building_type')
@@ -2068,9 +2071,10 @@ class BuildingViewSet(viewsets.ModelViewSet):
         )
         type_counts = {row['building_type']: row['count'] for row in type_rows}
 
-        building_qs = Building.objects.filter(building_type='building')
-        status_rows = building_qs.values('status').annotate(count=Count('id'))
-        by_status = {row['status'] or 'unknown': row['count'] for row in status_rows}
+        catalog_rows = list(
+            Building.objects.values('id', 'parent_id', 'building_type', 'status')
+        )
+        by_status = catalog_building_status_counts(catalog_rows)
 
         total_buildings = sum(by_status.values())
         active_buildings = by_status.get('active', 0)
@@ -9963,16 +9967,21 @@ class DashboardView(viewsets.ViewSet):
         )
         cache_key = (
             f"mo:dashboard_home:{request.user.id}:{getattr(request.user, 'role', '')}:"
-            f"{operating_year or 'all'}:v{_incidents_cache_version()}"
+            f"{operating_year or 'all'}:v{_incidents_cache_version()}:catalog"
         )
         if cache_ttl > 0:
             cached = _cache_get_safe(cache_key)
             if cached is not None:
                 return Response(cached)
 
-        building_qs = Building.objects.filter(building_type='building')
-        total_buildings = building_qs.count()
-        active_buildings = building_qs.filter(status='active').count()
+        from app.services.building_catalog import catalog_building_status_counts
+
+        catalog_rows = list(
+            Building.objects.values('id', 'parent_id', 'building_type', 'status')
+        )
+        by_status = catalog_building_status_counts(catalog_rows)
+        total_buildings = sum(by_status.values())
+        active_buildings = by_status.get('active', 0)
 
         # Top 5 mọi trạng thái — ưu tiên Ghi nhận (open) trên cùng
         open_incidents_count = Incident.objects.filter(status='open').count()

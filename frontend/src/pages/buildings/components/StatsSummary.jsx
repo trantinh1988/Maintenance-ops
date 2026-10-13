@@ -4,21 +4,24 @@ import {
   HomeOutlined,
   CheckOutlined,
 } from '@ant-design/icons'
+import { isCatalogBuilding } from '../utils/treeHelpers'
 import StatsChips from './StatsChips'
 
 /**
- * Compact inline stats aligned with the "Công trình" tab header.
- * Counts derived from flat buildings list — same logic as before.
+ * Thống kê Công trình bảo trì.
+ * Chỉ đếm công trình nằm dưới Danh mục → Khu vực, cùng quy tắc với badge cột trái.
  */
 const StatsSummary = ({ buildings = [] }) => {
   const buildingsList = Array.isArray(buildings) ? buildings : []
+  const byId = new Map(
+    buildingsList.filter((b) => b && b.id != null).map((b) => [String(b.id), b])
+  )
+  const catalogBuildings = buildingsList.filter((b) => isCatalogBuilding(b, byId))
 
   const categories = buildingsList.filter((b) => b && b.building_type === 'category').length
   const zones = buildingsList.filter((b) => b && b.building_type === 'zone').length
-  const buildingCount = buildingsList.filter((b) => b && b.building_type === 'building').length
-  const activeCount = buildingsList.filter(
-    (b) => b && b.building_type === 'building' && b.status === 'active'
-  ).length
+  const buildingCount = catalogBuildings.length
+  const activeCount = catalogBuildings.filter((b) => b.status === 'active').length
 
   const items = [
     { key: 'categories', value: categories, label: 'Danh mục', color: '#1890ff', icon: <FolderOutlined /> },

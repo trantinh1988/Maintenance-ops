@@ -149,7 +149,6 @@ const ConstructionWorkPage = () => {
     <ConstructionWorkFilters
       filters={filters}
       keywordOptions={keywordSuggestOptions}
-      users={users}
       leaderUsers={leaderUsers}
       hideLeaderFilter={isProjectManager}
       onFilterChange={handleFilterChange}

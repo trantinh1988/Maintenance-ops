@@ -137,6 +137,7 @@ const Assignments = () => {
     buildings,
     buildingsTree,
     users,
+    leaderUsers,
     systemTypes,
     allBuildings,
     setAllBuildings,
@@ -172,11 +173,24 @@ const Assignments = () => {
     ;(editingAssignment?.assignments || []).forEach((a) => {
       if (a?.user_id != null) addGhost(a.user_id, a.user_name)
     })
-    if (editingAssignment?.leader != null) {
-      addGhost(editingAssignment.leader, editingAssignment.leader_name)
-    }
     return Array.from(byId.values())
   }, [users, editingAssignment])
+
+  const formLeaderUsers = useMemo(() => {
+    const byId = new Map((leaderUsers || []).map((u) => [Number(u.id), u]))
+    const leaderId = editingAssignment?.leader
+    if (leaderId != null) {
+      const uid = Number(leaderId)
+      if (Number.isFinite(uid) && !byId.has(uid)) {
+        byId.set(uid, {
+          id: uid,
+          full_name: editingAssignment.leader_name || `User #${uid}`,
+          status: 'inactive',
+        })
+      }
+    }
+    return Array.from(byId.values())
+  }, [leaderUsers, editingAssignment])
   const watchedSystemTypeIds = Form.useWatch('system_type_ids', form)
   const watchedSystemTypeId = Form.useWatch('system_type_id', form)
   const watchedDot = Form.useWatch('so_thu_tu_dot', form)
@@ -2598,27 +2612,14 @@ const Assignments = () => {
                 rules={[{ required: true, message: 'Vui lòng chọn người phụ trách' }]}
               >
                 <Select
-                  placeholder="Tìm theo tên hoặc mã NV"
+                  placeholder="Chọn người phụ trách"
                   showSearch
-                  filterOption={(input, option) => {
-                    const s = input.toLowerCase().trim()
-                    const user = formUsers.find(u => u.id === option?.value)
-                    if (!user) return false
-                    const name = (user.full_name || user.username || '').toLowerCase()
-                    const code = (user.employee_code || '').toLowerCase()
-                    return `${name} ${code}`.includes(s)
-                  }}
-                >
-                  {formUsers.map(user => {
-                    const codePart = user.employee_code ? ` [${user.employee_code}]` : ''
-                    const deptPart = user.department ? ` (${user.department})` : ''
-                    return (
-                      <Select.Option key={user.id} value={user.id}>
-                        {`${user.full_name || user.username || ''}${codePart}${deptPart}`.trim()}
-                      </Select.Option>
-                    )
-                  })}
-                </Select>
+                  optionFilterProp="label"
+                  options={formLeaderUsers.map((user) => ({
+                    value: user.id,
+                    label: user.full_name || user.username || `User #${user.id}`,
+                  }))}
+                />
               </Form.Item>
             </Col>
           </Row>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api, { getResponseData } from '../../../utils/api'
-import { filterTechDepartmentUsers } from '../../../utils/rolePermissions'
+import { filterAdminLeaderUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
 import { flattenBuildingsFromTree, sortTreeByIdAsc } from '../buildingTreeUtils'
 
 /**
@@ -11,6 +11,7 @@ export function useAssignmentLookups() {
   const [buildings, setBuildings] = useState([])
   const [buildingsTree, setBuildingsTree] = useState([])
   const [users, setUsers] = useState([])
+  const [leaderUsers, setLeaderUsers] = useState([])
   const [systemTypes, setSystemTypes] = useState([])
   const [allBuildings, setAllBuildings] = useState([])
 
@@ -65,8 +66,10 @@ export function useAssignmentLookups() {
     const ttlMs = 5 * 60 * 1000
     const cached = usersCacheRef.current
     if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
-      setUsers(cached.data)
-      return cached.data
+      const all = cached.data
+      setUsers(filterTechDepartmentUsers(all))
+      setLeaderUsers(filterAdminLeaderUsers(all))
+      return all
     }
     if (usersInflightRef.current) return usersInflightRef.current
 
@@ -74,16 +77,18 @@ export function useAssignmentLookups() {
       const promise = api.get('/users', {
         params: { status: 'active', cache_ttl: 300 },
       }).then((response) => {
-        const normalized = filterTechDepartmentUsers(getResponseData(response) || [])
-        usersCacheRef.current = { fetchedAt: Date.now(), data: normalized }
-        setUsers(normalized)
-        return normalized
+        const all = getResponseData(response) || []
+        usersCacheRef.current = { fetchedAt: Date.now(), data: all }
+        setUsers(filterTechDepartmentUsers(all))
+        setLeaderUsers(filterAdminLeaderUsers(all))
+        return all
       })
       usersInflightRef.current = promise
       return await promise
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])
+      setLeaderUsers([])
       return []
     } finally {
       usersInflightRef.current = null
@@ -163,6 +168,7 @@ export function useAssignmentLookups() {
     buildings,
     buildingsTree,
     users,
+    leaderUsers,
     systemTypes,
     allBuildings,
     setAllBuildings,

@@ -3,7 +3,7 @@ import { Form, message } from 'antd'
 import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../../../utils/api'
-import { filterTechnicianUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
+import { filterAdminLeaderUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
 import { isProjectManagerRole, hasPermission } from '../../../utils/permissions'
 import { useAuthStore } from '../../../store/authStore'
 import {
@@ -32,19 +32,6 @@ import {
   pruneCheckedToDates,
   inferShiftForWorkDate,
 } from '../../assignments/staffingUtils'
-
-/** Vai trò được chọn làm Người phụ trách (Hạng mục nhỏ) */
-export const CONSTRUCTION_LEADER_ROLES = ['admin', 'manager', 'project_full', 'project_manager']
-
-function filterConstructionLeaderUsers(users = []) {
-  return (users || []).filter(
-    (u) =>
-      u &&
-      u.status === 'active' &&
-      !u.is_terminated &&
-      CONSTRUCTION_LEADER_ROLES.includes(u.role)
-  )
-}
 
 function formatConstructionWorkApiError(error, fallback = 'Lỗi không xác định') {
   const data = error?.response?.data
@@ -324,7 +311,7 @@ export function useConstructionWork() {
       const response = await api.get('/users', { params: { status: 'active' } })
       const allUsers = getResponseData(response) || []
       setUsers(filterTechDepartmentUsers(allUsers))
-      setLeaderUsers(filterConstructionLeaderUsers(allUsers))
+      setLeaderUsers(filterAdminLeaderUsers(allUsers))
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])

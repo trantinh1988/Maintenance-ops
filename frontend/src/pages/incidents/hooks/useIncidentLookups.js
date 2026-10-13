@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api, { getAllPaginatedData, getResponseData } from '../../../utils/api'
-import { filterTechnicianUsers } from '../../../utils/rolePermissions'
+import { filterAdminLeaderUsers, filterTechnicianUsers } from '../../../utils/rolePermissions'
 
 const BUILDINGS_TTL_MS = 10 * 60 * 1000
 const SITES_TTL_MS = 10 * 60 * 1000
@@ -16,6 +16,7 @@ export function useIncidentLookups({ deferMs = 150 } = {}) {
   const [constructionWorks, setConstructionWorks] = useState([])
   const [projects, setProjects] = useState([])
   const [users, setUsers] = useState([])
+  const [leaderUsers, setLeaderUsers] = useState([])
   const [systemTypes, setSystemTypes] = useState([])
   const [equipment, setEquipment] = useState([])
 
@@ -146,25 +147,29 @@ export function useIncidentLookups({ deferMs = 150 } = {}) {
     const nowMs = Date.now()
     const cached = usersCacheRef.current
     if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < USERS_TTL_MS) {
-      setUsers(cached.data)
-      return cached.data
+      const all = cached.data
+      setUsers(filterTechnicianUsers(all))
+      setLeaderUsers(filterAdminLeaderUsers(all))
+      return all
     }
     if (usersInflightRef.current) return usersInflightRef.current
 
     try {
       const promise = api
-        .get('/users', { params: { role: 'technician', status: 'active', cache_ttl: 300 } })
+        .get('/users', { params: { status: 'active', cache_ttl: 300 } })
         .then((response) => {
-          const normalized = filterTechnicianUsers(getResponseData(response) || [])
-          usersCacheRef.current = { fetchedAt: Date.now(), data: normalized }
-          setUsers(normalized)
-          return normalized
+          const all = getResponseData(response) || []
+          usersCacheRef.current = { fetchedAt: Date.now(), data: all }
+          setUsers(filterTechnicianUsers(all))
+          setLeaderUsers(filterAdminLeaderUsers(all))
+          return all
         })
       usersInflightRef.current = promise
       return await promise
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])
+      setLeaderUsers([])
       return []
     } finally {
       usersInflightRef.current = null
@@ -260,6 +265,7 @@ export function useIncidentLookups({ deferMs = 150 } = {}) {
     constructionWorks,
     projects,
     users,
+    leaderUsers,
     systemTypes,
     equipment,
     setEquipment,

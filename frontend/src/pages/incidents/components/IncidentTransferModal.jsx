@@ -43,6 +43,7 @@ const { TextArea } = Input
 export default function IncidentTransferModal({
   open,
   users = [],
+  leaderUsers = [],
   form,
   incident = null,
   confirming = false,
@@ -192,7 +193,7 @@ export default function IncidentTransferModal({
               showSearch
               optionFilterProp="label"
               options={mergeAssigneeSelectOptions(
-                users,
+                leaderUsers,
                 leaderId != null ? [leaderId] : [],
                 nameHintsFromIdsAndNames(
                   incident?.leader ? [incident.leader] : [],

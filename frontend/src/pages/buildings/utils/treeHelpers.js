@@ -23,6 +23,28 @@ export const flattenTreeNodes = (nodes) => {
   return result
 }
 
+/**
+ * Công trình thuộc cây Danh mục → Khu vực.
+ * Bản ghi tạo tạm khi ghi sự cố (không nằm dưới danh mục) trả về false.
+ */
+export const isCatalogBuilding = (building, byId) => {
+  if (!building || building.building_type !== 'building' || !byId) return false
+  const parentKey = building.parent ?? building.parent_id
+  if (parentKey == null || parentKey === '') return false
+
+  const seen = new Set()
+  let currentId = parentKey
+  while (currentId != null && currentId !== '' && !seen.has(String(currentId))) {
+    seen.add(String(currentId))
+    const parent = byId.get(String(currentId))
+    if (!parent) return false
+    if (parent.building_type === 'building') return false
+    if (parent.building_type === 'category') return true
+    currentId = parent.parent ?? parent.parent_id
+  }
+  return false
+}
+
 /** Đếm công trình (building_type === 'building') trong subtree. */
 export const countBuildingsInSubtree = (node) => {
   if (!node || !Array.isArray(node.children) || node.children.length === 0) return 0

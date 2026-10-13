@@ -196,6 +196,16 @@ export function filterAdminTabUsers(users = []) {
   return (users || []).filter((u) => u && !isEmployeeProfile(u))
 }
 
+/**
+ * Người phụ trách (Bảo trì / Sự cố / Sửa chữa / Hạng mục nhỏ).
+ * Cùng tập tài khoản tab Quản trị, chỉ lấy người đang hoạt động và chưa nghỉ việc.
+ */
+export function filterAdminLeaderUsers(users = []) {
+  return filterAdminTabUsers(users).filter(
+    (u) => u.status === 'active' && !u.is_terminated,
+  )
+}
+
 /** Kỹ thuật viên đang hoạt động — dùng cho dropdown phân công bảo trì/điều phối */
 export function isTechnicianUser(user) {
   return Boolean(user && isEmployeeTabRole(user.role) && user.status === 'active')

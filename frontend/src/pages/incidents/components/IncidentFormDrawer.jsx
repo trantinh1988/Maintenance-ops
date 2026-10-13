@@ -90,6 +90,7 @@ export default function IncidentFormDrawer({
   formSystemTypeOptions = [],
   equipmentOptions = [],
   users = [],
+  leaderUsers = [],
   canEdit = true,
   selectedBuildingInForm,
   selectedSystemTypeInForm,
@@ -672,7 +673,7 @@ export default function IncidentFormDrawer({
                   showSearch
                   optionFilterProp="label"
                   options={mergeAssigneeSelectOptions(
-                    users,
+                    leaderUsers,
                     leaderId != null ? [leaderId] : [],
                     nameHintsFromIdsAndNames(
                       currentIncident?.leader ? [currentIncident.leader] : [],

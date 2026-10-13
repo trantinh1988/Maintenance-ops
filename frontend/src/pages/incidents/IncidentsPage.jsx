@@ -162,6 +162,7 @@ const IncidentsPage = () => {
     constructionWorks,
     projects,
     users,
+    leaderUsers,
     systemTypes,
     equipment,
     setEquipment,
@@ -555,6 +556,10 @@ const IncidentsPage = () => {
       const name = (u.full_name || u.username || '').trim()
       if (name) names.add(name)
     })
+    ;(leaderUsers || []).forEach((u) => {
+      const name = (u.full_name || u.username || '').trim()
+      if (name) names.add(name)
+    })
     return Array.from(names).sort((a, b) => a.localeCompare(b, 'vi'))
   }, [
     titleOptionsFromList,
@@ -562,6 +567,7 @@ const IncidentsPage = () => {
     peopleOptionsFromList,
     buildings,
     users,
+    leaderUsers,
   ])
 
   useEffect(() => {
@@ -1437,6 +1443,7 @@ const IncidentsPage = () => {
         formSystemTypeOptions={formSystemTypeOptions}
         equipmentOptions={equipmentOptions}
         users={users}
+        leaderUsers={leaderUsers}
         canEdit={canEdit}
         selectedBuildingInForm={selectedBuildingInForm}
         selectedSystemTypeInForm={selectedSystemTypeInForm}
@@ -1465,6 +1472,7 @@ const IncidentsPage = () => {
       <IncidentTransferModal
         open={transferOpen}
         users={users}
+        leaderUsers={leaderUsers}
         form={transferForm}
         incident={selectedIncident}
         onCancel={() => {

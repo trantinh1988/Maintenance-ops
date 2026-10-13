@@ -94,7 +94,7 @@ const ConstructionWorkFormModal = ({
   }, [editingWork])
 
   const leaderOptions = useMemo(() => {
-    const base = leaderUsers?.length ? leaderUsers : users
+    const base = leaderUsers || []
     const selected = editingWork?.leader || editingWork?.leader_id
     return mergeAssigneeSelectOptions(
       base,
@@ -104,7 +104,7 @@ const ConstructionWorkFormModal = ({
       ...opt,
       searchText: opt.label,
     }))
-  }, [leaderUsers, users, editingWork])
+  }, [leaderUsers, editingWork])
 
   return (
     <Drawer
@@ -221,7 +221,7 @@ const ConstructionWorkFormModal = ({
               <Select
                 allowClear={!isProjectManager}
                 disabled={isProjectManager}
-                placeholder="Tìm theo tên hoặc mã NV"
+                placeholder="Chọn người phụ trách"
                 showSearch
                 optionFilterProp="label"
                 filterOption={(input, option) =>

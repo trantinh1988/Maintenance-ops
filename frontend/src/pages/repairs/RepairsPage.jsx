@@ -26,7 +26,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseData, getAllPaginatedData } from '../../utils/api'
-import { filterTechDepartmentUsers } from '../../utils/rolePermissions'
+import { filterAdminLeaderUsers, filterTechDepartmentUsers } from '../../utils/rolePermissions'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../Maintenance/hooks'
 import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
@@ -127,6 +127,7 @@ const RepairsPage = () => {
   const [buildingNames, setBuildingNames] = useState([])
   const [systemNames, setSystemNames] = useState([])
   const [users, setUsers] = useState([])
+  const [leaderUsers, setLeaderUsers] = useState([])
   const [filters, setFilters] = useState(() => parseRepairFiltersFromSearchParams(searchParams))
   const [pagination, setPagination] = useState({ current: 1, pageSize: DEFAULT_LIST_PAGE_SIZE })
   const [totalCount, setTotalCount] = useState(0)
@@ -168,7 +169,9 @@ const RepairsPage = () => {
             .filter(Boolean)
             .sort((a, b) => a.localeCompare(b, 'vi')),
         )
-        setUsers(filterTechDepartmentUsers(getResponseData(usersRes) || []))
+        const allUsers = getResponseData(usersRes) || []
+        setUsers(filterTechDepartmentUsers(allUsers))
+        setLeaderUsers(filterAdminLeaderUsers(allUsers))
       } catch (err) {
         console.error('[RepairsPage] lookups:', err)
       }
@@ -930,6 +933,7 @@ const RepairsPage = () => {
         buildingOptions={buildingSuggestOptions}
         systemOptions={systemSuggestOptions}
         users={users}
+        leaderUsers={leaderUsers}
         canEdit={canEdit || (drawerMode === 'create' && canCreate)}
         onClose={() => {
           setDrawerOpen(false)

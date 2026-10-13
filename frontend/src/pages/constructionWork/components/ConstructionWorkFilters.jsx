@@ -16,14 +16,13 @@ const STATUS_OPTIONS = [
 const ConstructionWorkFilters = ({
   filters,
   keywordOptions = [],
-  users,
   leaderUsers,
   hideLeaderFilter = false,
   onFilterChange,
   onReset,
   isMobile = false,
 }) => {
-  const leaderOptionsSource = leaderUsers || users
+  const leaderOptionsSource = leaderUsers || []
   const dateMode = filters.dateMode || 'day'
   const controlSize = isMobile ? 'small' : 'middle'
 
