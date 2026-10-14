@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button, Empty, Popconfirm } from 'antd'
-import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
+import { CopyOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons'
+import { copySystemConfig } from '../../copySystemConfig'
 import ConfigSecret from '../ConfigSecret'
 
 const ACCENTS = ['#667eea', '#08979c', '#722ed1', '#d46b08', '#1677ff', '#389e0d', '#c41d7f', '#1d39c4']
@@ -77,8 +78,17 @@ export default function SystemConfigMobileList({
               >
                 {open ? 'Thu gọn' : 'Đầy đủ'}
               </button>
-              {(canEdit || canDelete) && (
-                <div className="sc-card-actions">
+              <div className="sc-card-actions">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<CopyOutlined />}
+                  aria-label="Sao chép"
+                  onMouseDown={(event) => copySystemConfig(record, event)}
+                  onClick={(event) => copySystemConfig(record, event)}
+                />
+                {(canEdit || canDelete) && (
+                  <>
                   {canEdit && (
                     <Button
                       type="text"
@@ -99,8 +109,9 @@ export default function SystemConfigMobileList({
                       <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label="Xóa" />
                     </Popconfirm>
                   )}
-                </div>
-              )}
+                  </>
+                )}
+              </div>
             </div>
 
             {open ? (

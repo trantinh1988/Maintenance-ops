@@ -1,5 +1,6 @@
 import { Button, message } from 'antd'
 import { CopyOutlined, EyeInvisibleOutlined, EyeOutlined } from '@ant-design/icons'
+import { copyTextToClipboard } from '../copySystemConfig'
 
 export default function ConfigSecret({ value, revealed = false, onToggle, compact = false }) {
   const secret = value || ''
@@ -7,7 +8,7 @@ export default function ConfigSecret({ value, revealed = false, onToggle, compac
     event?.stopPropagation?.()
     if (!secret) return
     try {
-      await navigator.clipboard.writeText(secret)
+      await copyTextToClipboard(secret)
       message.success('Đã chép mật khẩu')
     } catch {
       message.error('Không chép được mật khẩu')

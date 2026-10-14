@@ -15,6 +15,7 @@ import {
   message,
 } from 'antd'
 import {
+  CopyOutlined,
   DeleteOutlined,
   EditOutlined,
   ExportOutlined,
@@ -28,6 +29,7 @@ import api, { getResponseData } from '../../utils/api'
 import useIsMobile from '../../hooks/useIsMobile'
 import useModulePermission from '../../hooks/useModulePermission'
 import { apiErrorMessage, foldSearch } from './constants'
+import { copySystemConfig } from './copySystemConfig'
 import ConfigSecret from './components/ConfigSecret'
 import SystemConfigDrawer from './components/SystemConfigDrawer'
 import SystemConfigMobileList from './components/mobile/SystemConfigMobileList'
@@ -318,9 +320,18 @@ export default function SystemConfigPage() {
     },
     {
       title: '',
-      width: 72,
+      width: 108,
       render: (_, record) => (
         <Space size={0}>
+          <Tooltip title="Sao chép">
+            <Button
+              type="text"
+              icon={<CopyOutlined />}
+              aria-label="Sao chép"
+              onMouseDown={(event) => copySystemConfig(record, event)}
+              onClick={(event) => copySystemConfig(record, event)}
+            />
+          </Tooltip>
           {canEdit && (
             <Tooltip title="Sửa">
               <Button type="text" icon={<EditOutlined />} aria-label="Sửa" onClick={() => openEdit(record)} />
