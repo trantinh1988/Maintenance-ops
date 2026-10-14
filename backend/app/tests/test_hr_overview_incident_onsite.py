@@ -181,3 +181,47 @@ class HrOverviewRepairDailyStaffingTests(TestCase):
         }
         self.assertIn(self.a.id, onsite)
         self.assertNotIn(self.b.id, onsite)
+
+    @patch('app.services.hr_overview_service.timezone.localdate', return_value=date(2026, 7, 28))
+    @patch('app.services.hr_overview_service._is_after_business_hours', return_value=False)
+    def test_repair_login_account_counts_as_same_name_profile(self, _after, _today):
+        """Tài khoản Quản trị trùng tên, không mã NV, vẫn tính vào hồ sơ Kỹ thuật."""
+        clone = User.objects.create_user(
+            username='rp_b_login', email='rp_b_login@test.com', password='test',
+            full_name='NV B', role=UserRole.TECHNICIAN, department='Kỹ thuật', status='active',
+        )
+        repair = Repair.objects.create(
+            equipment=self.equipment,
+            building_name='Mobifone Bắc Hải',
+            repair_location='at_site',
+            status='in_progress',
+            receive_date=_dt(2026, 7, 28, 8),
+            expected_return_date=_dt(2026, 7, 28, 17),
+            assigned_to_ids=[self.a.id, clone.id],
+        )
+        RepairDailyStaffing.objects.create(
+            repair=repair, user=self.a, work_date=self.day, shift='full',
+        )
+        RepairDailyStaffing.objects.create(
+            repair=repair, user=clone, work_date=self.day, shift='full',
+        )
+
+        payload = HROverviewService.build_day(self.day)
+        kt = payload['ky_thuat']
+        onsite_ids = {
+            uid
+            for row in kt.get('on_site_list') or []
+            for uid in row.get('user_ids') or []
+        }
+        office_ids = {row['user_id'] for row in kt.get('at_office_list') or []}
+        self.assertIn(self.a.id, onsite_ids)
+        self.assertIn(self.b.id, onsite_ids)
+        self.assertNotIn(clone.id, onsite_ids)
+        self.assertNotIn(self.b.id, office_ids)
+        line = next(
+            (row.get('full_name') or '')
+            for row in kt.get('on_site_list') or []
+            if row.get('building') == 'Mobifone Bắc Hải'
+        )
+        self.assertIn('NV A', line)
+        self.assertIn('NV B', line)

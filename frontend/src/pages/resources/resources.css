@@ -32,7 +32,3 @@
   width: 100%;
   min-width: 0;
 }
-
-.system-config-secret {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}

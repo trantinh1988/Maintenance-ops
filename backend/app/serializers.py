@@ -2484,11 +2484,84 @@ class WarrantyProjectSerializer(serializers.ModelSerializer):
     Serializer cho Công trình bảo hành.
     Trạng thái bảo hành sẽ được tính trên frontend dựa vào start_date / end_date.
     """
+    leader_name = serializers.CharField(source='leader.full_name', read_only=True, allow_null=True)
+    executor_names = serializers.SerializerMethodField()
 
     class Meta:
         model = WarrantyProject
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_executor_names(self, obj):
+        ids = obj.executor_ids or []
+        users_map = self.context.get('users_map')
+        if users_map is not None:
+            return _names_from_users_map(users_map, ids)
+        if not ids:
+            return []
+        users = {u.id: u for u in User.objects.filter(id__in=ids)}
+        return _names_from_users_map(users, ids)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        source_id = instance.source_construction_work_id
+        if not source_id or (data.get('leader') and data.get('executor_ids')):
+            return data
+
+        people = (self.context.get('construction_people') or {}).get(source_id)
+        if people is None and not self.context.get('construction_people_ready'):
+            from app.services.warranty_from_construction import construction_people_by_work_id
+            people = construction_people_by_work_id([source_id]).get(source_id)
+        if not people:
+            return data
+
+        if not data.get('leader') and people.get('leader_id'):
+            data['leader'] = people['leader_id']
+            data['leader_name'] = people.get('leader_name')
+        if not data.get('executor_ids') and people.get('executor_ids'):
+            data['executor_ids'] = people['executor_ids']
+            data['executor_names'] = people.get('executor_names') or []
+        return data
+
+    def validate_executor_ids(self, value):
+        raw_ids = _coerce_json_list(value)
+        normalized = []
+        seen = set()
+        for raw in raw_ids:
+            try:
+                uid = int(raw)
+            except (TypeError, ValueError):
+                raise serializers.ValidationError('ID người thực hiện không hợp lệ.')
+            if uid <= 0 or uid in seen:
+                continue
+            seen.add(uid)
+            normalized.append(uid)
+        return normalized
+
+    def validate(self, attrs):
+        from app.services.terminate_assignment_cutover import assert_users_assignable
+
+        if 'executor_ids' in attrs:
+            existing = []
+            if self.instance is not None:
+                existing = self.instance.executor_ids or []
+            assert_users_assignable(
+                attrs.get('executor_ids') or [],
+                field='executor_ids',
+                existing_ids=existing,
+                only_new=True,
+            )
+        if 'leader' in attrs and attrs.get('leader') is not None:
+            existing_leader = []
+            if self.instance is not None and self.instance.leader_id:
+                existing_leader = [self.instance.leader_id]
+            assert_users_assignable(
+                [attrs['leader'].pk],
+                field='leader',
+                existing_ids=existing_leader,
+                only_new=True,
+            )
+        return attrs
 
 
 class BackupScheduleSerializer(serializers.ModelSerializer):

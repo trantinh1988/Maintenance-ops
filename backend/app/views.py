@@ -11621,6 +11621,8 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
 
         warranty_name = (work.building_name or work.name or '').strip() or code
         system = (request.data.get('system') or work.system or '').strip() or None
+        from app.services.warranty_from_construction import construction_people_by_work_id
+        source_people = construction_people_by_work_id([work.id]).get(work.id) or {}
 
         warranty_project = WarrantyProject.objects.create(
             code=code,
@@ -11634,6 +11636,8 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             start_date=start_date,
             end_date=end_date,
             source_construction_work_id=work.id,
+            leader_id=source_people.get('leader_id'),
+            executor_ids=source_people.get('executor_ids') or [],
         )
 
         work.converted_to_warranty = True
@@ -11712,7 +11716,7 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
     """
     API cho Công trình bảo hành.
     """
-    queryset = WarrantyProject.objects.all().order_by('-start_date', '-created_at')
+    queryset = WarrantyProject.objects.select_related('leader').order_by('-start_date', '-created_at')
     serializer_class = WarrantyProjectSerializer
     permission_classes = [IsAuthenticated]
     search_fields = ['code', 'name', 'address', 'content', 'contact_person', 'contact_phone']
@@ -11767,6 +11771,40 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
                 queryset = queryset.filter(end_date__lt=today)
 
         return queryset
+
+    def _serialize_warranty_items(self, items, page):
+        from app.services.warranty_from_construction import construction_people_by_work_id
+
+        context = self.get_serializer_context()
+        missing_work_ids = [
+            item.source_construction_work_id
+            for item in items
+            if item.source_construction_work_id and (not item.leader_id or not item.executor_ids)
+        ]
+        context['construction_people'] = construction_people_by_work_id(missing_work_ids)
+        context['construction_people_ready'] = True
+        user_ids = _collect_user_ids_from_json_lists(items, 'executor_ids')
+        for info in context['construction_people'].values():
+            user_ids.update(info.get('executor_ids') or [])
+        context['users_map'] = _users_map_for_ids(user_ids)
+        serializer = self.get_serializer(items, many=True, context=context)
+        if page is not None:
+            return self.get_paginated_response(serializer.data)
+        return Response(serializer.data)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        items = page if page is not None else list(queryset)
+        return self._serialize_warranty_items(items, page)
+
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        response = self._serialize_warranty_items([instance], None)
+        data = response.data
+        if isinstance(data, list):
+            return Response(data[0] if data else {})
+        return response
 
 
 class LoginHistoryViewSet(viewsets.ModelViewSet):

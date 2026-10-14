@@ -28,7 +28,9 @@ import {
   FilterOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import api, { getAllPaginatedData } from '../utils/api'
+import api, { getAllPaginatedData, getResponseData } from '../utils/api'
+import { mergeAssigneeSelectOptions, nameHintsFromIdsAndNames } from '../utils/assigneeSelectOptions'
+import { filterAdminLeaderUsers, filterTechDepartmentUsers } from '../utils/rolePermissions'
 import {
   KPI_FILTER_KEYS,
   WARRANTY_MONTHS_MAX,
@@ -89,10 +91,52 @@ const WarrantyProjects = () => {
   const [exportLoading, setExportLoading] = useState(false)
   const [form] = Form.useForm()
   const [filters, setFilters] = useState(EMPTY_FILTERS)
+  const [leaderUsers, setLeaderUsers] = useState([])
+  const [executorUsers, setExecutorUsers] = useState([])
 
   useEffect(() => {
     fetchProjects()
   }, [filters])
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const response = await api.get('/users', { params: { status: 'active' } })
+        if (cancelled) return
+        const allUsers = getResponseData(response) || []
+        setLeaderUsers(filterAdminLeaderUsers(allUsers))
+        setExecutorUsers(filterTechDepartmentUsers(allUsers))
+      } catch (error) {
+        console.error('[WarrantyProjects] Error fetching users:', error)
+        if (!cancelled) {
+          setLeaderUsers([])
+          setExecutorUsers([])
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const leaderOptions = useMemo(() => {
+    const selected = editingProject?.leader
+    return mergeAssigneeSelectOptions(
+      leaderUsers,
+      selected != null ? [selected] : [],
+      selected != null ? { [selected]: editingProject?.leader_name } : {},
+    )
+  }, [leaderUsers, editingProject])
+
+  const executorOptions = useMemo(() => {
+    const selected = Array.isArray(editingProject?.executor_ids) ? editingProject.executor_ids : []
+    return mergeAssigneeSelectOptions(
+      executorUsers,
+      selected,
+      nameHintsFromIdsAndNames(selected, editingProject?.executor_names || []),
+    )
+  }, [executorUsers, editingProject])
 
   const fetchProjects = async () => {
     try {
@@ -169,6 +213,8 @@ const WarrantyProjects = () => {
       warranty_months: record.warranty_months,
       start_date: record.start_date ? dayjs(record.start_date) : null,
       end_date: record.end_date ? dayjs(record.end_date) : null,
+      leader: record.leader || null,
+      executor_ids: Array.isArray(record.executor_ids) ? record.executor_ids.map((id) => Number(id)) : [],
     })
     setModalVisible(true)
   }
@@ -249,6 +295,8 @@ const WarrantyProjects = () => {
         contact_person: values.contact_person || '',
         contact_phone: values.contact_phone || '',
         content: values.content || '',
+        leader: values.leader || null,
+        executor_ids: Array.isArray(values.executor_ids) ? values.executor_ids : [],
         warranty_months: values.warranty_months,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DD') : null,
         end_date: values.end_date ? values.end_date.format('YYYY-MM-DD') : null,
@@ -277,11 +325,18 @@ const WarrantyProjects = () => {
       fetchProjects()
     } catch (error) {
       console.error('[WarrantyProjects] Error submitting project:', error)
+      const data = error.response?.data
+      const fieldMessage = ['leader', 'executor_ids', 'code']
+        .map((key) => {
+          const value = data?.[key]
+          if (Array.isArray(value)) return value.join(', ')
+          if (typeof value === 'string') return value
+          return null
+        })
+        .find(Boolean)
       const detail =
-        error.response?.data?.detail ||
-        (error.response?.data?.code && Array.isArray(error.response.data.code)
-          ? error.response.data.code.join(', ')
-          : null) ||
+        data?.detail ||
+        fieldMessage ||
         (editingProject
           ? 'Lỗi khi cập nhật công trình bảo hành'
           : 'Lỗi khi tạo công trình bảo hành')
@@ -718,6 +773,32 @@ const WarrantyProjects = () => {
               </Form.Item>
             </Col>
           </Row>
+          <Row gutter={12}>
+            <Col span={isMobile ? 24 : 12}>
+              <Form.Item label="Người phụ trách" name="leader">
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Chọn người phụ trách"
+                  options={leaderOptions}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={isMobile ? 24 : 12}>
+              <Form.Item label="Người thực hiện" name="executor_ids">
+                <Select
+                  mode="multiple"
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Chọn người thực hiện"
+                  maxTagCount="responsive"
+                  options={executorOptions}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
           <Form.Item label="Nội Dung" name="content">
             <TextArea placeholder="Mô tả nội dung bảo hành" rows={3} />
           </Form.Item>
@@ -824,6 +905,14 @@ const WarrantyProjects = () => {
               </Descriptions.Item>
               <Descriptions.Item label="Số điện thoại">
                 {viewingProject.contact_phone || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Người phụ trách">
+                {viewingProject.leader_name || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Người thực hiện">
+                {Array.isArray(viewingProject.executor_names) && viewingProject.executor_names.length
+                  ? viewingProject.executor_names.join(', ')
+                  : '-'}
               </Descriptions.Item>
               <Descriptions.Item label="Nội Dung" span={2}>
                 <div style={{ whiteSpace: 'pre-wrap' }}>{viewingProject.content || '-'}</div>

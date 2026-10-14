@@ -2825,6 +2825,19 @@ class WarrantyProject(models.Model):
         db_index=True,
         help_text='ID công việc thi công nguồn (nếu chuyển từ Điều phối công việc)',
     )
+    leader = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='led_warranty_projects',
+        help_text='Người phụ trách',
+    )
+    executor_ids = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Danh sách ID người thực hiện',
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -2835,6 +2848,7 @@ class WarrantyProject(models.Model):
             models.Index(fields=['code']),
             models.Index(fields=['name']),
             models.Index(fields=['start_date', 'end_date']),
+            models.Index(fields=['leader_id'], name='warranty_leader_idx'),
         ]
         ordering = ['-start_date', '-created_at']
 

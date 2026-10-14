@@ -328,6 +328,36 @@ class HROverviewService:
             'by_department': by_department,
         }
 
+    @staticmethod
+    def _name_key(name: str | None) -> str:
+        return ' '.join((name or '').split()).casefold()
+
+    @classmethod
+    def _login_aliases_for_roster(cls, ky_thuat_ids: set[int]) -> dict[int, int]:
+        """Tài khoản đăng nhập trùng họ tên → hồ sơ Kỹ thuật có mã NV.
+
+        Phân công (Sửa chữa, Lịch công tác) có thể ghi trên tài khoản Quản trị
+        không mã NV. Tổng quan vẫn tính người đó theo hồ sơ nhân viên cùng tên.
+        """
+        from app.models import User
+
+        if not ky_thuat_ids:
+            return {}
+        by_name: dict[str, list[int]] = defaultdict(list)
+        for row in User.objects.filter(id__in=ky_thuat_ids).values('id', 'full_name'):
+            key = cls._name_key(row.get('full_name'))
+            if key:
+                by_name[key].append(row['id'])
+        unique = {key: ids[0] for key, ids in by_name.items() if len(ids) == 1}
+        if not unique:
+            return {}
+        aliases: dict[int, int] = {}
+        for row in User.objects.exclude(id__in=ky_thuat_ids).values('id', 'full_name'):
+            target = unique.get(cls._name_key(row.get('full_name')))
+            if target:
+                aliases[row['id']] = target
+        return aliases
+
     @classmethod
     def _ky_thuat_roster(cls, employees: list[dict]) -> dict[int, dict]:
         roster = {}
@@ -516,6 +546,29 @@ class HROverviewService:
         if not ky_thuat_ids:
             return result
 
+        aliases = cls._login_aliases_for_roster(ky_thuat_ids)
+        tracked_ids = set(ky_thuat_ids) | set(aliases)
+
+        def _roster_user_id(uid) -> int | None:
+            try:
+                uid = int(uid)
+            except (TypeError, ValueError):
+                return None
+            if uid in ky_thuat_ids:
+                return uid
+            return aliases.get(uid)
+
+        def _roster_ids(raw_ids) -> list[int]:
+            out: list[int] = []
+            seen: set[int] = set()
+            for uid in raw_ids or []:
+                canon = _roster_user_id(uid)
+                if canon is None or canon in seen:
+                    continue
+                seen.add(canon)
+                out.append(canon)
+            return out
+
         pad_start = timezone.make_aware(
             datetime.combine(day_start - timedelta(days=1), time(0, 0)),
             timezone.get_current_timezone(),
@@ -545,9 +598,11 @@ class HROverviewService:
         if pt_ids:
             for task_id, user_id in UserBuildingAssignment.objects.filter(
                 personnel_task_id__in=pt_ids,
-                user_id__in=ky_thuat_ids,
+                user_id__in=tracked_ids,
             ).values_list('personnel_task_id', 'user_id'):
-                assign_map[task_id].append(user_id)
+                canon = _roster_user_id(user_id)
+                if canon is not None:
+                    assign_map[task_id].append(canon)
 
         from app.services.personnel_task_daily_staffing import load_daily_user_ids_by_task_date
         daily_by_task = load_daily_user_ids_by_task_date(pt_ids)
@@ -556,7 +611,7 @@ class HROverviewService:
             building_name = ''
             if task.building_id and getattr(task, 'building', None):
                 building_name = (task.building.name or '').strip()
-            pool_ids = [uid for uid in assign_map.get(task.id, []) if uid in ky_thuat_ids]
+            pool_ids = _roster_ids(assign_map.get(task.id, []))
             day_map = daily_by_task.get(task.id) or {}
             has_daily = bool(day_map)
             if not pool_ids and not has_daily:
@@ -568,10 +623,7 @@ class HROverviewService:
                 ):
                     continue
                 if has_daily:
-                    emp_ids = [
-                        uid for uid in day_map.get(day.isoformat(), set())
-                        if uid in ky_thuat_ids
-                    ]
+                    emp_ids = _roster_ids(day_map.get(day.isoformat(), set()))
                 else:
                     emp_ids = pool_ids
                 if not emp_ids:
@@ -593,9 +645,11 @@ class HROverviewService:
         if cw_ids:
             for cw_id, user_id in ConstructionWorkAssignment.objects.filter(
                 construction_work_id__in=cw_ids,
-                user_id__in=ky_thuat_ids,
+                user_id__in=tracked_ids,
             ).values_list('construction_work_id', 'user_id'):
-                cw_assign[cw_id].append(user_id)
+                canon = _roster_user_id(user_id)
+                if canon is not None:
+                    cw_assign[cw_id].append(canon)
 
         from app.services.construction_work_daily_staffing import load_daily_user_ids_by_work_date
         daily_by_cw = load_daily_user_ids_by_work_date(cw_ids)
@@ -607,7 +661,7 @@ class HROverviewService:
                     emp_ids.append(uid)
             if cw.employee_id and cw.employee_id not in emp_ids:
                 emp_ids.append(cw.employee_id)
-            emp_ids = [uid for uid in emp_ids if uid in ky_thuat_ids]
+            emp_ids = _roster_ids(emp_ids)
             day_map = daily_by_cw.get(cw.id) or {}
             has_daily = bool(day_map)
             if not emp_ids and not has_daily:
@@ -620,10 +674,7 @@ class HROverviewService:
                 ):
                     continue
                 if has_daily:
-                    day_emps = [
-                        uid for uid in day_map.get(day.isoformat(), set())
-                        if uid in ky_thuat_ids
-                    ]
+                    day_emps = _roster_ids(day_map.get(day.isoformat(), set()))
                 else:
                     day_emps = emp_ids
                 if not day_emps:
@@ -652,7 +703,7 @@ class HROverviewService:
         daily_by_repair = load_daily_user_ids_by_repair_date(repair_ids)
 
         for repair in repair_qs:
-            pool_ids = [uid for uid in _extract_user_ids(repair.assigned_to_ids) if uid in ky_thuat_ids]
+            pool_ids = _roster_ids(_extract_user_ids(repair.assigned_to_ids))
             day_map = daily_by_repair.get(repair.id) or {}
             has_daily = bool(day_map)
             if not pool_ids and not has_daily:
@@ -671,10 +722,7 @@ class HROverviewService:
                 ):
                     continue
                 if has_daily:
-                    emp_ids = [
-                        uid for uid in day_map.get(day.isoformat(), set())
-                        if uid in ky_thuat_ids
-                    ]
+                    emp_ids = _roster_ids(day_map.get(day.isoformat(), set()))
                 else:
                     emp_ids = pool_ids
                 if not emp_ids:
@@ -699,13 +747,14 @@ class HROverviewService:
                 staffing = ProjectTaskDailyStaffing.objects.filter(
                     work_date__gte=day_start,
                     work_date__lte=day_end,
-                    user_id__in=ky_thuat_ids,
+                    user_id__in=tracked_ids,
                 ).exclude(
                     task__project__status__in=list(EXCLUDED_PROJECT_STATUSES),
                 ).select_related('task', 'task__project', 'task__project__building')
                 for row in staffing.iterator(chunk_size=500):
                     task = row.task
-                    if not task or not row.work_date or not row.user_id:
+                    canon = _roster_user_id(row.user_id)
+                    if not task or not row.work_date or canon is None:
                         continue
                     day_str = row.work_date.isoformat()
                     if day_str in _normalize_date_set(getattr(task, 'excluded_dates', None)):
@@ -730,7 +779,7 @@ class HROverviewService:
                         getattr(task, 'overtime_date_notes', None),
                     )
                     _add_assignment(
-                        result, row.work_date, row.user_id,
+                        result, row.work_date, canon,
                         building_name or 'Dự án', site_status,
                         is_ot=is_ot,
                     )

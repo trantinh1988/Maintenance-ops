@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
+  Dropdown,
   Form,
   Input,
   Pagination,
@@ -9,15 +10,17 @@ import {
   Space,
   Spin,
   Table,
+  Tag,
   Tooltip,
-  Typography,
   message,
 } from 'antd'
 import {
   DeleteOutlined,
   EditOutlined,
+  ExportOutlined,
   FileExcelOutlined,
   FilePdfOutlined,
+  KeyOutlined,
   PlusOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
@@ -32,7 +35,7 @@ import {
   exportSystemConfigExcel,
   exportSystemConfigPdf,
 } from './systemConfigExcel'
-import './resources.css'
+import './systemConfig.css'
 
 const MODULE = 'resources_system_config'
 
@@ -130,6 +133,19 @@ export default function SystemConfigPage() {
     site: siteName || '',
     system: systems.find((item) => item.id === systemTypeId)?.name || '',
     search,
+  }
+  const filtering = Boolean(siteName || systemTypeId || searchInput.trim())
+  const summary = filtering
+    ? `${total.toLocaleString('vi-VN')} cấu hình phù hợp bộ lọc`
+    : `${total.toLocaleString('vi-VN')} cấu hình`
+
+  const clearFilters = () => {
+    searchRef.current = ''
+    setSiteName(undefined)
+    setSystemTypeId(undefined)
+    setSearchInput('')
+    setSearch('')
+    setPage(1)
   }
 
   const toggleSecret = (id) => {
@@ -230,21 +246,63 @@ export default function SystemConfigPage() {
   }
 
   const columns = [
-    { title: 'Công trình', dataIndex: 'building_name', ellipsis: true },
-    { title: 'Hệ thống', dataIndex: 'system_type_name', ellipsis: true },
-    { title: 'Thiết bị', dataIndex: 'device_name', ellipsis: true },
-    { title: 'IP / Tên miền', dataIndex: 'host', ellipsis: true },
+    {
+      title: 'Công trình',
+      dataIndex: 'building_name',
+      ellipsis: { showTitle: false },
+      render: (value) => <CellText value={value} />,
+    },
+    {
+      title: 'Hệ thống',
+      dataIndex: 'system_type_name',
+      ellipsis: { showTitle: false },
+      render: (value) => (
+        value ? (
+          <Tooltip title={value}>
+            <span>
+              <Tag className="sc-system-tag"><span className="sc-system-tag-text">{value}</span></Tag>
+            </span>
+          </Tooltip>
+        ) : <span className="sc-muted">—</span>
+      ),
+    },
+    {
+      title: 'Thiết bị',
+      dataIndex: 'device_name',
+      ellipsis: { showTitle: false },
+      render: (value) => <CellText value={value} strong />,
+    },
+    {
+      title: 'IP / Tên miền',
+      dataIndex: 'host',
+      ellipsis: { showTitle: false },
+      render: (value) => (
+        value ? (
+          <Tooltip title={value}>
+            <span className="sc-host">{value}</span>
+          </Tooltip>
+        ) : <span className="sc-muted">—</span>
+      ),
+    },
     {
       title: 'Port',
       dataIndex: 'port',
-      width: 80,
-      render: (value) => (value == null || value === '' ? '—' : value),
+      width: 64,
+      align: 'center',
+      render: (value) => (
+        value == null || value === '' ? <span className="sc-muted">—</span> : <span className="sc-port">{value}</span>
+      ),
     },
-    { title: 'Tên đăng nhập', dataIndex: 'username', ellipsis: true },
+    {
+      title: 'Tên đăng nhập',
+      dataIndex: 'username',
+      ellipsis: { showTitle: false },
+      render: (value) => <CellText value={value} />,
+    },
     {
       title: 'Mật khẩu',
       dataIndex: 'password',
-      width: 180,
+      width: 160,
       render: (value, record) => (
         <ConfigSecret
           value={value}
@@ -256,17 +314,16 @@ export default function SystemConfigPage() {
     {
       title: 'Ghi chú',
       dataIndex: 'note',
-      ellipsis: true,
-      render: (value) => value || '—',
+      render: (value) => <NoteCell value={value} />,
     },
     {
       title: '',
-      width: 90,
+      width: 72,
       render: (_, record) => (
         <Space size={0}>
           {canEdit && (
             <Tooltip title="Sửa">
-              <Button type="text" icon={<EditOutlined />} onClick={() => openEdit(record)} />
+              <Button type="text" icon={<EditOutlined />} aria-label="Sửa" onClick={() => openEdit(record)} />
             </Tooltip>
           )}
           {canDelete && (
@@ -278,7 +335,7 @@ export default function SystemConfigPage() {
               okType="danger"
             >
               <Tooltip title="Xóa">
-                <Button type="text" danger icon={<DeleteOutlined />} />
+                <Button type="text" danger icon={<DeleteOutlined />} aria-label="Xóa" />
               </Tooltip>
             </Popconfirm>
           )}
@@ -287,121 +344,170 @@ export default function SystemConfigPage() {
     },
   ]
 
+  const exportMenu = {
+    items: [
+      {
+        key: 'pdf',
+        icon: <FilePdfOutlined />,
+        label: 'Xuất PDF',
+        disabled: !total || Boolean(exporting),
+      },
+      {
+        key: 'excel',
+        icon: <FileExcelOutlined />,
+        label: 'Xuất Excel',
+        disabled: !total || Boolean(exporting),
+      },
+    ],
+    onClick: ({ key }) => runExport(key),
+  }
+
   return (
-    <div className={`resources-page${isMobile ? ' resources-page--mobile' : ''}`}>
-      <div className="resources-header">
-        <Typography.Title level={4}>Quản lý cấu hình hệ thống</Typography.Title>
-        <Space wrap>
-          <Button icon={<ReloadOutlined />} onClick={loadItems}>Tải lại</Button>
+    <div className={`sc-page${isMobile ? ' sc-page--mobile' : ''}`}>
+      <header className="sc-header">
+        <div className="sc-title-block">
+          <span className="sc-mark" aria-hidden="true"><KeyOutlined /></span>
+          <div>
+            <h2 className="sc-title">Quản lý cấu hình hệ thống</h2>
+            <p className="sc-subtitle">{summary}</p>
+          </div>
+        </div>
+        <div className="sc-actions">
           <Button
-            icon={<FilePdfOutlined />}
-            loading={exporting === 'pdf'}
-            disabled={!total || Boolean(exporting)}
-            onClick={() => runExport('pdf')}
+            icon={<ReloadOutlined />}
+            aria-label="Tải lại"
+            onClick={loadItems}
           >
-            Xuất PDF
+            {isMobile ? null : 'Tải lại'}
           </Button>
-          <Button
-            icon={<FileExcelOutlined />}
-            loading={exporting === 'excel'}
-            disabled={!total || Boolean(exporting)}
-            onClick={() => runExport('excel')}
-          >
-            Xuất Excel
-          </Button>
+          {isMobile ? (
+            <Dropdown menu={exportMenu} trigger={['click']}>
+              <Button icon={<ExportOutlined />} loading={Boolean(exporting)}>Xuất</Button>
+            </Dropdown>
+          ) : (
+            <>
+              <Button
+                icon={<FilePdfOutlined />}
+                loading={exporting === 'pdf'}
+                disabled={!total || Boolean(exporting)}
+                onClick={() => runExport('pdf')}
+              >
+                Xuất PDF
+              </Button>
+              <Button
+                icon={<FileExcelOutlined />}
+                loading={exporting === 'excel'}
+                disabled={!total || Boolean(exporting)}
+                onClick={() => runExport('excel')}
+              >
+                Xuất Excel
+              </Button>
+            </>
+          )}
           {canCreate && (
             <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-              Thêm cấu hình
+              {isMobile ? 'Thêm' : 'Thêm cấu hình'}
             </Button>
           )}
-        </Space>
-      </div>
+        </div>
+      </header>
 
-      <div className="resources-filters">
-        <Select
-          allowClear
-          showSearch
-          placeholder="Công trình"
-          value={siteName}
-          options={buildings.map((item) => ({ value: item.name, label: item.name }))}
-          filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
-          onChange={(value) => {
-            setSiteName(value)
-            setPage(1)
-          }}
-          style={{ minWidth: isMobile ? '100%' : 220 }}
-        />
-        <Select
-          allowClear
-          showSearch
-          optionFilterProp="label"
-          placeholder="Hệ thống"
-          value={systemTypeId}
-          options={systemFilterOptions}
-          onChange={(value) => {
-            setSystemTypeId(value)
-            setPage(1)
-          }}
-          style={{ minWidth: isMobile ? '100%' : 220 }}
-        />
-        <Input.Search
-          allowClear
-          placeholder="Tìm công trình, hệ thống, thiết bị, IP, tài khoản, ghi chú"
-          value={searchInput}
-          onChange={(event) => setSearchInput(event.target.value)}
-          onSearch={(value) => setSearchInput(value)}
-          style={{ width: isMobile ? '100%' : 320 }}
-        />
-      </div>
-
-      {isMobile ? (
-        <>
-          <Spin spinning={loading}>
-            <SystemConfigMobileList
-              items={items}
-              loading={loading}
-              canEdit={canEdit}
-              canDelete={canDelete}
-              revealed={revealed}
-              onToggleSecret={toggleSecret}
-              onEdit={openEdit}
-              onDelete={handleDelete}
-            />
-          </Spin>
-          {total > pageSize && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <Pagination
-                current={page}
-                pageSize={pageSize}
-                total={total}
-                showSizeChanger={false}
-                onChange={(nextPage, nextSize) => {
-                  setPage(nextPage)
-                  setPageSize(nextSize)
-                }}
-              />
-            </div>
+      <section className="sc-panel">
+        <div className="sc-filters">
+          <Select
+            allowClear
+            showSearch
+            placeholder="Công trình"
+            value={siteName}
+            options={buildings.map((item) => ({ value: item.name, label: item.name }))}
+            filterOption={(input, option) => foldSearch(option?.label).includes(foldSearch(input))}
+            popupMatchSelectWidth={false}
+            onChange={(value) => {
+              setSiteName(value)
+              setPage(1)
+            }}
+          />
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder="Hệ thống"
+            value={systemTypeId}
+            options={systemFilterOptions}
+            popupMatchSelectWidth={false}
+            onChange={(value) => {
+              setSystemTypeId(value)
+              setPage(1)
+            }}
+          />
+          <Input.Search
+            allowClear
+            placeholder={isMobile ? 'Tìm thiết bị, IP, tài khoản…' : 'Tìm công trình, hệ thống, thiết bị, IP, tài khoản, ghi chú'}
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            onSearch={(value) => setSearchInput(value)}
+          />
+          {filtering && (
+            <Button type="link" className="sc-clear" onClick={clearFilters}>
+              Xóa bộ lọc
+            </Button>
           )}
-        </>
-      ) : (
-        <Table
-          rowKey="id"
-          loading={loading}
-          columns={columns}
-          dataSource={items}
-          scroll={{ x: 1280 }}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: true,
-            onChange: (nextPage, nextSize) => {
-              setPage(nextPage)
-              setPageSize(nextSize)
-            },
-          }}
-        />
-      )}
+        </div>
+
+        {isMobile ? (
+          <div className="sc-panel-body">
+            <Spin spinning={loading}>
+              <SystemConfigMobileList
+                items={items}
+                loading={loading}
+                filtering={filtering}
+                canEdit={canEdit}
+                canDelete={canDelete}
+                revealed={revealed}
+                onToggleSecret={toggleSecret}
+                onEdit={openEdit}
+                onDelete={handleDelete}
+              />
+            </Spin>
+            {total > pageSize && (
+              <div className="sc-pager">
+                <Pagination
+                  size="small"
+                  current={page}
+                  pageSize={pageSize}
+                  total={total}
+                  showSizeChanger={false}
+                  onChange={(nextPage, nextSize) => {
+                    setPage(nextPage)
+                    setPageSize(nextSize)
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        ) : (
+          <Table
+            className="sc-table"
+            rowKey="id"
+            size="middle"
+            loading={loading}
+            columns={columns}
+            dataSource={items}
+            tableLayout="auto"
+            pagination={{
+              current: page,
+              pageSize,
+              total,
+              showSizeChanger: true,
+              showTotal: (count) => `${count.toLocaleString('vi-VN')} cấu hình`,
+              onChange: (nextPage, nextSize) => {
+                setPage(nextPage)
+                setPageSize(nextSize)
+              },
+            }}
+          />
+        )}
+      </section>
 
       <SystemConfigDrawer
         open={formOpen}
@@ -415,5 +521,27 @@ export default function SystemConfigPage() {
         onSubmit={handleSubmit}
       />
     </div>
+  )
+}
+
+function CellText({ value, strong = false }) {
+  const text = value == null || String(value).trim() === '' ? '' : String(value)
+  if (!text) return <span className="sc-muted">—</span>
+  return (
+    <Tooltip title={text}>
+      <span className={strong ? 'sc-strong' : undefined}>{text}</span>
+    </Tooltip>
+  )
+}
+
+function NoteCell({ value }) {
+  const text = value == null || String(value).trim() === '' ? '' : String(value)
+  if (!text) return <span className="sc-muted">—</span>
+  const clamped = <span className="sc-note-clamp">{text}</span>
+  if (text.length <= 90 && !text.includes('\n')) return clamped
+  return (
+    <Tooltip title={<span style={{ whiteSpace: 'pre-wrap' }}>{text}</span>} placement="topLeft">
+      {clamped}
+    </Tooltip>
   )
 }

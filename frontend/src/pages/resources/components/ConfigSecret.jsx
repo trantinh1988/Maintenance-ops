@@ -1,7 +1,7 @@
-import { Button, Space, message } from 'antd'
+import { Button, message } from 'antd'
 import { CopyOutlined, EyeInvisibleOutlined, EyeOutlined } from '@ant-design/icons'
 
-export default function ConfigSecret({ value, revealed = false, onToggle }) {
+export default function ConfigSecret({ value, revealed = false, onToggle, compact = false }) {
   const secret = value || ''
   const copy = async (event) => {
     event?.stopPropagation?.()
@@ -14,11 +14,16 @@ export default function ConfigSecret({ value, revealed = false, onToggle }) {
     }
   }
 
-  if (!secret) return '—'
+  if (!secret) return <span className="sc-muted">—</span>
 
   return (
-    <Space size={0} onClick={(event) => event.stopPropagation()}>
-      <span className="system-config-secret">{revealed ? secret : '••••••••'}</span>
+    <span
+      className={`system-config-secret-row${compact ? ' is-compact' : ''}`}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <span className="system-config-secret" title={revealed ? secret : undefined}>
+        {revealed ? secret : (compact ? '••••' : '••••••••')}
+      </span>
       <Button
         type="text"
         size="small"
@@ -32,6 +37,6 @@ export default function ConfigSecret({ value, revealed = false, onToggle }) {
       {revealed && (
         <Button type="text" size="small" icon={<CopyOutlined />} onClick={copy} aria-label="Chép mật khẩu" />
       )}
-    </Space>
+    </span>
   )
 }
