@@ -1092,53 +1092,59 @@ export default function TasksPage() {
         </div>
       ) : null}
 
-      <div className="task-kpis">
-        {kpis.map((item) => (
-          <button
-            key={item.key || item.label}
-            type="button"
-            className={`task-kpi${item.tone ? ` ${item.tone}` : ''}${item.key && focus === item.key ? ' is-active' : ''}`}
-            onClick={() => onKpi(item)}
-          >
-            <strong>{item.value}</strong>
-            <span>{item.label}</span>
-            <em>{item.hint}</em>
-          </button>
-        ))}
-      </div>
-
-      {typeCounts.length > 1 || sourceType ? (
-        <div className="task-type-chips">
-          <button
-            type="button"
-            className={`task-type-chip${!sourceType ? ' is-active' : ''}`}
-            style={!sourceType ? { background: '#1677ff' } : undefined}
-            onClick={() => {
-              setSourceType('')
-              writeParams({ source_type: '' })
-            }}
-          >
-            Tất cả loại
-            <strong>{countedTasks.length}</strong>
-          </button>
-          {typeCounts.map((item) => (
+      <section className="task-insight" aria-label="Thống kê việc">
+        <div className="task-kpis">
+          {kpis.map((item) => (
             <button
-              key={item.key}
+              key={item.key || item.label}
               type="button"
-              className={`task-type-chip${sourceType === item.key ? ' is-active' : ''}`}
-              style={sourceType === item.key ? { background: item.color } : { color: item.color }}
-              onClick={() => {
-                const next = sourceType === item.key ? '' : item.key
-                setSourceType(next)
-                writeParams({ source_type: next })
-              }}
+              className={`task-kpi${item.tone ? ` ${item.tone}` : ''}${item.key && focus === item.key ? ' is-active' : ''}`}
+              onClick={() => onKpi(item)}
             >
-              {item.label}
-              <strong>{item.count}</strong>
+              <strong>{item.value}</strong>
+              <span className="task-kpi__text">
+                {item.label}
+                <em>{item.hint}</em>
+              </span>
             </button>
           ))}
         </div>
-      ) : null}
+
+        {typeCounts.length > 1 || sourceType ? (
+          <div className="task-type-chips">
+            <button
+              type="button"
+              className={`task-type-chip${!sourceType ? ' is-active' : ''}`}
+              style={!sourceType ? { background: '#1677ff', color: '#fff' } : undefined}
+              onClick={() => {
+                setSourceType('')
+                writeParams({ source_type: '' })
+              }}
+            >
+              Tất cả loại
+              <strong>{countedTasks.length}</strong>
+            </button>
+            {typeCounts.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                className={`task-type-chip${sourceType === item.key ? ' is-active' : ''}`}
+                style={sourceType === item.key
+                  ? { background: item.color, color: '#fff', borderColor: item.color }
+                  : { color: item.color, borderColor: `${item.color}33`, background: `${item.color}12` }}
+                onClick={() => {
+                  const next = sourceType === item.key ? '' : item.key
+                  setSourceType(next)
+                  writeParams({ source_type: next })
+                }}
+              >
+                {item.label}
+                <strong>{item.count}</strong>
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </section>
 
       <div className="task-toolbar">
         <div className="task-toolbar__top">

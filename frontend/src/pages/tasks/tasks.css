@@ -25,21 +25,35 @@
   color: rgba(0, 0, 0, 0.55);
 }
 
+.task-insight {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: 14px;
+}
+
 .task-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .task-kpi {
   width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font: inherit;
   color: inherit;
   text-align: left;
-  background: #fff;
+  background: #f7f8fa;
   border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 12px;
-  padding: 12px 14px;
+  border-radius: 10px;
+  padding: 8px 12px;
   cursor: pointer;
 }
 
@@ -53,23 +67,36 @@
 }
 
 .task-kpi strong {
-  display: block;
+  flex: none;
+  min-width: 1.4em;
   font-size: 22px;
-  line-height: 1.1;
+  line-height: 1;
+  text-align: center;
 }
 
-.task-kpi span {
-  color: rgba(0, 0, 0, 0.55);
+.task-kpi__text {
+  min-width: 0;
+  color: rgba(0, 0, 0, 0.78);
   font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
 }
 
 .task-kpi em {
   display: block;
-  margin-top: 2px;
+  margin-top: 1px;
   font-style: normal;
   font-size: 11px;
-  color: rgba(0, 0, 0, 0.4);
+  font-weight: 500;
+  color: rgba(0, 0, 0, 0.45);
 }
+
+.task-kpi.is-overdue { background: #fff7f6; border-color: #ffccc7; }
+.task-kpi.is-today { background: #f0f7ff; border-color: #bae0ff; }
+.task-kpi.is-progress { background: #fffaf0; border-color: #ffe7ba; }
+.task-kpi.is-waiting { background: #fffdf2; border-color: #fff1b8; }
+.task-kpi.is-photo { background: #f6ffed; border-color: #d9f7be; }
+.task-kpi.is-alert { background: #fff7f6; border-color: #ffccc7; }
 
 .task-kpi.is-overdue strong { color: #cf1322; }
 .task-kpi.is-today strong { color: #1677ff; }
@@ -357,17 +384,23 @@
 }
 
 .task-type-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 6px;
 }
 
 .task-type-chip {
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  background: #fff;
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  background: #f7f8fa;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 650;
   cursor: pointer;
   color: rgba(0, 0, 0, 0.75);
 }
@@ -497,9 +530,21 @@
   box-shadow: 0 4px 10px rgba(22, 119, 255, 0.16);
 }
 
-.task-timeline__day.is-today .task-timeline__bubble {
+.task-timeline__day.is-today .task-timeline__mark,
+.task-timeline__day.is-today .task-timeline__sub {
+  color: #0958d9;
+}
+
+.task-timeline__day.is-today .task-timeline__mark {
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.task-timeline__day.is-today .task-timeline__bubble,
+.task-page.is-narrow .task-mobile-day.is-today .task-timeline__bubble {
   background: #1677ff;
   color: #fff;
+  animation: task-today-halo 2.4s ease-in-out infinite;
 }
 
 .task-timeline__day.is-overdue .task-timeline__bubble {
@@ -576,8 +621,18 @@
   background: #eef2f6;
 }
 
-.task-lane__cell.is-today {
-  background: rgba(22, 119, 255, 0.05);
+.task-lane__cell.is-today .task-pill {
+  position: relative;
+}
+
+.task-lane__cell.is-today .task-pill::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 1.5px solid #1677ff;
+  pointer-events: none;
+  animation: task-today-blink 2.4s ease-in-out infinite;
 }
 
 .task-rail {
@@ -923,18 +978,20 @@
   }
 
   .task-kpi {
-    padding: 8px 4px 7px;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 4px;
     border-radius: 10px;
     text-align: center;
   }
 
   .task-kpi strong {
+    min-width: 0;
     font-size: 16px;
   }
 
-  .task-kpi span {
-    display: block;
-    margin-top: 2px;
+  .task-kpi__text {
     font-size: 10px;
     line-height: 1.2;
   }
@@ -954,32 +1011,100 @@
   gap: 8px;
 }
 
-.task-page.is-narrow .task-toolbar__status.ant-segmented {
-  width: 100%;
+.task-toolbar__status.ant-segmented {
   padding: 0;
   background: transparent;
   overflow: visible;
 }
 
-.task-page.is-narrow .task-toolbar__status .ant-segmented-group {
+.task-toolbar__status .ant-segmented-group {
   display: flex;
   gap: 6px;
-  width: 100%;
 }
 
-.task-page.is-narrow .task-toolbar__status .ant-segmented-thumb {
+.task-toolbar__status .ant-segmented-thumb {
   display: none;
+}
+
+.task-toolbar__status .ant-segmented-item {
+  border-radius: 10px;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04), 0 3px 8px rgba(0, 0, 0, 0.08);
+}
+
+.task-toolbar__status .ant-segmented-item::after {
+  display: none;
+}
+
+.task-toolbar__status .ant-segmented-item-label {
+  min-height: 32px;
+  padding: 0 14px;
+  line-height: 32px;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: center;
+}
+
+.task-toolbar__status .ant-segmented-item.is-open {
+  background: #e6f4ff;
+  color: #0958d9;
+}
+
+.task-toolbar__status .ant-segmented-item.is-done {
+  background: #f6ffed;
+  color: #237804;
+}
+
+.task-toolbar__status .ant-segmented-item.is-handover {
+  background: #f9f0ff;
+  color: #531dab;
+}
+
+.task-toolbar__status .ant-segmented-item.is-all {
+  background: #f5f5f5;
+  color: #434343;
+}
+
+.task-toolbar__status .ant-segmented-item.is-open:has(input:checked),
+.task-toolbar__status .ant-segmented-item.is-open.ant-segmented-item-selected {
+  background: #1677ff;
+  color: #fff;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06), 0 4px 10px rgba(22, 119, 255, 0.38);
+}
+
+.task-toolbar__status .ant-segmented-item.is-done:has(input:checked),
+.task-toolbar__status .ant-segmented-item.is-done.ant-segmented-item-selected {
+  background: #52c41a;
+  color: #fff;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06), 0 4px 10px rgba(82, 196, 26, 0.38);
+}
+
+.task-toolbar__status .ant-segmented-item.is-handover:has(input:checked),
+.task-toolbar__status .ant-segmented-item.is-handover.ant-segmented-item-selected {
+  background: #722ed1;
+  color: #fff;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06), 0 4px 10px rgba(114, 46, 209, 0.34);
+}
+
+.task-toolbar__status .ant-segmented-item.is-all:has(input:checked),
+.task-toolbar__status .ant-segmented-item.is-all.ant-segmented-item-selected {
+  background: #434343;
+  color: #fff;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06), 0 4px 10px rgba(0, 0, 0, 0.22);
+}
+
+.task-toolbar__status .ant-segmented-item:has(input:checked) .ant-segmented-item-label,
+.task-toolbar__status .ant-segmented-item-selected .ant-segmented-item-label {
+  color: #fff;
+}
+
+.task-page.is-narrow .task-toolbar__status.ant-segmented,
+.task-page.is-narrow .task-toolbar__status .ant-segmented-group {
+  width: 100%;
 }
 
 .task-page.is-narrow .task-toolbar__status .ant-segmented-item {
   flex: 1 1 0;
   min-width: 0;
-  border-radius: 10px;
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04), 0 3px 8px rgba(0, 0, 0, 0.08);
-}
-
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item::after {
-  display: none;
 }
 
 .task-page.is-narrow .task-toolbar__status .ant-segmented-item-label {
@@ -987,64 +1112,9 @@
   padding: 0 2px;
   line-height: 36px;
   font-size: 12px;
-  font-weight: 650;
-  text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-open {
-  background: #e6f4ff;
-  color: #0958d9;
-}
-
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-done {
-  background: #f6ffed;
-  color: #237804;
-}
-
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-handover {
-  background: #f9f0ff;
-  color: #531dab;
-}
-
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-all {
-  background: #f5f5f5;
-  color: #434343;
-}
-
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-open:has(input:checked),
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-open.ant-segmented-item-selected {
-  background: #1677ff;
-  color: #fff;
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06), 0 4px 10px rgba(22, 119, 255, 0.38);
-}
-
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-done:has(input:checked),
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-done.ant-segmented-item-selected {
-  background: #52c41a;
-  color: #fff;
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06), 0 4px 10px rgba(82, 196, 26, 0.38);
-}
-
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-handover:has(input:checked),
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-handover.ant-segmented-item-selected {
-  background: #722ed1;
-  color: #fff;
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06), 0 4px 10px rgba(114, 46, 209, 0.34);
-}
-
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-all:has(input:checked),
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item.is-all.ant-segmented-item-selected {
-  background: #434343;
-  color: #fff;
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06), 0 4px 10px rgba(0, 0, 0, 0.22);
-}
-
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item:has(input:checked) .ant-segmented-item-label,
-.task-page.is-narrow .task-toolbar__status .ant-segmented-item-selected .ant-segmented-item-label {
-  color: #fff;
 }
 
 .task-page.is-narrow .task-legend {
@@ -1105,6 +1175,44 @@
   border: 1px solid rgba(0, 0, 0, 0.06);
   border-radius: 14px;
   padding: 12px 12px 8px;
+}
+
+.task-page.is-narrow .task-mobile-day.is-today .task-mobile-job {
+  position: relative;
+}
+
+.task-page.is-narrow .task-mobile-day.is-today .task-mobile-job::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 1.5px solid #1677ff;
+  pointer-events: none;
+  animation: task-today-blink 2.4s ease-in-out infinite;
+}
+
+@keyframes task-today-blink {
+  0%, 100% { opacity: 0.28; }
+  50% { opacity: 1; }
+}
+
+@keyframes task-today-halo {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(22, 119, 255, 0); }
+  50% { box-shadow: 0 0 0 7px rgba(22, 119, 255, 0.28); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-timeline__day.is-today .task-timeline__bubble,
+  .task-page.is-narrow .task-mobile-day.is-today .task-timeline__bubble,
+  .task-lane__cell.is-today .task-pill::after,
+  .task-page.is-narrow .task-mobile-day.is-today .task-mobile-job::after {
+    animation: none;
+  }
+
+  .task-lane__cell.is-today .task-pill::after,
+  .task-page.is-narrow .task-mobile-day.is-today .task-mobile-job::after {
+    opacity: 1;
+  }
 }
 
 .task-page.is-narrow .task-mobile-day header {
