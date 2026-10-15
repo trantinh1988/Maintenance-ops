@@ -623,6 +623,107 @@ class StaffTaskFlowTests(TransactionTestCase):
         self.assertEqual(incident.status, 'in_progress')
         self.assertIsNone(incident.resolved_at)
 
+    def test_source_page_completion_is_recorded_as_done(self):
+        suffix = uuid4().hex[:8]
+        org = Organization.objects.create(name=f'OrgDone {suffix}', code=f'OD-{suffix}')
+        building = Building.objects.create(
+            organization=org,
+            name=f'Nhà xong {suffix}',
+            code=f'NX-{suffix}',
+            building_type='building',
+        )
+        system = SystemType.objects.create(name=f'Hệ {suffix}', code=f'HX-{suffix}')
+        incident = Incident.objects.create(
+            building=building,
+            system_type=system,
+            title=f'Sự cố {suffix}',
+            status='in_progress',
+            leader=self.owner,
+            priority='medium',
+        )
+        maintenance = PersonnelTask.objects.create(
+            building=building,
+            system_type=system,
+            work_type='maintenance',
+            execution_date=timezone.now(),
+            status='in_progress',
+            leader=self.owner,
+        )
+        repair = Repair.objects.create(
+            building_name=building.name,
+            leader=self.owner,
+            status='in_progress',
+            receive_date=timezone.now(),
+        )
+        dropped = StaffTask.objects.create(
+            source_type=StaffTask.SOURCE_CONSTRUCTION,
+            source_id=self.work.id,
+            assignee=self.worker,
+            role=StaffTask.ROLE_WORKER,
+            status=StaffTask.STATUS_ASSIGNED,
+            title='Người không còn phụ trách',
+        )
+        for source_type, source in (
+            ('incident', incident),
+            ('maintenance', maintenance),
+            ('repair', repair),
+            ('construction', self.work),
+        ):
+            sync_source(source_type, source.id)
+
+        incident.status = 'resolved'
+        incident.save(update_fields=['status', 'updated_at'])
+        maintenance.status = 'completed'
+        maintenance.save(update_fields=['status', 'updated_at'])
+        repair.status = 'completed'
+        repair.save(update_fields=['status', 'updated_at'])
+        self.work.status = 'completed'
+        self.work.save(update_fields=['status', 'updated_at'])
+        sync_open_sources()
+
+        self.client.force_authenticate(self.owner)
+        listed = self.client.get('/api/staff-tasks/', {'status': 'done'})
+        self.assertEqual(listed.status_code, 200)
+        recorded = {
+            (row['source_type'], row['source_id'])
+            for row in listed.data['results']
+            if row['assignee_id'] == self.owner.id
+        }
+        self.assertIn(('incident', incident.id), recorded)
+        self.assertIn(('maintenance', maintenance.id), recorded)
+        self.assertIn(('repair', repair.id), recorded)
+        self.assertIn(('construction', self.work.id), recorded)
+        dropped.refresh_from_db()
+        self.assertEqual(dropped.status, StaffTask.STATUS_CANCELLED)
+
+        wiped = StaffTask.objects.get(
+            source_type='maintenance', source_id=maintenance.id, assignee=self.owner,
+        )
+        wiped.status = StaffTask.STATUS_CANCELLED
+        wiped.completed_at = None
+        wiped.save(update_fields=['status', 'completed_at', 'updated_at'])
+        sync_open_sources()
+        wiped.refresh_from_db()
+        self.assertEqual(wiped.status, StaffTask.STATUS_DONE)
+        self.assertIsNotNone(wiped.completed_at)
+
+        cancelled = ConstructionWork.objects.create(
+            name=f'Hủy {suffix}',
+            building_name='Công trình hủy',
+            leader=self.owner,
+            status='in_progress',
+            start_date=self.work.start_date,
+            end_date=self.work.end_date,
+        )
+        sync_source('construction', cancelled.id)
+        cancelled.status = 'cancelled'
+        cancelled.save(update_fields=['status', 'updated_at'])
+        sync_open_sources()
+        cancelled_task = StaffTask.objects.get(
+            source_type='construction', source_id=cancelled.id, assignee=self.owner,
+        )
+        self.assertEqual(cancelled_task.status, StaffTask.STATUS_CANCELLED)
+
     def test_in_progress_syncs_each_source(self):
         suffix = uuid4().hex[:8]
         org = Organization.objects.create(name=f'Org2 {suffix}', code=f'ORG2-{suffix}')

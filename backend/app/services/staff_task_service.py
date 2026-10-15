@@ -837,8 +837,104 @@ def work_dates_for_tasks(tasks):
     return result
 
 
+# Phiếu đã xác nhận hoàn thành trên trang nguồn. Hủy phiếu thì không tính là đã xong.
+FINISHED_SOURCE_STATUS = {
+    StaffTask.SOURCE_CONSTRUCTION: ('completed',),
+    StaffTask.SOURCE_MAINTENANCE: ('completed', 'done'),
+    StaffTask.SOURCE_INCIDENT: ('resolved', 'closed'),
+    StaffTask.SOURCE_REPAIR: ('completed', 'returned'),
+}
+
+
+def _finished_leaders(source_type, source_ids):
+    """{id phiếu: leader_id} của các phiếu đã hoàn thành trong tập id."""
+    if not source_ids:
+        return {}
+    statuses = FINISHED_SOURCE_STATUS.get(source_type)
+    if not statuses:
+        return {}
+    if source_type == StaffTask.SOURCE_CONSTRUCTION:
+        rows = ConstructionWork.objects.filter(pk__in=source_ids, status__in=statuses)
+    elif source_type == StaffTask.SOURCE_MAINTENANCE:
+        rows = PersonnelTask.objects.filter(
+            pk__in=source_ids, work_type='maintenance', status__in=statuses,
+        )
+    elif source_type == StaffTask.SOURCE_INCIDENT:
+        rows = Incident.objects.filter(pk__in=source_ids, status__in=statuses)
+    elif source_type == StaffTask.SOURCE_REPAIR:
+        rows = Repair.objects.filter(pk__in=source_ids, status__in=statuses)
+    else:
+        return {}
+    return dict(rows.values_list('id', 'leader_id'))
+
+
+def settle_finished_sources(source_type=None, source_id=None):
+    """Ghi việc đang giữ thành Đã xong khi phiếu nguồn đã được xác nhận hoàn thành.
+
+    Việc của người phụ trách bị hủy nhầm ở lần đồng bộ trước cũng được ghi lại,
+    nếu người đó vẫn là người phụ trách của phiếu đã hoàn thành.
+    """
+    kinds = [source_type] if source_type else list(FINISHED_SOURCE_STATUS)
+    now = timezone.now()
+    changed = 0
+    alive_statuses = (
+        StaffTask.STATUS_ASSIGNED,
+        StaffTask.STATUS_IN_PROGRESS,
+        StaffTask.STATUS_DONE,
+        StaffTask.STATUS_HANDED_OVER,
+    )
+    for kind in kinds:
+        if kind not in FINISHED_SOURCE_STATUS:
+            continue
+        open_rows = StaffTask.objects.filter(source_type=kind, status__in=OPEN)
+        cancelled_rows = StaffTask.objects.filter(
+            source_type=kind, status=StaffTask.STATUS_CANCELLED,
+        )
+        if source_id is not None:
+            open_rows = open_rows.filter(source_id=source_id)
+            cancelled_rows = cancelled_rows.filter(source_id=source_id)
+        open_rows = list(open_rows)
+        cancelled_rows = list(cancelled_rows.order_by('id'))
+        leaders = _finished_leaders(kind, {row.source_id for row in open_rows + cancelled_rows})
+        if not leaders:
+            continue
+        for row in open_rows:
+            if row.source_id not in leaders:
+                continue
+            row.status = StaffTask.STATUS_DONE
+            if row.completed_at is None:
+                row.completed_at = now
+            row.save(update_fields=['status', 'completed_at', 'updated_at'])
+            changed += 1
+        latest_cancelled = {}
+        for row in cancelled_rows:
+            leader_id = leaders.get(row.source_id)
+            if leader_id is None or row.assignee_id != leader_id:
+                continue
+            latest_cancelled[(row.source_id, row.assignee_id)] = row
+        if not latest_cancelled:
+            continue
+        alive = set(
+            StaffTask.objects.filter(
+                source_type=kind,
+                source_id__in={key[0] for key in latest_cancelled},
+                status__in=alive_statuses,
+            ).values_list('source_id', 'assignee_id')
+        )
+        for key, row in latest_cancelled.items():
+            if key in alive:
+                continue
+            row.status = StaffTask.STATUS_DONE
+            if row.completed_at is None:
+                row.completed_at = now
+            row.save(update_fields=['status', 'completed_at', 'updated_at'])
+            changed += 1
+    return changed
+
+
 def sync_open_sources():
     """Quét phiếu đang mở và hủy task không còn người được giao."""
+    settle_finished_sources()
     works = ConstructionWork.objects.exclude(status__in=CLOSED_CONSTRUCTION)
     tasks = PersonnelTask.objects.filter(work_type='maintenance').exclude(
         from_execution_plan=True,
@@ -865,6 +961,7 @@ def sync_open_sources():
 def sync_source(source_type, source_id):
     """Đồng bộ một phiếu sau khi phân công thay đổi. Các phiếu khác giữ nguyên."""
     source_id = int(source_id)
+    settle_finished_sources(source_type, source_id)
     if source_type == StaffTask.SOURCE_CONSTRUCTION:
         works = ConstructionWork.objects.filter(pk=source_id)
         slots = _construction_slots(works)
