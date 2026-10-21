@@ -3995,14 +3995,14 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         else:
             queryset = _apply_return_date_range(queryset, self.request, 'actual_return_date')
 
-        from app.services.technician_work_access import filter_led_queryset
-        return filter_led_queryset(queryset, self.request.user, 'leader_id')
+        from app.services.technician_work_access import filter_repairs_queryset_for_user
+        return filter_repairs_queryset_for_user(queryset, self.request.user)
 
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):
         """KPI nhẹ Tổng quan Sửa chữa — chỉ đếm theo status, không serialize list."""
-        from app.services.technician_work_access import filter_led_queryset
-        qs = filter_led_queryset(Repair.objects.all(), request.user, 'leader_id')
+        from app.services.technician_work_access import filter_repairs_queryset_for_user
+        qs = filter_repairs_queryset_for_user(Repair.objects.all(), request.user)
         qs = _apply_year_month_on_field(qs, request, 'receive_date')
         by_status = _status_counts(qs)
         total = sum(by_status.values())
@@ -4014,9 +4014,9 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], url_path='revenue-summary')
     def revenue_summary(self, request):
         # Queryset nhẹ (không select_related/prefetch) — cùng điều kiện doanh thu của danh sách
-        from app.services.technician_work_access import filter_led_queryset
+        from app.services.technician_work_access import filter_repairs_queryset_for_user
         queryset = _annotate_repair_revenue(
-            filter_led_queryset(Repair.objects.all(), request.user, 'leader_id')
+            filter_repairs_queryset_for_user(Repair.objects.all(), request.user)
         )
         queryset = _apply_year_month_on_field(queryset, request, 'receive_date')
 

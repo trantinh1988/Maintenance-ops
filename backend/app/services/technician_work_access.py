@@ -1,7 +1,9 @@
 """
-Kỹ thuật viên chỉ thấy công việc mình là người phụ trách.
+Kỹ thuật viên chỉ thấy công việc liên quan đến mình.
 
-Áp dụng cho Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ và Dự án.
+Bảo trì gồm người phụ trách và người được phân công.
+Sửa chữa gồm người phụ trách, người xử lý và lịch theo ngày.
+Sự cố, Hạng mục nhỏ và Dự án theo người phụ trách / quản lý dự án.
 Hồ sơ nhân viên cùng tên / tài khoản .pm vẫn được tính là cùng một người.
 """
 from __future__ import annotations
@@ -24,6 +26,26 @@ def filter_led_queryset(queryset, user, field='leader_id'):
     if not is_technician_role(user):
         return queryset
     return queryset.filter(**{f'{field}__in': led_user_ids(user)})
+
+
+def filter_repairs_queryset_for_user(queryset, user):
+    """Sửa chữa: người phụ trách, người xử lý, hoặc lịch theo ngày."""
+    from django.db.models import Q
+
+    if not user or not getattr(user, 'is_authenticated', False):
+        return queryset.none()
+    if not is_technician_role(user):
+        return queryset
+    ids = led_user_ids(user)
+    assigned = Q()
+    for uid in ids:
+        assigned |= Q(assigned_to_ids__contains=uid)
+        assigned |= Q(assigned_to_ids__contains=str(uid))
+    return queryset.filter(
+        Q(leader_id__in=ids)
+        | assigned
+        | Q(daily_staffing__user_id__in=ids)
+    ).distinct()
 
 
 def filter_maintenance_queryset_for_user(queryset, user):

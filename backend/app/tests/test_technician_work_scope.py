@@ -15,6 +15,7 @@ from app.models import (
     PersonnelTask,
     PersonnelTaskDailyStaffing,
     Project,
+    RepairDailyStaffing,
     UserBuildingAssignment,
     Repair,
     SystemType,
@@ -180,6 +181,40 @@ class TechnicianWorkScopeTests(TransactionTestCase):
         ids = self._ids(tasks)
         self.assertIn(self.other_task.id, ids)
         self.assertNotIn(self.own_task.id, ids)
+
+    def test_assigned_repair_is_visible(self):
+        crew = User.objects.create_user(
+            username=f'crew_rp_{uuid4().hex[:8]}',
+            email=f'crew_rp_{uuid4().hex[:8]}@test.com',
+            password='test',
+            full_name='Nhân viên sửa chữa',
+            role=UserRole.TECHNICIAN,
+        )
+        received = timezone.now()
+        pooled = Repair.objects.create(
+            description='Được giao xử lý',
+            leader=self.other,
+            assigned_to_ids=[crew.id],
+            status='in_progress',
+            receive_date=received,
+        )
+        staffed = Repair.objects.create(
+            description='Có lịch ngày',
+            leader=self.other,
+            assigned_to_ids=[],
+            status='received',
+            receive_date=received,
+        )
+        RepairDailyStaffing.objects.create(
+            repair=staffed,
+            user=crew,
+            work_date=timezone.localdate(),
+        )
+        self.client.force_authenticate(crew)
+        ids = self._ids(self.client.get('/api/repairs/'))
+        self.assertIn(pooled.id, ids)
+        self.assertIn(staffed.id, ids)
+        self.assertNotIn(self.own_repair.id, ids)
 
     def test_same_name_profile_sees_maintenance_led_by_sibling_account(self):
         name = f'Cùng tên {uuid4().hex[:6]}'
