@@ -315,6 +315,10 @@ function dayDoneOnSlot(task, dayKey) {
   return dateOnSlot(task.done_dates, dayKey)
 }
 
+function isExecutorView(task) {
+  return task?.viewer_role === 'executor'
+}
+
 function pillLabel(task) {
   const title = task.title || SOURCE_META[task.source_type]?.label || 'Việc'
   if (task.source_type === 'maintenance') return title.replace(/^Bảo trì\s*·\s*/, '')
@@ -477,10 +481,11 @@ function MobileJob({ task, dayKey, active, canEdit, onOpen }) {
   const state = displayStatus(task)
   const hasPhoto = photoOnSlot(task, dayKey)
   const dayDone = dayDoneOnSlot(task, dayKey)
+  const executor = isExecutorView(task)
   return (
     <button
       type="button"
-      className={`task-mobile-job${active?.id === task.id ? ' is-active' : ''}${dayDone ? ' is-day-done' : ''}`}
+      className={`task-mobile-job${active?.id === task.id ? ' is-active' : ''}${dayDone ? ' is-day-done' : ''}${executor ? ' is-executor' : ''}`}
       style={{
         '--task-accent': source.color,
         '--status-bg': state.bg,
@@ -506,17 +511,18 @@ function DayPill({ task, dayKey, active, canEdit, onOpen }) {
   const state = displayStatus(task)
   const hasPhoto = photoOnSlot(task, dayKey)
   const dayDone = dayDoneOnSlot(task, dayKey)
+  const executor = isExecutorView(task)
   return (
     <button
       type="button"
-      className={`task-pill${active?.id === task.id ? ' is-active' : ''}${dayDone ? ' is-day-done' : ''}${dayKey === 'unstaffed' ? ' is-unstaffed' : ''}`}
+      className={`task-pill${active?.id === task.id ? ' is-active' : ''}${dayDone ? ' is-day-done' : ''}${executor ? ' is-executor' : ''}${dayKey === 'unstaffed' ? ' is-unstaffed' : ''}`}
       style={{
         '--task-accent': source.color,
         '--status-bg': state.bg,
         '--status-fg': state.fg,
         '--status-border': state.border,
       }}
-      title={`${source.label} · ${pillLabel(task)} · ${dayKey === 'unstaffed' ? 'Chưa phân công theo ngày' : dayDone ? 'Đã làm ngày này' : state.label}${canEdit && task.assignee_name ? ` · ${task.assignee_name}` : ''}${hasPhoto ? ' · có ảnh ngày này' : ''}`}
+      title={`${source.label} · ${pillLabel(task)} · ${executor ? 'Người thực hiện' : dayKey === 'unstaffed' ? 'Chưa phân công theo ngày' : dayDone ? 'Đã làm ngày này' : state.label}${canEdit && task.assignee_name ? ` · ${task.assignee_name}` : ''}${hasPhoto ? ' · có ảnh ngày này' : ''}`}
       onClick={() => onOpen(task, dayKey)}
     >
       <i />
@@ -535,7 +541,7 @@ function DoneJob({ task, active, canEdit, revealStatus, onOpen }) {
   return (
     <button
       type="button"
-      className={`task-done-job${active?.id === task.id ? ' is-active' : ''}`}
+      className={`task-done-job${active?.id === task.id ? ' is-active' : ''}${isExecutorView(task) ? ' is-executor' : ''}`}
       style={{
         '--task-accent': source.color,
         '--task-tint': source.tint,
@@ -717,6 +723,7 @@ function TimelineLegend({ compact = false }) {
       <span><i className="is-wait" />Chờ thực hiện</span>
       <span><i className="is-doing" />Đang làm</span>
       <span><i className="is-done" />{compact ? 'Đã làm' : 'Đã làm trong ngày'}</span>
+      <span><i className="is-executor" />Người thực hiện</span>
       <span><b>Ảnh</b>{compact ? null : 'Có ảnh hiện trường'}</span>
     </div>
   )
@@ -959,7 +966,7 @@ export default function TasksPage() {
     const sites = countSites(visibleTasks)
     if (archiveView) return `${visibleTasks.length} việc · ${sites} công trình`
     if (allView) return `${openTasks.length} đang giữ · ${closedTasks.length} đã kết thúc · ${sites} công trình`
-    const subject = oversee ? 'việc đang giữ' : 'việc được giao cho bạn'
+    const subject = oversee ? 'việc đang giữ' : 'việc bạn phụ trách hoặc thực hiện'
     return `${visibleTasks.length} ${subject} · ${sites} công trình · ${today}`
   }, [allView, archiveView, closedTasks.length, openTasks.length, oversee, visibleTasks])
 

@@ -206,9 +206,9 @@ export function filterAdminLeaderUsers(users = []) {
   )
 }
 
-/** Kỹ thuật viên đang hoạt động — dùng cho dropdown phân công bảo trì/điều phối */
+/** Hồ sơ kỹ thuật viên đang hoạt động — dropdown phân công theo ngày, không gồm tài khoản Quản trị. */
 export function isTechnicianUser(user) {
-  return Boolean(user && isEmployeeTabRole(user.role) && user.status === 'active')
+  return Boolean(user && isEmployeeProfile(user) && user.status === 'active')
 }
 
 export function filterTechnicianUsers(users = []) {
@@ -219,16 +219,16 @@ export function filterTechnicianUsers(users = []) {
 const TECH_DEPARTMENTS = ['kỹ thuật', 'đội ngoài']
 
 /**
- * Nhân viên hợp lệ để phân công công việc kỹ thuật/thi công:
- * - Vai trò technician (hồ sơ trang Nhân viên)
- * - Thuộc phòng ban "Kỹ thuật" hoặc "Đội ngoài" (không phân biệt hoa thường)
+ * Nhân viên hợp lệ để phân công theo ngày (Bảo trì / Sửa chữa / Hạng mục nhỏ / Dự án):
+ * - Hồ sơ nhân viên có mã NV (không lấy tài khoản tab Quản trị)
+ * - Thuộc phòng ban "Kỹ thuật" hoặc "Đội ngoài"
  * - Đang hoạt động, chưa nghỉ việc
+ * Tài khoản Quản trị chỉ dùng cho ô Người phụ trách.
  */
 export function filterTechDepartmentUsers(users = []) {
   return (users || []).filter(
     (u) =>
-      u &&
-      isEmployeeTabRole(u.role) &&
+      isEmployeeProfile(u) &&
       u.status === 'active' &&
       !u.is_terminated &&
       TECH_DEPARTMENTS.includes(u.department?.toLowerCase?.().trim())

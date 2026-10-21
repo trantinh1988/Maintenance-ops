@@ -32,6 +32,8 @@ from app.services.staff_task_service import (
     system_names_for_tasks,
     sync_open_sources,
     task_subject_ids,
+    tasks_as_executor,
+    executor_dates_for_user,
     user_oversees_tasks,
     user_can_see_source,
     work_dates_for_tasks,
@@ -44,7 +46,7 @@ def _error(exc):
     return Response({'detail': exc.message}, status=status.HTTP_400_BAD_REQUEST)
 
 
-def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=None, done_dates=None, source_open_count=0, work_dates=None, executors_by_date=None, source_status='', system_name=''):
+def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=None, done_dates=None, source_open_count=0, work_dates=None, executors_by_date=None, source_status='', system_name='', viewer_role='lead'):
     assignee = task.assignee
     recipient = task.handed_over_to
     return {
@@ -60,6 +62,7 @@ def _serialize_task(task, *, photo_count=0, photo_previews=None, photo_dates=Non
         'executor_names': [],
         'executors_by_date': executors_by_date or {},
         'role': task.role,
+        'viewer_role': viewer_role or 'lead',
         'status': task.status,
         'title': task.title,
         'site_name': task.site_name,
@@ -127,7 +130,7 @@ def _serialize_note(note):
     }
 
 
-def _attach_photo_meta(tasks):
+def _attach_photo_meta(tasks, executor_dates=None):
     if not tasks:
         return []
     pairs = {(task.source_type, task.source_id) for task in tasks}
@@ -170,17 +173,25 @@ def _attach_photo_meta(tasks):
     for task in tasks:
         key = (task.source_type, task.source_id)
         ids = grouped.get(key) or []
+        viewer_role = getattr(task, 'viewer_role', None) or 'lead'
+        dates = scheduled.get(key, [])
+        if viewer_role == 'executor':
+            allowed = set((executor_dates or {}).get(key, []))
+            dates = [day for day in dates if day in allowed]
+            if not dates:
+                continue
         payload.append(_serialize_task(
             task,
             photo_count=len(ids),
             photo_previews=[{'id': photo_id} for photo_id in ids[:3]],
             source_open_count=open_counts.get(key, 0),
-            work_dates=scheduled.get(key, []),
+            work_dates=dates,
             executors_by_date=executors.get(key, {}),
             source_status=project_status.get(task.source_id, '') if task.source_type == StaffTask.SOURCE_PROJECT else '',
             system_name=systems.get(key, ''),
             photo_dates=sorted(photo_dates.get(key, [])),
             done_dates=done_dates.get(key, []),
+            viewer_role=viewer_role,
         ))
     return payload
 
@@ -247,7 +258,32 @@ class StaffTaskViewSet(viewsets.GenericViewSet):
                 Q(due_at__isnull=True) | Q(due_at__gte=start),
             )
         tasks = list(qs.order_by('due_at', 'start_at', '-id')[:500])
-        return Response({'results': _attach_photo_meta(tasks)})
+        executor_dates = {}
+        if not user_oversees_tasks(request.user):
+            statuses = [part.strip() for part in status_param.split(',') if part.strip()] if status_param else list(OPEN)
+            owned = {(task.source_type, task.source_id) for task in tasks}
+            for task in tasks_as_executor(
+                request.user,
+                statuses=statuses,
+                source_type=source_type,
+                source_id=source_id,
+            ):
+                if (task.source_type, task.source_id) in owned:
+                    continue
+                if date_from and date_to:
+                    if task.start_at and task.start_at > end:
+                        continue
+                    if task.due_at and task.due_at < start:
+                        continue
+                owned.add((task.source_type, task.source_id))
+                tasks.append(task)
+            executor_dates = executor_dates_for_user(request.user)
+            subjects = task_subject_ids(request.user)
+            for task in tasks:
+                if getattr(task, 'viewer_role', None) == 'executor':
+                    continue
+                task.viewer_role = 'lead' if task.assignee_id in subjects else 'executor'
+        return Response({'results': _attach_photo_meta(tasks, executor_dates)})
 
     def retrieve(self, request, pk=None):
         task = self.get_object()

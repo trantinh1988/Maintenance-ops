@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../utils/api'
+import { isEmployeeProfile } from '../../../utils/rolePermissions'
 import {
   bulkUpdateTaskDailyStaffing,
   fetchProjectTask,
@@ -40,8 +41,8 @@ import {
 import '../../assignments/components/assignmentDailyStaffing.css'
 import './projectStaffing.css'
 
-/** Tab "Nhân viên" — Quản lý người dùng (Users.jsx): role technician */
-const isTaskEmployee = (user) => user?.role === 'technician'
+/** Hồ sơ nhân viên có mã NV — không lấy tài khoản Quản trị vào lưới phân công. */
+const isTaskEmployee = (user) => isEmployeeProfile(user)
 
 const fmtDayHeader = (d) => dayjs(d).format('DD/MM')
 const isSundayDate = (d) => dayjs(d).day() === 0

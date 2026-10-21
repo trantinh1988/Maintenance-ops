@@ -705,6 +705,76 @@ def executors_for_tasks(tasks):
     return result
 
 
+def executor_dates_for_user(user):
+    """Ngày người này có tên trên bảng phân công, kể cả khi không phải người phụ trách."""
+    ids = task_subject_ids(user)
+    if not ids:
+        return {}
+    found = {}
+
+    def add(source_type, source_id, work_date):
+        day = _as_local_date(work_date)
+        if day is None or not source_id:
+            return
+        found.setdefault((source_type, source_id), set()).add(day.isoformat())
+
+    for source_id, work_date in ConstructionWorkDailyStaffing.objects.filter(
+        user_id__in=ids,
+    ).values_list('construction_work_id', 'work_date'):
+        add(StaffTask.SOURCE_CONSTRUCTION, source_id, work_date)
+    for source_id, work_date in PersonnelTaskDailyStaffing.objects.filter(
+        user_id__in=ids,
+        personnel_task__work_type='maintenance',
+    ).values_list('personnel_task_id', 'work_date'):
+        add(StaffTask.SOURCE_MAINTENANCE, source_id, work_date)
+    incident_rows = PersonnelTaskDailyStaffing.objects.filter(
+        user_id__in=ids,
+        personnel_task__work_type='incident',
+    ).values_list('personnel_task__incident_id', 'work_date')
+    for source_id, work_date in incident_rows:
+        add(StaffTask.SOURCE_INCIDENT, source_id, work_date)
+    for source_id, work_date in RepairDailyStaffing.objects.filter(
+        user_id__in=ids,
+    ).values_list('repair_id', 'work_date'):
+        add(StaffTask.SOURCE_REPAIR, source_id, work_date)
+    for source_id, work_date in ProjectTaskDailyStaffing.objects.filter(
+        user_id__in=ids,
+    ).values_list('task__project_id', 'work_date'):
+        add(StaffTask.SOURCE_PROJECT, source_id, work_date)
+    return {key: sorted(days) for key, days in found.items()}
+
+
+def tasks_as_executor(user, *, statuses, source_type='', source_id=None):
+    """Phiếu của người phụ trách khác, trên những ngày user được phân công thực hiện."""
+    scope = executor_dates_for_user(user)
+    if source_type:
+        scope = {key: days for key, days in scope.items() if key[0] == source_type}
+    if source_id:
+        try:
+            wanted = int(source_id)
+        except (TypeError, ValueError):
+            wanted = None
+        scope = {key: days for key, days in scope.items() if key[1] == wanted}
+    if not scope:
+        return []
+    query = Q()
+    for kind, sid in scope:
+        query |= Q(source_type=kind, source_id=sid)
+    rows = StaffTask.objects.filter(query, status__in=statuses).exclude(
+        assignee_id__in=task_subject_ids(user),
+    ).select_related('assignee', 'handed_over_to').order_by('id')
+    picked = {}
+    for task in rows:
+        key = (task.source_type, task.source_id)
+        current = picked.get(key)
+        if current is None or (task.role == StaffTask.ROLE_LEAD and current.role != StaffTask.ROLE_LEAD):
+            picked[key] = task
+    tasks = list(picked.values())
+    for task in tasks:
+        task.viewer_role = 'executor'
+    return tasks
+
+
 def work_dates_for_tasks(tasks):
     """Ngày thực sự có trên bảng phân công của từng phiếu.
 
@@ -1394,11 +1464,13 @@ def handover_task(task, to_user_id, *, actor, reason='', note=''):
 def user_can_see_source(user, source_type, source_id):
     if user_oversees_tasks(user):
         return True
-    return StaffTask.objects.filter(
+    if StaffTask.objects.filter(
         assignee_id__in=task_subject_ids(user),
         source_type=source_type,
         source_id=source_id,
-    ).exists()
+    ).exists():
+        return True
+    return (source_type, source_id) in executor_dates_for_user(user)
 
 
 def _open_task_for(user, source_type, source_id):

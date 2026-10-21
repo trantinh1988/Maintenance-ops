@@ -148,6 +148,58 @@ class StaffTaskFlowTests(TransactionTestCase):
         hidden = self.client.get(f'/api/staff-tasks/{owner_task.id}/')
         self.assertEqual(hidden.status_code, 404)
 
+    def test_executor_sees_lead_task_read_only(self):
+        ConstructionWorkDailyStaffing.objects.create(
+            construction_work=self.work,
+            user=self.owner,
+            work_date=date(2026, 10, 12),
+        )
+        sync_source('construction', self.work.id)
+        owner_task = StaffTask.objects.get(assignee=self.owner, status__in=StaffTask.OPEN_STATUSES)
+
+        self.client.force_authenticate(self.worker)
+        listed = self.client.get('/api/staff-tasks/')
+        self.assertEqual(listed.status_code, 200)
+        rows = [row for row in listed.data['results'] if row['source_id'] == self.work.id and row['source_type'] == 'construction']
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['id'], owner_task.id)
+        self.assertEqual(rows[0]['viewer_role'], 'executor')
+        self.assertEqual(rows[0]['work_dates'], ['2026-10-10'])
+
+        self.client.force_authenticate(self.owner)
+        own = self.client.get('/api/staff-tasks/')
+        own_row = next(row for row in own.data['results'] if row['id'] == owner_task.id)
+        self.assertEqual(own_row['viewer_role'], 'lead')
+        self.assertEqual(own_row['work_dates'], ['2026-10-10', '2026-10-12'])
+
+        self.client.force_authenticate(self.worker)
+        denied = self.client.post(
+            f'/api/staff-tasks/{owner_task.id}/status/',
+            {'status': 'in_progress'},
+            format='json',
+        )
+        self.assertEqual(denied.status_code, 404)
+        note = self.client.post(
+            '/api/staff-tasks/notes/',
+            {
+                'source_type': 'construction',
+                'source_id': self.work.id,
+                'work_date': '2026-10-10',
+                'body': 'không được ghi',
+            },
+            format='json',
+        )
+        self.assertEqual(note.status_code, 400)
+        seen = self.client.get('/api/staff-tasks/notes/', {
+            'source_type': 'construction',
+            'source_id': self.work.id,
+        })
+        self.assertEqual(seen.status_code, 200)
+
+        self.client.force_authenticate(self.other)
+        empty = self.client.get('/api/staff-tasks/')
+        self.assertEqual(empty.data['results'], [])
+
     def test_leader_login_sees_only_assigned_work(self):
         suffix = uuid4().hex[:8]
         technician = User.objects.create_user(

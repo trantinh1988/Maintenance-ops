@@ -305,16 +305,18 @@ export default function TaskDetailDrawer({
   const canChangeStatus = projectTask
     ? statusActions.some((item) => item.value === task.source_status)
     : openTask || task.status === 'done'
-  const mine = viewerOwns || Number(task.assignee_id) === Number(currentUserId)
+  const executorView = task.viewer_role === 'executor'
+  const mine = !executorView && (viewerOwns || Number(task.assignee_id) === Number(currentUserId))
+  const canOperate = !executorView && (mine || canEdit)
 
-  const canWriteNote = (mine || canEdit) && (openTask || canChangeStatus)
+  const canWriteNote = canOperate && (openTask || canChangeStatus)
   const todayKey = dayjs().format('YYYY-MM-DD')
   const sortedDates = [...workDates].sort()
   const lastWorkDay = sortedDates[sortedDates.length - 1] || ''
   const dayOnSchedule = dayKey === 'unstaffed'
     ? sortedDates.includes(noteDay)
     : (!sortedDates.length || sortedDates.includes(noteDay))
-  const canMarkDay = (mine || canEdit) && openTask && noteDay <= todayKey && dayOnSchedule
+  const canMarkDay = canOperate && openTask && noteDay <= todayKey && dayOnSchedule
   const dayDone = Boolean(doneDays[noteDay])
   const otherDays = [...new Set([...Object.keys(savedNotes), ...Object.keys(doneDays)])]
     .filter((day) => day !== noteDay && (savedNotes[day] || doneDays[day]))
@@ -532,6 +534,7 @@ export default function TaskDetailDrawer({
   }
 
   const canDelete = (photo) => {
+    if (executorView) return false
     if (canEdit) return true
     if (photo.uploaded_by_id !== currentUserId) return false
     return dayjs(photo.created_at).isSame(dayjs(), 'day')
@@ -551,8 +554,13 @@ export default function TaskDetailDrawer({
           <div>
             <Tag color={source.color}>{source.label}</Tag>
             <Tag color={status.color}>{status.label}</Tag>
-            <Tag>{ROLE_LABELS[task.role] || 'Thực hiện'}</Tag>
+            {executorView ? <Tag color="orange">Thực hiện</Tag> : <Tag>{ROLE_LABELS[task.role] || 'Thực hiện'}</Tag>}
           </div>
+          {executorView ? (
+            <div className="source-task-strip__hint">
+              Bạn là người thực hiện. Chỉ xem theo ngày, không đổi trạng thái hay thêm ảnh.
+            </div>
+          ) : null}
           <div className="task-drawer-meta">
             <div>
               <span>Công trình</span>
@@ -654,7 +662,7 @@ export default function TaskDetailDrawer({
               </div>
             ))}
           </div>
-          {canChangeStatus && (mine || canEdit) ? (
+          {canChangeStatus && canOperate ? (
             <>
               <Space wrap>
                 {statusActions.map((item) => (
@@ -677,7 +685,7 @@ export default function TaskDetailDrawer({
 
           <div>
             <div className="task-photo-day__label">Nhật ký ảnh theo ngày</div>
-            {openTask && (mine || canEdit) ? (
+            {openTask && canOperate ? (
               <Space direction="vertical" style={{ width: '100%', marginBottom: 12 }}>
                 <Select value={phase} onChange={setPhase} options={PHOTO_PHASES} style={{ width: 180 }} />
                 <Input

@@ -314,6 +314,11 @@
 .task-legend .is-doing { background: #1677ff; }
 .task-legend .is-done { background: #52c41a; }
 
+.task-legend i.is-executor {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px #d46b08;
+}
+
 .task-legend b {
   margin-right: 6px;
   font-size: 10px;
@@ -733,6 +738,15 @@
 .task-pill.is-day-done.is-active,
 .task-pill.is-day-done:hover {
   box-shadow: inset 0 0 0 1px #52c41a;
+}
+
+.task-pill.is-executor,
+.task-pill.is-executor.is-day-done,
+.task-pill.is-executor.is-active,
+.task-pill.is-executor:hover,
+.task-pill.is-executor.is-day-done.is-active,
+.task-pill.is-executor.is-day-done:hover {
+  box-shadow: inset 0 0 0 2px #d46b08;
 }
 
 .task-board {
@@ -1335,6 +1349,12 @@
   box-shadow: inset 3px 0 0 var(--task-accent, #1677ff), inset 0 0 0 1px var(--task-accent, #1677ff);
 }
 
+.task-page.is-narrow .task-mobile-job.is-executor,
+.task-page.is-narrow .task-mobile-job.is-executor.is-day-done,
+.task-page.is-narrow .task-mobile-job.is-executor.is-active {
+  box-shadow: inset 3px 0 0 var(--task-accent, #1677ff), inset 0 0 0 2px #d46b08;
+}
+
 .task-done-board {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1444,6 +1464,12 @@
 .task-done-job.is-active,
 .task-done-job:hover {
   box-shadow: inset 3px 0 0 var(--task-accent, #1677ff), inset 0 0 0 1px var(--task-accent, #1677ff);
+}
+
+.task-done-job.is-executor,
+.task-done-job.is-executor.is-active,
+.task-done-job.is-executor:hover {
+  box-shadow: inset 3px 0 0 var(--task-accent, #1677ff), inset 0 0 0 2px #d46b08;
 }
 
 .task-done-job__top {
