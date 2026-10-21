@@ -16,6 +16,7 @@ const PeriodicFiltersCard = ({
   effectiveSystemTypes,
   availableDots,
   bare = false,
+  defaultDateRange = undefined,
 }) => {
   const fieldClass = bare ? 'mnt-m-filter-field' : 'dispatch-filter-field'
   const labelClass = bare ? undefined : 'dispatch-filter-label'
@@ -211,7 +212,9 @@ const PeriodicFiltersCard = ({
                 dot: null,
                 status: null,
                 search: '',
-                date_range: buildDefaultMaintenanceDateRange(),
+                date_range: defaultDateRange === undefined
+                  ? buildDefaultMaintenanceDateRange()
+                  : defaultDateRange,
               }, true)
             }
             size="small"

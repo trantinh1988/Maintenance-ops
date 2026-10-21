@@ -272,16 +272,16 @@ const Projects = () => {
     [allBuildings],
   )
 
-  const projectManagerOptions = useMemo(
-    () =>
-      users
-        .filter((u) => PROJECT_LEADER_ROLES.includes(u.role))
-        .map((u) => ({
-          value: u.id,
-          label: `${u.full_name || u.username}${ROLE_LABELS[u.role] ? ` — ${ROLE_LABELS[u.role]}` : ''}`,
-        })),
-    [users]
-  )
+  const lockOwnManager = user?.role === 'project_manager' || user?.role === 'technician'
+  const projectManagerOptions = useMemo(() => {
+    const source = lockOwnManager && user?.id
+      ? [{ id: user.id, full_name: user.full_name || user.username, role: user.role }]
+      : users.filter((u) => PROJECT_LEADER_ROLES.includes(u.role))
+    return source.map((u) => ({
+      value: u.id,
+      label: `${u.full_name || u.username}${ROLE_LABELS[u.role] ? ` — ${ROLE_LABELS[u.role]}` : ''}`,
+    }))
+  }, [users, lockOwnManager, user])
 
   const resetBuildingPicker = () => {
     addressAutoFilledRef.current = false
@@ -392,7 +392,7 @@ const Projects = () => {
     resetBuildingPicker()
     resetModalState()
     const defaults = { status: 'planning' }
-    if (user?.role === 'project_manager') {
+    if (user?.role === 'project_manager' || user?.role === 'technician') {
       defaults.project_manager = user.id
     }
     form.setFieldsValue(defaults)
@@ -417,7 +417,9 @@ const Projects = () => {
         description: project.description,
         work_scope: project.work_scope,
         status: project.status,
-        project_manager: project.project_manager,
+        project_manager: (user?.role === 'project_manager' || user?.role === 'technician') && user?.id
+          ? user.id
+          : project.project_manager,
         building_name: buildingName,
         building: project.building || null,
         address: currentAddress,
@@ -1811,8 +1813,8 @@ const Projects = () => {
               <Form.Item name="project_manager" label="Quản lý dự án">
                 <Select
                   placeholder="Chọn người quản lý"
-                  allowClear={user?.role !== 'project_manager'}
-                  disabled={user?.role === 'project_manager'}
+                  allowClear={user?.role !== 'project_manager' && user?.role !== 'technician'}
+                  disabled={user?.role === 'project_manager' || user?.role === 'technician'}
                   showSearch
                   optionFilterProp="label"
                   options={projectManagerOptions}

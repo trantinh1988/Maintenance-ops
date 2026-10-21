@@ -45,6 +45,38 @@ def _maybe_prune() -> None:
         logger.exception('[bell_events] prune failed')
 
 
+def filter_bell_queryset_for_user(queryset, user):
+    """Kỹ thuật viên chỉ nghe chuông của việc mình là người phụ trách."""
+    from app.services.technician_work_access import is_technician_role, led_user_ids
+
+    if not is_technician_role(user):
+        return queryset
+    leader_ids = led_user_ids(user)
+    if not leader_ids:
+        return queryset.none()
+
+    from django.db.models import Q
+
+    from app.models import ConstructionWork, Incident, PersonnelTask, Project, Repair
+
+    return queryset.filter(
+        Q(entity_type='incident', entity_id__in=Incident.objects.filter(leader_id__in=leader_ids).values('id'))
+        | Q(entity_type='repair', entity_id__in=Repair.objects.filter(leader_id__in=leader_ids).values('id'))
+        | Q(entity_type='project', entity_id__in=Project.objects.filter(project_manager_id__in=leader_ids).values('id'))
+        | Q(
+            entity_type__in=('construction', 'construction_work'),
+            entity_id__in=ConstructionWork.objects.filter(leader_id__in=leader_ids).values('id'),
+        )
+        | Q(
+            entity_type='maintenance',
+            entity_id__in=PersonnelTask.objects.filter(
+                work_type='maintenance',
+                leader_id__in=leader_ids,
+            ).values('id'),
+        )
+    )
+
+
 def record_bell_event(
     event_type: str,
     *,

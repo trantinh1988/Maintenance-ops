@@ -99,10 +99,12 @@ const resolveMenuIcon = (iconName) => MENU_ICON_MAP[iconName] || <AppstoreOutlin
 
 /** Shortcut ưu tiên trên mobile — lọc theo quyền menu thực tế */
 const MOBILE_SHORTCUT_CANDIDATES = [
-  { path: '/', label: 'Dashboard', iconName: 'DashboardOutlined' },
+  { path: '/assignments/add', label: 'Bảo trì', iconName: 'CalendarOutlined' },
   { path: '/incidents', label: 'Sự cố', iconName: 'AlertOutlined' },
   { path: '/repairs', label: 'Sửa chữa', iconName: 'ToolOutlined' },
-  { path: '/maintenance/projects', label: 'Bảo trì', iconName: 'SettingOutlined' },
+  { path: '/assignments/construction', label: 'Hạng mục nhỏ', iconName: 'ApartmentOutlined' },
+  { path: '/projects', label: 'Dự án', iconName: 'ProjectOutlined' },
+  { path: '/', label: 'Dashboard', iconName: 'DashboardOutlined' },
   { path: '/buildings/list', label: 'Công trình', iconName: 'HomeOutlined' },
   { path: '/reports/employee', label: 'Lịch CT', iconName: 'ScheduleOutlined' },
   { path: '/equipment', label: 'Thiết bị', iconName: 'ToolOutlined' },
@@ -281,7 +283,7 @@ const AppLayout = () => {
 
   const mobileShortcuts = useMemo(
     () =>
-      MOBILE_SHORTCUT_CANDIDATES.filter((item) => allowedLeafPaths.has(item.path)).slice(0, 6),
+      MOBILE_SHORTCUT_CANDIDATES.filter((item) => allowedLeafPaths.has(item.path)).slice(0, 8),
     [allowedLeafPaths]
   )
 
@@ -620,10 +622,7 @@ const AppLayout = () => {
           </Space>
         </Header>
 
-        {isMobile &&
-          mobileShortcuts.length > 0 &&
-          !location.pathname.startsWith('/projects') &&
-          location.pathname !== '/assignments/construction' && (
+        {isMobile && mobileShortcuts.length > 0 && (
           <div className="app-mobile-shortcuts" role="navigation" aria-label="Lối tắt nhanh">
             {mobileShortcuts.map((item) => {
               const active =

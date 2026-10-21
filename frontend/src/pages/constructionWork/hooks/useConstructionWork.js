@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../../../utils/api'
 import { filterAdminLeaderUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
-import { isProjectManagerRole, hasPermission } from '../../../utils/permissions'
+import { isProjectManagerRole, isTechnicianRole, hasPermission } from '../../../utils/permissions'
 import { useAuthStore } from '../../../store/authStore'
 import {
   useOperatingYears,
@@ -150,6 +150,7 @@ function normalizeDateForForm(dateValue, defaultHour) {
 export function useConstructionWork() {
   const user = useAuthStore((s) => s.user)
   const isProjectManager = isProjectManagerRole(user)
+  const lockOwnLeader = isProjectManager || isTechnicianRole(user)
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkHandledRef = useRef(null)
   const [loading, setLoading] = useState(false)
@@ -428,7 +429,7 @@ export function useConstructionWork() {
     setDailyStaffingChecked(new Map())
     form.resetFields()
     resetFileState()
-    if (isProjectManager && user?.id) {
+    if (lockOwnLeader && user?.id) {
       form.setFieldsValue({ leader: user.id })
     }
     setModalVisible(true)
@@ -464,7 +465,7 @@ export function useConstructionWork() {
       contact_person: record.contact_person || '',
       contact_phone: record.contact_phone || '',
       description: record.description || '',
-      leader: isProjectManager && user?.id ? user.id : record.leader || record.leader_id || null,
+      leader: lockOwnLeader && user?.id ? user.id : record.leader || record.leader_id || null,
       start_date: normalizeDateForForm(record.start_date, 8),
       end_date: normalizeDateForForm(record.end_date, 17),
     })
@@ -737,7 +738,7 @@ export function useConstructionWork() {
         contact_person: values.contact_person || '',
         contact_phone: values.contact_phone || '',
         description: values.description ?? '',
-        leader: isProjectManager && user?.id ? user.id : values.leader || null,
+        leader: lockOwnLeader && user?.id ? user.id : values.leader || null,
         start_date: values.start_date ? values.start_date.format('YYYY-MM-DDTHH:mm:ss') : null,
         end_date: values.end_date ? values.end_date.format('YYYY-MM-DDTHH:mm:ss') : null,
         // Không tạo tạm ngưng mới — lưới daily staffing đã thay thế.
@@ -904,6 +905,7 @@ export function useConstructionWork() {
     users,
     leaderUsers,
     isProjectManager,
+    lockOwnLeader,
     modalVisible,
     viewModalVisible,
     editingWork,

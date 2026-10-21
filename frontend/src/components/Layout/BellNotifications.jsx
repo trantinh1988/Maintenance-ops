@@ -3,6 +3,7 @@ import {
   AlertOutlined,
   BellOutlined,
   BuildOutlined,
+  CalendarOutlined,
   FileDoneOutlined,
   InboxOutlined,
   ProjectOutlined,
@@ -19,6 +20,7 @@ const GROUP_ORDER = [
   { key: 'repair', icon: ToolOutlined, title: 'Sửa chữa mới', color: '#1890ff' },
   { key: 'project', icon: ProjectOutlined, title: 'Dự án mới', color: '#1677ff' },
   { key: 'construction', icon: BuildOutlined, title: 'Hạng mục nhỏ mới', color: '#722ed1' },
+  { key: 'maintenance', icon: CalendarOutlined, title: 'Bảo trì', color: '#52c41a' },
 ]
 
 function buildEventItems(events, navigate) {

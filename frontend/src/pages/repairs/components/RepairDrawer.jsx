@@ -28,6 +28,8 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { useAuthStore } from '../../../store/authStore'
+import { isTechnicianRole } from '../../../utils/permissions'
 import {
   colorRepairStatus,
   labelRepairStatus,
@@ -110,6 +112,8 @@ export default function RepairDrawer({
   saveExecution,
 }) {
   const isMobile = useIsMobile()
+  const currentUser = useAuthStore((state) => state.user)
+  const lockOwnLeader = isTechnicianRole(currentUser)
   const [form] = Form.useForm()
   const isChargeable = Form.useWatch('is_chargeable', form)
   const receiveDate = Form.useWatch('receive_date', form)
@@ -184,7 +188,7 @@ export default function RepairDrawer({
       expected_return_date: source.expected_return_date
         ? dayjs(source.expected_return_date)
         : null,
-      leader_id: source.leader || source.leader_id || undefined,
+      leader_id: lockOwnLeader ? currentUser.id : source.leader || source.leader_id || undefined,
       technical_report: source.technical_report || '',
       actual_return_date: source.actual_return_date
         ? dayjs(source.actual_return_date)
@@ -748,12 +752,15 @@ export default function RepairDrawer({
               </Text>
               <Form.Item name="leader_id" label="Người phụ trách">
                 <Select
-                  allowClear
+                  allowClear={!lockOwnLeader}
                   showSearch
+                  disabled={lockOwnLeader}
                   optionFilterProp="label"
                   placeholder="Chọn người phụ trách (tuỳ chọn)"
                   options={mergeAssigneeSelectOptions(
-                    leaderUsers,
+                    lockOwnLeader
+                      ? [{ id: currentUser.id, full_name: currentUser.full_name || currentUser.username }]
+                      : leaderUsers,
                     leaderSelectedId != null ? [leaderSelectedId] : [],
                     nameHintsFromIdsAndNames(
                       leaderSelectedId != null ? [leaderSelectedId] : [],

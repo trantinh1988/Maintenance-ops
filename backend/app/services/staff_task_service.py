@@ -132,18 +132,12 @@ def linked_staff_user_id(user):
 
 
 def _technician_ids_with_same_name(user):
-    """Hồ sơ nhân viên cùng họ tên với tài khoản đăng nhập.
+    """Mọi tài khoản kỹ thuật viên cùng họ tên được tính là một người.
 
-    Việc được ghi trên hồ sơ technician (Kỹ thuật hoặc Đội ngoài). Tài khoản
-    đăng nhập cùng tên — kể cả khi vai trò là kỹ thuật viên nhưng không phải
-    hồ sơ có mã nhân viên — phải thấy các việc đó.
+    Việc bảo trì có thể ghi trên hồ sơ có mã nhân viên hoặc trên tài khoản
+    đăng nhập cùng tên không có mã. Cả hai chiều đều phải thấy việc đó.
     """
     if user is None or user_oversees_tasks(user):
-        return set()
-    if (
-        getattr(user, 'role', None) == UserRole.TECHNICIAN
-        and (getattr(user, 'employee_code', None) or '').strip()
-    ):
         return set()
     name = ' '.join((getattr(user, 'full_name', None) or '').split())
     if not name:
@@ -152,20 +146,16 @@ def _technician_ids_with_same_name(user):
         User.objects.filter(
             role=UserRole.TECHNICIAN,
             full_name__iexact=name,
-        ).exclude(pk=user.id).exclude(employee_code__isnull=True).exclude(employee_code='').values_list('id', flat=True)
+        ).exclude(pk=user.id).values_list('id', flat=True)
     )
 
 
 def maintenance_tasks_for_user(queryset, user):
-    """Kỹ thuật viên thấy bảo trì mình phụ trách hoặc được phân bổ, kể cả hồ sơ cùng tên."""
+    """Kỹ thuật viên thấy bảo trì mình phụ trách hoặc được phân công."""
     if getattr(user, 'role', None) != UserRole.TECHNICIAN:
         return queryset
-    ids = list(task_subject_ids(user))
-    return queryset.filter(
-        Q(leader_id__in=ids)
-        | Q(assignments__user_id__in=ids)
-        | Q(daily_staffing__user_id__in=ids)
-    ).distinct()
+    from app.services.technician_work_access import filter_maintenance_queryset_for_user
+    return filter_maintenance_queryset_for_user(queryset, user)
 
 
 def task_subject_ids(user):

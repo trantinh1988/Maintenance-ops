@@ -2,7 +2,9 @@
 
 **Hệ thống quản lý bảo trì & dự án kỹ thuật**
 
-Nền tảng nội bộ của **Công Ty TNHH TV TM DV Gia Bảo** — quản lý bảo trì công trình/thiết bị kỹ thuật, sự cố & sửa chữa, dự án thi công (WBS + Gantt), lịch công tác, nhân sự và vật tư kho.
+Nền tảng nội bộ của **Công Ty TNHH TV TM DV Gia Bảo** — quản lý bảo trì công trình/thiết bị kỹ thuật, sự cố & sửa chữa, dự án thi công (WBS + Gantt), lịch công tác, nhân sự, vật tư kho và tài nguyên kỹ thuật.
+
+Giao diện web là SPA React. Cây menu sidebar là nguồn sự thật: `frontend/src/utils/navigationConfig.js` (`NAVIGATION_TREE`). Mỗi mục lá có module quyền riêng, đồng bộ với ma trận **Phân quyền chi tiết** và `MODULE_ACTIONS` ở backend.
 
 ---
 
@@ -11,7 +13,7 @@ Nền tảng nội bộ của **Công Ty TNHH TV TM DV Gia Bảo** — quản l�
 1. [Tổng quan](#tổng-quan)
 2. [Yêu cầu hệ thống](#yêu-cầu-hệ-thống)
 3. [Cài đặt và khởi động](#cài-đặt-và-khởi-động)
-4. [Tính năng chính](#tính-năng-chính)
+4. [Cấu trúc giao diện](#cấu-trúc-giao-diện)
 5. [Phân quyền](#phân-quyền)
 6. [Cấu trúc dự án](#cấu-trúc-dự-án)
 7. [API](#api)
@@ -28,12 +30,15 @@ Nền tảng nội bộ của **Công Ty TNHH TV TM DV Gia Bảo** — quản l�
 
 | Lĩnh vực | Nội dung |
 |----------|----------|
-| **Bảo trì** | Công trình, thiết bị kỹ thuật (camera, báo cháy, PCCC, access control…), kế hoạch theo chu kỳ, biên bản & lịch sử |
-| **Sự cố & sửa chữa** | Ghi nhận, phân công, chuyển giao, ảnh trước/sau, doanh thu |
-| **Dự án thi công** | Card grid, workspace WBS + Gantt, nghiệm thu, báo cáo PDF |
-| **Điều phối & lịch công tác** | Phân công bảo trì / hạng mục nhỏ; lịch công tác đa nguồn; **thống kê phân công nhân sự** |
-| **Nhân sự & vật tư** | Nhân viên, chấm công, nghỉ phép; kho thiết bị / xuất–nhập–điều chuyển |
-| **Hệ thống** | Phân quyền theo module, backup lịch, nhật ký hoạt động |
+| **Bảng công việc** | Việc đang giữ theo tuần, gom theo công trình; việc đã xong / đã bàn giao theo nguồn |
+| **Công trình** | Tổng quan, dự án WBS + Gantt, hạng mục nhỏ |
+| **Bảo trì** | Công trình, thiết bị, kế hoạch theo chu kỳ, biên bản, lịch sử |
+| **Bảo hành** | Công trình bảo hành (menu cấp một, tách khỏi nhóm bảo trì) |
+| **Sự cố & sửa chữa** | Ghi nhận, phân công, chuyển giao, ảnh, doanh thu (tab trong Sửa chữa) |
+| **Nhân sự** | Nhân viên, chấm công, lịch công tác và thống kê phân công |
+| **Vật tư** | Danh mục tài sản, phiếu mượn/trả, cảnh báo quá hạn |
+| **Tài nguyên** | Tài liệu vận hành, tài liệu hệ thống, tài liệu theo công trình, cấu hình thiết bị, công cụ tính |
+| **Hệ thống** | Người dùng & vai trò, backup, nhật ký, cấu hình máy chủ |
 
 ### Kiến trúc
 
@@ -45,7 +50,7 @@ Nền tảng nội bộ của **Công Ty TNHH TV TM DV Gia Bảo** — quản l�
 | **Frontend** | React 18 + Vite 5 + Ant Design 5 + Zustand + React Router 6 |
 | **Hạ tầng** | Docker Compose (MySQL, Redis, backend, frontend/nginx, backup-cron, plan-cache-warmer, reverse proxy) |
 
-> **Lưu ý:** Trợ lý AI / Ollama đã được gỡ khỏi luồng sản phẩm. Tài liệu `docs/AI_*`, `docs/OLLAMA_*` chỉ còn tính lịch sử.
+> **Lưu ý:** Trợ lý AI / Ollama đã được gỡ khỏi luồng sản phẩm. Tài liệu `docs/AI_*`, `docs/OLLAMA_*` chỉ còn tính lịch sử. Ô tìm kiếm trên header là **Bot Search** (chỉ mục nội bộ + tìm trực tiếp), không gọi mô hình ngoài.
 
 ---
 
@@ -62,7 +67,7 @@ Nền tảng nội bộ của **Công Ty TNHH TV TM DV Gia Bảo** — quản l�
 
 - Python ≥ 3.10 (khuyến nghị 3.12)
 - Node.js ≥ 18
-- RAM ≥ 2 GB  
+- RAM ≥ 2 GB
 - Xem [docs/HUONG_DAN_CAI_DAT_PYTHON.md](./docs/HUONG_DAN_CAI_DAT_PYTHON.md)
 
 ---
@@ -132,117 +137,284 @@ Mật khẩu lấy từ biến môi trường (xem `backend/.env.example`):
 | Manager | `manager` | `manager123` |
 | Technician | `tech1` (seed) | `tech123` |
 
-**Đổi mật khẩu ngay trên môi trường production.**
+**Đổi mật khẩu ngay trên môi trường production.** Kỹ thuật viên (`technician`) không vào Web UI.
 
 ### Triển khai mạng LAN / domain
 
 - Web UI từ máy khác: [docs/HUONG_DAN_TRIEN_KHAI_WEB_UI.md](./docs/HUONG_DAN_TRIEN_KHAI_WEB_UI.md)
-- Domain công khai: [docs/SETUP_PUBLIC_DOMAINS.md](./docs/SETUP_PUBLIC_DOMAINS.md)  
+- Domain công khai: [docs/SETUP_PUBLIC_DOMAINS.md](./docs/SETUP_PUBLIC_DOMAINS.md)
   (`baotri.giabaosecurity.vn`, `maintenance-ops.dlez.cloud`)
 - Checklist trước deploy: [docs/PRE_DEPLOY_CHECKLIST.md](./docs/PRE_DEPLOY_CHECKLIST.md)
 
 ---
 
-## Tính năng chính
+## Cấu trúc giao diện
 
-Menu theo `frontend/src/utils/navigationConfig.js`.
+Tiêu đề ứng dụng: **Bảo trì & Dự án - GBC**. Logo sidebar thu gọn hiển thị **GBC**; dòng **Giabaocompany** mở `https://giabaosecurity.vn`.
 
-### Dashboard
+### Khung ứng dụng
 
-KPI công trình / thiết bị / bảo trì / sự cố, lịch hôm nay, chuông thông báo (`/api/bell-feed/`), tìm kiếm nhanh.
+Sau đăng nhập, mọi trang nằm trong `AppLayout`:
+
+| Vùng | Hành vi |
+|------|---------|
+| **Sidebar (desktop)** | Menu tối, thu gọn được. Nhóm đang mở theo đường dẫn hiện tại. |
+| **Drawer (mobile, &lt; 768px)** | Nút hamburger mở menu trái; hiện tên và vai trò. |
+| **Lối tắt mobile** | Hàng chip dưới header: Dashboard, Sự cố, Sửa chữa, Bảo trì (`/maintenance/projects`), Công trình, Lịch CT, Thiết bị — tối đa 6 mục user được xem. Ẩn trên workspace dự án và trang hạng mục nhỏ. |
+| **Header** | Tiêu đề trang (gradient), chuông thông báo, Bot Search, menu tài khoản. |
+| **Nút tạo nhanh (FAB)** | Desktop: **Sự cố mới**, **Sửa chữa**, **Bảo trì**. Chỉ hiện khi có quyền `create` tương ứng và ô tìm kiếm đang đóng. Điều hướng `?create=1` để mở form. |
+| **Phiên** | F5 giữ đăng nhập. Đóng tab kết thúc phiên trình duyệt. Backend hết hạn JWT sau 8 giờ. Tự đăng xuất khi không hoạt động. |
+
+**Chuông** nhóm sự kiện: cập nhật công việc, sự cố mới, sửa chữa mới, dự án mới, hạng mục nhỏ mới (`GET /api/bell-feed/`).
+
+**Bot Search** tìm dự án, hạng mục nhỏ, sự cố, sửa chữa, lịch công tác, lịch sử bảo trì. Chỉ mục lưu cục bộ (IndexedDB), làm mới định kỳ; có tìm trực tiếp qua `GET /api/search/`.
+
+**Tài khoản** (avatar): Thông tin cá nhân, Đăng xuất.
+
+### Cây menu
+
+Thứ tự sidebar hiện tại. Mục đánh dấu *ẩn* vẫn có route và module quyền, không hiện trên menu.
+
+```
+Dashboard                                          /
+Bảng công việc                                     /tasks
+
+Quản lý công trình
+  Tổng quan                                        /construction-mgmt/overview
+  Dự án                                            /projects
+  Hạng mục nhỏ                                     /assignments/construction
+
+Quản lý bảo trì
+  Tổng quan                                        /maintenance/overview
+  Công Trình Bảo Trì                               /buildings/list
+  Thiết bị bảo trì                                 /equipment
+  Kế hoạch bảo trì                                 /maintenance/projects
+  Biên bản bảo trì                                 /maintenance/reports
+  Lịch Sử Bảo Trì                                  /maintenance/history
+
+Công Trình Bảo Hành                                /maintenance/warranty-projects
+
+Bảo trì & Sửa chữa
+  Tổng quan                                        /incidents-repairs/overview
+  Bảo trì                                          /assignments/add
+  Sự cố                                            /incidents
+  Sửa chữa                                         /repairs
+  Doanh thu *ẩn — tab trong Sửa chữa*              /repairs?tab=revenue
+
+Quản lý Nhân sự          (admin / vai trò được cấp)
+  Tổng quan                                        /hr/overview
+  Nhân viên                                        /hr?tab=employees
+  Chấm Công                                        /hr/attendance
+  Lịch Công Tác                                    /reports/employee
+  KPI *ẩn, chờ phát triển*                         /hr/kpi
+
+Quản lý vật tư                                     /materials
+
+Tài Nguyên
+  Hướng dẫn vận hành                               /resources/operation
+  Tài liệu hệ thống                                /resources/system-info
+  Tài liệu theo công trình                         /resources/technical
+  Quản lý cấu hình hệ thống                        /resources/system-config
+  Công cụ                                          /resources/tools
+
+Hệ thống                 (admin)
+  Quản trị viên                                    /users
+  Backup                                           /backup
+  Log                                              /log
+  Cấu hình máy chủ                                 /system/host
+```
+
+Workspace dự án nằm ở `/projects/:id`. Dashboard từng công trình: `/buildings/:buildingId/dashboard`. Chi tiết hệ thống: `/buildings/:buildingId/systems/:systemTypeId`.
+
+URL cũ được chuyển tiếp, ví dụ `/repairs/revenue` → `/repairs?tab=revenue`, `/hr/materials` → `/materials`, `/assignments/schedule` → `/reports/employee`, `/assignments/list` → Sự cố.
+
+### Dashboard — `/`
+
+Ba khối KPI bấm được:
+
+- **Quản lý công trình** — dự án đang thực hiện / lên kế hoạch, hạng mục nhỏ đang làm / chờ thực hiện
+- **Quản lý bảo trì** — tới hạn, quá hạn và các chỉ số kế hoạch
+- **Nhân sự** — chỉ số lực lượng (khi có quyền)
+
+Dưới KPI là ba cột: lịch hôm nay, sửa chữa gần đây, sự cố gần đây. Mỗi dòng mở modal chi tiết.
+
+### Bảng công việc — `/tasks`
+
+Một bảng duy nhất gom việc từ năm nguồn: **Sự cố, Sửa chữa, Bảo trì, Hạng mục nhỏ, Dự án**.
+
+| Vùng | Nội dung |
+|------|----------|
+| KPI | Đang giữ: quá hạn, hôm nay, đang làm, chờ thực hiện. Đã kết thúc: có ảnh, thiếu ảnh, hoàn thành hôm nay. Bấm KPI để thu hẹp. |
+| Chip nguồn | Lọc theo loại việc, kèm số lượng. |
+| Trạng thái | **Đang giữ** · **Đã xong** · **Đã bàn giao** · **Tất cả** |
+| Tuần | Tuần trước / tuần sau, chọn ngày, về tuần này. Cột: quá hạn, từng ngày, chưa phân công, chưa xếp ngày. |
+| Người hôm nay | Chip nhân sự đang có việc trong ngày. |
+| Đang giữ | Timeline theo **công trình** (lane). Mobile chuyển danh sách hẹp. |
+| Đã kết thúc | Cột theo nguồn: Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ, Dự án. |
+| Drawer | Chi tiết việc, trạng thái, bàn giao, ảnh theo giai đoạn (trước / đang làm / sau / phát sinh / bàn giao / hoàn thành). |
+
+Người điều phối lọc thêm theo nhân viên. Có thể mở đúng một phiếu qua query `source`. Quyền module `tasks`: xem và sửa (không tạo/xóa trên bảng này — phiếu gốc tạo ở module nguồn).
 
 ### Quản lý công trình
 
-| Mục | Đường dẫn | Mô tả |
-|-----|-----------|--------|
-| Tổng quan | `/construction-mgmt/overview` | Tổng hợp công trình / dự án |
-| **Dự án** | `/projects` | Card grid, workspace **WBS + Gantt**, phase/hạng mục/task, phân công, baseline, critical path, nghiệm thu, file, báo cáo PDF đầy đủ |
-| Hạng mục nhỏ | `/assignments/construction` | Công việc thi công ngắn, phân công & nhật ký ngày |
+**Tổng quan** (`/construction-mgmt/overview`): thẻ và biểu đồ trạng thái dự án (kế hoạch, đang làm, chờ nghiệm thu, đã nghiệm thu, đã đóng) và hạng mục nhỏ (chờ, đang làm, hoàn thành, đã hủy, đã chuyển bảo hành). Danh sách cần chú ý, bấm để vào trang chi tiết.
 
-Trạng thái dự án: Lập kế hoạch → Đang thực hiện → Chờ nghiệm thu → Đã nghiệm thu / Đã đóng / Đã hủy.
+**Dự án** (`/projects`): lưới thẻ, KPI theo trạng thái, thêm / sửa / xóa, xuất báo cáo. Trạng thái: Lập kế hoạch → Đang thực hiện → Chờ nghiệm thu → Đã nghiệm thu / Đã đóng / Đã hủy.
+
+**Workspace** (`/projects/:id`), các tab:
+
+- Bảng tiến độ — WBS + Gantt, phụ thuộc, baseline, đường găng, zoom
+- Phân công
+- Tổng quan
+- Nhân sự
+- Tài liệu
+
+Thanh công cụ: tải lại, xuất báo cáo (PDF / Excel), chuyển bảo hành, nghiệm thu, đóng dự án.
+
+**Hạng mục nhỏ** (`/assignments/construction`): danh sách công việc thi công ngắn. Lọc trạng thái (chờ thực hiện, đang làm, hoàn thành, đã hủy), người phụ trách, năm. Có nhật ký ngày công và xuất báo cáo. Hạng mục hoàn thành có thể chuyển sang công trình bảo hành.
 
 ### Quản lý bảo trì
 
-| Mục | Đường dẫn |
+**Tổng quan** (`/maintenance/overview`): danh mục / khu vực / công trình, hoạt động và ngừng; ưu tiên bảo trì tới hạn và quá hạn; danh sách cảnh báo dẫn sang tab kế hoạch.
+
+**Công Trình Bảo Trì** (`/buildings/list`): khung chia đôi. Cột trái là cây danh mục → khu vực → công trình. Cột phải là danh sách hoặc chi tiết công trình đang chọn. Từ một công trình mở dashboard riêng và từng hệ thống (camera, báo cháy, PCCC, access control…).
+
+**Thiết bị bảo trì** (`/equipment`): bộ lọc danh mục, khu vực, công trình, hệ thống, trạng thái (hoạt động, ngừng, lỗi, bảo trì, bảo hành). Bảng desktop và danh sách mobile, xuất báo cáo.
+
+**Kế hoạch bảo trì** (`/maintenance` và `/maintenance/projects`), năm tab:
+
+| Tab | Việc làm |
+|-----|----------|
+| Thời hạn hợp đồng | Công trình theo hạn hợp đồng |
+| Đợt bảo trì | Các đợt trong năm đang chọn |
+| Bảo trì tới hạn | Việc sắp đến hạn |
+| Bảo trì quá hạn | Việc trễ hạn |
+| Chu kỳ | Chu kỳ theo số tháng (ví dụ 3, 4, 6) |
+
+Drawer dùng để lập lịch, sửa đợt, xem chi tiết tới hạn / quá hạn. Cache Redis và service `plan-cache-warmer` giữ danh sách kế hoạch nóng.
+
+**Biên bản bảo trì** (`/maintenance/reports`): danh sách biên bản, xem và xuất.
+
+**Lịch sử bảo trì** (`/maintenance/history`, kèm `/:id`): nhật ký các lần đã thực hiện.
+
+### Công Trình Bảo Hành — `/maintenance/warranty-projects`
+
+Menu cấp một, nằm giữa **Quản lý bảo trì** và **Bảo trì & Sửa chữa**.
+
+Bảng tiến độ bảo hành: còn bảo hành, sắp hết (30 ngày), hết bảo hành, chưa bắt đầu. Thời hạn chọn 6–36 tháng hoặc số tháng tùy ý (1–120). Dòng có nguồn mở lại tài liệu dự án hoặc hạng mục nhỏ đã chuyển sang.
+
+### Bảo trì & Sửa chữa
+
+**Tổng quan** (`/incidents-repairs/overview`): KPI và biểu đồ cho điều phối bảo trì, sự cố, sửa chữa, doanh thu. Lọc theo khoảng thời gian, bấm thẻ để vào trang con.
+
+**Bảo trì** (`/assignments/add`): phân công việc bảo trì đột xuất / theo đợt, nhật ký, xuất báo cáo. FAB và `?create=1` mở form tạo.
+
+**Sự cố** (`/incidents`): hai cách xem — **Theo công trình** (bảng việc) và **Danh sách**. Lọc mức độ, trạng thái. Có chuyển giao, timeline phân công, ảnh, PDF xác nhận. `?create=1` mở phiếu mới.
+
+**Sửa chữa** (`/repairs`): hai tab trên cùng một trang.
+
+- **Sửa chữa** — phiếu, bảo hành, chi phí, ảnh trước/sau, in phiếu
+- **Doanh thu** — KPI và danh sách phiếu có thu. Module quyền `repairs_revenue` riêng, không có mục sidebar
+
+### Quản lý Nhân sự
+
+Nhóm menu dành cho quản trị và vai trò được cấp (mặc định `admin`, `manager`, `hr`).
+
+**Tổng quan** (`/hr/overview`): chế độ ngày hoặc tháng. KPI lực lượng, panel kỹ thuật, danh sách nhanh, biểu đồ xu hướng theo ngày trong tháng.
+
+**Nhân viên** (`/hr`): ba tab — **Nhân viên**, **Đội ngoài**, **Phòng ban**. Thêm, sửa, cho nghỉ việc.
+
+**Chấm công** (`/hr/attendance`), chọn tháng:
+
+| Tab | Nội dung |
+|-----|----------|
+| Bảng chấm công | Ma trận ngày: cả ngày (V), nửa sáng (S), nửa chiều (C), nghỉ phép (X) |
+| Ngày nghỉ - lễ | Lịch nghỉ lễ |
+| Nghỉ phép | Đơn, trạng thái chờ duyệt / đã duyệt / từ chối / đã hủy |
+| Nghỉ việc | Nhân sự đã nghỉ |
+| Ngoài giờ (OT) | Giờ tăng ca, gồm Chủ nhật |
+
+**Lịch công tác** (`/reports/employee` và các URL `/reports/*` còn lại): gom lịch từ bảo trì, sự cố, sửa chữa, hạng mục nhỏ và dự án.
+
+Ba chế độ xem: **Thẻ**, **Danh sách**, **Thống kê**.
+
+Thống kê phân công nhân sự:
+
+- Tab phòng ban: Kỹ thuật / Đội ngoài
+- Nguồn: Dự án, Hạng mục nhỏ, Sửa chữa, Sự cố, Bảo trì
+- Vai trò: người phụ trách / nhân sự thực hiện
+- Metric: lượt việc, số người phụ trách, số người thực hiện, số site
+- Drawer chi tiết và timeline; xuất báo cáo
+
+API: `GET /api/work-schedule/staff-assignment-stats/` và `…/details/`.
+
+**KPI** (`/hr/kpi`) tạm ẩn trên menu và route, chờ phát triển. Module `hr_kpi` vẫn nằm trong ma trận quyền.
+
+### Quản lý vật tư — `/materials`
+
+| Tab | Nội dung |
+|-----|----------|
+| Danh sách vật tư | Tài sản theo danh mục, vị trí, trạng thái tồn / đang cấp |
+| Lịch sử mượn / trả | Phiếu mượn và phiếu trả, xuất Excel / PDF |
+| Cảnh báo quá hạn | Phiếu quá ngày trả dự kiến |
+
+Thủ kho (`warehouse_keeper`) vào thẳng trang này sau đăng nhập.
+
+### Tài Nguyên
+
+Ba thư viện file dùng chung một màn hình (`ResourcesPage`), khác phạm vi lọc:
+
+| Trang | Phạm vi | File |
+|-------|---------|------|
+| Hướng dẫn vận hành | Hệ thống + hãng | PDF, Word, Excel, ảnh |
+| Tài liệu hệ thống | Hệ thống + hãng | như trên |
+| Tài liệu theo công trình | Công trình + hệ thống | như trên |
+
+Thanh lọc, tìm kiếm, phân trang, drawer thêm/sửa, xem và tải file. Mobile dùng danh sách thẻ. Hãng thêm ngay trên form khi đang lọc theo hệ thống.
+
+**Quản lý cấu hình hệ thống** (`/resources/system-config`): mật khẩu và thông số thiết bị theo công trình + hệ thống. Giá trị nhạy cảm che mặc định, bấm để hiện. Sao chép một dòng, xuất PDF / Excel.
+
+**Công cụ** (`/resources/tools`): tính trên trình duyệt, không ghi database. Mỗi kết quả xuất PDF. Tab đang chọn được nhớ theo user.
+
+| Tab | Việc tính |
 |-----|-----------|
-| Tổng quan | `/maintenance/overview` |
-| Công trình bảo trì | `/buildings/list` |
-| Thiết bị bảo trì | `/equipment` |
-| Kế hoạch bảo trì | `/maintenance/projects` |
-| Biên bản bảo trì | `/maintenance/reports` |
-| Lịch sử bảo trì | `/maintenance/history` |
-| Công trình bảo hành | `/maintenance/warranty-projects` |
+| Chia subnet IP | Chia mạng |
+| Công suất UPS | Công suất nguồn lưu điện |
+| Tính thuế ngược | VAT |
+| Tính băng thông | Băng thông |
+| Tạo Password | Mật khẩu |
 
-Chu kỳ 3/4/6 tháng, đợt kế hoạch, cảnh báo tới hạn/quá hạn; cache Redis + service `plan-cache-warmer`.
+Mục này không có module quyền riêng. Menu hiện khi user xem được ít nhất một trong: hướng dẫn vận hành, tài liệu theo công trình, tài liệu hệ thống.
 
-### Bảo trì & sửa chữa
+### Hệ thống
 
-| Mục | Đường dẫn |
-|-----|-----------|
-| Tổng quan | `/incidents-repairs/overview` |
-| Điều phối bảo trì | `/assignments/add` |
-| Sự cố | `/incidents` |
-| Sửa chữa | `/repairs` |
-| Doanh thu | `/repairs?tab=revenue` |
+Chỉ tài khoản quản trị (nhóm `adminOnly`).
 
-Sự cố: mức độ, trạng thái, chuyển giao. Sửa chữa: bảo hành, chi phí, ảnh trước/sau.
-
-### Quản lý nhân sự
-
-| Mục | Đường dẫn |
-|-----|-----------|
-| Tổng quan | `/hr/overview` |
-| Nhân viên | `/hr?tab=employees` |
-| Chấm công | `/hr/attendance` |
-| **Lịch công tác** | `/reports/employee` |
-
-**Lịch công tác** gom dữ liệu từ bảo trì, sự cố, sửa chữa, hạng mục nhỏ và dự án. Chế độ xem:
-
-- **Thẻ** / **Danh sách** — lịch theo ngày & nhân sự  
-- **Thống kê** — **Thống kê phân công nhân sự** (module mới)
-
-#### Thống kê phân công nhân sự
-
-Nằm trong **Lịch Công Tác → Thống kê**:
-
-- Tab phòng ban: **Kỹ thuật** / **Đội ngoài**
-- Nguồn công việc: Dự án, Hạng mục nhỏ, Sửa chữa, Sự cố, Bảo trì
-- Vai trò: Người phụ trách / Nhân sự thực hiện
-- Metric: tổng lượt công việc, số người phụ trách, nhân sự thực hiện, số site/công trình
-- Drawer chi tiết phân công + timeline làm việc; hỗ trợ xuất báo cáo
-
-API:
-
-- `GET /api/work-schedule/staff-assignment-stats/`
-- `GET /api/work-schedule/staff-assignment-stats/details/`
-
-### Quản lý vật tư
-
-`/materials` — danh mục tài sản thiết bị, xuất/nhập/điều chuyển kho.
-
-### Hệ thống (admin)
-
-- Quản trị viên & ma trận quyền theo module (`/users`)
-- Backup thủ công + lịch (`/backup`) — kèm service `backup-cron`
-- Nhật ký hệ thống / hoạt động / đăng nhập (`/log`)
+| Trang | Giao diện |
+|-------|-----------|
+| Quản trị viên (`/users`) | Tab **Quản trị** (tài khoản) và **Vai trò**. Form vai trò mở ma trận quyền đúng cây menu. |
+| Backup (`/backup`) | Tạo, tải, khôi phục file `.zip`. Lịch theo thứ trong tuần, chạy bởi `backup-cron`. |
+| Log (`/log`) | Nhật ký: thời điểm, người, hành động, module, đối tượng, IP. Lọc module và hành động. Thẻ tổng sự kiện, đăng nhập, tạo, cập nhật, xóa. |
+| Cấu hình máy chủ (`/system/host`) | Hostname, OS, Python, Django, uptime. Bốn thẻ: CPU, RAM, dung lượng database, file đính kèm. Bảng dung lượng theo nhóm menu (bản ghi, database, file, % ổ đĩa). Nút làm mới gọi `GET /api/system/host/?refresh=1`. |
 
 ---
 
 ## Phân quyền
 
-Ma trận `view | create | edit | delete` theo module (frontend `NAVIGATION_TREE` ↔ backend `MODULE_ACTIONS`).
+Ma trận `view | create | edit | delete` theo module. Sidebar, route (`PermissionRoute`) và modal vai trò đọc cùng `NAVIGATION_TREE`.
 
-| Role code | Ghi chú |
-|-----------|---------|
-| `admin` | Toàn quyền, quản trị user/backup/log |
-| `manager` | Quản lý vận hành, báo cáo, phân công |
-| `project_manager` | Tập trung module công trình / dự án (và hạng mục nhỏ) |
-| `sale` | Xem + tạo/sửa dự án |
-| `office` | Chủ yếu xem; không vào HR/hệ thống admin |
-| `warehouse_keeper` | Dashboard + CRUD vật tư (mặc định vào `/materials`) |
-| `technician` | **Không dùng Web UI** (`NO_UI_ROLES`) |
+| Role code | Giao diện mặc định |
+|-----------|-------------------|
+| `admin` | Toàn bộ menu, gồm Hệ thống |
+| `manager` | Toàn bộ module nghiệp vụ và hệ thống |
+| `hr` | Dashboard + cả nhóm Nhân sự; xem Bảng công việc. Không vào Quản trị viên / Backup / Log / Máy chủ |
+| `project_manager` | Tổng quan công trình, dự án và hạng mục nhỏ (xem / tạo / sửa), Bảng công việc, Tài nguyên (không xóa) |
+| `sale` | Xem các module ngoài Nhân sự và Hệ thống; tạo và sửa dự án |
+| `office` | Xem các module ngoài Nhân sự và Hệ thống |
+| `warehouse_keeper` | Dashboard + CRUD vật tư. Trang mặc định `/materials` |
+| `technician` | Không vào Web UI (`NO_UI_ROLES`) |
 
-Quyền có thể tinh chỉnh trên từng user/role qua JSON permissions.
+Quyền tinh chỉnh trên từng vai trò. Seed quyền cũ (key module đời trước) được thay bằng template hiện tại khi đăng nhập.
 
 ---
 
@@ -251,31 +423,47 @@ Quyền có thể tinh chỉnh trên từng user/role qua JSON permissions.
 ```
 Maintenance-ops/
 ├── backend/                 # Django API
-│   ├── app/                 # Models, ViewSets, services, migrations, management commands
-│   │   ├── services/        # Business logic (project, HR, warehouse, staff_assignment_stats, …)
+│   ├── app/                 # Models, ViewSets, services, migrations
+│   │   ├── services/        # project, HR, warehouse, staff tasks, host, …
 │   │   └── management/commands/
-│   ├── maintenance_ops/     # settings.py, settings_portable.py, urls, wsgi
-│   ├── media/               # Backup, biên bản, ảnh sửa chữa, …
-│   ├── logs/
+│   ├── maintenance_ops/     # settings, urls, wsgi
+│   ├── media/
 │   ├── requirements.txt
-│   ├── Dockerfile
 │   └── .env.example
 ├── frontend/                # React + Vite SPA
 │   └── src/
-│       ├── pages/           # dashboard, projects, Maintenance*, assignments, hr,
-│       │                    # workSchedule/staffAssignmentStats, materials, …
-│       ├── components/      # Layout, PermissionRoute, …
-│       ├── utils/           # api, navigationConfig, listReportKit, …
-│       └── store/           # authStore (Zustand)
-├── docs/                    # Hướng dẫn cài đặt, deploy, PM, fix ops
-├── nginx/                   # Reverse proxy (default.conf)
-├── scripts/                 # Deploy VPS, watchdog, helpers
+│       ├── components/Layout/    # AppLayout, chuông, mobile nav
+│       ├── features/
+│       │   ├── botSearch/        # ô tìm trên header
+│       │   └── quickActionFab/   # nút tạo sự cố / sửa chữa / bảo trì
+│       ├── pages/
+│       │   ├── dashboard/
+│       │   ├── tasks/            # Bảng công việc
+│       │   ├── projects/         # lưới + workspace WBS/Gantt
+│       │   ├── constructionOverview/
+│       │   ├── buildings/        # cây công trình bảo trì
+│       │   ├── Maintenance/      # kế hoạch, tab chu kỳ
+│       │   ├── maintenanceOverview/
+│       │   ├── incidents/ repairs/ incidentsRepairsOverview/
+│       │   ├── warranty/
+│       │   ├── workSchedule/     # lịch công tác + thống kê phân công
+│       │   ├── hr/ hrOverview/
+│       │   ├── resources/        # tài liệu + cấu hình hệ thống
+│       │   ├── tools/            # subnet, UPS, thuế, băng thông, mật khẩu
+│       │   └── SystemHost.jsx
+│       ├── utils/                # api, navigationConfig, pageTitle, permissions
+│       └── store/                # authStore (Zustand)
+├── docs/
+├── nginx/
+├── scripts/
 ├── docker-compose.yml
 ├── start-dev.bat / stop-dev.bat / restart.bat
 ├── README.md
 ├── README_FIXES.md
 └── DEPLOY_NOW.md
 ```
+
+Thêm một trang menu: thêm node vào `NAVIGATION_TREE`, khai báo route trong `App.jsx`, thêm cùng `module` vào `MODULE_ACTIONS` (`backend/app/services/role_permissions.py`). Sidebar và ma trận quyền cập nhật theo cây đó.
 
 ---
 
@@ -294,6 +482,8 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 | GET | `/api/health/deep/` | Health sâu (DB/cache) |
 | GET | `/api/dashboard/` · `/dashboard/home/` · `/dashboard/schedule-today/` | Dashboard |
 | GET | `/api/bell-feed/` | Chuông thông báo |
+| GET | `/api/search-index/` · `/api/search/` | Chỉ mục và tìm trực tiếp |
+| GET | `/api/system/host/` | CPU, RAM, dung lượng theo menu |
 
 ### Tài nguyên chính (DRF router)
 
@@ -303,6 +493,8 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 - `projects/` + `project-phases|items|tasks|…|acceptances/` · `GET …/full-report/`
 - `personnel/assignments|tasks|work-logs/`, `construction-works/`
 - `warranty-projects/`, `reports/`
+- `staff-tasks/` · `…/assignees/` · `…/status/` · `…/handover/` · `…/photos/`
+- `resource-files/`, `resource-brands/`, `system-device-configs/`
 - `roles/`, `departments/`, `users/`
 - `backups/`, `backup-schedules/`, `login-history/`, `system-logs/`, `activity-logs/`
 
@@ -342,7 +534,7 @@ docker exec maintenance_ops_mysql mysqldump -u root -proot123 maintenance_ops > 
 docker exec -i maintenance_ops_mysql mysql -u root -proot123 maintenance_ops < backup.sql
 ```
 
-Export SQL seed: [docs/HUONG_DAN_EXPORT_SQL_SEED.md](./docs/HUONG_DAN_EXPORT_SQL_SEED.md)  
+Export SQL seed: [docs/HUONG_DAN_EXPORT_SQL_SEED.md](./docs/HUONG_DAN_EXPORT_SQL_SEED.md)
 (`export_sql_seed` management command / `backend/export_sql_seed.bat`)
 
 ### Migrations
@@ -448,12 +640,25 @@ docker-compose up -d
 
 ## Changelog
 
-### Version 1.1 (cập nhật gần đây)
+### Version 1.2 — cấu trúc giao diện hiện tại
+
+- **Bảng công việc** (`/tasks`): timeline theo tuần và công trình, cột đã xong theo nguồn, drawer ảnh hiện trường
+- **Công Trình Bảo Hành** đưa lên menu cấp một
+- **Tài nguyên**: hướng dẫn vận hành, tài liệu hệ thống, tài liệu theo công trình, cấu hình thiết bị (che mật khẩu, xuất PDF/Excel)
+- **Công cụ** trên trình duyệt: subnet, UPS, thuế ngược, băng thông, mật khẩu
+- **Cấu hình máy chủ**: CPU, RAM, database, file, dung lượng theo nhóm menu
+- **Sửa chữa** gộp tab Doanh thu; mục doanh thu không còn trên sidebar
+- Khung app: chuông, Bot Search, FAB tạo nhanh, menu mobile
+- Nhân sự: tab Đội ngoài; chấm công thêm nghỉ lễ, nghỉ việc, OT
+- KPI nhân sự tạm ẩn khỏi menu
+- Vai trò `hr` và ma trận quyền tách module theo từng trang
+
+### Version 1.1
 
 - Module **Dự án**: workspace WBS + Gantt, báo cáo PDF, phân quyền `project_manager` / `sale`
 - **Quản lý nhân sự**: chấm công, nghỉ phép, overtime
 - **Quản lý vật tư** kho thiết bị
-- **Lịch công tác** đa nguồn; chế độ **Thống kê phân công nhân sự** (API `work-schedule/staff-assignment-stats`)
+- **Lịch công tác** đa nguồn; chế độ **Thống kê phân công nhân sự**
 - Redis cache kế hoạch bảo trì + `plan-cache-warmer`
 - Backup theo lịch (`backup-cron`), health checks, Gunicorn production
 - Gỡ AI chat / Ollama khỏi stack chạy thật
@@ -461,7 +666,7 @@ docker-compose up -d
 
 ### Version 1.0
 
-- Bảo trì công trình & thiết bị, sự cố, sửa chữa
+- Bảo trì công trình và thiết bị, sự cố, sửa chữa
 - Điều phối phân công, báo cáo Excel/PDF
 - Backup/restore, phân quyền cơ bản
 
@@ -469,12 +674,12 @@ docker-compose up -d
 
 ## Hỗ trợ
 
-- **Công ty:** Công Ty TNHH TV TM DV Gia Bảo  
-- **Hotline:** 028 6264 8569  
+- **Công ty:** Công Ty TNHH TV TM DV Gia Bảo
+- **Hotline:** 028 6264 8569
 - Báo lỗi: tạo issue trên repository kèm bước tái hiện và log (`backend/logs/django.log`, `docker-compose logs`)
 
 ---
 
-**Maintenance Ops Platform** — quản lý bảo trì & dự án kỹ thuật  
+**Maintenance Ops Platform** — quản lý bảo trì & dự án kỹ thuật
 
 *Phát triển bởi Công Ty TNHH TV TM DV Gia Bảo*

@@ -10,6 +10,7 @@ from app.services.project_access import (
     is_project_manager_role,
     resolve_project_for_write,
 )
+from app.services.technician_work_access import is_technician_role
 
 
 def project_edit_required(view_func):
@@ -54,14 +55,14 @@ class ProjectViewSetAccessMixin:
 
     def perform_create(self, serializer):
         user = self.request.user
-        if is_project_manager_role(user):
+        if is_project_manager_role(user) or is_technician_role(user):
             serializer.save(created_by=user, project_manager=user)
         else:
             serializer.save(created_by=user)
 
     def perform_update(self, serializer):
         ensure_can_edit_project(self.request.user, serializer.instance)
-        if is_project_manager_role(self.request.user):
+        if is_project_manager_role(self.request.user) or is_technician_role(self.request.user):
             serializer.save(project_manager=self.request.user)
         else:
             serializer.save()

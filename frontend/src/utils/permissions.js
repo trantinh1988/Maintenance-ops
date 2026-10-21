@@ -39,6 +39,10 @@ export function isNoUiRole(user) {
 
 const RESTRICTED_ADMIN_MODULE_SET = new Set(ADMIN_ONLY_MODULES)
 
+export function isTechnicianRole(user) {
+  return user?.role === 'technician'
+}
+
 export function isProjectManagerRole(user) {
   const role = user?.role
   if (!role) return false

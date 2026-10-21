@@ -15,6 +15,8 @@ import {
 import { SaveOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { useAuthStore } from '../../../store/authStore'
+import { isTechnicianRole } from '../../../utils/permissions'
 import api from '../../../utils/api'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
 import {
@@ -51,6 +53,8 @@ export default function IncidentTransferModal({
   onSubmit,
 }) {
   const isMobile = useIsMobile()
+  const currentUser = useAuthStore((state) => state.user)
+  const lockOwnLeader = isTechnicianRole(currentUser)
   const [submitting, setSubmitting] = useState(false)
   const [loadingStaffing, setLoadingStaffing] = useState(false)
   const [dailyStaffingChecked, setDailyStaffingChecked] = useState(() => new Map())
@@ -72,7 +76,7 @@ export default function IncidentTransferModal({
       : (incident?.leader ? [incident.leader] : [])
 
     form.setFieldsValue({
-      leader_id: incident?.leader || incident?.leader_id || undefined,
+      leader_id: lockOwnLeader ? currentUser.id : incident?.leader || incident?.leader_id || undefined,
       execution_start: start,
       execution_end: end || undefined,
       reason: undefined,
@@ -191,9 +195,12 @@ export default function IncidentTransferModal({
             <Select
               placeholder="Chọn người phụ trách"
               showSearch
+              disabled={lockOwnLeader}
               optionFilterProp="label"
               options={mergeAssigneeSelectOptions(
-                leaderUsers,
+                lockOwnLeader
+                  ? [{ id: currentUser.id, full_name: currentUser.full_name || currentUser.username }]
+                  : leaderUsers,
                 leaderId != null ? [leaderId] : [],
                 nameHintsFromIdsAndNames(
                   incident?.leader ? [incident.leader] : [],

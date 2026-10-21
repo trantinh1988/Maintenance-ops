@@ -3216,6 +3216,8 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             qs = _incident_list_queryset()
         else:
             qs = super().get_queryset()
+        from app.services.technician_work_access import filter_led_queryset
+        qs = filter_led_queryset(qs, self.request.user, 'leader_id')
         qs = _apply_operating_year_filter(qs, self.request, 'reported_at')
 
         # Nhiều trạng thái (tránh đụng django-filter ?status= exact):
@@ -3370,7 +3372,9 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):
         """KPI nhẹ Tổng quan Sự cố — chỉ đếm + Top 5 công trình, không serialize list."""
-        qs = _apply_year_month_on_field(Incident.objects.all(), request, 'reported_at')
+        from app.services.technician_work_access import filter_led_queryset
+        qs = filter_led_queryset(Incident.objects.all(), request.user, 'leader_id')
+        qs = _apply_year_month_on_field(qs, request, 'reported_at')
         by_status = _status_counts(qs)
         total = sum(by_status.values())
         top_buildings = list(
@@ -3396,7 +3400,8 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         """Create incident with equipment associations + snapshot address từ công trình."""
         from app.services.incident_site_resolve import apply_incident_site_building
 
-        data = dict(request.data)
+        from app.services.technician_work_access import pin_technician_leader
+        data = pin_technician_leader(dict(request.data), request.user, 'leader')
         equipment_ids = data.pop('equipment_ids', [])
 
         try:
@@ -3433,8 +3438,9 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         from app.services.incident_site_resolve import apply_incident_site_building
 
         try:
+            from app.services.technician_work_access import pin_technician_leader
             instance = self.get_object()
-            data = dict(request.data)
+            data = pin_technician_leader(dict(request.data), request.user, 'leader')
             equipment_ids = data.pop('equipment_ids', None)
             try:
                 data = apply_incident_site_building(data)
@@ -3548,8 +3554,11 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         from app.services.incident_workflow import assign_incident_work
         from rest_framework.exceptions import ValidationError as DRFValidationError
 
+        from app.services.technician_work_access import is_technician_role
         incident = self.get_object()
-        leader_id = request.data.get('leader_id') or request.data.get('to_user_id')
+        leader_id = request.user.id if is_technician_role(request.user) else (
+            request.data.get('leader_id') or request.data.get('to_user_id')
+        )
         if not leader_id:
             return Response({'detail': 'leader_id is required'}, status=http_status.HTTP_400_BAD_REQUEST)
 
@@ -3739,8 +3748,11 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         from app.services.incident_workflow import assign_incident_work
         from rest_framework.exceptions import ValidationError as DRFValidationError
 
+        from app.services.technician_work_access import is_technician_role
         incident = self.get_object()
-        to_user_id = request.data.get('to_user_id') or request.data.get('leader_id')
+        to_user_id = request.user.id if is_technician_role(request.user) else (
+            request.data.get('to_user_id') or request.data.get('leader_id')
+        )
         if not to_user_id:
             return Response({'detail': 'to_user_id is required'}, status=http_status.HTTP_400_BAD_REQUEST)
 
@@ -3983,12 +3995,15 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         else:
             queryset = _apply_return_date_range(queryset, self.request, 'actual_return_date')
 
-        return queryset
+        from app.services.technician_work_access import filter_led_queryset
+        return filter_led_queryset(queryset, self.request.user, 'leader_id')
 
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):
         """KPI nhẹ Tổng quan Sửa chữa — chỉ đếm theo status, không serialize list."""
-        qs = _apply_year_month_on_field(Repair.objects.all(), request, 'receive_date')
+        from app.services.technician_work_access import filter_led_queryset
+        qs = filter_led_queryset(Repair.objects.all(), request.user, 'leader_id')
+        qs = _apply_year_month_on_field(qs, request, 'receive_date')
         by_status = _status_counts(qs)
         total = sum(by_status.values())
         return Response({
@@ -3999,7 +4014,10 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], url_path='revenue-summary')
     def revenue_summary(self, request):
         # Queryset nhẹ (không select_related/prefetch) — cùng điều kiện doanh thu của danh sách
-        queryset = _annotate_repair_revenue(Repair.objects.all())
+        from app.services.technician_work_access import filter_led_queryset
+        queryset = _annotate_repair_revenue(
+            filter_led_queryset(Repair.objects.all(), request.user, 'leader_id')
+        )
         queryset = _apply_year_month_on_field(queryset, request, 'receive_date')
 
         building_name = request.query_params.get('building_name')
@@ -4092,7 +4110,9 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         """Auto-set created_by and calculate warranty status"""
         if request_updates_overtime_fields(self.request.data):
             assert_can_manage_overtime(self.request.user)
-        repair = serializer.save(created_by=self.request.user)
+        from app.services.technician_work_access import is_technician_role
+        extra = {'leader': self.request.user} if is_technician_role(self.request.user) else {}
+        repair = serializer.save(created_by=self.request.user, **extra)
         # Recalculate warranty status if conditions met
         if repair.warranty_status == 'unknown' and repair.warranty_start_date and repair.warranty_period_months:
             repair.warranty_status = repair.calculate_warranty_status()
@@ -4125,6 +4145,9 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 setattr(instance, field, None)
                 validated[field] = None
 
+        from app.services.technician_work_access import is_technician_role
+        if is_technician_role(self.request.user):
+            validated['leader'] = self.request.user
         repair = serializer.save()
         new_status = repair.status
         # Phiếu chuyển sang hoàn thành/trả mà chưa nhập ngày trả: ghi nhận đến thời điểm hiện tại.
@@ -6205,6 +6228,9 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             except (TypeError, ValueError):
                 pass
 
+        from app.services.technician_work_access import filter_personnel_tasks_for_user
+        queryset = filter_personnel_tasks_for_user(queryset, self.request.user)
+
         # Filter by assigned user: task có nhân viên được phân công
         # Dùng .distinct() để tránh duplicate khi một task có nhiều bản ghi UserBuildingAssignment
         # Hỗ trợ alias user_id (legacy FE)
@@ -6357,9 +6383,13 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         Trạng thái: Chưa làm / Đang bảo trì / Hoàn thành.
         Trùng key mà khác trạng thái: ưu tiên Đang bảo trì > Hoàn thành > Chưa làm.
         """
-        qs = PersonnelTask.objects.filter(
-            work_type='maintenance',
-            from_execution_plan=False,
+        from app.services.technician_work_access import filter_maintenance_queryset_for_user
+        qs = filter_maintenance_queryset_for_user(
+            PersonnelTask.objects.filter(
+                work_type='maintenance',
+                from_execution_plan=False,
+            ),
+            request.user,
         )
         qs = _apply_year_month_on_field(qs, request, 'execution_date')
 
@@ -6703,6 +6733,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 # Nếu không parse được, để serializer xử lý
                 pass
         
+        from app.services.technician_work_access import pin_technician_leader
+        data = pin_technician_leader(data, request.user, 'leader')
         serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
         task = serializer.save()
@@ -7011,7 +7043,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 status=http_status.HTTP_404_NOT_FOUND
             )
         
-        data = dict(request.data) if request.data else {}
+        from app.services.technician_work_access import pin_technician_leader
+        data = pin_technician_leader(dict(request.data) if request.data else {}, request.user, 'leader')
         # Gộp request.FILES - DRF tách form fields và file uploads
         if request.FILES:
             for k, v in request.FILES.items():
@@ -11377,8 +11410,9 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         
         data['employee_ids'] = employee_ids
 
-        # project_manager: luôn gán Người phụ trách = chính mình
-        if is_project_manager_role(request.user):
+        from app.services.technician_work_access import is_technician_role
+        # project_manager / kỹ thuật viên: luôn gán Người phụ trách = chính mình
+        if is_project_manager_role(request.user) or is_technician_role(request.user):
             data['leader'] = request.user.id
         
         serializer = self.get_serializer(data=data)
@@ -11432,7 +11466,8 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         if 'system' in data and data['system'] == '':
             data['system'] = None
 
-        if is_project_manager_role(request.user):
+        from app.services.technician_work_access import is_technician_role
+        if is_project_manager_role(request.user) or is_technician_role(request.user):
             data['leader'] = request.user.id
         
         old_status = instance.status

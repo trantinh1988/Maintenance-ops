@@ -3,6 +3,7 @@ import { PaperClipOutlined } from '@ant-design/icons'
 import { useMemo, useRef } from 'react'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
 import { mergeAssigneeSelectOptions } from '../../../utils/assigneeSelectOptions'
+import { useAuthStore } from '../../../store/authStore'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -93,18 +94,24 @@ const ConstructionWorkFormModal = ({
     return map
   }, [editingWork])
 
+  const currentUser = useAuthStore((state) => state.user)
   const leaderOptions = useMemo(() => {
-    const base = leaderUsers || []
-    const selected = editingWork?.leader || editingWork?.leader_id
+    const self = currentUser?.id
+      ? [{ id: currentUser.id, full_name: currentUser.full_name || currentUser.username }]
+      : []
+    const base = isProjectManager ? self : (leaderUsers || [])
+    const selected = isProjectManager && currentUser?.id
+      ? currentUser.id
+      : (editingWork?.leader || editingWork?.leader_id)
     return mergeAssigneeSelectOptions(
       base,
       selected != null ? [selected] : [],
-      selected != null ? { [selected]: editingWork?.leader_name } : {},
+      selected != null ? { [selected]: isProjectManager ? (currentUser?.full_name || currentUser?.username) : editingWork?.leader_name } : {},
     ).map((opt) => ({
       ...opt,
       searchText: opt.label,
     }))
-  }, [leaderUsers, editingWork])
+  }, [leaderUsers, editingWork, isProjectManager, currentUser])
 
   return (
     <Drawer

@@ -97,7 +97,7 @@ export const SYSTEM_ROLE_DEFAULTS = [
   {
     code: 'technician',
     name: 'Kỹ thuật viên',
-    description: 'Thực hiện công việc bảo trì — không truy cập UI web',
+    description: 'Khi được cấp quyền: chỉ thấy Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ, Dự án mình phụ trách',
     color: 'blue',
     permissions: {},
   },

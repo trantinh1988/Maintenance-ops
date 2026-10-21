@@ -9,6 +9,7 @@ from rest_framework.exceptions import PermissionDenied
 
 from app.constants import ErrorMessages, UserRole
 from app.models import Project
+from app.services.technician_work_access import filter_led_queryset, is_technician_role, led_user_ids
 
 
 def is_project_manager_role(user) -> bool:
@@ -44,7 +45,7 @@ def filter_projects_queryset_for_user(queryset, user):
         return queryset
     if is_project_manager_role(user):
         return queryset.filter(project_manager_id=user.id)
-    return queryset
+    return filter_led_queryset(queryset, user, 'project_manager_id')
 
 
 def can_view_project(user, project: Project) -> bool:
@@ -54,6 +55,8 @@ def can_view_project(user, project: Project) -> bool:
         return True
     if is_project_manager_role(user):
         return project.project_manager_id == user.id
+    if is_technician_role(user):
+        return project.project_manager_id in led_user_ids(user)
     return True
 
 
@@ -64,6 +67,8 @@ def can_edit_project(user, project: Project) -> bool:
         return True
     if is_project_manager_role(user):
         return project.project_manager_id == user.id
+    if is_technician_role(user):
+        return project.project_manager_id in led_user_ids(user)
     return True
 
 
@@ -72,6 +77,8 @@ def can_delete_project(user, project: Project) -> bool:
         return False
     if is_project_manager_role(user):
         return False
+    if is_technician_role(user):
+        return project.project_manager_id in led_user_ids(user)
     if is_elevated_project_role(user):
         return True
     return True

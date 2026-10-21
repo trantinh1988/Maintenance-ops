@@ -34,7 +34,7 @@ class BellFeedApiTests(TestCase):
             email='viewer@test.com',
             password='test123456',
             full_name='Viewer User',
-            role=UserRole.TECHNICIAN,
+            role=UserRole.MANAGER,
         )
         self.factory = APIRequestFactory()
         self.view = BellFeedView.as_view()
@@ -102,6 +102,78 @@ class BellFeedApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         ids = [row['id'] for row in res.data['results']]
         self.assertEqual(ids, [second.id])
+
+
+class TechnicianBellScopeTests(TestCase):
+    def setUp(self):
+        self.tech = User.objects.create_user(
+            username='bell_tech',
+            email='bell_tech@test.com',
+            password='test123456',
+            full_name='Kỹ thuật chuông',
+            role=UserRole.TECHNICIAN,
+        )
+        self.other = User.objects.create_user(
+            username='bell_other',
+            email='bell_other@test.com',
+            password='test123456',
+            full_name='Người giao việc',
+            role=UserRole.MANAGER,
+        )
+        self.org = Organization.objects.create(name='Org Bell Tech', code='ORG-BELL-T')
+        self.building = Building.objects.create(
+            name='Building Bell Tech',
+            code='BLD-BELL-T',
+            organization=self.org,
+        )
+        self.system = SystemType.objects.create(name='Camera Bell', code='CAM-BELL-T')
+        self.factory = APIRequestFactory()
+        self.view = BellFeedView.as_view()
+        set_current_user(self.other)
+
+    def tearDown(self):
+        set_current_user(None)
+
+    def _ids(self, user):
+        request = self.factory.get('/api/bell-feed/', {'after_id': 0, 'limit': 20})
+        force_authenticate(request, user=user)
+        res = self.view(request)
+        self.assertEqual(res.status_code, 200)
+        return [row['event_type'] for row in res.data['results']]
+
+    def test_technician_hears_only_led_work(self):
+        own = Incident.objects.create(
+            building=self.building,
+            system_type=self.system,
+            title='Sự cố của tôi',
+            leader=self.tech,
+        )
+        Incident.objects.create(
+            building=self.building,
+            system_type=self.system,
+            title='Sự cố người khác',
+            leader=self.other,
+        )
+        own.leader = self.tech
+        own.save(update_fields=['leader', 'updated_at'])
+
+        heard = self._ids(self.tech)
+        self.assertIn('incident_created', heard)
+        self.assertEqual(heard.count('incident_created'), 1)
+        self.assertNotIn('incident_assigned', heard)
+
+    def test_assignment_rings_only_the_new_leader(self):
+        incident = Incident.objects.create(
+            building=self.building,
+            system_type=self.system,
+            title='Sự cố chờ giao',
+            leader=self.other,
+        )
+        incident.leader = self.tech
+        incident.save(update_fields=['leader', 'updated_at'])
+
+        self.assertIn('incident_assigned', self._ids(self.tech))
+        self.assertNotIn('incident_assigned', self._ids(self.other))
 
 
 class BellEventRecordTests(TestCase):

@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 
 from app.models import BellEvent
 from app.serializers import BellEventSerializer
+from app.services.bell_events import filter_bell_queryset_for_user
 
 
 class BellFeedView(APIView):
@@ -29,10 +30,20 @@ class BellFeedView(APIView):
         except (TypeError, ValueError):
             limit = 20
 
-        qs = (
-            BellEvent.objects.filter(id__gt=after_id)
-            .filter(Q(actor_id__isnull=True) | ~Q(actor_id=request.user.id))
-            .order_by('id')[:limit]
+        base = BellEvent.objects.filter(id__gt=after_id).filter(
+            Q(actor_id__isnull=True) | ~Q(actor_id=request.user.id)
         )
-        data = BellEventSerializer(qs, many=True).data
-        return Response({'results': data})
+        visible = list(filter_bell_queryset_for_user(base, request.user).order_by('id')[:limit])
+        # Hết trang kết quả thì nhảy mốc qua sự kiện không thuộc mình,
+        # để phiếu giao sau đó vẫn phát chuông mới.
+        if len(visible) < limit:
+            cursor_id = (
+                BellEvent.objects.filter(id__gt=after_id)
+                .order_by('-id')
+                .values_list('id', flat=True)
+                .first()
+            ) or after_id
+        else:
+            cursor_id = visible[-1].id
+        data = BellEventSerializer(visible, many=True).data
+        return Response({'results': data, 'cursor_id': cursor_id})

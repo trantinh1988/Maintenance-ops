@@ -98,6 +98,8 @@ import { useMaintenanceDuplicateWarning } from './assignments/hooks/useMaintenan
 import DispatchTableCard from '../components/workDispatch/DispatchTableCard'
 import { useModulePermission } from '../hooks/useModulePermission'
 import useIsMobile from '../hooks/useIsMobile'
+import { useAuthStore } from '../store/authStore'
+import { isTechnicianRole } from '../utils/permissions'
 import AssignmentsMobileList from './assignments/components/mobile/AssignmentsMobileList'
 import MaintenanceWorkBoard, { MaintenanceViewSwitch } from './assignments/components/MaintenanceWorkBoard'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
@@ -106,7 +108,7 @@ import './Maintenance/maintenance.css'
 
 const { TextArea } = Input
 
-const buildDefaultFiltersByRoute = ({ isMaintenancePage }) => ({
+const buildDefaultFiltersByRoute = ({ isMaintenancePage, user }) => ({
   work_type: isMaintenancePage ? 'maintenance' : null,
   category: null,
   zone: null,
@@ -117,7 +119,8 @@ const buildDefaultFiltersByRoute = ({ isMaintenancePage }) => ({
   user: null,
   status: null,
   search: '',
-  date_range: isMaintenancePage ? buildDefaultMaintenanceDateRange() : null,
+  // Kỹ thuật viên cần thấy mọi công trình đã giao, không chỉ ±3 ngày.
+  date_range: isMaintenancePage && !isTechnicianRole(user) ? buildDefaultMaintenanceDateRange() : null,
   task_id: null,
 })
 
@@ -130,6 +133,8 @@ const Assignments = () => {
   const permissionModule = 'assignments_maintenance'
   const { canCreate, canEdit, canDelete } = useModulePermission(permissionModule)
   const isMobile = useIsMobile()
+  const currentUser = useAuthStore((state) => state.user)
+  const lockOwnLeader = isTechnicianRole(currentUser)
   const [filterOpen, setFilterOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [assignments, setAssignments] = useState([])
@@ -207,7 +212,10 @@ const Assignments = () => {
       soThuTuDot: watchedDot,
       excludeTaskId: watchedTaskId || editingAssignment?.id,
     })
-  const [filters, setFilters] = useState(() => buildDefaultFiltersByRoute({ isMaintenancePage }))
+  const [filters, setFilters] = useState(() => buildDefaultFiltersByRoute({
+    isMaintenancePage,
+    user: useAuthStore.getState().user,
+  }))
   const [viewModalVisible, setViewModalVisible] = useState(false)
   const [viewingAssignment, setViewingAssignment] = useState(null)
   const [exportOptions, setExportOptions] = useState({ open: false, mode: 'pdf', scope: 'list', record: null })
@@ -258,9 +266,16 @@ const Assignments = () => {
     const newWorkType = isMaintenancePage ? 'maintenance' : null
     setFilters(prev => {
       if (prev.work_type === newWorkType) return prev
-      return buildDefaultFiltersByRoute({ isMaintenancePage })
+      return buildDefaultFiltersByRoute({ isMaintenancePage, user: currentUser })
     })
-  }, [location.pathname, isMaintenancePage])
+  }, [location.pathname, isMaintenancePage, currentUser])
+
+  const technicianDateClearedRef = useRef(false)
+  useEffect(() => {
+    if (!isMaintenancePage || !isTechnicianRole(currentUser) || technicianDateClearedRef.current) return
+    technicianDateClearedRef.current = true
+    setFilters((prev) => (prev.date_range ? { ...prev, date_range: null } : prev))
+  }, [isMaintenancePage, currentUser])
 
   const filtersKey = useMemo(() => JSON.stringify({
     work_type: filters.work_type,
@@ -572,6 +587,7 @@ const Assignments = () => {
       form.setFieldsValue({
         work_type: 'maintenance',
         task_id: undefined,
+        leader: lockOwnLeader ? currentUser.id : undefined,
         execution_date: dayjs().hour(8).minute(0).second(0).millisecond(0),
         end_date: dayjs().hour(17).minute(0).second(0).millisecond(0),
       })
@@ -628,7 +644,7 @@ const Assignments = () => {
       category: categoryId,
       zone: zoneId,
       building: record.building,
-      leader: record.leader,
+      leader: lockOwnLeader ? currentUser.id : record.leader,
       execution_date: normExecDate,
       end_date: normEndDate,
       so_thu_tu_dot: record.so_thu_tu_dot,
@@ -2037,7 +2053,7 @@ const Assignments = () => {
   }, [operatingYearsList, activeOperatingYear])
 
   const handleClearFilters = () => {
-    setFilters(buildDefaultFiltersByRoute({ isMaintenancePage }))
+    setFilters(buildDefaultFiltersByRoute({ isMaintenancePage, user: currentUser }))
   }
 
   const handleOperatingYearChange = (y) => {
@@ -2110,6 +2126,7 @@ const Assignments = () => {
               <PeriodicFiltersCard
                 bare
                 filters={filters}
+                defaultDateRange={isTechnicianRole(currentUser) ? null : buildDefaultMaintenanceDateRange()}
                 onFiltersChange={patchFilters}
                 getCategories={getCategories}
                 getZones={getZones}
@@ -2151,6 +2168,7 @@ const Assignments = () => {
       {isMaintenancePage && filterVisible && (
       <PeriodicFiltersCard
         filters={filters}
+        defaultDateRange={isTechnicianRole(currentUser) ? null : buildDefaultMaintenanceDateRange()}
         onFiltersChange={patchFilters}
         getCategories={getCategories}
         getZones={getZones}
@@ -2614,8 +2632,12 @@ const Assignments = () => {
                 <Select
                   placeholder="Chọn người phụ trách"
                   showSearch
+                  disabled={lockOwnLeader}
                   optionFilterProp="label"
-                  options={formLeaderUsers.map((user) => ({
+                  options={(lockOwnLeader
+                    ? [{ id: currentUser.id, full_name: currentUser.full_name || currentUser.username }]
+                    : formLeaderUsers
+                  ).map((user) => ({
                     value: user.id,
                     label: user.full_name || user.username || `User #${user.id}`,
                   }))}

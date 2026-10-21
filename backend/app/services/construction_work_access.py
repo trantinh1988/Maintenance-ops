@@ -8,6 +8,7 @@ from rest_framework.exceptions import PermissionDenied
 from app.constants import ErrorMessages
 from app.models import ConstructionWork
 from app.services.project_access import is_elevated_project_role, is_project_manager_role
+from app.services.technician_work_access import filter_led_queryset, is_technician_role, led_user_ids
 
 
 def filter_construction_works_queryset_for_user(queryset, user):
@@ -18,7 +19,7 @@ def filter_construction_works_queryset_for_user(queryset, user):
         return queryset
     if is_project_manager_role(user):
         return queryset.filter(leader_id=user.id)
-    return queryset
+    return filter_led_queryset(queryset, user, 'leader_id')
 
 
 def can_view_construction_work(user, work: ConstructionWork) -> bool:
@@ -28,6 +29,8 @@ def can_view_construction_work(user, work: ConstructionWork) -> bool:
         return True
     if is_project_manager_role(user):
         return work.leader_id == user.id
+    if is_technician_role(user):
+        return work.leader_id in led_user_ids(user)
     return True
 
 
@@ -41,6 +44,8 @@ def can_edit_construction_work(user, work: ConstructionWork) -> bool:
         if work.status == 'completed':
             return False
         return work.leader_id == user.id
+    if is_technician_role(user):
+        return work.leader_id in led_user_ids(user)
     return True
 
 
@@ -49,6 +54,8 @@ def can_delete_construction_work(user, work: ConstructionWork) -> bool:
         return False
     if is_project_manager_role(user):
         return False
+    if is_technician_role(user):
+        return work.leader_id in led_user_ids(user)
     if is_elevated_project_role(user):
         return True
     return True

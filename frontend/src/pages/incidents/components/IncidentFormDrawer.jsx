@@ -28,6 +28,8 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { useAuthStore } from '../../../store/authStore'
+import { isTechnicianRole } from '../../../utils/permissions'
 import api from '../../../utils/api'
 import {
   colorIncidentStatus,
@@ -103,6 +105,8 @@ export default function IncidentFormDrawer({
   onSaved,
 }) {
   const isMobile = useIsMobile()
+  const currentUser = useAuthStore((state) => state.user)
+  const lockOwnLeader = isTechnicianRole(currentUser)
   const [saving, setSaving] = useState(false)
   const [activeStep, setActiveStep] = useState(0)
   const [currentIncident, setCurrentIncident] = useState(null)
@@ -135,7 +139,9 @@ export default function IncidentFormDrawer({
       contact_phone: source.contact_phone || '',
       error_description: source.error_description || '',
       priority: source.priority || 'medium',
-      leader_id: source.leader || source.leader_id || undefined,
+      leader_id: lockOwnLeader
+        ? currentUser.id
+        : source.leader || source.leader_id || undefined,
       execution_start: source.execution_start ? dayjs(source.execution_start) : undefined,
       execution_end: source.execution_end ? dayjs(source.execution_end) : undefined,
       user_ids: Array.isArray(source.assigned_user_ids) ? source.assigned_user_ids : [],
@@ -671,9 +677,12 @@ export default function IncidentFormDrawer({
                 <Select
                   placeholder="Chọn người phụ trách"
                   showSearch
+                  disabled={lockOwnLeader}
                   optionFilterProp="label"
                   options={mergeAssigneeSelectOptions(
-                    leaderUsers,
+                    lockOwnLeader
+                      ? [{ id: currentUser.id, full_name: currentUser.full_name || currentUser.username }]
+                      : leaderUsers,
                     leaderId != null ? [leaderId] : [],
                     nameHintsFromIdsAndNames(
                       currentIncident?.leader ? [currentIncident.leader] : [],

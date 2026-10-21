@@ -126,11 +126,14 @@ export default function useBellNotifications(user) {
           timeout: 10000,
         })
         const rows = Array.isArray(res.data?.results) ? res.data.results : []
+        const maxRowId = rows.reduce((m, r) => Math.max(m, Number(r.id) || 0), lastIdRef.current)
+        const serverCursor = Number(res.data?.cursor_id) || 0
+        const nextId = rows.length < 20 && serverCursor > maxRowId ? serverCursor : maxRowId
+        if (nextId > lastIdRef.current) {
+          lastIdRef.current = nextId
+          writeId(SESSION_LAST_ID, nextId)
+        }
         if (rows.length === 0) return
-
-        const maxId = rows.reduce((m, r) => Math.max(m, Number(r.id) || 0), lastIdRef.current)
-        lastIdRef.current = maxId
-        writeId(SESSION_LAST_ID, maxId)
 
         setEvents((prev) => {
           const merged = [...prev, ...rows]

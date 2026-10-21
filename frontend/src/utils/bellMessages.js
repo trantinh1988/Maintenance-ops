@@ -61,6 +61,62 @@ export const BELL_EVENT_META = {
         search: ev.entity_label,
       }),
   },
+  incident_assigned: {
+    group: 'incident',
+    title: 'Được giao sự cố',
+    color: '#ff4d4f',
+    path: (ev) =>
+      buildDeepLink('/incidents', {
+        id: ev.entity_id,
+        search: ev.entity_label,
+      }),
+  },
+  repair_assigned: {
+    group: 'repair',
+    title: 'Được giao sửa chữa',
+    color: '#1890ff',
+    path: (ev) =>
+      buildDeepLink('/repairs', {
+        id: ev.entity_id,
+        search: ev.entity_label,
+      }),
+  },
+  project_assigned: {
+    group: 'project',
+    title: 'Được giao dự án',
+    color: '#1677ff',
+    path: (ev) => (ev.entity_id ? `/projects/${ev.entity_id}` : '/projects'),
+  },
+  construction_work_assigned: {
+    group: 'construction',
+    title: 'Được giao hạng mục nhỏ',
+    color: '#722ed1',
+    path: (ev) =>
+      buildDeepLink('/assignments/construction', {
+        id: ev.entity_id,
+        search: ev.entity_label,
+      }),
+  },
+  maintenance_created: {
+    group: 'maintenance',
+    title: 'Bảo trì mới',
+    color: '#52c41a',
+    path: (ev) =>
+      buildDeepLink('/assignments/add', {
+        id: ev.entity_id,
+        search: ev.entity_label,
+      }),
+  },
+  maintenance_assigned: {
+    group: 'maintenance',
+    title: 'Được giao bảo trì',
+    color: '#52c41a',
+    path: (ev) =>
+      buildDeepLink('/assignments/add', {
+        id: ev.entity_id,
+        search: ev.entity_label,
+      }),
+  },
   work_photo_uploaded: {
     group: 'work',
     title: 'Đã tải ảnh',
@@ -109,6 +165,7 @@ export function groupBellEvents(events) {
     repair: [],
     project: [],
     construction: [],
+    maintenance: [],
     work: [],
   }
   for (const ev of events) {

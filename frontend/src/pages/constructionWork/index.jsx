@@ -32,6 +32,7 @@ const ConstructionWorkPage = () => {
     users,
     leaderUsers,
     isProjectManager,
+    lockOwnLeader,
     modalVisible,
     viewModalVisible,
     editingWork,
@@ -150,7 +151,7 @@ const ConstructionWorkPage = () => {
       filters={filters}
       keywordOptions={keywordSuggestOptions}
       leaderUsers={leaderUsers}
-      hideLeaderFilter={isProjectManager}
+      hideLeaderFilter={lockOwnLeader}
       onFilterChange={handleFilterChange}
       onReset={handleReset}
       isMobile={isMobile}
@@ -201,7 +202,7 @@ const ConstructionWorkPage = () => {
         form={form}
         users={users}
         leaderUsers={leaderUsers}
-        isProjectManager={isProjectManager}
+        isProjectManager={lockOwnLeader}
         buildingOptions={buildingSuggestOptions}
         buildingAddressByName={buildingAddressByName}
         systemOptions={systemSuggestOptions}
