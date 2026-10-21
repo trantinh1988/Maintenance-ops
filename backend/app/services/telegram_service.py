@@ -1,0 +1,1163 @@
+"""Gửi việc qua Telegram Bot theo lưới phân công và trang cài đặt Hệ thống."""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import logging
+import re
+import secrets
+import urllib.error
+import urllib.request
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from urllib.parse import urlencode
+
+from django.db import transaction
+from django.utils import timezone
+
+from app.models import (
+    ConstructionWorkDailyStaffing,
+    PersonnelTaskDailyStaffing,
+    ProjectTaskDailyStaffing,
+    RepairDailyStaffing,
+    TelegramDigestStamp,
+    TelegramMessageLog,
+    TelegramSettings,
+    User,
+)
+
+logger = logging.getLogger(__name__)
+
+SHIFT_LABEL = {'full': 'Cả ngày', 'am': 'Sáng', 'pm': 'Chiều'}
+ROLE_LABEL = {
+    'lead': 'Người phụ trách',
+    'executor': 'Người thực hiện',
+    'both': 'Phụ trách và thực hiện',
+}
+KIND_LABEL = {
+    'maintenance': 'Bảo trì',
+    'incident': 'Sự cố',
+    'repair': 'Sửa chữa',
+    'construction': 'Hạng mục nhỏ',
+    'project': 'Dự án',
+}
+KIND_ICON = {
+    'maintenance': '🔧',
+    'incident': '🚨',
+    'repair': '🔨',
+    'construction': '🏗️',
+    'project': '📋',
+}
+CLOSED_MAINTENANCE = {'completed', 'done', 'cancelled', 'inactive'}
+CLOSED_REPAIR = {'completed', 'returned', 'cancelled'}
+CLOSED_INCIDENT = {'resolved', 'closed'}
+CLOSED_CONSTRUCTION = {'completed', 'cancelled'}
+CLOSED_PROJECT = {'accepted', 'closed', 'cancelled'}
+LOG_KEEP = 2000
+
+
+def snapshot_staffing(queryset):
+    """user_id -> {YYYY-MM-DD: shift}."""
+    snap = {}
+    for uid, day, shift in queryset.values_list('user_id', 'work_date', 'shift'):
+        if not uid or day is None:
+            continue
+        iso = day.isoformat() if hasattr(day, 'isoformat') else str(day)[:10]
+        snap.setdefault(int(uid), {})[iso] = shift or 'full'
+    return snap
+
+
+def queue_staffing_delta(kind, source_id, before, actor_id):
+    """Gọi trong transaction lưu lưới. Tin tức thì gửi sau khi commit."""
+    if not kind or not source_id:
+        return
+
+    def _run():
+        try:
+            notify_staffing_delta(kind, source_id, before, actor_id)
+        except Exception:
+            logger.exception('telegram staffing notify failed kind=%s id=%s', kind, source_id)
+
+    transaction.on_commit(_run)
+
+
+def get_settings():
+    row, _created = TelegramSettings.objects.get_or_create(pk=1)
+    return row
+
+
+def compute_next_run(row, now=None):
+    now = timezone.localtime(now or timezone.now())
+    send = row.send_time or datetime.strptime('06:30', '%H:%M').time()
+    candidate = now.replace(hour=send.hour, minute=send.minute, second=0, microsecond=0)
+    if candidate <= now:
+        candidate += timedelta(days=1)
+    return candidate
+
+
+def refresh_next_run(row, now=None):
+    if row.is_active:
+        row.next_run = compute_next_run(row, now)
+    else:
+        row.next_run = None
+    row.save(update_fields=['next_run', 'updated_at'])
+    return row
+
+
+def app_base_url(row):
+    base = (row.app_base_url or '').strip()
+    if not base:
+        from app.config import AppConfig
+        base = (AppConfig.FRONTEND_URL or '').strip()
+    return base.rstrip('/')
+
+
+def telegram_api(token, method, payload=None, timeout=20):
+    url = f'https://api.telegram.org/bot{token}/{method}'
+    data = json.dumps(payload or {}).encode('utf-8')
+    request = urllib.request.Request(
+        url,
+        data=data,
+        headers={'Content-Type': 'application/json'},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = json.loads(response.read().decode('utf-8'))
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode('utf-8', 'replace')
+        try:
+            parsed = json.loads(raw)
+            detail = parsed.get('description') or raw
+        except json.JSONDecodeError:
+            detail = raw
+        raise RuntimeError(detail[:400]) from exc
+    if not body.get('ok'):
+        raise RuntimeError(body.get('description') or 'Telegram từ chối yêu cầu')
+    return body
+
+
+def mask_token(token):
+    token = (token or '').strip()
+    if not token:
+        return ''
+    tail = token[-4:] if len(token) >= 4 else token
+    return f'••••{tail}'
+
+
+def settings_payload(row):
+    return {
+        'is_active': row.is_active,
+        'bot_username': row.bot_username or '',
+        'bot_token_set': bool((row.bot_token or '').strip()),
+        'bot_token_masked': mask_token(row.bot_token),
+        'app_base_url': row.app_base_url or '',
+        'send_time': row.send_time.strftime('%H:%M') if row.send_time else '06:30',
+        'send_target': row.send_target or TelegramSettings.SEND_TODAY,
+        'notify_maintenance': row.notify_maintenance,
+        'notify_repair': row.notify_repair,
+        'notify_incident': row.notify_incident,
+        'notify_construction': row.notify_construction,
+        'notify_project': row.notify_project,
+        'notify_lead': row.notify_lead,
+        'notify_executor': row.notify_executor,
+        'incident_immediate': row.incident_immediate,
+        'notify_on_change': row.notify_on_change,
+        'last_run': row.last_run.isoformat() if row.last_run else None,
+        'next_run': row.next_run.isoformat() if row.next_run else None,
+        'bot_ok': row.bot_ok,
+        'bot_checked_at': row.bot_checked_at.isoformat() if row.bot_checked_at else None,
+    }
+
+
+def apply_settings(row, data):
+    bool_fields = (
+        'is_active', 'notify_maintenance', 'notify_repair', 'notify_incident',
+        'notify_construction', 'notify_project', 'notify_lead', 'notify_executor',
+        'incident_immediate', 'notify_on_change',
+    )
+    for field in bool_fields:
+        if field in data:
+            setattr(row, field, bool(data[field]))
+    if 'bot_username' in data:
+        name = str(data.get('bot_username') or '').strip().lstrip('@')
+        row.bot_username = name[:64]
+    if 'app_base_url' in data:
+        row.app_base_url = str(data.get('app_base_url') or '').strip()[:255]
+    if 'send_target' in data and data['send_target'] in (
+        TelegramSettings.SEND_TODAY, TelegramSettings.SEND_TOMORROW,
+    ):
+        row.send_target = data['send_target']
+    if 'send_time' in data and data['send_time']:
+        raw = str(data['send_time']).strip()
+        parsed = datetime.strptime(raw[:5], '%H:%M').time()
+        row.send_time = parsed
+    token = data.get('bot_token', None)
+    if token is not None and str(token).strip():
+        row.bot_token = str(token).strip()[:128]
+        row.bot_ok = False
+    row.save()
+    return refresh_next_run(row)
+
+
+def check_bot(row):
+    token = (row.bot_token or '').strip()
+    if not token:
+        raise RuntimeError('Chưa có token bot')
+    body = telegram_api(token, 'getMe')
+    result = body.get('result') or {}
+    username = (result.get('username') or '').strip()
+    if username:
+        row.bot_username = username[:64]
+    row.bot_ok = True
+    row.bot_checked_at = timezone.now()
+    row.save(update_fields=['bot_username', 'bot_ok', 'bot_checked_at', 'updated_at'])
+    return result
+
+
+def _clip(value, limit=220):
+    text = ' '.join(str(value or '').split())
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1].rstrip() + '…'
+
+
+def _enabled(row, kind):
+    return {
+        'maintenance': row.notify_maintenance,
+        'incident': row.notify_incident,
+        'repair': row.notify_repair,
+        'construction': row.notify_construction,
+        'project': row.notify_project,
+    }.get(kind, False)
+
+
+def _abs(row, path):
+    base = app_base_url(row)
+    if not path:
+        return base
+    if path.startswith('http://') or path.startswith('https://'):
+        return path
+    if not base:
+        return path
+    return f'{base}{path}'
+
+
+def _executor_path(kind, source_id, day):
+    query = urlencode({
+        'source_type': kind,
+        'source_id': source_id,
+        'day': day.isoformat(),
+    })
+    return f'/tasks?{query}'
+
+
+def _lead_path(kind, source_id, project_id=None):
+    if kind == 'maintenance':
+        return f'/assignments?id={source_id}'
+    if kind == 'incident':
+        return f'/incidents?id={source_id}'
+    if kind == 'repair':
+        return f'/repairs?id={source_id}'
+    if kind == 'construction':
+        return f'/assignments/construction?id={source_id}'
+    if kind == 'project':
+        return f'/projects/{project_id}?tab=staffing&task={source_id}'
+    return '/tasks'
+
+
+def _format_shift_map(shift_map, *, with_shift=True):
+    parts = []
+    for iso in sorted(shift_map):
+        try:
+            label = date.fromisoformat(iso).strftime('%d/%m/%Y')
+        except ValueError:
+            label = iso
+        if with_shift:
+            label = f'{label} ({SHIFT_LABEL.get(shift_map[iso], "Cả ngày")})'
+        parts.append(label)
+    return ', '.join(parts)
+
+
+def _h(value):
+    return html.escape(str(value or ''), quote=False)
+
+
+def _field(icon, label, value):
+    text = _h(value).strip()
+    if not text:
+        return ''
+    return f'{icon} {label}: {text}'
+
+
+def _open_link(url):
+    url = (url or '').strip()
+    if not url:
+        return ''
+    if url.startswith('http://') or url.startswith('https://'):
+        href = html.escape(url, quote=True)
+        return f'🔗 <a href="{href}">Mở việc</a>'
+    return f'🔗 Mở việc: {_h(url)}'
+
+
+def _html_message_to_plain(text):
+    """Khi Telegram từ chối HTML, hiện lại nguyên đường dẫn."""
+    plain = re.sub(
+        r'<a href="([^"]*)">.*?</a>',
+        lambda match: html.unescape(match.group(1)),
+        text,
+        flags=re.DOTALL,
+    )
+    plain = re.sub(r'<[^>]+>', '', plain)
+    return html.unescape(plain)
+
+
+def _job_lines(*, kind, site, system='', batch='', description='', shift='', role='', url='', heading='', dates=''):
+    icon = KIND_ICON.get(kind, '📌')
+    label = KIND_LABEL.get(kind, 'Công việc')
+    title = heading or f'{icon} {_h(label)} — {_h(site or "Chưa có công trình")}'
+    lines = [title]
+    if dates:
+        lines.append(f'📅 Ngày thực hiện: {_h(dates)}')
+    system_line = _field('⚙️', 'Hệ thống', system)
+    if system_line:
+        lines.append(system_line)
+    if kind == 'maintenance':
+        batch_line = _field('🔢', 'Đợt', batch)
+        if batch_line:
+            lines.append(batch_line)
+    desc_line = _field('📝', 'Mô tả', description)
+    if desc_line:
+        lines.append(desc_line)
+    if shift:
+        lines.append(f'🕐 Ca: {_h(SHIFT_LABEL.get(shift, shift))}')
+    if role:
+        lines.append(f'👤 Vai trò: {_h(ROLE_LABEL.get(role, role))}')
+    link = _open_link(url)
+    if link:
+        lines.append(link)
+    return lines
+
+
+def _item_key(item):
+    return (
+        item['kind'],
+        item['source_id'],
+        item['role'],
+        item.get('shift') or '',
+        item.get('description') or '',
+        item.get('system') or '',
+        item.get('batch') or '',
+    )
+
+
+def _fingerprint(items):
+    payload = json.dumps([_item_key(item) for item in items], ensure_ascii=False)
+    return hashlib.sha256(payload.encode('utf-8')).hexdigest()
+
+
+def _log(user, *, kind, status, detail, source_type='', source_id=None, work_date=None):
+    TelegramMessageLog.objects.create(
+        user=user if getattr(user, 'pk', None) else None,
+        recipient_name=(getattr(user, 'full_name', None) or '')[:255],
+        source_type=source_type or '',
+        source_id=source_id,
+        work_date=work_date,
+        kind=kind,
+        status=status,
+        detail=_clip(detail, 500),
+    )
+
+
+def _prune_logs():
+    total = TelegramMessageLog.objects.count()
+    if total <= LOG_KEEP:
+        return
+    keep_ids = list(
+        TelegramMessageLog.objects.order_by('-id').values_list('id', flat=True)[:LOG_KEEP]
+    )
+    if keep_ids:
+        TelegramMessageLog.objects.exclude(id__in=keep_ids).delete()
+
+
+def send_text(row, chat_id, text, *, parse_mode=None):
+    token = (row.bot_token or '').strip()
+    if not token or not chat_id:
+        raise RuntimeError('Chưa liên kết Telegram')
+    body = text if len(text) <= 4000 else text[:3990].rstrip() + '…'
+    payload = {
+        'chat_id': chat_id,
+        'text': body,
+        'disable_web_page_preview': True,
+    }
+    if parse_mode:
+        payload['parse_mode'] = parse_mode
+    try:
+        telegram_api(token, 'sendMessage', payload)
+    except RuntimeError:
+        if parse_mode != 'HTML':
+            raise
+        plain = _html_message_to_plain(body)
+        telegram_api(token, 'sendMessage', {
+            'chat_id': chat_id,
+            'text': plain if len(plain) <= 4000 else plain[:3990].rstrip() + '…',
+            'disable_web_page_preview': True,
+        })
+
+
+def _deliver(row, user, text, *, kind, source_type='', source_id=None, work_date=None):
+    if user is None:
+        return False
+    if getattr(user, 'is_terminated', False) or (user.status or '') != 'active':
+        _log(user, kind=kind, status=TelegramMessageLog.STATUS_SKIPPED, detail='Tài khoản không còn hoạt động',
+             source_type=source_type, source_id=source_id, work_date=work_date)
+        return False
+    if not user.telegram_chat_id:
+        _log(user, kind=kind, status=TelegramMessageLog.STATUS_SKIPPED, detail='Chưa liên kết Telegram',
+             source_type=source_type, source_id=source_id, work_date=work_date)
+        return False
+    try:
+        send_text(row, user.telegram_chat_id, text, parse_mode='HTML')
+    except Exception as exc:
+        logger.warning('telegram send failed user=%s: %s', user.id, exc)
+        _log(user, kind=kind, status=TelegramMessageLog.STATUS_FAILED, detail=str(exc),
+             source_type=source_type, source_id=source_id, work_date=work_date)
+        return False
+    _log(user, kind=kind, status=TelegramMessageLog.STATUS_SENT, detail=text.split('\n', 1)[0],
+         source_type=source_type, source_id=source_id, work_date=work_date)
+    return True
+
+
+def _group_rows(rows, key_fn):
+    grouped = {}
+    for row in rows:
+        key = key_fn(row)
+        if key is None:
+            continue
+        bucket = grouped.setdefault(key, {'shifts': {}, 'row': row})
+        bucket['shifts'][int(row.user_id)] = row.shift or 'full'
+    return grouped
+
+
+def collect_slots(day, row):
+    """Các phiếu có người trên lưới đúng một ngày."""
+    slots = []
+    if row.notify_maintenance:
+        staffing = PersonnelTaskDailyStaffing.objects.filter(
+            work_date=day,
+            personnel_task__work_type='maintenance',
+            personnel_task__from_execution_plan=False,
+        ).exclude(
+            personnel_task__status__in=CLOSED_MAINTENANCE,
+        ).select_related('personnel_task', 'personnel_task__building', 'personnel_task__system_type', 'personnel_task__leader')
+        for bucket in _group_rows(staffing, lambda item: item.personnel_task_id).values():
+            task = bucket['row'].personnel_task
+            building = getattr(task, 'building', None)
+            system = getattr(task, 'system_type', None)
+            slots.append({
+                'kind': 'maintenance',
+                'source_id': task.id,
+                'project_id': None,
+                'executor_source_id': task.id,
+                'site': getattr(building, 'name', '') or '',
+                'system': (getattr(system, 'name', None) or '').strip(),
+                'batch': str(task.so_thu_tu_dot) if task.so_thu_tu_dot else '',
+                'description': _clip(task.description),
+                'leader_id': task.leader_id,
+                'shifts': bucket['shifts'],
+            })
+    if row.notify_incident:
+        staffing = PersonnelTaskDailyStaffing.objects.filter(
+            work_date=day,
+            personnel_task__work_type='incident',
+            personnel_task__incident__isnull=False,
+        ).exclude(
+            personnel_task__incident__status__in=CLOSED_INCIDENT,
+        ).select_related(
+            'personnel_task__incident',
+            'personnel_task__incident__building',
+            'personnel_task__incident__leader',
+            'personnel_task__incident__system_type',
+        )
+        for bucket in _group_rows(staffing, lambda item: item.personnel_task.incident_id).values():
+            incident = bucket['row'].personnel_task.incident
+            building = getattr(incident, 'building', None)
+            system = getattr(incident, 'system_type', None)
+            slots.append({
+                'kind': 'incident',
+                'source_id': incident.id,
+                'project_id': None,
+                'executor_source_id': incident.id,
+                'site': getattr(building, 'name', '') or '',
+                'system': (getattr(system, 'name', None) or '').strip(),
+                'batch': '',
+                'description': _clip(incident.description or incident.error_description or incident.title),
+                'leader_id': incident.leader_id,
+                'shifts': bucket['shifts'],
+            })
+    if row.notify_repair:
+        staffing = RepairDailyStaffing.objects.filter(work_date=day).exclude(
+            repair__status__in=CLOSED_REPAIR,
+        ).select_related('repair', 'repair__leader', 'repair__equipment', 'repair__equipment__system_type')
+        for bucket in _group_rows(staffing, lambda item: item.repair_id).values():
+            repair = bucket['row'].repair
+            equipment = getattr(repair, 'equipment', None)
+            equipment_system = getattr(equipment, 'system_type', None) if equipment is not None else None
+            slots.append({
+                'kind': 'repair',
+                'source_id': repair.id,
+                'project_id': None,
+                'executor_source_id': repair.id,
+                'site': repair.building_name or '',
+                'system': (repair.system_type_name or '').strip() or (getattr(equipment_system, 'name', None) or '').strip(),
+                'batch': '',
+                'description': _clip(repair.description or repair.equipment_name),
+                'leader_id': repair.leader_id,
+                'shifts': bucket['shifts'],
+            })
+    if row.notify_construction:
+        staffing = ConstructionWorkDailyStaffing.objects.filter(work_date=day).exclude(
+            construction_work__status__in=CLOSED_CONSTRUCTION,
+        ).select_related('construction_work', 'construction_work__leader')
+        for bucket in _group_rows(staffing, lambda item: item.construction_work_id).values():
+            work = bucket['row'].construction_work
+            slots.append({
+                'kind': 'construction',
+                'source_id': work.id,
+                'project_id': None,
+                'executor_source_id': work.id,
+                'site': work.building_name or '',
+                'system': (work.system or '').strip(),
+                'batch': '',
+                'description': _clip(work.description or work.name),
+                'leader_id': work.leader_id,
+                'shifts': bucket['shifts'],
+            })
+    if row.notify_project:
+        staffing = ProjectTaskDailyStaffing.objects.filter(work_date=day).exclude(
+            task__status='completed',
+        ).exclude(
+            task__project__status__in=CLOSED_PROJECT,
+        ).select_related('task', 'task__project', 'task__project__building', 'task__project__project_manager')
+        for bucket in _group_rows(staffing, lambda item: item.task_id).values():
+            task = bucket['row'].task
+            project = task.project
+            building = getattr(project, 'building', None)
+            site = getattr(building, 'name', '') or (project.building_name or '') or (project.name or '')
+            desc_bits = [task.name or '']
+            if task.description:
+                desc_bits.append(task.description)
+            slots.append({
+                'kind': 'project',
+                'source_id': task.id,
+                'project_id': project.id,
+                'executor_source_id': project.id,
+                'site': site,
+                'system': '',
+                'batch': '',
+                'description': _clip(' · '.join(bit for bit in desc_bits if bit)),
+                'leader_id': project.project_manager_id,
+                'shifts': bucket['shifts'],
+            })
+    return slots
+
+
+def _name_key(name):
+    return ' '.join((name or '').split()).casefold()
+
+
+def _resolve_lead_recipient(leader, executors):
+    """Người phụ trách lấy từ Quản trị: nếu chưa có Telegram thì dùng Người thực hiện cùng họ tên."""
+    if leader is None:
+        return None
+    if getattr(leader, 'telegram_chat_id', None):
+        return leader.id
+    key = _name_key(getattr(leader, 'full_name', ''))
+    if not key:
+        return None
+    matches = [
+        user for user in executors
+        if user.id != leader.id and _name_key(user.full_name) == key
+    ]
+    if not matches:
+        return None
+    linked = [user for user in matches if user.telegram_chat_id]
+    pool = linked or matches
+    coded = [user for user in pool if (getattr(user, 'employee_code', None) or '').strip()]
+    if len(coded) == 1:
+        return coded[0].id
+    if len(pool) == 1:
+        return pool[0].id
+    if len(linked) == 1:
+        return linked[0].id
+    return None
+
+
+def _bind_lead_recipients(slots):
+    pending = [slot for slot in slots if 'lead_recipient_id' not in slot]
+    if not pending:
+        return slots
+    ids = set()
+    for slot in pending:
+        ids.update(slot.get('shifts') or {})
+        if slot.get('leader_id'):
+            ids.add(slot['leader_id'])
+    users = {user.id: user for user in User.objects.filter(pk__in=ids)} if ids else {}
+    for slot in pending:
+        leader = users.get(slot.get('leader_id'))
+        executors = [users[uid] for uid in (slot.get('shifts') or {}) if uid in users]
+        slot['lead_recipient_id'] = _resolve_lead_recipient(leader, executors)
+    return slots
+
+
+def _role_for(user_id, *, leader_id, lead_recipient_id, is_executor, notify_lead):
+    is_lead = notify_lead and lead_recipient_id == user_id
+    aliased = bool(lead_recipient_id and lead_recipient_id != leader_id)
+    if is_lead and is_executor and not aliased:
+        return 'both'
+    if is_lead:
+        return 'lead'
+    if is_executor:
+        return 'executor'
+    return ''
+
+
+def items_for_user(slots, user_id, row, day):
+    _bind_lead_recipients(slots)
+    items = []
+    for slot in slots:
+        shift = slot['shifts'].get(user_id)
+        is_executor = row.notify_executor and shift is not None
+        role = _role_for(
+            user_id,
+            leader_id=slot.get('leader_id'),
+            lead_recipient_id=slot.get('lead_recipient_id'),
+            is_executor=is_executor,
+            notify_lead=row.notify_lead,
+        )
+        if not role:
+            continue
+        path = _lead_path(slot['kind'], slot['source_id'], slot['project_id']) if role == 'lead' else _executor_path(
+            slot['kind'], slot['executor_source_id'], day,
+        )
+        items.append({
+            'kind': slot['kind'],
+            'source_id': slot['source_id'],
+            'site': slot['site'],
+            'system': slot.get('system') or '',
+            'batch': slot.get('batch') or '',
+            'description': slot['description'],
+            'role': role,
+            'shift': shift or '',
+            'url': _abs(row, path),
+        })
+    items.sort(key=_item_key)
+    return items
+
+
+def format_digest(day, items):
+    lines = [f'Việc ngày {day.strftime("%d/%m/%Y")}', '']
+    for index, item in enumerate(items, 1):
+        body = _job_lines(
+            kind=item['kind'],
+            site=item.get('site') or '',
+            system=item.get('system') or '',
+            batch=item.get('batch') or '',
+            description=item.get('description') or '',
+            shift=item.get('shift') or '',
+            role=item.get('role') or '',
+            url=item.get('url') or '',
+        )
+        body[0] = f'{index}. {body[0]}'
+        lines.extend(body)
+        lines.append('')
+    return '\n'.join(lines).strip()
+
+
+def assignments_by_user(day, row):
+    slots = _bind_lead_recipients(collect_slots(day, row))
+    user_ids = set()
+    for slot in slots:
+        if row.notify_executor:
+            user_ids.update(slot['shifts'])
+        if row.notify_lead and slot.get('lead_recipient_id'):
+            user_ids.add(slot['lead_recipient_id'])
+    grouped = {}
+    for uid in user_ids:
+        items = items_for_user(slots, uid, row, day)
+        if items:
+            grouped[uid] = items
+    return grouped
+
+
+def _remember(user_id, day, items):
+    fingerprint = _fingerprint(items)
+    TelegramDigestStamp.objects.update_or_create(
+        user_id=user_id,
+        work_date=day,
+        defaults={'fingerprint': fingerprint},
+    )
+
+
+def send_digest_for_date(day, row=None, *, force=False):
+    row = row or get_settings()
+    if not row.is_active or not (row.bot_token or '').strip():
+        return {'sent': 0, 'skipped': 0}
+    grouped = assignments_by_user(day, row)
+    users = {
+        user.id: user
+        for user in User.objects.filter(pk__in=grouped)
+    } if grouped else {}
+    stamps = {
+        stamp.user_id: stamp.fingerprint
+        for stamp in TelegramDigestStamp.objects.filter(work_date=day, user_id__in=grouped)
+    } if grouped else {}
+    sent = 0
+    skipped = 0
+    seen = set(grouped)
+    for uid, items in grouped.items():
+        fingerprint = _fingerprint(items)
+        if not force and stamps.get(uid) == fingerprint:
+            skipped += 1
+            continue
+        user = users.get(uid)
+        text = format_digest(day, items)
+        first = items[0]
+        ok = _deliver(
+            row, user, text,
+            kind=TelegramMessageLog.KIND_SCHEDULED,
+            source_type=first['kind'],
+            source_id=first['source_id'],
+            work_date=day,
+        )
+        if ok:
+            _remember(uid, day, items)
+            sent += 1
+    # Người không còn việc trong ngày: xóa dấu để lần sau có việc thì gửi lại.
+    TelegramDigestStamp.objects.filter(work_date=day).exclude(user_id__in=seen).delete()
+    return {'sent': sent, 'skipped': skipped}
+
+
+def run_due_digest(now=None, force=False):
+    row = get_settings()
+    now = now or timezone.now()
+    if not row.is_active or not (row.bot_token or '').strip():
+        return {'sent': 0, 'reason': 'inactive'}
+    if not force and (row.next_run is None or row.next_run > now):
+        return {'sent': 0, 'reason': 'waiting'}
+    slot = timezone.localtime(row.next_run or now)
+    work_day = slot.date()
+    if (row.send_target or TelegramSettings.SEND_TODAY) == TelegramSettings.SEND_TOMORROW:
+        work_day = work_day + timedelta(days=1)
+    if force and row.next_run and row.next_run > now:
+        work_day = timezone.localdate(now)
+        if row.send_target == TelegramSettings.SEND_TOMORROW:
+            work_day = work_day + timedelta(days=1)
+    result = send_digest_for_date(work_day, row, force=force)
+    row.last_run = now
+    row.next_run = compute_next_run(row, now)
+    row.save(update_fields=['last_run', 'next_run', 'updated_at'])
+    _prune_logs()
+    result['work_date'] = work_day.isoformat()
+    return result
+
+
+def _current_snapshot(kind, source_id):
+    if kind == 'maintenance':
+        qs = PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=source_id)
+    elif kind == 'incident':
+        qs = PersonnelTaskDailyStaffing.objects.filter(
+            personnel_task__incident_id=source_id,
+            personnel_task__work_type='incident',
+        )
+    elif kind == 'repair':
+        qs = RepairDailyStaffing.objects.filter(repair_id=source_id)
+    elif kind == 'construction':
+        qs = ConstructionWorkDailyStaffing.objects.filter(construction_work_id=source_id)
+    elif kind == 'project':
+        qs = ProjectTaskDailyStaffing.objects.filter(task_id=source_id)
+    else:
+        return {}
+    return snapshot_staffing(qs)
+
+
+def _meta(kind, source_id):
+    if kind == 'maintenance':
+        from app.models import PersonnelTask
+        task = PersonnelTask.objects.select_related('building', 'system_type', 'leader').filter(pk=source_id).first()
+        if task is None or (task.status or '') in CLOSED_MAINTENANCE:
+            return None
+        building = getattr(task, 'building', None)
+        system = getattr(task, 'system_type', None)
+        return {
+            'kind': kind,
+            'source_id': task.id,
+            'project_id': None,
+            'executor_source_id': task.id,
+            'site': getattr(building, 'name', '') or '',
+            'system': (getattr(system, 'name', None) or '').strip(),
+            'batch': str(task.so_thu_tu_dot) if task.so_thu_tu_dot else '',
+            'description': _clip(task.description),
+            'leader_id': task.leader_id,
+        }
+    if kind == 'incident':
+        from app.models import Incident
+        incident = Incident.objects.select_related('building', 'leader', 'system_type').filter(pk=source_id).first()
+        if incident is None or (incident.status or '') in CLOSED_INCIDENT:
+            return None
+        building = getattr(incident, 'building', None)
+        system = getattr(incident, 'system_type', None)
+        return {
+            'kind': kind,
+            'source_id': incident.id,
+            'project_id': None,
+            'executor_source_id': incident.id,
+            'site': getattr(building, 'name', '') or '',
+            'system': (getattr(system, 'name', None) or '').strip(),
+            'batch': '',
+            'description': _clip(incident.description or incident.error_description or incident.title),
+            'leader_id': incident.leader_id,
+        }
+    if kind == 'repair':
+        from app.models import Repair
+        repair = Repair.objects.select_related('leader', 'equipment', 'equipment__system_type').filter(pk=source_id).first()
+        if repair is None or (repair.status or '') in CLOSED_REPAIR:
+            return None
+        equipment = getattr(repair, 'equipment', None)
+        equipment_system = getattr(equipment, 'system_type', None) if equipment is not None else None
+        return {
+            'kind': kind,
+            'source_id': repair.id,
+            'project_id': None,
+            'executor_source_id': repair.id,
+            'site': repair.building_name or '',
+            'system': (repair.system_type_name or '').strip() or (getattr(equipment_system, 'name', None) or '').strip(),
+            'batch': '',
+            'description': _clip(repair.description or repair.equipment_name),
+            'leader_id': repair.leader_id,
+        }
+    if kind == 'construction':
+        from app.models import ConstructionWork
+        work = ConstructionWork.objects.select_related('leader').filter(pk=source_id).first()
+        if work is None or (work.status or '') in CLOSED_CONSTRUCTION:
+            return None
+        return {
+            'kind': kind,
+            'source_id': work.id,
+            'project_id': None,
+            'executor_source_id': work.id,
+            'site': work.building_name or '',
+            'system': (work.system or '').strip(),
+            'batch': '',
+            'description': _clip(work.description or work.name),
+            'leader_id': work.leader_id,
+        }
+    if kind == 'project':
+        from app.models import ProjectTask
+        task = ProjectTask.objects.select_related('project', 'project__building', 'project__project_manager').filter(pk=source_id).first()
+        if task is None or (task.status or '') == 'completed':
+            return None
+        project = task.project
+        if project is None or (project.status or '') in CLOSED_PROJECT:
+            return None
+        building = getattr(project, 'building', None)
+        desc_bits = [task.name or '']
+        if task.description:
+            desc_bits.append(task.description)
+        return {
+            'kind': kind,
+            'source_id': task.id,
+            'project_id': project.id,
+            'executor_source_id': project.id,
+            'site': getattr(building, 'name', '') or (project.building_name or '') or (project.name or ''),
+            'system': '',
+            'batch': '',
+            'description': _clip(' · '.join(bit for bit in desc_bits if bit)),
+            'leader_id': project.project_manager_id,
+        }
+    return None
+
+
+def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=False):
+    site = meta['site'] or 'Chưa có công trình'
+    icon = KIND_ICON.get(meta['kind'], '📌')
+    label = KIND_LABEL.get(meta['kind'], 'Công việc')
+    shift = ''
+    if removed:
+        head = 'Bạn đã được rút khỏi phân công.'
+        dates = 'Đã rút khỏi lịch'
+    elif changed:
+        head = 'Lịch phân công đã đổi.'
+        dates = _format_shift_map(shift_map) or '—'
+    else:
+        head = f'{icon} {_h(label)} — {_h(site)}'
+        values = {shift_map[key] for key in shift_map} if shift_map else set()
+        if len(values) == 1:
+            shift = next(iter(values))
+            dates = _format_shift_map(shift_map, with_shift=False) or '—'
+        else:
+            dates = _format_shift_map(shift_map) or '—'
+    path = _lead_path(meta['kind'], meta['source_id'], meta.get('project_id')) if role == 'lead' else _executor_path(
+        meta['kind'], meta['executor_source_id'], timezone.localdate(),
+    )
+    if role != 'lead' and shift_map:
+        first = sorted(shift_map)[0]
+        path = _executor_path(meta['kind'], meta['executor_source_id'], date.fromisoformat(first))
+    return '\n'.join(_job_lines(
+        kind=meta['kind'],
+        site=site,
+        system=meta.get('system') or '',
+        batch=meta.get('batch') or '',
+        description=meta.get('description') or '',
+        shift=shift,
+        role=role,
+        url=_abs(row, path),
+        heading=head,
+        dates=dates,
+    ))
+
+
+def _stamp_user_days(row, user_id, dates):
+    for iso in dates:
+        try:
+            day = date.fromisoformat(iso)
+        except ValueError:
+            continue
+        items = items_for_user(collect_slots(day, row), user_id, row, day)
+        _remember(user_id, day, items)
+
+
+def notify_staffing_delta(kind, source_id, before, actor_id):
+    row = get_settings()
+    if not row.is_active or not (row.bot_token or '').strip() or not _enabled(row, kind):
+        return {'sent': 0}
+    before = before or {}
+    after = _current_snapshot(kind, source_id)
+    if before == after:
+        return {'sent': 0}
+    meta = _meta(kind, source_id)
+    if meta is None:
+        return {'sent': 0}
+    user_ids = set(before) | set(after)
+    if meta.get('leader_id'):
+        user_ids.add(meta['leader_id'])
+    users = {user.id: user for user in User.objects.filter(pk__in=user_ids)}
+    lead_recipient_id = _resolve_lead_recipient(
+        users.get(meta.get('leader_id')),
+        [users[uid] for uid in (set(before) | set(after)) if uid in users],
+    )
+    if lead_recipient_id and lead_recipient_id not in users:
+        found = User.objects.filter(pk=lead_recipient_id).first()
+        if found is not None:
+            users[found.id] = found
+    sent_ids = set()
+    sent = 0
+
+    def role_for(uid, new_map):
+        return _role_for(
+            uid,
+            leader_id=meta.get('leader_id'),
+            lead_recipient_id=lead_recipient_id,
+            is_executor=bool(new_map),
+            notify_lead=row.notify_lead,
+        ) or 'executor'
+
+    for uid in sorted(set(before) | set(after)):
+        if uid == actor_id:
+            continue
+        old_map = before.get(uid) or {}
+        new_map = after.get(uid) or {}
+        if old_map == new_map:
+            continue
+        user = users.get(uid)
+        if not new_map:
+            if not row.notify_on_change or not row.notify_executor:
+                continue
+            text = _message_for_person(meta, row, role='executor', shift_map={}, removed=True)
+            kind_log = TelegramMessageLog.KIND_REMOVAL
+        elif kind == 'incident' and row.incident_immediate and row.notify_executor:
+            text = _message_for_person(
+                meta, row,
+                role=role_for(uid, new_map),
+                shift_map=new_map,
+                changed=bool(old_map),
+            )
+            kind_log = TelegramMessageLog.KIND_IMMEDIATE if not old_map else TelegramMessageLog.KIND_CHANGE
+        elif old_map and row.notify_on_change and row.notify_executor:
+            text = _message_for_person(meta, row, role=role_for(uid, new_map), shift_map=new_map, changed=True)
+            kind_log = TelegramMessageLog.KIND_CHANGE
+        else:
+            continue
+        if _deliver(
+            row, user, text,
+            kind=kind_log,
+            source_type=kind,
+            source_id=source_id,
+            work_date=None,
+        ):
+            sent += 1
+            sent_ids.add(uid)
+            _stamp_user_days(row, uid, set(old_map) | set(new_map))
+
+    grid_changed = before != after
+    if (
+        kind == 'incident'
+        and row.incident_immediate
+        and row.notify_lead
+        and lead_recipient_id
+        and lead_recipient_id != actor_id
+        and lead_recipient_id not in sent_ids
+        and grid_changed
+    ):
+        union = {}
+        for shift_map in after.values():
+            union.update(shift_map)
+        text = _message_for_person(meta, row, role='lead', shift_map=union, changed=True)
+        if _deliver(
+            row, users.get(lead_recipient_id), text,
+            kind=TelegramMessageLog.KIND_IMMEDIATE,
+            source_type=kind,
+            source_id=source_id,
+        ):
+            sent += 1
+            _stamp_user_days(row, lead_recipient_id, set(union))
+    return {'sent': sent}
+
+
+def ensure_link_code(user):
+    if user.telegram_link_code:
+        return user.telegram_link_code
+    for _attempt in range(5):
+        code = secrets.token_urlsafe(9).replace('-', '').replace('_', '')[:12]
+        if not code:
+            continue
+        if User.objects.filter(telegram_link_code=code).exists():
+            continue
+        user.telegram_link_code = code
+        user.save(update_fields=['telegram_link_code', 'updated_at'])
+        return code
+    raise RuntimeError('Không tạo được mã liên kết')
+
+
+def link_status(user):
+    row = get_settings()
+    username = (row.bot_username or '').strip().lstrip('@')
+    code = user.telegram_link_code or ''
+    start_url = f'https://t.me/{username}?start={code}' if username and code else ''
+    return {
+        'linked': bool(user.telegram_chat_id),
+        'username': user.telegram_username or '',
+        'start_url': start_url,
+        'bot_username': username,
+        'bot_ready': bool(username and (row.bot_token or '').strip()),
+    }
+
+
+def prepare_link(user):
+    ensure_link_code(user)
+    user.refresh_from_db(fields=['telegram_link_code', 'telegram_chat_id', 'telegram_username'])
+    status = link_status(user)
+    if not status['bot_ready']:
+        raise RuntimeError('Chưa cấu hình bot ở Hệ thống → Telegram')
+    if not status['start_url']:
+        raise RuntimeError('Chưa có tên bot. Hãy bấm Kiểm tra kết nối ở trang Telegram')
+    return status
+
+
+def send_test(user):
+    row = get_settings()
+    if not (row.bot_token or '').strip():
+        raise RuntimeError('Chưa có token bot')
+    if not user.telegram_chat_id:
+        raise RuntimeError('Nhân viên chưa liên kết Telegram')
+    text = (
+        'Tin thử từ hệ thống bảo trì.\n'
+        f'Xin chào {_h(user.full_name or user.username)}. Liên kết Telegram đã hoạt động.'
+    )
+    ok = _deliver(row, user, text, kind=TelegramMessageLog.KIND_TEST)
+    if not ok:
+        last = TelegramMessageLog.objects.filter(user=user, kind=TelegramMessageLog.KIND_TEST).order_by('-id').first()
+        detail = last.detail if last else 'Không gửi được'
+        raise RuntimeError(detail)
+    return {'detail': 'Đã gửi tin thử'}
+
+
+def _start_code(text):
+    text = (text or '').strip()
+    if not text.startswith('/start'):
+        return None
+    rest = text[6:].strip()
+    if rest.startswith('@'):
+        parts = rest.split(maxsplit=1)
+        rest = parts[1].strip() if len(parts) > 1 else ''
+    return rest
+
+
+def poll_once():
+    row = get_settings()
+    token = (row.bot_token or '').strip()
+    if not token:
+        return {'handled': 0}
+    body = telegram_api(token, 'getUpdates', {
+        'offset': int(row.update_offset or 0),
+        'timeout': 0,
+        'allowed_updates': ['message'],
+    })
+    handled = 0
+    next_offset = int(row.update_offset or 0)
+    for update in body.get('result') or []:
+        next_offset = int(update.get('update_id') or next_offset) + 1
+        message = update.get('message') or {}
+        code = _start_code(message.get('text') or '')
+        if code is None:
+            continue
+        chat = message.get('chat') or {}
+        chat_id = chat.get('id')
+        username = (chat.get('username') or message.get('from', {}).get('username') or '')[:64]
+        if not code:
+            try:
+                send_text(row, chat_id, 'Mở liên kết từ trang Nhân viên để gắn tài khoản.')
+            except Exception:
+                logger.warning('telegram start without code failed', exc_info=True)
+            continue
+        user = User.objects.filter(telegram_link_code=code).first()
+        if user is None:
+            try:
+                send_text(row, chat_id, 'Mã liên kết không còn hiệu lực. Tạo lại trên trang Nhân viên.')
+            except Exception:
+                logger.warning('telegram unknown code failed', exc_info=True)
+            continue
+        User.objects.filter(telegram_chat_id=chat_id).exclude(pk=user.pk).update(
+            telegram_chat_id=None,
+            telegram_username='',
+        )
+        user.telegram_chat_id = chat_id
+        user.telegram_username = username
+        user.save(update_fields=['telegram_chat_id', 'telegram_username', 'updated_at'])
+        handled += 1
+        try:
+            send_text(
+                row,
+                chat_id,
+                f'Đã liên kết với {user.full_name or user.username}. Bạn sẽ nhận tin phân công tại đây.',
+            )
+        except Exception:
+            logger.warning('telegram link reply failed', exc_info=True)
+    if next_offset != int(row.update_offset or 0):
+        row.update_offset = next_offset
+        row.save(update_fields=['update_offset', 'updated_at'])
+    return {'handled': handled}
+
+
+def tick():
+    polled = {'handled': 0}
+    digest = {'sent': 0, 'reason': 'skipped'}
+    try:
+        polled = poll_once()
+    except Exception:
+        logger.exception('telegram poll failed')
+    try:
+        digest = run_due_digest()
+    except Exception:
+        logger.exception('telegram digest failed')
+    return {'poll': polled, 'digest': digest}

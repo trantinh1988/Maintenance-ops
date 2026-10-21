@@ -23,6 +23,7 @@ RESTRICTED_ADMIN_MODULES = frozenset({
     'system_backup',
     'system_log',
     'system_host',
+    'system_telegram',
 })
 
 # Mỗi mục menu = 1 module — khớp NAVIGATION_TREE
@@ -60,6 +61,7 @@ MODULE_ACTIONS = {
     'system_backup': ['view', 'create', 'edit', 'delete'],
     'system_log': ['view'],
     'system_host': ['view'],
+    'system_telegram': ['view', 'edit'],
 }
 
 

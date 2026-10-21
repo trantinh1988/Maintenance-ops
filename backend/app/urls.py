@@ -28,6 +28,12 @@ from .views import (
 )
 from .backup_views import BackupViewSet
 from .host_status_views import HostStatusView
+from .telegram_views import (
+    TelegramCheckView,
+    TelegramLogView,
+    TelegramSendNowView,
+    TelegramSettingsView,
+)
 from .resource_views import ResourceBrandViewSet, ResourceFileViewSet
 from .system_config_views import SystemDeviceConfigViewSet
 from .xlsx_download import XlsxDownloadFileView, XlsxDownloadTicketView
@@ -247,6 +253,10 @@ urlpatterns = [
     ),
     path('hr/overview/', HROverviewView.as_view(), name='hr-overview'),
     path('system/host/', HostStatusView.as_view(), name='system-host'),
+    path('system/telegram/', TelegramSettingsView.as_view(), name='system-telegram'),
+    path('system/telegram/check/', TelegramCheckView.as_view(), name='system-telegram-check'),
+    path('system/telegram/send-now/', TelegramSendNowView.as_view(), name='system-telegram-send-now'),
+    path('system/telegram/logs/', TelegramLogView.as_view(), name='system-telegram-logs'),
     path('downloads/xlsx-ticket/', XlsxDownloadTicketView.as_view(), name='xlsx-download-ticket'),
     path('downloads/xlsx-file/<str:ticket>/', XlsxDownloadFileView.as_view(), name='xlsx-download-file'),
     path('', include(router.urls)),

@@ -180,6 +180,15 @@ class User(AbstractBaseUser):
     email = models.EmailField(unique=True, db_index=True)
     full_name = models.CharField(max_length=255)
     phone = models.CharField(max_length=20, blank=True, null=True)
+    telegram_chat_id = models.BigIntegerField(
+        null=True, blank=True, db_index=True,
+        help_text='Chat Telegram sau khi nhân viên bấm Start với bot',
+    )
+    telegram_username = models.CharField(max_length=64, blank=True, default='', help_text='Username Telegram')
+    telegram_link_code = models.CharField(
+        max_length=32, unique=True, null=True, blank=True,
+        help_text='Mã /start để gắn nhân viên với bot',
+    )
     department = models.CharField(max_length=100, blank=True, null=True)
     role = models.CharField(max_length=50, default='technician', db_index=True, help_text='Mã vai trò từ bảng roles')
     status = models.CharField(max_length=50, default='active', db_index=True)
@@ -3754,3 +3763,101 @@ class WorkDailyNote(models.Model):
 
     def __str__(self):
         return f'{self.source_type}#{self.source_id} {self.work_date}'
+
+
+# =====================================================
+# TELEGRAM – Cài đặt bot và nhật ký gửi việc
+# =====================================================
+class TelegramSettings(models.Model):
+    SEND_TODAY = 'today'
+    SEND_TOMORROW = 'tomorrow'
+    SEND_TARGET_CHOICES = [
+        (SEND_TODAY, 'Hôm nay'),
+        (SEND_TOMORROW, 'Ngày mai'),
+    ]
+
+    is_active = models.BooleanField(default=False, help_text='Bật gửi tin Telegram')
+    bot_token = models.CharField(max_length=128, blank=True, default='')
+    bot_username = models.CharField(max_length=64, blank=True, default='')
+    app_base_url = models.CharField(max_length=255, blank=True, default='', help_text='Địa chỉ UI gắn vào tin')
+    send_time = models.TimeField(default='06:30:00', help_text='Giờ gửi việc trong ngày')
+    send_target = models.CharField(max_length=16, choices=SEND_TARGET_CHOICES, default=SEND_TODAY)
+    notify_maintenance = models.BooleanField(default=True)
+    notify_repair = models.BooleanField(default=True)
+    notify_incident = models.BooleanField(default=True)
+    notify_construction = models.BooleanField(default=True)
+    notify_project = models.BooleanField(default=True)
+    notify_lead = models.BooleanField(default=True)
+    notify_executor = models.BooleanField(default=True)
+    incident_immediate = models.BooleanField(default=True, help_text='Sự cố gửi ngay khi lưu lưới')
+    notify_on_change = models.BooleanField(default=True, help_text='Gửi khi rút khỏi lưới hoặc đổi ca')
+    last_run = models.DateTimeField(null=True, blank=True)
+    next_run = models.DateTimeField(null=True, blank=True)
+    update_offset = models.BigIntegerField(default=0, help_text='Offset getUpdates của bot')
+    bot_ok = models.BooleanField(default=False)
+    bot_checked_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'telegram_settings'
+
+    def __str__(self):
+        return 'Telegram'
+
+
+class TelegramDigestStamp(models.Model):
+    """Dấu lần gửi theo ngày để không gửi lại khi lịch không đổi."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='telegram_digest_stamps')
+    work_date = models.DateField(db_index=True)
+    fingerprint = models.CharField(max_length=64)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'telegram_digest_stamps'
+        unique_together = [['user', 'work_date']]
+
+    def __str__(self):
+        return f'{self.user_id} @ {self.work_date}'
+
+
+class TelegramMessageLog(models.Model):
+    KIND_SCHEDULED = 'scheduled'
+    KIND_IMMEDIATE = 'immediate'
+    KIND_CHANGE = 'change'
+    KIND_REMOVAL = 'removal'
+    KIND_TEST = 'test'
+    KIND_CHOICES = [
+        (KIND_SCHEDULED, 'Theo giờ'),
+        (KIND_IMMEDIATE, 'Gửi ngay'),
+        (KIND_CHANGE, 'Đổi lịch'),
+        (KIND_REMOVAL, 'Rút phân công'),
+        (KIND_TEST, 'Tin thử'),
+    ]
+    STATUS_SENT = 'sent'
+    STATUS_SKIPPED = 'skipped'
+    STATUS_FAILED = 'failed'
+    STATUS_CHOICES = [
+        (STATUS_SENT, 'Đã gửi'),
+        (STATUS_SKIPPED, 'Bỏ qua'),
+        (STATUS_FAILED, 'Lỗi'),
+    ]
+
+    user = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='telegram_message_logs',
+    )
+    recipient_name = models.CharField(max_length=255, blank=True, default='')
+    source_type = models.CharField(max_length=20, blank=True, default='')
+    source_id = models.PositiveIntegerField(null=True, blank=True)
+    work_date = models.DateField(null=True, blank=True)
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default=KIND_SCHEDULED, db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_SENT, db_index=True)
+    detail = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'telegram_message_logs'
+        ordering = ['-created_at', '-id']
+
+    def __str__(self):
+        return f'{self.kind} {self.status} {self.recipient_name}'

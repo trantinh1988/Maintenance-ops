@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Tabs,
   Table,
@@ -98,6 +98,7 @@ const enrichTasksWithAssignments = async (taskList, projectId) => {
 const ProjectDetail = () => {
   const { id } = useParams()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const user = useAuthStore((s) => s.user)
   const isProjectManager = user?.role === 'project_manager'
   const [loading, setLoading] = useState(true)
@@ -112,6 +113,15 @@ const ProjectDetail = () => {
   const [users, setUsers] = useState([])
   const [activeTab, setActiveTab] = useState('workspace')
   const [staffingFocusTaskId, setStaffingFocusTaskId] = useState(null)
+
+  useEffect(() => {
+    const tab = searchParams.get('tab')
+    if (tab === 'staffing' || tab === 'workspace') setActiveTab(tab)
+    const raw = searchParams.get('task')
+    if (!raw) return
+    const taskId = Number(raw)
+    if (Number.isFinite(taskId)) setStaffingFocusTaskId(taskId)
+  }, [searchParams])
 
   const [phaseModalOpen, setPhaseModalOpen] = useState(false)
   const [itemModalOpen, setItemModalOpen] = useState(false)

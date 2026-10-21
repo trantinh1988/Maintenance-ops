@@ -1701,6 +1701,7 @@ class UserViewSet(viewsets.ModelViewSet):
     module_action_map = {
         'terminate': 'edit',
         'reinstate': 'edit',
+        'telegram': 'edit',
         'create': 'create',
         'update': 'edit',
         'partial_update': 'edit',
@@ -1767,6 +1768,24 @@ class UserViewSet(viewsets.ModelViewSet):
             if hr.employee_code:
                 data['employee_code'] = hr.employee_code
         return Response(data)
+
+    @action(detail=True, methods=['get', 'post'], url_path='telegram')
+    def telegram(self, request, pk=None):
+        """Liên kết bot và gửi tin thử cho một nhân viên."""
+        from app.services.telegram_service import link_status, prepare_link, send_test
+
+        user = self.get_object()
+        if request.method.lower() == 'get':
+            return Response(link_status(user))
+        action_name = (request.data.get('action') or 'link').strip()
+        try:
+            if action_name == 'test':
+                return Response(send_test(user))
+            if action_name == 'link':
+                return Response(prepare_link(user))
+        except RuntimeError as exc:
+            return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+        return Response({'detail': 'action phải là link hoặc test'}, status=http_status.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['post'], url_path='me/change-password', permission_classes=[IsAuthenticated])
     def change_password(self, request):

@@ -113,6 +113,8 @@ const EmployeesMobileList = ({
             </div>
             <div className="mnt-m-card-subtitle">
               {record.employee_code || record.username || '—'}
+              {' · '}
+              {record.telegram_linked ? 'Telegram đã liên kết' : 'Telegram chưa liên kết'}
             </div>
             <div className="mnt-m-card-meta">
               {record.department ? <span>{record.department}</span> : <span>—</span>}

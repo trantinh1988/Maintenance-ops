@@ -480,6 +480,10 @@ def bulk_set_task_daily_staffing(
             assert_users_assignable(day_ids, on_date=work_date, field='user_ids')
 
     dates_in_payload = {wd for wd, _ in parsed_days}
+    from app.services.telegram_service import queue_staffing_delta, snapshot_staffing
+    before_staffing = snapshot_staffing(
+        PersonnelTaskDailyStaffing.objects.filter(personnel_task_id=task.id)
+    )
 
     if replace_range and date_from and date_to:
         PersonnelTaskDailyStaffing.objects.filter(
@@ -513,6 +517,10 @@ def bulk_set_task_daily_staffing(
         sync_task_personnel_pool(task, personnel_ids, role=role)
     else:
         sync_assignments_from_daily_staffing(task, role=role)
+    if task.work_type == 'incident' and task.incident_id:
+        queue_staffing_delta('incident', task.incident_id, before_staffing, getattr(created_by, 'pk', None))
+    elif task.work_type == 'maintenance':
+        queue_staffing_delta('maintenance', task.id, before_staffing, getattr(created_by, 'pk', None))
     return get_task_daily_staffing(task, date_from=date_from, date_to=date_to)
 
 

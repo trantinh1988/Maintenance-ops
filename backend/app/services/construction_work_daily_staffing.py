@@ -465,6 +465,10 @@ def bulk_set_work_daily_staffing(
             assert_users_assignable(day_ids, on_date=work_date, field='user_ids')
 
     dates_in_payload = {wd for wd, _ in parsed_days}
+    from app.services.telegram_service import queue_staffing_delta, snapshot_staffing
+    before_staffing = snapshot_staffing(
+        ConstructionWorkDailyStaffing.objects.filter(construction_work_id=work.id)
+    )
 
     if replace_range and date_from and date_to:
         ConstructionWorkDailyStaffing.objects.filter(
@@ -498,6 +502,7 @@ def bulk_set_work_daily_staffing(
         sync_work_personnel_pool(work, personnel_ids)
     else:
         sync_assignments_from_daily_staffing(work)
+    queue_staffing_delta('construction', work.id, before_staffing, getattr(created_by, 'pk', None))
     return get_work_daily_staffing(work, date_from=date_from, date_to=date_to)
 
 

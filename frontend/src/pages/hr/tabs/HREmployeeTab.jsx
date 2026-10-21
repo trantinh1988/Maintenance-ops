@@ -242,6 +242,14 @@ const HREmployeeTab = ({
       render: t => t || '-',
     },
     {
+      title: 'Telegram',
+      key: 'telegram',
+      width: 130,
+      render: (_, r) => r.telegram_linked
+        ? <Tag color="success">{r.telegram_username ? `@${r.telegram_username}` : 'Đã liên kết'}</Tag>
+        : <Tag>Chưa liên kết</Tag>,
+    },
+    {
       title: 'Trạng thái',
       key: 'status',
       width: 110,

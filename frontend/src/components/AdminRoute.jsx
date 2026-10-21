@@ -1,6 +1,7 @@
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import { canAccessPath, getDefaultRoute } from '../utils/permissions'
+import { safeReturnPath } from '../utils/returnPath'
 
 /**
  * Guard theo ma trận phân quyền (không hardcode admin/manager).
@@ -12,7 +13,9 @@ const AdminRoute = ({ children }) => {
   const location = useLocation()
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />
+    const from = safeReturnPath(`${location.pathname}${location.search}${location.hash}`)
+      || `${location.pathname}${location.search}${location.hash}`
+    return <Navigate to="/login" replace state={{ from }} />
   }
 
   if (!canAccessPath(user, location.pathname)) {

@@ -384,6 +384,16 @@ export const NAVIGATION_TREE = [
         routes: ['/system/host'],
         adminOnly: true,
       },
+      {
+        key: 'system_telegram',
+        label: 'Telegram',
+        path: '/system/telegram',
+        iconName: 'SendOutlined',
+        module: 'system_telegram',
+        actions: ['view', 'edit'],
+        routes: ['/system/telegram'],
+        adminOnly: true,
+      },
     ],
   },
 ]

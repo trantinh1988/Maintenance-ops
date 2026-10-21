@@ -3,7 +3,8 @@ import { Form, Input, Button, Card, message } from 'antd'
 import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import { useAuthStore } from '../store/authStore'
 import { getDefaultRoute, isNoUiRole } from '../utils/permissions'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { safeReturnPath } from '../utils/returnPath'
 import { cancelAllPendingRequests } from '../utils/api'
 import useDocumentTitle from '../hooks/useDocumentTitle'
 import { LOGIN_FORM_TITLE, LOGIN_FORM_SUBTITLE } from '../utils/pageTitle'
@@ -13,6 +14,7 @@ const Login = () => {
   const [loading, setLoading] = useState(false)
   const { login } = useAuthStore()
   const navigate = useNavigate()
+  const location = useLocation()
 
   useDocumentTitle('Đăng nhập')
 
@@ -37,7 +39,7 @@ const Login = () => {
         }
         message.success('Đăng nhập thành công!')
         sessionStorage.setItem('mo:welcome-greeting', '1')
-        navigate(getDefaultRoute(loggedInUser))
+        navigate(safeReturnPath(location.state?.from) || getDefaultRoute(loggedInUser))
       } else {
         const errorMsg = result.message || 'Đăng nhập thất bại'
         console.error('[Login] Login failed:', errorMsg)

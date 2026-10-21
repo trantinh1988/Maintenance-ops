@@ -81,6 +81,7 @@ class UserSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(required=False, allow_blank=True)
     permissions = serializers.JSONField(required=False, allow_null=True)
     emergency_contact = serializers.JSONField(required=False, allow_null=True)
+    telegram_linked = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -91,8 +92,15 @@ class UserSerializer(serializers.ModelSerializer):
             'employee_code', 'contract_type', 'contract_start_date', 'contract_end_date',
             'probation_end_date', 'date_of_birth', 'id_card_number', 'emergency_contact',
             'is_terminated', 'termination_date', 'termination_reason',
+            'telegram_linked', 'telegram_username',
         ]
-        read_only_fields = ['id', 'created_at', 'last_login', 'is_terminated', 'termination_date', 'termination_reason']
+        read_only_fields = [
+            'id', 'created_at', 'last_login', 'is_terminated', 'termination_date', 'termination_reason',
+            'telegram_linked', 'telegram_username',
+        ]
+
+    def get_telegram_linked(self, obj):
+        return bool(getattr(obj, 'telegram_chat_id', None))
     
     def to_representation(self, instance):
         """Override to safely handle permissions JSONField"""

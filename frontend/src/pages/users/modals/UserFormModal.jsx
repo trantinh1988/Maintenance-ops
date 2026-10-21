@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react'
-import { Drawer, Form, Input, Select, Space, AutoComplete, Button } from 'antd'
-import { UserOutlined } from '@ant-design/icons'
+import { useEffect, useRef, useState } from 'react'
+import { Drawer, Form, Input, Select, Space, AutoComplete, Button, Typography, message } from 'antd'
+import { UserOutlined, SendOutlined } from '@ant-design/icons'
+import api, { getResponseObject } from '../../../utils/api'
 import useIsMobile from '../../../hooks/useIsMobile'
 import { fold, roleMissingPermissions, rosterForAdminNamePicker, sortRoles } from '../userAdminUtils'
 import '../../Maintenance/maintenance.css'
@@ -35,6 +36,8 @@ const UserFormModal = ({
 }) => {
   const isMobile = useIsMobile()
   const [form] = Form.useForm()
+  const [telegram, setTelegram] = useState(null)
+  const [telegramBusy, setTelegramBusy] = useState('')
 
   const selectedRoleCode = Form.useWatch('role', form)
   const phoneValue = Form.useWatch('phone', form)
@@ -59,6 +62,45 @@ const UserFormModal = ({
     if (selectedEmployee && fold(selectedEmployee.full_name) === fold(user.full_name)) return false
     return true
   })
+
+  useEffect(() => {
+    if (!open || mode !== 'employee' || !editingUser?.id) {
+      setTelegram(null)
+      return undefined
+    }
+    let cancelled = false
+    api.get(`/users/${editingUser.id}/telegram/`)
+      .then((response) => {
+        if (!cancelled) setTelegram(getResponseObject(response))
+      })
+      .catch(() => {
+        if (!cancelled) setTelegram(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, mode, editingUser?.id])
+
+  const refreshTelegram = async (action) => {
+    if (!editingUser?.id) return
+    setTelegramBusy(action)
+    try {
+      const response = await api.post(`/users/${editingUser.id}/telegram/`, { action })
+      const data = getResponseObject(response)
+      if (action === 'test') {
+        message.success(data?.detail || 'Đã gửi tin thử')
+        const status = await api.get(`/users/${editingUser.id}/telegram/`)
+        setTelegram(getResponseObject(status))
+      } else {
+        setTelegram(data)
+        if (data?.start_url) window.open(data.start_url, '_blank', 'noopener')
+      }
+    } catch (error) {
+      message.error(error?.response?.data?.detail || 'Không thực hiện được')
+    } finally {
+      setTelegramBusy('')
+    }
+  }
 
   useEffect(() => {
     if (!open) return
@@ -268,6 +310,39 @@ const UserFormModal = ({
         >
           <Input placeholder="Nhập số điện thoại" />
         </Form.Item>
+
+        {mode === 'employee' && editingUser?.id && (
+          <Form.Item label="Telegram" extra="Nhân viên mở liên kết và bấm Start trong Telegram.">
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+              <Typography.Text>
+                {telegram?.linked
+                  ? `Đã liên kết${telegram.username ? ` (@${telegram.username})` : ''}`
+                  : 'Chưa liên kết'}
+              </Typography.Text>
+              {telegram?.start_url ? (
+                <Typography.Text copyable={{ text: telegram.start_url }} type="secondary">
+                  {telegram.start_url}
+                </Typography.Text>
+              ) : null}
+              <Space wrap>
+                <Button
+                  icon={<SendOutlined />}
+                  loading={telegramBusy === 'link'}
+                  onClick={() => refreshTelegram('link')}
+                >
+                  Liên kết Telegram
+                </Button>
+                <Button
+                  loading={telegramBusy === 'test'}
+                  disabled={!telegram?.linked}
+                  onClick={() => refreshTelegram('test')}
+                >
+                  Gửi thử
+                </Button>
+              </Space>
+            </Space>
+          </Form.Item>
+        )}
 
         <Form.Item
           name="department"

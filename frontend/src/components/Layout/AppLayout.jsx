@@ -43,6 +43,7 @@ import {
   FileTextOutlined,
   ProfileOutlined,
   CloudServerOutlined,
+  SendOutlined,
   CalculatorOutlined,
   KeyOutlined,
   CheckSquareOutlined,
@@ -90,6 +91,7 @@ const MENU_ICON_MAP = {
   FileTextOutlined: <FileTextOutlined />,
   ProfileOutlined: <ProfileOutlined />,
   CloudServerOutlined: <CloudServerOutlined />,
+  SendOutlined: <SendOutlined />,
   CalculatorOutlined: <CalculatorOutlined />,
   KeyOutlined: <KeyOutlined />,
   CheckSquareOutlined: <CheckSquareOutlined />,
@@ -135,6 +137,7 @@ function getOpenMenuGroups(pathname) {
     || pathname.startsWith('/backup')
     || pathname.startsWith('/log')
     || pathname.startsWith('/system/host')
+    || pathname.startsWith('/system/telegram')
   ) {
     groups.push('/users-menu')
   }
@@ -163,6 +166,7 @@ function getSelectedMenuKeys(pathname, search = '') {
     || pathname.startsWith('/backup')
     || pathname.startsWith('/log')
     || pathname.startsWith('/system/host')
+    || pathname.startsWith('/system/telegram')
   ) {
     keys.push('/users-menu')
   }

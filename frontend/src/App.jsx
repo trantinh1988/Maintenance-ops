@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, useSearchParams } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useEffect, lazy, Suspense } from 'react'
 import { Spin } from 'antd'
 import AppLayout from './components/Layout/AppLayout'
@@ -30,11 +30,21 @@ import ToolsPage from './pages/tools/ToolsPage'
 import Backup from './pages/Backup'
 import Log from './pages/Log'
 import SystemHost from './pages/SystemHost'
+import TelegramSettingsPage from './pages/TelegramSettingsPage'
 import { useAuthStore } from './store/authStore'
 import ProtectedRoute from './components/ProtectedRoute'
 import AdminRoute from './components/AdminRoute'
 import PermissionRoute from './components/PermissionRoute'
 import { getDefaultRoute } from './utils/permissions'
+import { safeReturnPath } from './utils/returnPath'
+
+function LoginRoute() {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+  const user = useAuthStore((state) => state.user)
+  const location = useLocation()
+  if (!isAuthenticated) return <Login />
+  return <Navigate to={safeReturnPath(location.state?.from) || getDefaultRoute(user)} replace />
+}
 
 const Projects = lazy(() => import('./pages/Projects'))
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'))
@@ -62,9 +72,6 @@ function RepairRevenueRedirect() {
 }
 
 function App() {
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
-  const user = useAuthStore((state) => state.user)
-
   useEffect(() => {
     // localStorage persists across F5 but sessionStorage does not.
     // beforeunload always fires (both F5 and close), so we use this flag to tell them apart:
@@ -94,8 +101,8 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route 
-          path="/login" 
-          element={!isAuthenticated ? <Login /> : <Navigate to={getDefaultRoute(user)} replace />}
+          path="/login"
+          element={<LoginRoute />}
         />
         <Route
           path="/"
@@ -201,6 +208,7 @@ function App() {
           {/* Log Routes - Chỉ admin mới có quyền */}
           <Route path="log" element={<AdminRoute><Log /></AdminRoute>} />
           <Route path="system/host" element={<AdminRoute><SystemHost /></AdminRoute>} />
+          <Route path="system/telegram" element={<AdminRoute><TelegramSettingsPage /></AdminRoute>} />
           
           {/* Assignments Routes */}
           <Route path="tasks" element={<TasksPage />} />

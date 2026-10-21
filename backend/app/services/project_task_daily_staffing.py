@@ -480,6 +480,8 @@ def bulk_set_task_daily_staffing(
             )
 
     dates_in_payload = {wd for wd, _ in parsed_days}
+    from app.services.telegram_service import queue_staffing_delta, snapshot_staffing
+    before_staffing = snapshot_staffing(ProjectTaskDailyStaffing.objects.filter(task_id=task.id))
 
     if replace_range and date_from and date_to:
         ProjectTaskDailyStaffing.objects.filter(
@@ -513,6 +515,7 @@ def bulk_set_task_daily_staffing(
         sync_task_personnel_pool(task.id, personnel_ids)
     else:
         sync_assignments_from_daily_staffing(task.id)
+    queue_staffing_delta('project', task.id, before_staffing, getattr(created_by, 'pk', None))
     return get_task_daily_staffing(task, date_from=date_from, date_to=date_to)
 
 

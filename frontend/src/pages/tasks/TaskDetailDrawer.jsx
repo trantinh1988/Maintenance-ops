@@ -634,7 +634,7 @@ export default function TaskDetailDrawer({
                     setDrafts((current) => ({ ...current, [noteDay]: value }))
                   }}
                   rows={3}
-                  placeholder="Ghi chú của ngày đã chọn"
+                  placeholder="Vui lòng cập nhật công việc theo ngày"
                 />
                 <Button loading={saving && !pendingStatus} onClick={saveNote}>Lưu ghi chú</Button>
               </Space>
