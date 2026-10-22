@@ -53,6 +53,7 @@ import {
   BarChartOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getAllPaginatedData } from '../utils/api'
+import { hasPermission } from '../utils/permissions'
 import { filterTechDepartmentUsers, filterTechnicianUsers } from '../utils/rolePermissions'
 import { expandTasksByCalendarDay } from '../utils/scheduleExpandUtils'
 import { formatNameWithShift } from './assignments/staffingUtils'
@@ -194,6 +195,27 @@ function buildIncidentDailyStaffingDays(flatRows) {
         users: assignments.map((a) => ({ id: a.user_id, name: a.name, shift: a.shift })),
       }
     })
+}
+
+/** Module được ghi theo nguồn dòng lịch — khớp write_modules ở backend (views.py). */
+const SOURCE_WRITE_MODULES = {
+  personnel_task: ['assignments_maintenance', 'maintenance_plans'],
+  construction_work: ['assignments_construction'],
+  repair: ['repairs', 'repairs_revenue'],
+  incident: ['incidents', 'assignments_incidents'],
+  project_task: ['projects'],
+}
+
+/** Chỉ cho sửa nhân viên khi có quyền sửa ở mọi phiếu nguồn của dòng lịch. */
+function canEditRowEmployees(user, record) {
+  const refs = Array.isArray(record?.task_refs) && record.task_refs.length
+    ? record.task_refs
+    : [{ source: record?.source }]
+  const sources = refs.map((tr) => tr?.source).filter(Boolean)
+  if (!sources.length) return false
+  return sources.every((source) => (
+    (SOURCE_WRITE_MODULES[source] || []).some((module) => hasPermission(user, module, 'edit'))
+  ))
 }
 
 /** Ghi nhân viên dòng lịch xuống DB — đồng bộ Tổng quan / Ngoài công trình. */
@@ -2322,7 +2344,7 @@ const Reports = () => {
           key: 'actions',
           width: 44,
           align: 'center',
-          render: (_, record) => (
+          render: (_, record) => (canEditRowEmployees(user, record) ? (
             <Tooltip title={extractEmployeeNames(record).length ? 'Chỉnh sửa nhân viên' : 'Thêm nhân viên'}>
               <Button
                 type="text"
@@ -2334,7 +2356,7 @@ const Reports = () => {
                 }}
               />
             </Tooltip>
-          ),
+          ) : null),
         },
       ]
     }
@@ -2554,6 +2576,10 @@ const Reports = () => {
   // Xử lý chỉnh sửa nhân viên cho một lịch trình
   const handleEditEmployees = (record) => {
     if (!record) return
+    if (!canEditRowEmployees(user, record)) {
+      message.warning('Bạn không có quyền sửa nhân viên của công việc này')
+      return
+    }
     setEditingRecord(record)
 
     // Ưu tiên overrides nếu có
@@ -3361,6 +3387,7 @@ const Reports = () => {
                         loading={loading}
                         onView={handleViewScheduleMobile}
                         onEdit={handleEditEmployees}
+                        canEditRecord={(record) => canEditRowEmployees(user, record)}
                       />
                     )
                   }
@@ -3372,6 +3399,7 @@ const Reports = () => {
                       onSelectionChange={canEditOvertime ? setSelectedRowKeys : undefined}
                       onView={handleViewScheduleMobile}
                       onEdit={handleEditEmployees}
+                      canEditRecord={(record) => canEditRowEmployees(user, record)}
                       dateRange={dateRange}
                       fillEmptyDays={fillDayGroups}
                     />

@@ -5,6 +5,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.exceptions import APIException, AuthenticationFailed
 import logging
 from django.db.utils import InterfaceError, OperationalError
@@ -25,6 +26,8 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     Custom login view that returns token + user info
     """
     serializer_class = CustomTokenObtainPairSerializer
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'login'
 
     def post(self, request, *args, **kwargs):
         try:

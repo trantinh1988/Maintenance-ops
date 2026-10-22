@@ -125,11 +125,21 @@ def personnel_task_post_save(sender, instance, created, **kwargs):
             '[personnel signals] prune daily staffing failed task=%s', instance.id
         )
     _schedule_dashboard_schedule_bump()
+    _schedule_maintenance_history_bump(instance)
 
 
 @receiver(post_delete, sender='app.PersonnelTask')
 def personnel_task_post_delete(sender, instance, **kwargs):
     _schedule_dashboard_schedule_bump()
+    _schedule_maintenance_history_bump(instance)
+
+
+def _schedule_maintenance_history_bump(instance):
+    if getattr(instance, 'work_type', None) != 'maintenance':
+        return
+    from app.services.list_cache import bump_maintenance_history_cache_version
+
+    transaction.on_commit(bump_maintenance_history_cache_version)
 
 
 @receiver(post_save, sender='app.UserBuildingAssignment')
@@ -184,7 +194,40 @@ def construction_staffing_changed(sender, instance, **kwargs):
 def repair_changed(sender, instance, **kwargs):
     if kwargs.get('raw'):
         return
+    from app.services.list_cache import bump_repairs_cache_version
+
+    transaction.on_commit(bump_repairs_cache_version)
     _schedule_dashboard_schedule_bump()
+
+
+@receiver(post_save, sender='app.Incident')
+@receiver(post_delete, sender='app.Incident')
+@receiver(post_save, sender='app.IncidentAssignment')
+@receiver(post_delete, sender='app.IncidentAssignment')
+def incident_changed(sender, instance, **kwargs):
+    """Mọi đường ghi sự cố (API, workflow, admin) đều làm mới cache danh sách sự cố."""
+    if kwargs.get('raw'):
+        return
+    from app.services.list_cache import bump_incidents_cache_version
+
+    transaction.on_commit(bump_incidents_cache_version)
+
+
+@receiver(post_save, sender='app.MaintenanceSchedule')
+@receiver(post_delete, sender='app.MaintenanceSchedule')
+@receiver(post_save, sender='app.MaintenanceCycle')
+@receiver(post_delete, sender='app.MaintenanceCycle')
+@receiver(post_save, sender='app.MaintenancePlan')
+@receiver(post_delete, sender='app.MaintenancePlan')
+@receiver(post_save, sender='app.MaintenancePlanItem')
+@receiver(post_delete, sender='app.MaintenancePlanItem')
+def maintenance_plan_changed(sender, instance, **kwargs):
+    """Mọi thay đổi hợp đồng / chu kỳ / kế hoạch / đợt → cache kế hoạch bảo trì hết hạn sau commit."""
+    if kwargs.get('raw'):
+        return
+    from app.services.list_cache import bump_from_schedules_cache_version
+
+    transaction.on_commit(bump_from_schedules_cache_version)
 
 
 @receiver(post_save, sender='app.ProjectTaskDailyStaffing')

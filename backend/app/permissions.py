@@ -204,6 +204,63 @@ class HasModulePermission(permissions.BasePermission):
         return user_has_module_action(request.user, module, required)
 
 
+class ModuleWritePermission(permissions.BasePermission):
+    """
+    Đọc: mọi user đã đăng nhập (dropdown / tra cứu chéo giữa các module).
+    Ghi (create/edit/delete + action POST/PUT/PATCH/DELETE): cần action tương ứng
+    trên ÍT NHẤT MỘT module trong `view.write_modules` — khớp ma trận «Phân quyền chi tiết».
+
+    Ngoại lệ: PATCH/PUT chỉ chứa trường ngoài giờ (overtime_dates / overtime_date_notes)
+    → cho người được quản lý OT (Lịch công tác / Chấm công), xem overtime_utils.
+    """
+
+    message = 'Bạn không có quyền thực hiện thao tác này.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        modules = getattr(view, 'write_modules', None) or ()
+        if not modules:
+            return True
+        required = resolve_required_module_action(view, request)
+        if any(user_has_module_action(user, module, required) for module in modules):
+            return True
+        return _is_overtime_only_update(request) and _user_can_manage_overtime(user)
+
+
+def _is_overtime_only_update(request):
+    if request.method not in ('PATCH', 'PUT'):
+        return False
+    from app.overtime_utils import OVERTIME_FIELD_NAMES
+    try:
+        keys = set(request.data.keys())
+    except AttributeError:
+        return False
+    return bool(keys) and keys.issubset(OVERTIME_FIELD_NAMES)
+
+
+def _user_can_manage_overtime(user):
+    from app.overtime_utils import user_can_manage_overtime
+    return user_can_manage_overtime(user)
+
+
+class CanViewSystemLog(permissions.BasePermission):
+    """Nhật ký hệ thống / lịch sử đăng nhập: admin, manager hoặc quyền system_log.view."""
+
+    message = 'Bạn không có quyền xem nhật ký hệ thống.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        if getattr(user, 'role', None) in ('admin', 'manager'):
+            return True
+        return user_has_module_action(user, 'system_log', 'view')
+
+
 RESOURCE_CATEGORY_MODULES = {
     'operation': 'resources_operation',
     'technical': 'resources_technical',

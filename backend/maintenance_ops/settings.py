@@ -19,11 +19,25 @@ from .db_driver import configure_mysql_driver
 DB_DRIVER = configure_mysql_driver()
 
 # SECURITY WARNING: keep the secret key used in production secret!
+_DEFAULT_SECRET_KEYS = {
+    '',
+    'your-secret-key-change-in-production',
+    'change-me-to-a-long-random-string',
+}
 SECRET_KEY = os.getenv('SECRET_KEY', 'your-secret-key-change-in-production')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 # Đặt DJANGO_DEBUG=true trong .env local nếu cần debug. Mặc định False (production)
 DEBUG = os.getenv('DJANGO_DEBUG', 'False').lower() == 'true'
+
+if not DEBUG and SECRET_KEY in _DEFAULT_SECRET_KEYS:
+    # Key mặc định công khai trong repo → ai cũng ký được JWT admin. Bắt buộc đặt SECRET_KEY trong .env.
+    import warnings
+    warnings.warn(
+        'SECRET_KEY đang dùng giá trị mặc định. Đặt SECRET_KEY ngẫu nhiên trong .env trước khi chạy production.',
+        RuntimeWarning,
+        stacklevel=1,
+    )
 
 # Allow domain nội bộ và localhost. Production: ALLOWED_HOSTS=host1,host2 trong .env
 _allowed_hosts = os.getenv('ALLOWED_HOSTS', '*')
@@ -242,6 +256,8 @@ REST_FRAMEWORK = {
         # Giới hạn riêng cho backup endpoint: tối đa 20 request/phút/user
         # Tránh trường hợp spam list backup gây quá tải DB
         'backup': '20/minute',
+        # Đăng nhập: chặn dò mật khẩu theo IP (ScopedRateThrottle trên /api/auth/login/)
+        'login': os.getenv('LOGIN_THROTTLE_RATE', '20/minute'),
     },
 }
 
@@ -267,7 +283,11 @@ SIMPLE_JWT = {
 
 # CORS Settings
 CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOW_ALL_ORIGINS = True  # Allow all origins in development
+# Production: CORS_ALLOWED_ORIGINS=https://app.example.com,... — để trống = cho mọi origin (tương thích cũ).
+CORS_ALLOWED_ORIGINS = [
+    origin.strip() for origin in os.getenv('CORS_ALLOWED_ORIGINS', '').split(',') if origin.strip()
+]
+CORS_ALLOW_ALL_ORIGINS = not CORS_ALLOWED_ORIGINS
 CORS_ALLOW_METHODS = [
     'DELETE',
     'GET',

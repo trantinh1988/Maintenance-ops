@@ -75,6 +75,8 @@ const useAuthStore = create(
             
             if (status === 401) {
               errorMessage = 'Tài khoản đăng nhập không hợp lệ'
+            } else if (status === 429) {
+              errorMessage = 'Bạn đã thử đăng nhập quá nhiều lần. Vui lòng đợi 1 phút rồi thử lại.'
             } else if (status === 500) {
               errorMessage = data?.detail || data?.message || 'Lỗi server. Vui lòng thử lại sau.'
             } else if (status === 504 || status === 502) {

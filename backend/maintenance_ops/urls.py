@@ -33,7 +33,12 @@ def serve_media_unicode(request, path):
         file_path = os.path.normpath(os.path.join(media_root, decoded_path))
         media_root_norm = os.path.normpath(media_root)
 
-        if not file_path.startswith(media_root_norm):
+        if not file_path.startswith(media_root_norm + os.sep):
+            raise Http404("File not found")
+
+        # Backup DB chỉ tải qua API admin (backup_views) — không phục vụ qua /media/
+        relative = os.path.relpath(file_path, media_root_norm).replace(os.sep, '/')
+        if relative == 'backups' or relative.startswith('backups/'):
             raise Http404("File not found")
 
         if not os.path.isfile(file_path):

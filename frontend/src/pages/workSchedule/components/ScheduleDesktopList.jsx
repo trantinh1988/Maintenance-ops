@@ -63,6 +63,7 @@ function ScheduleDesktopList({
   onSelectionChange,
   onView,
   onEdit,
+  canEditRecord,
   getCheckboxProps,
   /** Khoảng ngày đang lọc — dùng để tạo đủ nhóm ngày (3/7/30) kể cả ngày trống */
   dateRange = null,
@@ -298,7 +299,7 @@ function ScheduleDesktopList({
                                   />
                                 </Tooltip>
                               ) : null}
-                              {onEdit ? (
+                              {onEdit && (!canEditRecord || canEditRecord(record)) ? (
                                 <Tooltip title={names.length ? 'Chỉnh sửa nhân viên' : 'Thêm nhân viên'}>
                                   <Button
                                     type="text"

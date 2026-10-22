@@ -9,6 +9,7 @@ from rest_framework import serializers as drf_serializers
 from rest_framework import status as http_status
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
+from rest_framework.exceptions import APIException
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.pagination import PageNumberPagination
@@ -16,6 +17,7 @@ from django.core.cache import cache
 from django.db.models import Q, Count, F, Avg, Sum, Prefetch, OuterRef, Subquery, ExpressionWrapper, DateTimeField as DjangoDateTimeField, Case, When, Value, CharField, DateField, IntegerField
 from django.db.models.functions import Coalesce, TruncDate
 from django.conf import settings
+from django.http import Http404
 from django.utils import timezone
 from datetime import date, datetime, timedelta
 from dateutil.relativedelta import relativedelta
@@ -65,26 +67,13 @@ def _cache_delete_safe(key):
         return False
 
 
-INCIDENTS_CACHE_VERSION_KEY = 'mo:incidents_cache_ver'
-
-
-def _bump_incidents_cache_version():
-    """Làm hết hạn cache list/dashboard sự cố sau khi đổi trạng thái."""
-    try:
-        try:
-            cache.incr(INCIDENTS_CACHE_VERSION_KEY)
-        except Exception:
-            cache.set(INCIDENTS_CACHE_VERSION_KEY, int(timezone.now().timestamp()), timeout=None)
-        return True
-    except Exception:
-        return False
-
-
-def _incidents_cache_version():
-    try:
-        return int(cache.get(INCIDENTS_CACHE_VERSION_KEY) or 0)
-    except Exception:
-        return 0
+from app.services.list_cache import (  # noqa: E402
+    INCIDENTS_CACHE_VERSION_KEY,
+    bump_incidents_cache_version as _bump_incidents_cache_version,
+    incidents_cache_version as _incidents_cache_version,
+    repairs_cache_version as _repairs_cache_version,
+    maintenance_history_cache_version as _maintenance_history_cache_version,
+)
 
 
 DASHBOARD_SCHEDULE_CACHE_VERSION_KEY = 'mo:dashboard_schedule_ver'
@@ -1551,18 +1540,16 @@ def _plan_item_in_contract_period(plan_item, contract_start, contract_end, allow
 
 
 def _get_from_schedules_cache_version():
-    try:
-        return int(cache.get('mo:from_schedules:ver') or 0)
-    except Exception:
-        return 0
+    from app.services.list_cache import from_schedules_cache_version
+
+    return from_schedules_cache_version()
 
 
 def _bump_from_schedules_cache_version():
     """Xóa cache đợt bảo trì sau khi Task/PlanItem thay đổi."""
-    try:
-        cache.set('mo:from_schedules:ver', _get_from_schedules_cache_version() + 1, timeout=None)
-    except Exception:
-        pass
+    from app.services.list_cache import bump_from_schedules_cache_version
+
+    bump_from_schedules_cache_version()
 
 
 from .models import (
@@ -1595,7 +1582,10 @@ from .mixins.project_access import (
     ProjectViewSetAccessMixin,
     project_edit_required,
 )
-from .permissions import IsAdminUser, IsAdminOrReadOnly, IsAdminOrManager, IsAdminOrManagerOrReadOnly, IsAdminOrManagerOrHREmployees, IsAdminOrRolesReadForHR, user_can_manage_hr_employees
+from .permissions import IsAdminUser, IsAdminOrReadOnly, IsAdminOrManager, IsAdminOrManagerOrReadOnly, IsAdminOrManagerOrHREmployees, IsAdminOrRolesReadForHR, user_can_manage_hr_employees, ModuleWritePermission, CanViewSystemLog
+
+# Kế hoạch bảo trì được ghi từ trang Kế hoạch, Biên bản và Điều phối bảo trì
+MAINTENANCE_PLAN_WRITE_MODULES = ('maintenance_plans', 'maintenance_reports', 'assignments_maintenance')
 from .overtime_utils import request_updates_overtime_fields, assert_can_manage_overtime
 from .constants import UserRole, Status, IncidentStatus, RepairStatus, WarrantyStatus
 from .services import UserService
@@ -2024,7 +2014,8 @@ class BuildingViewSet(viewsets.ModelViewSet):
         ),
     )
     serializer_class = BuildingSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('buildings', 'maintenance_plans')
     filterset_fields = ['organization', 'parent', 'building_type', 'status', 'region']
     search_fields = ['name', 'code', 'address']
     pagination_class = LargeResultsPagination
@@ -2855,7 +2846,8 @@ class SystemTypeViewSet(viewsets.ModelViewSet):
 class EquipmentViewSet(viewsets.ModelViewSet):
     queryset = Equipment.objects.select_related('building', 'system_type').order_by('-id')
     serializer_class = EquipmentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('equipment',)
     filterset_fields = ['building', 'system_type', 'status']
     search_fields = ['name', 'model', 'serial_number', 'building__name', 'system_type__name']
     pagination_class = LargeResultsPagination
@@ -2935,7 +2927,8 @@ class MaintenanceScheduleViewSet(viewsets.ModelViewSet):
         'system_type'
     )
     serializer_class = MaintenanceScheduleSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = MAINTENANCE_PLAN_WRITE_MODULES
     filterset_fields = ['building', 'system_type', 'status']
     pagination_class = LargeResultsPagination
 
@@ -3181,7 +3174,8 @@ class MaintenanceScheduleViewSet(viewsets.ModelViewSet):
 class MaintenanceLogViewSet(viewsets.ModelViewSet):
     queryset = MaintenanceLog.objects.select_related('schedule', 'user', 'equipment')
     serializer_class = MaintenanceLogSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('maintenance_history', 'maintenance_reports')
     filterset_fields = ['schedule', 'user', 'status']
     search_fields = ['work_description', 'notes']
 
@@ -3211,7 +3205,8 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         ),
     )
     serializer_class = IncidentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('incidents', 'assignments_incidents')
     parser_classes = (JSONParser, MultiPartParser, FormParser)
     filterset_fields = ['building', 'system_type', 'status', 'priority', 'leader']
     # Từ khóa: mã SC, công trình, người phụ trách, nhân viên
@@ -3437,13 +3432,15 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             except Exception:
                 pass
 
+        if request_updates_overtime_fields(data):
+            assert_can_manage_overtime(request.user)
+
         serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
-        incident = serializer.save()
-
-        # Create equipment associations
-        if equipment_ids:
-            for equipment_id in equipment_ids:
+        from django.db import transaction
+        with transaction.atomic():
+            incident = serializer.save()
+            for equipment_id in equipment_ids or []:
                 IncidentEquipment.objects.get_or_create(
                     incident=incident,
                     equipment_id=equipment_id
@@ -3456,38 +3453,33 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         """Update incident and equipment associations"""
         from app.services.incident_site_resolve import apply_incident_site_building
 
+        from django.db import transaction
+        from app.services.technician_work_access import pin_technician_leader
+
+        instance = self.get_object()
+        data = pin_technician_leader(dict(request.data), request.user, 'leader')
+        equipment_ids = data.pop('equipment_ids', None)
         try:
-            from app.services.technician_work_access import pin_technician_leader
-            instance = self.get_object()
-            data = pin_technician_leader(dict(request.data), request.user, 'leader')
-            equipment_ids = data.pop('equipment_ids', None)
-            try:
-                data = apply_incident_site_building(data)
-            except ValueError as exc:
-                return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
-            
-            serializer = self.get_serializer(instance, data=data, partial=True)
-            serializer.is_valid(raise_exception=True)
+            data = apply_incident_site_building(data)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        if request_updates_overtime_fields(data):
+            assert_can_manage_overtime(request.user)
+
+        # Lỗi nhập liệu → 400 (DRF); lỗi khác để api_exception_handler ghi log, không lộ chi tiết
+        serializer = self.get_serializer(instance, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
             incident = serializer.save()
-            
-            # Update equipment associations if provided
             if equipment_ids is not None:
-                # Delete existing equipment associations
                 IncidentEquipment.objects.filter(incident=incident).delete()
-                
-                # Create new equipment associations
-                if equipment_ids:
-                    for equipment_id in equipment_ids:
-                        IncidentEquipment.objects.create(
-                            incident=incident,
-                            equipment_id=equipment_id
-                        )
-            
-            return Response(serializer.data)
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            return Response({'detail': str(e)}, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+                IncidentEquipment.objects.bulk_create([
+                    IncidentEquipment(incident=incident, equipment_id=equipment_id)
+                    for equipment_id in equipment_ids
+                ])
+
+        return Response(serializer.data)
 
     @action(detail=True, methods=['post'])
     def assign(self, request, pk=None):
@@ -3556,16 +3548,15 @@ class IncidentViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 'completed_at': assignment.completed_at.isoformat() if assignment.completed_at else None,
                 'work_done': assignment.work_done,
             }, status=http_status.HTTP_201_CREATED)
-                
-        except Exception as e:
-            import traceback
-            error_trace = traceback.format_exc()
-            print(f"ERROR in assign: {str(e)}")
-            print(error_trace)
-            return Response({
-                'detail': str(e),
-                'error_type': type(e).__name__
-            }, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        except Http404:
+            raise
+        except Exception:
+            logger.exception('Incident assign failed: incident=%s', pk)
+            return Response(
+                {'detail': 'Không phân công được sự cố. Vui lòng thử lại.'},
+                status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
     @action(detail=True, methods=['post'], url_path='assign-work')
     def assign_work(self, request, pk=None):
@@ -3855,7 +3846,8 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         'created_by', 'linked_incident', 'linked_maintenance', 'leader',
     ).prefetch_related('daily_staffing__user').all().order_by('-receive_date', '-created_at')
     serializer_class = RepairSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('repairs', 'repairs_revenue')
     parser_classes = (JSONParser, MultiPartParser, FormParser)
     filterset_fields = ['warranty_status', 'is_chargeable', 'status']
     search_fields = ['model', 'serial_number', 'description', 'equipment_name']
@@ -3882,7 +3874,7 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 full_path = request.get_full_path()
             except Exception:
                 full_path = '/repairs/'
-            cache_key = f"mo:repairs:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
+            cache_key = f"mo:repairs:{request.user.id}:{getattr(request.user, 'role', '')}:v{_repairs_cache_version()}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
             cached = _cache_get_safe(cache_key)
             if cached is not None:
                 return Response(cached)
@@ -4136,7 +4128,39 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
         if repair.warranty_status == 'unknown' and repair.warranty_start_date and repair.warranty_period_months:
             repair.warranty_status = repair.calculate_warranty_status()
             repair.save(update_fields=['warranty_status'])
-    
+        self._apply_staffing_from_request(repair)
+
+    def _apply_staffing_from_request(self, repair):
+        """Phân công theo ngày (days) + đồng bộ assigned_to_ids — dùng cho cả tạo và sửa phiếu."""
+        request_data = self.request.data
+        if 'days' not in request_data and 'assigned_to_ids' not in request_data:
+            return
+        from app.services.repair_daily_staffing import (
+            apply_days_or_seed_from_assigned_ids,
+            parse_days_payload,
+        )
+        days_raw = request_data.get('days') if 'days' in request_data else None
+        if isinstance(days_raw, list) and len(days_raw) == 1 and isinstance(days_raw[0], str):
+            days_raw = days_raw[0]
+        days_payload = parse_days_payload(days_raw) if 'days' in request_data else None
+        assigned_ids = repair.assigned_to_ids if 'assigned_to_ids' in request_data else None
+        apply_days_or_seed_from_assigned_ids(
+            repair,
+            days=days_payload,
+            assigned_ids=assigned_ids,
+            created_by=self.request.user if getattr(self.request.user, 'is_authenticated', False) else None,
+        )
+        repair.refresh_from_db()
+        # Prefetch cũ sẽ lệch sau khi ghi lại daily staffing
+        prefetched = getattr(repair, '_prefetched_objects_cache', None)
+        if isinstance(prefetched, dict):
+            prefetched.pop('daily_staffing', None)
+        try:
+            from app.services.staff_task_service import sync_source
+            sync_source('repair', repair.pk)
+        except Exception:
+            logger.exception('sync staff task after repair staffing')
+
     def perform_update(self, serializer):
         """Handle image deletion when delete flag is sent"""
         if request_updates_overtime_fields(self.request.data):
@@ -4188,33 +4212,7 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
             except Exception as exc:
                 logger.warning('[repair] sync warehouse asset skipped: %s', exc)
 
-        # Phân công theo ngày (days) + đồng bộ assigned_to_ids
-        if 'days' in request_data or 'assigned_to_ids' in request_data:
-            from app.services.repair_daily_staffing import (
-                apply_days_or_seed_from_assigned_ids,
-                parse_days_payload,
-            )
-            days_raw = request_data.get('days') if 'days' in request_data else None
-            if isinstance(days_raw, list) and len(days_raw) == 1 and isinstance(days_raw[0], str):
-                days_raw = days_raw[0]
-            days_payload = parse_days_payload(days_raw) if 'days' in request_data else None
-            assigned_ids = repair.assigned_to_ids if 'assigned_to_ids' in request_data else None
-            apply_days_or_seed_from_assigned_ids(
-                repair,
-                days=days_payload,
-                assigned_ids=assigned_ids,
-                created_by=self.request.user if getattr(self.request.user, 'is_authenticated', False) else None,
-            )
-            repair.refresh_from_db()
-            # Prefetch cũ sẽ lệch sau khi ghi lại daily staffing
-            cache = getattr(repair, '_prefetched_objects_cache', None)
-            if isinstance(cache, dict):
-                cache.pop('daily_staffing', None)
-            try:
-                from app.services.staff_task_service import sync_source
-                sync_source('repair', repair.pk)
-            except Exception:
-                logger.exception('sync staff task after repair staffing')
+        self._apply_staffing_from_request(repair)
 
     @action(detail=True, methods=['get'], url_path=r'image/(?P<field>[^/.]+)')
     def serve_image(self, request, pk=None, field=None):
@@ -4280,6 +4278,16 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 return 'Sửa tại công trình'
             return ''
         
+        assignee_ids = {
+            int(uid)
+            for repair in repairs
+            for uid in (repair.assigned_to_ids or [])
+            if str(uid).isdigit()
+        }
+        assignee_names = dict(
+            User.objects.filter(id__in=assignee_ids).values_list('id', 'full_name')
+        )
+
         for repair in repairs:
             writer.writerow([
                 repair.id,
@@ -4307,7 +4315,11 @@ class RepairViewSet(StrictPaginationMixin, viewsets.ModelViewSet):
                 repair.expected_return_date.strftime('%d/%m/%Y %H:%M') if repair.expected_return_date else '',
                 repair.actual_return_date.strftime('%d/%m/%Y %H:%M') if repair.actual_return_date else '',
                 repair.get_status_display(),
-                (', '.join(u.full_name for u in User.objects.filter(id__in=(repair.assigned_to_ids or [])))) if (repair.assigned_to_ids or []) else '',
+                ', '.join(
+                    assignee_names.get(int(uid)) or ''
+                    for uid in (repair.assigned_to_ids or [])
+                    if str(uid).isdigit()
+                ),
                 repair.linked_incident.title if repair.linked_incident else '',
                 f"MH-{repair.linked_maintenance.id}" if repair.linked_maintenance else '',
                 repair.description or '',
@@ -4340,7 +4352,10 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
         'accepted_by', 'closed_by'
     )
     serializer_class = ProjectSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('projects',)
+    # Ghim / xem trước lịch là thao tác đọc, không cần quyền sửa dự án
+    module_action_map = {'pin': 'view', 'validate_dependencies': 'view', 'schedule_preview': 'view'}
     filterset_fields = ['organization', 'building', 'status', 'converted_to_maintenance', 'converted_to_warranty']
     search_fields = ['name', 'code', 'description', 'building_name', 'address', 'contact_person', 'contact_phone']
 
@@ -5718,7 +5733,8 @@ class ProjectViewSet(ProjectViewSetAccessMixin, viewsets.ModelViewSet):
 class ProjectPhaseViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectPhase.objects.select_related('project').prefetch_related('items')
     serializer_class = ProjectPhaseSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('projects',)
     filterset_fields = ['project', 'status']
     search_fields = ['name', 'description']
 
@@ -5742,7 +5758,8 @@ class ProjectPhaseViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
 class ProjectItemViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectItem.objects.select_related('phase', 'phase__project').prefetch_related('tasks')
     serializer_class = ProjectItemSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('projects',)
     filterset_fields = ['phase', 'status']
     search_fields = ['name', 'description']
 
@@ -5765,7 +5782,8 @@ class ProjectItemViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
 
 class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     serializer_class = ProjectTaskSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('projects',)
     filterset_fields = ['project', 'phase', 'item', 'status', 'priority', 'parent_task']
     search_fields = ['name', 'description']
 
@@ -5917,7 +5935,8 @@ class ProjectTaskViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
 class ProjectTaskDocumentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectTaskDocument.objects.select_related('task', 'uploaded_by', 'task__project')
     serializer_class = ProjectTaskDocumentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('projects',)
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     filterset_fields = ['task', 'doc_type', 'task__project']
 
@@ -5962,7 +5981,8 @@ class ProjectTaskDocumentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSe
 class ProjectFileViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectFile.objects.select_related('project', 'uploaded_by')
     serializer_class = ProjectFileSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('projects',)
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     filterset_fields = ['project']
 
@@ -5998,21 +6018,24 @@ class ProjectFileViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
 class ProjectTaskAssignmentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectTaskAssignment.objects.select_related('task', 'user')
     serializer_class = ProjectTaskAssignmentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('projects',)
     filterset_fields = ['task', 'user', 'status', 'task__project']
 
 
 class ProjectAssignmentViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectAssignment.objects.select_related('project', 'user')
     serializer_class = ProjectAssignmentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('projects',)
     filterset_fields = ['project', 'user', 'status']
 
 
 class ProjectScheduleDependencyViewSet(ProjectRelatedAccessMixin, viewsets.ModelViewSet):
     queryset = ProjectScheduleDependency.objects.select_related('project')
     serializer_class = ProjectScheduleDependencySerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('projects',)
     filterset_fields = ['project', 'predecessor_type', 'successor_type']
 
     def perform_create(self, serializer):
@@ -6029,7 +6052,8 @@ class ProjectAcceptanceViewSet(viewsets.ReadOnlyModelViewSet):
 class UserBuildingAssignmentViewSet(viewsets.ModelViewSet):
     queryset = UserBuildingAssignment.objects.select_related('user', 'building')
     serializer_class = UserBuildingAssignmentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('assignments_maintenance', 'buildings')
     filterset_fields = ['user', 'building', 'status']
 
     @action(detail=False, methods=['get'], url_path='buildings/(?P<building_id>[^/.]+)/personnel')
@@ -6074,6 +6098,48 @@ class UserBuildingAssignmentViewSet(viewsets.ModelViewSet):
         })
 
 
+def _first_error_message(detail):
+    """ValidationError.detail (dict / list / str) → một câu thông báo đọc được cho người dùng."""
+    if isinstance(detail, dict):
+        for value in detail.values():
+            return _first_error_message(value)
+        return 'Dữ liệu không hợp lệ'
+    if isinstance(detail, (list, tuple)):
+        return _first_error_message(detail[0]) if detail else 'Dữ liệu không hợp lệ'
+    return str(detail)
+
+
+def _delete_maintenance_personnel_task(instance):
+    """
+    Xóa công việc (Điều phối bảo trì / Lịch sử bảo trì) — dùng chung để kế hoạch không lệch:
+    phân công bảo trì → reset ĐÚNG đợt tương ứng về 'planned' (giữ ngay_du_kien), các đợt khác giữ nguyên.
+    """
+    if instance.work_type == 'maintenance' and instance.building and instance.system_type and instance.so_thu_tu_dot:
+        try:
+            schedule = _resolve_maintenance_schedule_for_task(
+                instance.building, instance.system_type, instance.execution_date, None
+            )
+            plan = getattr(schedule, 'plan', None) if schedule else None
+            if plan:
+                plan_item = MaintenancePlanItem.objects.filter(
+                    plan=plan,
+                    so_thu_tu_dot=instance.so_thu_tu_dot
+                ).first()
+                if plan_item:
+                    plan_item.trang_thai = 'planned'
+                    plan_item.ngay_thuc_hien = None
+                    plan_item.save()
+                    logger.info(
+                        '[DELETE] Reset MaintenancePlanItem: plan=%s, dot=%s, trang_thai=planned',
+                        plan.id, instance.so_thu_tu_dot,
+                    )
+        except Exception:
+            logger.exception('Error resetting MaintenancePlanItem on delete')
+        _bump_from_schedules_cache_version()
+
+    instance.delete()
+
+
 class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
     queryset = PersonnelTask.objects.select_related(
         'building', 'building__parent', 'building__parent__parent', 'leader', 'system_type', 'incident'
@@ -6081,7 +6147,8 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         'assignments__user', 'work_logs', 'daily_staffing__user'
     )
     serializer_class = PersonnelTaskSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('assignments_maintenance', 'maintenance_plans')
     parser_classes = (JSONParser, MultiPartParser, FormParser)
     pagination_class = PersonnelTaskPagination
     # status xử lý thủ công: in_progress gồm cả legacy `active`
@@ -7049,18 +7116,11 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         from django.db import transaction
         
         logger = logging.getLogger(__name__)
-        logger.info(f'[UPDATE] ===== METHOD CALLED =====')
-        logger.info(f'[UPDATE] Request data: {request.data}')
-        
-        try:
-            instance = self.get_object()
-            logger.info(f'[UPDATE] Instance before update: id={instance.id}, work_type={instance.work_type}, building_id={instance.building_id}, system_type_id={instance.system_type_id}, status={instance.status}')
-        except Exception as e:
-            logger.error(f'[UPDATE] Error getting object: {str(e)}')
-            return Response(
-                {'detail': f'Không tìm thấy công việc: {str(e)}'}, 
-                status=http_status.HTTP_404_NOT_FOUND
-            )
+        logger.debug('[UPDATE] Request keys: %s', list(request.data.keys()) if request.data else [])
+
+        # get_object: 404 / 403 do DRF trả đúng mã, không bọc thành lỗi khác
+        instance = self.get_object()
+        logger.info(f'[UPDATE] Instance before update: id={instance.id}, work_type={instance.work_type}, building_id={instance.building_id}, system_type_id={instance.system_type_id}, status={instance.status}')
         
         from app.services.technician_work_access import pin_technician_leader
         data = pin_technician_leader(dict(request.data) if request.data else {}, request.user, 'leader')
@@ -7413,75 +7473,31 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
                 return Response(response_data)
                 
         except ValidationError as e:
-            logger.error(f'[UPDATE] ValidationError in update: {str(e)}')
+            logger.warning('[UPDATE] ValidationError in update: %s', e.detail)
             return Response(
-                {'detail': str(e), 'errors': e.detail if hasattr(e, 'detail') else str(e)},
+                {'detail': _first_error_message(e.detail), 'errors': e.detail},
                 status=http_status.HTTP_400_BAD_REQUEST
             )
-        except Exception as e:
-            import traceback
-            error_trace = traceback.format_exc()
-            logger.error(f'[UPDATE] ===== ERROR IN UPDATE =====')
-            logger.error(f'[UPDATE] Exception: {str(e)}')
-            logger.error(f'[UPDATE] Traceback: {error_trace}')
+        except APIException:
+            # PermissionDenied / NotFound… giữ đúng mã HTTP thay vì biến thành 500
+            raise
+        except Exception:
+            logger.exception('[UPDATE] PersonnelTask update failed')
             return Response(
-                {
-                    'detail': f'Lỗi khi cập nhật công việc: {str(e)}',
-                    'error_type': type(e).__name__
-                },
+                {'detail': 'Lỗi khi cập nhật công việc. Vui lòng thử lại hoặc liên hệ quản trị viên.'},
                 status=http_status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
     def perform_destroy(self, instance):
         """Override destroy để reset MaintenancePlanItem khi xóa phân công"""
-        import logging
-        logger = logging.getLogger(__name__)
-        
-        # Nếu là phân công bảo trì, reset MaintenancePlanItem
-        if instance.work_type == 'maintenance' and instance.building and instance.system_type and instance.so_thu_tu_dot:
-            try:
-                schedule = _resolve_maintenance_schedule_for_task(
-                    instance.building, instance.system_type, instance.execution_date, None
-                )
-                
-                if schedule:
-                    plan = getattr(schedule, 'plan', None)
-                    
-                    if plan:
-                        # Tìm MaintenancePlanItem tương ứng
-                        plan_item = MaintenancePlanItem.objects.filter(
-                            plan=plan,
-                            so_thu_tu_dot=instance.so_thu_tu_dot
-                        ).first()
-                        
-                        if plan_item:
-                            # QUAN TRỌNG: CHỈ reset đúng đợt được xóa về 'planned'
-                            # KHÔNG cập nhật các đợt khác
-                            plan_item.trang_thai = 'planned'
-                            plan_item.ngay_thuc_hien = None
-                            
-                            # Giữ nguyên ngày dự kiến (ngay_du_kien) - không tính lại
-                            # Ngày dự kiến đã được set từ trước và không nên thay đổi khi xóa task
-                            
-                            plan_item.save()
-                            logger.info(f'[DELETE] Reset MaintenancePlanItem: plan={plan.id}, dot={instance.so_thu_tu_dot}, trang_thai=planned')
-                            
-                            # KHÔNG cập nhật các đợt tiếp theo để tránh ảnh hưởng đến các đợt khác
-                            # Mỗi đợt chỉ được cập nhật khi có task tương ứng được tạo/cập nhật/xóa
-            except Exception as e:
-                logger.error(f'Error resetting MaintenancePlanItem on delete: {str(e)}')
-                import traceback
-                logger.error(traceback.format_exc())
-            _bump_from_schedules_cache_version()
-        
-        # Xóa task
-        instance.delete()
+        _delete_maintenance_personnel_task(instance)
 
 
 class WorkLogViewSet(viewsets.ModelViewSet):
     queryset = WorkLog.objects.select_related('personnel_task', 'user')
     serializer_class = WorkLogSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('assignments_maintenance',)
     filterset_fields = ['personnel_task', 'user']
     search_fields = ['content']
 
@@ -7492,7 +7508,8 @@ class WorkLogViewSet(viewsets.ModelViewSet):
 class MaintenanceCycleViewSet(viewsets.ModelViewSet):
     queryset = MaintenanceCycle.objects.all()
     serializer_class = MaintenanceCycleSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = MAINTENANCE_PLAN_WRITE_MODULES
     filterset_fields = ['trang_thai', 'so_thang_moi_dot']
     search_fields = ['ten_chu_ky', 'mo_ta_chi_tiet']
 
@@ -7510,7 +7527,8 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         'schedule', 'schedule__building', 'schedule__system_type'
     ).prefetch_related('items').order_by('-id')
     serializer_class = MaintenancePlanSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = MAINTENANCE_PLAN_WRITE_MODULES
     filterset_fields = ['schedule', 'status']
     search_fields = ['schedule__building__name', 'schedule__system_type__name']
 
@@ -7933,11 +7951,10 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         
         return Response(serializer.data, status=http_status.HTTP_201_CREATED)
 
-    @action(detail=False, methods=['get'], url_path='debug-sync', permission_classes=[])
+    @action(detail=False, methods=['get'], url_path='debug-sync', permission_classes=[IsAuthenticated, IsAdminUser])
     def debug_sync(self, request):
         """
-        Endpoint để debug việc đồng bộ giữa PersonnelTask và MaintenancePlanItem
-        Không yêu cầu authentication để dễ debug
+        Endpoint để debug việc đồng bộ giữa PersonnelTask và MaintenancePlanItem — chỉ admin.
         """
         from .models import PersonnelTask, MaintenancePlanItem, MaintenancePlan, MaintenanceSchedule
         
@@ -8232,8 +8249,9 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                     hint = ' Kiểm tra và chạy migrations còn thiếu: python manage.py migrate app'
             elif 'operating_year' in err_str:
                 hint = ' Chạy migration: python manage.py migrate app 0046 (thêm cột operating_year).'
+            # Chi tiết lỗi chỉ ở log; gợi ý migration vẫn trả để admin biết cách khắc phục
             return Response(
-                {'detail': str(e), 'hint': hint},
+                {'detail': 'Không tải được danh sách đợt bảo trì.', 'hint': hint.strip()},
                 status=http_status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -8316,10 +8334,10 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
                 _cache_set_safe(summary_cache_key, summary, timeout=cache_ttl)
             return Response(summary)
 
-        except Exception as e:
+        except Exception:
             logger.exception('from_schedules_dashboard_summary failed')
             return Response(
-                {'detail': str(e)},
+                {'detail': 'Không tải được tổng hợp kế hoạch bảo trì.'},
                 status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
@@ -9524,7 +9542,8 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
 class MaintenancePlanItemViewSet(viewsets.ModelViewSet):
     queryset = MaintenancePlanItem.objects.select_related('plan', 'plan__schedule')
     serializer_class = MaintenancePlanItemSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = MAINTENANCE_PLAN_WRITE_MODULES
     filterset_fields = ['plan', 'trang_thai', 'chu_ky_thang']
     pagination_class = LargeResultsPagination
     
@@ -9577,12 +9596,12 @@ class MaintenancePlanItemViewSet(viewsets.ModelViewSet):
                 ngay_du_kien = self._calculate_ngay_du_kien(plan, so_thu_tu_dot, chu_ky_thang)
             except ValueError as e:
                 return Response({'error': str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
-            except Exception as e:
-                import traceback
-                return Response({
-                    'error': f'Lỗi tính toán ngày dự kiến: {str(e)}',
-                    'traceback': traceback.format_exc()
-                }, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+            except Exception:
+                logger.exception('Tính ngày dự kiến thất bại: plan=%s dot=%s', plan.id, so_thu_tu_dot)
+                return Response(
+                    {'error': 'Lỗi tính toán ngày dự kiến.', 'detail': 'Lỗi tính toán ngày dự kiến.'},
+                    status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
         
         # Đảm bảo ngay_du_kien không None và là date object
         if not ngay_du_kien:
@@ -10115,6 +10134,7 @@ class DashboardView(viewsets.ViewSet):
             stats_path = f'/maintenance/history/statistics/?operating_year={operating_year or ""}'
             stats_cache_key = (
                 f"mo:history_stats:{request.user.id}:{getattr(request.user, 'role', '')}:"
+                f"v{_maintenance_history_cache_version()}:"
                 f"{hashlib.md5(stats_path.encode('utf-8')).hexdigest()}"
             )
             cached_stats = _cache_get_safe(stats_cache_key)
@@ -10195,8 +10215,17 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
     Lấy dữ liệu từ PersonnelTask với work_type='maintenance'
     (bỏ qua các task được tạo từ trang Kế hoạch thực hiện – from_execution_plan=True)
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('maintenance_history',)
     pagination_class = LargeResultsPagination
+
+    def _scoped_tasks(self):
+        """Lịch sử bảo trì trong phạm vi user (kỹ thuật viên chỉ thấy việc của mình)."""
+        queryset = PersonnelTask.objects.filter(work_type='maintenance', from_execution_plan=False)
+        if self.request.user.role == 'technician':
+            from app.services.staff_task_service import maintenance_tasks_for_user
+            queryset = maintenance_tasks_for_user(queryset, self.request.user)
+        return queryset
     
     def list(self, request, *args, **kwargs):
         """
@@ -10210,7 +10239,7 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
                 full_path = request.get_full_path()
             except Exception:
                 full_path = '/maintenance/history/'
-            cache_key = f"mo:history_list:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
+            cache_key = f"mo:history_list:{request.user.id}:{getattr(request.user, 'role', '')}:v{_maintenance_history_cache_version()}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
             cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(os.getenv('CACHE_HISTORY_LIST_TTL', '60'))
             if cache_ttl > 0:
                 cached = _cache_get_safe(cache_key)
@@ -10221,20 +10250,11 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
         
         try:
             # Lấy tất cả PersonnelTask với work_type='maintenance'
-            queryset = PersonnelTask.objects.filter(
-                work_type='maintenance',
-                from_execution_plan=False
-            ).select_related(
+            queryset = self._scoped_tasks().select_related(
                 'building', 'building__parent', 'system_type', 'leader'
             ).prefetch_related(
                 'assignments__user'
             ).order_by('-execution_date')
-            
-            # Filter theo role
-            user = request.user
-            if user.role == 'technician':
-                from app.services.staff_task_service import maintenance_tasks_for_user
-                queryset = maintenance_tasks_for_user(queryset, user)
             
             # Filter theo category_id (thông qua building)
             category_id = request.query_params.get('category_id')
@@ -10440,16 +10460,15 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             return Response(response_data)
         except Exception as e:
             logger.error(f'[MaintenanceHistoryViewSet.list] Error: {e}', exc_info=True)
-            return Response({'error': str(e)}, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response(
+                {'detail': 'Không tải được lịch sử bảo trì.'},
+                status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
     
     def retrieve(self, request, pk=None):
         """Lấy chi tiết một lịch sử bảo trì"""
         try:
-            task = PersonnelTask.objects.filter(
-                id=pk,
-                work_type='maintenance',
-                from_execution_plan=False
-            ).select_related(
+            task = self._scoped_tasks().filter(id=pk).select_related(
                 'building', 'building__parent', 'system_type', 'leader'
             ).prefetch_related(
                 'assignments__user',
@@ -10462,7 +10481,7 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             
             # Tìm zone
             zone_name = None
-            if task.building.parent:
+            if task.building and task.building.parent:
                 if task.building.parent.building_type == 'zone':
                     zone_name = task.building.parent.name
                 else:
@@ -10566,31 +10585,28 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             }
             
             return Response(data)
-        except Exception as e:
-            return Response({'error': str(e)}, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+        except Exception:
+            logger.exception('MaintenanceHistory retrieve failed: id=%s', pk)
+            return Response(
+                {'detail': 'Không tải được chi tiết lịch sử bảo trì.'},
+                status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
     
     def destroy(self, request, pk=None):
         """
-        Xóa lịch sử bảo trì (xóa PersonnelTask tương ứng)
+        Xóa lịch sử bảo trì (xóa PersonnelTask tương ứng + reset đợt trong kế hoạch)
         """
-        try:
-            task = PersonnelTask.objects.filter(
-                id=pk,
-                work_type='maintenance'
-            ).first()
-            
-            if not task:
-                return Response({'error': 'Not found'}, status=http_status.HTTP_404_NOT_FOUND)
-            
-            # Xóa MaintenanceHistory nếu có
+        from django.db import transaction
+
+        task = self._scoped_tasks().filter(id=pk).first()
+        if not task:
+            return Response({'detail': 'Không tìm thấy lịch sử bảo trì'}, status=http_status.HTTP_404_NOT_FOUND)
+
+        with transaction.atomic():
             MaintenanceHistory.objects.filter(personnel_task_id=task.id).delete()
-            
-            # Xóa PersonnelTask
-            task.delete()
-            
-            return Response({'message': 'Đã xóa lịch sử bảo trì thành công'}, status=http_status.HTTP_200_OK)
-        except Exception as e:
-            return Response({'error': str(e)}, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+            _delete_maintenance_personnel_task(task)
+
+        return Response({'message': 'Đã xóa lịch sử bảo trì thành công'}, status=http_status.HTTP_200_OK)
     
     @action(detail=False, methods=['get'])
     def statistics(self, request):
@@ -10602,7 +10618,7 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             full_path = request.get_full_path()
         except Exception:
             full_path = '/maintenance/history/statistics/'
-        cache_key = f"mo:history_stats:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
+        cache_key = f"mo:history_stats:{request.user.id}:{getattr(request.user, 'role', '')}:v{_maintenance_history_cache_version()}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
         cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(os.getenv('CACHE_HISTORY_STATS_TTL', '30'))
         if cache_ttl > 0:
             cached = _cache_get_safe(cache_key)
@@ -10731,7 +10747,8 @@ class MaintenanceReportViewSet(viewsets.ModelViewSet):
     Import file PDF hoặc ảnh, quản lý theo Danh Mục -> Khu Vực -> Công Trình -> Hệ Thống -> Đợt.
     """
     serializer_class = MaintenanceReportSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('maintenance_reports',)
     pagination_class = LargeResultsPagination
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     http_method_names = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options']
@@ -11173,7 +11190,8 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         *_construction_work_order_by()
     )
     serializer_class = ConstructionWorkSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('assignments_construction',)
     pagination_class = LargeResultsPagination
     search_fields = ['name', 'building_name', 'system', 'description', 'address', 'contact_person', 'contact_phone']
     # `employee` xử lý thủ công trong get_queryset (FK + employee_ids + assignments + staffing)
@@ -11710,7 +11728,8 @@ class ConstructionWorkFileViewSet(viewsets.ModelViewSet):
     """API tài liệu đính kèm Hạng mục nhỏ."""
     queryset = ConstructionWorkFile.objects.select_related('construction_work', 'uploaded_by')
     serializer_class = ConstructionWorkFileSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('assignments_construction',)
     parser_classes = [MultiPartParser, FormParser, JSONParser]
     filterset_fields = ['construction_work']
 
@@ -11772,7 +11791,8 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
     """
     queryset = WarrantyProject.objects.select_related('leader').order_by('-start_date', '-created_at')
     serializer_class = WarrantyProjectSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ModuleWritePermission]
+    write_modules = ('maintenance_warranty',)
     search_fields = ['code', 'name', 'address', 'content', 'contact_person', 'contact_phone']
     filterset_fields = ['warranty_months']
 
@@ -11861,13 +11881,19 @@ class WarrantyProjectViewSet(viewsets.ModelViewSet):
         return response
 
 
-class LoginHistoryViewSet(viewsets.ModelViewSet):
+class LoginHistoryViewSet(viewsets.ReadOnlyModelViewSet):
     """
-    ViewSet for managing login history
+    Lịch sử đăng nhập — chỉ người có quyền xem nhật ký hệ thống.
+    Ghi nhận đăng xuất (record-logout) chỉ cho phiên của chính mình.
     """
     queryset = LoginHistory.objects.all()
     serializer_class = LoginHistorySerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, CanViewSystemLog]
+
+    def get_permissions(self):
+        if self.action == 'record_logout':
+            return [IsAuthenticated()]
+        return super().get_permissions()
     filterset_fields = ['user', 'login_time', 'logout_time']
     search_fields = ['user__username', 'user__full_name', 'ip_address']
     
@@ -11920,15 +11946,11 @@ class LoginHistoryViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['patch'], url_path='record-logout')
     def record_logout(self, request):
         """
-        Record logout time for the most recent login session without logout_time
+        Record logout time for the most recent login session without logout_time.
+        Luôn dùng user đang đăng nhập — bỏ qua user_id gửi lên (không đóng phiên của người khác).
         """
-        user_id = request.data.get('user_id')
-        if not user_id:
-            return Response(
-                {'detail': 'user_id is required'},
-                status=http_status.HTTP_400_BAD_REQUEST
-            )
-        
+        user_id = request.user.id
+
         try:
             # Find the most recent login history without logout_time for this user
             login_history = LoginHistory.objects.filter(
@@ -11947,8 +11969,9 @@ class LoginHistoryViewSet(viewsets.ModelViewSet):
                     status=http_status.HTTP_404_NOT_FOUND
                 )
         except Exception as e:
+            logger.exception('record_logout failed: %s', e)
             return Response(
-                {'detail': str(e)},
+                {'detail': 'Không ghi nhận được đăng xuất.'},
                 status=http_status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -11959,7 +11982,7 @@ class SystemLogViewSet(viewsets.ReadOnlyModelViewSet):
     """
     queryset = SystemLog.objects.select_related('user').all()
     serializer_class = SystemLogSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, CanViewSystemLog]
     filterset_fields = ['action', 'task_type', 'user', 'created_at']
     search_fields = ['task_name', 'user_name', 'description']
     

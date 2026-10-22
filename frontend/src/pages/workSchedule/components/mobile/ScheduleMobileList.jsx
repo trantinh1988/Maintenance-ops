@@ -31,6 +31,7 @@ const ScheduleMobileList = ({
   loading = false,
   onView,
   onEdit,
+  canEditRecord,
 }) => {
   if (!loading && !items.length) {
     return <Empty description="Không có dữ liệu báo cáo" image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -56,7 +57,7 @@ const ScheduleMobileList = ({
                 <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => onView?.(record)}>
                   Chi tiết
                 </Button>
-                {onEdit && (
+                {onEdit && (!canEditRecord || canEditRecord(record)) && (
                   <Button type="text" size="small" icon={<EditOutlined />} onClick={() => onEdit(record)}>
                     NV
                   </Button>

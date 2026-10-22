@@ -266,6 +266,8 @@ def assign_incident_work(
 
     start = parse_execution_datetime(execution_start, default_now=True)
     end = parse_execution_datetime(execution_end, default_now=False) if execution_end else None
+    if end is not None and start is not None and end < start:
+        raise ValidationError({'execution_end': 'Thời gian kết thúc phải sau thời gian bắt đầu'})
     # Nhân viên = pool từ lưới ngày (có thể gồm cả Người phụ trách nếu họ cũng đi thực hiện)
     pool = normalize_user_ids(user_ids)
     # Bổ sung NV từ days — phòng payload chỉ gửi days
@@ -420,6 +422,9 @@ def complete_incident_work(
         end_dt = parse_execution_datetime(execution_end, default_now=False)
     elif set_execution_end_now:
         end_dt = now
+    # Chỉ chặn giờ do người dùng nhập — "xác nhận nhanh" (now) có thể sớm hơn lịch dự kiến
+    if execution_end is not None and end_dt is not None and incident.execution_start and end_dt < incident.execution_start:
+        raise ValidationError({'execution_end': 'Thời gian kết thúc phải sau thời gian bắt đầu'})
     if end_dt is not None:
         incident.execution_end = end_dt
         update_fields.append('execution_end')
