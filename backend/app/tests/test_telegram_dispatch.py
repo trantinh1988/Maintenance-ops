@@ -1,5 +1,5 @@
 """Gửi Telegram theo lưới phân công: gom theo ngày, không gửi trùng, sự cố gửi ngay."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -15,7 +15,11 @@ from app.models import (
     User,
 )
 from app.services.telegram_service import (
+    _assigned_span,
+    _format_date_ranges,
     _start_code,
+    _upcoming_work_date,
+    apply_settings,
     format_digest,
     notify_staffing_delta,
     send_digest_for_date,
@@ -82,7 +86,7 @@ class TelegramDispatchTests(TestCase):
         self.assertEqual(result['sent'], 2)
         texts = [call.args[2] for call in send_text.call_args_list]
         joined = '\n'.join(texts)
-        self.assertIn('Chung cư ABC', joined)
+        self.assertIn('Chung cư ABC — Sơn cửa', joined)
         self.assertIn('Hạng mục nhỏ', joined)
         self.assertIn('Sơn lại cửa sảnh', joined)
         self.assertIn('https://baotri.example/tasks?', joined)
@@ -113,6 +117,7 @@ class TelegramDispatchTests(TestCase):
         send_text.assert_called_once()
         self.assertEqual(send_text.call_args.args[1], self.worker.telegram_chat_id)
         self.assertIn('Lịch phân công đã đổi', send_text.call_args.args[2])
+        self.assertIn('Hạng mục nhỏ — Chung cư ABC — Sơn cửa', send_text.call_args.args[2])
         self.assertEqual(
             TelegramMessageLog.objects.filter(kind=TelegramMessageLog.KIND_CHANGE, status='sent').count(),
             1,
@@ -184,9 +189,44 @@ class TelegramDispatchTests(TestCase):
         self.assertIn('>Mở việc</a>', by_chat[333])
 
     @patch('app.services.telegram_service.send_text')
-    def test_new_assignment_waits_for_scheduled_send(self, send_text):
+    def test_new_construction_repair_project_send_immediately(self, send_text):
         notify_staffing_delta('construction', self.work.id, {}, None)
-        send_text.assert_not_called()
+        chats = [call.args[1] for call in send_text.call_args_list]
+        self.assertIn(self.worker.telegram_chat_id, chats)
+        self.assertIn(self.leader.telegram_chat_id, chats)
+        worker_text = next(call.args[2] for call in send_text.call_args_list if call.args[1] == self.worker.telegram_chat_id)
+        self.assertIn('Hạng mục nhỏ', worker_text)
+        self.assertIn('Chung cư ABC — Sơn cửa', worker_text)
+
+    @patch('app.services.telegram_service.send_text')
+    def test_adding_days_keeps_job_details_and_collapses_the_range(self, send_text):
+        for offset in (1, 2, 3):
+            ConstructionWorkDailyStaffing.objects.create(
+                construction_work=self.work,
+                user=self.worker,
+                work_date=self.day + timedelta(days=offset),
+                shift='full',
+            )
+        notify_staffing_delta(
+            'construction',
+            self.work.id,
+            {self.worker.id: {self.day.isoformat(): 'full'}},
+            self.leader.id,
+        )
+        text = next(call.args[2] for call in send_text.call_args_list if call.args[1] == self.worker.telegram_chat_id)
+        self.assertIn('Hạng mục nhỏ — Chung cư ABC — Sơn cửa', text)
+        self.assertIn('Ngày thực hiện: Từ ngày 22/10/2026-24/10/2026', text)
+        self.assertNotIn('21/10/2026', text)
+        self.assertNotIn('Lịch phân công đã đổi', text)
+
+    def test_changing_send_time_clears_the_stamp_so_the_new_hour_sends(self):
+        today = timezone.localdate()
+        tomorrow = today + timedelta(days=1)
+        for day in (today, tomorrow):
+            TelegramDigestStamp.objects.create(user=self.worker, work_date=day, fingerprint='same-day')
+        apply_settings(self.settings, {'send_time': '23:59'})
+        target = _upcoming_work_date(TelegramSettings.objects.get(pk=1))
+        self.assertFalse(TelegramDigestStamp.objects.filter(user=self.worker, work_date=target).exists())
 
     def test_start_code_and_digest_text(self):
         self.assertEqual(_start_code('/start abc123'), 'abc123')
@@ -229,3 +269,23 @@ class TelegramDispatchTests(TestCase):
         self.assertIn('🚨 Sự cố — BAT', incident)
         self.assertIn('⚙️ Hệ thống: Báo cháy', incident)
         self.assertNotIn('Đợt', incident)
+        span = {f'2026-10-{day:02d}': 'full' for day in range(22, 28)}
+        self.assertEqual(
+            _format_date_ranges(span, with_shift=False),
+            'Từ ngày 22/10/2026-27/10/2026',
+        )
+        old = {'2026-10-07': 'full', '2026-10-08': 'full', '2026-10-25': 'full'}
+        new = {
+            **old,
+            '2026-10-23': 'full',
+            '2026-10-24': 'full',
+        }
+        self.assertEqual(
+            _format_date_ranges(_assigned_span(old, new), with_shift=False),
+            'Từ ngày 23/10/2026-24/10/2026',
+        )
+        long_new = {f'2026-11-{day:02d}': 'full' for day in range(1, 11)}
+        self.assertEqual(
+            _format_date_ranges(_assigned_span({'2026-10-01': 'full'}, {'2026-10-01': 'full', **long_new}), with_shift=False),
+            'Từ ngày 01/11/2026-10/11/2026',
+        )

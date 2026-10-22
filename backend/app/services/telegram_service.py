@@ -170,7 +170,18 @@ def settings_payload(row):
     }
 
 
+def _upcoming_work_date(row):
+    if not row.next_run:
+        return timezone.localdate()
+    day = timezone.localtime(row.next_run).date()
+    if (row.send_target or TelegramSettings.SEND_TODAY) == TelegramSettings.SEND_TOMORROW:
+        return day + timedelta(days=1)
+    return day
+
+
 def apply_settings(row, data):
+    previous_time = row.send_time
+    previous_target = row.send_target
     bool_fields = (
         'is_active', 'notify_maintenance', 'notify_repair', 'notify_incident',
         'notify_construction', 'notify_project', 'notify_lead', 'notify_executor',
@@ -197,7 +208,10 @@ def apply_settings(row, data):
         row.bot_token = str(token).strip()[:128]
         row.bot_ok = False
     row.save()
-    return refresh_next_run(row)
+    row = refresh_next_run(row)
+    if row.send_time != previous_time or (row.send_target or '') != (previous_target or ''):
+        TelegramDigestStamp.objects.filter(work_date=_upcoming_work_date(row)).delete()
+    return row
 
 
 def check_bot(row):
@@ -213,6 +227,14 @@ def check_bot(row):
     row.bot_checked_at = timezone.now()
     row.save(update_fields=['bot_username', 'bot_ok', 'bot_checked_at', 'updated_at'])
     return result
+
+
+def _site_with_code(site, code):
+    site = (site or '').strip()
+    code = (code or '').strip()
+    if site and code and site.casefold() != code.casefold():
+        return f'{site} — {code}'
+    return site or code
 
 
 def _clip(value, limit=220):
@@ -266,17 +288,73 @@ def _lead_path(kind, source_id, project_id=None):
     return '/tasks'
 
 
-def _format_shift_map(shift_map, *, with_shift=True):
-    parts = []
-    for iso in sorted(shift_map):
+def _format_date_ranges(shift_map, *, with_shift=True):
+    """Ngày liền nhau cùng ca gộp thành «Từ ngày dd/mm/yyyy-dd/mm/yyyy»."""
+    parsed = []
+    for iso in sorted(shift_map or {}):
         try:
-            label = date.fromisoformat(iso).strftime('%d/%m/%Y')
+            parsed.append((date.fromisoformat(iso), shift_map[iso] or 'full'))
         except ValueError:
-            label = iso
+            parsed.append((None, shift_map[iso] or 'full', iso))
+    ranges = []
+    for item in parsed:
+        if item[0] is None:
+            ranges.append([None, None, item[1], item[2]])
+            continue
+        day, shift = item
+        if (
+            ranges
+            and ranges[-1][1] is not None
+            and ranges[-1][2] == shift
+            and (day - ranges[-1][1]).days == 1
+        ):
+            ranges[-1][1] = day
+        else:
+            ranges.append([day, day, shift, None])
+    parts = []
+    for start, end, shift, raw in ranges:
+        if raw:
+            label = raw
+        elif start == end:
+            label = start.strftime('%d/%m/%Y')
+        else:
+            label = f'Từ ngày {start.strftime("%d/%m/%Y")}-{end.strftime("%d/%m/%Y")}'
         if with_shift:
-            label = f'{label} ({SHIFT_LABEL.get(shift_map[iso], "Cả ngày")})'
+            label = f'{label} ({SHIFT_LABEL.get(shift, "Cả ngày")})'
         parts.append(label)
     return ', '.join(parts)
+
+
+def _shift_code(value):
+    return value or 'full'
+
+
+def _dates_only_added(old_map, new_map):
+    """Thêm ngày mới, các ngày cũ giữ nguyên ca. Không coi đó là đổi lịch."""
+    if not new_map:
+        return False
+    if not old_map:
+        return True
+    if not set(old_map).issubset(new_map):
+        return False
+    return all(_shift_code(old_map[day]) == _shift_code(new_map[day]) for day in old_map)
+
+
+def _assigned_span(old_map, new_map):
+    """Dự án và hạng mục nhỏ: chỉ ngày vừa giao. Ngày liền nhau gộp đến ngày cuối của lần giao."""
+    new_map = new_map or {}
+    old_map = old_map or {}
+    if not new_map:
+        return {}
+    added = {iso: new_map[iso] for iso in new_map if iso not in old_map}
+    if added:
+        return added
+    changed = {
+        iso: new_map[iso]
+        for iso in new_map
+        if _shift_code(new_map.get(iso)) != _shift_code(old_map.get(iso))
+    }
+    return changed or dict(new_map)
 
 
 def _h(value):
@@ -312,11 +390,13 @@ def _html_message_to_plain(text):
     return html.unescape(plain)
 
 
-def _job_lines(*, kind, site, system='', batch='', description='', shift='', role='', url='', heading='', dates=''):
+def _job_lines(*, kind, site, system='', batch='', description='', shift='', role='', url='', heading='', dates='', note=''):
     icon = KIND_ICON.get(kind, '📌')
     label = KIND_LABEL.get(kind, 'Công việc')
     title = heading or f'{icon} {_h(label)} — {_h(site or "Chưa có công trình")}'
     lines = [title]
+    if note:
+        lines.append(_h(note))
     if dates:
         lines.append(f'📅 Ngày thực hiện: {_h(dates)}')
     system_line = _field('⚙️', 'Hệ thống', system)
@@ -526,10 +606,10 @@ def collect_slots(day, row):
                 'source_id': work.id,
                 'project_id': None,
                 'executor_source_id': work.id,
-                'site': work.building_name or '',
+                'site': _site_with_code(work.building_name, work.name),
                 'system': (work.system or '').strip(),
                 'batch': '',
-                'description': _clip(work.description or work.name),
+                'description': _clip(work.description),
                 'leader_id': work.leader_id,
                 'shifts': bucket['shifts'],
             })
@@ -543,7 +623,9 @@ def collect_slots(day, row):
             task = bucket['row'].task
             project = task.project
             building = getattr(project, 'building', None)
-            site = getattr(building, 'name', '') or (project.building_name or '') or (project.name or '')
+            site_name = getattr(building, 'name', '') or (project.building_name or '') or (project.name or '')
+            site_code = (getattr(building, 'code', None) or '').strip() or (project.code or '').strip()
+            site = _site_with_code(site_name, site_code)
             desc_bits = [task.name or '']
             if task.description:
                 desc_bits.append(task.description)
@@ -846,10 +928,10 @@ def _meta(kind, source_id):
             'source_id': work.id,
             'project_id': None,
             'executor_source_id': work.id,
-            'site': work.building_name or '',
+            'site': _site_with_code(work.building_name, work.name),
             'system': (work.system or '').strip(),
             'batch': '',
-            'description': _clip(work.description or work.name),
+            'description': _clip(work.description),
             'leader_id': work.leader_id,
         }
     if kind == 'project':
@@ -864,12 +946,14 @@ def _meta(kind, source_id):
         desc_bits = [task.name or '']
         if task.description:
             desc_bits.append(task.description)
+        site_name = getattr(building, 'name', '') or (project.building_name or '') or (project.name or '')
+        site_code = (getattr(building, 'code', None) or '').strip() or (project.code or '').strip()
         return {
             'kind': kind,
             'source_id': task.id,
             'project_id': project.id,
             'executor_source_id': project.id,
-            'site': getattr(building, 'name', '') or (project.building_name or '') or (project.name or ''),
+            'site': _site_with_code(site_name, site_code),
             'system': '',
             'batch': '',
             'description': _clip(' · '.join(bit for bit in desc_bits if bit)),
@@ -882,21 +966,21 @@ def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=Fa
     site = meta['site'] or 'Chưa có công trình'
     icon = KIND_ICON.get(meta['kind'], '📌')
     label = KIND_LABEL.get(meta['kind'], 'Công việc')
+    title = f'{icon} {_h(label)} — {_h(site)}'
+    note = ''
     shift = ''
     if removed:
-        head = 'Bạn đã được rút khỏi phân công.'
+        note = 'Bạn đã được rút khỏi phân công.'
         dates = 'Đã rút khỏi lịch'
-    elif changed:
-        head = 'Lịch phân công đã đổi.'
-        dates = _format_shift_map(shift_map) or '—'
     else:
-        head = f'{icon} {_h(label)} — {_h(site)}'
         values = {shift_map[key] for key in shift_map} if shift_map else set()
         if len(values) == 1:
             shift = next(iter(values))
-            dates = _format_shift_map(shift_map, with_shift=False) or '—'
+            dates = _format_date_ranges(shift_map, with_shift=False) or '—'
         else:
-            dates = _format_shift_map(shift_map) or '—'
+            dates = _format_date_ranges(shift_map) or '—'
+        if changed:
+            note = 'Lịch phân công đã đổi.'
     path = _lead_path(meta['kind'], meta['source_id'], meta.get('project_id')) if role == 'lead' else _executor_path(
         meta['kind'], meta['executor_source_id'], timezone.localdate(),
     )
@@ -912,19 +996,10 @@ def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=Fa
         shift=shift,
         role=role,
         url=_abs(row, path),
-        heading=head,
+        heading=title,
         dates=dates,
+        note=note,
     ))
-
-
-def _stamp_user_days(row, user_id, dates):
-    for iso in dates:
-        try:
-            day = date.fromisoformat(iso)
-        except ValueError:
-            continue
-        items = items_for_user(collect_slots(day, row), user_id, row, day)
-        _remember(user_id, day, items)
 
 
 def notify_staffing_delta(kind, source_id, before, actor_id):
@@ -975,16 +1050,21 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
                 continue
             text = _message_for_person(meta, row, role='executor', shift_map={}, removed=True)
             kind_log = TelegramMessageLog.KIND_REMOVAL
-        elif kind == 'incident' and row.incident_immediate and row.notify_executor:
+        elif row.notify_executor and (
+            (kind == 'incident' and row.incident_immediate)
+            or (kind in ('repair', 'construction', 'project') and _dates_only_added(old_map, new_map))
+        ):
+            shown = _assigned_span(old_map, new_map) if kind in ('project', 'construction') else new_map
             text = _message_for_person(
                 meta, row,
                 role=role_for(uid, new_map),
-                shift_map=new_map,
-                changed=bool(old_map),
+                shift_map=shown,
+                changed=not _dates_only_added(old_map, new_map),
             )
             kind_log = TelegramMessageLog.KIND_IMMEDIATE if not old_map else TelegramMessageLog.KIND_CHANGE
         elif old_map and row.notify_on_change and row.notify_executor:
-            text = _message_for_person(meta, row, role=role_for(uid, new_map), shift_map=new_map, changed=True)
+            shown = _assigned_span(old_map, new_map) if kind in ('project', 'construction') else new_map
+            text = _message_for_person(meta, row, role=role_for(uid, new_map), shift_map=shown, changed=True)
             kind_log = TelegramMessageLog.KIND_CHANGE
         else:
             continue
@@ -997,22 +1077,22 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
         ):
             sent += 1
             sent_ids.add(uid)
-            _stamp_user_days(row, uid, set(old_map) | set(new_map))
 
     grid_changed = before != after
+    lead_now = kind == 'incident' and row.incident_immediate and grid_changed
+    if kind in ('repair', 'construction', 'project') and grid_changed and not before:
+        lead_now = True
     if (
-        kind == 'incident'
-        and row.incident_immediate
+        lead_now
         and row.notify_lead
         and lead_recipient_id
         and lead_recipient_id != actor_id
         and lead_recipient_id not in sent_ids
-        and grid_changed
     ):
         union = {}
         for shift_map in after.values():
             union.update(shift_map)
-        text = _message_for_person(meta, row, role='lead', shift_map=union, changed=True)
+        text = _message_for_person(meta, row, role='lead', shift_map=union, changed=bool(before))
         if _deliver(
             row, users.get(lead_recipient_id), text,
             kind=TelegramMessageLog.KIND_IMMEDIATE,
@@ -1020,7 +1100,6 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
             source_id=source_id,
         ):
             sent += 1
-            _stamp_user_days(row, lead_recipient_id, set(union))
     return {'sent': sent}
 
 
