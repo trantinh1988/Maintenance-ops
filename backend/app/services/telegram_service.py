@@ -26,6 +26,7 @@ from app.models import (
     TelegramSettings,
     User,
 )
+from app.secret_box import decrypt_secret, encrypt_secret
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ CLOSED_INCIDENT = {'resolved', 'closed'}
 CLOSED_CONSTRUCTION = {'completed', 'cancelled'}
 CLOSED_PROJECT = {'accepted', 'closed', 'cancelled'}
 LOG_KEEP = 2000
+PLAIN_TOKEN = re.compile(r'^\d+:[A-Za-z0-9_-]+$')
 
 
 def snapshot_staffing(queryset):
@@ -83,8 +85,22 @@ def queue_staffing_delta(kind, source_id, before, actor_id):
 
 
 def get_settings():
-    row, _created = TelegramSettings.objects.get_or_create(pk=1)
+    row, created = TelegramSettings.objects.get_or_create(pk=1)
+    if created:
+        # Giá trị mặc định send_time là chuỗi '06:30:00' cho tới khi đọc lại từ DB.
+        row.refresh_from_db()
     return row
+
+
+def bot_token(row):
+    """Token bot đã giải mã. Vẫn đọc được token cũ lưu dạng thô."""
+    raw = (row.bot_token or '').strip()
+    if not raw:
+        return ''
+    plain = decrypt_secret(raw)
+    if plain:
+        return plain.strip()
+    return raw if PLAIN_TOKEN.match(raw) else ''
 
 
 def compute_next_run(row, now=None):
@@ -149,8 +165,8 @@ def settings_payload(row):
     return {
         'is_active': row.is_active,
         'bot_username': row.bot_username or '',
-        'bot_token_set': bool((row.bot_token or '').strip()),
-        'bot_token_masked': mask_token(row.bot_token),
+        'bot_token_set': bool(bot_token(row)),
+        'bot_token_masked': mask_token(bot_token(row)),
         'app_base_url': row.app_base_url or '',
         'send_time': row.send_time.strftime('%H:%M') if row.send_time else '06:30',
         'send_target': row.send_target or TelegramSettings.SEND_TODAY,
@@ -167,6 +183,19 @@ def settings_payload(row):
         'next_run': row.next_run.isoformat() if row.next_run else None,
         'bot_ok': row.bot_ok,
         'bot_checked_at': row.bot_checked_at.isoformat() if row.bot_checked_at else None,
+        'alert_enabled': row.alert_enabled,
+        'alert_user_ids': [int(uid) for uid in (row.alert_user_ids or []) if str(uid).isdigit()],
+        'alert_disk_percent': row.alert_disk_percent,
+        'alert_candidates': [
+            {
+                'id': user.id,
+                'name': user.full_name or user.username,
+                'username': user.telegram_username or '',
+                'role': user.role or '',
+            }
+            for user in User.objects.filter(status='active', telegram_chat_id__isnull=False)
+            .order_by('full_name', 'username')
+        ],
     }
 
 
@@ -185,11 +214,21 @@ def apply_settings(row, data):
     bool_fields = (
         'is_active', 'notify_maintenance', 'notify_repair', 'notify_incident',
         'notify_construction', 'notify_project', 'notify_lead', 'notify_executor',
-        'incident_immediate', 'notify_on_change',
+        'incident_immediate', 'notify_on_change', 'alert_enabled',
     )
     for field in bool_fields:
         if field in data:
             setattr(row, field, bool(data[field]))
+    if 'alert_user_ids' in data:
+        ids = data.get('alert_user_ids') or []
+        if not isinstance(ids, list):
+            raise ValueError('alert_user_ids phải là danh sách')
+        row.alert_user_ids = sorted({int(uid) for uid in ids if str(uid).isdigit()})
+    if 'alert_disk_percent' in data and data['alert_disk_percent'] not in (None, ''):
+        percent = int(data['alert_disk_percent'])
+        if not 50 <= percent <= 99:
+            raise ValueError('Ngưỡng ổ đĩa phải từ 50 đến 99%')
+        row.alert_disk_percent = percent
     if 'bot_username' in data:
         name = str(data.get('bot_username') or '').strip().lstrip('@')
         row.bot_username = name[:64]
@@ -205,7 +244,7 @@ def apply_settings(row, data):
         row.send_time = parsed
     token = data.get('bot_token', None)
     if token is not None and str(token).strip():
-        row.bot_token = str(token).strip()[:128]
+        row.bot_token = encrypt_secret(str(token).strip()[:128])
         row.bot_ok = False
     row.save()
     row = refresh_next_run(row)
@@ -215,7 +254,7 @@ def apply_settings(row, data):
 
 
 def check_bot(row):
-    token = (row.bot_token or '').strip()
+    token = bot_token(row)
     if not token:
         raise RuntimeError('Chưa có token bot')
     body = telegram_api(token, 'getMe')
@@ -461,7 +500,7 @@ def _prune_logs():
 
 
 def send_text(row, chat_id, text, *, parse_mode=None):
-    token = (row.bot_token or '').strip()
+    token = bot_token(row)
     if not token or not chat_id:
         raise RuntimeError('Chưa liên kết Telegram')
     body = text if len(text) <= 4000 else text[:3990].rstrip() + '…'
@@ -783,7 +822,7 @@ def _remember(user_id, day, items):
 
 def send_digest_for_date(day, row=None, *, force=False):
     row = row or get_settings()
-    if not row.is_active or not (row.bot_token or '').strip():
+    if not row.is_active or not bot_token(row):
         return {'sent': 0, 'skipped': 0}
     grouped = assignments_by_user(day, row)
     users = {
@@ -823,7 +862,7 @@ def send_digest_for_date(day, row=None, *, force=False):
 def run_due_digest(now=None, force=False):
     row = get_settings()
     now = now or timezone.now()
-    if not row.is_active or not (row.bot_token or '').strip():
+    if not row.is_active or not bot_token(row):
         return {'sent': 0, 'reason': 'inactive'}
     if not force and (row.next_run is None or row.next_run > now):
         return {'sent': 0, 'reason': 'waiting'}
@@ -1004,7 +1043,7 @@ def _message_for_person(meta, row, *, role, shift_map, removed=False, changed=Fa
 
 def notify_staffing_delta(kind, source_id, before, actor_id):
     row = get_settings()
-    if not row.is_active or not (row.bot_token or '').strip() or not _enabled(row, kind):
+    if not row.is_active or not bot_token(row) or not _enabled(row, kind):
         return {'sent': 0}
     before = before or {}
     after = _current_snapshot(kind, source_id)
@@ -1128,7 +1167,7 @@ def link_status(user):
         'username': user.telegram_username or '',
         'start_url': start_url,
         'bot_username': username,
-        'bot_ready': bool(username and (row.bot_token or '').strip()),
+        'bot_ready': bool(username and bot_token(row)),
     }
 
 
@@ -1145,7 +1184,7 @@ def prepare_link(user):
 
 def send_test(user):
     row = get_settings()
-    if not (row.bot_token or '').strip():
+    if not bot_token(row):
         raise RuntimeError('Chưa có token bot')
     if not user.telegram_chat_id:
         raise RuntimeError('Nhân viên chưa liên kết Telegram')
@@ -1174,7 +1213,7 @@ def _start_code(text):
 
 def poll_once():
     row = get_settings()
-    token = (row.bot_token or '').strip()
+    token = bot_token(row)
     if not token:
         return {'handled': 0}
     body = telegram_api(token, 'getUpdates', {
@@ -1231,12 +1270,15 @@ def poll_once():
 def tick():
     polled = {'handled': 0}
     digest = {'sent': 0, 'reason': 'skipped'}
+    errors = []
     try:
         polled = poll_once()
-    except Exception:
+    except Exception as exc:
         logger.exception('telegram poll failed')
+        errors.append(f'Nhận tin bot: {exc}')
     try:
         digest = run_due_digest()
-    except Exception:
+    except Exception as exc:
         logger.exception('telegram digest failed')
-    return {'poll': polled, 'digest': digest}
+        errors.append(f'Gửi việc theo giờ: {exc}')
+    return {'poll': polled, 'digest': digest, 'errors': errors}

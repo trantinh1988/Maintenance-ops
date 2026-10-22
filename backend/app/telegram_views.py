@@ -110,3 +110,15 @@ class TelegramLogView(APIView):
                 'created_at': item.created_at.isoformat() if item.created_at else None,
             })
         return Response({'count': total, 'results': rows})
+
+
+class TelegramAlertTestView(APIView):
+    permission_classes = [IsAdminOrManager]
+
+    def post(self, request):
+        from .services.system_alerts import send_test_alert
+
+        try:
+            return Response(send_test_alert())
+        except RuntimeError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)

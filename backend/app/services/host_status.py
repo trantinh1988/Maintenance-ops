@@ -163,7 +163,12 @@ MODULE_SPECS = [
     },
     {
         'key': 'system_host', 'label': 'Cấu hình máy chủ', 'group': 'Hệ thống',
-        'tables': [], 'note': 'Trang này không lưu dữ liệu riêng',
+        'tables': ['job_runs', 'system_alert_states'],
+        'note': 'Nhật ký tác vụ nền và trạng thái cảnh báo',
+    },
+    {
+        'key': 'system_telegram', 'label': 'Telegram', 'group': 'Hệ thống',
+        'tables': ['telegram_settings', 'telegram_digest_stamps', 'telegram_message_logs'],
     },
 ]
 

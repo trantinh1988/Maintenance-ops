@@ -54,3 +54,6 @@ build/
 backend/media/
 uploads/
 frontend/assets/img/
+
+# Sinh ra bởi collectstatic
+backend/staticfiles/

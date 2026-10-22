@@ -14,7 +14,7 @@ Chạy định kỳ (ví dụ mỗi 4 phút) bằng worker trong docker-compose,
 import logging
 from datetime import date
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIRequestFactory, force_authenticate
 
@@ -42,6 +42,7 @@ class Command(BaseCommand):
             action='store_true',
             help='Bỏ qua trường hợp không chọn năm (toàn bộ dữ liệu).',
         )
+        parser.add_argument('--trigger', default='schedule')
 
     def _get_admin_user(self):
         user = User.objects.filter(role='admin', status='active').first()
@@ -118,12 +119,21 @@ class Command(BaseCommand):
             return False
 
     def handle(self, *args, **options):
+        from app.services.job_runs import record_job
+
+        with record_job('plan_warm', options['trigger']) as run:
+            ok, total = self._warm(options)
+            run['detail'] = f'{ok}/{total} endpoint đã nạp cache'
+            if total and not ok:
+                raise CommandError('Không nạp được endpoint nào')
+
+    def _warm(self, options):
         from app.views import MaintenancePlanViewSet
 
         user = self._get_admin_user()
         if not user:
             self.stdout.write(self.style.ERROR('Không tìm thấy user nào để warm cache — bỏ qua.'))
-            return
+            return 0, 0
 
         years = self._resolve_years(options.get('years'))
         include_all = not options.get('no_all')
@@ -154,3 +164,4 @@ class Command(BaseCommand):
                 ok += 1
 
         self.stdout.write(self.style.SUCCESS(f'Hoàn thành warm cache: {ok}/{total} thành công.'))
+        return ok, total

@@ -3777,7 +3777,7 @@ class TelegramSettings(models.Model):
     ]
 
     is_active = models.BooleanField(default=False, help_text='Bật gửi tin Telegram')
-    bot_token = models.CharField(max_length=128, blank=True, default='')
+    bot_token = models.CharField(max_length=255, blank=True, default='', help_text='Token bot đã mã hóa (secret_box)')
     bot_username = models.CharField(max_length=64, blank=True, default='')
     app_base_url = models.CharField(max_length=255, blank=True, default='', help_text='Địa chỉ UI gắn vào tin')
     send_time = models.TimeField(default='06:30:00', help_text='Giờ gửi việc trong ngày')
@@ -3796,6 +3796,9 @@ class TelegramSettings(models.Model):
     update_offset = models.BigIntegerField(default=0, help_text='Offset getUpdates của bot')
     bot_ok = models.BooleanField(default=False)
     bot_checked_at = models.DateTimeField(null=True, blank=True)
+    alert_enabled = models.BooleanField(default=False, help_text='Gửi cảnh báo hệ thống qua Telegram')
+    alert_user_ids = models.JSONField(default=list, blank=True, help_text='Người nhận cảnh báo hệ thống (user id)')
+    alert_disk_percent = models.PositiveSmallIntegerField(default=85, help_text='Cảnh báo khi ổ đĩa vượt mức %')
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -3827,12 +3830,14 @@ class TelegramMessageLog(models.Model):
     KIND_CHANGE = 'change'
     KIND_REMOVAL = 'removal'
     KIND_TEST = 'test'
+    KIND_ALERT = 'alert'
     KIND_CHOICES = [
         (KIND_SCHEDULED, 'Theo giờ'),
         (KIND_IMMEDIATE, 'Gửi ngay'),
         (KIND_CHANGE, 'Đổi lịch'),
         (KIND_REMOVAL, 'Rút phân công'),
         (KIND_TEST, 'Tin thử'),
+        (KIND_ALERT, 'Cảnh báo hệ thống'),
     ]
     STATUS_SENT = 'sent'
     STATUS_SKIPPED = 'skipped'
@@ -3861,3 +3866,57 @@ class TelegramMessageLog(models.Model):
 
     def __str__(self):
         return f'{self.kind} {self.status} {self.recipient_name}'
+
+# =====================================================
+# TÁC VỤ NỀN – Nhật ký chạy job và trạng thái cảnh báo hệ thống
+# =====================================================
+class JobRun(models.Model):
+    STATUS_RUNNING = 'running'
+    STATUS_OK = 'ok'
+    STATUS_FAILED = 'failed'
+    STATUS_CHOICES = [
+        (STATUS_RUNNING, 'Đang chạy'),
+        (STATUS_OK, 'Thành công'),
+        (STATUS_FAILED, 'Lỗi'),
+    ]
+    TRIGGER_SCHEDULE = 'schedule'
+    TRIGGER_MANUAL = 'manual'
+    TRIGGER_CHOICES = [
+        (TRIGGER_SCHEDULE, 'Theo lịch'),
+        (TRIGGER_MANUAL, 'Chạy tay'),
+    ]
+
+    job = models.CharField(max_length=40, db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_RUNNING, db_index=True)
+    trigger = models.CharField(max_length=20, choices=TRIGGER_CHOICES, default=TRIGGER_SCHEDULE)
+    started_at = models.DateTimeField(db_index=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    duration_ms = models.PositiveIntegerField(null=True, blank=True)
+    detail = models.TextField(blank=True, default='')
+
+    class Meta:
+        db_table = 'job_runs'
+        ordering = ['-started_at', '-id']
+        indexes = [models.Index(fields=['job', '-started_at'], name='job_runs_job_started_idx')]
+
+    def __str__(self):
+        return f'{self.job} {self.status} {self.started_at}'
+
+
+class SystemAlertState(models.Model):
+    """Một dòng cho mỗi loại cảnh báo. Dùng để chống gửi lặp và báo khi đã ổn."""
+
+    key = models.CharField(max_length=80, unique=True)
+    active = models.BooleanField(default=False, db_index=True)
+    message = models.TextField(blank=True, default='')
+    first_seen_at = models.DateTimeField(null=True, blank=True)
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'system_alert_states'
+        ordering = ['key']
+
+    def __str__(self):
+        return f'{self.key} {"active" if self.active else "ok"}'

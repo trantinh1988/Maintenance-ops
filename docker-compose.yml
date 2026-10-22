@@ -144,12 +144,13 @@ services:
           echo 'MySQL login failed, retrying in 3s...' &&
           sleep 3
         done &&
-        echo 'MySQL is ready. Checking backups and Telegram every minute.' &&
+        echo 'MySQL is ready. Checking backups, Telegram and system alerts every minute.' &&
         while true; do
           echo \"[$$(date -Iseconds)] run_scheduled_backups\" &&
           python manage.py run_scheduled_backups || echo 'run_scheduled_backups failed, will retry' &&
           echo \"[$$(date -Iseconds)] telegram_tick\" &&
           python manage.py telegram_tick || echo 'telegram_tick failed, will retry' &&
+          python manage.py system_watch || echo 'system_watch failed, will retry' &&
           sleep 60
         done
       "
@@ -200,6 +201,7 @@ services:
         while true; do
           echo \"[$$(date -Iseconds)] warm_from_schedules\" &&
           python manage.py warm_from_schedules || echo 'warm_from_schedules failed, will retry' &&
+          python manage.py system_watch || echo 'system_watch failed, will retry' &&
           sleep $${WARM_INTERVAL:-240}
         done
       "

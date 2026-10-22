@@ -1,0 +1,270 @@
+# CLAUDE.md
+
+Hướng dẫn cho Claude Code khi làm việc trong repo **Maintenance Ops Platform** (Gia Bảo — GBC).
+Tài liệu người dùng đầy đủ ở [README.md](./README.md). File này tóm tắt theo **module** để biết sửa ở đâu.
+
+---
+
+## 1. Tổng quan nhanh
+
+| Tầng | Công nghệ | Thư mục |
+|------|-----------|---------|
+| Backend | Django 4.2 + DRF, JWT (simplejwt), Gunicorn | `backend/app/`, `backend/maintenance_ops/` |
+| DB | MySQL 8 (Docker) · SQLite khi `USE_SQLITE=true` | |
+| Cache | Redis 7 (`REDIS_URL`) — cache kế hoạch bảo trì | |
+| Frontend | React 18 + Vite 5 + Ant Design 5 + Zustand + React Router 6 | `frontend/src/` |
+| Hạ tầng | Docker Compose: mysql, redis, backend, frontend/nginx, `backup-cron`, `plan-cache-warmer`, proxy | `docker-compose.yml`, `nginx/` |
+
+- Ngôn ngữ UI, comment, message lỗi: **tiếng Việt**. Giữ nguyên phong cách đó.
+- Trợ lý AI / Ollama đã gỡ (`backend/app/ai_assistant/`, `docs/AI_*` chỉ còn lịch sử). Không phát triển thêm.
+- Các file `*.md` ở gốc ngoài README (`README_FIXES.md`, `DEPLOY_NOW.md`, `GIAI_DOAN_*`…) là ghi chú lịch sử.
+- Script sửa lỗi một lần và script Ollama cũ nằm ở `scripts/legacy/`, không dùng trong vận hành.
+- CI: `.github/workflows/ci.yml` chạy trên push/PR vào `main`: test backend với MySQL 8, `makemigrations --check`, build frontend. Sửa model thì phải kèm migration, nếu không CI đỏ.
+
+### Lệnh thường dùng
+
+```bash
+# Docker
+docker-compose up -d --build
+docker-compose logs -f backend
+docker exec -it maintenance_ops_backend python manage.py migrate
+
+# Backend dev (MySQL Docker ở localhost:3307, cấu hình trong backend/.env)
+cd backend && python manage.py runserver
+# Test backend: chạy trên MySQL (Django tự tạo DB test_maintenance_ops).
+# Không dùng SQLite: chuỗi migration hiện không chạy được trên SQLite.
+cd backend && python manage.py test app.tests.test_telegram_dispatch
+cd backend && python manage.py test app.tests          # toàn bộ, ~8 phút
+
+# Frontend
+cd frontend && npm run dev      # http://localhost:5173, VITE_API_URL=http://localhost:8000/api
+cd frontend && npm run build    # không có script test/lint cho frontend
+```
+
+---
+
+## 2. Quy ước xuyên suốt (đọc trước khi sửa bất kỳ module nào)
+
+### Menu + phân quyền = một nguồn sự thật
+
+Thêm / đổi một trang menu phải sửa **đồng bộ 4 chỗ**:
+
+1. `frontend/src/utils/navigationConfig.js` — node trong `NAVIGATION_TREE` (`key`, `path`, `module`, `actions`, `routes`, `adminOnly`, `iconName`).
+2. `frontend/src/App.jsx` — `<Route>` bọc `PermissionRoute` hoặc `AdminRoute`.
+3. `backend/app/services/role_permissions.py` — thêm `module` vào `MODULE_ACTIONS` (và `RESTRICTED_ADMIN_MODULES` nếu là trang Hệ thống).
+4. `frontend/src/utils/pageTitle.js` — `ROUTE_ENTRIES` cho tiêu đề trang.
+
+Nếu dùng icon mới: thêm vào `MENU_ICON_MAP` trong `components/Layout/AppLayout.jsx`. Trang thuộc nhóm Hệ thống còn phải thêm `pathname.startsWith(...)` trong `getOpenMenuGroups` / `getSelectedMenuKeys` của AppLayout.
+
+- Quyền: ma trận `view | create | edit | delete` theo module. FE: `utils/permissions.js`, `utils/rolePermissions.js`, `hooks/useModulePermission.js`. BE: `app/permissions.py`, `module_action_map` trên ViewSet.
+- Vai trò: `admin`, `manager`, `hr`, `project_manager`, `sale`, `office`, `warehouse_keeper`, `technician` (`technician` không vào Web UI — `NO_UI_ROLES`).
+- Phạm vi việc của kỹ thuật viên: `services/technician_work_access.py`.
+
+### Frontend
+
+- API client: `utils/api.js` (axios + JWT, `getResponseObject`), cache `utils/apiCache.js`.
+- Auth: `store/authStore.js` (Zustand, sessionStorage). `ProtectedRoute` / `AdminRoute` chuyển về `/login` kèm `state.from`; sau đăng nhập quay lại qua `utils/returnPath.js#safeReturnPath`.
+- Mobile: `hooks/useIsMobile.js` (< 768px). Hầu hết trang có `components/mobile/*MobileList.jsx` riêng — sửa cột bảng desktop thì kiểm tra cả bản mobile.
+- Xuất báo cáo: mẫu chung `*ReportData.js` → `*ReportExcel.js` / `*ReportHtml.js` (PDF qua in HTML). Tiện ích: `utils/listReportKit.js`, `utils/xlsxDownload.js`, `utils/reportLogo.js`.
+- Mở form tạo qua query `?create=1`; mở đúng bản ghi qua `?id=<id>`.
+
+### Backend
+
+- Một app Django duy nhất `backend/app/`: `models.py`, `serializers.py`, `views.py` (đa số ViewSet), `urls.py` (router + path riêng), các `*_views.py` theo tính năng, logic nghiệp vụ trong `services/`.
+- Migration: `backend/app/migrations/` (đã > 170 file). Tạo bằng `makemigrations`, không sửa migration cũ.
+- Signals: `signals.py`, `signals_bell.py` (chuông), `signals_activity_log.py`, `signals_admin_activity.py`, `signals_hr.py`.
+- **Lưới phân công theo ngày** (daily staffing) là trung tâm dữ liệu nhân sự-công việc, dùng chung cho Lịch công tác, Bảng công việc, OT, Chấm công, Telegram:
+  `services/personnel_task_daily_staffing.py` (bảo trì + sự cố), `repair_daily_staffing.py`, `construction_work_daily_staffing.py`, `project_task_daily_staffing.py`.
+  Mỗi hàm `bulk_set_*_daily_staffing` gọi `snapshot_staffing` trước và `queue_staffing_delta` sau khi lưu (hook Telegram) — giữ nguyên khi refactor.
+- Management commands: `backend/app/management/commands/` (`ensure_default_admin`, `run_scheduled_backups`, `telegram_tick`, `system_watch`, `warm_from_schedules`, `recalculate_all_projects`, …).
+- Command chạy định kỳ trong worker phải bọc bằng `record_job('<job>')` (`services/job_runs.py`) và khai báo trong `JOBS`, để hiện trên trang Cấu hình máy chủ và được `system_watch` canh. Xem 3.13.
+- `middleware/db_connection.py` bỏ qua `close_old_connections()` khi đang trong atomic block. Đừng gỡ điều kiện này, vì nó làm hỏng transaction của mọi test API.
+
+---
+
+## 3. Module
+
+Mỗi module: **route** · **module quyền** · **frontend** · **backend / API** · **lưu ý**.
+
+### 3.1 Khung ứng dụng (Layout, chuông, Bot Search, FAB)
+
+- FE: `components/Layout/AppLayout.jsx` (sidebar, drawer mobile, chip lối tắt, header), `appLayoutMobile.css`
+- Chuông: `components/Layout/BellNotifications.jsx`, `hooks/useBellNotifications.js`, `utils/bellMessages.js` ↔ BE `bell_views.py`, `services/bell_events.py`, `signals_bell.py` — `GET /api/bell-feed/`
+- Bot Search: `features/botSearch/` (Fuse.js + IndexedDB `lib/idbStore.js`) ↔ BE `search_index_views.py`, `services/search_index_service.py`, `services/search_live_service.py` — `GET /api/search-index/`, `/api/search/`
+- FAB tạo nhanh: `features/quickActionFab/` (Sự cố / Sửa chữa / Bảo trì, theo quyền `create`)
+- Phiên: `hooks/useAutoLogout.js`, cờ F5 vs đóng tab trong `App.jsx`; JWT hết hạn 8 giờ.
+- Hồ sơ cá nhân: `components/ProfileModal.jsx`.
+
+### 3.2 Dashboard — `/` · `dashboard`
+
+- FE: `pages/dashboard/` (`index.jsx`, `hooks/useDashboardData.js`, `components/ModuleKpiSection.jsx`, các `*ListCard`, `*DetailModal`)
+- BE: `services/dashboard_schedule_today.py`, `dashboard_schedule_cache.py` — `GET /api/dashboard/`, `/dashboard/home/`, `/dashboard/schedule-today/`
+
+### 3.3 Bảng công việc — `/tasks` · `tasks` (view, edit)
+
+- FE: `pages/tasks/` (`TasksPage.jsx`, `TaskDetailDrawer.jsx`, `SourceTaskStrip.jsx`, `api.js`, `constants.js`)
+- BE: `staff_task_views.py`, `services/staff_task_service.py`, `services/staff_task_notify.py`, `services/staff_presence_service.py` — `staff-tasks/`, `…/assignees|status|handover|photos/`
+- Gom 5 nguồn: sự cố, sửa chữa, bảo trì, hạng mục nhỏ, dự án. Không tạo/xóa ở đây; phiếu gốc nằm ở module nguồn.
+- Deep link: `/tasks?source_type=<kind>&source_id=<id>&day=YYYY-MM-DD` (Telegram dùng cho người thực hiện).
+
+### 3.4 Quản lý công trình
+
+| Trang | Route · module | FE | BE |
+|-------|----------------|----|----|
+| Tổng quan | `/construction-mgmt/overview` · `construction_overview` | `pages/constructionOverview/` | `services/construction_overview_kpi.py` |
+| Dự án | `/projects` · `projects` | `pages/Projects.jsx`, `pages/projects/` | `projects/`, `project-phases|items|tasks|…/` |
+| Workspace | `/projects/:id` | `pages/ProjectDetail.jsx`, `pages/projects/workspace/` (WBS + Gantt), `staffing/`, `report/` | `services/project_*`, `services/schedule/`, `services/engines/`, `services/progress/`, `mixins/project_access.py` |
+| Hạng mục nhỏ | `/assignments/construction` · `assignments_construction` | `pages/constructionWork/` | `construction-works/`, `services/construction_work_access.py`, `construction_work_daily_staffing.py`, `warranty_from_construction.py` |
+
+- Lịch dự án: forward scheduler + phụ thuộc FS (`services/schedule/`), baseline, đường găng, EV — có test riêng (`test_project_*`). Chạy test khi đụng vào.
+- `project_orchestrator.py` / `project_recalc_executor.py` điều phối tính lại tiến độ; `recalculate_all_projects` để chạy lại toàn bộ.
+- Tài liệu: [docs/BAO_CAO_QUAN_LY_DU_AN.md](./docs/BAO_CAO_QUAN_LY_DU_AN.md).
+
+### 3.5 Quản lý bảo trì
+
+| Trang | Route · module | FE | BE |
+|-------|----------------|----|----|
+| Tổng quan | `/maintenance/overview` · `maintenance_overview` | `pages/maintenanceOverview/` | |
+| Công trình bảo trì | `/buildings/list` · `buildings` | `pages/buildings/` (split pane, cây danh mục → khu vực → công trình), `pages/BuildingDashboard.jsx`, `pages/SystemDetails.jsx` | `buildings/`, `system-types/`, `organizations/`, `services/building_catalog.py` |
+| Thiết bị | `/equipment` · `equipment` | `pages/Equipment.jsx`, `pages/equipment/` | `equipment/` |
+| Kế hoạch | `/maintenance/projects` (cũng `/maintenance`) · `maintenance_plans` | `pages/Maintenance/` (Context + 5 tab: hợp đồng, đợt, tới hạn, quá hạn, chu kỳ) | `maintenance/schedules|cycles|plans|plan-items/`, `maintenance_sync.py` |
+| Biên bản | `/maintenance/reports` · `maintenance_reports` | `pages/MaintenanceReports.jsx` | `maintenance/reports/` |
+| Lịch sử | `/maintenance/history[/:id]` · `maintenance_history` | `pages/MaintenanceHistory*` | `maintenance/history|logs/` |
+
+- Cache Redis kế hoạch + service `plan-cache-warmer` (`warm_from_schedules`). Đổi logic kế hoạch thì nhớ cache.
+
+### 3.6 Công trình bảo hành — `/maintenance/warranty-projects` · `maintenance_warranty`
+
+- FE: `pages/WarrantyProjects.jsx`, `pages/warranty/`
+- BE: `warranty-projects/`, `services/warranty_from_construction.py` (nguồn từ dự án / hạng mục nhỏ)
+
+### 3.7 Bảo trì & Sửa chữa
+
+| Trang | Route · module | FE | BE |
+|-------|----------------|----|----|
+| Tổng quan | `/incidents-repairs/overview` · `incidents_repairs_overview` | `pages/incidentsRepairsOverview/` | |
+| Bảo trì (điều phối) | `/assignments/add` · `assignments_maintenance` | `pages/Assignments.jsx`, `pages/assignments/` (`MaintenanceWorkBoard`, `AssignmentDailyStaffingGrid`) | `personnel/assignments|tasks|work-logs/`, `personnel_task_daily_staffing.py` |
+| Sự cố | `/incidents` · `incidents` (+ `assignments_incidents`) | `pages/incidents/` (Work board theo công trình + danh sách, chuyển giao, PDF xác nhận) | `incidents/`, `services/incident_workflow.py`, `incident_code.py`, `incident_site_resolve.py` |
+| Sửa chữa | `/repairs` · `repairs` | `pages/repairs/` (`RepairsHub.jsx` chứa 2 tab) | `repairs/`, `repair_daily_staffing.py` |
+| Doanh thu | `/repairs?tab=revenue` · `repairs_revenue` (ẩn menu) | `pages/repairRevenue/` | |
+
+- Bộ lọc dùng chung: `components/incidentsRepairs/`, `utils/incidentRepairQuery.js`, `constants/incidentRepairLabels.js`.
+- Điều phối dùng `components/workDispatch/`.
+
+### 3.8 Quản lý nhân sự (admin / manager / hr)
+
+| Trang | Route · module | FE | BE |
+|-------|----------------|----|----|
+| Tổng quan | `/hr/overview` · `hr_overview` | `pages/hrOverview/` | `services/hr_overview_service.py` — `hr/overview/` |
+| Nhân viên | `/hr?tab=employees` · `hr_employees` | `pages/hr/HRManagement.jsx`, `tabs/HREmployeeTab.jsx` (có cột **Telegram**) | `hr_views.py`, `services/hr_services.py`, `departments/`, `users/` |
+| Chấm công | `/hr/attendance` · `hr_attendance` | `pages/hr/AttendancePage.jsx`, `tabs/attendance/` (bảng V/S/C/X, lễ, phép, nghỉ việc, OT) | `hr/timesheets|leave-requests|overtime|holidays|leave-balances/`, `overtime_utils.py`, `services/leave_utils.py`, `signals_hr.py` |
+| Lịch công tác | `/reports/employee` · `hr_schedule` | `pages/WorkSchedule.jsx`, `pages/workSchedule/` (+ `staffAssignmentStats/`) | `work_schedule_*_views.py`, `services/staff_assignment_stats_service.py`, `work_schedule_project.py` |
+| KPI | `/hr/kpi` · `hr_kpi` (ẩn) | `pages/hr/KPIPage.jsx` | `hr/kpis/` |
+
+- OT tự đồng bộ từ lưới phân công (test `test_ot_*`). Nghỉ việc cắt phân công: `services/terminate_assignment_cutover.py`.
+
+### 3.9 Quản lý vật tư — `/materials` · `materials`
+
+- FE: `pages/hr/materials/` (tab tồn kho, lịch sử mượn/trả, quá hạn; modal checkout/checkin/transfer)
+- BE: `warehouse_views.py`, `services/warehouse_service.py` — `equipment-asset-categories|equipment-assets|equipment-movements/`
+- `warehouse_keeper` vào thẳng trang này sau đăng nhập.
+
+### 3.10 Tài nguyên
+
+| Trang | Route · module | FE | BE |
+|-------|----------------|----|----|
+| Hướng dẫn vận hành | `/resources/operation` · `resources_operation` | `pages/resources/ResourcesPage.jsx` (dùng chung 3 trang) | `resource_views.py` — `resource-files/`, `resource-brands/`, `resource_brand_catalog.py` |
+| Tài liệu hệ thống | `/resources/system-info` · `resources_system` | như trên | như trên |
+| Tài liệu theo công trình | `/resources/technical` · `resources_technical` | như trên | như trên |
+| Cấu hình hệ thống | `/resources/system-config` · `resources_system_config` | `pages/resources/SystemConfigPage.jsx`, `ConfigSecret.jsx` | `system_config_views.py`, `system_config_service.py`, `secret_box.py` (mã hóa mật khẩu) |
+| Công cụ | `/resources/tools` · (không có module) | `pages/tools/` (logic tính trong `*Math.js`, không gọi API) | — |
+
+### 3.11 Hệ thống (admin — `adminOnly`)
+
+| Trang | Route · module | FE | BE |
+|-------|----------------|----|----|
+| Quản trị viên | `/users` · `users_admin` | `pages/Users.jsx`, `pages/users/` (tab Quản trị, Vai trò; `RoleFormModal` = ma trận quyền) | `users/`, `roles/`, `services/user_service.py`, `services/role_permissions.py` |
+| Backup | `/backup` · `system_backup` | `pages/Backup.jsx` | `backup_views.py`, `backup_schedule_*`, command `run_scheduled_backups` (container `backup-cron`) |
+| Log | `/log` · `system_log` | `pages/Log.jsx` | `system-logs/`, `activity-logs/`, `login-history/`, `admin_activity_views.py` |
+| Cấu hình máy chủ | `/system/host` · `system_host` | `pages/SystemHost.jsx`, `pages/systemHost/JobsPanel.jsx` (tác vụ nền) | `host_status_views.py`, `services/host_status.py` — `GET /api/system/host/?refresh=1`; tác vụ nền xem 3.13 |
+| **Telegram** | `/system/telegram` · `system_telegram` (view, edit) | `pages/TelegramSettingsPage.jsx` | xem 3.12 |
+
+### 3.12 Bot Telegram (mới — chưa có trong README)
+
+Gửi việc trong ngày cho nhân viên qua Telegram, lấy dữ liệu từ **lưới phân công theo ngày** của 5 nguồn.
+
+**Giao diện**
+
+- `Hệ thống → Telegram` (`/system/telegram`, `TelegramSettingsPage.jsx`):
+  - Bật/tắt gửi, **Giờ gửi** (mặc định 06:30), **Gửi việc của** hôm nay / ngày mai.
+  - Token bot (từ BotFather, lưu che `bot_token_masked`, để trống = không đổi), **Địa chỉ ứng dụng trong tin** (`app_base_url`, fallback `FRONTEND_URL`).
+  - Bật theo loại việc: Bảo trì, Sửa chữa, Sự cố, Hạng mục nhỏ, Dự án.
+  - Người nhận: Người phụ trách / Người thực hiện. Tùy chọn: **Sự cố gửi ngay khi lưu**, **Đổi ca hoặc rút khỏi lưới**.
+  - Nút **Kiểm tra bot** (`getMe`, lưu `bot_username`), **Gửi ngay** (force), **Lưu cấu hình**; bảng **Nhật ký gửi** (50 dòng gần nhất).
+- Liên kết nhân viên: `pages/users/modals/UserFormModal.jsx` (mode `employee`, khi sửa) — nút **Liên kết Telegram** mở `https://t.me/<bot>?start=<code>`, nút **Gửi thử**.
+- Trạng thái liên kết: cột **Telegram** trong `pages/hr/tabs/HREmployeeTab.jsx` (+ `EmployeesMobileList.jsx`) từ `telegram_linked` / `telegram_username` của `UserSerializer`.
+
+**Backend**
+
+| Thành phần | File |
+|-----------|------|
+| Model | `models.py`: `TelegramSettings` (singleton pk=1; `bot_token` lưu **mã hóa** bằng `secret_box`, luôn đọc qua `bot_token(row)`; trường `alert_*` cho cảnh báo hệ thống), `TelegramDigestStamp` (user + ngày + fingerprint, chống gửi trùng), `TelegramMessageLog` (kind: scheduled/immediate/change/removal/test; status: sent/skipped/failed; giữ tối đa `LOG_KEEP=2000`). `User` thêm `telegram_chat_id`, `telegram_username`, `telegram_link_code`. Migration `0171_telegram_settings.py` |
+| Service | `services/telegram_service.py` — toàn bộ logic (gọi Bot API bằng `urllib`, không dùng thư viện ngoài) |
+| View | `telegram_views.py` (quyền `IsAdminOrManager`); action `telegram` trên `UserViewSet` trong `views.py` |
+| Command | `management/commands/telegram_tick.py` → `tick()` |
+| Lịch chạy | container `backup-cron` trong `docker-compose.yml`: mỗi **60 giây** chạy `run_scheduled_backups` rồi `telegram_tick` |
+| Test | `app/tests/test_telegram_dispatch.py` |
+
+**API**
+
+| Method | Path | Việc |
+|--------|------|------|
+| GET / PUT | `/api/system/telegram/` | Đọc / lưu cài đặt (`send_time` dạng `HH:mm`) |
+| POST | `/api/system/telegram/check/` | Kiểm tra token, cập nhật `bot_ok`, `bot_username` |
+| POST | `/api/system/telegram/send-now/` | `run_due_digest(force=True)` |
+| GET | `/api/system/telegram/logs/?limit=&offset=&kind=` | Nhật ký gửi |
+| GET / POST | `/api/users/:id/telegram/` | Trạng thái liên kết; POST `{action: "link" \| "test"}` |
+| POST | `/api/system/telegram/alert-test/` | Gửi tin thử cho người nhận cảnh báo hệ thống |
+
+**Luồng hoạt động**
+
+1. **Liên kết**: `prepare_link` tạo `telegram_link_code` → nhân viên mở link, bấm Start → `poll_once()` (long-poll `getUpdates`, lưu `update_offset`) bắt `/start <code>` và gán `telegram_chat_id`. Một chat chỉ gắn một user.
+2. **Tin theo giờ**: `tick()` → `run_due_digest()` khi `next_run <= now` → `send_digest_for_date()` gom việc theo người (`collect_slots` → `items_for_user`), so `fingerprint` với `TelegramDigestStamp` để bỏ qua nếu lịch không đổi.
+3. **Tin tức thì**: các `bulk_set_*_daily_staffing` gọi `queue_staffing_delta(kind, id, before, actor)` → `transaction.on_commit` → `notify_staffing_delta()` so snapshot trước/sau, gửi cho người được thêm, đổi ca hoặc bị rút (tùy `incident_immediate`, `notify_on_change`).
+4. **Link trong tin**: người thực hiện → `/tasks?source_type=…&source_id=…&day=…`; người phụ trách → trang nguồn (`/assignments?id=`, `/incidents?id=`, `/repairs?id=`, `/assignments/construction?id=`, `/projects/:pid?tab=staffing&task=`). Mở link khi chưa đăng nhập sẽ quay lại đúng trang sau login (`safeReturnPath`).
+
+**Lưu ý khi sửa**
+
+- `kind` dùng thống nhất: `maintenance`, `incident`, `repair`, `construction`, `project`. Trạng thái đóng (không gửi) khai báo ở `CLOSED_*` đầu file service.
+- Mọi lỗi gửi được ghi vào `TelegramMessageLog`, không raise ra luồng lưu lưới — giữ nguyên nguyên tắc này để lưu phân công không bao giờ hỏng vì Telegram.
+- Test dùng `unittest.mock.patch` cho `telegram_api` / `send_text`; không gọi Telegram thật trong test.
+
+### 3.13 Tác vụ nền và cảnh báo hệ thống
+
+Theo dõi các job chạy định kỳ và báo sự cố qua bot Telegram cho người được chọn.
+
+| Thành phần | File |
+|-----------|------|
+| Model | `JobRun` (mỗi lần chạy: job, status ok/failed/running, trigger schedule/manual, thời lượng, detail; giữ 500 lần gần nhất mỗi job), `SystemAlertState` (một dòng mỗi loại sự cố: active, lần báo cuối). Migration `0172_job_runs_system_alerts.py` |
+| Ghi nhật ký | `services/job_runs.py`: `JOBS` (backup, telegram_tick, system_watch, plan_warm), `record_job()`, `job_summaries()`, `start_manual_run()` (thread nền, gọi command với `--trigger manual`) |
+| Cảnh báo | `services/system_alerts.py`: `evaluate()` (các quy tắc) → `run_watch()` (so với `SystemAlertState`, gửi mới, nhắc lại sau 6 giờ, báo "Đã ổn"; khóa `select_for_update` dòng TelegramSettings để hai worker không gửi trùng) |
+| Command | `system_watch` chạy mỗi vòng ở **cả** `backup-cron` và `plan-cache-warmer`, để hai worker canh nhau |
+| API | `GET /api/system/jobs/` (tóm tắt + cảnh báo đang mở), `GET /api/system/jobs/<job>/runs/`, `POST /api/system/jobs/<job>/run/` (409 nếu đang chạy, 400 với `backup`) — quyền `IsAdminOrManager` |
+| UI | Khu **Tác vụ nền** ở trang Cấu hình máy chủ; khu **Cảnh báo hệ thống** ở trang Telegram (bật/tắt, người nhận là nhân viên đã liên kết Telegram, ngưỡng ổ đĩa, gửi thử) |
+| Test | `app/tests/test_system_alerts.py` |
+
+Các quy tắc cảnh báo hiện có:
+- lịch backup trễ quá 2 giờ (`BackupSchedule.next_run`);
+- bản backup mới nhất lỗi, hoặc treo quá 3 giờ;
+- job không chạy quá `max(30 phút, 5 × interval)`;
+- job lỗi 3 lần liên tiếp;
+- ổ chứa `MEDIA_ROOT` vượt ngưỡng `alert_disk_percent`;
+- Redis không đọc/ghi được.
+
+Thêm một quy tắc: viết hàm trả về `_problem(key, title, message)` rồi gọi nó trong `evaluate()`. `key` phải ổn định để chống gửi lặp.
+
+---
+
+## 4. Tài liệu cần cập nhật
+
+- Khi thêm module mới: cập nhật cả README (giao diện + API) và file này (mục 3).

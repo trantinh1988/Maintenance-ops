@@ -1,5 +1,7 @@
 # Maintenance Ops Platform
 
+[![CI](https://github.com/trantinh1988/Maintenance-ops/actions/workflows/ci.yml/badge.svg)](https://github.com/trantinh1988/Maintenance-ops/actions/workflows/ci.yml)
+
 **Hệ thống quản lý bảo trì & dự án kỹ thuật**
 
 Nền tảng nội bộ của **Công Ty TNHH TV TM DV Gia Bảo** — quản lý bảo trì công trình/thiết bị kỹ thuật, sự cố & sửa chữa, dự án thi công (WBS + Gantt), lịch công tác, nhân sự, vật tư kho và tài nguyên kỹ thuật.
@@ -38,7 +40,7 @@ Giao diện web là SPA React. Cây menu sidebar là nguồn sự thật: `front
 | **Nhân sự** | Nhân viên, chấm công, lịch công tác và thống kê phân công |
 | **Vật tư** | Danh mục tài sản, phiếu mượn/trả, cảnh báo quá hạn |
 | **Tài nguyên** | Tài liệu vận hành, tài liệu hệ thống, tài liệu theo công trình, cấu hình thiết bị, công cụ tính |
-| **Hệ thống** | Người dùng & vai trò, backup, nhật ký, cấu hình máy chủ |
+| **Hệ thống** | Người dùng & vai trò, backup, nhật ký, cấu hình máy chủ và tác vụ nền, bot Telegram (gửi việc + cảnh báo hệ thống) |
 
 ### Kiến trúc
 
@@ -222,6 +224,7 @@ Hệ thống                 (admin)
   Backup                                           /backup
   Log                                              /log
   Cấu hình máy chủ                                 /system/host
+  Telegram                                         /system/telegram
 ```
 
 Workspace dự án nằm ở `/projects/:id`. Dashboard từng công trình: `/buildings/:buildingId/dashboard`. Chi tiết hệ thống: `/buildings/:buildingId/systems/:systemTypeId`.
@@ -395,7 +398,22 @@ Chỉ tài khoản quản trị (nhóm `adminOnly`).
 | Quản trị viên (`/users`) | Tab **Quản trị** (tài khoản) và **Vai trò**. Form vai trò mở ma trận quyền đúng cây menu. |
 | Backup (`/backup`) | Tạo, tải, khôi phục file `.zip`. Lịch theo thứ trong tuần, chạy bởi `backup-cron`. |
 | Log (`/log`) | Nhật ký: thời điểm, người, hành động, module, đối tượng, IP. Lọc module và hành động. Thẻ tổng sự kiện, đăng nhập, tạo, cập nhật, xóa. |
-| Cấu hình máy chủ (`/system/host`) | Hostname, OS, Python, Django, uptime. Bốn thẻ: CPU, RAM, dung lượng database, file đính kèm. Bảng dung lượng theo nhóm menu (bản ghi, database, file, % ổ đĩa). Nút làm mới gọi `GET /api/system/host/?refresh=1`. |
+| Cấu hình máy chủ (`/system/host`) | Hostname, OS, Python, Django, uptime. Bốn thẻ: CPU, RAM, dung lượng database, file đính kèm. Bảng dung lượng theo nhóm menu (bản ghi, database, file, % ổ đĩa). Nút làm mới gọi `GET /api/system/host/?refresh=1`. Khu **Tác vụ nền**: lần chạy cuối, số lần chạy và lỗi trong 24 giờ, lịch sử, nút **Chạy ngay**, và các cảnh báo hệ thống đang mở. |
+| Telegram (`/system/telegram`) | Cấu hình bot gửi việc trong ngày cho nhân viên theo lưới phân công (giờ gửi, loại việc, người nhận) và khu **Cảnh báo hệ thống** (bật/tắt, người nhận, ngưỡng ổ đĩa, gửi thử). Nhật ký gửi tin. |
+
+#### Bot Telegram
+
+- **Liên kết nhân viên**: trong form nhân viên bấm **Liên kết Telegram**, nhân viên mở link và bấm Start. Cột **Telegram** ở trang Nhân viên cho biết đã liên kết chưa.
+- **Gửi việc theo giờ**: đến giờ cài đặt, mỗi người nhận một tin gồm các việc hôm nay (hoặc ngày mai) của 5 nguồn: bảo trì, sự cố, sửa chữa, hạng mục nhỏ, dự án. Lịch không đổi thì không gửi lại.
+- **Gửi ngay khi đổi phân công**: sự cố mới, thêm/rút người, đổi ca trên lưới phân công.
+- **Cảnh báo hệ thống** cho người được chọn:
+  - backup lỗi, trễ lịch hoặc treo;
+  - tác vụ nền ngừng chạy hoặc lỗi 3 lần liên tiếp;
+  - ổ đĩa vượt ngưỡng;
+  - Redis không phản hồi.
+
+  Mỗi sự cố nhắc lại sau 6 giờ nếu chưa hết, và có tin báo khi đã ổn.
+- Token bot lưu mã hóa trong database.
 
 ---
 
@@ -453,9 +471,10 @@ Maintenance-ops/
 │       │   └── SystemHost.jsx
 │       ├── utils/                # api, navigationConfig, pageTitle, permissions
 │       └── store/                # authStore (Zustand)
+├── .github/workflows/ci.yml # CI: test backend (MySQL 8), kiểm tra migration, build frontend
 ├── docs/
 ├── nginx/
-├── scripts/
+├── scripts/                 # script triển khai; scripts/legacy/ là script cũ không dùng
 ├── docker-compose.yml
 ├── start-dev.bat / stop-dev.bat / restart.bat
 ├── README.md
@@ -484,6 +503,12 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 | GET | `/api/bell-feed/` | Chuông thông báo |
 | GET | `/api/search-index/` · `/api/search/` | Chỉ mục và tìm trực tiếp |
 | GET | `/api/system/host/` | CPU, RAM, dung lượng theo menu |
+| GET | `/api/system/jobs/` · `/api/system/jobs/<job>/runs/` | Tác vụ nền và cảnh báo đang mở · lịch sử chạy |
+| POST | `/api/system/jobs/<job>/run/` | Chạy tay một tác vụ (`telegram_tick`, `system_watch`, `plan_warm`) |
+| GET · PUT | `/api/system/telegram/` | Cài đặt bot Telegram |
+| POST | `/api/system/telegram/check/` · `send-now/` · `alert-test/` | Kiểm tra bot · gửi việc ngay · gửi thử cảnh báo |
+| GET | `/api/system/telegram/logs/` | Nhật ký gửi tin |
+| GET · POST | `/api/users/:id/telegram/` | Trạng thái liên kết · `{action: "link" \| "test"}` |
 
 ### Tài nguyên chính (DRF router)
 
@@ -522,6 +547,15 @@ docker-compose down -v              # XÓA DATA
 docker-compose up -d --build        # rebuild + start
 docker-compose restart backend
 ```
+
+### Worker nền
+
+| Container | Vòng lặp | Việc |
+|-----------|----------|------|
+| `backup-cron` | 60 giây | `run_scheduled_backups` → `telegram_tick` → `system_watch` |
+| `plan-cache-warmer` | 240 giây (`WARM_INTERVAL`) | `warm_from_schedules` → `system_watch` |
+
+Mỗi lần chạy được ghi lại và xem ở **Hệ thống → Cấu hình máy chủ → Tác vụ nền**. `system_watch` chạy ở cả hai container để worker này phát hiện worker kia ngừng.
 
 ### Backup
 
@@ -639,6 +673,15 @@ docker-compose up -d
 ---
 
 ## Changelog
+
+### Version 1.3 — vận hành ổn định
+
+- **Bot Telegram**: gửi việc trong ngày theo lưới phân công, gửi ngay khi đổi phân công, liên kết nhân viên bằng link Start
+- **Cảnh báo hệ thống qua Telegram**: backup lỗi/trễ/treo, tác vụ nền ngừng hoặc lỗi liên tục, ổ đĩa sắp đầy, Redis
+- **Tác vụ nền** trên trang Cấu hình máy chủ: trạng thái, lịch sử, chạy tay
+- Token bot Telegram lưu mã hóa
+- CI GitHub Actions; dọn file tạm và script cũ khỏi thư mục gốc; bỏ `backend/staticfiles/` khỏi git
+- Sửa middleware DB làm hỏng transaction của test API
 
 ### Version 1.2 — cấu trúc giao diện hiện tại
 

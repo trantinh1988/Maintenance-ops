@@ -6,6 +6,7 @@ import {
   Col,
   Form,
   Input,
+  InputNumber,
   Row,
   Select,
   Space,
@@ -16,7 +17,7 @@ import {
   Typography,
   message,
 } from 'antd'
-import { SaveOutlined, SendOutlined, ApiOutlined, ReloadOutlined } from '@ant-design/icons'
+import { SaveOutlined, SendOutlined, ApiOutlined, ReloadOutlined, AlertOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseObject } from '../utils/api'
 import useIsMobile from '../hooks/useIsMobile'
@@ -53,6 +54,7 @@ const TelegramSettingsPage = () => {
   const [saving, setSaving] = useState(false)
   const [checking, setChecking] = useState(false)
   const [sending, setSending] = useState(false)
+  const [alertTesting, setAlertTesting] = useState(false)
   const [settings, setSettings] = useState(null)
   const [logs, setLogs] = useState([])
   const [logTotal, setLogTotal] = useState(0)
@@ -148,6 +150,25 @@ const TelegramSettingsPage = () => {
     }
   }
 
+  const testAlert = async () => {
+    setAlertTesting(true)
+    try {
+      const response = await api.post('/system/telegram/alert-test/')
+      const data = getResponseObject(response) || {}
+      message.success(`Đã gửi tin thử cho ${data.sent || 0} người`)
+      loadLogs()
+    } catch (error) {
+      message.error(error?.response?.data?.detail || 'Không gửi được tin thử')
+    } finally {
+      setAlertTesting(false)
+    }
+  }
+
+  const alertOptions = (settings?.alert_candidates || []).map((user) => ({
+    value: user.id,
+    label: user.username ? `${user.name} (@${user.username})` : user.name,
+  }))
+
   const columns = [
     {
       title: 'Thời điểm',
@@ -168,32 +189,32 @@ const TelegramSettingsPage = () => {
 
   return (
     <div style={{ padding: isMobile ? 12 : 0 }}>
-      <Card
-        loading={loading}
-        style={{ marginBottom: 16, borderRadius: 12 }}
-        title={(
-          <Space wrap>
-            <SendOutlined />
-            <span>Telegram</span>
-            {settings?.is_active ? <Tag color="processing">Đang bật</Tag> : <Tag>Đang tắt</Tag>}
-            {settings?.bot_ok ? <Tag color="success">Đã kết nối</Tag> : <Tag>Chưa kiểm tra</Tag>}
-          </Space>
-        )}
-        extra={(
-          <Space wrap>
-            <Button icon={<ApiOutlined />} loading={checking} onClick={checkBot}>Kiểm tra bot</Button>
-            <Button icon={<SendOutlined />} loading={sending} onClick={sendNow}>Gửi ngay</Button>
-            <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={save}>Lưu cấu hình</Button>
-          </Space>
-        )}
-      >
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message="Token lấy từ BotFather. Nhân viên bấm liên kết trên trang Nhân viên rồi Start bot. Đến giờ gửi, mỗi người nhận một tin gồm các việc trong ngày trên lưới Phân công theo ngày."
-        />
-        <Form form={form} layout="vertical">
+      <Form form={form} layout="vertical">
+        <Card
+          loading={loading}
+          style={{ marginBottom: 16, borderRadius: 12 }}
+          title={(
+            <Space wrap>
+              <SendOutlined />
+              <span>Telegram</span>
+              {settings?.is_active ? <Tag color="processing">Đang bật</Tag> : <Tag>Đang tắt</Tag>}
+              {settings?.bot_ok ? <Tag color="success">Đã kết nối</Tag> : <Tag>Chưa kiểm tra</Tag>}
+            </Space>
+          )}
+          extra={(
+            <Space wrap>
+              <Button icon={<ApiOutlined />} loading={checking} onClick={checkBot}>Kiểm tra bot</Button>
+              <Button icon={<SendOutlined />} loading={sending} onClick={sendNow}>Gửi ngay</Button>
+              <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={save}>Lưu cấu hình</Button>
+            </Space>
+          )}
+        >
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="Token lấy từ BotFather. Nhân viên bấm liên kết trên trang Nhân viên rồi Start bot. Đến giờ gửi, mỗi người nhận một tin gồm các việc trong ngày trên lưới Phân công theo ngày."
+          />
           <Row gutter={[16, 8]}>
             <Col xs={24} md={6}>
               <Form.Item name="is_active" label="Bật gửi tin" valuePropName="checked">
@@ -272,8 +293,66 @@ const TelegramSettingsPage = () => {
               <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
             </Form.Item>
           </Space>
-        </Form>
-      </Card>
+        </Card>
+
+        <Card
+          loading={loading}
+          style={{ marginBottom: 16, borderRadius: 12 }}
+          title={(
+            <Space wrap>
+              <AlertOutlined />
+              <span>Cảnh báo hệ thống</span>
+              {settings?.alert_enabled ? <Tag color="processing">Đang bật</Tag> : <Tag>Đang tắt</Tag>}
+            </Space>
+          )}
+          extra={(
+            <Space wrap>
+              <Button icon={<SendOutlined />} loading={alertTesting} onClick={testAlert}>Gửi thử cảnh báo</Button>
+              <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={save}>Lưu cấu hình</Button>
+            </Space>
+          )}
+        >
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="Báo khi backup lỗi hoặc trễ lịch, tác vụ nền ngừng chạy hoặc lỗi liên tục, ổ đĩa sắp đầy, Redis không phản hồi. Mỗi sự cố nhắc lại sau 6 giờ nếu chưa hết, và báo lại khi đã ổn."
+          />
+          <Row gutter={[16, 8]}>
+            <Col xs={24} md={6}>
+              <Form.Item name="alert_enabled" label="Bật cảnh báo" valuePropName="checked">
+                <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={6}>
+              <Form.Item
+                name="alert_disk_percent"
+                label="Ngưỡng ổ đĩa (%)"
+                rules={[{ type: 'number', min: 50, max: 99, message: 'Từ 50 đến 99' }]}
+              >
+                <InputNumber min={50} max={99} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item
+                name="alert_user_ids"
+                label="Người nhận"
+                extra="Chỉ hiện nhân viên đã liên kết Telegram. Liên kết ở trang Nhân viên."
+              >
+                <Select
+                  mode="multiple"
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Chọn người nhận cảnh báo"
+                  options={alertOptions}
+                  notFoundContent="Chưa có ai liên kết Telegram"
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Card>
+      </Form>
 
       <Card
         style={{ borderRadius: 12 }}

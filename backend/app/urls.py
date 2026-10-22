@@ -27,8 +27,9 @@ from .views import (
     ActivityLogViewSet,
 )
 from .backup_views import BackupViewSet
-from .host_status_views import HostStatusView
+from .host_status_views import HostStatusView, JobListView, JobRunNowView, JobRunsView
 from .telegram_views import (
+    TelegramAlertTestView,
     TelegramCheckView,
     TelegramLogView,
     TelegramSendNowView,
@@ -253,10 +254,14 @@ urlpatterns = [
     ),
     path('hr/overview/', HROverviewView.as_view(), name='hr-overview'),
     path('system/host/', HostStatusView.as_view(), name='system-host'),
+    path('system/jobs/', JobListView.as_view(), name='system-jobs'),
+    path('system/jobs/<str:job>/runs/', JobRunsView.as_view(), name='system-job-runs'),
+    path('system/jobs/<str:job>/run/', JobRunNowView.as_view(), name='system-job-run'),
     path('system/telegram/', TelegramSettingsView.as_view(), name='system-telegram'),
     path('system/telegram/check/', TelegramCheckView.as_view(), name='system-telegram-check'),
     path('system/telegram/send-now/', TelegramSendNowView.as_view(), name='system-telegram-send-now'),
     path('system/telegram/logs/', TelegramLogView.as_view(), name='system-telegram-logs'),
+    path('system/telegram/alert-test/', TelegramAlertTestView.as_view(), name='system-telegram-alert-test'),
     path('downloads/xlsx-ticket/', XlsxDownloadTicketView.as_view(), name='xlsx-download-ticket'),
     path('downloads/xlsx-file/<str:ticket>/', XlsxDownloadFileView.as_view(), name='xlsx-download-file'),
     path('', include(router.urls)),

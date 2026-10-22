@@ -21,6 +21,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../utils/api'
+import JobsPanel from './systemHost/JobsPanel'
 import './systemHost.css'
 
 const formatBytes = (bytes) => {
@@ -99,6 +100,7 @@ const SystemHost = () => {
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
 
   const load = useCallback(async (force = false) => {
     setLoading(true)
@@ -265,7 +267,14 @@ const SystemHost = () => {
             </div>
           ) : null}
         </div>
-        <Button icon={<ReloadOutlined />} onClick={() => load(true)} loading={loading}>
+        <Button
+          icon={<ReloadOutlined />}
+          onClick={() => {
+            load(true)
+            setRefreshKey((key) => key + 1)
+          }}
+          loading={loading}
+        >
           Làm mới
         </Button>
       </div>
@@ -385,6 +394,8 @@ const SystemHost = () => {
             />
           )}
         </div>
+
+        <JobsPanel refreshKey={refreshKey} />
       </Spin>
     </div>
   )

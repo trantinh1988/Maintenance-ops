@@ -9,9 +9,10 @@ Hoặc Windows Task Scheduler:
 python manage.py run_scheduled_backups
 """
 import logging
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
-from app.models import BackupSchedule
+from app.models import BackupSchedule, JobRun
+from app.services.job_runs import record_job
 from app.backup_views import start_backup
 from app.backup_schedule_utils import (
     calculate_next_run,
@@ -35,10 +36,18 @@ class Command(BaseCommand):
             action='store_true',
             help='Chạy tất cả các scheduled backups bất kể thời gian',
         )
+        parser.add_argument('--trigger', default=JobRun.TRIGGER_SCHEDULE)
 
     def handle(self, *args, **options):
-        force = options.get('force', False)
-        
+        with record_job('backup', options['trigger']) as run:
+            ran_count, failures = self._run_schedules(options.get('force', False))
+            run['detail'] = f'Đã chạy {ran_count} backup' + (f' · lỗi {len(failures)}' if failures else '')
+            if failures:
+                raise CommandError('; '.join(failures)[:1500])
+
+    def _run_schedules(self, force):
+        failures = []
+
         self.stdout.write(self.style.SUCCESS('=' * 60))
         self.stdout.write(self.style.SUCCESS('Kiểm tra scheduled backups...'))
         self.stdout.write('=' * 60)
@@ -49,7 +58,7 @@ class Command(BaseCommand):
         
         if not schedules.exists():
             self.stdout.write(self.style.WARNING('Không có scheduled backup nào được kích hoạt.'))
-            return
+            return 0, failures
         
         self.stdout.write(f'Tìm thấy {schedules.count()} scheduled backup(s) đang active.')
         self.stdout.write('')
@@ -104,21 +113,25 @@ class Command(BaseCommand):
                                 f'❌ Backup thất bại #{backup.id}: {backup.description}'
                             )
                         )
-                        
+                        failures.append(f'{schedule.name}: {backup.description or "backup thất bại"}')
+
                 except Exception as e:
                     self.stdout.write(
                         self.style.ERROR(f'❌ Lỗi khi tạo backup: {schedule.name} - {str(e)}')
                     )
                     logger.error(f"Error running scheduled backup {schedule.id}: {str(e)}", exc_info=True)
-                
+                    failures.append(f'{schedule.name}: {e}')
+
                 self.stdout.write('')
-                
+
             except Exception as e:
                 self.stdout.write(
                     self.style.ERROR(f'❌ Lỗi khi xử lý schedule {schedule.name}: {str(e)}')
                 )
                 logger.error(f"Error processing schedule {schedule.id}: {str(e)}", exc_info=True)
-        
+                failures.append(f'{schedule.name}: {e}')
+
         self.stdout.write('=' * 60)
         self.stdout.write(self.style.SUCCESS(f'Hoàn thành! Đã chạy {ran_count} backup(s).'))
         self.stdout.write('=' * 60)
+        return ran_count, failures

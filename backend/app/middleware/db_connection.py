@@ -7,11 +7,18 @@ maintenance_ops.db_backends.mysql_retry (get_new_connection).
 """
 import logging
 
-from django.db import close_old_connections
+from django.db import close_old_connections, connections
 from django.db.utils import InterfaceError, OperationalError
 from django.http import JsonResponse
 
 logger = logging.getLogger(__name__)
+
+
+def _close_old_connections():
+    # TestCase bọc mỗi test trong atomic; đóng kết nối lúc đó làm hỏng transaction của test.
+    if any(conn.in_atomic_block for conn in connections.all()):
+        return
+    close_old_connections()
 
 
 class DatabaseConnectionMiddleware:
@@ -19,7 +26,7 @@ class DatabaseConnectionMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        close_old_connections()
+        _close_old_connections()
         try:
             response = self.get_response(request)
         except (OperationalError, InterfaceError):
@@ -36,5 +43,5 @@ class DatabaseConnectionMiddleware:
                 status=503,
             )
         finally:
-            close_old_connections()
+            _close_old_connections()
         return response

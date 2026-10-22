@@ -1,0 +1,237 @@
+"""Cảnh báo hệ thống qua Telegram cho người được chọn ở trang Hệ thống → Telegram.
+
+Mỗi lần `system_watch` chạy:
+1. Kiểm tra các quy tắc (backup, tác vụ nền, ổ đĩa, Redis) → danh sách sự cố đang có.
+2. So với `SystemAlertState` để chỉ gửi sự cố mới, nhắc lại sau COOLDOWN,
+   và gửi tin "đã ổn" khi sự cố đã từng được báo nay hết.
+Cả hai worker đều chạy lệnh này; khóa dòng TelegramSettings tránh gửi trùng.
+"""
+import html
+import logging
+import shutil
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+from app.models import Backup, BackupSchedule, JobRun, SystemAlertState, TelegramMessageLog, TelegramSettings, User
+from app.services import job_runs
+from app.services.telegram_service import _deliver, app_base_url, bot_token, get_settings
+
+logger = logging.getLogger(__name__)
+
+COOLDOWN = timedelta(hours=6)
+RETRY_FAILED = timedelta(minutes=30)
+BACKUP_GRACE = timedelta(hours=2)
+BACKUP_STUCK = timedelta(hours=3)
+
+
+def _fmt(dt):
+    return timezone.localtime(dt).strftime('%H:%M %d/%m/%Y') if dt else '—'
+
+
+def _problem(key, title, message):
+    return {'key': key, 'title': title, 'message': message}
+
+
+def _backup_problems(now):
+    problems = []
+    for schedule in BackupSchedule.objects.filter(is_active=True):
+        if schedule.next_run and schedule.next_run < now - BACKUP_GRACE:
+            problems.append(_problem(
+                f'backup_overdue:{schedule.id}',
+                'Backup trễ lịch',
+                f'Lịch «{schedule.name}» lẽ ra chạy lúc {_fmt(schedule.next_run)} '
+                f'nhưng chưa có bản thành công. Lần chạy được gần nhất: {_fmt(schedule.last_run)}.',
+            ))
+    latest = Backup.objects.order_by('-created_at', '-id').first()
+    if latest is not None:
+        if latest.status == 'failed':
+            problems.append(_problem(
+                'backup_failed',
+                'Backup thất bại',
+                f'Bản {latest.filename or f"#{latest.id}"} lúc {_fmt(latest.created_at)} lỗi: '
+                f'{(latest.description or "không rõ nguyên nhân")[:300]}',
+            ))
+        elif latest.status == 'in_progress' and latest.created_at < now - BACKUP_STUCK:
+            problems.append(_problem(
+                'backup_stuck',
+                'Backup treo',
+                f'Bản #{latest.id} bắt đầu lúc {_fmt(latest.created_at)} vẫn chưa xong.',
+            ))
+    return problems
+
+
+def _job_problems(now):
+    problems = []
+    for job, spec in job_runs.JOBS.items():
+        last = JobRun.objects.filter(job=job).order_by('-started_at', '-id').first()
+        if last is None:
+            # Chưa từng chạy (môi trường dev không bật worker) thì không báo.
+            continue
+        if now - last.started_at > job_runs.stale_after(job):
+            problems.append(_problem(
+                f'job_stale:{job}',
+                'Tác vụ nền ngừng chạy',
+                f'«{spec["label"]}» không chạy từ {_fmt(last.started_at)}. '
+                f'Kiểm tra container {spec["worker"]}.',
+            ))
+        streak = job_runs.fail_streak(job)
+        if streak >= job_runs.FAIL_STREAK_ALERT:
+            failed = JobRun.objects.filter(job=job, status=JobRun.STATUS_FAILED).order_by('-started_at', '-id').first()
+            problems.append(_problem(
+                f'job_failing:{job}',
+                'Tác vụ nền lỗi liên tục',
+                f'«{spec["label"]}» lỗi {streak} lần liên tiếp. '
+                f'Lỗi gần nhất: {(failed.detail if failed else "")[:300]}',
+            ))
+    return problems
+
+
+def _disk_problems(row):
+    path = str(getattr(settings, 'MEDIA_ROOT', '') or settings.BASE_DIR)
+    try:
+        usage = shutil.disk_usage(path)
+    except OSError:
+        logger.warning('disk usage failed path=%s', path, exc_info=True)
+        return []
+    if not usage.total:
+        return []
+    percent = usage.used * 100 / usage.total
+    limit = row.alert_disk_percent or 85
+    if percent < limit:
+        return []
+    free_gb = usage.free / (1024 ** 3)
+    return [_problem(
+        'disk_high',
+        'Ổ đĩa sắp đầy',
+        f'Ổ chứa dữ liệu đã dùng {percent:.0f}% (ngưỡng {limit}%), còn trống {free_gb:.1f} GB.',
+    )]
+
+
+def _redis_problems():
+    if not getattr(settings, 'REDIS_URL', ''):
+        return []
+    from django.core.cache import cache
+
+    marker = timezone.now().isoformat()
+    try:
+        cache.set('system_watch:ping', marker, 120)
+        ok = cache.get('system_watch:ping') == marker
+    except Exception as exc:
+        logger.warning('redis ping failed: %s', exc)
+        ok = False
+    if ok:
+        return []
+    return [_problem('redis_down', 'Redis không phản hồi', 'Cache Redis không đọc/ghi được. Trang Kế hoạch bảo trì sẽ chậm.')]
+
+
+def evaluate(row, now=None):
+    now = now or timezone.now()
+    problems = []
+    for check in (
+        lambda: _backup_problems(now),
+        lambda: _job_problems(now),
+        lambda: _disk_problems(row),
+        _redis_problems,
+    ):
+        try:
+            problems.extend(check())
+        except Exception:
+            logger.exception('system alert rule failed')
+    return problems
+
+
+def recipients(row):
+    ids = [int(uid) for uid in (row.alert_user_ids or []) if str(uid).isdigit()]
+    if not ids:
+        return []
+    return list(User.objects.filter(pk__in=ids, status='active'))
+
+
+def can_deliver(row):
+    return bool(row.alert_enabled and bot_token(row) and row.alert_user_ids)
+
+
+def _header(row):
+    base = app_base_url(row)
+    return f'<b>Hệ thống bảo trì</b>{f" · {html.escape(base)}" if base else ""}'
+
+
+def _broadcast(row, lines):
+    text = '\n'.join([_header(row), ''] + lines)
+    sent = 0
+    for user in recipients(row):
+        if _deliver(row, user, text, kind=TelegramMessageLog.KIND_ALERT, source_type='system'):
+            sent += 1
+    return sent
+
+
+def run_watch(now=None):
+    now = now or timezone.now()
+    with transaction.atomic():
+        # Khóa dòng cài đặt: hai worker chạy cùng lúc không gửi trùng.
+        row = TelegramSettings.objects.select_for_update().filter(pk=get_settings().pk).first()
+        problems = {item['key']: item for item in evaluate(row, now)}
+        states = {state.key: state for state in SystemAlertState.objects.select_for_update()}
+        deliver = can_deliver(row)
+        raised = []
+        resolved = []
+        for key, item in problems.items():
+            state = states.get(key) or SystemAlertState(key=key)
+            if not state.active:
+                state.first_seen_at = now
+                state.resolved_at = None
+                state.last_sent_at = None
+            state.active = True
+            state.message = f'{item["title"]}: {item["message"]}'
+            if deliver and (state.last_sent_at is None or now - state.last_sent_at >= COOLDOWN):
+                raised.append(state)
+            state.save()
+        for key, state in states.items():
+            if state.active and key not in problems:
+                state.active = False
+                state.resolved_at = now
+                state.save()
+                if deliver and state.last_sent_at:
+                    resolved.append(state)
+
+        lines = [f'⚠️ {html.escape(state.message)}' for state in raised]
+        lines += [f'✅ Đã ổn: {html.escape(state.message)}' for state in resolved]
+        sent = _broadcast(row, lines) if lines else 0
+        if raised:
+            # Gửi hỏng (Telegram lỗi mạng…) thì thử lại sau RETRY_FAILED thay vì mỗi phút.
+            stamp = now if sent else now - COOLDOWN + RETRY_FAILED
+            SystemAlertState.objects.filter(pk__in=[state.pk for state in raised]).update(last_sent_at=stamp)
+
+    return {
+        'active': sorted(problems),
+        'raised': [state.key for state in raised],
+        'resolved': [state.key for state in resolved],
+        'sent': sent,
+    }
+
+
+def active_alerts():
+    return [
+        {
+            'key': state.key,
+            'message': state.message,
+            'first_seen_at': state.first_seen_at.isoformat() if state.first_seen_at else None,
+            'last_sent_at': state.last_sent_at.isoformat() if state.last_sent_at else None,
+        }
+        for state in SystemAlertState.objects.filter(active=True).order_by('first_seen_at', 'key')
+    ]
+
+
+def send_test_alert():
+    row = get_settings()
+    if not bot_token(row):
+        raise RuntimeError('Chưa có token bot')
+    if not recipients(row):
+        raise RuntimeError('Chưa chọn người nhận cảnh báo, hoặc đã chọn nhưng chưa bấm Lưu')
+    sent = _broadcast(row, ['🔔 Tin thử cảnh báo hệ thống. Bạn sẽ nhận cảnh báo backup, tác vụ nền, ổ đĩa tại đây.'])
+    if not sent:
+        raise RuntimeError('Không gửi được. Xem Nhật ký gửi để biết lý do.')
+    return {'sent': sent}
