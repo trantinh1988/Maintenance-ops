@@ -1,45 +1,23 @@
 import { useMemo, useState } from 'react'
 import {
-  Tag,
-  Space,
   Card,
   Row,
   Col,
   Badge,
   Button,
-  Empty,
-  Drawer,
-  Form,
-  DatePicker,
   Popconfirm,
   Table,
   Select,
   Input,
-  InputNumber,
   Tooltip,
-  Alert,
-  Statistic,
-  Tabs,
 } from 'antd'
 import {
-  ToolOutlined,
-  ClockCircleOutlined,
-  CheckCircleOutlined,
-  WarningOutlined,
-  CalendarOutlined,
   FilterOutlined,
   ReloadOutlined,
   SyncOutlined,
-  HomeOutlined,
-  EditOutlined,
   DeleteOutlined,
   PlusOutlined,
   SearchOutlined,
-  EnvironmentOutlined,
-  ExclamationCircleOutlined,
-  EyeOutlined,
-  AppstoreOutlined,
-  RedoOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { OPERATING_YEAR_ALL, TAB_KEYS } from '../constants'
@@ -52,6 +30,7 @@ import {
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { BulkBar } from '../../../components/ui'
 import TabToolbar from './TabToolbar'
 import ExportMenuButton from './ExportMenuButton'
 import TablePagination from './TablePagination'
@@ -350,22 +329,21 @@ export default function BuildingsTab() {
           </div>
         </div>
 
-        {canDelete && selectedRowKeys.length > 0 && (
-          <div className="mnt-m-bulk-bar">
-            <span>Đã chọn {selectedRowKeys.length}</span>
+        {canDelete && (
+          <BulkBar count={selectedRowKeys.length} onClear={() => setSelectedRowKeys([])}>
             <Popconfirm
-              title="Xác nhận xóa"
-              description={`Xóa ${selectedRowKeys.length} công trình bảo trì đã chọn?`}
+              title={`Xóa ${selectedRowKeys.length} công trình bảo trì đã chọn?`}
+              description="Hợp đồng đã có lịch sử bảo trì sẽ được giữ lại."
               onConfirm={handleDeleteSelected}
               okText="Xóa"
-              okType="danger"
+              okButtonProps={{ danger: true }}
               cancelText="Hủy"
             >
               <Button danger size="small" icon={<DeleteOutlined />} loading={loading}>
                 Xóa
               </Button>
             </Popconfirm>
-          </div>
+          </BulkBar>
         )}
 
         <MaintenanceFilterDrawer
@@ -512,27 +490,8 @@ export default function BuildingsTab() {
                             onClick={handleCreate}
                             className="page-pill-btn page-pill-btn-add btn-ripple"
                           >
-                            Thêm Công Trình
+                            Thêm công trình
                           </Button>
-                        )}
-                        {canDelete && selectedRowKeys.length > 0 && (
-                          <Popconfirm
-                            title="Xác nhận xóa"
-                            description={`Bạn có chắc chắn muốn xóa ${selectedRowKeys.length} công trình bảo trì đã chọn?`}
-                            onConfirm={handleDeleteSelected}
-                            okText="Xóa"
-                            okType="danger"
-                            cancelText="Hủy"
-                          >
-                            <Button
-                              danger
-                              icon={<DeleteOutlined />}
-                              loading={loading}
-                              className="page-pill-btn page-pill-btn-danger btn-ripple"
-                            >
-                              Xóa đã chọn ({selectedRowKeys.length})
-                            </Button>
-                          </Popconfirm>
                         )}
                         {canEdit && (
                           <Tooltip title="Đồng bộ hệ thiếu — Tạo lịch bảo trì cho các hệ đã gán trên công trình (vd. PCCC) nhưng chưa có trong danh sách. Áp dụng theo bộ lọc Danh mục / Hệ thống hiện tại.">
@@ -561,21 +520,23 @@ export default function BuildingsTab() {
                             options={operatingYearSelectOptions}
                           />
                         </span>
-                        <Tooltip title="Bộ lọc">
+                        <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
                           <Button
                             icon={<FilterOutlined />}
+                            type={filterVisible ? 'primary' : 'default'}
+                            ghost={filterVisible}
                             onClick={() => setFilterVisible(!filterVisible)}
-                            className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-                            aria-label="Bộ lọc"
+                          >
+                            Bộ lọc
+                          </Button>
+                        </Badge>
+                        <Tooltip title="Làm mới">
+                          <Button
+                            icon={<ReloadOutlined />}
+                            onClick={() => refetchSchedules({ force: true })}
+                            aria-label="Làm mới"
                           />
                         </Tooltip>
-                        <Button
-                          icon={<ReloadOutlined />}
-                          onClick={() => refetchSchedules({ force: true })}
-                          className="page-pill-btn page-pill-btn-reload btn-ripple"
-                        >
-                          Làm mới
-                        </Button>
                         <ExportMenuButton
                           onPrint={handlePrint}
                           onExcel={handleExportExcel}
@@ -586,16 +547,28 @@ export default function BuildingsTab() {
                     }
                   />
 
+                  {canDelete && (
+                    <BulkBar count={selectedRowKeys.length} onClear={() => setSelectedRowKeys([])}>
+                      <Popconfirm
+                        title={`Xóa ${selectedRowKeys.length} công trình bảo trì đã chọn?`}
+                        description="Hợp đồng đã có lịch sử bảo trì sẽ được giữ lại."
+                        onConfirm={handleDeleteSelected}
+                        okText="Xóa"
+                        okButtonProps={{ danger: true }}
+                        cancelText="Hủy"
+                      >
+                        <Button danger size="small" icon={<DeleteOutlined />} loading={loading}>
+                          Xóa
+                        </Button>
+                      </Popconfirm>
+                    </BulkBar>
+                  )}
+
                   {filterVisible && (
                   <Card
                     size="small"
-                    className="fade-in glass filter-row-horizontal"
-                    style={{
-                      marginBottom: 16,
-                      borderRadius: 16,
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                      backgroundColor: '#f5f5f5',
-                    }}
+                    className="fade-in filter-row-horizontal"
+                    style={{ marginBottom: 12, backgroundColor: 'var(--app-bg-layout)' }}
                   >
                     <Row gutter={[12, 12]} align="middle">
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>

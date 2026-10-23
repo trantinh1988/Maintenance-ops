@@ -317,7 +317,6 @@ const Users = () => {
     <div style={{ background: 'transparent', minHeight: '100%' }}>
       <Card
         className="fade-in glass"
-        style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
       >
         <Tabs
           className="users-tabs users-page-tabs"

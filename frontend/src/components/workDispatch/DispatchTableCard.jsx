@@ -10,7 +10,7 @@ const DispatchTableCard = ({
   const normalizedItems = (Array.isArray(summaryItems) ? summaryItems : []).filter((item) => item && item.label)
 
   return (
-    <Card className="dispatch-table-shell fade-in glass" style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}>
+    <Card className="dispatch-table-shell fade-in glass">
       <div className="dispatch-table-toolbar">
         <div className="dispatch-table-heading">
           <h3 className="dispatch-table-title">{title}</h3>

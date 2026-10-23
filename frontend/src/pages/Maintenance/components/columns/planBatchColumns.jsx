@@ -69,7 +69,7 @@ export function createPlanBatchColumns({
       width: 150,
       render: (text) => (
         <Space>
-          <EnvironmentOutlined style={{ color: '#1890ff' }} />
+          <EnvironmentOutlined style={{ color: '#1677ff' }} />
           <span>{text || '-'}</span>
         </Space>
       ),
@@ -88,7 +88,7 @@ export function createPlanBatchColumns({
       ...(isAllDotsBatchView ? {} : { defaultSortOrder: 'ascend' }),
       render: (text) => (
         <Space>
-          <HomeOutlined style={{ color: '#1890ff' }} />
+          <HomeOutlined style={{ color: '#1677ff' }} />
           <span style={{ fontWeight: 500 }}>{text}</span>
         </Space>
       ),
@@ -122,7 +122,7 @@ export function createPlanBatchColumns({
         if (!date) return '-'
         return (
           <Space>
-            <CalendarOutlined style={{ color: '#1890ff' }} />
+            <CalendarOutlined style={{ color: '#1677ff' }} />
             <span>{dayjs(date).format('DD/MM/YYYY')}</span>
           </Space>
         )
@@ -137,7 +137,7 @@ export function createPlanBatchColumns({
         if (!date) return '-'
         return (
           <Space>
-            <CalendarOutlined style={{ color: '#52c41a' }} />
+            <CalendarOutlined style={{ color: 'var(--app-text-secondary)' }} />
             <span>{dayjs(date).format('DD/MM/YYYY')}</span>
           </Space>
         )

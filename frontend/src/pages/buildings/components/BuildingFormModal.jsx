@@ -9,6 +9,7 @@ import {
   getCategoriesFromTree,
   getZonesByCategoryFromTree,
 } from '../utils/treeHelpers'
+import { NODE_TYPE_COLOR } from '../../../theme'
 
 const BuildingFormModal = ({
   open,
@@ -34,9 +35,9 @@ const BuildingFormModal = ({
       className="mnt-form-drawer"
       title={
         <Space>
-          {formType === 'category' && <FolderOutlined style={{ color: '#1890ff' }} />}
-          {formType === 'zone' && <EnvironmentOutlined style={{ color: '#52c41a' }} />}
-          {formType === 'building' && <HomeOutlined style={{ color: '#722ed1' }} />}
+          {formType === 'category' && <FolderOutlined style={{ color: NODE_TYPE_COLOR.category }} />}
+          {formType === 'zone' && <EnvironmentOutlined style={{ color: NODE_TYPE_COLOR.zone }} />}
+          {formType === 'building' && <HomeOutlined style={{ color: NODE_TYPE_COLOR.building }} />}
           <span>
             {editingBuilding ? 'Sửa' : 'Thêm mới'} {getTypeLabel(formType)}
           </span>

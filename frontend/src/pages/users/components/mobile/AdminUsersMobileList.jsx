@@ -110,7 +110,7 @@ const AdminUsersMobileList = ({
             <div className="mnt-m-card-header">
               <span className="mnt-m-card-title">
                 <Space size={8}>
-                  <Avatar size="small" icon={<UserOutlined />} style={{ backgroundColor: '#667eea' }} />
+                  <Avatar size="small" icon={<UserOutlined />} style={{ backgroundColor: '#1677ff' }} />
                   {record.full_name || record.username || '—'}
                 </Space>
               </span>

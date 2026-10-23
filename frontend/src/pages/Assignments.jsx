@@ -2141,18 +2141,12 @@ const Assignments = () => {
           </MaintenanceFilterDrawer>
         </>
       ) : (
-      <Card
-        className="fade-in glass"
-        style={{
-          marginBottom: 16,
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
-      >
+      <Card className="fade-in glass" style={{ marginBottom: 16 }}>
         <AssignmentsActionBar
           isMaintenancePage={isMaintenancePage}
           filterVisible={filterVisible}
           onToggleFilter={() => setFilterVisible(!filterVisible)}
+          activeFilterCount={activeFilterCount}
           onCreate={handleCreate}
           canCreate={canCreate}
           onRefresh={fetchAssignments}
@@ -2199,7 +2193,6 @@ const Assignments = () => {
       {isMaintenancePage && maintenanceView === 'board' ? (
         <Card
           className="fade-in glass assignments-table-card mwb-card"
-          style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
         >
           <Spin spinning={loading}>
             <MaintenanceWorkBoard
@@ -2267,7 +2260,6 @@ const Assignments = () => {
       ) : usePlainTableCard ? (
         <Card
           className="fade-in glass assignments-table-card"
-          style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
         >
           <Table
             className="dispatch-modern-table assignments-table"
@@ -2391,7 +2383,7 @@ const Assignments = () => {
         className={`assignments-form-drawer mnt-form-drawer`}
         title={
           <Space>
-            <TeamOutlined style={{ color: '#667eea' }} />
+            <TeamOutlined style={{ color: '#1677ff' }} />
             <span>{editingAssignment ? 'Sửa phân công' : 'Thêm phân công mới'}</span>
           </Space>
         }

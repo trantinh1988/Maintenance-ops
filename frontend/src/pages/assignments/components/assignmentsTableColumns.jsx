@@ -1,5 +1,6 @@
 import React from 'react'
-import { Button, Popconfirm, Select, Space, Tag, Tooltip } from 'antd'
+import { Select, Tag, Tooltip } from 'antd'
+import { RowActions } from '../../../components/ui'
 import { CheckOutlined, DeleteOutlined, EditOutlined, EyeOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 
@@ -182,33 +183,25 @@ export const buildAssignmentsColumns = ({
   const actionColumn = {
     title: 'Thao tác',
     key: 'action',
-    width: 130,
+    width: 112,
     fixed: 'right',
-    align: 'center',
+    align: 'right',
     render: (_, record) => (
-      <Space>
-        <Tooltip title="Xem chi tiết">
-          <Button type="link" icon={<EyeOutlined />} onClick={() => handleView(record)} />
-        </Tooltip>
-        {canEdit && (
-          <Tooltip title="Sửa">
-            <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
-          </Tooltip>
-        )}
-        {canDelete && (
-          <Popconfirm
-            title="Xác nhận xóa"
-            description="Bạn có chắc chắn muốn xóa phân công này?"
-            onConfirm={() => handleDelete(record.id)}
-            okText="Xóa"
-            okType="danger"
-          >
-            <Tooltip title="Xóa">
-              <Button type="link" danger icon={<DeleteOutlined />} />
-            </Tooltip>
-          </Popconfirm>
-        )}
-      </Space>
+      <RowActions
+        actions={[
+          { key: 'view', label: 'Xem chi tiết', icon: <EyeOutlined />, onClick: () => handleView(record) },
+          { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => handleEdit(record) },
+          {
+            key: 'delete',
+            label: 'Xóa',
+            icon: <DeleteOutlined />,
+            danger: true,
+            hidden: !canDelete,
+            confirm: 'Xóa phân công này?',
+            onClick: () => handleDelete(record.id),
+          },
+        ]}
+      />
     ),
   }
 
@@ -242,47 +235,32 @@ export const buildAssignmentsColumns = ({
     const canComplete =
       canEdit && (record.status === 'in_progress' || record.status === 'active')
     return (
-      <Space size={0}>
-        <Tooltip title="Xem chi tiết">
-          <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => handleView(record)} />
-        </Tooltip>
-        {canComplete && (
-          <Popconfirm
-            title="Xác nhận hoàn thành"
-            description={completeDescription}
-            onConfirm={() => handleComplete?.(record)}
-            okText="Hoàn thành"
-            cancelText="Hủy"
-          >
-            <Tooltip title="Hoàn thành">
-              <Button
-                type="link"
-                size="small"
-                icon={<CheckOutlined />}
-                style={{ color: '#52c41a' }}
-              />
-            </Tooltip>
-          </Popconfirm>
-        )}
-        {canEdit && (
-          <Tooltip title="Sửa">
-            <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
-          </Tooltip>
-        )}
-        {canDelete && (
-          <Popconfirm
-            title="Xác nhận xóa"
-            description="Bạn có chắc chắn muốn xóa phân công này?"
-            onConfirm={() => handleDelete(record.id)}
-            okText="Xóa"
-            okType="danger"
-          >
-            <Tooltip title="Xóa">
-              <Button type="link" size="small" danger icon={<DeleteOutlined />} />
-            </Tooltip>
-          </Popconfirm>
-        )}
-      </Space>
+      <RowActions
+        max={4}
+        actions={[
+          { key: 'view', label: 'Xem chi tiết', icon: <EyeOutlined />, onClick: () => handleView(record) },
+          {
+            key: 'complete',
+            label: 'Hoàn thành',
+            icon: <CheckOutlined />,
+            tone: 'success',
+            hidden: !canComplete,
+            confirm: 'Xác nhận hoàn thành?',
+            description: completeDescription,
+            onClick: () => handleComplete?.(record),
+          },
+          { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => handleEdit(record) },
+          {
+            key: 'delete',
+            label: 'Xóa',
+            icon: <DeleteOutlined />,
+            danger: true,
+            hidden: !canDelete,
+            confirm: 'Xóa phân công này?',
+            onClick: () => handleDelete(record.id),
+          },
+        ]}
+      />
     )
   }
 
@@ -379,9 +357,9 @@ export const buildAssignmentsColumns = ({
     {
       title: 'Thao tác',
       key: 'action',
-      width: 148,
+      width: 140,
       fixed: 'right',
-      align: 'center',
+      align: 'right',
       render: (_, record) =>
         renderActionButtons(record, {
           completeDescription: 'Đánh dấu công việc bảo trì này là hoàn thành?',

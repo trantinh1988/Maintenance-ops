@@ -17,7 +17,7 @@ import { formatBellMessage, getBellEventMeta, groupBellEvents } from '../../util
 const GROUP_ORDER = [
   { key: 'work', icon: FileDoneOutlined, title: 'Cập nhật công việc', color: '#13c2c2' },
   { key: 'incident', icon: AlertOutlined, title: 'Sự cố mới', color: '#ff4d4f' },
-  { key: 'repair', icon: ToolOutlined, title: 'Sửa chữa mới', color: '#1890ff' },
+  { key: 'repair', icon: ToolOutlined, title: 'Sửa chữa mới', color: '#1677ff' },
   { key: 'project', icon: ProjectOutlined, title: 'Dự án mới', color: '#1677ff' },
   { key: 'construction', icon: BuildOutlined, title: 'Hạng mục nhỏ mới', color: '#722ed1' },
   { key: 'maintenance', icon: CalendarOutlined, title: 'Bảo trì', color: '#52c41a' },
@@ -118,7 +118,7 @@ function buildMaterialsItems(count, rows, navigate) {
     items.push({
       key: 'view-all-materials-overdue',
       label: (
-        <div style={{ textAlign: 'center', color: '#1890ff', cursor: 'pointer' }}>
+        <div style={{ textAlign: 'center', color: '#1677ff', cursor: 'pointer' }}>
           Xem tất cả ({count})
         </div>
       ),

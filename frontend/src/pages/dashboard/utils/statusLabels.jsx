@@ -3,18 +3,10 @@ import { Tag, Tooltip } from 'antd'
 import {
   INCIDENT_PRIORITY_LABELS,
   INCIDENT_STATUS_LABELS,
+  REPAIR_STATUS_COLORS,
 } from '../../../constants/incidentRepairLabels'
 
-export const getRepairStatusColor = (status) => {
-  const colors = {
-    received: 'blue',
-    in_progress: 'processing',
-    completed: 'success',
-    returned: 'default',
-    cancelled: 'error',
-  }
-  return colors[status] || 'default'
-}
+export const getRepairStatusColor = (status) => REPAIR_STATUS_COLORS[status] || 'default'
 
 export const getRepairStatusLabel = (status) => {
   const labels = {
@@ -98,8 +90,8 @@ export const getScheduleTaskStatusDisplay = (workType, status) => {
       open: '#cf1322',
       pending: '#d46b08',
       transferred: '#d46b08',
-      in_progress: '#1890ff',
-      active: '#1890ff',
+      in_progress: '#1677ff',
+      active: '#1677ff',
       resolved: '#52c41a',
       closed: '#8c8c8c',
       completed: '#52c41a',
@@ -139,8 +131,8 @@ export const getScheduleTaskStatusDisplay = (workType, status) => {
     done: '#52c41a',
     resolved: '#389e0d',
     closed: '#8c8c8c',
-    in_progress: '#1890ff',
-    active: '#1890ff',
+    in_progress: '#1677ff',
+    active: '#1677ff',
     pending: '#faad14',
     cancelled: '#ff4d4f',
   }

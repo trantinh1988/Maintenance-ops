@@ -20,10 +20,6 @@ import {
 } from 'antd'
 import {
   PlusOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
-  PrinterOutlined,
-  ReloadOutlined,
   LinkOutlined,
   FilterOutlined,
 } from '@ant-design/icons'
@@ -48,6 +44,8 @@ import {
 } from './warranty/utils'
 import WarrantyMonthsField from './warranty/components/WarrantyMonthsField'
 import WarrantyStatCards from './warranty/WarrantyStatCards'
+import ExportMenuButton from './Maintenance/components/ExportMenuButton'
+import { PageToolbar, ReloadButton } from '../components/ui'
 import WarrantyFilters from './warranty/WarrantyFilters'
 import WarrantyProjectsTable from './warranty/WarrantyProjectsTable'
 import WarrantyMobileList from './warranty/components/mobile/WarrantyMobileList'
@@ -475,42 +473,14 @@ const WarrantyProjects = () => {
                   </Button>
                 </Badge>
                 <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
-                  <Tooltip title="Làm mới">
-                    <Button
-                      icon={<ReloadOutlined />}
-                      onClick={fetchProjects}
-                      loading={loading}
-                      className="mnt-m-btn-icon mnt-m-btn-reload"
-                      aria-label="Làm mới"
-                    />
-                  </Tooltip>
-                  <Tooltip title="In">
-                    <Button
-                      icon={<PrinterOutlined />}
-                      onClick={handlePrint}
-                      loading={exportLoading}
-                      className="mnt-m-btn-icon mnt-m-btn-print"
-                      aria-label="In"
-                    />
-                  </Tooltip>
-                  <Tooltip title="Xuất Excel">
-                    <Button
-                      icon={<FileExcelOutlined />}
-                      onClick={handleExportExcel}
-                      loading={exportLoading}
-                      className="mnt-m-btn-icon mnt-m-btn-excel"
-                      aria-label="Xuất Excel"
-                    />
-                  </Tooltip>
-                  <Tooltip title="Xuất PDF">
-                    <Button
-                      icon={<FilePdfOutlined />}
-                      onClick={handleExportPDF}
-                      loading={exportLoading}
-                      className="mnt-m-btn-icon mnt-m-btn-pdf"
-                      aria-label="Xuất PDF"
-                    />
-                  </Tooltip>
+                  <ReloadButton onClick={() => fetchProjects()} loading={loading} className="mnt-m-btn-icon mnt-m-btn-reload" />
+                  <ExportMenuButton
+                    iconOnly
+                    onPrint={handlePrint}
+                    onExcel={handleExportExcel}
+                    onPdf={handleExportPDF}
+                    loading={exportLoading}
+                  />
                 </div>
               </div>
             </div>
@@ -619,52 +589,26 @@ const WarrantyProjects = () => {
           </>
         ) : (
           <>
-            <div className="warranty-toolbar">
-              <Space wrap size="small">
-                {canCreate && (
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={handleAdd}
-                    className="equipment-tab-btn equipment-tab-btn-add btn-ripple"
-                  >
-                    Thêm Công Trình
-                  </Button>
-                )}
-                <Button
-                  icon={<ReloadOutlined />}
-                  onClick={fetchProjects}
-                  className="equipment-tab-btn page-pill-btn page-pill-btn-reload btn-ripple"
-                >
-                  Làm Mới
-                </Button>
-              </Space>
-              <Space wrap size="small">
-                <Button
-                  icon={<PrinterOutlined />}
-                  onClick={handlePrint}
-                  className="page-pill-btn page-pill-btn-export btn-ripple"
-                >
-                  In
-                </Button>
-                <Button
-                  icon={<FileExcelOutlined />}
-                  onClick={handleExportExcel}
+            <PageToolbar
+              left={
+                <>
+                  {canCreate && (
+                    <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
+                      Thêm công trình
+                    </Button>
+                  )}
+                  <ReloadButton onClick={() => fetchProjects()} loading={loading} />
+                </>
+              }
+              right={
+                <ExportMenuButton
+                  onPrint={handlePrint}
+                  onExcel={handleExportExcel}
+                  onPdf={handleExportPDF}
                   loading={exportLoading}
-                  className="page-pill-btn page-pill-btn-export btn-ripple"
-                >
-                  Xuất Excel
-                </Button>
-                <Button
-                  icon={<FilePdfOutlined />}
-                  onClick={handleExportPDF}
-                  loading={exportLoading}
-                  className="page-pill-btn page-pill-btn-export btn-ripple"
-                >
-                  Xuất PDF
-                </Button>
-              </Space>
-            </div>
+                />
+              }
+            />
 
             <WarrantyStatCards
               counts={kpiCounts}

@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { Table, Button, Space, Tag, Tooltip, Popconfirm, Progress } from 'antd'
+import { Table, Button, Tag, Tooltip, Progress } from 'antd'
+import { RowActions } from '../../../components/ui'
 import {
   EditOutlined,
   DeleteOutlined,
@@ -271,70 +272,47 @@ const ConstructionWorkList = ({
       {
         title: 'Thao tác',
         key: 'actions',
-        width: 148,
+        width: 140,
         fixed: 'right',
-        align: 'center',
+        align: 'right',
         render: (_, record) => {
           const advanceMeta = getConstructionStatusAdvanceMeta(record.status)
           const canAdvance = canAdvanceConstructionStatus(record, { canEdit })
+          const canMutate = canMutateConstructionWork(record, { canEdit, canDelete, isProjectManager: isPm })
           return (
-          <Space size={0}>
-            {canAdvance && advanceMeta && (
-              <Popconfirm
-                title={advanceMeta.title}
-                description={advanceMeta.description}
-                onConfirm={() => onComplete?.(record)}
-                okText={advanceMeta.okText}
-                cancelText="Hủy"
-              >
-                <Tooltip title={advanceMeta.tooltip}>
-                  <Button
-                    type="link"
-                    size="small"
-                    icon={
-                      record.status === 'pending' ? (
-                        <PlayCircleOutlined />
-                      ) : (
-                        <CheckOutlined />
-                      )
-                    }
-                    style={{ color: advanceMeta.color }}
-                  />
-                </Tooltip>
-              </Popconfirm>
-            )}
-            {canMutateConstructionWork(record, { canEdit, canDelete, isProjectManager: isPm }) &&
-              record.status === 'completed' &&
-              !record.converted_to_warranty && (
-              <Tooltip title="Chuyển bảo hành">
-                <Button
-                  type="link"
-                  size="small"
-                  icon={<SafetyCertificateOutlined />}
-                  style={{ color: '#1677ff' }}
-                  onClick={() => onConvertToWarranty?.(record)}
-                />
-              </Tooltip>
-            )}
-            {canMutateConstructionWork(record, { canEdit, canDelete, isProjectManager: isPm }) && (
-            <Tooltip title="Chỉnh sửa">
-              <Button type="link" size="small" icon={<EditOutlined />} onClick={() => onEdit(record)} />
-            </Tooltip>
-            )}
-            {canDelete && (
-              <Popconfirm
-                title="Xóa công việc thi công"
-                description="Bạn có chắc chắn muốn xóa công việc thi công này?"
-                onConfirm={() => onDelete(record.id)}
-                okText="Xóa"
-                cancelText="Hủy"
-              >
-                <Tooltip title="Xóa">
-                  <Button type="link" size="small" danger icon={<DeleteOutlined />} />
-                </Tooltip>
-              </Popconfirm>
-            )}
-          </Space>
+            <RowActions
+              max={4}
+              actions={[
+                {
+                  key: 'advance',
+                  label: advanceMeta?.tooltip,
+                  icon: record.status === 'pending' ? <PlayCircleOutlined /> : <CheckOutlined />,
+                  tone: record.status === 'pending' ? 'info' : 'success',
+                  hidden: !(canAdvance && advanceMeta),
+                  confirm: advanceMeta?.title,
+                  description: advanceMeta?.description,
+                  okText: advanceMeta?.okText,
+                  onClick: () => onComplete?.(record),
+                },
+                {
+                  key: 'warranty',
+                  label: 'Chuyển bảo hành',
+                  icon: <SafetyCertificateOutlined />,
+                  hidden: !(canMutate && record.status === 'completed' && !record.converted_to_warranty),
+                  onClick: () => onConvertToWarranty?.(record),
+                },
+                { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canMutate, onClick: () => onEdit(record) },
+                {
+                  key: 'delete',
+                  label: 'Xóa',
+                  icon: <DeleteOutlined />,
+                  danger: true,
+                  hidden: !canDelete,
+                  confirm: 'Xóa công việc thi công này?',
+                  onClick: () => onDelete(record.id),
+                },
+              ]}
+            />
           )
         },
       },

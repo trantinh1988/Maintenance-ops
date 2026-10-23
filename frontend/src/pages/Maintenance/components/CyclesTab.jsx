@@ -1,44 +1,21 @@
 import {
   Tag,
   Space,
-  Card,
   Row,
   Col,
-  Badge,
   Button,
   Empty,
-  Drawer,
-  Form,
-  DatePicker,
-  Popconfirm,
   Table,
-  Select,
   Input,
-  InputNumber,
   Tooltip,
-  Alert,
-  Statistic,
-  Tabs,
 } from 'antd'
 import {
-  ToolOutlined,
   ClockCircleOutlined,
   CheckCircleOutlined,
-  WarningOutlined,
-  CalendarOutlined,
-  FilterOutlined,
   ReloadOutlined,
-  SyncOutlined,
-  HomeOutlined,
   EditOutlined,
   DeleteOutlined,
   PlusOutlined,
-  SearchOutlined,
-  EnvironmentOutlined,
-  ExclamationCircleOutlined,
-  EyeOutlined,
-  AppstoreOutlined,
-  RedoOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { OPERATING_YEAR_ALL, TAB_KEYS } from '../constants'
@@ -53,6 +30,7 @@ import {
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { ReloadButton, RowActions } from '../../../components/ui'
 import TabToolbar from './TabToolbar'
 import MaintenanceStatCard from './MaintenanceStatCard'
 import CyclesMobileList from './mobile/CyclesMobileList'
@@ -343,13 +321,7 @@ export default function CyclesTab() {
                       )
                     }
                     right={
-                      <Button
-                        icon={<ReloadOutlined />}
-                        onClick={() => refetchCycles()}
-                        className="page-pill-btn page-pill-btn-reload btn-ripple"
-                      >
-                        Làm mới
-                      </Button>
+                      <ReloadButton onClick={() => refetchCycles()} />
                     }
                   />
 
@@ -386,7 +358,7 @@ export default function CyclesTab() {
                           width: 150,
                           align: 'center',
                           render: (dots) => (
-                            <Tag color="green">{dots} đợt/năm</Tag>
+                            <Tag>{dots} đợt/năm</Tag>
                           ),
                         },
                         {
@@ -411,35 +383,23 @@ export default function CyclesTab() {
                           title: 'Thao tác',
                           key: 'action',
                           fixed: 'right',
-                          width: 150,
+                          width: 88,
+                          align: 'right',
                           render: (_, record) => (
-                            <Space>
-                              {canEdit && (
-                                <Button
-                                  type="link"
-                                  icon={<EditOutlined />}
-                                  onClick={() => handleEditCycle(record)}
-                                >
-                                  Sửa
-                                </Button>
-                              )}
-                              {canDelete && (
-                                <Popconfirm
-                                  title="Bạn có chắc chắn muốn xóa chu kỳ này?"
-                                  onConfirm={() => handleDeleteCycle(record.id)}
-                                  okText="Xóa"
-                                  cancelText="Hủy"
-                                >
-                                  <Button
-                                    type="link"
-                                    danger
-                                    icon={<DeleteOutlined />}
-                                  >
-                                    Xóa
-                                  </Button>
-                                </Popconfirm>
-                              )}
-                            </Space>
+                            <RowActions
+                              actions={[
+                                { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => handleEditCycle(record) },
+                                {
+                                  key: 'delete',
+                                  label: 'Xóa',
+                                  icon: <DeleteOutlined />,
+                                  danger: true,
+                                  hidden: !canDelete,
+                                  confirm: 'Xóa chu kỳ này?',
+                                  onClick: () => handleDeleteCycle(record.id),
+                                },
+                              ]}
+                            />
                           ),
                         },
                       ]}

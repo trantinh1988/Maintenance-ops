@@ -35,6 +35,8 @@
 }
 
 .construction-overview-toolbar-filters {
+  /* Tiêu đề trang đã hiện ở header → cụm lọc canh phải */
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 8px;

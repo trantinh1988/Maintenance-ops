@@ -5,7 +5,6 @@ import {
   Row,
   Col,
   Select,
-  InputNumber,
   Input,
   Button,
   Table,
@@ -44,6 +43,7 @@ import {
   findCategoryForBuilding,
 } from './Maintenance/utils'
 import { useBuildingsTree, useSystemTypes } from './Maintenance/hooks'
+import { BulkBar, FilterButton, PageToolbar, ReloadButton, RowActions } from '../components/ui'
 import { useModulePermission } from '../hooks/useModulePermission'
 import useIsMobile from '../hooks/useIsMobile'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
@@ -1128,36 +1128,28 @@ const MaintenanceReports = () => {
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 80,
-      align: 'center',
+      width: 88,
+      align: 'right',
       fixed: 'right',
       render: (_, record) => (
-        <Space size="small">
-          {canEdit && (
-            <Tooltip title="Sửa">
-              <Button
-                type="link"
-                size="small"
-                icon={<EditOutlined />}
-                onClick={() => {
-                  setEditingReport(record)
-                  setEditReplaceFiles([])
-                  setEditModalVisible(true)
-                }}
-              />
-            </Tooltip>
-          )}
-          {record.file_url && (
-            <Tooltip title="Xem">
-              <Button
-                type="link"
-                size="small"
-                icon={<EyeOutlined />}
-                onClick={() => window.open(record.file_url, '_blank')}
-              />
-            </Tooltip>
-          )}
-        </Space>
+        <RowActions
+          actions={[
+            {
+              key: 'view',
+              label: 'Xem file',
+              icon: <EyeOutlined />,
+              hidden: !record.file_url,
+              onClick: () => window.open(record.file_url, '_blank', 'noopener,noreferrer'),
+            },
+            {
+              key: 'edit',
+              label: 'Sửa',
+              icon: <EditOutlined />,
+              hidden: !canEdit,
+              onClick: () => openEditReport(record),
+            },
+          ]}
+        />
       ),
     },
   ]
@@ -1203,7 +1195,7 @@ const MaintenanceReports = () => {
                   <Tooltip title="Làm mới">
                     <Button
                       icon={<ReloadOutlined />}
-                      onClick={fetchReports}
+                      onClick={() => fetchReports()}
                       loading={reportsLoading}
                       className="mnt-m-btn-icon mnt-m-btn-reload"
                       aria-label="Làm mới"
@@ -1213,18 +1205,19 @@ const MaintenanceReports = () => {
               </div>
             </div>
 
-            {canDelete && selectedRowKeys.length > 0 && (
-              <div className="mnt-m-bulk-bar">
-                <span>Đã chọn {selectedRowKeys.length}</span>
+            {canDelete && (
+              <BulkBar count={selectedRowKeys.length} onClear={() => setSelectedRowKeys([])}>
                 <Popconfirm
                   title={`Xóa ${selectedRowKeys.length} biên bản đã chọn?`}
+                  okText="Xóa"
+                  okButtonProps={{ danger: true }}
                   onConfirm={handleBatchDelete}
                 >
                   <Button danger size="small" icon={<DeleteOutlined />} loading={deletingSelected}>
                     Xóa
                   </Button>
                 </Popconfirm>
-              </div>
+              </BulkBar>
             )}
 
             <MaintenanceFilterDrawer
@@ -1326,51 +1319,43 @@ const MaintenanceReports = () => {
           </>
         ) : (
           <>
-        <div className="page-pill-toolbar">
-            {canCreate && (
-            <Button
-              type="primary"
-              icon={<UploadOutlined />}
-              onClick={() => setUploadModalVisible(true)}
-              className="page-pill-btn page-pill-btn-add btn-ripple"
+        <PageToolbar
+          left={
+            canCreate && (
+              <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadModalVisible(true)}>
+                Thêm biên bản
+              </Button>
+            )
+          }
+          right={
+            <>
+              <FilterButton
+                active={filterVisible}
+                count={activeReportsFilterCount}
+                onClick={() => setFilterVisible(!filterVisible)}
+              />
+              <ReloadButton onClick={() => fetchReports()} loading={reportsLoading} />
+            </>
+          }
+        />
+
+        {canDelete && (
+          <BulkBar count={selectedRowKeys.length} onClear={() => setSelectedRowKeys([])}>
+            <Popconfirm
+              title={`Xóa ${selectedRowKeys.length} biên bản đã chọn?`}
+              okText="Xóa"
+              okButtonProps={{ danger: true }}
+              onConfirm={handleBatchDelete}
             >
-              Thêm biên bản
-            </Button>
-            )}
-            <Button
-              icon={<FilterOutlined />}
-              onClick={() => setFilterVisible(!filterVisible)}
-              className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-            >
-              Bộ lọc
-            </Button>
-            <Button
-              icon={<ReloadOutlined />}
-              onClick={fetchReports}
-              loading={reportsLoading}
-              className="page-pill-btn page-pill-btn-reload btn-ripple"
-            >
-              Tải lại
-            </Button>
-            {canDelete && selectedRowKeys.length > 0 && (
-              <Popconfirm
-                title={`Xóa ${selectedRowKeys.length} biên bảng đã chọn?`}
-                onConfirm={handleBatchDelete}
-              >
-                <Button
-                  danger
-                  icon={<DeleteOutlined />}
-                  loading={deletingSelected}
-                  className="page-pill-btn page-pill-btn-danger btn-ripple"
-                >
-                  Xóa đã chọn ({selectedRowKeys.length})
-                </Button>
-              </Popconfirm>
-            )}
-        </div>
+              <Button danger size="small" icon={<DeleteOutlined />} loading={deletingSelected}>
+                Xóa
+              </Button>
+            </Popconfirm>
+          </BulkBar>
+        )}
 
         {filterVisible && (
-          <Card size="small" style={{ marginBottom: 16, backgroundColor: '#fafafa' }}>
+          <Card size="small" style={{ marginBottom: 12, backgroundColor: 'var(--app-bg-layout)' }}>
             <Row gutter={[12, 12]} align="middle" wrap={false}>
               <Col flex="1 1 0" style={{ minWidth: 0 }}>
                 <Select
@@ -1462,14 +1447,8 @@ const MaintenanceReports = () => {
               setPagination({ current: page, pageSize: pageSize || pagination.pageSize })
               fetchReports(page, pageSize || pagination.pageSize)
             },
-            locale: {
-              items_per_page: 'Dòng / trang',
-              prev_page: 'Trang trước',
-              next_page: 'Trang sau',
-              jump_to: 'Đến trang',
-            },
           }}
-          locale={{ emptyText: <Empty description="Chưa có biên bảng nào" /> }}
+          locale={{ emptyText: <Empty description="Chưa có biên bản nào" /> }}
           scroll={{ x: 1200 }}
         />
 

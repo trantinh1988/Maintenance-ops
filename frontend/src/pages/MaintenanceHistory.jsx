@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Card,
-  Tabs,
   Tag,
   Input,
   Select,
@@ -30,10 +29,6 @@ import {
   FilterOutlined,
   ReloadOutlined,
   UserOutlined,
-  CalendarOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
-  PrinterOutlined,
   HomeOutlined,
   ToolOutlined,
   EnvironmentOutlined,
@@ -48,6 +43,7 @@ import { filterTechnicianUsers } from '../utils/rolePermissions'
 import dayjs from 'dayjs'
 import { loadLogoHTML, getHeaderCSS, generateHeaderHTML } from '../utils/reportLogo'
 import { useAuthStore } from '../store/authStore'
+import { ExportMenu, FilterButton, PageToolbar, ReloadButton } from '../components/ui'
 import { useModulePermission } from '../hooks/useModulePermission'
 import { formatNameWithShift, formatPersonDaysNumber } from './assignments/staffingUtils'
 import useIsMobile from '../hooks/useIsMobile'
@@ -944,7 +940,7 @@ const MaintenanceHistory = () => {
           .header { margin-bottom: 5px !important; padding-bottom: 10px !important; }
           table { width: 100%; border-collapse: collapse; margin-top: 0; font-size: 11px; table-layout: auto; }
           th, td { border: 1px solid #ddd; padding: 6px; text-align: left; white-space: nowrap; }
-          th { background-color: #667eea; color: white; }
+          th { background-color: #1677ff; color: white; }
           td { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
           tr:nth-child(even) { background-color: #f9f9f9; }
           .footer { position: fixed; bottom: 0; left: 0; width: 100%; text-align: left; color: #666; font-size: 12px; padding: 10px 20px; }
@@ -1001,35 +997,6 @@ const MaintenanceHistory = () => {
   const handlePrint = () => {
     handleExportPDF()
   }
-
-  const tabBarExtraContent = (
-    <Space size="small">
-      <Button
-        icon={<PrinterOutlined />}
-        onClick={handlePrint}
-        loading={exportLoading}
-        className="page-pill-btn page-pill-btn-export btn-ripple"
-      >
-        In
-      </Button>
-      <Button
-        icon={<FileExcelOutlined />}
-        onClick={handleExportExcel}
-        loading={exportLoading}
-        className="page-pill-btn page-pill-btn-export btn-ripple"
-      >
-        Xuất Excel
-      </Button>
-      <Button
-        icon={<FilePdfOutlined />}
-        onClick={handleExportPDF}
-        loading={exportLoading}
-        className="page-pill-btn page-pill-btn-export btn-ripple"
-      >
-        Xuất PDF
-      </Button>
-    </Space>
-  )
 
   const activeHistoryFilterCount = [
     filters.start_date,
@@ -1122,50 +1089,35 @@ const MaintenanceHistory = () => {
     <div style={{ background: 'transparent', minHeight: '100%' }}>
       <Card
         className="fade-in glass"
-        style={{
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
       >
-        <Tabs
-          className="equipment-tabs maintenance-history-tabs maintenance-history-page-tabs"
-          defaultActiveKey="history"
-          tabBarExtraContent={tabBarExtraContent}
-          items={[
-            {
-              key: 'history',
-              label: (
-                <div className="maintenance-history-tab-bar-left">
-                  <div className="equipment-tab-btn maintenance-history-tab-btn-main btn-ripple">
-                    <CalendarOutlined />
-                    <span>Lịch sử bảo trì</span>
-                    <Badge count={buildingSelected ? visibleHistory.length : totalCount} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
-                  </div>
-                  <Button
-                    icon={<FilterOutlined />}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      setFilterVisible(!filterVisible)
-                    }}
-                    className={`equipment-tab-btn equipment-tab-btn-filter btn-ripple page-pill-btn${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-                  >
-                    Bộ lọc
-                  </Button>
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      fetchHistory(true)
-                    }}
-                    className="equipment-tab-btn page-pill-btn page-pill-btn-reload btn-ripple"
-                  >
-                    Làm mới
-                  </Button>
-                </div>
-              ),
-              children: (
+        {!isMobile && (
+          <PageToolbar
+            left={
+              <>
+                <FilterButton
+                  active={filterVisible}
+                  count={activeHistoryFilterCount}
+                  onClick={() => setFilterVisible(!filterVisible)}
+                />
+                <ReloadButton onClick={() => fetchHistory(true)} />
+                <span className="ui-toolbar-count">
+                  {buildingSelected ? visibleHistory.length : totalCount} bản ghi
+                </span>
+              </>
+            }
+            right={
+              <ExportMenu
+                loading={exportLoading}
+                items={[
+                  { key: 'excel', label: 'Xuất Excel', onClick: handleExportExcel },
+                  { key: 'pdf', label: 'Xuất PDF', onClick: handleExportPDF },
+                  { key: 'print', label: 'In', onClick: handlePrint },
+                ]}
+              />
+            }
+          />
+        )}
+        {
                 isMobile ? (
                   <>
                     <div className="mnt-m-toolbar">
@@ -1306,12 +1258,7 @@ const MaintenanceHistory = () => {
         <Card 
           size="small"
           className="fade-in glass"
-          style={{ 
-            marginBottom: 16,
-            borderRadius: 12,
-            boxShadow: 'none',
-            backgroundColor: '#f5f5f5',
-          }}
+          style={{ marginBottom: 12, backgroundColor: 'var(--app-bg-layout)' }}
         >
         <Row gutter={[12, 12]} align="middle" wrap={false}>
           {/* Từ ngày - Đến ngày */}
@@ -1485,10 +1432,7 @@ const MaintenanceHistory = () => {
       {renderHistoryTimeline()}
                 </>
                 )
-              ),
-            },
-          ]}
-        />
+        }
       </Card>
 
       {/* Detail Drawer — đồng bộ kiểu thao tác với trang Sửa chữa */}

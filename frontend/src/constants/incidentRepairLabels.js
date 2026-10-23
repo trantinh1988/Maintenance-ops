@@ -1,3 +1,5 @@
+import { priorityTagColor, workStatusTagColor } from './statusTones'
+
 export const INCIDENT_STATUS_LABELS = {
   open: 'Ghi nhận',
   pending: 'Chờ thực hiện',
@@ -7,14 +9,10 @@ export const INCIDENT_STATUS_LABELS = {
   transferred: 'Chờ thực hiện', // legacy
 }
 
-export const INCIDENT_STATUS_COLORS = {
-  open: 'red',
-  pending: 'orange',
-  in_progress: 'blue',
-  resolved: 'green',
-  closed: 'default',
-  transferred: 'orange',
-}
+// Màu lấy từ bảng tông chung (constants/statusTones.js) — đồng bộ với Sửa chữa / Bảo trì
+export const INCIDENT_STATUS_COLORS = Object.fromEntries(
+  ['open', 'pending', 'in_progress', 'resolved', 'closed', 'transferred'].map((s) => [s, workStatusTagColor(s)])
+)
 
 /** Trạng thái chọn được ở bước Phân công */
 export const INCIDENT_ASSIGN_STATUS_OPTIONS = [
@@ -29,12 +27,9 @@ export const INCIDENT_PRIORITY_LABELS = {
   urgent: 'Khẩn cấp',
 }
 
-export const INCIDENT_PRIORITY_COLORS = {
-  low: 'blue',
-  medium: 'orange',
-  high: 'red',
-  urgent: 'red',
-}
+export const INCIDENT_PRIORITY_COLORS = Object.fromEntries(
+  ['low', 'medium', 'high', 'urgent'].map((p) => [p, priorityTagColor(p)])
+)
 
 export const REPAIR_STATUS_LABELS = {
   received: 'Chờ thực hiện',
@@ -44,13 +39,9 @@ export const REPAIR_STATUS_LABELS = {
   cancelled: 'Đã hủy',
 }
 
-export const REPAIR_STATUS_COLORS = {
-  received: 'blue',
-  in_progress: 'processing',
-  completed: 'success',
-  returned: 'default',
-  cancelled: 'error',
-}
+export const REPAIR_STATUS_COLORS = Object.fromEntries(
+  ['received', 'in_progress', 'completed', 'returned', 'cancelled'].map((s) => [s, workStatusTagColor(s)])
+)
 
 export const REPAIR_WARRANTY_LABELS = {
   in_warranty: 'Còn bảo hành',

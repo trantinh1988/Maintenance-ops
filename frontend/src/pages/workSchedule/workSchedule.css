@@ -133,11 +133,11 @@
 }
 
 .work-schedule-table .ws-col-resize-handle:hover {
-  background: rgba(24, 144, 255, 0.25);
+  background: rgba(22, 119, 255, 0.25);
 }
 
 .work-schedule-table .ws-col-resize-handle:active {
-  background: rgba(24, 144, 255, 0.45);
+  background: rgba(22, 119, 255, 0.45);
 }
 
 /* —— View mode toggle —— */

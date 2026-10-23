@@ -16,10 +16,8 @@ import ConstructionWorkDocumentsModal from './components/ConstructionWorkDocumen
 import ExportOptionsModal from '../assignments/components/ExportOptionsModal'
 import { useModulePermission } from '../../hooks/useModulePermission'
 
-const cardStyle = {
-  borderRadius: 16,
-  boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-}
+// Khung trang: bo góc/viền lấy từ CSS chung (.app-layout-content .ant-card.glass)
+const cardStyle = {}
 
 const ConstructionWorkPage = () => {
   const isMobile = useIsMobile()

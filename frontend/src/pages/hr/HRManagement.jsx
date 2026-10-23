@@ -8,10 +8,20 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  Card, Tabs, Row, Col, Statistic, message, Badge,
+  Card,
+  Tabs,
+  Row,
+  Col,
+  message,
+  Badge,
 } from 'antd'
+import { StatCard } from '../../components/ui'
 import {
-  TeamOutlined, ApartmentOutlined, UserOutlined, StopOutlined, ToolOutlined,
+  TeamOutlined,
+  ApartmentOutlined,
+  UserOutlined,
+  StopOutlined,
+  ToolOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../../utils/api'
 import { useModulePermission } from '../../hooks/useModulePermission'
@@ -25,28 +35,6 @@ import UserFormModal     from '../users/modals/UserFormModal'
 import DepartmentFormModal from '../users/modals/DepartmentFormModal'
 import { mergeSystemRoles, permissionsForRoleCode, isEmployeeProfile } from '../../utils/rolePermissions'
 
-// ─── Stats card ───────────────────────────────────────────────────────────────
-
-const StatCard = ({ value, label, color, icon }) => (
-  <Card
-    size="small"
-    style={{
-      textAlign: 'center',
-      borderTop: `4px solid ${color}`,
-      borderRadius: 12,
-      background: `linear-gradient(135deg, ${color}12 0%, #fff 100%)`,
-      boxShadow: '0 2px 8px rgba(0,0,0,0.07)',
-    }}
-    styles={{ body: { padding: '12px 16px' } }}
-  >
-    <Statistic
-      value={value}
-      prefix={icon}
-      valueStyle={{ color, fontWeight: 800, fontSize: 22 }}
-    />
-    <div style={{ color: '#888', fontSize: 12, marginTop: 2 }}>{label}</div>
-  </Card>
-)
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -301,16 +289,16 @@ const HRManagement = () => {
       {/* Header stats */}
       <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
         <Col xs={12} sm={6}>
-          <StatCard value={activeEmp.length}     label="Đang làm việc"   color="#1677ff" icon={<UserOutlined />} />
+          <StatCard value={activeEmp.length}     label="Đang làm việc"   tone="info" icon={<UserOutlined />} />
         </Col>
         <Col xs={12} sm={6}>
-          <StatCard value={departments.length}   label="Phòng ban"       color="#52c41a" icon={<ApartmentOutlined />} />
+          <StatCard value={departments.length}   label="Phòng ban"       tone="neutral" icon={<ApartmentOutlined />} />
         </Col>
         <Col xs={12} sm={6}>
-          <StatCard value={probationEmp.length}  label="Đang thử việc"   color="#faad14" icon={<UserOutlined />} />
+          <StatCard value={probationEmp.length}  label="Đang thử việc"   tone="warning" icon={<UserOutlined />} />
         </Col>
         <Col xs={12} sm={6}>
-          <StatCard value={terminatedEmp.length} label="Đã nghỉ việc"    color="#ff4d4f" icon={<StopOutlined />} />
+          <StatCard value={terminatedEmp.length} label="Đã nghỉ việc"    tone="neutral" icon={<StopOutlined />} />
         </Col>
       </Row>
 

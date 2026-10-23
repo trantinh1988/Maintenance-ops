@@ -317,7 +317,7 @@ const SystemDetails = () => {
         exportDate: dayjs().format('DD/MM/YYYY HH:mm'),
       })
 
-      const accent = '#667eea'
+      const accent = '#1677ff'
       const nextMaintenanceHtml =
         systemDetail.is_expired && systemDetail.plan_end_date
           ? `Hết hạn từ ngày <span class="status-alert">${formatDate(systemDetail.plan_end_date)}</span>`
@@ -654,7 +654,7 @@ const SystemDetails = () => {
           key: 'equipment',
           value: systemDetail.total_equipment ?? 0,
           label: 'Thiết bị',
-          color: '#1890ff',
+          color: '#1677ff',
           icon: <ToolOutlined />,
         },
         {

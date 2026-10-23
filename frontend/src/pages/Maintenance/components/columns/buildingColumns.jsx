@@ -1,4 +1,5 @@
-import { Space, Tag, Button, Tooltip } from 'antd'
+import { Space, Tag } from 'antd'
+import { RowActions } from '../../../../components/ui'
 import {
   AppstoreOutlined,
   EnvironmentOutlined,
@@ -68,7 +69,7 @@ export function createBuildingColumns({
       },
       render: (text) => (
         <Space>
-          <HomeOutlined style={{ color: '#1890ff' }} />
+          <HomeOutlined style={{ color: '#1677ff' }} />
           <span style={{ fontWeight: 500 }}>{text}</span>
         </Space>
       ),
@@ -136,7 +137,7 @@ export function createBuildingColumns({
         return (
           <Space direction="vertical" size="small">
             <Space>
-              <CalendarOutlined style={{ color: '#1890ff' }} />
+              <CalendarOutlined style={{ color: 'var(--app-text-secondary)' }} />
               <span>{endDate.format('DD/MM/YYYY')}</span>
             </Space>
             {isUrgent && (
@@ -159,31 +160,24 @@ export function createBuildingColumns({
     {
       title: 'Thao tác',
       key: 'action',
-      width: 100,
+      width: 88,
+      align: 'right',
       fixed: 'right',
       render: (_, record) => {
         const showRenew = getMaintenanceScheduleStatus(record, activeContractKeys).key === 'expired'
         return (
-          <Space onClick={(e) => e.stopPropagation()}>
-            {showRenew && canEdit && (
-              <Tooltip title="Gia hạn HĐ (tạo hợp đồng mới)">
-                <Button
-                  type="link"
-                  icon={<RedoOutlined />}
-                  onClick={() => handleRenewContract(record)}
-                />
-              </Tooltip>
-            )}
-            {canEdit && (
-              <Tooltip title="Sửa">
-                <Button
-                  type="link"
-                  icon={<EditOutlined />}
-                  onClick={() => handleEdit(record)}
-                />
-              </Tooltip>
-            )}
-          </Space>
+          <RowActions
+            actions={[
+              {
+                key: 'renew',
+                label: 'Gia hạn HĐ (tạo hợp đồng mới)',
+                icon: <RedoOutlined />,
+                hidden: !(showRenew && canEdit),
+                onClick: () => handleRenewContract(record),
+              },
+              { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => handleEdit(record) },
+            ]}
+          />
         )
       },
     },

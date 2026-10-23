@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { Button, Popconfirm, Progress, Space, Table, Tag, Tooltip } from 'antd'
+import { Button, Progress, Space, Table, Tag, Tooltip } from 'antd'
+import { RowActions } from '../../components/ui'
 import {
   EditOutlined,
   DeleteOutlined,
@@ -202,33 +203,24 @@ const WarrantyProjectsTable = ({
         title: 'Thao tác',
         key: 'actions',
         fixed: 'right',
-        width: 120,
+        width: 112,
+        align: 'right',
         render: (_, record) => (
-          <div className="table-actions-cell">
-            <Space size="small">
-              <Tooltip title="Xem chi tiết">
-                <Button type="link" icon={<EyeOutlined />} onClick={() => onView(record)} />
-              </Tooltip>
-              {canEdit && (
-                <Tooltip title="Chỉnh sửa">
-                  <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(record)} />
-                </Tooltip>
-              )}
-              {canDelete && (
-                <Popconfirm
-                  title="Xóa công trình bảo hành"
-                  description="Bạn có chắc chắn muốn xóa công trình bảo hành này?"
-                  onConfirm={() => onDelete(record.id)}
-                  okText="Xóa"
-                  cancelText="Hủy"
-                >
-                  <Tooltip title="Xóa">
-                    <Button type="link" danger icon={<DeleteOutlined />} />
-                  </Tooltip>
-                </Popconfirm>
-              )}
-            </Space>
-          </div>
+          <RowActions
+            actions={[
+              { key: 'view', label: 'Xem chi tiết', icon: <EyeOutlined />, onClick: () => onView(record) },
+              { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => onEdit(record) },
+              {
+                key: 'delete',
+                label: 'Xóa',
+                icon: <DeleteOutlined />,
+                danger: true,
+                hidden: !canDelete,
+                confirm: 'Xóa công trình bảo hành này?',
+                onClick: () => onDelete(record.id),
+              },
+            ]}
+          />
         ),
       },
     ],

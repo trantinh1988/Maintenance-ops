@@ -261,7 +261,7 @@ export default function ScheduleDrawer() {
         className="mnt-form-drawer"
         title={
           <Space>
-            <ToolOutlined style={{ color: '#667eea' }} />
+            <ToolOutlined style={{ color: '#1677ff' }} />
             <span>
               {renewalSourceSchedule
                 ? 'Gia hạn hợp đồng bảo trì'

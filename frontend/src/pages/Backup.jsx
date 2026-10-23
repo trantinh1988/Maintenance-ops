@@ -13,7 +13,6 @@ import {
   Tooltip,
   Row,
   Col,
-  Statistic,
   Alert,
   Descriptions,
   Badge,
@@ -22,6 +21,7 @@ import {
   Checkbox,
   TimePicker,
 } from 'antd'
+import { StatCards } from '../components/ui'
 import {
   DatabaseOutlined,
   DownloadOutlined,
@@ -425,7 +425,7 @@ const Backup = () => {
       key: 'filename',
       render: (text, record) => (
         <Space>
-          <FileZipOutlined style={{ color: '#1890ff' }} />
+          <FileZipOutlined style={{ color: '#1677ff' }} />
           <span>{text || `backup_${record.id}.zip`}</span>
         </Space>
       ),
@@ -527,41 +527,20 @@ const Backup = () => {
     },
   ]
 
-  const cardStyle = {
-    borderRadius: 16,
-    boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-  }
+  // Khung card: bo góc/viền lấy từ CSS chung (.app-layout-content .ant-card.glass)
+  const cardStyle = {}
 
   const statCards = [
+    { key: 'total', label: 'Tổng số backup', value: stats.total, tone: 'info', icon: <DatabaseOutlined /> },
+    { key: 'completed', label: 'Backup thành công', value: stats.completed, tone: 'success', icon: <CheckCircleOutlined /> },
+    { key: 'size', label: 'Tổng dung lượng', value: formatFileSize(stats.totalSize), tone: 'neutral', icon: <FileZipOutlined /> },
     {
-      title: 'Tổng số backup',
-      value: stats.total,
-      color: '#1890ff',
-      icon: <DatabaseOutlined />,
-      valueStyle: { color: '#1890ff', fontSize: 24 },
-    },
-    {
-      title: 'Backup thành công',
-      value: stats.completed,
-      color: '#52c41a',
-      icon: <CheckCircleOutlined />,
-      valueStyle: { color: '#52c41a', fontSize: 24 },
-    },
-    {
-      title: 'Tổng dung lượng',
-      value: formatFileSize(stats.totalSize),
-      color: '#722ed1',
-      icon: <FileZipOutlined />,
-      valueStyle: { color: '#722ed1', fontSize: 20 },
-    },
-    {
-      title: 'Backup gần nhất',
-      value: stats.latestBackup
-        ? dayjs(stats.latestBackup.created_at).format('DD/MM/YYYY')
-        : 'Chưa có',
-      color: '#faad14',
+      key: 'latest',
+      label: 'Backup gần nhất',
+      value: stats.latestBackup ? dayjs(stats.latestBackup.created_at).format('DD/MM/YYYY') : 'Chưa có',
+      // Chưa có bản backup nào → cần chú ý
+      tone: stats.latestBackup ? 'neutral' : 'warning',
       icon: <ClockCircleOutlined />,
-      valueStyle: { color: '#faad14', fontSize: 18 },
     },
   ]
 
@@ -803,31 +782,7 @@ const Backup = () => {
         </div>
       )}
 
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-        {statCards.map((item) => (
-          <Col xs={12} sm={6} key={item.title}>
-            <Card
-              className="fade-in card-hover"
-              size="small"
-              style={{
-                textAlign: 'center',
-                borderTop: `4px solid ${item.color}`,
-                borderRadius: 12,
-                background: `linear-gradient(135deg, ${item.color}15 0%, #fff 100%)`,
-                boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-              }}
-              styles={{ body: { padding: '12px 16px' } }}
-            >
-              <Statistic
-                title={item.title}
-                value={item.value}
-                valueStyle={isMobile ? { ...item.valueStyle, fontSize: 16 } : item.valueStyle}
-                prefix={item.icon}
-              />
-            </Card>
-          </Col>
-        ))}
-      </Row>
+      <StatCards items={statCards} />
 
       <Card
         className="fade-in glass"
@@ -933,7 +888,7 @@ const Backup = () => {
         style={cardStyle}
         title={
           <Space>
-            <FileZipOutlined style={{ color: '#1890ff' }} />
+            <FileZipOutlined style={{ color: '#1677ff' }} />
             <span style={{ fontWeight: 600 }}>Danh sách backup</span>
           </Space>
         }

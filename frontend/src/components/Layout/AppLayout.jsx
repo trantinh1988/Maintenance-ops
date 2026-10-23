@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, Suspense } from 'react'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   Layout,
@@ -9,6 +9,7 @@ import {
   Drawer,
   Button,
   Tooltip,
+  Spin,
 } from 'antd'
 import {
   DashboardOutlined,
@@ -347,9 +348,8 @@ const AppLayout = () => {
           width={siderWidth}
           collapsedWidth={siderCollapsedWidth}
           breakpoint="lg"
+          className="app-sider"
           style={{
-            background: 'linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%)',
-            boxShadow: '4px 0 20px rgba(0,0,0,0.1)',
             position: 'fixed',
             left: 0,
             top: 0,
@@ -360,53 +360,21 @@ const AppLayout = () => {
             zIndex: 1000,
           }}
         >
-          <div
-            style={{
-              minHeight: 64,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'white',
-              fontSize: 18,
-              fontWeight: 'bold',
-              background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-              marginBottom: 8,
-              padding: '12px 8px',
-              transition: 'all 0.3s ease',
-            }}
-            className="fade-in"
-          >
+          <div className="app-sider-brand">
             {collapsed ? (
-              <span className="pulse">{APP_BRAND_SHORT}</span>
+              <span className="app-sider-brand-short">{APP_BRAND_SHORT}</span>
             ) : (
               <>
-                <span>{APP_TITLE}</span>
-                <span
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 400,
-                    marginTop: 4,
-                    opacity: 0.9,
-                    cursor: 'pointer',
-                    textDecoration: 'underline',
-                    transition: 'all 0.3s ease',
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    window.open('https://giabaosecurity.vn', '_blank', 'noopener,noreferrer')
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.opacity = '1'
-                    e.currentTarget.style.transform = 'scale(1.05)'
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.opacity = '0.9'
-                    e.currentTarget.style.transform = 'scale(1)'
-                  }}
+                <span className="app-sider-brand-title">{APP_TITLE}</span>
+                <a
+                  className="app-sider-brand-link"
+                  href="https://giabaosecurity.vn"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
                 >
                   Giabaocompany
-                </span>
+                </a>
               </>
             )}
           </div>
@@ -418,10 +386,7 @@ const AppLayout = () => {
             onOpenChange={setOpenMenuKeys}
             items={menuItems}
             onClick={handleMenuClick}
-            style={{
-              background: 'transparent',
-              border: 'none',
-            }}
+            className="app-sider-menu"
           />
         </Sider>
       )}
@@ -448,7 +413,8 @@ const AppLayout = () => {
           <div className="app-mobile-nav-drawer-user">
             <Avatar
               icon={<UserOutlined />}
-              style={{ background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', flexShrink: 0 }}
+              className="app-user-avatar"
+              style={{ flexShrink: 0 }}
             />
             <div className="app-mobile-nav-drawer-user-meta">
               <div className="app-mobile-nav-drawer-user-name">
@@ -489,21 +455,17 @@ const AppLayout = () => {
       >
         <Header
           style={{
-            background: 'rgba(255, 255, 255, 0.95)',
-            backdropFilter: 'blur(10px)',
             padding: isMobile ? '0 12px' : 'var(--layout-header-padding, 0 24px)',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
             gap: isMobile ? 8 : 16,
-            boxShadow: '0 4px 20px rgba(0,0,0,0.08)',
-            borderBottom: '1px solid rgba(0,0,0,0.06)',
             position: 'sticky',
             top: 0,
             zIndex: 100,
             overflow: 'hidden',
           }}
-          className="slide-in-right"
+          className="app-header"
         >
           <div
             style={{
@@ -534,22 +496,7 @@ const AppLayout = () => {
                 }}
               />
             )}
-            <div
-              style={{
-                fontSize: isMobile ? 16 : 20,
-                fontWeight: 'bold',
-                background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                backgroundClip: 'text',
-                minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {pageHeading}
-            </div>
+            <h1 className="app-header-title">{pageHeading}</h1>
           </div>
           {showWelcomeGreeting && (
             <div
@@ -596,30 +543,14 @@ const AppLayout = () => {
               }}
               placement="bottomRight"
             >
-              <Space
-                style={{
-                  cursor: 'pointer',
-                  padding: isMobile ? '2px 8px' : '4px 12px',
-                  borderRadius: '20px',
-                  transition: 'all 0.3s ease',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = 'rgba(102, 126, 234, 0.1)'
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = 'transparent'
-                }}
-              >
+              <Space className="app-header-user">
                 <Avatar
                   icon={<UserOutlined />}
                   size={isMobile ? 'small' : 'default'}
-                  style={{
-                    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                    transition: 'all 0.3s ease',
-                  }}
+                  className="app-user-avatar"
                 />
                 {!isMobile && (
-                  <span style={{ fontWeight: 500 }}>{user?.full_name || 'User'}</span>
+                  <span className="app-header-user-name">{user?.full_name || 'User'}</span>
                 )}
               </Space>
             </Dropdown>
@@ -648,17 +579,19 @@ const AppLayout = () => {
         )}
 
         <Content
-          style={{
-            background: 'rgba(255, 255, 255, 0.7)',
-            backdropFilter: 'blur(10px)',
-            minHeight: 'var(--layout-content-min-height, calc(100vh - 112px))',
-            boxShadow: '0 8px 32px rgba(0,0,0,0.1)',
-            border: '1px solid rgba(255,255,255,0.18)',
-          }}
+          style={{ minHeight: 'var(--layout-content-min-height, calc(100vh - 112px))' }}
           className="app-layout-content"
         >
           <div className="responsive-content-inner">
-            <Outlet />
+            <Suspense
+              fallback={
+                <div className="app-page-loader">
+                  <Spin size="large" />
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
           </div>
         </Content>
       </Layout>

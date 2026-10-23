@@ -55,6 +55,7 @@ import {
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { FilterButton, ReloadButton } from '../../../components/ui'
 import TabToolbar from './TabToolbar'
 import ExportMenuButton from './ExportMenuButton'
 import MaintenanceStatCard from './MaintenanceStatCard'
@@ -445,21 +446,8 @@ export default function DueTab() {
                   <TabToolbar
                     right={
                       <>
-                        <Tooltip title="Bộ lọc">
-                          <Button
-                            icon={<FilterOutlined />}
-                            onClick={() => setFilterVisible(!filterVisible)}
-                            className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-                            aria-label="Bộ lọc"
-                          />
-                        </Tooltip>
-                        <Button
-                          icon={<ReloadOutlined />}
-                          onClick={() => { refetchSchedules(); refetchCycles(); }}
-                          className="page-pill-btn page-pill-btn-reload btn-ripple"
-                        >
-                          Làm mới
-                        </Button>
+                        <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible(!filterVisible)} />
+                        <ReloadButton onClick={() => { refetchSchedules(); refetchCycles(); }} />
                         <ExportMenuButton
                           onPrint={handlePrintDue}
                           onExcel={handleExportDueExcel}
@@ -474,12 +462,7 @@ export default function DueTab() {
                   <Card
                     size="small"
                     className="fade-in glass filter-row-horizontal"
-                    style={{
-                      marginBottom: 16,
-                      borderRadius: 16,
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                      backgroundColor: '#f5f5f5',
-                    }}
+                    style={{ marginBottom: 12, backgroundColor: 'var(--app-bg-layout)' }}
                   >
                     <Row gutter={[12, 12]} align="middle">
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
@@ -607,7 +590,7 @@ export default function DueTab() {
                                       width: 150,
                                       render: (text) => (
                                         <Space>
-                                          <EnvironmentOutlined style={{ color: '#1890ff' }} />
+                                          <EnvironmentOutlined style={{ color: '#1677ff' }} />
                                           <span>{text || '-'}</span>
                                         </Space>
                                       ),
@@ -619,7 +602,7 @@ export default function DueTab() {
                                       width: 200,
                                       render: (text) => (
                                         <Space>
-                                          <HomeOutlined style={{ color: '#1890ff' }} />
+                                          <HomeOutlined style={{ color: '#1677ff' }} />
                                           <span style={{ fontWeight: 500 }}>{text}</span>
                                         </Space>
                                       ),
@@ -633,7 +616,7 @@ export default function DueTab() {
                             if (!date) return '-'
                             return (
                               <Space>
-                                <CalendarOutlined style={{ color: '#1890ff' }} />
+                                <CalendarOutlined style={{ color: '#1677ff' }} />
                                 <span>{dayjs(date).format('DD/MM/YYYY')}</span>
                               </Space>
                             )

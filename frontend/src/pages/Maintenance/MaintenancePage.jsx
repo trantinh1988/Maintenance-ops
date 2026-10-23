@@ -5,7 +5,6 @@ import {
   Card, 
   Row, 
   Col, 
-  Badge, 
   Button, 
   Empty,
   Modal,
@@ -36,6 +35,7 @@ import {
   RedoOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { TabLabel } from '../../components/ui'
 import api, { getApiErrorMessage, getResponseData, getResponseObject } from '../../utils/api'
 import { fetchFromSchedules } from '../../utils/apiCache'
 import { setVisibleInterval } from '../../utils/visibilityPoll'
@@ -2871,13 +2871,7 @@ const MaintenancePage = () => {
     <MaintenancePageContext.Provider value={maintenancePageCtx}>
     <div className={`maintenance-page${isMobile ? ' maintenance-page-mobile' : ''}`} style={{ background: 'transparent', minHeight: '100%' }}>
       {/* Tabs */}
-      <Card
-        className="fade-in glass"
-        style={{
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
-      >
+      <Card className="fade-in glass">
         <Tabs
           className="maintenance-tabs maintenance-page-tabs"
           destroyInactiveTabPane
@@ -2896,9 +2890,7 @@ const MaintenancePage = () => {
               key: TAB_KEYS.BUILDINGS,
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-buildings btn-ripple">
-                  <HomeOutlined />
-                  <span>Thời hạn hợp đồng</span>
-                  <Badge count={uniqueBuildingsCount} overflowCount={999999} style={{ backgroundColor: '#1890ff' }} />
+                  <TabLabel icon={<HomeOutlined />} label="Thời hạn hợp đồng" count={uniqueBuildingsCount} />
                 </div>
               ),
               children: <BuildingsTab />,
@@ -2907,9 +2899,7 @@ const MaintenancePage = () => {
               key: TAB_KEYS.PLAN,
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-plan btn-ripple">
-                  <CalendarOutlined />
-                  <span>Đợt bảo trì</span>
-                  <Badge count={planStatsForCurrentDotFiltered.total} overflowCount={999999} style={{ backgroundColor: '#52c41a' }} />
+                  <TabLabel icon={<CalendarOutlined />} label="Đợt bảo trì" count={planStatsForCurrentDotFiltered.total} />
                 </div>
               ),
               children: <PlanBatchesTab />,
@@ -2918,9 +2908,7 @@ const MaintenancePage = () => {
               key: TAB_KEYS.DUE,
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-due btn-ripple">
-                  <WarningOutlined />
-                  <span>Bảo trì tới hạn</span>
-                  <Badge count={dueStats.total} overflowCount={999999} style={{ backgroundColor: '#faad14' }} />
+                  <TabLabel icon={<WarningOutlined />} label="Bảo trì tới hạn" count={dueStats.total} tone="warning" />
                 </div>
               ),
               children: <DueTab />,
@@ -2929,9 +2917,7 @@ const MaintenancePage = () => {
               key: TAB_KEYS.OVERDUE,
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-overdue btn-ripple">
-                  <ExclamationCircleOutlined />
-                  <span>Bảo trì quá hạn</span>
-                  <Badge count={overdueStats.total} overflowCount={999999} style={{ backgroundColor: '#ff4d4f' }} />
+                  <TabLabel icon={<ExclamationCircleOutlined />} label="Bảo trì quá hạn" count={overdueStats.total} tone="danger" />
                 </div>
               ),
               children: <OverdueTab />,
@@ -2940,9 +2926,7 @@ const MaintenancePage = () => {
               key: TAB_KEYS.CYCLES,
               label: (
                 <div className="equipment-tab-btn maintenance-tab-btn-cycles btn-ripple">
-                  <ClockCircleOutlined />
-                  <span>Chu kỳ</span>
-                  <Badge count={cycles.length} overflowCount={999999} style={{ backgroundColor: '#722ed1' }} />
+                  <TabLabel icon={<ClockCircleOutlined />} label="Chu kỳ" count={cycles.length} />
                 </div>
               ),
               children: <CyclesTab />,

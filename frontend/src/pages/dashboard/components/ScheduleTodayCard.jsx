@@ -26,9 +26,9 @@ const ScheduleTodayCard = ({
       className="dashboard-list-card fade-in"
       title={
         <Space>
-          <CalendarOutlined style={{ color: '#1890ff' }} />
+          <CalendarOutlined style={{ color: '#1677ff' }} />
           <span>Lịch công tác</span>
-          <Badge count={total} style={{ backgroundColor: '#1890ff' }} />
+          <Badge count={total} style={{ backgroundColor: '#1677ff' }} />
         </Space>
       }
       extra={

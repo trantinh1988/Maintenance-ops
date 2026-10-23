@@ -1,8 +1,8 @@
 /* Mobile nav drawer + shortcuts (AppLayout) */
 
 .app-mobile-nav-drawer .ant-drawer-header {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
-  border-bottom: none !important;
+  background: var(--app-navy-deep) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
   padding: 14px 16px !important;
   padding-top: calc(14px + env(safe-area-inset-top, 0px)) !important;
 }
@@ -13,7 +13,7 @@
 
 .app-mobile-nav-drawer .ant-drawer-body {
   padding: 0 !important;
-  background: linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+  background: var(--app-navy);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -71,7 +71,7 @@
 }
 
 .app-mobile-nav-menu .ant-menu-item-selected {
-  background: rgba(102, 126, 234, 0.35) !important;
+  background: var(--app-primary) !important;
   font-weight: 600;
 }
 
@@ -119,13 +119,13 @@
 
 .app-mobile-shortcut-chip .anticon {
   font-size: 14px;
-  color: #667eea;
+  color: var(--app-primary);
 }
 
 .app-mobile-shortcut-chip.is-active {
-  border-color: #667eea;
-  background: rgba(102, 126, 234, 0.1);
-  color: #4c5fd7;
+  border-color: var(--app-primary);
+  background: rgba(22, 119, 255, 0.1);
+  color: #0958d9;
 }
 
 .app-header-quick-actions {
@@ -149,7 +149,7 @@
 
 .app-header-search-btn.ant-btn:hover {
   color: #1677ff;
-  background: rgba(102, 126, 234, 0.1) !important;
+  background: rgba(22, 119, 255, 0.1) !important;
 }
 
 .app-header-bell {
@@ -165,7 +165,7 @@
 
 .app-header-bell:hover {
   color: #1677ff;
-  background: rgba(102, 126, 234, 0.1);
+  background: rgba(22, 119, 255, 0.1);
 }
 
 .app-header-bell .anticon {
@@ -229,11 +229,7 @@
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.01em;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
+  color: var(--app-primary);
   animation: app-header-welcome-marquee 10s linear forwards;
   will-change: transform, left;
 }
@@ -262,8 +258,8 @@
     transform: none;
     left: auto;
     animation: none;
-    -webkit-text-fill-color: #667eea;
-    color: #667eea;
+    -webkit-text-fill-color: var(--app-primary);
+    color: var(--app-primary);
     background: none;
     max-width: 100%;
     overflow: hidden;

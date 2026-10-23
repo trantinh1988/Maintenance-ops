@@ -20,24 +20,26 @@ import { useMaintenanceOverview } from './hooks/useMaintenanceOverview'
 import { mergeAlertItems } from './utils/mergeAlertItems'
 import '../constructionOverview/constructionOverview.css'
 import './maintenanceOverview.css'
+import { BRAND, NODE_TYPE_COLOR, TONE } from '../../theme'
 
 const { Text } = Typography
 
+// Màu theo ý nghĩa (src/theme TONE): chưa làm = xám, đang làm = xanh, xong = xanh lá
 const PLAN_STATUS_HEX = {
-  planned: '#8c8c8c',
-  in_progress: '#1677ff',
-  done: '#52c41a',
+  planned: TONE.neutral.color,
+  in_progress: TONE.info.color,
+  done: TONE.success.color,
 }
 
 const MONTH_BAR_COLOR = '#1677ff'
-const MONTH_BAR_ACTIVE = '#fa8c16'
+const MONTH_BAR_ACTIVE = BRAND.primaryActive
 
 const BUILDING_CARD_DEFS = [
-  { key: 'categories', title: 'Danh mục', color: '#1890ff', icon: FolderOutlined },
-  { key: 'zones', title: 'Khu vực', color: '#52c41a', icon: EnvironmentOutlined },
-  { key: 'buildings', title: 'Công trình', color: '#722ed1', icon: HomeOutlined },
-  { key: 'active', title: 'Hoạt động', color: '#13c2c2', icon: CheckCircleOutlined },
-  { key: 'inactive', title: 'Ngừng', color: '#8c8c8c', icon: StopOutlined },
+  { key: 'categories', title: 'Danh mục', color: NODE_TYPE_COLOR.category, icon: FolderOutlined },
+  { key: 'zones', title: 'Khu vực', color: NODE_TYPE_COLOR.zone, icon: EnvironmentOutlined },
+  { key: 'buildings', title: 'Công trình', color: NODE_TYPE_COLOR.building, icon: HomeOutlined },
+  { key: 'active', title: 'Hoạt động', color: TONE.success.color, icon: CheckCircleOutlined },
+  { key: 'inactive', title: 'Ngừng', color: TONE.neutral.color, icon: StopOutlined },
 ]
 
 /** Ưu tiên tới hạn / quá hạn trước các chỉ số đợt. */
@@ -45,7 +47,7 @@ const PLAN_PRIORITY_CARD_DEFS = [
   {
     key: 'due',
     title: 'Bảo trì tới hạn',
-    color: '#faad14',
+    color: TONE.warning.color,
     icon: ClockCircleOutlined,
     tab: 'due',
     trang_thai: null,
@@ -53,7 +55,7 @@ const PLAN_PRIORITY_CARD_DEFS = [
   {
     key: 'overdue',
     title: 'Bảo trì quá hạn',
-    color: '#ff4d4f',
+    color: TONE.danger.color,
     icon: WarningOutlined,
     tab: 'overdue',
     trang_thai: null,
@@ -256,9 +258,6 @@ const MaintenanceOverviewPage = () => {
   return (
     <div className={`construction-overview-page mo-overview-page fade-in${isMobile ? ' is-mobile' : ''}`}>
       <div className={`construction-overview-toolbar${isMobile ? ' is-mobile' : ''}`}>
-        <Text strong className="construction-overview-title">
-          Tổng quan bảo trì
-        </Text>
         <div className="construction-overview-toolbar-filters">
           <Select
             size="small"

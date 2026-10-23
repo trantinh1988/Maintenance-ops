@@ -25,6 +25,7 @@ import QuickLists from './components/QuickLists'
 import MonthTrendChart from './components/MonthTrendChart'
 import '../constructionOverview/constructionOverview.css'
 import './hrOverview.css'
+import { TONE } from '../../theme'
 
 const { Text } = Typography
 
@@ -51,29 +52,29 @@ const HrOverviewPage = () => {
   const dailySeries = data?.daily_series || []
 
   const workforceCards = useMemo(() => [
-    { key: 'active', title: 'Đang làm việc', value: workforce.active ?? 0, color: '#1677ff', icon: TeamOutlined, onClick: () => navigate('/hr?tab=employees') },
-    { key: 'departments', title: 'Phòng ban', value: workforce.departments ?? 0, color: '#722ed1', icon: ApartmentOutlined, onClick: () => navigate('/hr?tab=departments') },
-    { key: 'probation', title: 'Thử việc', value: workforce.probation ?? 0, color: '#13c2c2', icon: UserOutlined },
-    { key: 'terminated', title: mode === 'month' ? 'Nghỉ việc (tháng)' : 'Nghỉ việc', value: workforce.terminated ?? 0, color: '#8c8c8c', icon: StopOutlined },
+    { key: 'active', title: 'Đang làm việc', value: workforce.active ?? 0, color: TONE.info.color, icon: TeamOutlined, onClick: () => navigate('/hr?tab=employees') },
+    { key: 'departments', title: 'Phòng ban', value: workforce.departments ?? 0, color: TONE.neutral.color, icon: ApartmentOutlined, onClick: () => navigate('/hr?tab=departments') },
+    { key: 'probation', title: 'Thử việc', value: workforce.probation ?? 0, color: TONE.warning.color, icon: UserOutlined },
+    { key: 'terminated', title: mode === 'month' ? 'Nghỉ việc (tháng)' : 'Nghỉ việc', value: workforce.terminated ?? 0, color: TONE.neutral.color, icon: StopOutlined },
   ], [workforce, mode, navigate])
 
   const attendanceCards = useMemo(() => {
     const suffix = mode === 'month' ? ' (TB/ngày)' : ''
     return [
-      { key: 'present', title: `Đi làm${suffix}`, value: attendance.present ?? 0, color: '#52c41a', icon: CheckCircleOutlined, onClick: () => navigate('/hr/attendance') },
-      { key: 'leave_morning', title: `Nghỉ phép (S)${suffix}`, value: attendance.leave_morning ?? 0, color: '#faad14', icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
-      { key: 'leave_afternoon', title: `Nghỉ phép (C)${suffix}`, value: attendance.leave_afternoon ?? 0, color: '#fa8c16', icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
-      { key: 'leave', title: `Nghỉ phép${suffix}`, value: attendance.leave ?? 0, color: '#cf1322', icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
+      { key: 'present', title: `Đi làm${suffix}`, value: attendance.present ?? 0, color: TONE.success.color, icon: CheckCircleOutlined, onClick: () => navigate('/hr/attendance') },
+      { key: 'leave_morning', title: `Nghỉ phép (S)${suffix}`, value: attendance.leave_morning ?? 0, color: TONE.warning.color, icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
+      { key: 'leave_afternoon', title: `Nghỉ phép (C)${suffix}`, value: attendance.leave_afternoon ?? 0, color: TONE.warning.color, icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
+      { key: 'leave', title: `Nghỉ phép${suffix}`, value: attendance.leave ?? 0, color: TONE.warning.color, icon: CalendarOutlined, onClick: () => navigate('/hr/attendance') },
     ]
   }, [attendance, mode, navigate])
 
   const kyThuatCards = useMemo(() => {
     const suffix = mode === 'month' ? ' TB' : ''
     return [
-      { key: 'total', title: 'Tổng KT', value: kyThuat.total ?? 0, color: '#1677ff', icon: ToolOutlined },
-      { key: 'on_site', title: `Ngoài CT${suffix}`, value: kyThuat.on_site ?? 0, color: '#d46b08', icon: EnvironmentOutlined },
-      { key: 'on_leave', title: `Nghỉ phép${suffix}`, value: kyThuat.on_leave ?? 0, color: '#cf1322', icon: CalendarOutlined },
-      { key: 'at_office', title: `Văn phòng${suffix}`, value: kyThuat.at_office ?? 0, color: '#52c41a', icon: HomeOutlined },
+      { key: 'total', title: 'Tổng KT', value: kyThuat.total ?? 0, color: TONE.info.color, icon: ToolOutlined },
+      { key: 'on_site', title: `Ngoài CT${suffix}`, value: kyThuat.on_site ?? 0, color: TONE.info.color, icon: EnvironmentOutlined },
+      { key: 'on_leave', title: `Nghỉ phép${suffix}`, value: kyThuat.on_leave ?? 0, color: TONE.warning.color, icon: CalendarOutlined },
+      { key: 'at_office', title: `Văn phòng${suffix}`, value: kyThuat.at_office ?? 0, color: TONE.neutral.color, icon: HomeOutlined },
     ]
   }, [kyThuat, mode])
 

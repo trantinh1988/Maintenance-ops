@@ -29,7 +29,7 @@ export default function EquipmentDetailModal({
     <Drawer
       title={
         <Space>
-          <ToolOutlined style={{ color: '#667eea' }} />
+          <ToolOutlined style={{ color: '#1677ff' }} />
           <span>Chi tiết thiết bị</span>
         </Space>
       }

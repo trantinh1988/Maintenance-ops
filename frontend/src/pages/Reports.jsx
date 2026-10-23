@@ -2378,7 +2378,7 @@ const Reports = () => {
         width: 180,
         render: (text) => (
           <Space>
-            <HomeOutlined style={{ color: '#1890ff' }} />
+            <HomeOutlined style={{ color: '#1677ff' }} />
             <span>{text || '-'}</span>
           </Space>
         ),
@@ -2961,11 +2961,7 @@ const Reports = () => {
       {!isStatsView && (
       <Card
         className="fade-in glass"
-        style={{
-          marginBottom: 16,
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
+        style={{ marginBottom: 16 }}
       >
         <div
           className={`work-schedule-toolbar${isMobile ? ' is-mobile' : ''}`}
@@ -3021,7 +3017,7 @@ const Reports = () => {
           {activeTab === 'employee' && (
             <div className="ws-toolbar-group ws-toolbar-quick-dates">
               {[
-                { label: 'Hôm nay', value: quickDateStats.today, days: 1, color: '#1890ff' },
+                { label: 'Hôm nay', value: quickDateStats.today, days: 1, color: '#1677ff' },
                 { label: '3 ngày', value: quickDateStats.last3, days: 3, color: '#52c41a' },
                 { label: '7 ngày', value: quickDateStats.last7, days: 7, color: '#faad14' },
                 { label: '30 ngày', value: quickDateStats.last30, days: 30, color: '#722ed1' },
@@ -3283,10 +3279,6 @@ const Reports = () => {
 
       <Card
         className="fade-in glass"
-        style={{
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
         bodyStyle={{ padding: isMobile ? 12 : 24 }}
       >
         <div>

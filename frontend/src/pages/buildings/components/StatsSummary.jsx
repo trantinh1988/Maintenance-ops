@@ -6,6 +6,7 @@ import {
 } from '@ant-design/icons'
 import { isCatalogBuilding } from '../utils/treeHelpers'
 import StatsChips from './StatsChips'
+import { NODE_TYPE_COLOR, TONE } from '../../../theme'
 
 /**
  * Thống kê Công trình bảo trì.
@@ -24,10 +25,10 @@ const StatsSummary = ({ buildings = [] }) => {
   const activeCount = catalogBuildings.filter((b) => b.status === 'active').length
 
   const items = [
-    { key: 'categories', value: categories, label: 'Danh mục', color: '#1890ff', icon: <FolderOutlined /> },
-    { key: 'zones', value: zones, label: 'Khu vực', color: '#52c41a', icon: <EnvironmentOutlined /> },
-    { key: 'buildings', value: buildingCount, label: 'Công trình', color: '#722ed1', icon: <HomeOutlined /> },
-    { key: 'active', value: activeCount, label: 'Đang hoạt động', color: '#13c2c2', icon: <CheckOutlined /> },
+    { key: 'categories', value: categories, label: 'Danh mục', color: NODE_TYPE_COLOR.category, icon: <FolderOutlined /> },
+    { key: 'zones', value: zones, label: 'Khu vực', color: NODE_TYPE_COLOR.zone, icon: <EnvironmentOutlined /> },
+    { key: 'buildings', value: buildingCount, label: 'Công trình', color: NODE_TYPE_COLOR.building, icon: <HomeOutlined /> },
+    { key: 'active', value: activeCount, label: 'Đang hoạt động', color: TONE.success.color, icon: <CheckOutlined /> },
   ]
 
   return <StatsChips items={items} aria-label="Thống kê công trình" />

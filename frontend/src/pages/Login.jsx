@@ -61,54 +61,24 @@ const Login = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+        background: 'linear-gradient(135deg, #0a1630 0%, #0f1e3c 45%, #1659c7 100%)',
         position: 'relative',
         overflow: 'hidden',
         padding: 16,
         boxSizing: 'border-box',
       }}
     >
-      {/* Animated background elements */}
+      {/* Lưới chấm tĩnh — không animation/blur để trang đăng nhập tải nhẹ */}
       <div
         style={{
           position: 'absolute',
-          top: '-50%',
-          left: '-50%',
-          width: '200%',
-          height: '200%',
-          background: 'radial-gradient(circle, rgba(255,255,255,0.1) 1px, transparent 1px)',
-          backgroundSize: '50px 50px',
-          animation: 'float 20s linear infinite',
+          inset: 0,
+          background: 'radial-gradient(circle, rgba(255,255,255,0.08) 1px, transparent 1px)',
+          backgroundSize: '32px 32px',
+          pointerEvents: 'none',
         }}
       />
-      <div
-        style={{
-          position: 'absolute',
-          top: '20%',
-          right: '10%',
-          width: 300,
-          height: 300,
-          background: 'rgba(255, 255, 255, 0.1)',
-          borderRadius: '50%',
-          filter: 'blur(60px)',
-          animation: 'float 8s ease-in-out infinite',
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          bottom: '10%',
-          left: '10%',
-          width: 200,
-          height: 200,
-          background: 'rgba(255, 255, 255, 0.1)',
-          borderRadius: '50%',
-          filter: 'blur(40px)',
-          animation: 'float 6s ease-in-out infinite',
-          animationDelay: '1s',
-        }}
-      />
-      
+
       <div className="login-page-content" style={{
           display: 'flex',
           flexDirection: 'column',
@@ -128,22 +98,13 @@ const Login = () => {
         </div>
 
       <Card
-        className="fade-in glass login-page-card"
+        className="fade-in login-page-card"
         style={{
-          boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
-          borderRadius: 20,
-          border: '1px solid rgba(255,255,255,0.18)',
+          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.25)',
+          borderRadius: 12,
+          border: 'none',
           position: 'relative',
           zIndex: 1,
-          transition: 'all 0.3s ease',
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.transform = 'translateY(-4px)'
-          e.currentTarget.style.boxShadow = '0 24px 80px rgba(0,0,0,0.4)'
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.transform = 'translateY(0)'
-          e.currentTarget.style.boxShadow = '0 20px 60px rgba(0,0,0,0.3)'
         }}
       >
         <div className="login-form-header">
@@ -161,21 +122,9 @@ const Login = () => {
             rules={[{ required: true, message: 'Vui lòng nhập tên đăng nhập!' }]}
           >
             <Input
-              prefix={<UserOutlined style={{ color: '#667eea' }} />}
+              prefix={<UserOutlined style={{ color: '#1677ff' }} />}
               placeholder="Tên đăng nhập"
-              style={{
-                height: 48,
-                borderRadius: 8,
-                transition: 'all 0.3s ease',
-              }}
-              onFocus={(e) => {
-                e.target.style.borderColor = '#667eea'
-                e.target.style.boxShadow = '0 0 0 2px rgba(102, 126, 234, 0.2)'
-              }}
-              onBlur={(e) => {
-                e.target.style.borderColor = '#d9d9d9'
-                e.target.style.boxShadow = 'none'
-              }}
+              style={{ height: 48 }}
             />
           </Form.Item>
           <Form.Item
@@ -183,21 +132,9 @@ const Login = () => {
             rules={[{ required: true, message: 'Vui lòng nhập mật khẩu!' }]}
           >
             <Input.Password
-              prefix={<LockOutlined style={{ color: '#667eea' }} />}
+              prefix={<LockOutlined style={{ color: '#1677ff' }} />}
               placeholder="Mật khẩu"
-              style={{
-                height: 48,
-                borderRadius: 8,
-                transition: 'all 0.3s ease',
-              }}
-              onFocus={(e) => {
-                e.target.style.borderColor = '#667eea'
-                e.target.style.boxShadow = '0 0 0 2px rgba(102, 126, 234, 0.2)'
-              }}
-              onBlur={(e) => {
-                e.target.style.borderColor = '#d9d9d9'
-                e.target.style.boxShadow = 'none'
-              }}
+              style={{ height: 48 }}
             />
           </Form.Item>
           <Form.Item>
@@ -206,29 +143,7 @@ const Login = () => {
               htmlType="submit"
               block
               loading={loading}
-              className="btn-ripple"
-              style={{
-                height: 48,
-                background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                border: 'none',
-                borderRadius: 8,
-                fontSize: 16,
-                fontWeight: 600,
-                boxShadow: '0 4px 12px rgba(102, 126, 234, 0.4)',
-                transition: 'all 0.3s ease',
-              }}
-              onMouseEnter={(e) => {
-                if (!loading) {
-                  e.currentTarget.style.transform = 'translateY(-2px)'
-                  e.currentTarget.style.boxShadow = '0 6px 20px rgba(102, 126, 234, 0.6)'
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (!loading) {
-                  e.currentTarget.style.transform = 'translateY(0)'
-                  e.currentTarget.style.boxShadow = '0 4px 12px rgba(102, 126, 234, 0.4)'
-                }
-              }}
+              style={{ height: 48, fontSize: 16, fontWeight: 600 }}
             >
               Đăng nhập
             </Button>

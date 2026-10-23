@@ -288,7 +288,7 @@ const BuildingDashboard = () => {
 
   const stats = getOverallStats()
   const cardColors = [
-    { bg: '#e6f7ff', border: '#1890ff', icon: '#1890ff' },
+    { bg: '#e6f7ff', border: '#1677ff', icon: '#1677ff' },
     { bg: '#fff7e6', border: '#fa8c16', icon: '#fa8c16' },
     { bg: '#f6ffed', border: '#52c41a', icon: '#52c41a' },
     { bg: '#fff0f6', border: '#eb2f96', icon: '#eb2f96' },
@@ -302,7 +302,7 @@ const BuildingDashboard = () => {
           key: 'systems',
           value: stats?.totalSystems || 0,
           label: 'Hệ thống',
-          color: '#1890ff',
+          color: '#1677ff',
           icon: <ToolOutlined />,
         },
         {

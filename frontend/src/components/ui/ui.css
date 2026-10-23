@@ -1,0 +1,215 @@
+/* ==================== Bộ component giao diện chuẩn ==================== */
+
+/* ---------- Thanh công cụ ---------- */
+.ui-page-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.ui-page-toolbar-left,
+.ui-page-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ui-page-toolbar-left {
+  flex: 1 1 320px;
+}
+
+.ui-page-toolbar-right {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+/* ---------- Thẻ số liệu ---------- */
+.ui-stat-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.ui-stat-card {
+  --tone: #64748b;
+  --tone-bg: #f1f5f9;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--tone);
+  border-radius: 8px;
+  outline: none;
+}
+
+.ui-stat-card.is-clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.ui-stat-card.is-clickable:hover,
+.ui-stat-card.is-clickable:focus-visible {
+  box-shadow: var(--app-shadow-md);
+  border-color: var(--tone);
+}
+
+.ui-stat-card.is-active {
+  background: var(--tone-bg);
+  border-color: var(--tone);
+  box-shadow: 0 0 0 1px var(--tone) inset;
+}
+
+.ui-stat-card-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  font-size: 18px;
+  color: var(--tone);
+  background: var(--tone-bg);
+}
+
+.ui-stat-card-body {
+  min-width: 0;
+}
+
+.ui-stat-card-label {
+  font-size: 13px;
+  color: var(--app-text-secondary);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-stat-card-value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--tone);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-stat-card-hint {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+@media (max-width: 768px) {
+  .ui-stat-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .ui-stat-card {
+    padding: 10px;
+    gap: 8px;
+  }
+  .ui-stat-card-icon {
+    display: none;
+  }
+  .ui-stat-card-value {
+    font-size: 18px;
+  }
+}
+
+/* ---------- Thao tác dòng ---------- */
+.ui-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+/* ---------- Thanh thao tác hàng loạt ---------- */
+.ui-bulk-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  background: var(--app-primary-soft);
+  border: 1px solid #bcd9ff;
+  border-radius: 8px;
+}
+
+.ui-bulk-bar-count {
+  color: var(--app-text);
+}
+
+.ui-bulk-bar-count strong {
+  color: var(--app-primary);
+}
+
+.ui-bulk-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+}
+
+/* ---------- Thẻ trạng thái ---------- */
+.ui-status-tag.ant-tag {
+  margin-inline-end: 0;
+  font-weight: 500;
+}
+
+/* ---------- Nhãn tab có số đếm ---------- */
+.ui-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ui-tab-label-count {
+  display: inline-block;
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  color: var(--app-text-secondary);
+  background: #eef1f5;
+  font-variant-numeric: tabular-nums;
+}
+
+.ant-tabs-tab-active .ui-tab-label-count:not([style]) {
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+}
+
+/* Số bản ghi cạnh nút trên thanh công cụ */
+.ui-toolbar-count {
+  color: var(--app-text-secondary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.ui-stat-card-suffix {
+  margin-left: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Thẻ đặt trong Col của lưới antd: cao bằng nhau */
+.ant-col > .ui-stat-card {
+  height: 100%;
+}

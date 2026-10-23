@@ -40,6 +40,10 @@ export default defineConfig(({ mode }) => ({
         // (antd/icons phụ thuộc React.createContext; nếu tách chunk riêng dễ bị race condition)
         // Lợi ích: vendor.js được cache 1 năm, chỉ tải lại khi cập nhật thư viện
         manualChunks(id) {
+          // Thư viện Excel không phụ thuộc React → tách riêng, chỉ tải khi mở trang có xuất Excel
+          if (id.includes('node_modules/xlsx-js-style/')) {
+            return 'xlsx'
+          }
           if (id.includes('node_modules/')) {
             return 'vendor'
           }

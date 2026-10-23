@@ -38,7 +38,7 @@ export const BELL_EVENT_META = {
   repair_created: {
     group: 'repair',
     title: 'Sửa chữa mới',
-    color: '#1890ff',
+    color: '#1677ff',
     path: (ev) =>
       buildDeepLink('/repairs', {
         id: ev.entity_id,
@@ -74,7 +74,7 @@ export const BELL_EVENT_META = {
   repair_assigned: {
     group: 'repair',
     title: 'Được giao sửa chữa',
-    color: '#1890ff',
+    color: '#1677ff',
     path: (ev) =>
       buildDeepLink('/repairs', {
         id: ev.entity_id,

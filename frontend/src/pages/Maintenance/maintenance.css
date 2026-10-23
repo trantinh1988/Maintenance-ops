@@ -70,7 +70,7 @@
 .maintenance-page .mnt-stat-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 12px
-    color-mix(in srgb, var(--mnt-stat-accent, #1890ff) 35%, transparent);
+    color-mix(in srgb, var(--mnt-stat-accent, #1677ff) 35%, transparent);
 }
 
 /* ===== Mobile UI (≤768px) ===== */
@@ -101,7 +101,7 @@
   flex-shrink: 0;
 }
 
-/* Icon-only action buttons with type colors */
+/* Nút icon trên toolbar mobile — cùng kiểu nút chuẩn: Thêm = nút chính, còn lại = nút viền trắng */
 .mnt-m-btn-icon.ant-btn {
   width: 36px;
   height: 36px;
@@ -109,9 +109,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 16px;
-  box-shadow: 0 2px 6px rgba(15, 28, 56, 0.08);
+  box-shadow: none;
 }
 
 .mnt-m-btn-icon.ant-btn .anticon {
@@ -119,74 +119,42 @@
 }
 
 .mnt-m-btn-add.ant-btn {
-  background: linear-gradient(135deg, #1890ff 0%, #096dd9 100%) !important;
-  border-color: #1890ff !important;
+  background: var(--app-primary) !important;
+  border-color: var(--app-primary) !important;
   color: #fff !important;
-  box-shadow: 0 3px 10px rgba(24, 144, 255, 0.35) !important;
 }
 
 .mnt-m-btn-add.ant-btn:hover {
-  filter: brightness(1.06);
+  background: var(--app-primary-hover) !important;
+  border-color: var(--app-primary-hover) !important;
   color: #fff !important;
 }
 
-.mnt-m-btn-export.ant-btn {
-  background: linear-gradient(135deg, #722ed1 0%, #531dab 100%) !important;
-  border-color: #722ed1 !important;
-  color: #fff !important;
-  box-shadow: 0 3px 10px rgba(114, 46, 209, 0.35) !important;
-}
-
-.mnt-m-btn-export.ant-btn:hover {
-  filter: brightness(1.06);
-  color: #fff !important;
-}
-
-.mnt-m-btn-print.ant-btn {
-  background: #fff !important;
-  border-color: #91caff !important;
-  color: #1677ff !important;
-  box-shadow: 0 2px 6px rgba(22, 119, 255, 0.12) !important;
-}
-
-.mnt-m-btn-print.ant-btn:hover {
-  border-color: #1677ff !important;
-  color: #0958d9 !important;
-}
-
-.mnt-m-btn-excel.ant-btn {
-  background: #fff !important;
-  border-color: #b7eb8f !important;
-  color: #389e0d !important;
-  box-shadow: 0 2px 6px rgba(56, 158, 13, 0.12) !important;
-}
-
-.mnt-m-btn-excel.ant-btn:hover {
-  border-color: #52c41a !important;
-  color: #237804 !important;
-}
-
-.mnt-m-btn-pdf.ant-btn {
-  background: #fff !important;
-  border-color: #ffa39e !important;
-  color: #cf1322 !important;
-  box-shadow: 0 2px 6px rgba(207, 19, 34, 0.12) !important;
-}
-
-.mnt-m-btn-pdf.ant-btn:hover {
-  border-color: #ff4d4f !important;
-  color: #a8071a !important;
-}
-
+.mnt-m-btn-export.ant-btn,
+.mnt-m-btn-print.ant-btn,
+.mnt-m-btn-excel.ant-btn,
+.mnt-m-btn-pdf.ant-btn,
 .mnt-m-btn-reload.ant-btn {
   background: #fff !important;
   border-color: #d9d9d9 !important;
-  color: #595959 !important;
+  color: var(--app-text) !important;
 }
 
+.mnt-m-btn-excel.ant-btn .anticon {
+  color: var(--app-success);
+}
+
+.mnt-m-btn-pdf.ant-btn .anticon {
+  color: var(--app-danger);
+}
+
+.mnt-m-btn-export.ant-btn:hover,
+.mnt-m-btn-print.ant-btn:hover,
+.mnt-m-btn-excel.ant-btn:hover,
+.mnt-m-btn-pdf.ant-btn:hover,
 .mnt-m-btn-reload.ant-btn:hover {
-  border-color: #13c2c2 !important;
-  color: #08979c !important;
+  border-color: var(--app-primary) !important;
+  color: var(--app-primary) !important;
 }
 
 .mnt-m-year-select {
@@ -217,7 +185,7 @@
 
 .mnt-m-card.is-selected {
   border-color: #91caff;
-  box-shadow: 0 0 0 2px rgba(24, 144, 255, 0.15);
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.15);
 }
 
 .mnt-m-card-top {
@@ -325,9 +293,9 @@
   gap: 8px;
   margin-bottom: 10px;
   padding: 10px 12px;
-  border-radius: 10px;
-  background: #e6f4ff;
-  border: 1px solid #91caff;
+  border-radius: 8px;
+  background: var(--app-primary-soft);
+  border: 1px solid #bcd9ff;
 }
 
 .mnt-m-filter-drawer .mnt-m-filter-drawer-body {

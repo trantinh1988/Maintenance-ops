@@ -76,7 +76,7 @@ export default function DueOverdueDetailDrawer() {
         <>
           <div style={{ marginBottom: 16 }}>
             <Space align="start" size={8}>
-              <HomeOutlined style={{ color: '#1890ff', marginTop: 4 }} />
+              <HomeOutlined style={{ color: '#1677ff', marginTop: 4 }} />
               <div>
                 <div style={{ fontWeight: 600, fontSize: 16 }}>{item.building_name || '—'}</div>
                 <div style={{ color: '#666', marginTop: 2 }}>
@@ -99,7 +99,7 @@ export default function DueOverdueDetailDrawer() {
             {item.ngay_bat_dau_dot_cu ? (
               <Descriptions.Item label="Ngày bảo trì (Đợt cũ)">
                 <Space size={6}>
-                  <CalendarOutlined style={{ color: '#1890ff' }} />
+                  <CalendarOutlined style={{ color: '#1677ff' }} />
                   {formatDate(item.ngay_bat_dau_dot_cu)}
                 </Space>
               </Descriptions.Item>

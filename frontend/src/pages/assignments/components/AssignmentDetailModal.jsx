@@ -71,7 +71,7 @@ const AssignmentDetailModal = ({
       className={`assignments-detail-drawer${isMobile ? ' mnt-form-drawer' : ''}`}
       title={
         <Space>
-          <EyeOutlined style={{ color: '#667eea' }} />
+          <EyeOutlined style={{ color: '#1677ff' }} />
           <span>Chi tiết phân công</span>
         </Space>
       }

@@ -21,35 +21,21 @@ import OverviewPanel from './components/OverviewPanel'
 import { useIncidentsRepairsOverview } from './hooks/useIncidentsRepairsOverview'
 import '../constructionOverview/constructionOverview.css'
 import './incidentsRepairsOverview.css'
+import { TONE } from '../../theme'
+import { workStatusColor } from '../../constants/statusTones'
 
 const { Text } = Typography
 
-const MAINTENANCE_STATUS_HEX = {
-  planned: '#8c8c8c',
-  in_progress: '#0958d9',
-  done: '#389e0d',
-}
-
-const INCIDENT_STATUS_HEX = {
-  open: '#cf1322',
-  in_progress: '#0958d9',
-  resolved: '#389e0d',
-  closed: '#434343',
-  transferred: '#d46b08',
-}
-
-const REPAIR_STATUS_HEX = {
-  received: '#0958d9',
-  in_progress: '#08979c',
-  completed: '#389e0d',
-  returned: '#434343',
-  cancelled: '#cf1322',
-}
+// Màu trạng thái lấy từ bảng tông chung (constants/statusTones.js) — khớp Tag ở trang danh sách
+const statusHex = (keys) => Object.fromEntries(keys.map((k) => [k, workStatusColor(k)]))
+const MAINTENANCE_STATUS_HEX = statusHex(['planned', 'in_progress', 'done'])
+const INCIDENT_STATUS_HEX = statusHex(['open', 'in_progress', 'resolved', 'closed', 'transferred'])
+const REPAIR_STATUS_HEX = statusHex(['received', 'in_progress', 'completed', 'returned', 'cancelled'])
 
 const RANK_COLORS = ['#0958d9', '#08979c', '#d48806', '#d4380d', '#531dab']
 
 const MAINTENANCE_CARD_DEFS = [
-  { key: 'all', title: 'Tổng', color: '#0958d9', icon: CalendarOutlined, status: null },
+  { key: 'all', title: 'Tổng', color: TONE.info.color, icon: CalendarOutlined, status: null },
   {
     key: 'planned',
     title: 'Chưa làm',
@@ -74,7 +60,7 @@ const MAINTENANCE_CARD_DEFS = [
 ]
 
 const INCIDENT_CARD_DEFS = [
-  { key: 'all', title: 'Tổng', color: '#0958d9', icon: AlertOutlined, status: null },
+  { key: 'all', title: 'Tổng', color: TONE.info.color, icon: AlertOutlined, status: null },
   { key: 'open', title: 'Mở', color: INCIDENT_STATUS_HEX.open, icon: AlertOutlined, status: 'open' },
   { key: 'in_progress', title: 'Đang làm', color: INCIDENT_STATUS_HEX.in_progress, icon: SyncOutlined, status: 'in_progress' },
   { key: 'resolved', title: 'Hoàn thành', color: INCIDENT_STATUS_HEX.resolved, icon: CheckCircleOutlined, status: 'resolved' },
@@ -83,7 +69,7 @@ const INCIDENT_CARD_DEFS = [
 ]
 
 const REPAIR_CARD_DEFS = [
-  { key: 'all', title: 'Tổng', color: '#0958d9', icon: ToolOutlined, status: null },
+  { key: 'all', title: 'Tổng', color: TONE.info.color, icon: ToolOutlined, status: null },
   { key: 'received', title: 'Chờ thực hiện', color: REPAIR_STATUS_HEX.received, icon: InboxOutlined, status: 'received' },
   { key: 'in_progress', title: 'Đang làm', color: REPAIR_STATUS_HEX.in_progress, icon: SyncOutlined, status: 'in_progress' },
   { key: 'completed', title: 'Hoàn thành', color: REPAIR_STATUS_HEX.completed, icon: CheckCircleOutlined, status: 'completed' },
@@ -370,9 +356,6 @@ const IncidentsRepairsOverviewPage = () => {
   return (
     <div className={`construction-overview-page ir-overview-page fade-in${isMobile ? ' is-mobile' : ''}`}>
       <div className={`construction-overview-toolbar${isMobile ? ' is-mobile' : ''}`}>
-        <Text strong className="construction-overview-title ir-overview-title">
-          Tổng quan Bảo trì & Sửa chữa
-        </Text>
         <div className="construction-overview-toolbar-filters">
           <Select
             size="small"

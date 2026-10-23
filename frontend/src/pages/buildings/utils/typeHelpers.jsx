@@ -3,15 +3,16 @@ import {
   EnvironmentOutlined,
   HomeOutlined,
 } from '@ant-design/icons'
+import { NODE_TYPE_COLOR } from '../../../theme'
 
 export const getTypeIcon = (type) => {
   switch (type) {
     case 'category':
-      return <FolderOutlined style={{ color: '#1890ff', fontSize: 18 }} />
+      return <FolderOutlined style={{ color: NODE_TYPE_COLOR.category, fontSize: 18 }} />
     case 'zone':
-      return <EnvironmentOutlined style={{ color: '#52c41a', fontSize: 18 }} />
+      return <EnvironmentOutlined style={{ color: NODE_TYPE_COLOR.zone, fontSize: 18 }} />
     case 'building':
-      return <HomeOutlined style={{ color: '#722ed1', fontSize: 18 }} />
+      return <HomeOutlined style={{ color: NODE_TYPE_COLOR.building, fontSize: 18 }} />
     default:
       return <FolderOutlined />
   }
@@ -33,11 +34,9 @@ export const getTypeLabel = (type) => {
 export const getTypeColor = (type) => {
   switch (type) {
     case 'category':
-      return '#1890ff'
     case 'zone':
-      return '#52c41a'
     case 'building':
-      return '#722ed1'
+      return NODE_TYPE_COLOR[type]
     default:
       return '#666'
   }

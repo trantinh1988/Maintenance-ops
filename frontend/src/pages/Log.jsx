@@ -309,10 +309,10 @@ const Log = () => {
   const countByAction = (action) => logs.filter((l) => l.action === action).length
 
   const STAT_ITEMS = [
-    { label: 'Tổng sự kiện', value: total, color: '#1890ff' },
+    { label: 'Tổng sự kiện', value: total, color: '#1677ff' },
     { label: 'Đăng nhập', value: countByAction('login'), color: '#722ed1' },
     { label: 'Tạo mới', value: countByAction('create'), color: '#52c41a' },
-    { label: 'Cập nhật', value: countByAction('update'), color: '#1890ff' },
+    { label: 'Cập nhật', value: countByAction('update'), color: '#1677ff' },
     { label: 'Xóa', value: countByAction('delete'), color: '#ff4d4f' },
   ]
 
@@ -526,7 +526,7 @@ const Log = () => {
           >
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, color: '#333', whiteSpace: 'nowrap' }}>
-                <FilterOutlined style={{ color: '#1890ff' }} />
+                <FilterOutlined style={{ color: '#1677ff' }} />
                 Bộ lọc
               </span>
 
@@ -674,7 +674,6 @@ const Log = () => {
           {/* Bảng dữ liệu */}
           <Card
             className="fade-in glass"
-            style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
           >
             <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: 13, color: '#888' }}>

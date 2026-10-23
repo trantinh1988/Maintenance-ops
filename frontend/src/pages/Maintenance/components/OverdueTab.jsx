@@ -8,38 +8,19 @@ import {
   Badge,
   Button,
   Empty,
-  Drawer,
-  Form,
-  DatePicker,
-  Popconfirm,
   Table,
   Select,
   Input,
-  InputNumber,
   Tooltip,
-  Alert,
-  Statistic,
-  Tabs,
 } from 'antd'
 import {
-  ToolOutlined,
-  ClockCircleOutlined,
-  CheckCircleOutlined,
-  WarningOutlined,
   CalendarOutlined,
   FilterOutlined,
   ReloadOutlined,
-  SyncOutlined,
   HomeOutlined,
-  EditOutlined,
-  DeleteOutlined,
-  PlusOutlined,
-  SearchOutlined,
-  EnvironmentOutlined,
   ExclamationCircleOutlined,
   EyeOutlined,
   AppstoreOutlined,
-  RedoOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { OPERATING_YEAR_ALL, TAB_KEYS } from '../constants'
@@ -55,6 +36,7 @@ import {
 } from '../utils'
 import { useMaintenancePage } from '../MaintenancePageContext'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { FilterButton, ReloadButton, RowActions } from '../../../components/ui'
 import TabToolbar from './TabToolbar'
 import ExportMenuButton from './ExportMenuButton'
 import MaintenanceStatCard from './MaintenanceStatCard'
@@ -451,21 +433,8 @@ export default function OverdueTab() {
                   <TabToolbar
                     right={
                       <>
-                        <Tooltip title="Bộ lọc">
-                          <Button
-                            icon={<FilterOutlined />}
-                            onClick={() => setFilterVisible(!filterVisible)}
-                            className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-                            aria-label="Bộ lọc"
-                          />
-                        </Tooltip>
-                        <Button
-                          icon={<ReloadOutlined />}
-                          onClick={() => { refetchSchedules(); refetchCycles(); }}
-                          className="page-pill-btn page-pill-btn-reload btn-ripple"
-                        >
-                          Làm mới
-                        </Button>
+                        <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible(!filterVisible)} />
+                        <ReloadButton onClick={() => { refetchSchedules(); refetchCycles(); }} />
                         <ExportMenuButton
                           onPrint={handlePrintOverdue}
                           onExcel={handleExportOverdueExcel}
@@ -480,12 +449,7 @@ export default function OverdueTab() {
                   <Card
                     size="small"
                     className="fade-in glass filter-row-horizontal"
-                    style={{
-                      marginBottom: 16,
-                      borderRadius: 16,
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                      backgroundColor: '#f5f5f5',
-                    }}
+                    style={{ marginBottom: 12, backgroundColor: 'var(--app-bg-layout)' }}
                   >
                     <Row gutter={[12, 12]} align="middle">
                       <Col flex="1 1 0" style={{ minWidth: 0 }}>
@@ -619,7 +583,7 @@ export default function OverdueTab() {
                           width: 200,
                           render: (text) => (
                             <Space>
-                              <HomeOutlined style={{ color: '#1890ff' }} />
+                              <HomeOutlined style={{ color: '#1677ff' }} />
                               <span style={{ fontWeight: 500 }}>{text}</span>
                             </Space>
                           ),
@@ -678,18 +642,14 @@ export default function OverdueTab() {
                           title: 'Thao tác',
                           key: 'action',
                           fixed: 'right',
-                          width: 100,
+                          width: 72,
+                          align: 'right',
                           render: (_, record) => (
-                            <Button
-                              type="link"
-                              icon={<EyeOutlined />}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleViewDetail(record)
-                              }}
-                            >
-                              Chi tiết
-                            </Button>
+                            <RowActions
+                              actions={[
+                                { key: 'view', label: 'Xem chi tiết', icon: <EyeOutlined />, onClick: () => handleViewDetail(record) },
+                              ]}
+                            />
                           ),
                         },
                       ]}

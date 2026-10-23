@@ -20,7 +20,7 @@ const EquipmentStatsStrip = ({ items = [], onChipClick, emptyDescription = 'Chư
           key={item.key}
           type="button"
           className="equipment-stats-chip"
-          style={{ '--stat-color': item.color || '#1890ff' }}
+          style={{ '--stat-color': item.color || '#1677ff' }}
           title={`${item.label}: ${item.total} thiết bị`}
           onClick={() => onChipClick?.(item.label)}
         >

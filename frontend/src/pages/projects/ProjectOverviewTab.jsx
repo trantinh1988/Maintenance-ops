@@ -137,7 +137,7 @@ const ProjectOverviewTab = ({
     (stats?.overall_progress ?? 0) >= 70
       ? '#52c41a'
       : (stats?.overall_progress ?? 0) >= 40
-        ? '#1890ff'
+        ? '#1677ff'
         : '#fa8c16'
 
   const scheduleStatus = stats?.schedule_status || 'on_track'

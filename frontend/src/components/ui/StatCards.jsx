@@ -1,0 +1,78 @@
+import { Skeleton } from 'antd'
+import { TONE } from '../../theme'
+
+/**
+ * Một thẻ số liệu (KPI). Dùng riêng khi trang tự xếp lưới; thường dùng <StatCards>.
+ *   tone: neutral | info | success | warning | danger | accent (src/theme TONE) — màu theo ý nghĩa
+ *   color: mã màu riêng (chỉ cho màu phân loại, vd. NODE_TYPE_COLOR) — ưu tiên hơn tone
+ *   onClick: thẻ thành bộ lọc nhanh; active: đang lọc theo thẻ này
+ */
+export const StatCard = ({ label, value, tone, color, icon, hint, suffix, loading = false, onClick, active = false }) => {
+  const t = TONE[tone] || TONE.neutral
+  const toneColor = color || t.color
+  const toneBg = color ? `color-mix(in srgb, ${color} 10%, #fff)` : t.bg
+  const clickable = typeof onClick === 'function'
+  const classes = ['ui-stat-card', clickable && 'is-clickable', active && 'is-active'].filter(Boolean).join(' ')
+  return (
+    <div
+      className={classes}
+      style={{ '--tone': toneColor, '--tone-bg': toneBg }}
+      role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      aria-pressed={clickable ? active : undefined}
+      onClick={onClick}
+      onKeyDown={
+        clickable
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onClick()
+              }
+            }
+          : undefined
+      }
+    >
+      {icon && <span className="ui-stat-card-icon">{icon}</span>}
+      <div className="ui-stat-card-body">
+        <div className="ui-stat-card-label">{label}</div>
+        {loading ? (
+          <Skeleton.Button active size="small" style={{ width: 48, height: 22 }} />
+        ) : (
+          <div className="ui-stat-card-value">
+            {value ?? 0}
+            {suffix && <span className="ui-stat-card-suffix">{suffix}</span>}
+          </div>
+        )}
+        {hint && <div className="ui-stat-card-hint">{hint}</div>}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Hàng thẻ số liệu (KPI). Có `onItemClick` thì thẻ thành bộ lọc nhanh:
+ * bấm để lọc danh sách, bấm lại thẻ đang chọn để bỏ lọc (trang tự xử lý).
+ *
+ * items: [{ key, label, value, tone?, color?, icon?, hint?, suffix? }]
+ */
+const StatCards = ({ items = [], activeKey = null, onItemClick, loading = false, className = '' }) => {
+  const list = (Array.isArray(items) ? items : []).filter((item) => item && item.key)
+  if (list.length === 0) return null
+  const clickable = typeof onItemClick === 'function'
+
+  return (
+    <div className={`ui-stat-cards ${className}`.trim()}>
+      {list.map((item) => (
+        <StatCard
+          key={item.key}
+          {...item}
+          loading={loading}
+          active={activeKey != null && activeKey === item.key}
+          onClick={clickable ? () => onItemClick(item.key) : undefined}
+        />
+      ))}
+    </div>
+  )
+}
+
+export default StatCards

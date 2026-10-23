@@ -3,11 +3,9 @@ import { useSearchParams } from 'react-router-dom'
 import {
   Table,
   Tag,
-  Space,
   Button,
   Card,
   Select,
-  Popconfirm,
   Tooltip,
   Empty,
   message,
@@ -19,9 +17,6 @@ import {
   DeleteOutlined,
   FilterOutlined,
   ReloadOutlined,
-  PrinterOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
   CheckOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -33,6 +28,7 @@ import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
 import MaintenanceFilterDrawer from '../Maintenance/components/mobile/MaintenanceFilterDrawer'
 import useIsMobile from '../../hooks/useIsMobile'
 import ModuleActionBar from '../../components/incidentsRepairs/ModuleActionBar'
+import { ExportMenu, FilterButton, ReloadButton, RowActions } from '../../components/ui'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
 import FilterDateModeControl from '../../components/incidentsRepairs/FilterDateModeControl'
 import FilterKeywordSuggest from '../../components/incidentsRepairs/FilterKeywordSuggest'
@@ -621,53 +617,29 @@ const RepairsPage = () => {
       align: 'center',
       className: 'col-actions',
       render: (_, record) => (
-        <Space size={0} onClick={(e) => e.stopPropagation()}>
-          {canEdit && record.status === 'in_progress' && (
-            <Popconfirm
-              title="Xác nhận hoàn thành"
-              description="Đánh dấu phiếu sửa chữa này là hoàn thành?"
-              onConfirm={(e) => {
-                e?.stopPropagation?.()
-                handleComplete(record)
-              }}
-              onCancel={(e) => e?.stopPropagation?.()}
-              okText="Hoàn thành"
-              cancelText="Hủy"
-            >
-              <Tooltip title="Hoàn thành">
-                <Button
-                  type="link"
-                  size="small"
-                  icon={<CheckOutlined />}
-                  style={{ color: '#52c41a' }}
-                  onClick={(e) => e.stopPropagation()}
-                />
-              </Tooltip>
-            </Popconfirm>
-          )}
-          {canDelete ? (
-            <Popconfirm
-              title="Xóa phiếu sửa chữa này?"
-              onConfirm={(e) => {
-                e?.stopPropagation?.()
-                handleDelete(record.id)
-              }}
-              onCancel={(e) => e?.stopPropagation?.()}
-              okText="Xóa"
-              cancelText="Hủy"
-            >
-              <Tooltip title="Xóa">
-                <Button
-                  type="link"
-                  danger
-                  icon={<DeleteOutlined />}
-                  size="small"
-                  onClick={(e) => e.stopPropagation()}
-                />
-              </Tooltip>
-            </Popconfirm>
-          ) : null}
-        </Space>
+        <RowActions
+          actions={[
+            {
+              key: 'complete',
+              label: 'Hoàn thành',
+              icon: <CheckOutlined />,
+              tone: 'success',
+              hidden: !(canEdit && record.status === 'in_progress'),
+              confirm: 'Xác nhận hoàn thành',
+              description: 'Đánh dấu phiếu sửa chữa này là hoàn thành?',
+              onClick: () => handleComplete(record),
+            },
+            {
+              key: 'delete',
+              label: 'Xóa',
+              icon: <DeleteOutlined />,
+              danger: true,
+              hidden: !canDelete,
+              confirm: 'Xóa phiếu sửa chữa này?',
+              onClick: () => handleDelete(record.id),
+            },
+          ]}
+        />
       ),
     },
   ]
@@ -753,7 +725,6 @@ const RepairsPage = () => {
     <div style={{ background: 'transparent', minHeight: '100%' }}>
       <Card
         className="fade-in glass"
-        style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
       >
         {isMobile ? (
           <>
@@ -833,30 +804,15 @@ const RepairsPage = () => {
                       type="primary"
                       icon={<PlusOutlined />}
                       onClick={openCreate}
-                      className="page-pill-btn page-pill-btn-add btn-ripple"
                     >
                       Thêm sửa chữa
                     </Button>
                   )}
-                  <Button
-                    icon={<FilterOutlined />}
-                    onClick={() => setFilterVisible((v) => !v)}
-                    className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-                  >
-                    Bộ lọc
-                  </Button>
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={() => fetchRepairs(true, pagination.current, pagination.pageSize)}
-                    className="page-pill-btn page-pill-btn-reload btn-ripple"
-                  >
-                    Làm mới
-                  </Button>
                 </>
               )}
               center={(
                 <>
-                  <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+                  <span className="ui-toolbar-count">Năm:</span>
                   <Select
                     value={activeOperatingYear}
                     onChange={setActiveOperatingYear}
@@ -867,30 +823,16 @@ const RepairsPage = () => {
               )}
               right={(
                 <>
-                  <Button
-                    className="page-pill-btn page-pill-btn-export btn-ripple"
-                    icon={<PrinterOutlined />}
+                  <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible((v) => !v)} />
+                  <ReloadButton onClick={() => fetchRepairs(true, pagination.current, pagination.pageSize)} />
+                  <ExportMenu
                     loading={exportLoading}
-                    onClick={() => handleExportRepairs('print')}
-                  >
-                    In
-                  </Button>
-                  <Button
-                    className="page-pill-btn page-pill-btn-export btn-ripple"
-                    icon={<FileExcelOutlined />}
-                    loading={exportLoading}
-                    onClick={() => handleExportRepairs('excel')}
-                  >
-                    Xuất Excel
-                  </Button>
-                  <Button
-                    className="page-pill-btn page-pill-btn-export btn-ripple"
-                    icon={<FilePdfOutlined />}
-                    loading={exportLoading}
-                    onClick={() => handleExportRepairs('pdf')}
-                  >
-                    Xuất PDF
-                  </Button>
+                    items={[
+                      { key: 'excel', label: 'Xuất Excel', onClick: () => handleExportRepairs('excel') },
+                      { key: 'pdf', label: 'Xuất PDF', onClick: () => handleExportRepairs('pdf') },
+                      { key: 'print', label: 'In', onClick: () => handleExportRepairs('print') },
+                    ]}
+                  />
                 </>
               )}
             />

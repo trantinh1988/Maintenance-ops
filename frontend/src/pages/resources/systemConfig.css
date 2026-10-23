@@ -28,8 +28,8 @@
   flex-shrink: 0;
   color: #fff;
   font-size: 18px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  box-shadow: 0 8px 16px rgba(102, 126, 234, 0.28);
+  background: var(--app-primary);
+  box-shadow: 0 8px 16px rgba(22, 119, 255, 0.28);
 }
 
 .sc-title {
@@ -57,7 +57,7 @@
 
 .sc-panel {
   background: #fff;
-  border: 1px solid rgba(102, 126, 234, 0.14);
+  border: 1px solid rgba(22, 119, 255, 0.14);
   border-radius: 16px;
   box-shadow: 0 10px 28px rgba(31, 45, 90, 0.06);
   min-width: 0;
@@ -224,7 +224,7 @@
 }
 
 .sc-card {
-  --sc-accent: #667eea;
+  --sc-accent: var(--app-primary);
   background: #fff;
   border: 1px solid rgba(31, 45, 90, 0.08);
   border-left: 3px solid var(--sc-accent);
@@ -234,7 +234,7 @@
 }
 
 .sc-card.is-open {
-  border-color: rgba(102, 126, 234, 0.35);
+  border-color: rgba(22, 119, 255, 0.35);
   box-shadow: 0 8px 20px rgba(31, 45, 90, 0.08);
 }
 
@@ -311,7 +311,7 @@
 }
 
 .sc-more:focus-visible {
-  outline: 2px solid #667eea;
+  outline: 2px solid var(--app-primary);
   outline-offset: 1px;
   border-radius: 4px;
 }
@@ -439,7 +439,7 @@
   height: 36px;
   border-radius: 11px;
   font-size: 16px;
-  box-shadow: 0 6px 12px rgba(102, 126, 234, 0.24);
+  box-shadow: 0 6px 12px rgba(22, 119, 255, 0.24);
 }
 
 .sc-page--mobile .sc-title {

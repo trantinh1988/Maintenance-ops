@@ -4,7 +4,7 @@ export const PROJECT_STATUS_OPTIONS = [
   { value: 'pending_acceptance', label: 'Chờ nghiệm thu', color: 'warning' },
   { value: 'accepted', label: 'Đã nghiệm thu', color: 'success' },
   { value: 'closed', label: 'Đã đóng', color: 'default' },
-  { value: 'cancelled', label: 'Đã hủy', color: 'error' },
+  { value: 'cancelled', label: 'Đã hủy', color: 'default' },
 ]
 
 export const TASK_STATUS_OPTIONS = [

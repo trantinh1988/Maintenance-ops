@@ -760,7 +760,14 @@ const BuildingsPage = () => {
               </Button>
             </>
           )}
-          {!isMobile && <QuickAddButtons canCreate={canCreate} onShowModal={handleShowModal} />}
+          {!isMobile && (
+            <QuickAddButtons
+              canCreate={canCreate}
+              onShowModal={handleShowModal}
+              selectedCategory={selectedCategoryNode}
+              selectedZone={selectedZoneNode}
+            />
+          )}
         </Space>
       </div>
 

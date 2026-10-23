@@ -1,18 +1,18 @@
 import { Button, Select } from 'antd'
-import {
-  PlusOutlined,
-  FilterOutlined,
-  ReloadOutlined,
-  PrinterOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
-} from '@ant-design/icons'
+import { PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import ModuleActionBar from '../../../components/incidentsRepairs/ModuleActionBar'
+import { ExportMenu, FilterButton, ReloadButton } from '../../../components/ui'
 
+/**
+ * Thanh công cụ trang Điều phối — cùng bố cục Sự cố / Sửa chữa:
+ * trái: Thêm phân công · giữa: Năm vận hành · phải: Bộ lọc, Làm mới, Xuất.
+ */
 const AssignmentsActionBar = ({
   isMaintenancePage,
   filterVisible,
   onToggleFilter,
+  activeFilterCount = 0,
   onCreate,
   canCreate = true,
   onRefresh,
@@ -31,96 +31,50 @@ const AssignmentsActionBar = ({
     .sort((a, b) => b - a)
     .map((y) => ({ label: String(y), value: y }))
 
+  const yearSelect = (
+    <Select
+      value={activeOperatingYear}
+      onChange={onOperatingYearChange}
+      className="dispatch-modern-year-select"
+      style={{ minWidth: 130 }}
+      options={yearOptions}
+    />
+  )
+
   return (
-    <div className={`dispatch-modern-actionbar page-action-bar${isMaintenancePage ? ' page-action-bar-with-year' : ''}`}>
-      <div className="dispatch-modern-actionbar-section dispatch-modern-actionbar-left page-pill-toolbar page-pill-toolbar-left">
-        {isMaintenancePage && canCreate && (
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={onCreate}
-            className="dispatch-modern-btn dispatch-modern-btn-primary page-pill-btn page-pill-btn-add btn-ripple"
-          >
+    <ModuleActionBar
+      left={
+        canCreate && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>
             Thêm phân công
           </Button>
-        )}
-
-        {isMaintenancePage ? null : (
-          <Select
-            value={activeOperatingYear}
-            onChange={onOperatingYearChange}
-            style={{ minWidth: 130 }}
-            options={yearOptions}
-          />
-        )}
-
-        <Button
-          icon={<FilterOutlined />}
-          onClick={onToggleFilter}
-          className={`dispatch-modern-btn page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active dispatch-modern-btn-active' : ''}`}
-        >
-          {filterVisible ? 'Đang lọc' : 'Bộ lọc'}
-        </Button>
-
-        <Button
-          icon={<ReloadOutlined />}
-          onClick={onRefresh}
-          className="dispatch-modern-btn page-pill-btn page-pill-btn-reload btn-ripple"
-        >
-          Làm mới
-        </Button>
-
-        {!isMaintenancePage && canCreate && (
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={onCreate}
-            className="dispatch-modern-btn dispatch-modern-btn-primary page-pill-btn page-pill-btn-add btn-ripple"
-          >
-            Thêm phân công
-          </Button>
-        )}
-      </div>
-
-      {isMaintenancePage && (
-        <div className="dispatch-modern-actionbar-section dispatch-modern-actionbar-center page-pill-toolbar page-pill-toolbar-center">
-          <span className="dispatch-modern-year-label">Năm vận hành</span>
-          <Select
-            value={activeOperatingYear}
-            onChange={onOperatingYearChange}
-            className="dispatch-modern-year-select"
-            style={{ minWidth: 140 }}
-            options={yearOptions}
-          />
-        </div>
-      )}
-
-      {isMaintenancePage && (
-        <div className="dispatch-modern-actionbar-section dispatch-modern-actionbar-right page-pill-toolbar page-pill-toolbar-right">
-          <Button
-            className="dispatch-modern-btn dispatch-modern-btn-export page-pill-btn page-pill-btn-export btn-ripple"
-            icon={<PrinterOutlined />}
-            onClick={onPrint}
-          >
-            In
-          </Button>
-          <Button
-            className="dispatch-modern-btn dispatch-modern-btn-export page-pill-btn page-pill-btn-export btn-ripple"
-            icon={<FileExcelOutlined />}
-            onClick={onExportExcel}
-          >
-            Xuất Excel
-          </Button>
-          <Button
-            className="dispatch-modern-btn dispatch-modern-btn-export page-pill-btn page-pill-btn-export btn-ripple"
-            icon={<FilePdfOutlined />}
-            onClick={onExportPDF}
-          >
-            Xuất PDF
-          </Button>
-        </div>
-      )}
-    </div>
+        )
+      }
+      center={
+        isMaintenancePage && (
+          <>
+            <span className="ui-toolbar-count">Năm vận hành:</span>
+            {yearSelect}
+          </>
+        )
+      }
+      right={
+        <>
+          {!isMaintenancePage && yearSelect}
+          <FilterButton active={filterVisible} count={activeFilterCount} onClick={onToggleFilter} />
+          <ReloadButton onClick={() => onRefresh?.()} />
+          {isMaintenancePage && (
+            <ExportMenu
+              items={[
+                { key: 'excel', label: 'Xuất Excel', onClick: onExportExcel },
+                { key: 'pdf', label: 'Xuất PDF', onClick: onExportPDF },
+                { key: 'print', label: 'In', onClick: onPrint },
+              ]}
+            />
+          )}
+        </>
+      }
+    />
   )
 }
 

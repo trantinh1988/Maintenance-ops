@@ -168,7 +168,7 @@ export const loadLogoHTML = async () => {
  */
 export const getHeaderCSS = (hasLogo = true) => {
   return `
-    .header { margin-bottom: 30px; border-bottom: 2px solid #667eea; padding-bottom: 20px; }
+    .header { margin-bottom: 30px; border-bottom: 2px solid #1677ff; padding-bottom: 20px; }
     .header-top { display: flex; align-items: center; margin-bottom: 15px; }
     .header .logo-container { flex-shrink: 0; margin-right: 20px; }
     .header .logo { width: ${LOGO_CONFIG.maxWidth}px; height: ${LOGO_CONFIG.maxHeight}px; object-fit: contain; display: block; }
@@ -176,7 +176,7 @@ export const getHeaderCSS = (hasLogo = true) => {
     .header .company-name { font-size: 18px; font-weight: bold; color: #333; margin-bottom: 4px; }
     .header .hotline { font-size: 14px; color: #666; margin: 0; }
     .header .header-content { text-align: center; }
-    .header h1 { color: #667eea; margin: 0; font-size: 20px; }
+    .header h1 { color: #1677ff; margin: 0; font-size: 20px; }
     .header p { color: #666; margin: 5px 0; }
   `
 }

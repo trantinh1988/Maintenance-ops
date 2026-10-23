@@ -1,11 +1,30 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import {
-  Table, Button, Space, Tag, message, Row, Col, Statistic, Card, Empty, Tooltip,
-  Modal, Form, TimePicker, InputNumber, Input, Alert,
+  Table,
+  Button,
+  Space,
+  Tag,
+  message,
+  Row,
+  Col,
+  Empty,
+  Tooltip,
+  Modal,
+  Form,
+  TimePicker,
+  InputNumber,
+  Input,
+  Alert,
 } from 'antd'
+import { StatCard } from '../../../../components/ui'
 import {
-  SyncOutlined, ClockCircleOutlined, UnorderedListOutlined, CalendarOutlined,
-  EditOutlined, LockOutlined, UnlockOutlined,
+  SyncOutlined,
+  ClockCircleOutlined,
+  UnorderedListOutlined,
+  CalendarOutlined,
+  EditOutlined,
+  LockOutlined,
+  UnlockOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../../utils/api'
@@ -22,27 +41,6 @@ import {
 import { formatOtPeriod, formatOtBreak } from './helpers'
 import '../../../Maintenance/maintenance.css'
 
-const OtStatCard = ({ value, label, color, icon, suffix }) => (
-  <Card
-    size="small"
-    style={{
-      textAlign: 'center',
-      borderTop: `4px solid ${color}`,
-      borderRadius: 12,
-      background: `linear-gradient(135deg, ${color}12 0%, #fff 100%)`,
-      boxShadow: '0 2px 8px rgba(0,0,0,0.07)',
-    }}
-    styles={{ body: { padding: '12px 16px' } }}
-  >
-    <Statistic
-      value={value}
-      suffix={suffix}
-      prefix={icon}
-      valueStyle={{ color, fontWeight: 800, fontSize: 22 }}
-    />
-    <div style={{ color: '#888', fontSize: 12, marginTop: 2 }}>{label}</div>
-  </Card>
-)
 
 const OvertimeTab = ({ year, month }) => {
   const isMobile = useIsMobile()
@@ -459,27 +457,27 @@ const OvertimeTab = ({ year, month }) => {
     <>
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={24} sm={8}>
-          <OtStatCard
+          <StatCard
             value={totalOT.toFixed(1)}
             suffix="giờ"
             label="Tổng giờ OT"
-            color="#ff4d4f"
+            tone="info"
             icon={<ClockCircleOutlined />}
           />
         </Col>
         <Col xs={24} sm={8}>
-          <OtStatCard
+          <StatCard
             value={records.length}
             label="Số lần OT"
-            color="#1677ff"
+            tone="neutral"
             icon={<UnorderedListOutlined />}
           />
         </Col>
         <Col xs={24} sm={8}>
-          <OtStatCard
+          <StatCard
             value={sundayCount}
             label="OT Chủ Nhật"
-            color="#faad14"
+            tone="warning"
             icon={<CalendarOutlined />}
           />
         </Col>

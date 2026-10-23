@@ -189,18 +189,18 @@ const TreeNode = ({
                     className="btn-ripple"
                     onClick={() => onOpenDashboard(building)}
                     style={{
-                      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                      background: '#1677ff',
                       border: 'none',
-                      boxShadow: '0 2px 8px rgba(102, 126, 234, 0.3)',
+                      boxShadow: '0 2px 8px rgba(22, 119, 255, 0.3)',
                       transition: 'all 0.3s ease',
                     }}
                     onMouseEnter={(e) => {
                       e.currentTarget.style.transform = 'scale(1.1) translateY(-2px)'
-                      e.currentTarget.style.boxShadow = '0 4px 12px rgba(102, 126, 234, 0.5)'
+                      e.currentTarget.style.boxShadow = '0 4px 12px rgba(22, 119, 255, 0.5)'
                     }}
                     onMouseLeave={(e) => {
                       e.currentTarget.style.transform = 'scale(1) translateY(0)'
-                      e.currentTarget.style.boxShadow = '0 2px 8px rgba(102, 126, 234, 0.3)'
+                      e.currentTarget.style.boxShadow = '0 2px 8px rgba(22, 119, 255, 0.3)'
                     }}
                   />
                 </Tooltip>
@@ -247,15 +247,15 @@ const TreeNode = ({
                     }
                     style={{ transition: 'all 0.3s ease' }}
                     onMouseEnter={(e) => {
-                      e.currentTarget.style.background = '#1890ff'
+                      e.currentTarget.style.background = '#1677ff'
                       e.currentTarget.style.color = '#fff'
-                      e.currentTarget.style.borderColor = '#1890ff'
+                      e.currentTarget.style.borderColor = '#1677ff'
                       e.currentTarget.style.transform = 'scale(1.1)'
                     }}
                     onMouseLeave={(e) => {
                       e.currentTarget.style.background = 'transparent'
-                      e.currentTarget.style.color = '#1890ff'
-                      e.currentTarget.style.borderColor = '#1890ff'
+                      e.currentTarget.style.color = '#1677ff'
+                      e.currentTarget.style.borderColor = '#1677ff'
                       e.currentTarget.style.transform = 'scale(1)'
                     }}
                   />

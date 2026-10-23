@@ -18,12 +18,13 @@ import {
   Row,
   Col,
   Progress,
-  Spin,
   Typography,
   Upload,
   Dropdown,
   Modal,
 } from 'antd'
+import { ReloadButton, StatCards } from '../components/ui'
+import { TONE } from '../theme'
 import {
   PlusOutlined,
   EditOutlined,
@@ -83,13 +84,14 @@ const ROLE_LABELS = {
   project_manager: 'QL dự án',
 }
 
+// Viền thẻ dự án theo trạng thái — cùng tông với Tag trạng thái (PROJECT_STATUS_OPTIONS)
 const STATUS_BORDER_COLORS = {
-  planning: '#722ed1',
-  in_progress: '#1677ff',
-  pending_acceptance: '#faad14',
-  accepted: '#52c41a',
-  closed: '#8c8c8c',
-  cancelled: '#ff4d4f',
+  planning: TONE.neutral.color,
+  in_progress: TONE.info.color,
+  pending_acceptance: TONE.warning.color,
+  accepted: TONE.success.color,
+  closed: TONE.neutral.color,
+  cancelled: TONE.neutral.color,
 }
 
 const Projects = () => {
@@ -688,76 +690,12 @@ const Projects = () => {
     }))
   }
 
-  const StatCard = ({ title, value, icon: Icon, color, suffix, loading: cardLoading, onClick, active, compact }) => (
-    <Card
-      className="card-hover fade-in"
-      hoverable={!!onClick}
-      onClick={onClick}
-      style={{
-        background: `linear-gradient(135deg, ${color}15 0%, #fff 100%)`,
-        borderTop: compact ? `3px solid ${color}` : `4px solid ${color}`,
-        borderRadius: compact ? 10 : 16,
-        boxShadow: active ? `0 0 0 2px ${color}, 0 4px 12px rgba(0,0,0,0.12)` : '0 4px 12px rgba(0,0,0,0.08)',
-        height: '100%',
-        cursor: onClick ? 'pointer' : undefined,
-      }}
-      bodyStyle={{ padding: compact ? '9px 8px' : '16px 18px' }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: compact ? 'center' : 'flex-start' }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div
-            style={{
-              fontSize: compact ? 9 : 12,
-              color: '#666',
-              marginBottom: compact ? 3 : 10,
-              fontWeight: 500,
-              textTransform: 'uppercase',
-              letterSpacing: '0.4px',
-              lineHeight: 1.2,
-            }}
-          >
-            {title}
-          </div>
-          <div style={{ fontSize: compact ? 18 : 28, fontWeight: 'bold', color, lineHeight: 1.1 }}>
-            {cardLoading ? <Spin size="small" /> : (
-              <>
-                {value}
-                {suffix && (
-                  <span style={{ fontSize: compact ? 11 : 14, fontWeight: 600, marginLeft: 2 }}>{suffix}</span>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-        {Icon && (
-          <div
-            style={{
-              width: compact ? 28 : 48,
-              height: compact ? 28 : 48,
-              borderRadius: compact ? 8 : 12,
-              background: `linear-gradient(135deg, ${color} 0%, ${color}dd 100%)`,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: compact ? 13 : 22,
-              color: '#fff',
-              boxShadow: `0 4px 12px ${color}40`,
-              flexShrink: 0,
-            }}
-          >
-            <Icon />
-          </div>
-        )}
-      </div>
-    </Card>
-  )
-
   // ---------- Project Card ----------
   const ProjectCard = ({ project }) => {
     const remainingDays = project.remaining_days ?? null
     const daysColor = getRemainingDaysColor(remainingDays, project.planned_end_date)
     const progress = project.overall_progress || 0
-    const progressColor = progress >= 70 ? '#52c41a' : progress >= 40 ? '#1890ff' : '#fa8c16'
+    const progressColor = progress >= 70 ? '#52c41a' : progress >= 40 ? '#1677ff' : '#fa8c16'
 
     return (
       <Card
@@ -1244,12 +1182,13 @@ const Projects = () => {
     filters.month != null,
   )
 
+  // Cùng tông với thẻ KPI desktop (src/theme TONE)
   const mobileKpiChips = [
-    { key: 'planning', label: 'Kế hoạch', value: kpi?.by_status?.planning ?? 0, color: '#722ed1', bg: '#f9f0ff' },
-    { key: 'in_progress', label: 'Đang làm', value: kpi?.in_progress ?? 0, color: '#1890ff', bg: '#e6f4ff' },
-    { key: 'pending_acceptance', label: 'Chờ NT', value: kpi?.by_status?.pending_acceptance ?? 0, color: '#faad14', bg: '#fffbe6' },
-    { key: 'accepted', label: 'Đã NT', value: kpi?.by_status?.accepted ?? 0, color: '#52c41a', bg: '#f6ffed' },
-    { key: 'closed', label: 'Đã đóng', value: kpi?.by_status?.closed ?? 0, color: '#8c8c8c', bg: '#f5f5f5' },
+    { key: 'planning', label: 'Kế hoạch', value: kpi?.by_status?.planning ?? 0, ...TONE.neutral },
+    { key: 'in_progress', label: 'Đang làm', value: kpi?.in_progress ?? 0, ...TONE.info },
+    { key: 'pending_acceptance', label: 'Chờ NT', value: kpi?.by_status?.pending_acceptance ?? 0, ...TONE.warning },
+    { key: 'accepted', label: 'Đã NT', value: kpi?.by_status?.accepted ?? 0, ...TONE.success },
+    { key: 'closed', label: 'Đã đóng', value: kpi?.by_status?.closed ?? 0, ...TONE.neutral },
   ]
 
   const mobileOverflowItems = [
@@ -1421,9 +1360,7 @@ const Projects = () => {
             >
               {viewMode === 'table' ? 'Dạng thẻ' : 'Dạng bảng'}
             </Button>
-            <Button icon={<ReloadOutlined />} onClick={() => { fetchProjects(); fetchSummary() }}>
-              Tải lại
-            </Button>
+            <ReloadButton onClick={() => { fetchProjects(); fetchSummary() }} />
             {canCreateProject && (
               <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
                 Thêm dự án
@@ -1435,78 +1372,19 @@ const Projects = () => {
       >
         {/* KPI — desktop */}
         {!isMobile && (
-        <Row
-          gutter={[12, 12]}
-          style={{ marginBottom: 20, flexWrap: 'nowrap', overflowX: 'auto' }}
-          className="stats-row project-kpi-row"
-        >
-          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
-            <StatCard
-              title="Tổng Dự Án"
-              value={kpi?.total_projects ?? '—'}
-              icon={ProjectOutlined}
-              color="#1677ff"
-              loading={summaryLoading}
-              active={!filters.status && !filters.behind_schedule}
-              onClick={() => handleStatCardClick('all')}
-            />
-          </Col>
-          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
-            <StatCard
-              title="Lên Kế Hoạch"
-              value={kpi?.by_status?.planning ?? 0}
-              icon={FundProjectionScreenOutlined}
-              color="#722ed1"
-              loading={summaryLoading}
-              active={filters.status === 'planning'}
-              onClick={() => handleStatCardClick('planning')}
-            />
-          </Col>
-          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
-            <StatCard
-              title="Đang Thực Hiện"
-              value={kpi?.in_progress ?? '—'}
-              icon={SyncOutlined}
-              color="#1890ff"
-              loading={summaryLoading}
-              active={filters.status === 'in_progress'}
-              onClick={() => handleStatCardClick('in_progress')}
-            />
-          </Col>
-          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
-            <StatCard
-              title="Đã Đóng"
-              value={kpi?.by_status?.closed ?? 0}
-              icon={CloseCircleOutlined}
-              color="#8c8c8c"
-              loading={summaryLoading}
-              active={filters.status === 'closed'}
-              onClick={() => handleStatCardClick('closed')}
-            />
-          </Col>
-          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
-            <StatCard
-              title="Chờ Nghiệm Thu"
-              value={kpi?.by_status?.pending_acceptance ?? 0}
-              icon={ClockCircleOutlined}
-              color="#faad14"
-              loading={summaryLoading}
-              active={filters.status === 'pending_acceptance'}
-              onClick={() => handleStatCardClick('pending_acceptance')}
-            />
-          </Col>
-          <Col flex="1 0 150px" style={{ minWidth: 150 }}>
-            <StatCard
-              title="Đã Nghiệm Thu"
-              value={kpi?.by_status?.accepted ?? 0}
-              icon={CheckCircleOutlined}
-              color="#52c41a"
-              loading={summaryLoading}
-              active={filters.status === 'accepted'}
-              onClick={() => handleStatCardClick('accepted')}
-            />
-          </Col>
-        </Row>
+        <StatCards
+          loading={summaryLoading}
+          activeKey={filters.status || (filters.behind_schedule ? null : 'all')}
+          onItemClick={handleStatCardClick}
+          items={[
+            { key: 'all', label: 'Tổng dự án', value: kpi?.total_projects ?? '—', tone: 'info', icon: <ProjectOutlined /> },
+            { key: 'planning', label: 'Lên kế hoạch', value: kpi?.by_status?.planning ?? 0, tone: 'neutral', icon: <FundProjectionScreenOutlined /> },
+            { key: 'in_progress', label: 'Đang thực hiện', value: kpi?.in_progress ?? '—', tone: 'info', icon: <SyncOutlined /> },
+            { key: 'pending_acceptance', label: 'Chờ nghiệm thu', value: kpi?.by_status?.pending_acceptance ?? 0, tone: 'warning', icon: <ClockCircleOutlined /> },
+            { key: 'accepted', label: 'Đã nghiệm thu', value: kpi?.by_status?.accepted ?? 0, tone: 'success', icon: <CheckCircleOutlined /> },
+            { key: 'closed', label: 'Đã đóng', value: kpi?.by_status?.closed ?? 0, tone: 'neutral', icon: <CloseCircleOutlined /> },
+          ]}
+        />
         )}
 
         {/* Filter inline — desktop */}

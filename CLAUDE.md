@@ -67,6 +67,17 @@ Nếu dùng icon mới: thêm vào `MENU_ICON_MAP` trong `components/Layout/AppL
 - Mobile: `hooks/useIsMobile.js` (< 768px). Hầu hết trang có `components/mobile/*MobileList.jsx` riêng — sửa cột bảng desktop thì kiểm tra cả bản mobile.
 - Xuất báo cáo: mẫu chung `*ReportData.js` → `*ReportExcel.js` / `*ReportHtml.js` (PDF qua in HTML). Tiện ích: `utils/listReportKit.js`, `utils/xlsxDownload.js`, `utils/reportLogo.js`.
 - Mở form tạo qua query `?create=1`; mở đúng bản ghi qua `?id=<id>`.
+- Trang mới thêm vào `App.jsx` bằng `lazy(() => import(...))`; `<Suspense>` đã đặt sẵn quanh `<Outlet>` trong AppLayout.
+
+### Giao diện (màu, bố cục, nút)
+
+- Màu và theme ở **một chỗ**: `src/theme/index.js` (`BRAND`, `TONE`, `appTheme` cho `ConfigProvider`) và biến `--app-*` đầu `index.css`. Không viết mã màu mới trong trang; không dùng gradient, `backdrop-filter`, hiệu ứng nhấc/phóng to khi hover.
+- Màu trạng thái theo ý nghĩa: `constants/statusTones.js` (đỏ = cần xử lý ngay/quá hạn, cam = chờ/tới hạn, xanh = đang làm, xanh lá = xong, xám = đóng/hủy).
+- Màu phân loại cây công trình (Danh mục / Khu vực / Công trình): `NODE_TYPE_COLOR` trong theme — dùng cho icon cây, chip thống kê, thẻ tổng quan; không dùng làm màu trạng thái.
+- Component chuẩn `components/ui/`: `StatusTag`, `StatCards` (thẻ KPI, bấm để lọc), `PageToolbar` (trái: nút chính "Thêm…" + thao tác theo ngữ cảnh · phải: Năm, Bộ lọc, Làm mới, Xuất), `FilterButton` (luôn hiện số điều kiện đang lọc), `ReloadButton`, `RowActions` (cột thao tác luôn hiện, xóa luôn hỏi xác nhận, ≥4 thao tác gom vào "⋯"), `ExportMenu` (gom Excel/PDF/In vào một nút "Xuất"; `Maintenance/components/ExportMenuButton` là wrapper cũ), `BulkBar` (chỉ hiện khi có dòng được chọn — không đặt "Xóa đã chọn" trên thanh công cụ), `TabLabel` (tab có số đếm).
+- Tiêu đề trang đã hiện ở header (`pageTitle.js`) — không lặp lại tiêu đề trong trang.
+- Không dùng tab làm nút (vd. tab "Thêm…", tab "Bộ lọc"). Class cũ `equipment-tab-btn` / `page-pill-btn` được chuẩn hóa ở khối "CHUẨN HÓA TAB & NÚT" cuối `index.css`; trang mới không cần dùng.
+- antd và dayjs đã đặt tiếng Việt toàn cục (`main.jsx`) — không cần khai báo `locale` riêng cho Pagination/DatePicker.
 
 ### Backend
 
@@ -158,7 +169,7 @@ Mỗi module: **route** · **module quyền** · **frontend** · **backend / API
 | Tổng quan | `/hr/overview` · `hr_overview` | `pages/hrOverview/` | `services/hr_overview_service.py` — `hr/overview/` |
 | Nhân viên | `/hr?tab=employees` · `hr_employees` | `pages/hr/HRManagement.jsx`, `tabs/HREmployeeTab.jsx` (có cột **Telegram**) | `hr_views.py`, `services/hr_services.py`, `departments/`, `users/` |
 | Chấm công | `/hr/attendance` · `hr_attendance` | `pages/hr/AttendancePage.jsx`, `tabs/attendance/` (bảng V/S/C/X, lễ, phép, nghỉ việc, OT) | `hr/timesheets|leave-requests|overtime|holidays|leave-balances/`, `overtime_utils.py`, `services/leave_utils.py`, `signals_hr.py` |
-| Lịch công tác | `/reports/employee` · `hr_schedule` | `pages/WorkSchedule.jsx`, `pages/workSchedule/` (+ `staffAssignmentStats/`) | `work_schedule_*_views.py`, `services/staff_assignment_stats_service.py`, `work_schedule_project.py` |
+| Lịch công tác | `/reports/employee` · `hr_schedule` | `pages/Reports.jsx`, `pages/workSchedule/` (+ `staffAssignmentStats/`) | `work_schedule_*_views.py`, `services/staff_assignment_stats_service.py`, `work_schedule_project.py` |
 | KPI | `/hr/kpi` · `hr_kpi` (ẩn) | `pages/hr/KPIPage.jsx` | `hr/kpis/` |
 
 - OT tự đồng bộ từ lưới phân công (test `test_ot_*`). Nghỉ việc cắt phân công: `services/terminate_assignment_cutover.py`.

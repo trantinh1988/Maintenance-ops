@@ -23,20 +23,21 @@ import {
 } from './components/AttentionLists'
 import { useConstructionOverview } from './hooks/useConstructionOverview'
 import './constructionOverview.css'
+import { TONE } from '../../theme'
 
 const { Text } = Typography
 
 const PROJECT_CARD_DEFS = [
-  { key: 'all', title: 'Tổng', color: '#1677ff', icon: ProjectOutlined, status: null },
-  { key: 'planning', title: 'Kế hoạch', color: '#722ed1', icon: FundProjectionScreenOutlined, status: 'planning' },
-  { key: 'in_progress', title: 'Đang làm', color: '#1677ff', icon: SyncOutlined, status: 'in_progress' },
-  { key: 'pending_acceptance', title: 'Chờ NT', color: '#faad14', icon: ClockCircleOutlined, status: 'pending_acceptance' },
-  { key: 'accepted', title: 'Đã NT', color: '#52c41a', icon: CheckCircleOutlined, status: 'accepted' },
-  { key: 'closed', title: 'Đã đóng', color: '#8c8c8c', icon: CloseCircleOutlined, status: 'closed' },
+  { key: 'all', title: 'Tổng', color: TONE.info.color, icon: ProjectOutlined, status: null },
+  { key: 'planning', title: 'Kế hoạch', color: TONE.neutral.color, icon: FundProjectionScreenOutlined, status: 'planning' },
+  { key: 'in_progress', title: 'Đang làm', color: TONE.info.color, icon: SyncOutlined, status: 'in_progress' },
+  { key: 'pending_acceptance', title: 'Chờ NT', color: TONE.warning.color, icon: ClockCircleOutlined, status: 'pending_acceptance' },
+  { key: 'accepted', title: 'Đã NT', color: TONE.success.color, icon: CheckCircleOutlined, status: 'accepted' },
+  { key: 'closed', title: 'Đã đóng', color: TONE.neutral.color, icon: CloseCircleOutlined, status: 'closed' },
 ]
 
 const CONSTRUCTION_CARD_DEFS = [
-  { key: 'all', title: 'Tổng', color: '#1677ff', icon: ApartmentOutlined, status: null },
+  { key: 'all', title: 'Tổng', color: TONE.info.color, icon: ApartmentOutlined, status: null },
   ...CONSTRUCTION_STATUS_STATS.map((s) => ({
     key: s.key,
     title: s.label,
@@ -54,7 +55,7 @@ const CONSTRUCTION_CARD_DEFS = [
   {
     key: 'converted_to_warranty',
     title: 'Chuyển BH',
-    color: '#13c2c2',
+    color: TONE.info.color,
     icon: SafetyCertificateOutlined,
     status: null,
     valueKey: 'converted_to_warranty',
@@ -245,7 +246,7 @@ const ConstructionOverviewPage = () => {
     {
       key: 'behind_schedule',
       title: 'Chậm TĐ',
-      color: '#ff4d4f',
+      color: TONE.danger.color,
       icon: ClockCircleOutlined,
       status: 'behind_schedule',
       value: projectKpi?.behind_schedule_count ?? 0,
@@ -267,9 +268,6 @@ const ConstructionOverviewPage = () => {
   return (
     <div className={`construction-overview-page fade-in is-scrollable${isMobile ? ' is-mobile' : ''}`}>
       <div className={`construction-overview-toolbar${isMobile ? ' is-mobile' : ''}`}>
-        <Text strong className="construction-overview-title">
-          Tổng quan công trình
-        </Text>
         <div className="construction-overview-toolbar-filters">
           <Select
             size="small"

@@ -1,16 +1,17 @@
 /* ========== Quản lý vật tư — visual system ========== */
 .materials-page {
-  --mat-primary: #0f766e;
-  --mat-primary-soft: #14b8a6;
-  --mat-accent: #0ea5e9;
-  --mat-warn: #ea580c;
-  --mat-danger: #dc2626;
+  /* Nối vào màu chung của app (index.css --app-*) để trang đồng bộ */
+  --mat-primary: var(--app-primary);
+  --mat-primary-soft: var(--app-primary-hover);
+  --mat-accent: var(--app-primary-hover);
+  --mat-warn: var(--app-warning);
+  --mat-danger: var(--app-danger);
   --mat-violet: #7c3aed;
-  --mat-ink: #0f172a;
-  --mat-muted: #64748b;
-  --mat-border: #e2e8f0;
+  --mat-ink: var(--app-text);
+  --mat-muted: var(--app-text-secondary);
+  --mat-border: var(--app-border);
   --mat-surface: #ffffff;
-  --mat-bg: #f1f5f9;
+  --mat-bg: var(--app-bg-layout);
   --mat-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
   --mat-shadow-lg: 0 10px 28px rgba(15, 23, 42, 0.1);
   padding: 0 4px 24px;
@@ -23,7 +24,7 @@
   margin-bottom: 20px;
   padding: 22px 28px;
   border-radius: 16px;
-  background: linear-gradient(135deg, #0f766e 0%, #0e7490 48%, #0369a1 100%);
+  background: linear-gradient(135deg, var(--app-primary) 0%, var(--app-primary-active) 48%, #0369a1 100%);
   box-shadow: 0 10px 32px rgba(15, 118, 110, 0.28);
   color: #fff;
 }
@@ -118,9 +119,9 @@
 }
 
 .materials-hero-actions .ant-btn-primary:hover {
-  background: #f0fdfa !important;
-  border-color: #f0fdfa !important;
-  color: #0f766e !important;
+  background: var(--app-primary-soft) !important;
+  border-color: var(--app-primary-soft) !important;
+  color: var(--app-primary) !important;
   transform: translateY(-1px);
 }
 
@@ -133,7 +134,7 @@
 }
 
 .materials-cat-stat {
-  --cat-accent: #0f766e;
+  --cat-accent: var(--app-primary);
   flex: 1 1 160px;
   max-width: 220px;
   min-width: 148px;
@@ -419,11 +420,11 @@
 }
 
 .materials-table .ant-table-tbody > tr:hover > td {
-  background: #f0fdfa !important;
+  background: var(--app-primary-soft) !important;
 }
 
 .materials-table .ant-table-tbody > tr.materials-row-category > td {
-  background: linear-gradient(90deg, #ecfeff 0%, #f8fafc 100%) !important;
+  background: linear-gradient(90deg, var(--app-primary-soft) 0%, #f8fafc 100%) !important;
   font-weight: 600;
   border-bottom: 1px solid #cffafe !important;
 }
@@ -529,7 +530,7 @@
 .materials-modal .ant-modal-header {
   margin: 0;
   padding: 16px 20px;
-  background: linear-gradient(135deg, #f0fdfa 0%, #e0f2fe 100%);
+  background: linear-gradient(135deg, var(--app-primary-soft) 0%, #e0f2fe 100%);
   border-bottom: 1px solid #ccfbf1;
 }
 
@@ -561,8 +562,8 @@
 }
 
 .materials-modal .ant-modal-footer .ant-btn-primary {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--app-primary);
+  border-color: var(--app-primary);
 }
 
 .materials-modal .ant-modal-footer .ant-btn-primary:hover {
@@ -582,7 +583,7 @@
   margin-bottom: 16px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #f8fafc 0%, #f0fdfa 100%);
+  background: linear-gradient(135deg, #f8fafc 0%, var(--app-primary-soft) 100%);
   border: 1px solid var(--mat-border);
 }
 
@@ -925,10 +926,10 @@
   margin-bottom: 10px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: #ecfeff;
+  background: var(--app-primary-soft);
   border: 1px solid #a5f3fc;
   font-weight: 600;
-  color: #0f766e;
+  color: var(--app-primary);
   position: sticky;
   top: 56px;
   z-index: 3;
@@ -950,7 +951,7 @@
 .materials-m-collapse .ant-collapse-header {
   align-items: center !important;
   padding: 12px 14px !important;
-  background: linear-gradient(90deg, #ecfeff 0%, #f8fafc 100%);
+  background: linear-gradient(90deg, var(--app-primary-soft) 0%, #f8fafc 100%);
 }
 
 .materials-m-collapse .ant-collapse-content {

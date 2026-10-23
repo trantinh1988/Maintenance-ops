@@ -1,89 +1,57 @@
-import { Button, Space } from 'antd'
-import {
-  FolderOutlined,
-  EnvironmentOutlined,
-  HomeOutlined,
-} from '@ant-design/icons'
+import { Button, Dropdown, Space } from 'antd'
+import { DownOutlined, EnvironmentOutlined, FolderOutlined, HomeOutlined, PlusOutlined } from '@ant-design/icons'
+import { NODE_TYPE_COLOR } from '../../../theme'
 
-const QuickAddButtons = ({ canCreate, onShowModal }) => {
+const TYPES = {
+  category: { label: 'Danh mục', icon: <FolderOutlined style={{ color: NODE_TYPE_COLOR.category }} /> },
+  zone: { label: 'Khu vực', icon: <EnvironmentOutlined style={{ color: NODE_TYPE_COLOR.zone }} /> },
+  building: { label: 'Công trình', icon: <HomeOutlined style={{ color: NODE_TYPE_COLOR.building }} /> },
+}
+
+/**
+ * Nút thêm theo ngữ cảnh: nút chính gợi ý cấp con của nút đang chọn trên cây
+ * (đang chọn khu vực → thêm công trình vào khu vực đó; đang chọn danh mục → thêm khu vực),
+ * các loại còn lại nằm trong menu ▾.
+ */
+const QuickAddButtons = ({ canCreate, onShowModal, selectedCategory = null, selectedZone = null }) => {
   if (!canCreate) return null
 
+  // Gợi ý chính + cấp cha điền sẵn vào form
+  const primary = selectedZone
+    ? { type: 'building', parent: selectedZone, hint: selectedZone.name }
+    : selectedCategory
+      ? { type: 'zone', parent: selectedCategory, hint: selectedCategory.name }
+      : { type: 'building', parent: null, hint: null }
+
+  const parentFor = (type) => {
+    if (type === 'building') return selectedZone || null
+    if (type === 'zone') return selectedCategory || null
+    return null
+  }
+
+  const others = ['category', 'zone', 'building'].filter((t) => t !== primary.type)
+
   return (
-    <Space>
+    <Space.Compact>
       <Button
         type="primary"
-        icon={<FolderOutlined />}
-        onClick={() => onShowModal('category')}
-        className="btn-ripple"
-        style={{
-          background: 'linear-gradient(135deg, #1890ff 0%, #096dd9 100%)',
-          border: 'none',
-          boxShadow: '0 4px 12px rgba(24, 144, 255, 0.4)',
-          fontWeight: 600,
-          transition: 'all 0.3s ease',
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.transform = 'translateY(-2px)'
-          e.currentTarget.style.boxShadow = '0 6px 16px rgba(24, 144, 255, 0.5)'
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.transform = 'translateY(0)'
-          e.currentTarget.style.boxShadow = '0 4px 12px rgba(24, 144, 255, 0.4)'
+        icon={<PlusOutlined />}
+        onClick={() => onShowModal(primary.type, primary.parent || undefined)}
+        title={primary.hint ? `Thêm ${TYPES[primary.type].label.toLowerCase()} vào "${primary.hint}"` : undefined}
+      >
+        Thêm {TYPES[primary.type].label.toLowerCase()}
+      </Button>
+      <Dropdown
+        trigger={['click']}
+        placement="bottomRight"
+        menu={{
+          items: others.map((t) => ({ key: t, icon: TYPES[t].icon, label: `Thêm ${TYPES[t].label.toLowerCase()}` })),
+          onClick: ({ key }) => onShowModal(key, parentFor(key) || undefined),
         }}
       >
-        + Danh mục
-      </Button>
-      <Button
-        icon={<EnvironmentOutlined />}
-        onClick={() => onShowModal('zone')}
-        className="btn-ripple"
-        style={{
-          color: '#52c41a',
-          borderColor: '#52c41a',
-          fontWeight: 600,
-          transition: 'all 0.3s ease',
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.background = '#52c41a'
-          e.currentTarget.style.color = '#fff'
-          e.currentTarget.style.transform = 'translateY(-2px)'
-          e.currentTarget.style.boxShadow = '0 4px 12px rgba(82, 196, 26, 0.4)'
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.background = 'transparent'
-          e.currentTarget.style.color = '#52c41a'
-          e.currentTarget.style.transform = 'translateY(0)'
-          e.currentTarget.style.boxShadow = 'none'
-        }}
-      >
-        + Khu vực
-      </Button>
-      <Button
-        icon={<HomeOutlined />}
-        onClick={() => onShowModal('building')}
-        className="btn-ripple"
-        style={{
-          color: '#722ed1',
-          borderColor: '#722ed1',
-          fontWeight: 600,
-          transition: 'all 0.3s ease',
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.background = '#722ed1'
-          e.currentTarget.style.color = '#fff'
-          e.currentTarget.style.transform = 'translateY(-2px)'
-          e.currentTarget.style.boxShadow = '0 4px 12px rgba(114, 46, 209, 0.4)'
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.background = 'transparent'
-          e.currentTarget.style.color = '#722ed1'
-          e.currentTarget.style.transform = 'translateY(0)'
-          e.currentTarget.style.boxShadow = 'none'
-        }}
-      >
-        + Công trình
-      </Button>
-    </Space>
+        <Button type="primary" icon={<DownOutlined />} aria-label="Thêm loại khác" />
+      </Dropdown>
+    </Space.Compact>
   )
 }
 

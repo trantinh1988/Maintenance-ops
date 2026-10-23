@@ -14,9 +14,6 @@ import {
   Tooltip,
 } from 'antd'
 import {
-  PrinterOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
   FilterOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
@@ -24,6 +21,8 @@ import dayjs from 'dayjs'
 import api, { getAllPaginatedData, getResponseObject } from '../../utils/api'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../Maintenance/hooks'
 import ModuleActionBar from '../../components/incidentsRepairs/ModuleActionBar'
+import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
+import { FilterButton, ReloadButton } from '../../components/ui'
 import AdvancedFilterPanel from '../../components/incidentsRepairs/AdvancedFilterPanel'
 import ListPaginationBar from '../../components/incidentsRepairs/ListPaginationBar'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
@@ -362,7 +361,6 @@ const RepairRevenuePage = () => {
     <div className="revenue-page" style={{ background: 'transparent', minHeight: '100%' }}>
       <Card
         className="fade-in glass"
-        style={{ borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
       >
         {isMobile ? (
           <>
@@ -391,33 +389,13 @@ const RepairRevenuePage = () => {
                       aria-label="Làm mới"
                     />
                   </Tooltip>
-                  <Tooltip title="In">
-                    <Button
-                      icon={<PrinterOutlined />}
-                      loading={exportLoading}
-                      onClick={() => handleExport('print')}
-                      className="mnt-m-btn-icon mnt-m-btn-print"
-                      aria-label="In"
-                    />
-                  </Tooltip>
-                  <Tooltip title="Xuất Excel">
-                    <Button
-                      icon={<FileExcelOutlined />}
-                      loading={exportLoading}
-                      onClick={() => handleExport('excel')}
-                      className="mnt-m-btn-icon mnt-m-btn-excel"
-                      aria-label="Xuất Excel"
-                    />
-                  </Tooltip>
-                  <Tooltip title="Xuất PDF">
-                    <Button
-                      icon={<FilePdfOutlined />}
-                      loading={exportLoading}
-                      onClick={() => handleExport('pdf')}
-                      className="mnt-m-btn-icon mnt-m-btn-pdf"
-                      aria-label="Xuất PDF"
-                    />
-                  </Tooltip>
+                  <ExportMenuButton
+                    iconOnly
+                    loading={exportLoading}
+                    onPrint={() => handleExport('print')}
+                    onExcel={() => handleExport('excel')}
+                    onPdf={() => handleExport('pdf')}
+                  />
                 </div>
               </div>
             </div>
@@ -455,30 +433,9 @@ const RepairRevenuePage = () => {
         ) : (
           <>
             <ModuleActionBar
-              left={(
-                <>
-                  <Button
-                    icon={<FilterOutlined />}
-                    onClick={() => setFilterVisible((v) => !v)}
-                    className={`page-pill-btn equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}
-                  >
-                    Bộ lọc
-                  </Button>
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={() => {
-                      fetchRepairs()
-                      fetchRevenueSummary()
-                    }}
-                    className="page-pill-btn page-pill-btn-reload btn-ripple"
-                  >
-                    Làm mới
-                  </Button>
-                </>
-              )}
               center={(
                 <>
-                  <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
+                  <span className="ui-toolbar-count">Năm:</span>
                   <Select
                     value={activeOperatingYear}
                     onChange={setActiveOperatingYear}
@@ -489,30 +446,19 @@ const RepairRevenuePage = () => {
               )}
               right={(
                 <>
-                  <Button
-                    className="page-pill-btn page-pill-btn-export btn-ripple"
-                    icon={<PrinterOutlined />}
+                  <FilterButton active={filterVisible} count={activeFilterCount} onClick={() => setFilterVisible((v) => !v)} />
+                  <ReloadButton
+                    onClick={() => {
+                      fetchRepairs()
+                      fetchRevenueSummary()
+                    }}
+                  />
+                  <ExportMenuButton
                     loading={exportLoading}
-                    onClick={() => handleExport('print')}
-                  >
-                    In
-                  </Button>
-                  <Button
-                    className="page-pill-btn page-pill-btn-export btn-ripple"
-                    icon={<FileExcelOutlined />}
-                    loading={exportLoading}
-                    onClick={() => handleExport('excel')}
-                  >
-                    Xuất Excel
-                  </Button>
-                  <Button
-                    className="page-pill-btn page-pill-btn-export btn-ripple"
-                    icon={<FilePdfOutlined />}
-                    loading={exportLoading}
-                    onClick={() => handleExport('pdf')}
-                  >
-                    Xuất PDF
-                  </Button>
+                    onPrint={() => handleExport('print')}
+                    onExcel={() => handleExport('excel')}
+                    onPdf={() => handleExport('pdf')}
+                  />
                 </>
               )}
             />

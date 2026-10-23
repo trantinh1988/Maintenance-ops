@@ -15,6 +15,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import OverviewStatCard from '../../constructionOverview/components/OverviewStatCard'
 import '../../constructionOverview/constructionOverview.css'
+import { NODE_TYPE_COLOR, TONE } from '../../../theme'
 
 const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
   const navigate = useNavigate()
@@ -34,7 +35,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'project_in_progress',
           title: 'Dự án · Đang thực hiện',
           value: construction.projectInProgress ?? 0,
-          color: '#1890ff',
+          color: TONE.info.color,
           icon: ProjectOutlined,
           onClick: () => navigate('/projects?status=in_progress'),
         },
@@ -42,7 +43,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'project_planning',
           title: 'Dự án · Lên kế hoạch',
           value: construction.projectPlanning ?? 0,
-          color: '#722ed1',
+          color: TONE.neutral.color,
           icon: ProjectOutlined,
           onClick: () => navigate('/projects?status=planning'),
         },
@@ -50,7 +51,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'work_in_progress',
           title: 'Hạng mục nhỏ · Đang làm',
           value: construction.workInProgress ?? 0,
-          color: '#13c2c2',
+          color: TONE.info.color,
           icon: ToolOutlined,
           onClick: () => navigate('/assignments/construction?status=in_progress'),
         },
@@ -58,7 +59,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'work_pending',
           title: 'Hạng mục nhỏ · Chờ thực hiện',
           value: construction.workPending ?? 0,
-          color: '#faad14',
+          color: TONE.warning.color,
           icon: ToolOutlined,
           onClick: () => navigate('/assignments/construction?status=pending'),
         },
@@ -75,7 +76,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'due',
           title: 'Tới hạn',
           value: maintenance.due ?? 0,
-          color: '#faad14',
+          color: TONE.warning.color,
           icon: ClockCircleOutlined,
           onClick: () => navigate('/maintenance?tab=due'),
         },
@@ -83,7 +84,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'overdue',
           title: 'Quá hạn',
           value: maintenance.overdue ?? 0,
-          color: '#ff7875',
+          color: TONE.danger.color,
           icon: ExclamationCircleOutlined,
           onClick: () => navigate('/maintenance?tab=overdue'),
         },
@@ -91,7 +92,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'in_progress',
           title: 'Đang làm',
           value: maintenance.inProgress ?? 0,
-          color: '#1890ff',
+          color: TONE.info.color,
           icon: ClockCircleOutlined,
           onClick: () => navigate('/maintenance?tab=plan&trang_thai=in_progress&all_dots=1'),
         },
@@ -99,7 +100,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'expired_hd',
           title: 'Hết hạn HĐ',
           value: maintenance.expiredHd ?? 0,
-          color: '#ff4d4f',
+          color: TONE.danger.color,
           icon: FileExclamationOutlined,
           onClick: () => navigate('/maintenance/projects?tab=buildings&hd_status=expired'),
         },
@@ -107,7 +108,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'inactive',
           title: 'Ngưng',
           value: maintenance.inactive ?? 0,
-          color: '#8c8c8c',
+          color: TONE.neutral.color,
           icon: StopOutlined,
           onClick: () => navigate('/maintenance/projects?tab=buildings&hd_status=inactive'),
         },
@@ -115,7 +116,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'buildings',
           title: 'Công trình',
           value: maintenance.buildings ?? 0,
-          color: '#722ed1',
+          color: NODE_TYPE_COLOR.building,
           icon: HomeOutlined,
           onClick: () => navigate('/buildings/list'),
         },
@@ -132,7 +133,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'leave_morning',
           title: 'Nghỉ phép (S)',
           value: hr.leaveMorning ?? 0,
-          color: '#faad14',
+          color: TONE.warning.color,
           icon: CalendarOutlined,
           onClick: () => navigate('/hr/attendance'),
         },
@@ -140,7 +141,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'leave_afternoon',
           title: 'Nghỉ phép (C)',
           value: hr.leaveAfternoon ?? 0,
-          color: '#fa8c16',
+          color: TONE.warning.color,
           icon: CalendarOutlined,
           onClick: () => navigate('/hr/attendance'),
         },
@@ -148,7 +149,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'leave',
           title: 'Nghỉ phép',
           value: hr.leave ?? 0,
-          color: '#cf1322',
+          color: TONE.warning.color,
           icon: CalendarOutlined,
           onClick: () => navigate('/hr/attendance'),
         },
@@ -156,7 +157,7 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
           key: 'on_site',
           title: 'KT ngoài công trình',
           value: hr.onSite ?? 0,
-          color: '#d46b08',
+          color: TONE.info.color,
           icon: EnvironmentOutlined,
           onClick: () => navigate('/hr/overview'),
         },
@@ -165,9 +166,9 @@ const ModuleKpiSection = ({ moduleKpis, kpiLoading }) => {
   ]
 
   const panelIcons = {
-    construction: <ProjectOutlined style={{ color: '#1890ff' }} />,
-    maintenance: <ToolOutlined style={{ color: '#faad14' }} />,
-    hr: <TeamOutlined style={{ color: '#cf1322' }} />,
+    construction: <ProjectOutlined style={{ color: 'var(--app-primary)' }} />,
+    maintenance: <ToolOutlined style={{ color: 'var(--app-primary)' }} />,
+    hr: <TeamOutlined style={{ color: 'var(--app-primary)' }} />,
   }
 
   return (

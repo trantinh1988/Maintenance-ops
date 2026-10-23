@@ -219,7 +219,7 @@ const RoleFormModal = ({ open, editingRole, roles, onSave, onClose }) => {
       <Row align="middle" gutter={[8, 0]} style={{ marginBottom: 8 }}>
         <Col flex="auto">
           <Space>
-            <span style={{ color: '#1890ff', fontSize: nested ? 14 : 15 }}>
+            <span style={{ color: '#1677ff', fontSize: nested ? 14 : 15 }}>
               {resolveIcon(mod.iconName)}
             </span>
             <span style={{ fontWeight: 600, fontSize: nested ? 12.5 : 13 }}>{mod.label}</span>

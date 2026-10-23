@@ -10,7 +10,8 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+  background: var(--app-bg-layout);
+  color: var(--app-text);
   min-height: 100vh;
 }
 
@@ -30,6 +31,26 @@ body {
   max-width: 100%;
 }
 
+/* ==================== MÀU THƯƠNG HIỆU (đồng bộ với src/theme/index.js) ==================== */
+:root {
+  --app-primary: #1677ff;
+  --app-primary-hover: #4096ff;
+  --app-primary-active: #0958d9;
+  --app-primary-soft: #e6f4ff;
+  --app-navy: #0f1e3c;
+  --app-navy-deep: #0a1630;
+  --app-bg-layout: #f4f6fa;
+  --app-surface: #ffffff;
+  --app-border: #e5e9f0;
+  --app-text: #1f2937;
+  --app-text-secondary: #64748b;
+  --app-success: #389e0d;
+  --app-warning: #d46b08;
+  --app-danger: #cf1322;
+  --app-shadow-sm: 0 1px 2px rgba(15, 30, 60, 0.06);
+  --app-shadow-md: 0 4px 12px rgba(15, 30, 60, 0.08);
+}
+
 /* ==================== RESPONSIVE VARIABLES (1366 / 1920 / 2K / 4K) ==================== */
 :root {
   /* Default: 1920x1080 Full HD */
@@ -39,7 +60,7 @@ body {
   --layout-header-height: 64px;
   --layout-content-min-height: calc(100vh - 112px);
   --content-max-width: 100%;
-  --content-border-radius: 16px;
+  --content-border-radius: 10px;
   --sider-width: 250px;
   --sider-collapsed-width: 80px;
   --stat-card-max-width: none;
@@ -167,10 +188,10 @@ body {
 
 @keyframes glow {
   0%, 100% {
-    box-shadow: 0 0 5px rgba(102, 126, 234, 0.5);
+    box-shadow: 0 0 5px rgba(22, 119, 255, 0.5);
   }
   50% {
-    box-shadow: 0 0 20px rgba(102, 126, 234, 0.8), 0 0 30px rgba(102, 126, 234, 0.6);
+    box-shadow: 0 0 20px rgba(22, 119, 255, 0.8), 0 0 30px rgba(22, 119, 255, 0.6);
   }
 }
 
@@ -204,20 +225,10 @@ body {
 }
 
 /* ==================== SMOOTH TRANSITIONS ==================== */
-/* Không transition transform toàn cục — làm lệch header/body bảng Ant Design */
-* {
-  transition: background-color 0.3s ease, color 0.3s ease, box-shadow 0.3s ease,
-    border-color 0.3s ease;
-}
-
-.ant-menu-item,
-.ant-menu-submenu-title,
+/* Không đặt transition cho `*`: bảng lớn bị giật khi cuộn/hover. Ant Design tự có transition cho control. */
 .card-hover,
-.ant-tabs-tab,
-.ant-btn,
 .export-button-hover {
-  transition: background-color 0.3s ease, color 0.3s ease, transform 0.3s ease,
-    box-shadow 0.3s ease, border-color 0.3s ease;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 }
 
 /* ==================== SCROLLBAR STYLING ==================== */
@@ -227,27 +238,25 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #f1f1f1;
-  border-radius: 10px;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-radius: 10px;
+  background: #c5cdd8;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+  background: #98a4b5;
+  background-clip: padding-box;
 }
 
 /* ==================== CARD HOVER EFFECTS ==================== */
-.card-hover {
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
 .card-hover:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.15);
+  transform: translateY(-2px);
+  box-shadow: var(--app-shadow-md);
 }
 
 /* ==================== BUTTON EFFECTS ==================== */
@@ -275,19 +284,16 @@ body {
 }
 
 /* ==================== GRADIENT TEXT ==================== */
+/* Giữ tên class cũ; nay là chữ màu chính, không gradient */
 .gradient-text {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--app-primary);
 }
 
 /* ==================== GLASSMORPHISM ==================== */
+/* Giữ tên class cũ; bỏ blur (tốn GPU) — nền trắng phẳng */
 .glass {
-  background: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
 }
 
 /* ==================== TABLE ACTIONS HOVER (Ẩn / hiện thao tác) ==================== */
@@ -358,53 +364,55 @@ body {
   }
 }
 
-/* ==================== MENU HOVER EFFECTS ==================== */
-.ant-menu-dark .ant-menu-item,
-.ant-menu-dark .ant-menu-submenu-title {
-  transition: all 0.3s ease !important;
-  border-radius: 8px !important;
-  margin: 4px 8px !important;
-  padding: 0 16px !important;
-  position: relative !important;
+/* ==================== SIDEBAR ==================== */
+/* Màu menu lấy từ theme token (components.Menu). Ở đây chỉ chỉnh khối thương hiệu + nhóm con. */
+.app-sider-brand {
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 8px;
+  margin-bottom: 8px;
+  color: #fff;
+  text-align: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.ant-menu-dark .ant-menu-item:hover,
-.ant-menu-dark .ant-menu-submenu-title:hover {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.2) 0%, rgba(118, 75, 162, 0.2) 100%) !important;
-  transform: translateX(4px) translateY(-2px) !important;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3) !important;
+.app-sider-brand-title {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
 }
 
-.ant-menu-dark .ant-menu-item-selected,
-.ant-menu-dark .ant-menu-item-selected:hover {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.3) 0%, rgba(118, 75, 162, 0.3) 100%) !important;
-  border-left: 4px solid #667eea !important;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4) !important;
-  transform: translateX(2px) !important;
+.app-sider-brand-short {
+  font-size: 18px;
+  font-weight: 700;
 }
 
-.ant-menu-dark .ant-menu-submenu-selected > .ant-menu-submenu-title {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.2) 0%, rgba(118, 75, 162, 0.2) 100%) !important;
+.app-sider-brand-link {
+  margin-top: 4px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
 }
 
-.ant-menu-dark .ant-menu-submenu .ant-menu-item {
-  margin-left: 8px !important;
-  margin-right: 8px !important;
-  padding-left: 40px !important;
+.app-sider-brand-link:hover {
+  color: #fff;
+  text-decoration: underline;
 }
 
-.ant-menu-dark .ant-menu-submenu .ant-menu-item:hover {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.15) 0%, rgba(118, 75, 162, 0.15) 100%) !important;
-  transform: translateX(4px) translateY(-2px) !important;
-  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.2) !important;
+.app-sider-menu.ant-menu {
+  border-inline-end: none !important;
 }
 
-.ant-menu-dark .ant-menu-submenu .ant-menu-item-selected,
-.ant-menu-dark .ant-menu-submenu .ant-menu-item-selected:hover {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.25) 0%, rgba(118, 75, 162, 0.25) 100%) !important;
-  border-left: 3px solid #667eea !important;
-  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3) !important;
-  transform: translateX(2px) !important;
+.app-sider-menu .ant-menu-submenu-title,
+.app-sider-menu .ant-menu-item {
+  font-size: 14px;
+}
+
+/* Nhóm cha đang chứa trang hiện tại: chữ trắng, không tô nền (chỉ trang con được tô) */
+.app-sider-menu .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: #fff !important;
 }
 
 /* ==================== EXPORT/PRINT BUTTON HOVER EFFECTS ==================== */
@@ -414,67 +422,14 @@ body {
 }
 
 .export-button-hover:hover {
-  transform: translateY(-4px) !important;
-  box-shadow: 0 8px 24px rgba(102, 126, 234, 0.4) !important;
-  background: rgba(255, 255, 255, 0.3) !important;
+  box-shadow: var(--app-shadow-md) !important;
 }
 
-.export-button-hover:active {
-  transform: translateY(-2px) !important;
-}
-
-/* ==================== TAB HOVER EFFECTS ==================== */
-.ant-tabs .ant-tabs-tab {
-  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1) !important;
-  border-radius: 8px 8px 0 0 !important;
-  margin: 0 4px !important;
-  padding: 12px 20px !important;
-  position: relative !important;
-  overflow: hidden !important;
-}
-
-.ant-tabs .ant-tabs-tab::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: -100%;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(102, 126, 234, 0.1), transparent);
-  transition: left 0.5s ease !important;
-}
-
-.ant-tabs .ant-tabs-tab:hover::before {
-  left: 100%;
-}
-
-.ant-tabs .ant-tabs-tab:hover {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.08) 0%, rgba(118, 75, 162, 0.08) 100%) !important;
-  transform: scale(1.02) !important;
-  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.15) !important;
-}
-
-.ant-tabs .ant-tabs-tab.ant-tabs-tab-active {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.12) 0%, rgba(118, 75, 162, 0.12) 100%) !important;
-  border-bottom: 2px solid #667eea !important;
-  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1) !important;
-}
-
-.ant-tabs .ant-tabs-tab.ant-tabs-tab-active:hover {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.15) 0%, rgba(118, 75, 162, 0.15) 100%) !important;
-  transform: scale(1.02) !important;
-  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.2) !important;
-}
-
+/* ==================== TABS ==================== */
+/* Tab theo chuẩn antd (gạch chân màu chính) — không nền gradient, không phóng to khi hover */
 .ant-tabs .ant-tabs-tab .ant-tabs-tab-btn {
-  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1) !important;
   position: relative;
   z-index: 1;
-}
-
-.ant-tabs .ant-tabs-tab:hover .ant-tabs-tab-btn {
-  color: #667eea !important;
-  transform: translateX(2px) !important;
 }
 
 /* Warranty Projects page layout */
@@ -715,7 +670,7 @@ body {
 .users-page-tabs,
 .reports-page-tabs,
 .repairs-page-tabs {
-  --pill-tab-accent: #1890ff;
+  --pill-tab-accent: #1677ff;
 }
 
 .equipment-page-tabs .ant-tabs-nav,
@@ -845,10 +800,10 @@ body {
 .users-page-tabs .equipment-tab-btn-add,
 .page-pill-toolbar .page-pill-btn-add,
 .page-pill-btn.page-pill-btn-add {
-  background: linear-gradient(135deg, #1890ff 0%, #096dd9 100%) !important;
+  background: linear-gradient(135deg, #1677ff 0%, #0958d9 100%) !important;
   color: #fff !important;
-  border-color: #1890ff !important;
-  box-shadow: 0 3px 10px rgba(24, 144, 255, 0.35) !important;
+  border-color: #1677ff !important;
+  box-shadow: 0 3px 10px rgba(22, 119, 255, 0.35) !important;
 }
 
 .equipment-page-tabs .equipment-tab-btn-add:hover,
@@ -859,7 +814,7 @@ body {
 .users-page-tabs .equipment-tab-btn-add:hover,
 .page-pill-toolbar .page-pill-btn-add:hover,
 .page-pill-btn.page-pill-btn-add:hover {
-  box-shadow: 0 6px 16px rgba(24, 144, 255, 0.45) !important;
+  box-shadow: 0 6px 16px rgba(22, 119, 255, 0.45) !important;
   filter: brightness(1.05);
 }
 
@@ -871,16 +826,16 @@ body {
 }
 
 .equipment-page-tabs .equipment-tab-btn-category:hover {
-  border-color: #1890ff;
-  color: #1890ff;
-  box-shadow: 0 4px 12px rgba(24, 144, 255, 0.18);
+  border-color: #1677ff;
+  color: #1677ff;
+  box-shadow: 0 4px 12px rgba(22, 119, 255, 0.18);
 }
 
 .equipment-page-tabs .ant-tabs-tab-active .equipment-tab-btn-category {
-  background: linear-gradient(135deg, rgba(24, 144, 255, 0.14) 0%, rgba(9, 109, 217, 0.1) 100%);
-  color: #1890ff !important;
-  border-color: #1890ff;
-  box-shadow: 0 4px 12px rgba(24, 144, 255, 0.22);
+  background: linear-gradient(135deg, rgba(22, 119, 255, 0.14) 0%, rgba(9, 109, 217, 0.1) 100%);
+  color: #1677ff !important;
+  border-color: #1677ff;
+  box-shadow: 0 4px 12px rgba(22, 119, 255, 0.22);
 }
 
 .equipment-page-tabs .equipment-tab-btn-system {
@@ -949,9 +904,9 @@ body {
 .maintenance-history-page-tabs .page-pill-btn-reload:hover,
 .warranty-page-tabs .page-pill-btn-reload:hover,
 .page-pill-btn.page-pill-btn-reload:hover {
-  border-color: #1890ff !important;
-  color: #1890ff !important;
-  box-shadow: 0 4px 12px rgba(24, 144, 255, 0.18) !important;
+  border-color: #1677ff !important;
+  color: #1677ff !important;
+  box-shadow: 0 4px 12px rgba(22, 119, 255, 0.18) !important;
 }
 
 .page-pill-toolbar .page-pill-btn-danger {
@@ -1043,9 +998,9 @@ body {
 
 .page-pill-toolbar .page-pill-btn-export:hover,
 .page-pill-btn.page-pill-btn-export:hover {
-  border-color: #667eea !important;
-  color: #667eea !important;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.18) !important;
+  border-color: var(--app-primary) !important;
+  color: var(--app-primary) !important;
+  box-shadow: 0 4px 12px rgba(22, 119, 255, 0.18) !important;
 }
 
 .page-pill-toolbar .page-pill-btn-warning,
@@ -1087,13 +1042,13 @@ body {
   margin: 0 0 0 8px !important;
   padding: 10px 18px !important;
   font-weight: 600 !important;
-  border: 1.5px solid #1890ff !important;
-  box-shadow: 0 3px 10px rgba(24, 144, 255, 0.35) !important;
+  border: 1.5px solid #1677ff !important;
+  box-shadow: 0 3px 10px rgba(22, 119, 255, 0.35) !important;
 }
 
 .equipment-page-tabs .equipment-tab-bar-btn.equipment-tab-btn-add-system:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(24, 144, 255, 0.45) !important;
+  box-shadow: 0 6px 16px rgba(22, 119, 255, 0.45) !important;
   filter: brightness(1.05);
 }
 
@@ -1185,12 +1140,12 @@ body {
   gap: 2px;
   min-width: 108px;
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--stat-color, #1890ff) 35%, #d9d9d9);
-  border-top: 3px solid var(--stat-color, #1890ff);
+  border: 1px solid color-mix(in srgb, var(--stat-color, #1677ff) 35%, #d9d9d9);
+  border-top: 3px solid var(--stat-color, #1677ff);
   border-radius: 10px;
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--stat-color, #1890ff) 12%, #fff) 0%,
+    color-mix(in srgb, var(--stat-color, #1677ff) 12%, #fff) 0%,
     #fff 100%
   );
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
@@ -1203,14 +1158,14 @@ body {
 
 .equipment-stats-chip:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--stat-color, #1890ff) 28%, transparent);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--stat-color, #1677ff) 28%, transparent);
 }
 
 .equipment-stats-chip__total {
   font-size: 18px;
   font-weight: 700;
   line-height: 1.2;
-  color: var(--stat-color, #1890ff);
+  color: var(--stat-color, #1677ff);
 }
 
 .equipment-stats-chip__label {
@@ -1250,7 +1205,7 @@ body {
 
 /* Quản lý bảo trì: màu từng tab */
 .maintenance-page-tabs .maintenance-tab-btn-buildings {
-  --pill-tab-accent: #1890ff;
+  --pill-tab-accent: #1677ff;
 }
 
 .maintenance-page-tabs .maintenance-tab-btn-plan {
@@ -1310,20 +1265,20 @@ body {
   margin: 0 0 0 8px !important;
   padding: 10px 18px !important;
   font-weight: 600 !important;
-  border: 1.5px solid #1890ff !important;
-  box-shadow: 0 3px 10px rgba(24, 144, 255, 0.35) !important;
+  border: 1.5px solid #1677ff !important;
+  box-shadow: 0 3px 10px rgba(22, 119, 255, 0.35) !important;
 }
 
 .maintenance-page-tabs .maintenance-tab-add-btn:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(24, 144, 255, 0.45) !important;
+  box-shadow: 0 6px 16px rgba(22, 119, 255, 0.45) !important;
   filter: brightness(1.05);
 }
 
 /* Lịch sử bảo trì & Công trình bảo hành: tab chính */
 .maintenance-history-page-tabs .maintenance-history-tab-btn-main,
 .warranty-page-tabs .warranty-tab-btn-main {
-  --pill-tab-accent: #1890ff;
+  --pill-tab-accent: #1677ff;
   background: #fff;
   color: rgba(0, 0, 0, 0.88);
   border-color: #d9d9d9;
@@ -1412,7 +1367,7 @@ body {
 }
 
 .reports-page-tabs .reports-tab-btn-main {
-  --pill-tab-accent: #1890ff;
+  --pill-tab-accent: #1677ff;
 }
 
 .users-page-tabs .users-tab-add-btn {
@@ -1429,14 +1384,14 @@ body {
 }
 
 .equipment-tabs .equipment-tab-bar-btn:not(.equipment-tab-add-btn):hover {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.08) 0%, rgba(118, 75, 162, 0.08) 100%) !important;
-  color: #667eea !important;
+  background: rgba(22, 119, 255, 0.08) !important;
+  color: var(--app-primary) !important;
 }
 
 .equipment-tabs .equipment-tab-bar-btn-active {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.12) 0%, rgba(118, 75, 162, 0.12) 100%) !important;
-  color: #667eea !important;
-  border-bottom: 2px solid #667eea !important;
+  background: rgba(22, 119, 255, 0.12) !important;
+  color: var(--app-primary) !important;
+  border-bottom: 2px solid var(--app-primary) !important;
 }
 
 .equipment-tabs .ant-tabs-tab {
@@ -1484,7 +1439,7 @@ body {
 }
 
 .maintenance-history-tabs:not(.maintenance-history-page-tabs) .ant-tabs-tab-active .maintenance-history-tab-label {
-  color: #667eea;
+  color: var(--app-primary);
   font-weight: 500;
 }
 
@@ -1510,8 +1465,8 @@ body {
 }
 
 .ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
-  color: #667eea !important;
-  font-weight: 500 !important;
+  color: var(--app-primary) !important;
+  font-weight: 600 !important;
 }
 
 /* ==================== FILTER ROW RESPONSIVE ==================== */
@@ -1536,10 +1491,67 @@ body {
 /* Content area dùng biến responsive */
 .app-layout-content {
   margin: 0 var(--layout-content-margin) var(--layout-content-margin) !important;
-  padding: calc(var(--layout-content-margin) + var(--layout-content-padding))
-    var(--layout-content-padding)
-    var(--layout-content-padding) !important;
+  padding: var(--layout-content-padding) !important;
   border-radius: var(--content-border-radius) !important;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  box-shadow: var(--app-shadow-sm);
+}
+
+/* ==================== HEADER ==================== */
+.app-header.ant-layout-header {
+  background: var(--app-surface);
+  border-bottom: 1px solid var(--app-border);
+  margin-bottom: var(--layout-content-margin);
+}
+
+.app-header-title {
+  margin: 0;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--app-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-header-user {
+  cursor: pointer;
+  padding: 4px 12px 4px 4px;
+  border-radius: 999px;
+}
+
+.app-header-user:hover {
+  background: var(--app-primary-soft);
+}
+
+.app-header-user-name {
+  font-weight: 500;
+}
+
+.app-user-avatar.ant-avatar {
+  background: var(--app-primary);
+}
+
+.app-page-loader {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 240px;
+}
+
+@media (max-width: 768px) {
+  .app-header.ant-layout-header {
+    margin-bottom: 0;
+  }
+  .app-header-title {
+    font-size: 16px;
+  }
+  .app-header-user {
+    padding: 2px;
+  }
 }
 
 /* Wrapper nội dung: chỉ áp max-width từ 2K trở lên (trong media query tương ứng) */
@@ -2113,8 +2125,8 @@ body {
     --modal-max-width: calc(100vw - 32px);
   }
   .app-layout-content {
-    margin: 0 8px 8px !important;
-    padding: 20px 12px 12px !important;
+    margin: 8px !important;
+    padding: 12px !important;
   }
   .ant-card-body {
     padding: 12px !important;
@@ -2139,11 +2151,11 @@ body {
   :root {
     --layout-content-margin: 16px;
     --layout-content-padding: 16px;
-    --content-border-radius: 12px;
+    --content-border-radius: 10px;
   }
   .app-layout-content {
     margin: 0 16px 16px !important;
-    padding: 32px 16px 16px !important;
+    padding: 16px !important;
   }
 }
 
@@ -2153,7 +2165,7 @@ body {
     --layout-content-margin: 16px;
     --layout-content-padding: 16px;
     --layout-header-padding: 0 20px;
-    --content-border-radius: 12px;
+    --content-border-radius: 10px;
     --sider-width: 220px;
     --sider-collapsed-width: 72px;
     --card-body-padding: 16px;
@@ -2161,7 +2173,7 @@ body {
   }
   .app-layout-content {
     margin: 0 16px 16px !important;
-    padding: 32px 16px 16px !important;
+    padding: 16px !important;
   }
   .ant-card-body {
     padding: 16px !important;
@@ -2192,7 +2204,7 @@ body {
   }
   .app-layout-content {
     margin: 0 32px 32px !important;
-    padding: 60px 28px 28px !important;
+    padding: 28px !important;
   }
 }
 
@@ -2203,7 +2215,7 @@ body {
     --layout-content-margin: 48px;
     --layout-content-padding: 36px;
     --layout-header-padding: 0 36px;
-    --content-border-radius: 20px;
+    --content-border-radius: 10px;
     --sider-width: 280px;
     --sider-collapsed-width: 88px;
     --card-body-padding: 32px;
@@ -2220,7 +2232,7 @@ body {
   }
   .app-layout-content {
     margin: 0 48px 48px !important;
-    padding: 84px 36px 36px !important;
+    padding: 36px !important;
   }
   .ant-card-body {
     padding: 32px !important;
@@ -2301,3 +2313,131 @@ body {
 .project-row-accepted:hover > td            { background-color: #f6ffed !important; }
 .project-row-closed:hover > td              { background-color: #f5f5f5 !important; }
 .project-row-cancelled:hover > td           { background-color: #fff1f0 !important; }
+/* ==================== CHUẨN HÓA TAB & NÚT (giao diện thống nhất) ==================== */
+/*
+ * Các trang cũ dùng "tab viên thuốc" (.equipment-tab-btn, .*-tab-btn-*) và nút .page-pill-btn
+ * với màu riêng từng tab + gradient + nhấc lên khi hover. Khối này đặt cuối file để ghi đè:
+ *   - mọi tab cùng một kiểu: chưa chọn = chữ xám, chọn = nền xanh nhạt + chữ xanh chính
+ *   - nút viên thuốc trông như nút antd chuẩn; nút "thêm" = nút chính (xanh đặc)
+ * Trang mới: dùng antd Tabs + components/ui/TabLabel, không cần class viên thuốc.
+ */
+:is(.equipment-page-tabs, .maintenance-page-tabs, .maintenance-history-page-tabs, .warranty-page-tabs,
+    .users-page-tabs, .reports-page-tabs, .repairs-page-tabs) .equipment-tab-btn,
+:is(.equipment-page-tabs, .maintenance-page-tabs, .maintenance-history-page-tabs, .warranty-page-tabs,
+    .users-page-tabs, .reports-page-tabs, .repairs-page-tabs) [class*='-tab-btn-'] {
+  padding: 7px 14px !important;
+  border-radius: 8px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--app-text-secondary) !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  filter: none !important;
+  transition: background-color 0.15s ease, color 0.15s ease !important;
+}
+
+:is(.equipment-page-tabs, .maintenance-page-tabs, .maintenance-history-page-tabs, .warranty-page-tabs,
+    .users-page-tabs, .reports-page-tabs, .repairs-page-tabs) .ant-tabs-tab:hover :is(.equipment-tab-btn, [class*='-tab-btn-']) {
+  background: #f1f5f9 !important;
+  color: var(--app-text) !important;
+}
+
+:is(.equipment-page-tabs, .maintenance-page-tabs, .maintenance-history-page-tabs, .warranty-page-tabs,
+    .users-page-tabs, .reports-page-tabs, .repairs-page-tabs) .ant-tabs-tab-active :is(.equipment-tab-btn, [class*='-tab-btn-']) {
+  background: var(--app-primary-soft) !important;
+  color: var(--app-primary) !important;
+  font-weight: 600 !important;
+}
+
+/* Thanh tab: gạch chân mảnh dưới hàng tab để tách khỏi nội dung */
+:is(.equipment-page-tabs, .maintenance-page-tabs, .maintenance-history-page-tabs, .warranty-page-tabs,
+    .users-page-tabs, .reports-page-tabs, .repairs-page-tabs) > .ant-tabs-nav {
+  margin-bottom: 16px !important;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--app-border);
+}
+
+:is(.equipment-page-tabs, .maintenance-page-tabs, .maintenance-history-page-tabs, .warranty-page-tabs,
+    .users-page-tabs, .reports-page-tabs, .repairs-page-tabs) > .ant-tabs-nav::before {
+  display: none;
+}
+
+/* Nút viên thuốc → nút chuẩn */
+.ant-btn.page-pill-btn,
+.page-pill-toolbar .ant-btn.page-pill-btn,
+.ant-btn.equipment-tab-bar-btn {
+  height: 34px !important;
+  padding: 4px 14px !important;
+  border-radius: 8px !important;
+  font-weight: 500 !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+.ant-btn.page-pill-btn:not(.page-pill-btn-add):not(.page-pill-btn-warning):not(.ant-btn-dangerous),
+.page-pill-toolbar .ant-btn:is(.page-pill-btn-filter, .page-pill-btn-reload, .page-pill-btn-export, .equipment-tab-btn-filter) {
+  background: #fff !important;
+  color: var(--app-text) !important;
+  border: 1px solid #d9d9d9 !important;
+  box-shadow: none !important;
+}
+
+.ant-btn.page-pill-btn:not(.page-pill-btn-add):not(.page-pill-btn-warning):not(.ant-btn-dangerous):hover {
+  color: var(--app-primary) !important;
+  border-color: var(--app-primary) !important;
+  box-shadow: none !important;
+}
+
+.ant-btn:is(.page-pill-btn-filter-active, .equipment-tab-btn-filter-active) {
+  background: var(--app-primary-soft) !important;
+  color: var(--app-primary) !important;
+  border-color: var(--app-primary) !important;
+}
+
+.ant-btn.page-pill-btn-add,
+.ant-btn.equipment-tab-add-btn,
+:is(.equipment-page-tabs, .maintenance-page-tabs, .maintenance-history-page-tabs, .warranty-page-tabs,
+    .users-page-tabs) .ant-btn:is(.equipment-tab-btn-add, .equipment-tab-btn-add-system) {
+  background: var(--app-primary) !important;
+  color: #fff !important;
+  border: 1px solid var(--app-primary) !important;
+  box-shadow: none !important;
+}
+
+.ant-btn.page-pill-btn-add:hover,
+.ant-btn.equipment-tab-add-btn:hover {
+  background: var(--app-primary-hover) !important;
+  border-color: var(--app-primary-hover) !important;
+}
+
+.ant-btn.page-pill-btn-warning {
+  background: var(--app-warning) !important;
+  border-color: var(--app-warning) !important;
+  color: #fff !important;
+  box-shadow: none !important;
+}
+
+.page-pill-toolbar .ant-btn.page-pill-btn-danger {
+  background: #fff !important;
+  color: var(--app-danger) !important;
+  border: 1px solid #ffccc7 !important;
+  box-shadow: none !important;
+}
+
+/* Card khung trang (class cũ "fade-in glass" + bo 16px inline) */
+.app-layout-content .ant-card.glass {
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  border: 1px solid var(--app-border) !important;
+}
+
+/* Bảng: tiêu đề cột đậm vừa, số căn phải dễ so sánh */
+.ant-table-thead > tr > th {
+  font-weight: 600 !important;
+  font-size: 13px;
+}
+
+.ant-table .ant-table-cell.ant-table-cell-fix-right {
+  background-clip: padding-box;
+}

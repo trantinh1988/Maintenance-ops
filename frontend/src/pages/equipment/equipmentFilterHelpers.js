@@ -98,7 +98,7 @@ export const buildActiveFilterTags = (
 }
 
 export const STATS_CHIP_COLORS = [
-  '#1890ff',
+  '#1677ff',
   '#52c41a',
   '#722ed1',
   '#13c2c2',

@@ -132,7 +132,7 @@ const EmployeeUsers = () => {
       key: 'user',
       render: (_, record) => (
         <Space>
-          <Avatar icon={<UserOutlined />} style={{ backgroundColor: '#667eea' }} />
+          <Avatar icon={<UserOutlined />} style={{ backgroundColor: '#1677ff' }} />
           <div>
             <div style={{ fontWeight: 500 }}>{record.full_name || record.username}</div>
             <div style={{ fontSize: 12, color: '#999' }}>{record.username}</div>
@@ -209,11 +209,11 @@ const EmployeeUsers = () => {
       <div
         className="fade-in"
         style={{
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+          background: '#1677ff',
           padding: '24px 32px',
           borderRadius: 16,
           marginBottom: 24,
-          boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)',
+          boxShadow: '0 8px 32px rgba(22, 119, 255, 0.3)',
           position: 'relative',
           overflow: 'hidden',
         }}
@@ -304,14 +304,14 @@ const EmployeeUsers = () => {
             size="small"
             style={{
               textAlign: 'center',
-              borderTop: '4px solid #1890ff',
+              borderTop: '4px solid #1677ff',
               borderRadius: 12,
-              background: 'linear-gradient(135deg, #1890ff15 0%, #fff 100%)',
+              background: 'linear-gradient(135deg, #1677ff15 0%, #fff 100%)',
               boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
             }}
             bodyStyle={{ padding: '12px 16px' }}
           >
-            <div style={{ fontSize: 24, fontWeight: 'bold', color: '#1890ff', marginBottom: 4 }}>
+            <div style={{ fontSize: 24, fontWeight: 'bold', color: '#1677ff', marginBottom: 4 }}>
               {stats.total}
             </div>
             <div style={{ color: '#666', fontSize: 12 }}>Tổng nhân viên</div>
@@ -361,10 +361,6 @@ const EmployeeUsers = () => {
       {/* Table */}
       <Card
         className="fade-in glass"
-        style={{
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
       >
         {filteredUsers.length > 0 ? (
           <Table

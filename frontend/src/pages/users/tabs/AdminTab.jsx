@@ -136,7 +136,7 @@ const AdminTab = ({
         const self = currentUserId != null && String(record.id) === String(currentUserId)
         return (
           <Space>
-            <Avatar icon={<UserOutlined />} style={{ backgroundColor: '#667eea' }} />
+            <Avatar icon={<UserOutlined />} style={{ backgroundColor: '#1677ff' }} />
             <div className="users-name-stack">
               <div className="users-name-stack__title">
                 {record.full_name || record.username}

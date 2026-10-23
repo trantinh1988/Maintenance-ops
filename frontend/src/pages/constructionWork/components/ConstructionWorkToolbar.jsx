@@ -12,6 +12,8 @@ import {
   CloseOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import ModuleActionBar from '../../../components/incidentsRepairs/ModuleActionBar'
+import { ExportMenu, ReloadButton } from '../../../components/ui'
 
 const ConstructionWorkToolbar = ({
   onAdd,
@@ -71,19 +73,20 @@ const ConstructionWorkToolbar = ({
         label: 'Xuất PDF',
         onClick: onExportPDF,
       },
-      ...(canCreate
-        ? [{
-            key: 'add',
-            icon: <PlusOutlined />,
-            label: 'Thêm công việc thi công',
-            onClick: onAdd,
-          }]
-        : []),
     ]
 
     return (
       <div className="cw-toolbar-mobile cw-compact-bar">
         <div className="cw-compact-bar__left">
+          {canCreate && (
+            <Button
+              type="primary"
+              size="small"
+              icon={<PlusOutlined />}
+              onClick={onAdd}
+              aria-label="Thêm công việc thi công"
+            />
+          )}
           <Select
             value={activeOperatingYear}
             onChange={onOperatingYearChange}
@@ -111,61 +114,39 @@ const ConstructionWorkToolbar = ({
   }
 
   return (
-    <div className="page-action-bar page-action-bar-with-year">
-      <div className="page-pill-toolbar page-pill-toolbar-left">
-        {canCreate && (
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={onAdd}
-            className="page-pill-btn page-pill-btn-add btn-ripple"
-          >
+    <ModuleActionBar
+      left={
+        canCreate && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
             Thêm công việc thi công
           </Button>
-        )}
-        <Button
-          icon={<ReloadOutlined />}
-          onClick={onRefresh}
-          className="page-pill-btn page-pill-btn-reload btn-ripple"
-        >
-          Làm mới
-        </Button>
-      </div>
-      <div className="page-pill-toolbar page-pill-toolbar-center">
-        <span style={{ fontSize: 13, color: 'rgba(0,0,0,0.65)' }}>Năm:</span>
-        <Select
-          value={activeOperatingYear}
-          onChange={onOperatingYearChange}
-          style={{ minWidth: 130 }}
-          options={yearOptions}
-        />
-      </div>
-      <div className="page-pill-toolbar page-pill-toolbar-right">
-        <Button
-          className="page-pill-btn page-pill-btn-export btn-ripple"
-          icon={<PrinterOutlined />}
-          onClick={onPrint}
-        >
-          In
-        </Button>
-        <Button
-          className="page-pill-btn page-pill-btn-export btn-ripple"
-          icon={<FileExcelOutlined />}
-          onClick={onExportExcel}
-          loading={exportLoading}
-        >
-          Xuất Excel
-        </Button>
-        <Button
-          className="page-pill-btn page-pill-btn-export btn-ripple"
-          icon={<FilePdfOutlined />}
-          onClick={onExportPDF}
-          loading={exportLoading}
-        >
-          Xuất PDF
-        </Button>
-      </div>
-    </div>
+        )
+      }
+      center={
+        <>
+          <span className="ui-toolbar-count">Năm:</span>
+          <Select
+            value={activeOperatingYear}
+            onChange={onOperatingYearChange}
+            style={{ minWidth: 130 }}
+            options={yearOptions}
+          />
+        </>
+      }
+      right={
+        <>
+          <ReloadButton onClick={() => onRefresh?.()} />
+          <ExportMenu
+            loading={exportLoading}
+            items={[
+              { key: 'excel', label: 'Xuất Excel', onClick: onExportExcel },
+              { key: 'pdf', label: 'Xuất PDF', onClick: onExportPDF },
+              { key: 'print', label: 'In', onClick: onPrint },
+            ]}
+          />
+        </>
+      }
+    />
   )
 }
 

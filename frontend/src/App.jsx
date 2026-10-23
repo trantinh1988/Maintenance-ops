@@ -1,35 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from 'react-router-dom'
-import { useEffect, lazy, Suspense } from 'react'
-import { Spin } from 'antd'
+import { useEffect, lazy } from 'react'
 import AppLayout from './components/Layout/AppLayout'
 import Login from './pages/Login'
-import Dashboard from './pages/Dashboard'
-import Buildings from './pages/Buildings'
-import BuildingDashboard from './pages/BuildingDashboard'
-import SystemDetails from './pages/SystemDetails'
-import Equipment from './pages/Equipment'
-import Reports from './pages/Reports'
-import Assignments from './pages/Assignments'
-import AssignmentsIncidentRedirect from './pages/assignments/AssignmentsIncidentRedirect'
-import ConstructionWork from './pages/ConstructionWork'
-import TasksPage from './pages/tasks/TasksPage'
-import Incidents from './pages/Incidents'
-import Repairs from './pages/Repairs'
-import Users from './pages/Users'
-import AdminUsers from './pages/AdminUsers'
-import EmployeeUsers from './pages/EmployeeUsers'
-import HRManagement from './pages/hr/HRManagement'
-import AttendancePage from './pages/hr/AttendancePage'
-import MaterialsPage from './pages/hr/MaterialsPage'
-import ResourcesPage from './pages/resources'
-import SystemConfigPage from './pages/resources/SystemConfigPage'
-import ToolsPage from './pages/tools/ToolsPage'
-// Tạm ẩn KPI — chờ phát triển sau
-// import KPIPage from './pages/hr/KPIPage'
-import Backup from './pages/Backup'
-import Log from './pages/Log'
-import SystemHost from './pages/SystemHost'
-import TelegramSettingsPage from './pages/TelegramSettingsPage'
 import { useAuthStore } from './store/authStore'
 import ProtectedRoute from './components/ProtectedRoute'
 import AdminRoute from './components/AdminRoute'
@@ -45,6 +17,32 @@ function LoginRoute() {
   return <Navigate to={safeReturnPath(location.state?.from) || getDefaultRoute(user)} replace />
 }
 
+// Mỗi trang tách thành chunk riêng — chỉ tải khi mở trang. <Suspense> đặt quanh <Outlet> trong AppLayout.
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Buildings = lazy(() => import('./pages/Buildings'))
+const BuildingDashboard = lazy(() => import('./pages/BuildingDashboard'))
+const SystemDetails = lazy(() => import('./pages/SystemDetails'))
+const Equipment = lazy(() => import('./pages/Equipment'))
+const Reports = lazy(() => import('./pages/Reports'))
+const Assignments = lazy(() => import('./pages/Assignments'))
+const AssignmentsIncidentRedirect = lazy(() => import('./pages/assignments/AssignmentsIncidentRedirect'))
+const ConstructionWork = lazy(() => import('./pages/ConstructionWork'))
+const TasksPage = lazy(() => import('./pages/tasks/TasksPage'))
+const Incidents = lazy(() => import('./pages/Incidents'))
+const Repairs = lazy(() => import('./pages/Repairs'))
+const Users = lazy(() => import('./pages/Users'))
+const AdminUsers = lazy(() => import('./pages/AdminUsers'))
+const EmployeeUsers = lazy(() => import('./pages/EmployeeUsers'))
+const HRManagement = lazy(() => import('./pages/hr/HRManagement'))
+const AttendancePage = lazy(() => import('./pages/hr/AttendancePage'))
+const MaterialsPage = lazy(() => import('./pages/hr/MaterialsPage'))
+const ResourcesPage = lazy(() => import('./pages/resources'))
+const SystemConfigPage = lazy(() => import('./pages/resources/SystemConfigPage'))
+const ToolsPage = lazy(() => import('./pages/tools/ToolsPage'))
+const Backup = lazy(() => import('./pages/Backup'))
+const Log = lazy(() => import('./pages/Log'))
+const SystemHost = lazy(() => import('./pages/SystemHost'))
+const TelegramSettingsPage = lazy(() => import('./pages/TelegramSettingsPage'))
 const Projects = lazy(() => import('./pages/Projects'))
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'))
 const Maintenance = lazy(() => import('./pages/Maintenance'))
@@ -55,12 +53,6 @@ const ConstructionOverview = lazy(() => import('./pages/constructionOverview'))
 const IncidentsRepairsOverview = lazy(() => import('./pages/incidentsRepairsOverview'))
 const MaintenanceOverview = lazy(() => import('./pages/maintenanceOverview'))
 const HrOverview = lazy(() => import('./pages/hrOverview'))
-
-const PageLoader = () => (
-  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 240 }}>
-    <Spin size="large" />
-  </div>
-)
 
 /** Legacy /repairs/revenue → /repairs?tab=revenue (giữ query). */
 function RepairRevenueRedirect() {
@@ -127,27 +119,23 @@ function App() {
           <Route
             path="maintenance/overview"
             element={
-              <Suspense fallback={<PageLoader />}>
-                <MaintenanceOverview />
-              </Suspense>
+              <MaintenanceOverview />
             }
           />
-          <Route path="maintenance" element={<Suspense fallback={<PageLoader />}><Maintenance /></Suspense>} />
-          <Route path="maintenance/projects" element={<Suspense fallback={<PageLoader />}><Maintenance /></Suspense>} />
-          <Route path="maintenance/warranty-projects" element={<Suspense fallback={<PageLoader />}><WarrantyProjects /></Suspense>} />
+          <Route path="maintenance" element={<Maintenance />} />
+          <Route path="maintenance/projects" element={<Maintenance />} />
+          <Route path="maintenance/warranty-projects" element={<WarrantyProjects />} />
           <Route path="maintenance/execution" element={<Navigate to="/maintenance" replace />} />
-          <Route path="maintenance/history" element={<Suspense fallback={<PageLoader />}><MaintenanceHistory /></Suspense>} />
-          <Route path="maintenance/history/:id" element={<Suspense fallback={<PageLoader />}><MaintenanceHistory /></Suspense>} />
-          <Route path="maintenance/reports" element={<Suspense fallback={<PageLoader />}><MaintenanceReports /></Suspense>} />
+          <Route path="maintenance/history" element={<MaintenanceHistory />} />
+          <Route path="maintenance/history/:id" element={<MaintenanceHistory />} />
+          <Route path="maintenance/reports" element={<MaintenanceReports />} />
           <Route path="maintenance/plans" element={<Navigate to="/maintenance" replace />} />
           
           {/* Sự cố - Sửa chữa: Tổng quan + list */}
           <Route
             path="incidents-repairs/overview"
             element={
-              <Suspense fallback={<PageLoader />}>
-                <IncidentsRepairsOverview />
-              </Suspense>
+              <IncidentsRepairsOverview />
             }
           />
           <Route
@@ -175,9 +163,7 @@ function App() {
             path="hr/overview"
             element={
               <AdminRoute>
-                <Suspense fallback={<PageLoader />}>
-                  <HrOverview />
-                </Suspense>
+                <HrOverview />
               </AdminRoute>
             }
           />
@@ -222,9 +208,7 @@ function App() {
           <Route
             path="construction-mgmt/overview"
             element={
-              <Suspense fallback={<PageLoader />}>
-                <ConstructionOverview />
-              </Suspense>
+              <ConstructionOverview />
             }
           />
           <Route
@@ -234,17 +218,13 @@ function App() {
           <Route
             path="projects"
             element={
-              <Suspense fallback={<PageLoader />}>
-                <Projects />
-              </Suspense>
+              <Projects />
             }
           />
           <Route
             path="projects/:id"
             element={
-              <Suspense fallback={<PageLoader />}>
-                <ProjectDetail />
-              </Suspense>
+              <ProjectDetail />
             }
           />
 

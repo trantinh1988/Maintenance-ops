@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { 
-  Card, 
-  Button, 
-  Space, 
-  Tag, 
+import {
+  Card,
+  Button,
+  Space,
+  Tag,
   Drawer,
-  Form, 
-  Input, 
-  Select, 
-  InputNumber, 
+  Form,
+  Input,
+  Select,
+  InputNumber,
   message,
   Row,
   Col,
@@ -21,22 +21,19 @@ import {
   Table,
   Pagination,
 } from 'antd'
-import { 
-  PlusOutlined, 
-  EditOutlined, 
+import {
+  PlusOutlined,
+  EditOutlined,
   DeleteOutlined,
   ToolOutlined,
   FilterOutlined,
-  ReloadOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
   WarningOutlined,
-  FileExcelOutlined,
-  FilePdfOutlined,
-  PrinterOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData } from '../utils/api'
 import { findCategoryForBuilding, findZoneForBuilding, getCategories, getZones, getZonesByCategory, getBuildingsByZone, getBuildingsByCategory } from './Maintenance/utils'
+import { BulkBar, ExportMenu, ReloadButton, RowActions, StatusTag } from '../components/ui'
 import { useModulePermission } from '../hooks/useModulePermission'
 import { useAuthStore } from '../store/authStore'
 import { isAdminRole } from '../utils/permissions'
@@ -1059,85 +1056,52 @@ const Equipment = () => {
       key: 'status',
       width: 120,
       render: (status) => (
-        <Tag color={status === 'active' ? 'success' : status === 'error' ? 'error' : 'default'}>
+        <StatusTag tone={status === 'active' ? 'success' : status === 'error' ? 'danger' : 'neutral'}>
           {getStatusLabel(status)}
-        </Tag>
+        </StatusTag>
       ),
     },
     {
       title: 'Thao tác',
       key: 'action',
       fixed: 'right',
-      width: 80,
+      width: 72,
+      align: 'right',
       render: (_, record) => (
-        <Space>
-          {canEdit && (
-            <Tooltip title="Sửa">
-              <Button
-                type="link"
-                icon={<EditOutlined />}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  handleEdit(record)
-                }}
-              />
-            </Tooltip>
-          )}
-        </Space>
+        <RowActions
+          actions={[
+            { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => handleEdit(record) },
+          ]}
+        />
       ),
     },
   ]
 
+  const exportScope = selectedRowKeys.length > 0 ? `${selectedRowKeys.length} thiết bị đã chọn` : 'theo bộ lọc'
   const tabBarExtraContent = {
+    // Nút chính bên trái (trước các tab), tiện ích bên phải — cùng quy ước toàn app
     left:
-      activeTab === 'system' && canManageSystemTypes ? (
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={handleCreateSystemType}
-          className="equipment-tab-bar-btn equipment-tab-add-btn equipment-tab-btn equipment-tab-btn-add-system btn-ripple"
-        >
+      activeTab === 'category' && canCreate && !isMobile ? (
+        <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate} style={{ marginRight: 12 }}>
+          Thêm thiết bị
+        </Button>
+      ) : activeTab === 'system' && canManageSystemTypes && !isMobile ? (
+        <Button type="primary" icon={<PlusOutlined />} onClick={handleCreateSystemType} style={{ marginRight: 12 }}>
           Thêm hệ thống
         </Button>
       ) : null,
     right: (
       <Space size="small">
-        <Button
-          icon={<ReloadOutlined />}
-          onClick={() => { fetchEquipment(true); fetchStats() }}
-          size="small"
-          title="Làm mới"
-        />
+        <ReloadButton onClick={() => { fetchEquipment(true); fetchStats() }} />
         {activeTab === 'category' && (
-          <>
-            <Button
-              icon={<PrinterOutlined />}
-              onClick={handlePrint}
-              loading={exportLoading}
-              title={selectedRowKeys.length > 0 ? `In ${selectedRowKeys.length} thiết bị đã chọn` : 'In theo bộ lọc hiện tại'}
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-            >
-              In
-            </Button>
-            <Button
-              icon={<FileExcelOutlined />}
-              onClick={handleExportExcel}
-              loading={exportLoading}
-              title={selectedRowKeys.length > 0 ? `Xuất Excel ${selectedRowKeys.length} thiết bị đã chọn` : 'Xuất Excel theo bộ lọc hiện tại'}
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-            >
-              Xuất Excel
-            </Button>
-            <Button
-              icon={<FilePdfOutlined />}
-              onClick={handleExportPDF}
-              loading={exportLoading}
-              title={selectedRowKeys.length > 0 ? `Xuất PDF ${selectedRowKeys.length} thiết bị đã chọn` : 'Xuất PDF theo bộ lọc hiện tại (Lưu dưới dạng PDF)'}
-              className="page-pill-btn page-pill-btn-export btn-ripple"
-            >
-              Xuất PDF
-            </Button>
-          </>
+          <ExportMenu
+            loading={exportLoading}
+            items={[
+              { key: 'excel', label: `Xuất Excel (${exportScope})`, onClick: handleExportExcel },
+              { key: 'pdf', label: `Xuất PDF (${exportScope})`, onClick: handleExportPDF },
+              { key: 'print', label: `In (${exportScope})`, onClick: handlePrint },
+            ]}
+          />
         )}
       </Space>
     ),
@@ -1160,41 +1124,13 @@ const Equipment = () => {
   return (
     <div style={{ background: 'transparent', minHeight: '100%' }}>
       {/* Tabs */}
-      <Card
-        className="fade-in glass"
-        style={{
-          borderRadius: 16,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-        }}
-      >
+      <Card className="fade-in">
         <Tabs
           className="equipment-tabs equipment-page-tabs"
           activeKey={activeTab}
-          onChange={(key) => {
-            if (key === 'add') {
-              handleCreate()
-            } else if (key === 'filter') {
-              setActiveTab('category')
-              if (isMobile) setFilterOpen(true)
-              else setFilterVisible((v) => !v)
-            } else {
-              setActiveTab(key)
-            }
-          }}
+          onChange={setActiveTab}
           tabBarExtraContent={tabBarExtraContent}
           items={[
-            ...(canCreate && !isMobile
-              ? [{
-                  key: 'add',
-                  label: (
-                    <div className="equipment-tab-btn equipment-tab-btn-add btn-ripple">
-                      <PlusOutlined />
-                      <span>Thêm thiết bị</span>
-                    </div>
-                  ),
-                  children: <></>,
-                }]
-              : []),
             {
               key: 'category',
               label: (
@@ -1233,9 +1169,8 @@ const Equipment = () => {
                     </div>
                   </div>
 
-                  {canDelete && selectedRowKeys.length > 0 && (
-                    <div className="mnt-m-bulk-bar">
-                      <span>Đã chọn {selectedRowKeys.length}</span>
+                  {canDelete && (
+                    <BulkBar count={selectedRowKeys.length} onClear={() => setSelectedRowKeys([])}>
                       <Popconfirm
                         title="Xác nhận xóa"
                         description={`Xóa ${selectedRowKeys.length} thiết bị đã chọn?`}
@@ -1247,7 +1182,7 @@ const Equipment = () => {
                           Xóa
                         </Button>
                       </Popconfirm>
-                    </div>
+                    </BulkBar>
                   )}
 
                   <EquipmentStatsStrip items={statsStripItems} onChipClick={handleStatsCardClick} />
@@ -1370,11 +1305,22 @@ const Equipment = () => {
                     onToggleFilter={() => setFilterVisible((v) => !v)}
                     activeFilterCount={activeFilterCount}
                     onResetFilters={handleResetFilters}
-                    selectedCount={selectedRowKeys.length}
-                    canDelete={canDelete}
-                    onDeleteSelected={handleDeleteSelected}
-                    deleteLoading={loading}
                   />
+
+                  {canDelete && (
+                    <BulkBar count={selectedRowKeys.length} onClear={() => setSelectedRowKeys([])}>
+                      <Popconfirm
+                        title={`Xóa ${selectedRowKeys.length} thiết bị đã chọn?`}
+                        onConfirm={handleDeleteSelected}
+                        okText="Xóa"
+                        okButtonProps={{ danger: true }}
+                      >
+                        <Button danger size="small" icon={<DeleteOutlined />} loading={loading}>
+                          Xóa
+                        </Button>
+                      </Popconfirm>
+                    </BulkBar>
+                  )}
 
                   <EquipmentFilterPanel
                     visible={filterVisible}
@@ -1568,21 +1514,6 @@ const Equipment = () => {
                 </div>
               ),
             },
-            ...(!isMobile
-              ? [{
-                  key: 'filter',
-                  label: (
-                    <div className={`equipment-tab-btn equipment-tab-btn-filter btn-ripple${filterVisible ? ' equipment-tab-btn-filter-active' : ''}`}>
-                      <FilterOutlined />
-                      <span>Bộ lọc</span>
-                      {activeFilterCount > 0 && (
-                        <Badge count={activeFilterCount} size="small" offset={[4, -2]} />
-                      )}
-                    </div>
-                  ),
-                  children: <></>,
-                }]
-              : []),
           ]}
         />
       </Card>
@@ -1600,7 +1531,7 @@ const Equipment = () => {
         className="mnt-form-drawer"
         title={
           <Space>
-            <ToolOutlined style={{ color: '#667eea' }} />
+            <ToolOutlined style={{ color: '#1677ff' }} />
             <span>{editingEquipment ? 'Sửa thiết bị' : 'Thêm thiết bị mới'}</span>
           </Space>
         }

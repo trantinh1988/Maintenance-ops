@@ -16,9 +16,9 @@ const RepairsListCard = ({ items = [], loading, onItemClick }) => {
       className="dashboard-list-card fade-in"
       title={
         <Space>
-          <ToolOutlined style={{ color: '#1890ff' }} />
+          <ToolOutlined style={{ color: '#1677ff' }} />
           <span>Danh sách sửa chữa</span>
-          <Badge count={items.length} style={{ backgroundColor: '#1890ff' }} />
+          <Badge count={items.length} style={{ backgroundColor: '#1677ff' }} />
         </Space>
       }
       extra={
@@ -52,8 +52,8 @@ const RepairsListCard = ({ items = [], loading, onItemClick }) => {
               <List.Item
                 className="dashboard-list-item"
                 style={{
-                  borderLeft: '4px solid #1890ff',
-                  background: 'linear-gradient(90deg, #1890ff08 0%, #fff 100%)',
+                  borderLeft: '4px solid #1677ff',
+                  background: 'linear-gradient(90deg, #1677ff08 0%, #fff 100%)',
                 }}
                 onClick={() => onItemClick?.(item.id)}
               >
