@@ -41,6 +41,21 @@ JOBS = {
         'worker': 'backup-cron, plan-cache-warmer',
         'runnable': True,
     },
+    'drive_sync': {
+        'label': 'Đẩy backup lên Google Drive',
+        'command': 'sync_backups_to_drive',
+        'interval': 60,
+        'worker': 'backup-cron',
+        'runnable': True,
+    },
+    'restore_check': {
+        'label': 'Kiểm tra bản backup khôi phục được',
+        'command': 'backup_restore_check',
+        'interval': 86400,
+        'worker': 'backup-cron',
+        'runnable': True,
+        'note': 'Mỗi ngày một lần',
+    },
     'plan_warm': {
         'label': 'Nạp cache Kế hoạch bảo trì',
         'command': 'warm_from_schedules',

@@ -261,7 +261,7 @@ Theo dõi các job chạy định kỳ và báo sự cố qua bot Telegram cho n
 | Thành phần | File |
 |-----------|------|
 | Model | `JobRun` (mỗi lần chạy: job, status ok/failed/running, trigger schedule/manual, thời lượng, detail; giữ 500 lần gần nhất mỗi job), `SystemAlertState` (một dòng mỗi loại sự cố: active, lần báo cuối). Migration `0172_job_runs_system_alerts.py` |
-| Ghi nhật ký | `services/job_runs.py`: `JOBS` (backup, telegram_tick, system_watch, plan_warm), `record_job()`, `job_summaries()`, `start_manual_run()` (thread nền, gọi command với `--trigger manual`) |
+| Ghi nhật ký | `services/job_runs.py`: `JOBS` (backup, telegram_tick, system_watch, drive_sync, restore_check, plan_warm), `record_job()`, `job_summaries()`, `start_manual_run()` (thread nền, gọi command với `--trigger manual`) |
 | Cảnh báo | `services/system_alerts.py`: `evaluate()` (các quy tắc) → `run_watch()` (so với `SystemAlertState`, gửi mới, nhắc lại sau 6 giờ, báo "Đã ổn"; khóa `select_for_update` dòng TelegramSettings để hai worker không gửi trùng) |
 | Command | `system_watch` chạy mỗi vòng ở **cả** `backup-cron` và `plan-cache-warmer`, để hai worker canh nhau |
 | API | `GET /api/system/jobs/` (tóm tắt + cảnh báo đang mở), `GET /api/system/jobs/<job>/runs/`, `POST /api/system/jobs/<job>/run/` (409 nếu đang chạy, 400 với `backup`) — quyền `IsAdminOrManager` |
@@ -275,9 +275,30 @@ Các quy tắc cảnh báo hiện có:
 - job không chạy quá `max(30 phút, 5 × interval)`;
 - job lỗi 3 lần liên tiếp;
 - ổ chứa `MEDIA_ROOT` vượt ngưỡng `alert_disk_percent`;
-- Redis không đọc/ghi được.
+- Redis không đọc/ghi được;
+- Google Drive: lỗi kết nối, bản backup đẩy lỗi đủ 3 lần, bản mới nhất quá 2 giờ chưa lên Drive;
+- kiểm tra khôi phục hằng ngày (`restore_check`) thất bại.
 
 Thêm một quy tắc: viết hàm trả về `_problem(key, title, message)` rồi gọi nó trong `evaluate()`. `key` phải ổn định để chống gửi lặp.
+
+### 3.14 Backup lên Google Drive
+
+Đẩy mỗi bản backup lên một thư mục trong **Shared Drive** (Google Workspace) bằng **service account**, và kiểm tra hằng ngày rằng bản mới nhất khôi phục được. Hướng dẫn cài đặt cho người dùng: [docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md](./docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md).
+
+| Thành phần | File |
+|-----------|------|
+| Model | `BackupDriveSettings` (singleton pk=1; `credentials` = khóa JSON service account **mã hóa** bằng `secret_box`, không bao giờ trả ra API), `Backup.drive_*` (status ''/pending/uploaded/failed/removed, file id, số lần thử, lỗi). Migration `0174_backup_google_drive.py` |
+| Service | `services/gdrive_backup.py`: ký JWT RS256 bằng `cryptography`, gọi Drive REST v3 qua `urllib` (không dùng thư viện Google); upload resumable 8 MB/khúc; `sync()` đẩy bản chưa lên, thử lại tối đa 3 lần cách 30 phút; `prune()` giữ `keep_count` bản do app tạo (đánh dấu `appProperties`), phần thừa vào thùng rác; `download_to_server()` tải về `media/backups` (chỉ nhận tên `backup_*.zip` trong đúng thư mục) |
+| Kiểm tra khôi phục | `services/backup_verify.py`: mở zip + `testzip()`, `database.sql` qua `_validate_sql_dump`, đủ bảng cốt lõi (`users`, `buildings`, `incidents`, `projects`), còn bản sao trên Drive |
+| Command | `sync_backups_to_drive` (mỗi phút), `backup_restore_check` (gọi mỗi phút, tự chạy 20 giờ/lần) — cả hai trong vòng `backup-cron` |
+| API (chỉ admin, `IsAdminUser`) | `GET/PUT /api/backup-drive/` · `POST …/check/` · `POST …/sync/` · `POST …/upload/<backup_id>/` · `GET …/files/` · `POST …/files/<file_id>/download/` |
+| UI | Trang Backup: `pages/backup/components/DriveBackupCard.jsx` (cấu hình, kiểm tra, đồng bộ), `DriveFilesDrawer.jsx` (bản trên Drive, tải về máy chủ), cột **Google Drive** + thao tác **Đẩy lên Drive** trong bảng và danh sách mobile |
+| Test | `app/tests/test_gdrive_backup.py` (mock `_call`/`access_token`, không gọi Google thật) |
+
+Lưu ý:
+- Service account không có dung lượng My Drive → thư mục **bắt buộc** nằm trong Shared Drive; `check_connection` chặn My Drive.
+- Đổi `SECRET_KEY` thì khóa service account (và token Telegram) không giải mã được nữa → phải nạp lại file khóa.
+- Bản backup chỉ chứa database, **không** chứa `media/` (ảnh, PDF).
 
 ---
 

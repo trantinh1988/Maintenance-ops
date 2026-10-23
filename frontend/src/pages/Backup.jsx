@@ -21,7 +21,7 @@ import {
   Checkbox,
   TimePicker,
 } from 'antd'
-import { StatCards } from '../components/ui'
+import { RowActions, StatCards, StatusTag } from '../components/ui'
 import {
   DatabaseOutlined,
   DownloadOutlined,
@@ -35,6 +35,7 @@ import {
   ScheduleOutlined,
   SaveOutlined,
   ReloadOutlined,
+  CloudSyncOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getResponseObject } from '../utils/api'
 import dayjs from 'dayjs'
@@ -42,6 +43,8 @@ import customParseFormat from 'dayjs/plugin/customParseFormat'
 import { useModulePermission } from '../hooks/useModulePermission'
 import useIsMobile from '../hooks/useIsMobile'
 import BackupMobileList from './backup/components/mobile/BackupMobileList'
+import DriveBackupCard from './backup/components/DriveBackupCard'
+import DriveFilesDrawer from './backup/components/DriveFilesDrawer'
 import './Maintenance/maintenance.css'
 
 dayjs.extend(customParseFormat)
@@ -78,9 +81,25 @@ const getBackupDescriptionLabel = (record) => {
   return 'Manual backup'
 }
 
+/** Trạng thái bản backup → tông màu theo ý nghĩa */
+const BACKUP_STATUS = {
+  completed: { tone: 'success', text: 'Hoàn thành' },
+  in_progress: { tone: 'info', text: 'Đang xử lý' },
+  failed: { tone: 'danger', text: 'Thất bại' },
+}
+
+/** Trạng thái bản sao trên Google Drive */
+const DRIVE_STATUS = {
+  '': { tone: 'neutral', text: 'Chưa đẩy' },
+  pending: { tone: 'warning', text: 'Chờ đẩy' },
+  uploaded: { tone: 'success', text: 'Đã lên Drive' },
+  failed: { tone: 'danger', text: 'Lỗi đẩy' },
+  removed: { tone: 'neutral', text: 'Đã dọn trên Drive' },
+}
+
 const RESTORE_CONFIRM = (
   <div>
-    <p style={{ marginBottom: 8, fontWeight: 'bold', color: '#ff4d4f' }}>
+    <p style={{ marginBottom: 8, fontWeight: 'bold', color: 'var(--app-danger)' }}>
       ⚠️ Cảnh báo: Hành động này sẽ thay thế toàn bộ dữ liệu hiện tại!
     </p>
     <p style={{ marginBottom: 4 }}>• Dữ liệu hiện tại sẽ bị ghi đè</p>
@@ -108,6 +127,8 @@ const Backup = () => {
   const [autoSettingsLoading, setAutoSettingsLoading] = useState(false)
   const [autoSettingsSaving, setAutoSettingsSaving] = useState(false)
   const [autoForm] = Form.useForm()
+  const [driveSettings, setDriveSettings] = useState(null)
+  const [driveFilesOpen, setDriveFilesOpen] = useState(false)
 
   // Guard: tránh gọi fetchBackups() đồng thời nhiều lần (gây spam API)
   const fetchingRef = useRef(false)
@@ -390,13 +411,29 @@ const Backup = () => {
   }
 
   const getStatusTag = (status) => {
-    const statusMap = {
-      completed: { color: 'success', text: 'Hoàn thành' },
-      in_progress: { color: 'processing', text: 'Đang xử lý' },
-      failed: { color: 'error', text: 'Thất bại' },
+    const meta = BACKUP_STATUS[status] || { tone: 'neutral', text: status }
+    return <StatusTag tone={meta.tone}>{meta.text}</StatusTag>
+  }
+
+  const getDriveTag = (record) => {
+    const meta = DRIVE_STATUS[record.drive_status || ''] || DRIVE_STATUS['']
+    const tag = <StatusTag tone={meta.tone}>{meta.text}</StatusTag>
+    const hint = record.drive_status === 'failed'
+      ? record.drive_error
+      : record.drive_uploaded_at ? `Lên Drive lúc ${dayjs(record.drive_uploaded_at).format('HH:mm DD/MM/YYYY')}` : ''
+    return hint ? <Tooltip title={hint}>{tag}</Tooltip> : tag
+  }
+
+  const driveReady = Boolean(driveSettings?.is_active && driveSettings?.last_check_ok)
+
+  const handleDriveUpload = async (backupId) => {
+    try {
+      const response = await api.post(`/backup-drive/upload/${backupId}/`)
+      message.success(response?.data?.detail || 'Đang đẩy lên Google Drive')
+      setTimeout(fetchBackups, 5000)
+    } catch (error) {
+      message.error(error?.response?.data?.detail || 'Không đẩy được lên Google Drive')
     }
-    const statusInfo = statusMap[status] || { color: 'default', text: status }
-    return <Tag color={statusInfo.color}>{statusInfo.text}</Tag>
   }
 
   const getStats = () => {
@@ -425,7 +462,7 @@ const Backup = () => {
       key: 'filename',
       render: (text, record) => (
         <Space>
-          <FileZipOutlined style={{ color: '#1677ff' }} />
+          <FileZipOutlined />
           <span>{text || `backup_${record.id}.zip`}</span>
         </Space>
       ),
@@ -454,6 +491,12 @@ const Backup = () => {
       render: (status) => getStatusTag(status),
     },
     {
+      title: 'Google Drive',
+      key: 'drive',
+      width: 140,
+      render: (_, record) => (record.id && record.status === 'completed' ? getDriveTag(record) : '—'),
+    },
+    {
       title: 'Mô tả',
       dataIndex: 'description',
       key: 'description',
@@ -463,67 +506,47 @@ const Backup = () => {
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 200,
-      render: (_, record) => (
-        <Space size="small">
-          <Tooltip title="Chi tiết">
-            <Button
-              type="link"
-              icon={<HistoryOutlined />}
-              onClick={() => handleViewDetail(record.id)}
-              size="small"
-            />
-          </Tooltip>
-          {record.status === 'completed' && (
-            <>
-              <Tooltip title="Tải xuống">
-                <Button
-                  type="link"
-                  icon={<DownloadOutlined />}
-                  onClick={() => handleDownload(record.id, record.filename)}
-                  size="small"
-                />
-              </Tooltip>
-              <Popconfirm
-                title="Xác nhận khôi phục dữ liệu"
-                description={RESTORE_CONFIRM}
-                onConfirm={() => handleRestore(record.id)}
-                okText="Khôi phục"
-                cancelText="Hủy"
-                okButtonProps={{ danger: true }}
-                width={400}
-              >
-                <Tooltip title="Khôi phục">
-                  <Button
-                    type="link"
-                    icon={<CloudUploadOutlined />}
-                    loading={restoring}
-                    size="small"
-                    danger
-                  />
-                </Tooltip>
-              </Popconfirm>
-            </>
-          )}
-          {canDelete && (
-            <Popconfirm
-              title="Bạn có chắc chắn muốn xóa backup này?"
-              onConfirm={() => handleDelete(record.id)}
-              okText="Xóa"
-              cancelText="Hủy"
-            >
-              <Tooltip title="Xóa">
-                <Button
-                  type="link"
-                  danger
-                  icon={<DeleteOutlined />}
-                  size="small"
-                />
-              </Tooltip>
-            </Popconfirm>
-          )}
-        </Space>
-      ),
+      width: 140,
+      align: 'center',
+      render: (_, record) => {
+        const completed = record.status === 'completed'
+        return (
+          <RowActions
+            actions={[
+              { key: 'detail', label: 'Chi tiết', icon: <HistoryOutlined />, hidden: !record.id, onClick: () => handleViewDetail(record.id) },
+              { key: 'download', label: 'Tải xuống', icon: <DownloadOutlined />, hidden: !completed || !record.id, onClick: () => handleDownload(record.id, record.filename) },
+              {
+                key: 'drive',
+                label: 'Đẩy lên Drive',
+                icon: <CloudSyncOutlined />,
+                hidden: !completed || !record.id || !driveReady || record.drive_status === 'uploaded',
+                onClick: () => handleDriveUpload(record.id),
+              },
+              {
+                key: 'restore',
+                label: 'Khôi phục',
+                icon: <CloudUploadOutlined />,
+                danger: true,
+                hidden: !completed || !record.id,
+                disabled: restoring,
+                confirm: 'Xác nhận khôi phục dữ liệu',
+                description: RESTORE_CONFIRM,
+                okText: 'Khôi phục',
+                onClick: () => handleRestore(record.id),
+              },
+              {
+                key: 'delete',
+                label: 'Xóa',
+                icon: <DeleteOutlined />,
+                danger: true,
+                hidden: !canDelete || !record.id,
+                confirm: 'Bạn có chắc chắn muốn xóa backup này?',
+                onClick: () => handleDelete(record.id),
+              },
+            ]}
+          />
+        )
+      },
     },
   ]
 
@@ -614,7 +637,7 @@ const Backup = () => {
         message="Lưu ý quan trọng"
         description={
           <div>
-            <p style={{ marginBottom: 8, fontWeight: 'bold', color: '#ff4d4f' }}>
+            <p style={{ marginBottom: 8, fontWeight: 'bold', color: 'var(--app-danger)' }}>
               ⚠️ Cảnh báo: Hành động này sẽ thay thế toàn bộ dữ liệu hiện tại!
             </p>
             <p style={{ marginBottom: 4 }}>• Dữ liệu hiện tại sẽ bị ghi đè</p>
@@ -790,7 +813,7 @@ const Backup = () => {
         loading={autoSettingsLoading}
         title={
           <Space size="middle" wrap>
-            <ScheduleOutlined style={{ color: '#722ed1' }} />
+            <ScheduleOutlined />
             <span style={{ fontWeight: 600 }}>Backup tự động</span>
             {autoSettings?.is_active ? (
               <Badge status="processing" text="Đang bật" />
@@ -879,16 +902,22 @@ const Backup = () => {
         <Alert
           type="info"
           showIcon
-          message="Hệ thống chỉ giữ tối đa 5 file backup gần nhất (auto và manual gộp chung). File cũ hơn sẽ bị xóa tự động."
+          message="Máy chủ chỉ giữ tối đa 5 file backup gần nhất (auto và manual gộp chung), file cũ hơn tự xóa. Bật Google Drive bên dưới để giữ bản sao lâu hơn ngoài máy chủ."
         />
       </Card>
+
+      <DriveBackupCard
+        onOpenFiles={() => setDriveFilesOpen(true)}
+        onSynced={fetchBackups}
+        onSettingsChange={setDriveSettings}
+      />
 
       <Card
         className="fade-in glass"
         style={cardStyle}
         title={
           <Space>
-            <FileZipOutlined style={{ color: '#1677ff' }} />
+            <FileZipOutlined />
             <span style={{ fontWeight: 600 }}>Danh sách backup</span>
           </Space>
         }
@@ -904,6 +933,8 @@ const Backup = () => {
             onDownload={handleDownload}
             onRestore={handleRestore}
             onDelete={handleDelete}
+            driveReady={driveReady}
+            onDriveUpload={handleDriveUpload}
           />
         ) : (
           <Table
@@ -965,6 +996,11 @@ const Backup = () => {
           {uploadFormContent}
         </Modal>
       )}
+      <DriveFilesDrawer
+        open={driveFilesOpen}
+        onClose={() => setDriveFilesOpen(false)}
+        onDownloaded={fetchBackups}
+      />
     </div>
   )
 }

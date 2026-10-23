@@ -27,6 +27,8 @@ COOLDOWN = timedelta(hours=6)
 RETRY_FAILED = timedelta(minutes=30)
 # Số bản backup thành công gần nhất được kiểm tra file còn trên đĩa.
 MISSING_FILE_CHECK = 5
+# Bản backup mới nhất chưa lên Google Drive sau khoảng này thì cảnh báo.
+DRIVE_LAG = timedelta(hours=2)
 BACKUP_GRACE = timedelta(hours=2)
 
 
@@ -76,6 +78,57 @@ def _backup_problems(now):
             'Không thể khôi phục từ các bản này.',
         ))
     return problems
+
+
+def _drive_problems(now):
+    from app.services import gdrive_backup
+
+    row = gdrive_backup.get_settings()
+    if not row.is_active:
+        return []
+    problems = []
+    if not row.last_check_ok and row.last_error:
+        problems.append(_problem('drive_connection', 'Google Drive lỗi kết nối', row.last_error[:300]))
+    # Bản mất file đã có cảnh báo "Mất file backup" riêng, không báo trùng ở đây.
+    gave_up = [
+        backup for backup in Backup.objects.filter(
+            status='completed',
+            drive_status=Backup.DRIVE_FAILED,
+            drive_attempts__gte=gdrive_backup.MAX_ATTEMPTS,
+        ).order_by('-created_at')[:10]
+        if backup.file_path and os.path.isfile(backup.file_path)
+    ][:5]
+    if gave_up:
+        names = ', '.join(backup.filename or f'#{backup.id}' for backup in gave_up)
+        problems.append(_problem(
+            'drive_upload_failed',
+            'Không đẩy được lên Google Drive',
+            f'{names} — đã thử {gdrive_backup.MAX_ATTEMPTS} lần. Lỗi: {gave_up[0].drive_error[:200]}',
+        ))
+    newest = Backup.objects.filter(status='completed').order_by('-created_at').first()
+    if (
+        newest is not None
+        and newest.created_at < now - DRIVE_LAG
+        and newest.drive_status not in (Backup.DRIVE_UPLOADED, Backup.DRIVE_FAILED)
+    ):
+        problems.append(_problem(
+            'drive_lagging',
+            'Bản backup chưa lên Google Drive',
+            f'Bản {newest.filename or f"#{newest.id}"} tạo lúc {_fmt(newest.created_at)} vẫn chưa có trên Drive. '
+            'Kiểm tra tác vụ "Đẩy backup lên Google Drive".',
+        ))
+    return problems
+
+
+def _restore_check_problems():
+    last = JobRun.objects.filter(job='restore_check').exclude(status=JobRun.STATUS_RUNNING).first()
+    if last is None or last.status != JobRun.STATUS_FAILED:
+        return []
+    return [_problem(
+        'restore_check_failed',
+        'Bản backup mới nhất không khôi phục được',
+        f'Kiểm tra lúc {_fmt(last.started_at)}: {last.detail[:300]}',
+    )]
 
 
 def _job_problems(now):
@@ -147,6 +200,8 @@ def evaluate(row, now=None):
     problems = []
     for check in (
         lambda: _backup_problems(now),
+        lambda: _drive_problems(now),
+        _restore_check_problems,
         lambda: _job_problems(now),
         lambda: _disk_problems(row),
         _redis_problems,

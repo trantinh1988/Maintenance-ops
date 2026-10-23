@@ -148,6 +148,8 @@ services:
         while true; do
           echo \"[$$(date -Iseconds)] run_scheduled_backups\" &&
           python manage.py run_scheduled_backups || echo 'run_scheduled_backups failed, will retry' &&
+          python manage.py sync_backups_to_drive || echo 'sync_backups_to_drive failed, will retry' &&
+          python manage.py backup_restore_check || echo 'backup_restore_check failed, will retry' &&
           echo \"[$$(date -Iseconds)] telegram_tick\" &&
           python manage.py telegram_tick || echo 'telegram_tick failed, will retry' &&
           python manage.py system_watch || echo 'system_watch failed, will retry' &&

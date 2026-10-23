@@ -27,6 +27,14 @@ from .views import (
     ActivityLogViewSet,
 )
 from .backup_views import BackupViewSet
+from .backup_drive_views import (
+    DriveCheckView,
+    DriveDownloadView,
+    DriveFilesView,
+    DriveSettingsView,
+    DriveSyncView,
+    DriveUploadView,
+)
 from .host_status_views import HostStatusView, JobListView, JobRunNowView, JobRunsView
 from .telegram_views import (
     TelegramAlertTestView,
@@ -254,6 +262,16 @@ urlpatterns = [
     ),
     path('hr/overview/', HROverviewView.as_view(), name='hr-overview'),
     path('system/host/', HostStatusView.as_view(), name='system-host'),
+    path('backup-drive/', DriveSettingsView.as_view(), name='backup-drive'),
+    path('backup-drive/check/', DriveCheckView.as_view(), name='backup-drive-check'),
+    path('backup-drive/sync/', DriveSyncView.as_view(), name='backup-drive-sync'),
+    path('backup-drive/upload/<int:backup_id>/', DriveUploadView.as_view(), name='backup-drive-upload'),
+    path('backup-drive/files/', DriveFilesView.as_view(), name='backup-drive-files'),
+    path(
+        'backup-drive/files/<str:file_id>/download/',
+        DriveDownloadView.as_view(),
+        name='backup-drive-download',
+    ),
     path('system/jobs/', JobListView.as_view(), name='system-jobs'),
     path('system/jobs/<str:job>/runs/', JobRunsView.as_view(), name='system-job-runs'),
     path('system/jobs/<str:job>/run/', JobRunNowView.as_view(), name='system-job-run'),

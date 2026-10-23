@@ -2968,6 +2968,23 @@ class Backup(models.Model):
         related_name='backups',
         help_text='Lịch backup tạo bản ghi này (null = backup thủ công)',
     )
+    DRIVE_PENDING = 'pending'
+    DRIVE_UPLOADED = 'uploaded'
+    DRIVE_FAILED = 'failed'
+    DRIVE_REMOVED = 'removed'
+    DRIVE_STATUS_CHOICES = [
+        ('', 'Chưa đẩy'),
+        (DRIVE_PENDING, 'Chờ đẩy'),
+        (DRIVE_UPLOADED, 'Đã lên Drive'),
+        (DRIVE_FAILED, 'Lỗi đẩy'),
+        (DRIVE_REMOVED, 'Đã xóa trên Drive'),
+    ]
+    drive_status = models.CharField(max_length=20, blank=True, default='', choices=DRIVE_STATUS_CHOICES, db_index=True)
+    drive_file_id = models.CharField(max_length=128, blank=True, default='')
+    drive_uploaded_at = models.DateTimeField(null=True, blank=True)
+    drive_attempts = models.PositiveSmallIntegerField(default=0)
+    drive_last_attempt_at = models.DateTimeField(null=True, blank=True)
+    drive_error = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -3920,3 +3937,26 @@ class SystemAlertState(models.Model):
 
     def __str__(self):
         return f'{self.key} {"active" if self.active else "ok"}'
+
+
+# =====================================================
+# BACKUP GOOGLE DRIVE – Đẩy bản backup lên Shared Drive bằng service account
+# =====================================================
+class BackupDriveSettings(models.Model):
+    is_active = models.BooleanField(default=False, help_text='Tự đẩy bản backup mới lên Google Drive')
+    credentials = models.TextField(blank=True, default='', help_text='Khóa JSON service account (đã mã hóa)')
+    service_account_email = models.CharField(max_length=255, blank=True, default='')
+    folder_id = models.CharField(max_length=128, blank=True, default='', help_text='ID thư mục trong Shared Drive')
+    folder_name = models.CharField(max_length=255, blank=True, default='')
+    drive_id = models.CharField(max_length=128, blank=True, default='', help_text='ID Shared Drive chứa thư mục')
+    keep_count = models.PositiveSmallIntegerField(default=30, help_text='Số bản giữ lại trên Drive')
+    last_check_at = models.DateTimeField(null=True, blank=True)
+    last_check_ok = models.BooleanField(default=False)
+    last_error = models.TextField(blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'backup_drive_settings'
+
+    def __str__(self):
+        return 'Google Drive'

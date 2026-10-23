@@ -152,7 +152,7 @@ MODULE_SPECS = [
     {'key': 'users_admin', 'label': 'Quản trị viên', 'group': 'Hệ thống', 'tables': ['roles']},
     {
         'key': 'system_backup', 'label': 'Backup', 'group': 'Hệ thống',
-        'tables': ['backups', 'backup_schedules'],
+        'tables': ['backups', 'backup_schedules', 'backup_drive_settings'],
     },
     {
         'key': 'system_log', 'label': 'Log', 'group': 'Hệ thống',

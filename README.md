@@ -509,6 +509,9 @@ Prefix: `/api/`. Không còn Swagger UI tích hợp; dùng Django Admin, browsab
 | POST | `/api/system/telegram/check/` · `send-now/` · `alert-test/` | Kiểm tra bot · gửi việc ngay · gửi thử cảnh báo |
 | GET | `/api/system/telegram/logs/` | Nhật ký gửi tin |
 | GET · POST | `/api/users/:id/telegram/` | Trạng thái liên kết · `{action: "link" \| "test"}` |
+| GET · PUT | `/api/backup-drive/` | Cài đặt Google Drive (không trả khóa service account) |
+| POST | `/api/backup-drive/check/` · `sync/` · `upload/<backup_id>/` | Kiểm tra kết nối · đồng bộ ngay · đẩy một bản |
+| GET · POST | `/api/backup-drive/files/` · `files/<file_id>/download/` | Bản trên Drive · tải về máy chủ |
 
 ### Tài nguyên chính (DRF router)
 
@@ -552,7 +555,7 @@ docker-compose restart backend
 
 | Container | Vòng lặp | Việc |
 |-----------|----------|------|
-| `backup-cron` | 60 giây | `run_scheduled_backups` → `telegram_tick` → `system_watch` |
+| `backup-cron` | 60 giây | `run_scheduled_backups` → `sync_backups_to_drive` → `backup_restore_check` → `telegram_tick` → `system_watch` |
 | `plan-cache-warmer` | 240 giây (`WARM_INTERVAL`) | `warm_from_schedules` → `system_watch` |
 
 Mỗi lần chạy được ghi lại và xem ở **Hệ thống → Cấu hình máy chủ → Tác vụ nền**. `system_watch` chạy ở cả hai container để worker này phát hiện worker kia ngừng.
@@ -560,6 +563,8 @@ Mỗi lần chạy được ghi lại và xem ở **Hệ thống → Cấu hình
 ### Backup
 
 **Trong app (Admin):** Hệ thống → Backup — tạo/tải/restore `.zip`; lịch chạy qua `backup-cron`.
+
+**Google Drive:** Hệ thống → Backup → khu **Google Drive**. Mỗi bản backup được đẩy lên một thư mục trong Shared Drive của công ty (service account), giữ 30 bản mặc định, có nút tải bản trên Drive về để khôi phục. Mỗi ngày tác vụ **Kiểm tra bản backup** mở bản mới nhất để chắc chắn khôi phục được. Cài đặt: [docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md](./docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md).
 
 **MySQL thủ công:**
 
@@ -673,6 +678,13 @@ docker-compose up -d
 ---
 
 ## Changelog
+
+### Version 1.4 — backup ngoài máy chủ
+
+- **Backup lên Google Drive** (Shared Drive, service account): tự đẩy bản mới, giữ N bản, thử lại khi lỗi, tải bản trên Drive về để khôi phục
+- **Kiểm tra khôi phục hằng ngày**: mở zip, kiểm tra `database.sql` và bảng cốt lõi, xác nhận còn bản sao trên Drive
+- Cảnh báo Telegram khi Drive lỗi kết nối, đẩy lỗi, bản mới nhất chưa lên Drive, hoặc kiểm tra khôi phục thất bại
+- Trang Backup dùng bộ component chuẩn (StatusTag, RowActions), thêm cột Google Drive
 
 ### Version 1.3 — vận hành ổn định
 
