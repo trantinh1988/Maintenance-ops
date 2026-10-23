@@ -56,3 +56,37 @@ class RolePermissionSyncTests(TestCase):
         perms = get_role_permissions_by_code('office')
         self.assertEqual(perms['dashboard']['view'], True)
         self.assertEqual(perms['projects']['view'], False)
+
+
+class LegacySeedRoleTests(TestCase):
+    """Seed đời đầu được migration chèn thêm vài key mới vẫn phải dùng mẫu quyền hiện tại."""
+
+    def test_hybrid_legacy_seed_falls_back_to_template(self):
+        from app.services.role_permissions import ROLE_DEFAULT_PERMISSIONS
+
+        Role.objects.update_or_create(
+            code='sale',
+            defaults={
+                'name': 'Kinh doanh',
+                'permissions': {
+                    'maintenance': {'view': True},
+                    'assignments': {'view': True},
+                    'dashboard': {'view': True},
+                    'system_telegram': {'view': False, 'edit': False},
+                },
+                'status': 'active',
+            },
+        )
+        self.assertEqual(get_role_permissions_by_code('sale'), ROLE_DEFAULT_PERMISSIONS['sale']())
+        self.assertTrue(get_role_permissions_by_code('sale')['repairs']['view'])
+
+    def test_role_saved_with_current_keys_is_kept(self):
+        Role.objects.update_or_create(
+            code='sale',
+            defaults={
+                'name': 'Kinh doanh',
+                'permissions': {'dashboard': {'view': True}, 'repairs': {'view': False}},
+                'status': 'active',
+            },
+        )
+        self.assertFalse(get_role_permissions_by_code('sale')['repairs']['view'])

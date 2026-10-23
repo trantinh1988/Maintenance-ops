@@ -198,10 +198,21 @@ def normalize_permissions(value):
     return cleaned
 
 
+# Key module của seed đời đầu (migration 0017/0076–0078). Các migration sau chỉ chèn thêm key mới
+# vào seed cũ, nên một vai trò chưa từng lưu từ trang Vai trò có cả key cũ lẫn vài key mới.
+LEGACY_MODULE_KEYS = frozenset({'maintenance', 'assignments', 'reports', 'users_employee'})
+
+
 def uses_current_module_keys(perms):
-    """True nếu ma trận đã dùng key module hiện tại (navigationConfig)."""
+    """True nếu ma trận đã dùng key module hiện tại (navigationConfig).
+
+    Còn key đời cũ nghĩa là vai trò chưa từng được lưu lại từ trang Vai trò (lưu sẽ bỏ key cũ),
+    nên coi là seed cũ dù đã có vài key mới được migration chèn vào.
+    """
     if not perms:
         return True
+    if any(key in LEGACY_MODULE_KEYS for key in perms):
+        return False
     return any(key in MODULE_ACTIONS for key in perms)
 
 

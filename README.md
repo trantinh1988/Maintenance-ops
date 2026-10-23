@@ -684,6 +684,7 @@ docker-compose up -d
 - Sửa middleware DB làm hỏng transaction của test API
 - **Backup theo lịch bù khung giờ bị lỡ** (máy tắt đúng giờ backup thì chạy ngay khi bật lại); lỗi thì chờ 30 phút mới thử lại; bản kẹt "đang xử lý" quá 3 giờ được đánh dấu bị ngắt; lưu đúng "Lần chạy cuối"
 - Cảnh báo khi bản backup "hoàn thành" không còn file trên máy chủ
+- Sửa quyền vai trò `office` / `sale` (và mọi cài đặt mới): seed quyền đời đầu được migration chèn thêm vài key mới bị nhận nhầm là ma trận mới, làm mất quyền xem Kế hoạch / Biên bản / Lịch sử bảo trì, Bảo hành, Sửa chữa, Điều phối, Hạng mục nhỏ, Vật tư
 - Sửa rollup dự án có thể ngừng tính lại sau một giao dịch bị rollback; sửa nhật ký bỏ sót "tạo công việc" khi trùng số id với dự án; % tham gia nhân sự chỉ tính ngày công từ lưới phân công
 
 ### Version 1.2 — cấu trúc giao diện hiện tại

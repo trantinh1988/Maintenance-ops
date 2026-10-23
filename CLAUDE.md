@@ -61,6 +61,7 @@ Nếu dùng icon mới: thêm vào `MENU_ICON_MAP` trong `components/Layout/AppL
 
 - Quyền: ma trận `view | create | edit | delete` theo module. FE: `utils/permissions.js`, `utils/rolePermissions.js`, `hooks/useModulePermission.js`. BE: `app/permissions.py`, `module_action_map` trên ViewSet.
 - Vai trò: `admin`, `manager`, `hr`, `project_manager`, `sale`, `office`, `warehouse_keeper`, `technician` (`technician` không vào Web UI — `NO_UI_ROLES`).
+- `Role.permissions` còn key đời cũ (`LEGACY_MODULE_KEYS`: maintenance, assignments, reports, users_employee) = vai trò chưa từng lưu từ trang Vai trò → `get_role_permissions_by_code` dùng mẫu `ROLE_DEFAULT_PERMISSIONS`. DB tạo mới (CI, máy chủ mới) đều ở trạng thái này.
 - Phạm vi việc của kỹ thuật viên: `services/technician_work_access.py`.
 
 ### Frontend
