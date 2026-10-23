@@ -70,12 +70,13 @@ def _clip(text, limit=2000):
 
 
 def _prune(job):
+    # Cắt theo id: nhiều lần chạy có thể trùng started_at (đồng hồ thô), cắt theo thời gian sẽ lệch số dòng.
     cutoff = list(
-        JobRun.objects.filter(job=job).order_by('-started_at', '-id')
-        .values_list('started_at', flat=True)[KEEP_PER_JOB:KEEP_PER_JOB + 1]
+        JobRun.objects.filter(job=job).order_by('-id')
+        .values_list('id', flat=True)[KEEP_PER_JOB:KEEP_PER_JOB + 1]
     )
     if cutoff:
-        JobRun.objects.filter(job=job, started_at__lte=cutoff[0]).delete()
+        JobRun.objects.filter(job=job, id__lte=cutoff[0]).delete()
 
 
 @contextmanager

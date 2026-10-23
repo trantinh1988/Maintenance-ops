@@ -105,7 +105,9 @@ class ConstructionWorkManagerAPITests(TestCase):
     def test_list_only_own(self):
         response = self.client.get('/api/construction-works/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        names = {row['name'] for row in response.data.get('results', response.data)}
+        data = response.data
+        rows = data.get('results', data) if isinstance(data, dict) else data
+        names = {row['name'] for row in rows}
         self.assertIn('API-OWN', names)
         self.assertNotIn('API-OTH', names)
 

@@ -13,6 +13,11 @@ from .models import Backup, BackupSchedule
 logger = logging.getLogger(__name__)
 
 AUTO_BACKUP_NAME = 'Backup tự động'
+# Lần chạy lỗi hoặc đang chạy trong khoảng này thì chưa thử lại (tránh mỗi phút một file dở).
+RETRY_GAP = timedelta(minutes=30)
+# Bản ghi còn "đang xử lý" quá lâu là do tiến trình bị tắt giữa chừng.
+STUCK_AFTER = timedelta(hours=3)
+MISSED_GRACE = timedelta(minutes=15)
 BACKUP_MAX_FILES = 5
 AUTO_BACKUP_MAX_FILES = BACKUP_MAX_FILES
 
@@ -65,15 +70,64 @@ def localize_schedule_datetime(schedule_date, schedule_time):
     return timezone.make_aware(naive, get_current_timezone())
 
 
+def mark_interrupted_backups(now=None):
+    """Đánh dấu lỗi các bản ghi kẹt ở "đang xử lý" (máy chủ tắt hoặc khởi động lại khi đang backup)."""
+    now = now or timezone.now()
+    stuck = list(Backup.objects.filter(status='in_progress', created_at__lt=now - STUCK_AFTER))
+    for backup in stuck:
+        note = 'Bị ngắt: tiến trình backup dừng giữa chừng (máy chủ tắt hoặc khởi động lại)'
+        backup.status = 'failed'
+        backup.description = f'{backup.description} · {note}' if backup.description else note
+        backup.save(update_fields=['status', 'description', 'updated_at'])
+        logger.warning('[BACKUP] Đánh dấu bản #%s bị ngắt', backup.id)
+    return len(stuck)
+
+
+def _recent_attempt(schedule, now):
+    return (
+        Backup.objects.filter(schedule_id=schedule.id, created_at__gte=now - RETRY_GAP)
+        .exclude(status='completed')
+        .order_by('-created_at')
+        .first()
+    )
+
+
+def _missed_slot(schedule, now):
+    """Khung giờ đã qua mà chưa có bản thành công (máy tắt đúng giờ backup)."""
+    slot = schedule.next_run
+    # Vừa tới giờ thì để luồng thường xử lý; chỉ coi là lỡ khi đã qua giờ một lúc.
+    if not slot or slot > now - MISSED_GRACE:
+        return None
+    done = Backup.objects.filter(schedule_id=schedule.id, status='completed', created_at__gte=slot).exists()
+    return None if done else slot
+
+
 def should_run_schedule(schedule, now=None):
     """
     Kiểm tra có nên chạy backup ngay bây giờ không.
-    Dựa trên: bật/tắt, ngày trong tuần, giờ local, chưa có backup completed trong khung giờ hôm nay.
+    Dựa trên: bật/tắt, khung giờ bị lỡ (bù ngay), ngày trong tuần, giờ local,
+    chưa có backup completed trong khung giờ hôm nay, lần thử trước chưa quá RETRY_GAP.
     """
     if not schedule.is_active:
         return False, 'Backup tự động đang tắt'
 
     now = now or timezone.now()
+    run, reason = _due_reason(schedule, now)
+    if not run:
+        return run, reason
+    recent = _recent_attempt(schedule, now)
+    if recent is not None:
+        at = timezone.localtime(recent.created_at).strftime('%H:%M')
+        state = 'đang chạy' if recent.status == 'in_progress' else 'lỗi'
+        return False, f'Lần chạy lúc {at} {state}, thử lại sau {int(RETRY_GAP.total_seconds() // 60)} phút'
+    return True, reason
+
+
+def _due_reason(schedule, now):
+    missed = _missed_slot(schedule, now)
+    if missed is not None:
+        return True, f'Bù lịch bị lỡ lúc {timezone.localtime(missed).strftime("%H:%M %d/%m/%Y")}'
+
     local_now = timezone.localtime(now)
     days = get_effective_days_of_week(schedule)
     if not days:

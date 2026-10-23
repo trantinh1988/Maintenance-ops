@@ -584,9 +584,10 @@ def compute_personnel_contribution(project_id: int, *, as_of: Optional[date] = N
         )
         person.tasks.sort(key=lambda t: (t.phase_name, t.item_name, t.task_name))
 
-        # Tổng ngày công theo ca (F=1, S/C=0.5) trên mọi task
+        # Tổng ngày công theo ca (F=1, S/C=0.5) — chỉ task có lưới phân công theo ngày.
+        # Task không có lưới thì % tham gia lấy theo khoảng Tham gia từ/đến (_person_participation_days).
         person.person_days = round(
-            sum(float(t.planned_days or 0) for t in person.tasks),
+            sum(float(t.planned_days or 0) for t in person.tasks if t.staffing_source == 'daily'),
             2,
         )
 

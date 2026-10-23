@@ -1568,11 +1568,11 @@ class ProjectListSerializer(serializers.ModelSerializer):
 
     def get_start_date(self, obj):
         start_date, _ = self._resolved_schedule_dates(obj)
-        return start_date
+        return start_date.isoformat() if start_date else None
 
     def get_planned_end_date(self, obj):
         _, planned_end_date = self._resolved_schedule_dates(obj)
-        return planned_end_date
+        return planned_end_date.isoformat() if planned_end_date else None
 
     def get_duration_days(self, obj):
         from app.services.project_planned_progress import calc_duration_days

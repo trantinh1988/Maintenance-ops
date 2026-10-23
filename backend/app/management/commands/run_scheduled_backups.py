@@ -17,6 +17,7 @@ from app.backup_views import start_backup
 from app.backup_schedule_utils import (
     calculate_next_run,
     get_auto_backup_schedule,
+    mark_interrupted_backups,
     refresh_schedule_next_run,
     should_run_schedule,
 )
@@ -53,6 +54,9 @@ class Command(BaseCommand):
         self.stdout.write('=' * 60)
         
         get_auto_backup_schedule()
+        interrupted = mark_interrupted_backups()
+        if interrupted:
+            self.stdout.write(self.style.WARNING(f'Đánh dấu {interrupted} bản backup bị ngắt giữa chừng.'))
 
         schedules = BackupSchedule.objects.filter(is_active=True)
         
@@ -105,6 +109,7 @@ class Command(BaseCommand):
                             )
                         )
                         schedule.last_run = now
+                        schedule.save(update_fields=['last_run'])
                         refresh_schedule_next_run(schedule, now)
                         ran_count += 1
                     else:

@@ -8,6 +8,7 @@ Cả hai worker đều chạy lệnh này; khóa dòng TelegramSettings tránh g
 """
 import html
 import logging
+import os
 import shutil
 from datetime import timedelta
 
@@ -15,6 +16,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from app.backup_schedule_utils import STUCK_AFTER as BACKUP_STUCK
 from app.models import Backup, BackupSchedule, JobRun, SystemAlertState, TelegramMessageLog, TelegramSettings, User
 from app.services import job_runs
 from app.services.telegram_service import _deliver, app_base_url, bot_token, get_settings
@@ -23,8 +25,9 @@ logger = logging.getLogger(__name__)
 
 COOLDOWN = timedelta(hours=6)
 RETRY_FAILED = timedelta(minutes=30)
+# Số bản backup thành công gần nhất được kiểm tra file còn trên đĩa.
+MISSING_FILE_CHECK = 5
 BACKUP_GRACE = timedelta(hours=2)
-BACKUP_STUCK = timedelta(hours=3)
 
 
 def _fmt(dt):
@@ -60,6 +63,18 @@ def _backup_problems(now):
                 'Backup treo',
                 f'Bản #{latest.id} bắt đầu lúc {_fmt(latest.created_at)} vẫn chưa xong.',
             ))
+    missing = [
+        backup for backup in Backup.objects.filter(status='completed').order_by('-created_at')[:MISSING_FILE_CHECK]
+        if not backup.file_path or not os.path.isfile(backup.file_path)
+    ]
+    if missing:
+        names = ', '.join(backup.filename or f'#{backup.id}' for backup in missing[:5])
+        problems.append(_problem(
+            'backup_file_missing',
+            'Mất file backup',
+            f'{len(missing)} bản ghi "hoàn thành" không còn file trên máy chủ: {names}. '
+            'Không thể khôi phục từ các bản này.',
+        ))
     return problems
 
 

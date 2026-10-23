@@ -63,8 +63,12 @@ def _schedule_recalculate(project_id: int, seed_task_id: int | None = None) -> N
         connection._pm_recalc_pending = pending
 
     entry = pending.get(project_id)
+    if entry is not None and entry['scheduled'] and not _callback_pending(entry.get('callback')):
+        # Giao dịch trước đã rollback nên callback bị hủy mà không chạy — bỏ đăng ký cũ,
+        # nếu không dự án sẽ không bao giờ được tính lại trên thread này.
+        entry = None
     if entry is None:
-        entry = {'seeds': set(), 'full': False, 'scheduled': False}
+        entry = {'seeds': set(), 'full': False, 'scheduled': False, 'callback': None}
         pending[project_id] = entry
 
     if seed_task_id is None:
@@ -85,7 +89,15 @@ def _schedule_recalculate(project_id: int, seed_task_id: int | None = None) -> N
         else:
             _run_recalculate(project_id, seed_task_id=next(iter(info['seeds'])))
 
+    entry['callback'] = _run_and_clear
     transaction.on_commit(_run_and_clear)
+
+
+def _callback_pending(callback) -> bool:
+    """Callback còn trong hàng đợi on_commit của giao dịch hiện tại (chưa chạy, chưa bị rollback hủy)."""
+    if callback is None:
+        return False
+    return any(item[1] is callback for item in getattr(connection, 'run_on_commit', []) or [])
 
 
 @receiver(post_save, sender='app.ProjectTask')

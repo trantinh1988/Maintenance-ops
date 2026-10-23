@@ -127,8 +127,11 @@ class ProjectManagerAPITests(TestCase):
         self.assertEqual(self.own.name, 'Updated Own')
 
     def test_cannot_patch_other_project(self):
+        # Dự án ngoài phạm vi bị lọc khỏi queryset nên trả 404 (giống khi xem), không lộ là có tồn tại.
         response = self.client.patch(f'/api/projects/{self.other.id}/', {'name': 'Hacked'})
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.other.refresh_from_db()
+        self.assertNotEqual(self.other.name, 'Hacked')
 
     def test_cannot_delete_own_project(self):
         response = self.client.delete(f'/api/projects/{self.own.id}/')

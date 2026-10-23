@@ -71,27 +71,31 @@ def _clip(text, limit=160):
     return text[: limit - 1].rstrip() + '…'
 
 
-def _mark_seen(action, module, object_id):
+def _mark_seen(action, module, object_id, scope=''):
     keys = getattr(_request_seen, 'keys', None)
     if keys is None:
         keys = set()
         _request_seen.keys = keys
-    keys.add((action, module, str(object_id or '')))
+    keys.add((action, module, str(object_id or ''), scope))
 
 
-def _already_seen(action, module, object_id):
+def _already_seen(action, module, object_id, scope=''):
     keys = getattr(_request_seen, 'keys', None) or set()
-    return (action, module, str(object_id or '')) in keys
+    return (action, module, str(object_id or ''), scope) in keys
 
 
-def _log(action, module, object_name='', object_id='', description=''):
-    """Helper gọi ActivityLog.log() mà không block nếu lỗi."""
+def _log(action, module, object_name='', object_id='', description='', scope=''):
+    """Helper gọi ActivityLog.log() mà không block nếu lỗi.
+
+    scope: tách nhóm chống trùng khi hai loại đối tượng chung module và có thể trùng id
+    (vd. Dự án và Công việc dự án cùng module `projects`).
+    """
     if _activity_muted():
         return
-    if _already_seen(action, module, object_id):
+    if _already_seen(action, module, object_id, scope):
         return
-    if _identical_recent_log(action, module, object_id, ''):
-        _mark_seen(action, module, object_id)
+    if _identical_recent_log(action, module, object_id, '', object_name=object_name if scope else None):
+        _mark_seen(action, module, object_id, scope)
         return
     try:
         from app.models import ActivityLog
@@ -102,7 +106,7 @@ def _log(action, module, object_name='', object_id='', description=''):
             object_id=object_id,
             description=description,
         )
-        _mark_seen(action, module, object_id)
+        _mark_seen(action, module, object_id, scope)
     except Exception:
         pass
 
@@ -267,19 +271,22 @@ def _task_diff_lines(instance, old, fields, update_fields, display):
     return lines
 
 
-def _identical_recent_log(action, module, object_id, description='', seconds=5):
+def _identical_recent_log(action, module, object_id, description='', seconds=5, object_name=None):
     """Một task chỉ một dòng cùng hành động trong vài giây (kể cả double-submit)."""
     if not object_id:
         return False
     try:
         from django.utils import timezone
         from app.models import ActivityLog
-        return ActivityLog.objects.filter(
+        recent = ActivityLog.objects.filter(
             action=action,
             module=module,
             object_id=str(object_id),
             timestamp__gte=timezone.now() - timedelta(seconds=seconds),
-        ).exists()
+        )
+        if object_name is not None:
+            recent = recent.filter(object_name=object_name)
+        return recent.exists()
     except Exception:
         return False
 
@@ -584,9 +591,9 @@ def project_task_activity(sender, instance, created, **kwargs):
         return
     object_name, description = built
     action = 'create' if created else 'update'
-    if _identical_recent_log(action, 'projects', instance.pk, description):
+    if _identical_recent_log(action, 'projects', instance.pk, description, object_name=object_name):
         return
-    _log(action, 'projects', object_name=object_name, object_id=instance.pk, description=description)
+    _log(action, 'projects', object_name=object_name, object_id=instance.pk, description=description, scope='task')
 
 
 @receiver(post_delete, sender='app.ProjectTask')
@@ -596,7 +603,7 @@ def project_task_delete_activity(sender, instance, **kwargs):
     line = f'Xóa công việc "{name}" — {_project_label_for_task(instance)}'
     if detail:
         line += f': {detail}'
-    _log('delete', 'projects', object_name=name, object_id=instance.pk, description=line)
+    _log('delete', 'projects', object_name=name, object_id=instance.pk, description=line, scope='task')
 
 
 # ─── PersonnelTask (phân công) ────────────────────────────────────────────────

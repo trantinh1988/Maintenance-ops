@@ -1,4 +1,6 @@
 """Tác vụ nền và cảnh báo hệ thống qua Telegram."""
+import os
+import tempfile
 from collections import namedtuple
 from datetime import timedelta
 from unittest.mock import patch
@@ -93,7 +95,11 @@ class SystemWatchTests(TestCase):
         run_watch()
         send_text.assert_not_called()
 
+        handle, path = tempfile.mkstemp(suffix='.zip')
+        os.close(handle)
+        self.addCleanup(os.remove, path)
         backup.status = 'completed'
+        backup.file_path = path
         backup.save()
         result = run_watch()
         self.assertEqual(result['resolved'], ['backup_failed'])
@@ -140,6 +146,14 @@ class SystemWatchTests(TestCase):
         text = send_text.call_args.args[2]
         self.assertIn('Ổ đĩa sắp đầy', text)
         self.assertIn('backup-cron', text)
+
+    def test_completed_backup_without_file_is_reported(self, send_text, _disk):
+        Backup.objects.create(
+            filename='backup_old.zip', status='completed', file_path='/khong/ton/tai/backup_old.zip',
+        )
+        result = run_watch()
+        self.assertIn('backup_file_missing', result['active'])
+        self.assertIn('backup_old.zip', send_text.call_args.args[2])
 
     def test_failed_delivery_retries_after_half_hour(self, send_text, _disk):
         send_text.side_effect = RuntimeError('Telegram 502')

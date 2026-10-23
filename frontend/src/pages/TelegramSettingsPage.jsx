@@ -12,15 +12,15 @@ import {
   Space,
   Switch,
   Table,
-  Tag,
   TimePicker,
   Typography,
   message,
 } from 'antd'
-import { SaveOutlined, SendOutlined, ApiOutlined, ReloadOutlined, AlertOutlined } from '@ant-design/icons'
+import { SaveOutlined, SendOutlined, ApiOutlined, AlertOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseObject } from '../utils/api'
 import useIsMobile from '../hooks/useIsMobile'
+import { ReloadButton, StatusTag } from '../components/ui'
 
 const { Text } = Typography
 
@@ -32,10 +32,11 @@ const WORK_TYPES = [
   ['notify_project', 'Dự án'],
 ]
 
-const STATUS_COLOR = {
+/** Kết quả gửi tin → tông màu theo ý nghĩa */
+const STATUS_TONE = {
   sent: 'success',
   skipped: 'warning',
-  failed: 'error',
+  failed: 'danger',
 }
 
 const applyToForm = (form, data) => {
@@ -182,7 +183,7 @@ const TelegramSettingsPage = () => {
       title: 'Kết quả',
       dataIndex: 'status',
       width: 110,
-      render: (value, row) => <Tag color={STATUS_COLOR[value] || 'default'}>{row.status_label || value}</Tag>,
+      render: (value, row) => <StatusTag tone={STATUS_TONE[value] || 'neutral'}>{row.status_label || value}</StatusTag>,
     },
     { title: 'Chi tiết', dataIndex: 'detail', ellipsis: true },
   ]
@@ -192,13 +193,13 @@ const TelegramSettingsPage = () => {
       <Form form={form} layout="vertical">
         <Card
           loading={loading}
-          style={{ marginBottom: 16, borderRadius: 12 }}
+          style={{ marginBottom: 16 }}
           title={(
             <Space wrap>
               <SendOutlined />
               <span>Telegram</span>
-              {settings?.is_active ? <Tag color="processing">Đang bật</Tag> : <Tag>Đang tắt</Tag>}
-              {settings?.bot_ok ? <Tag color="success">Đã kết nối</Tag> : <Tag>Chưa kiểm tra</Tag>}
+              {settings?.is_active ? <StatusTag tone="info">Đang bật</StatusTag> : <StatusTag tone="neutral">Đang tắt</StatusTag>}
+              {settings?.bot_ok ? <StatusTag tone="success">Đã kết nối</StatusTag> : <StatusTag tone="warning">Chưa kiểm tra</StatusTag>}
             </Space>
           )}
           extra={(
@@ -297,12 +298,12 @@ const TelegramSettingsPage = () => {
 
         <Card
           loading={loading}
-          style={{ marginBottom: 16, borderRadius: 12 }}
+          style={{ marginBottom: 16 }}
           title={(
             <Space wrap>
               <AlertOutlined />
               <span>Cảnh báo hệ thống</span>
-              {settings?.alert_enabled ? <Tag color="processing">Đang bật</Tag> : <Tag>Đang tắt</Tag>}
+              {settings?.alert_enabled ? <StatusTag tone="info">Đang bật</StatusTag> : <StatusTag tone="neutral">Đang tắt</StatusTag>}
             </Space>
           )}
           extra={(
@@ -355,9 +356,8 @@ const TelegramSettingsPage = () => {
       </Form>
 
       <Card
-        style={{ borderRadius: 12 }}
         title="Nhật ký gửi"
-        extra={<Button icon={<ReloadOutlined />} onClick={loadLogs}>Tải lại</Button>}
+        extra={<ReloadButton onClick={loadLogs} loading={logLoading} title="Tải lại nhật ký" />}
       >
         <Table
           rowKey="id"

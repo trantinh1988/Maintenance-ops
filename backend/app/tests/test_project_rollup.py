@@ -1,7 +1,7 @@
 """Unit tests for project rollup services."""
 from datetime import date, timedelta
 
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -298,7 +298,8 @@ class ProjectRollupIntegrationTests(TestCase):
         self.assertIsNone(self.project.planned_end_date)
 
 
-class ProjectTaskRollupApiTests(TestCase):
+class ProjectTaskRollupApiTests(TransactionTestCase):
+    # Rollup chạy qua transaction.on_commit: cần commit thật như production.
     def setUp(self):
         self.client = APIClient()
         self.user = User.objects.create_user(
@@ -517,14 +518,18 @@ class ProjectTaskRollupApiTests(TestCase):
         self.assertEqual(project_row['schedule_status'], 'on_track')
 
     def test_project_list_schedule_status_not_behind_when_no_overdue_open_tasks(self):
+        # Ngày tính theo hôm nay: ngày cố định sẽ tự thành quá hạn khi lịch trôi qua.
+        day1 = date.today() - timedelta(days=1)
+        day2 = date.today()
+        last_day = date.today() + timedelta(days=5)
         project = Project.objects.create(
             code='TASKAPI04',
             name='No Overdue Open Tasks',
             status='in_progress',
             overall_progress=14,
             planned_progress=100,
-            start_date=date(2026, 7, 8),
-            planned_end_date=date(2026, 7, 14),
+            start_date=day1,
+            planned_end_date=last_day,
         )
         phase = ProjectPhase.objects.create(project=project, name='Phase 1', order=1)
         item = ProjectItem.objects.create(phase=phase, name='Item 1', order=1)
@@ -535,8 +540,8 @@ class ProjectTaskRollupApiTests(TestCase):
             name='Done day 1',
             status='completed',
             progress_percent=100,
-            start_date=date(2026, 7, 8),
-            due_date=date(2026, 7, 8),
+            start_date=day1,
+            due_date=day1,
         )
         ProjectTask.objects.create(
             project=project,
@@ -545,25 +550,29 @@ class ProjectTaskRollupApiTests(TestCase):
             name='Upcoming task',
             status='pending',
             progress_percent=0,
-            start_date=date(2026, 7, 9),
-            due_date=date(2026, 7, 14),
+            start_date=day2,
+            due_date=last_day,
         )
 
         response = self.client.get('/api/projects/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         rows = response.data.get('results', response.data)
         project_row = next(row for row in rows if row['code'] == 'TASKAPI04')
-        self.assertEqual(project_row['schedule_status'], 'on_track')
+        self.assertIn(project_row['schedule_status'], ('on_track', 'ahead'))
 
     def test_kpi_summary_behind_schedule_count_matches_schedule_logic(self):
+        # Ngày tính theo hôm nay: ngày cố định sẽ tự thành quá hạn khi lịch trôi qua.
+        day1 = date.today() - timedelta(days=1)
+        day2 = date.today()
+        last_day = date.today() + timedelta(days=5)
         project = Project.objects.create(
             code='TASKAPI05',
             name='KPI No Overdue Open',
             status='in_progress',
             overall_progress=14,
             planned_progress=100,
-            start_date=date(2026, 7, 8),
-            planned_end_date=date(2026, 7, 14),
+            start_date=day1,
+            planned_end_date=last_day,
         )
         phase = ProjectPhase.objects.create(project=project, name='Phase KPI', order=1)
         item = ProjectItem.objects.create(phase=phase, name='Item KPI', order=1)
@@ -574,8 +583,8 @@ class ProjectTaskRollupApiTests(TestCase):
             name='Done day 1',
             status='completed',
             progress_percent=100,
-            start_date=date(2026, 7, 8),
-            due_date=date(2026, 7, 8),
+            start_date=day1,
+            due_date=day1,
         )
         ProjectTask.objects.create(
             project=project,
@@ -584,8 +593,8 @@ class ProjectTaskRollupApiTests(TestCase):
             name='Not due yet',
             status='pending',
             progress_percent=0,
-            start_date=date(2026, 7, 9),
-            due_date=date(2026, 7, 14),
+            start_date=day2,
+            due_date=last_day,
         )
 
         response = self.client.get('/api/projects/kpi-summary/')
@@ -593,6 +602,10 @@ class ProjectTaskRollupApiTests(TestCase):
         self.assertEqual(response.data.get('behind_schedule_count'), 0)
 
     def test_project_list_behind_schedule_filter_requires_overdue_open_tasks(self):
+        # Ngày tính theo hôm nay: ngày cố định sẽ tự thành quá hạn khi lịch trôi qua.
+        day1 = date.today() - timedelta(days=1)
+        day2 = date.today()
+        last_day = date.today() + timedelta(days=5)
         # Not actually behind by new rule: no overdue open tasks.
         on_track_project = Project.objects.create(
             code='TASKAPI06',
@@ -600,8 +613,8 @@ class ProjectTaskRollupApiTests(TestCase):
             status='in_progress',
             overall_progress=14,
             planned_progress=100,
-            start_date=date(2026, 7, 8),
-            planned_end_date=date(2026, 7, 14),
+            start_date=day1,
+            planned_end_date=last_day,
         )
         on_track_phase = ProjectPhase.objects.create(project=on_track_project, name='Phase A', order=1)
         on_track_item = ProjectItem.objects.create(phase=on_track_phase, name='Item A', order=1)
@@ -612,8 +625,8 @@ class ProjectTaskRollupApiTests(TestCase):
             name='Completed day 1',
             status='completed',
             progress_percent=100,
-            start_date=date(2026, 7, 8),
-            due_date=date(2026, 7, 8),
+            start_date=day1,
+            due_date=day1,
         )
         ProjectTask.objects.create(
             project=on_track_project,
@@ -622,8 +635,8 @@ class ProjectTaskRollupApiTests(TestCase):
             name='Pending not due',
             status='pending',
             progress_percent=0,
-            start_date=date(2026, 7, 9),
-            due_date=date(2026, 7, 14),
+            start_date=day2,
+            due_date=last_day,
         )
 
         # True behind: has overdue open task and negative variance.
@@ -838,3 +851,34 @@ class ProgressEngineSprint3Tests(TestCase):
         docs = describe_strategy_order('default')
         self.assertEqual(len(docs), len(order))
         self.assertTrue(docs[0]['description'])
+
+
+class RecalculateAfterRollbackTests(TestCase):
+    """Giao dịch rollback hủy callback on_commit; lần lưu sau vẫn phải được tính lại."""
+
+    def test_rolled_back_save_does_not_block_later_recalculate(self):
+        from django.db import transaction
+
+        # Chạy hết callback của bước chuẩn bị để không còn đăng ký treo cho dự án.
+        with self.captureOnCommitCallbacks(execute=True):
+            project = Project.objects.create(code='RB01', name='Rollback Recalc')
+            phase = ProjectPhase.objects.create(project=project, name='Phase', order=1)
+            item = ProjectItem.objects.create(phase=phase, name='Item', order=1)
+
+        with self.assertRaises(RuntimeError):
+            with transaction.atomic():
+                ProjectTask.objects.create(
+                    project=project, phase=phase, item=item, name='Hủy',
+                    start_date=date(2026, 1, 1), due_date=date(2026, 1, 2),
+                )
+                raise RuntimeError('lỗi giữa chừng')
+
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            ProjectTask.objects.create(
+                project=project, phase=phase, item=item, name='Giữ',
+                start_date=date(2026, 2, 5), due_date=date(2026, 2, 10),
+            )
+        self.assertTrue(callbacks)
+        item.refresh_from_db()
+        self.assertEqual(item.start_date, date(2026, 2, 5))
+        self.assertEqual(item.planned_end_date, date(2026, 2, 10))

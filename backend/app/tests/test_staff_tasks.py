@@ -577,9 +577,12 @@ class StaffTaskFlowTests(TransactionTestCase):
         self.assertEqual(child.role, StaffTask.ROLE_LEAD)
         self.assertEqual(child.parent_task_id, task.id)
 
+        # Người bàn giao vẫn còn trong lưới phân công nên thấy việc ở vai trò người thực hiện (chỉ đọc),
+        # không còn là người phụ trách.
         self.client.force_authenticate(self.owner)
         own_open = self.client.get('/api/staff-tasks/')
-        self.assertFalse(any(row['id'] == child.id for row in own_open.data['results']))
+        own_rows = [row for row in own_open.data['results'] if row['id'] == child.id]
+        self.assertTrue(all(row['viewer_role'] == 'executor' for row in own_rows))
 
         self.client.force_authenticate(self.recipient)
         received = self.client.get('/api/staff-tasks/')

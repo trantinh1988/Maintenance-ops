@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Alert,
-  Button,
   Col,
   Empty,
   Progress,
   Row,
   Spin,
   Table,
-  Tag,
   Tooltip,
 } from 'antd'
 import {
@@ -16,11 +14,12 @@ import {
   DatabaseOutlined,
   FolderOpenOutlined,
   BarChartOutlined,
-  ReloadOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../utils/api'
+import { PageToolbar, ReloadButton, StatusTag } from '../components/ui'
+import { TONE } from '../theme'
 import JobsPanel from './systemHost/JobsPanel'
 import './systemHost.css'
 
@@ -45,13 +44,16 @@ const formatPercent = (value) => {
   return `${n.toFixed(n >= 10 ? 0 : 1)}%`
 }
 
-const usageColor = (percent) => {
+/** Mức dùng tài nguyên → tông màu: ≥90% cần xử lý ngay, ≥75% cần chú ý. */
+const usageTone = (percent) => {
   const n = Number(percent)
-  if (!Number.isFinite(n)) return '#1677ff'
-  if (n >= 90) return '#cf1322'
-  if (n >= 75) return '#d48806'
-  return '#1677ff'
+  if (!Number.isFinite(n)) return TONE.info
+  if (n >= 90) return TONE.danger
+  if (n >= 75) return TONE.warning
+  return TONE.info
 }
+
+const usageColor = (percent) => usageTone(percent).color
 
 /** Đúng thứ tự menu sidebar. Dữ liệu nền tảng (Django) gộp vào Hệ thống. */
 const MENU_ORDER = [
@@ -78,10 +80,10 @@ const formatUptime = (seconds) => {
 }
 
 const MetricCard = ({ label, value, detail, percent, accent, icon }) => (
-  <div className="host-metric" style={{ '--accent': accent }}>
+  <div className="host-metric" style={{ '--accent': accent.color }}>
     <div className="host-metric-head">
       <div className="host-metric-label">{label}</div>
-      <div className="host-metric-icon" style={{ background: `${accent}18`, color: accent }}>{icon}</div>
+      <div className="host-metric-icon" style={{ background: accent.bg, color: accent.color }}>{icon}</div>
     </div>
     <div className="host-metric-value">{value}</div>
     {detail ? <div className="host-metric-sub">{detail}</div> : null}
@@ -254,30 +256,31 @@ const SystemHost = () => {
 
   return (
     <div className="host-page">
-      <div className="host-toolbar">
-        <div>
-          <div className="host-kicker">
-            <CloudServerOutlined style={{ marginRight: 6 }} />
-            Máy đang chạy ứng dụng
-          </div>
-          <div className="host-title">{host.hostname || 'Máy chủ'}</div>
-          {chips.length > 0 ? (
-            <div className="host-chips">
-              {chips.map((chip) => <span className="host-chip" key={chip}>{chip}</span>)}
+      <PageToolbar
+        left={(
+          <div>
+            <div className="host-kicker">
+              <CloudServerOutlined style={{ marginRight: 6 }} />
+              Máy đang chạy ứng dụng
             </div>
-          ) : null}
-        </div>
-        <Button
-          icon={<ReloadOutlined />}
-          onClick={() => {
-            load(true)
-            setRefreshKey((key) => key + 1)
-          }}
-          loading={loading}
-        >
-          Làm mới
-        </Button>
-      </div>
+            <div className="host-title">{host.hostname || 'Máy chủ'}</div>
+            {chips.length > 0 ? (
+              <div className="host-chips">
+                {chips.map((chip) => <span className="host-chip" key={chip}>{chip}</span>)}
+              </div>
+            ) : null}
+          </div>
+        )}
+        right={(
+          <ReloadButton
+            loading={loading}
+            onClick={() => {
+              load(true)
+              setRefreshKey((key) => key + 1)
+            }}
+          />
+        )}
+      />
 
       {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} /> : null}
       {host.warning ? <Alert type="warning" showIcon message={host.warning} style={{ marginBottom: 12 }} /> : null}
@@ -288,7 +291,7 @@ const SystemHost = () => {
           <Col xs={24} sm={12} lg={6}>
             <MetricCard
               label="CPU"
-              accent="#2563eb"
+              accent={usageTone(cpu.usage_percent)}
               icon={<ThunderboltOutlined />}
               value={formatPercent(cpu.usage_percent)}
               percent={cpu.usage_percent}
@@ -298,7 +301,7 @@ const SystemHost = () => {
           <Col xs={24} sm={12} lg={6}>
             <MetricCard
               label="RAM"
-              accent="#0f766e"
+              accent={usageTone(memory?.usage_percent)}
               icon={<BarChartOutlined />}
               value={memory ? formatBytes(memory.used_bytes) : '—'}
               percent={memory?.usage_percent}
@@ -310,7 +313,7 @@ const SystemHost = () => {
           <Col xs={24} sm={12} lg={6}>
             <MetricCard
               label="Database"
-              accent="#7c3aed"
+              accent={TONE.accent}
               icon={<DatabaseOutlined />}
               value={formatBytes(data?.database?.size_bytes)}
               detail={[data?.database?.engine, data?.database?.name].filter(Boolean).join(' · ') || 'Chưa đọc được database'}
@@ -319,7 +322,7 @@ const SystemHost = () => {
           <Col xs={24} sm={12} lg={6}>
             <MetricCard
               label="File đính kèm"
-              accent="#c2410c"
+              accent={TONE.neutral}
               icon={<FolderOpenOutlined />}
               value={formatBytes(data?.media?.size_bytes)}
               detail="Ảnh, PDF, tài liệu, bản backup"
@@ -344,7 +347,7 @@ const SystemHost = () => {
                       </div>
                     ) : null}
                   </div>
-                  {disk.contains_app ? <Tag color="blue">Ổ ứng dụng</Tag> : null}
+                  {disk.contains_app ? <StatusTag tone="info">Ổ ứng dụng</StatusTag> : null}
                 </div>
                 <Progress
                   percent={Math.min(100, Number(disk.usage_percent) || 0)}

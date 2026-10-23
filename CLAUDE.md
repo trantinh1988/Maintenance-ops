@@ -35,6 +35,9 @@ cd backend && python manage.py runserver
 # Không dùng SQLite: chuỗi migration hiện không chạy được trên SQLite.
 cd backend && python manage.py test app.tests.test_telegram_dispatch
 cd backend && python manage.py test app.tests          # toàn bộ, ~8 phút
+cd backend && python manage.py test app.tests --keepdb # giữ DB test giữa các lần chạy, nhanh hơn nhiều
+# Rollup dự án chạy qua transaction.on_commit: test gọi API tạo/sửa/xóa công việc phải dùng
+# TransactionTestCase (commit thật), TestCase không bao giờ chạy callback on_commit.
 
 # Frontend
 cd frontend && npm run dev      # http://localhost:5173, VITE_API_URL=http://localhost:8000/api
@@ -195,7 +198,7 @@ Mỗi module: **route** · **module quyền** · **frontend** · **backend / API
 | Trang | Route · module | FE | BE |
 |-------|----------------|----|----|
 | Quản trị viên | `/users` · `users_admin` | `pages/Users.jsx`, `pages/users/` (tab Quản trị, Vai trò; `RoleFormModal` = ma trận quyền) | `users/`, `roles/`, `services/user_service.py`, `services/role_permissions.py` |
-| Backup | `/backup` · `system_backup` | `pages/Backup.jsx` | `backup_views.py`, `backup_schedule_*`, command `run_scheduled_backups` (container `backup-cron`) |
+| Backup | `/backup` · `system_backup` | `pages/Backup.jsx` | `backup_views.py`, `backup_schedule_*`, command `run_scheduled_backups` (container `backup-cron`). `should_run_schedule` bù khung giờ bị lỡ (`next_run` đã qua mà chưa có bản thành công), giãn thử lại 30 phút; `mark_interrupted_backups` đánh dấu bản kẹt "đang xử lý" |
 | Log | `/log` · `system_log` | `pages/Log.jsx` | `system-logs/`, `activity-logs/`, `login-history/`, `admin_activity_views.py` |
 | Cấu hình máy chủ | `/system/host` · `system_host` | `pages/SystemHost.jsx`, `pages/systemHost/JobsPanel.jsx` (tác vụ nền) | `host_status_views.py`, `services/host_status.py` — `GET /api/system/host/?refresh=1`; tác vụ nền xem 3.13 |
 | **Telegram** | `/system/telegram` · `system_telegram` (view, edit) | `pages/TelegramSettingsPage.jsx` | xem 3.12 |
@@ -267,6 +270,7 @@ Theo dõi các job chạy định kỳ và báo sự cố qua bot Telegram cho n
 Các quy tắc cảnh báo hiện có:
 - lịch backup trễ quá 2 giờ (`BackupSchedule.next_run`);
 - bản backup mới nhất lỗi, hoặc treo quá 3 giờ;
+- bản ghi backup "hoàn thành" nhưng file không còn trên đĩa (5 bản gần nhất);
 - job không chạy quá `max(30 phút, 5 × interval)`;
 - job lỗi 3 lần liên tiếp;
 - ổ chứa `MEDIA_ROOT` vượt ngưỡng `alert_disk_percent`;

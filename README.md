@@ -682,6 +682,9 @@ docker-compose up -d
 - Token bot Telegram lưu mã hóa
 - CI GitHub Actions; dọn file tạm và script cũ khỏi thư mục gốc; bỏ `backend/staticfiles/` khỏi git
 - Sửa middleware DB làm hỏng transaction của test API
+- **Backup theo lịch bù khung giờ bị lỡ** (máy tắt đúng giờ backup thì chạy ngay khi bật lại); lỗi thì chờ 30 phút mới thử lại; bản kẹt "đang xử lý" quá 3 giờ được đánh dấu bị ngắt; lưu đúng "Lần chạy cuối"
+- Cảnh báo khi bản backup "hoàn thành" không còn file trên máy chủ
+- Sửa rollup dự án có thể ngừng tính lại sau một giao dịch bị rollback; sửa nhật ký bỏ sót "tạo công việc" khi trùng số id với dự án; % tham gia nhân sự chỉ tính ngày công từ lưới phân công
 
 ### Version 1.2 — cấu trúc giao diện hiện tại
 
