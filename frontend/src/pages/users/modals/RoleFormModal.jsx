@@ -50,9 +50,9 @@ const ICON_COMPONENTS = {
 
 const ROLE_MODULES = PERMISSION_MATRIX_MODULES
 
-const PERM_LABELS = { view: 'Xem', create: 'Tạo', edit: 'Sửa', delete: 'Xóa' }
+export const PERM_LABELS = { view: 'Xem', create: 'Tạo', edit: 'Sửa', delete: 'Xóa' }
 
-function resolveIcon(iconName) {
+export function resolveIcon(iconName) {
   return ICON_COMPONENTS[iconName] ?? <AppstoreOutlined />
 }
 
