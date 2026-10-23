@@ -4,7 +4,6 @@ import {
   Table,
   Button,
   Space,
-  Tag,
   Modal,
   Drawer,
   Form,
@@ -15,27 +14,26 @@ import {
   Col,
   Alert,
   Descriptions,
-  Badge,
   Upload,
   Switch,
   Checkbox,
   TimePicker,
+  Typography,
 } from 'antd'
-import { RowActions, StatCards, StatusTag } from '../components/ui'
+import { PageToolbar, ReloadButton, RowActions, StatCards, StatusTag } from '../components/ui'
 import {
-  DatabaseOutlined,
   DownloadOutlined,
   DeleteOutlined,
   PlusOutlined,
   CloudUploadOutlined,
-  CheckCircleOutlined,
+  CloudOutlined,
   ClockCircleOutlined,
   FileZipOutlined,
   HistoryOutlined,
   ScheduleOutlined,
   SaveOutlined,
-  ReloadOutlined,
   CloudSyncOutlined,
+  HddOutlined,
 } from '@ant-design/icons'
 import api, { getResponseData, getResponseObject } from '../utils/api'
 import dayjs from 'dayjs'
@@ -46,6 +44,7 @@ import BackupMobileList from './backup/components/mobile/BackupMobileList'
 import DriveBackupCard from './backup/components/DriveBackupCard'
 import DriveFilesDrawer from './backup/components/DriveFilesDrawer'
 import './Maintenance/maintenance.css'
+import './backup/backup.css'
 
 dayjs.extend(customParseFormat)
 
@@ -77,8 +76,8 @@ const getBackupDescriptionLabel = (record) => {
   if (record?.status === 'failed' && record?.description?.startsWith('Lỗi:')) {
     return record.description
   }
-  if (record?.schedule) return 'Auto backup'
-  return 'Manual backup'
+  if (record?.schedule) return 'Tự động'
+  return 'Thủ công'
 }
 
 /** Trạng thái bản backup → tông màu theo ý nghĩa */
@@ -95,6 +94,16 @@ const DRIVE_STATUS = {
   uploaded: { tone: 'success', text: 'Đã lên Drive' },
   failed: { tone: 'danger', text: 'Lỗi đẩy' },
   removed: { tone: 'neutral', text: 'Đã dọn trên Drive' },
+}
+
+/** "3 giờ trước", "2 ngày trước": thời gian tương đối cho thẻ tình trạng */
+const timeAgo = (value) => {
+  if (!value) return ''
+  const minutes = Math.max(0, dayjs().diff(dayjs(value), 'minute'))
+  if (minutes < 60) return `${minutes || 1} phút trước`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 48) return `${hours} giờ trước`
+  return `${Math.floor(hours / 24)} ngày trước`
 }
 
 const RESTORE_CONFIRM = (
@@ -455,29 +464,79 @@ const Backup = () => {
     return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i]
   }
 
+  const latestOk = backups.find((b) => b.status === 'completed' && b.created_at)
+  const latestAgeHours = latestOk ? dayjs().diff(dayjs(latestOk.created_at), 'hour') : null
+  const uploadedCount = backups.filter((b) => b.drive_status === 'uploaded').length
+  const autoTime = autoSettings?.time ? String(autoSettings.time).slice(0, 5) : ''
+
+  const statCards = [
+    {
+      key: 'latest',
+      label: 'Bản gần nhất',
+      value: latestOk ? timeAgo(latestOk.created_at) : 'Chưa có',
+      // Quá 1 ngày chưa có bản mới → cần chú ý, quá 3 ngày → cần xử lý
+      tone: latestAgeHours == null || latestAgeHours > 72 ? 'danger' : latestAgeHours > 26 ? 'warning' : 'success',
+      icon: <ClockCircleOutlined />,
+      hint: latestOk ? dayjs(latestOk.created_at).format('HH:mm DD/MM/YYYY') : 'Bấm "Tạo backup" để tạo bản đầu tiên',
+    },
+    {
+      key: 'auto',
+      label: 'Lịch tự động',
+      value: autoSettings?.is_active ? `Bật · ${autoTime}` : 'Đang tắt',
+      tone: autoSettings?.is_active ? 'info' : 'warning',
+      icon: <ScheduleOutlined />,
+      hint: autoSettings?.is_active && autoSettings?.next_run
+        ? `Lần tới ${dayjs(autoSettings.next_run).format('HH:mm DD/MM')}`
+        : 'Chưa sao lưu định kỳ',
+    },
+    {
+      key: 'drive',
+      label: 'Google Drive',
+      value: driveReady ? `${uploadedCount}/${stats.completed} bản` : driveSettings?.is_active ? 'Lỗi kết nối' : 'Đang tắt',
+      tone: driveReady ? (driveSettings?.failed_count ? 'warning' : 'success') : driveSettings?.is_active ? 'danger' : 'neutral',
+      icon: <CloudOutlined />,
+      hint: driveReady
+        ? (driveSettings?.failed_count ? `${driveSettings.failed_count} bản đẩy lỗi` : 'Có bản sao ngoài máy chủ')
+        : 'Chỉ có bản trên máy chủ',
+    },
+    {
+      key: 'size',
+      label: 'Trên máy chủ',
+      value: formatFileSize(stats.totalSize),
+      tone: 'neutral',
+      icon: <HddOutlined />,
+      hint: `${stats.completed} bản · giữ tối đa 5`,
+    },
+  ]
+
   const columns = [
     {
-      title: 'Tên file',
+      title: 'Bản backup',
       dataIndex: 'filename',
       key: 'filename',
       render: (text, record) => (
-        <Space>
-          <FileZipOutlined />
-          <span>{text || `backup_${record.id}.zip`}</span>
-        </Space>
+        <div className="bk-file">
+          <FileZipOutlined className="bk-file-icon" />
+          <div className="bk-file-body">
+            <div className="bk-file-name">{text || `backup_${record.id}.zip`}</div>
+            <div className="bk-file-meta">
+              {getBackupDescriptionLabel(record)} · {formatFileSize(record.file_size)}
+            </div>
+          </div>
+        </div>
       ),
     },
     {
-      title: 'Kích thước',
-      dataIndex: 'file_size',
-      key: 'file_size',
-      render: (size) => formatFileSize(size),
-    },
-    {
-      title: 'Ngày tạo',
+      title: 'Thời gian',
       dataIndex: 'created_at',
       key: 'created_at',
-      render: (date) => date ? dayjs(date).format('DD/MM/YYYY HH:mm:ss') : '-',
+      width: 160,
+      render: (date) => (date ? (
+        <div>
+          <div>{dayjs(date).format('HH:mm DD/MM/YYYY')}</div>
+          <Typography.Text type="secondary" className="bk-cell-sub">{timeAgo(date)}</Typography.Text>
+        </div>
+      ) : '—'),
       sorter: (a, b) => {
         const dateA = a.created_at ? dayjs(a.created_at).unix() : 0
         const dateB = b.created_at ? dayjs(b.created_at).unix() : 0
@@ -486,27 +545,19 @@ const Backup = () => {
     },
     {
       title: 'Trạng thái',
-      dataIndex: 'status',
       key: 'status',
-      render: (status) => getStatusTag(status),
-    },
-    {
-      title: 'Google Drive',
-      key: 'drive',
-      width: 140,
-      render: (_, record) => (record.id && record.status === 'completed' ? getDriveTag(record) : '—'),
-    },
-    {
-      title: 'Mô tả',
-      dataIndex: 'description',
-      key: 'description',
-      render: (_, record) => getBackupDescriptionLabel(record),
-      ellipsis: true,
+      width: 220,
+      render: (_, record) => (
+        <Space size={4} wrap>
+          {getStatusTag(record.status)}
+          {record.id && record.status === 'completed' ? getDriveTag(record) : null}
+        </Space>
+      ),
     },
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 140,
+      width: 120,
       align: 'center',
       render: (_, record) => {
         const completed = record.status === 'completed'
@@ -547,23 +598,6 @@ const Backup = () => {
           />
         )
       },
-    },
-  ]
-
-  // Khung card: bo góc/viền lấy từ CSS chung (.app-layout-content .ant-card.glass)
-  const cardStyle = {}
-
-  const statCards = [
-    { key: 'total', label: 'Tổng số backup', value: stats.total, tone: 'info', icon: <DatabaseOutlined /> },
-    { key: 'completed', label: 'Backup thành công', value: stats.completed, tone: 'success', icon: <CheckCircleOutlined /> },
-    { key: 'size', label: 'Tổng dung lượng', value: formatFileSize(stats.totalSize), tone: 'neutral', icon: <FileZipOutlined /> },
-    {
-      key: 'latest',
-      label: 'Backup gần nhất',
-      value: stats.latestBackup ? dayjs(stats.latestBackup.created_at).format('DD/MM/YYYY') : 'Chưa có',
-      // Chưa có bản backup nào → cần chú ý
-      tone: stats.latestBackup ? 'neutral' : 'warning',
-      icon: <ClockCircleOutlined />,
     },
   ]
 
@@ -727,229 +761,155 @@ const Backup = () => {
     </>
   )
 
-  return (
-    <div style={{ background: 'transparent', minHeight: '100%' }}>
-      {isMobile ? (
-        <div className="mnt-m-toolbar" style={{ marginBottom: 16 }}>
-          <div className="mnt-m-toolbar-row">
-            {canCreate && (
-              <Tooltip title="Tạo Backup">
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={handleCreateBackup}
-                  loading={creating}
-                  className="mnt-m-btn-icon mnt-m-btn-add"
-                  aria-label="Tạo Backup"
-                />
-              </Tooltip>
-            )}
-            <Tooltip title="Restore từ File">
-              <Button
-                icon={<CloudUploadOutlined />}
-                onClick={() => setUploadModalVisible(true)}
-                className="mnt-m-btn-icon mnt-m-btn-print"
-                aria-label="Restore từ File"
-              />
-            </Tooltip>
-            <div className="mnt-m-toolbar-actions" style={{ marginLeft: 'auto' }}>
-              <Tooltip title="Làm mới">
-                <Button
-                  icon={<ReloadOutlined />}
-                  onClick={fetchBackups}
-                  loading={loading}
-                  className="mnt-m-btn-icon mnt-m-btn-reload"
-                  aria-label="Làm mới"
-                />
-              </Tooltip>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
-            flexWrap: 'wrap',
-            marginBottom: 16,
-          }}
+  const autoCard = (
+    <Card
+      className="fade-in glass"
+      loading={autoSettingsLoading}
+      title={(
+        <Space size={8} wrap>
+          <ScheduleOutlined />
+          <span>Lịch backup tự động</span>
+          {autoSettings?.is_active
+            ? <StatusTag tone="info">Đang bật</StatusTag>
+            : <StatusTag tone="neutral">Đang tắt</StatusTag>}
+        </Space>
+      )}
+    >
+      <Form form={autoForm} layout="vertical" className="bk-compact-form">
+        <Row gutter={12}>
+          <Col span={12}>
+            <Form.Item name="is_active" label="Tự động sao lưu" valuePropName="checked">
+              <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item
+              name="time"
+              label="Giờ chạy"
+              rules={[{ required: true, message: 'Vui lòng chọn giờ' }]}
+            >
+              <TimePicker format="HH:mm" style={{ width: '100%' }} minuteStep={5} />
+            </Form.Item>
+          </Col>
+        </Row>
+        <Form.Item
+          name="days_of_week"
+          label="Ngày trong tuần"
+          rules={[
+            {
+              validator: (_, value) => {
+                const isActive = autoForm.getFieldValue('is_active')
+                if (isActive && (!value || value.length === 0)) {
+                  return Promise.reject('Vui lòng chọn ít nhất một ngày')
+                }
+                return Promise.resolve()
+              },
+            },
+          ]}
         >
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 600, color: 'rgba(0,0,0,0.88)' }}>
-              Quản lý Backup
-            </div>
-            <div style={{ fontSize: 13, color: 'rgba(0,0,0,0.45)', marginTop: 2 }}>
-              Sao lưu thủ công, khôi phục và cấu hình lịch tự động
-            </div>
-          </div>
-          <Space wrap>
+          <Checkbox.Group options={WEEKDAY_OPTIONS} className="bk-weekdays" />
+        </Form.Item>
+      </Form>
+      <dl className="bk-facts">
+        <dt>Lần chạy cuối</dt>
+        <dd>{autoSettings?.last_run ? dayjs(autoSettings.last_run).format('HH:mm DD/MM/YYYY') : 'Chưa có'}</dd>
+        <dt>Lần chạy tới</dt>
+        <dd>
+          {autoSettings?.is_active && autoSettings?.next_run
+            ? dayjs(autoSettings.next_run).format('HH:mm DD/MM/YYYY')
+            : autoSettings?.is_active ? 'Đang tính…' : '—'}
+        </dd>
+      </dl>
+      <Typography.Paragraph type="secondary" className="bk-note">
+        Máy chủ giữ tối đa 5 bản gần nhất (tự động và thủ công gộp chung), bản cũ hơn tự xóa.
+        Máy tắt đúng giờ thì backup chạy bù khi bật lại.
+      </Typography.Paragraph>
+      <div className="bk-card-footer">
+        <Button
+          type="primary"
+          icon={<SaveOutlined />}
+          loading={autoSettingsSaving}
+          onClick={handleSaveAutoSettings}
+        >
+          Lưu lịch
+        </Button>
+      </div>
+    </Card>
+  )
+
+  const listCard = (
+    <Card
+      className="fade-in glass"
+      title={(
+        <Space size={8}>
+          <FileZipOutlined />
+          <span>Danh sách backup</span>
+        </Space>
+      )}
+      extra={<Typography.Text type="secondary">{backups.length} bản</Typography.Text>}
+      styles={{ body: { padding: isMobile ? 12 : '0 0 8px' } }}
+    >
+      {isMobile ? (
+        <BackupMobileList
+          items={backups}
+          loading={loading}
+          restoring={restoring}
+          canDelete={canDelete}
+          onViewDetail={handleViewDetail}
+          onDownload={handleDownload}
+          onRestore={handleRestore}
+          onDelete={handleDelete}
+          driveReady={driveReady}
+          onDriveUpload={handleDriveUpload}
+        />
+      ) : (
+        <Table
+          columns={columns}
+          dataSource={backups}
+          loading={loading}
+          rowKey={(record) => record.id ?? record.filename}
+          pagination={backups.length > 10 ? { pageSize: 10, showSizeChanger: false } : false}
+          locale={{ emptyText: 'Chưa có bản backup nào' }}
+        />
+      )}
+    </Card>
+  )
+
+  return (
+    <div className="bk-page">
+      <PageToolbar
+        left={(
+          <>
             {canCreate && (
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={handleCreateBackup}
-                loading={creating}
-              >
-                Tạo Backup
+              <Button type="primary" icon={<PlusOutlined />} onClick={handleCreateBackup} loading={creating}>
+                Tạo backup
               </Button>
             )}
-            <Button
-              icon={<CloudUploadOutlined />}
-              onClick={() => setUploadModalVisible(true)}
-            >
-              Restore từ File
+            <Button icon={<CloudUploadOutlined />} onClick={() => setUploadModalVisible(true)}>
+              {isMobile ? 'Khôi phục file' : 'Khôi phục từ file'}
             </Button>
-          </Space>
-        </div>
-      )}
-
-      <StatCards items={statCards} />
-
-      <Card
-        className="fade-in glass"
-        style={{ ...cardStyle, marginBottom: 16 }}
-        loading={autoSettingsLoading}
-        title={
-          <Space size="middle" wrap>
-            <ScheduleOutlined />
-            <span style={{ fontWeight: 600 }}>Backup tự động</span>
-            {autoSettings?.is_active ? (
-              <Badge status="processing" text="Đang bật" />
-            ) : (
-              <Badge status="default" text="Đang tắt" />
-            )}
-          </Space>
-        }
-        extra={
-          <Button
-            type="primary"
-            icon={<SaveOutlined />}
-            loading={autoSettingsSaving}
-            onClick={handleSaveAutoSettings}
-            size={isMobile ? 'small' : 'middle'}
-          >
-            {isMobile ? 'Lưu' : 'Lưu cấu hình'}
-          </Button>
-        }
-      >
-        <Form form={autoForm} layout="vertical">
-          <Row gutter={[24, 8]}>
-            <Col xs={24} sm={12} md={6}>
-              <Form.Item
-                name="is_active"
-                label="Bật backup tự động"
-                valuePropName="checked"
-              >
-                <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} sm={12} md={6}>
-              <Form.Item
-                name="time"
-                label="Giờ chạy trong ngày"
-                rules={[{ required: true, message: 'Vui lòng chọn giờ' }]}
-              >
-                <TimePicker format="HH:mm" style={{ width: '100%' }} minuteStep={5} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} sm={12} md={6}>
-              <Form.Item label="Lần chạy cuối">
-                <div style={{ lineHeight: '32px', color: 'rgba(0,0,0,0.65)' }}>
-                  {autoSettings?.last_run
-                    ? dayjs(autoSettings.last_run).format('DD/MM/YYYY HH:mm')
-                    : 'Chưa có'}
-                </div>
-              </Form.Item>
-            </Col>
-            <Col xs={24} sm={12} md={6}>
-              <Form.Item label="Lần chạy tiếp theo">
-                <div style={{ lineHeight: '32px', color: 'rgba(0,0,0,0.65)' }}>
-                  {autoSettings?.is_active && autoSettings?.next_run
-                    ? dayjs(autoSettings.next_run).format('DD/MM/YYYY HH:mm')
-                    : autoSettings?.is_active
-                      ? 'Đang tính...'
-                      : '—'}
-                </div>
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Form.Item
-            name="days_of_week"
-            label="Ngày trong tuần"
-            style={{ marginBottom: 16 }}
-            rules={[
-              {
-                validator: (_, value) => {
-                  const isActive = autoForm.getFieldValue('is_active')
-                  if (isActive && (!value || value.length === 0)) {
-                    return Promise.reject('Vui lòng chọn ít nhất một ngày')
-                  }
-                  return Promise.resolve()
-                },
-              },
-            ]}
-          >
-            <Checkbox.Group
-              options={WEEKDAY_OPTIONS}
-              style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px' }}
-            />
-          </Form.Item>
-        </Form>
-
-        <Alert
-          type="info"
-          showIcon
-          message="Máy chủ chỉ giữ tối đa 5 file backup gần nhất (auto và manual gộp chung), file cũ hơn tự xóa. Bật Google Drive bên dưới để giữ bản sao lâu hơn ngoài máy chủ."
-        />
-      </Card>
-
-      <DriveBackupCard
-        onOpenFiles={() => setDriveFilesOpen(true)}
-        onSynced={fetchBackups}
-        onSettingsChange={setDriveSettings}
+          </>
+        )}
+        right={<ReloadButton onClick={fetchBackups} loading={loading} />}
       />
 
-      <Card
-        className="fade-in glass"
-        style={cardStyle}
-        title={
-          <Space>
-            <FileZipOutlined />
-            <span style={{ fontWeight: 600 }}>Danh sách backup</span>
-          </Space>
-        }
-        styles={{ body: { padding: isMobile ? '12px' : '0 0 8px' } }}
-      >
-        {isMobile ? (
-          <BackupMobileList
-            items={backups}
-            loading={loading}
-            restoring={restoring}
-            canDelete={canDelete}
-            onViewDetail={handleViewDetail}
-            onDownload={handleDownload}
-            onRestore={handleRestore}
-            onDelete={handleDelete}
-            driveReady={driveReady}
-            onDriveUpload={handleDriveUpload}
-          />
-        ) : (
-          <Table
-            columns={columns}
-            dataSource={backups}
-            loading={loading}
-            rowKey="id"
-            pagination={{
-              pageSize: 10,
-              showSizeChanger: true,
-              showTotal: (total) => `Tổng ${total} backup`,
-            }}
-          />
-        )}
-      </Card>
+      <StatCards items={statCards} loading={loading && backups.length === 0} />
+
+      <Row gutter={[16, 16]} align="top">
+        <Col xs={24} xl={15} xxl={16}>
+          {listCard}
+        </Col>
+        <Col xs={24} xl={9} xxl={8}>
+          <div className="bk-side">
+            {autoCard}
+            <DriveBackupCard
+              onOpenFiles={() => setDriveFilesOpen(true)}
+              onSynced={fetchBackups}
+              onSettingsChange={setDriveSettings}
+            />
+          </div>
+        </Col>
+      </Row>
 
       {isMobile ? (
         <Drawer

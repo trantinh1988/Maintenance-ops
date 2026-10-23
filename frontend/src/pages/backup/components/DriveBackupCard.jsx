@@ -11,6 +11,7 @@ import {
   Row,
   Space,
   Switch,
+  Tooltip,
   Typography,
   Upload,
   message,
@@ -152,104 +153,101 @@ const DriveBackupCard = ({ onOpenFiles, onSynced, onSettingsChange }) => {
   const connected = settings?.last_check_ok
   const ready = settings?.is_active && connected
 
+  const statusTag = settings?.credentials_set && settings?.folder_id
+    ? (connected ? <StatusTag tone="success">Đã kết nối</StatusTag> : <StatusTag tone="danger">Chưa kết nối được</StatusTag>)
+    : <StatusTag tone="warning">Chưa cấu hình</StatusTag>
+
   return (
     <Card
       className="fade-in glass"
-      style={{ marginBottom: 16 }}
       loading={loading}
       title={(
-        <Space size="middle" wrap>
+        <Space size={8} wrap>
           <CloudOutlined />
-          <span style={{ fontWeight: 600 }}>Google Drive</span>
-          {settings?.is_active ? <StatusTag tone="info">Đang bật</StatusTag> : <StatusTag tone="neutral">Đang tắt</StatusTag>}
-          {settings?.credentials_set && settings?.folder_id ? (
-            connected
-              ? <StatusTag tone="success">Đã kết nối</StatusTag>
-              : <StatusTag tone="danger">Chưa kết nối được</StatusTag>
-          ) : <StatusTag tone="warning">Chưa cấu hình</StatusTag>}
-        </Space>
-      )}
-      extra={(
-        <Space wrap>
-          <Button icon={<ApiOutlined />} loading={checking} onClick={check} disabled={!settings?.credentials_set}>
-            Kiểm tra kết nối
-          </Button>
-          <Button icon={<CloudSyncOutlined />} loading={syncing} onClick={syncNow} disabled={!ready}>
-            Đồng bộ ngay
-          </Button>
-          <Button icon={<FolderOpenOutlined />} onClick={onOpenFiles} disabled={!connected}>
-            Bản trên Drive
-          </Button>
-          <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={save}>
-            Lưu cấu hình
-          </Button>
+          <span>Google Drive</span>
+          {statusTag}
         </Space>
       )}
     >
       {settings?.last_error ? (
-        <Alert type="error" showIcon style={{ marginBottom: 16 }} message={settings.last_error} />
+        <Alert type="error" showIcon style={{ marginBottom: 12 }} message={settings.last_error} />
       ) : null}
-      <Form form={form} layout="vertical">
-        <Row gutter={[24, 8]}>
-          <Col xs={24} sm={12} md={6}>
-            <Form.Item name="is_active" label="Tự đẩy bản backup mới" valuePropName="checked">
+      <Form form={form} layout="vertical" className="bk-compact-form">
+        <Row gutter={12}>
+          <Col span={12}>
+            <Form.Item name="is_active" label="Tự đẩy bản mới" valuePropName="checked">
               <Switch checkedChildren="Bật" unCheckedChildren="Tắt" />
             </Form.Item>
           </Col>
-          <Col xs={24} sm={12} md={6}>
+          <Col span={12}>
             <Form.Item
               name="keep_count"
-              label="Số bản giữ trên Drive"
+              label="Giữ trên Drive"
               rules={[{ type: 'number', min: 3, max: 365, message: 'Từ 3 đến 365' }]}
             >
-              <InputNumber min={3} max={365} style={{ width: '100%' }} />
-            </Form.Item>
-          </Col>
-          <Col xs={24} md={12}>
-            <Form.Item label="Khóa service account (JSON)">
-              <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                <Upload accept=".json,application/json" beforeUpload={readKeyFile} showUploadList={false} maxCount={1}>
-                  <Button icon={<KeyOutlined />}>{settings?.credentials_set ? 'Thay file khóa' : 'Chọn file khóa'}</Button>
-                </Upload>
-                <Text type="secondary">
-                  {keyName
-                    ? `Sẽ lưu: ${keyName}`
-                    : settings?.service_account_email || 'Chưa có khóa'}
-                </Text>
-              </Space>
-            </Form.Item>
-          </Col>
-          <Col xs={24}>
-            <Form.Item
-              name="folder_id"
-              label="Thư mục trong Shared Drive"
-              extra={settings?.folder_name
-                ? `Thư mục: ${settings.folder_name}`
-                : 'Dán đường dẫn thư mục (https://drive.google.com/drive/folders/…) hoặc ID thư mục'}
-            >
-              <Input placeholder="https://drive.google.com/drive/folders/..." allowClear />
+              <InputNumber min={3} max={365} addonAfter="bản" style={{ width: '100%' }} />
             </Form.Item>
           </Col>
         </Row>
+        <Form.Item label="Khóa service account (JSON)">
+          <div className="bk-key-row">
+            <Upload accept=".json,application/json" beforeUpload={readKeyFile} showUploadList={false} maxCount={1}>
+              <Button icon={<KeyOutlined />}>{settings?.credentials_set ? 'Thay khóa' : 'Chọn file khóa'}</Button>
+            </Upload>
+            <Text type="secondary" ellipsis={{ tooltip: true }} className="bk-key-name">
+              {keyName ? `Sẽ lưu: ${keyName}` : settings?.service_account_email || 'Chưa có khóa'}
+            </Text>
+          </div>
+        </Form.Item>
+        <Form.Item
+          name="folder_id"
+          label="Thư mục trong Shared Drive"
+          extra={settings?.folder_name ? `Thư mục: ${settings.folder_name}` : 'Dán đường dẫn hoặc ID thư mục'}
+        >
+          <Input placeholder="https://drive.google.com/drive/folders/..." allowClear />
+        </Form.Item>
       </Form>
-      <Space size={[16, 4]} wrap style={{ marginBottom: 12 }}>
-        <Text type="secondary">Lần đẩy gần nhất: {formatTime(settings?.last_uploaded_at)}</Text>
-        <Text type="secondary">Chờ đẩy: {settings?.pending_count ?? 0}</Text>
-        {settings?.failed_count ? <Text type="danger">Lỗi đẩy: {settings.failed_count}</Text> : null}
-        <Text type="secondary">Kiểm tra lúc: {formatTime(settings?.last_check_at)}</Text>
-      </Space>
+      <dl className="bk-facts">
+        <dt>Lần đẩy gần nhất</dt>
+        <dd>{formatTime(settings?.last_uploaded_at)}</dd>
+        <dt>Chờ đẩy</dt>
+        <dd>
+          {settings?.pending_count ?? 0}
+          {settings?.failed_count ? <Text type="danger"> · {settings.failed_count} lỗi</Text> : null}
+        </dd>
+        <dt>Kiểm tra kết nối</dt>
+        <dd>{formatTime(settings?.last_check_at)}</dd>
+      </dl>
       <Collapse
         size="small"
+        ghost
+        className="bk-setup"
         items={[{
           key: 'setup',
           label: 'Hướng dẫn cài đặt (làm một lần)',
           children: (
-            <ol style={{ margin: 0, paddingLeft: 20 }}>
-              {SETUP_STEPS.map((step) => <li key={step} style={{ marginBottom: 4 }}>{step}</li>)}
+            <ol className="bk-setup-steps">
+              {SETUP_STEPS.map((step) => <li key={step}>{step}</li>)}
             </ol>
           ),
         }]}
       />
+      <div className="bk-card-footer">
+        <Space size={[8, 8]} wrap>
+          <Tooltip title="Kiểm tra kết nối">
+            <Button icon={<ApiOutlined />} loading={checking} onClick={check} disabled={!settings?.credentials_set} aria-label="Kiểm tra kết nối" />
+          </Tooltip>
+          <Tooltip title="Đồng bộ ngay">
+            <Button icon={<CloudSyncOutlined />} loading={syncing} onClick={syncNow} disabled={!ready} aria-label="Đồng bộ ngay" />
+          </Tooltip>
+          <Button icon={<FolderOpenOutlined />} onClick={onOpenFiles} disabled={!connected}>
+            Bản trên Drive
+          </Button>
+        </Space>
+        <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={save}>
+          Lưu
+        </Button>
+      </div>
     </Card>
   )
 }

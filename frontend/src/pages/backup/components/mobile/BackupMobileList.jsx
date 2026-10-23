@@ -38,8 +38,8 @@ const getDescriptionLabel = (record) => {
   if (record?.status === 'failed' && record?.description?.startsWith('Lỗi:')) {
     return record.description
   }
-  if (record?.schedule) return 'Auto backup'
-  return 'Manual backup'
+  if (record?.schedule) return 'Tự động'
+  return 'Thủ công'
 }
 
 const RESTORE_CONFIRM = (

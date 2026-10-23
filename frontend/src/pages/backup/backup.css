@@ -1,0 +1,123 @@
+/* ==================== Trang Backup ==================== */
+
+/* Cột cấu hình bên phải: hai card xếp dọc */
+.bk-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Ô "Bản backup": icon + tên + dòng phụ (loại · dung lượng) */
+.bk-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bk-file-icon {
+  flex: 0 0 auto;
+  font-size: 18px;
+  color: var(--app-text-secondary);
+}
+
+.bk-file-body {
+  min-width: 0;
+}
+
+.bk-file-name {
+  font-weight: 500;
+  color: var(--app-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bk-file-meta,
+.bk-cell-sub {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+/* Form gọn trong cột hẹp */
+.bk-compact-form .ant-form-item {
+  margin-bottom: 12px;
+}
+
+.bk-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.bk-weekdays .ant-checkbox-wrapper {
+  margin-inline-start: 0;
+}
+
+.bk-key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bk-key-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Thông tin dạng nhãn — giá trị */
+.bk-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  background: var(--app-bg-layout);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.bk-facts dt {
+  color: var(--app-text-secondary);
+}
+
+.bk-facts dd {
+  margin: 0;
+  color: var(--app-text);
+  text-align: right;
+}
+
+.bk-note {
+  font-size: 12px;
+  margin-bottom: 12px !important;
+}
+
+.bk-setup.ant-collapse {
+  margin: 0 -12px 4px;
+}
+
+.bk-setup-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.bk-setup-steps li {
+  margin-bottom: 4px;
+}
+
+/* Chân card: thao tác phụ bên trái, nút lưu bên phải */
+.bk-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--app-border);
+}
+
+.bk-card-footer > .ant-btn-primary:only-child {
+  margin-left: auto;
+}
