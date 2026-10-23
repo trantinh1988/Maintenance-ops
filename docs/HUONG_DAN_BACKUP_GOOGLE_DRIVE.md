@@ -36,7 +36,7 @@ Vào **Hệ thống → Backup**, tìm khu **Google Drive**:
 
 1. **Chọn file khóa**: chọn file JSON ở Bước 1.
 2. **Thư mục trong Shared Drive**: dán đường dẫn ở Bước 2.
-3. **Số bản giữ trên Drive**: mặc định 30. Máy chủ chỉ giữ 5 bản gần nhất, Drive giữ lâu hơn.
+3. **Số bản giữ trên Drive**: mặc định 15. Máy chủ chỉ giữ 5 bản gần nhất, Drive giữ lâu hơn.
 4. Bật **Tự đẩy bản backup mới** rồi bấm **Lưu cấu hình**. Hệ thống sẽ tự kiểm tra kết nối.
 5. Bấm **Đồng bộ ngay** để đẩy các bản backup đang có trên máy chủ.
 

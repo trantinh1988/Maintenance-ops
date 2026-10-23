@@ -20,7 +20,7 @@ class Migration(migrations.Migration):
                 ('folder_id', models.CharField(blank=True, default='', help_text='ID thư mục trong Shared Drive', max_length=128)),
                 ('folder_name', models.CharField(blank=True, default='', max_length=255)),
                 ('drive_id', models.CharField(blank=True, default='', help_text='ID Shared Drive chứa thư mục', max_length=128)),
-                ('keep_count', models.PositiveSmallIntegerField(default=30, help_text='Số bản giữ lại trên Drive')),
+                ('keep_count', models.PositiveSmallIntegerField(default=15, help_text='Số bản giữ lại trên Drive')),
                 ('last_check_at', models.DateTimeField(blank=True, null=True)),
                 ('last_check_ok', models.BooleanField(default=False)),
                 ('last_error', models.TextField(blank=True, default='')),

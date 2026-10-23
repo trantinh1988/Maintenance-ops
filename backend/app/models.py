@@ -3949,7 +3949,7 @@ class BackupDriveSettings(models.Model):
     folder_id = models.CharField(max_length=128, blank=True, default='', help_text='ID thư mục trong Shared Drive')
     folder_name = models.CharField(max_length=255, blank=True, default='')
     drive_id = models.CharField(max_length=128, blank=True, default='', help_text='ID Shared Drive chứa thư mục')
-    keep_count = models.PositiveSmallIntegerField(default=30, help_text='Số bản giữ lại trên Drive')
+    keep_count = models.PositiveSmallIntegerField(default=15, help_text='Số bản giữ lại trên Drive')
     last_check_at = models.DateTimeField(null=True, blank=True)
     last_check_ok = models.BooleanField(default=False)
     last_error = models.TextField(blank=True, default='')

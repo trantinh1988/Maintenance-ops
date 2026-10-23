@@ -564,7 +564,7 @@ Mỗi lần chạy được ghi lại và xem ở **Hệ thống → Cấu hình
 
 **Trong app (Admin):** Hệ thống → Backup — tạo/tải/restore `.zip`; lịch chạy qua `backup-cron`.
 
-**Google Drive:** Hệ thống → Backup → khu **Google Drive**. Mỗi bản backup được đẩy lên một thư mục trong Shared Drive của công ty (service account), giữ 30 bản mặc định, có nút tải bản trên Drive về để khôi phục. Mỗi ngày tác vụ **Kiểm tra bản backup** mở bản mới nhất để chắc chắn khôi phục được. Cài đặt: [docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md](./docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md).
+**Google Drive:** Hệ thống → Backup → khu **Google Drive**. Mỗi bản backup được đẩy lên một thư mục trong Shared Drive của công ty (service account), giữ 15 bản mặc định, có nút tải bản trên Drive về để khôi phục. Mỗi ngày tác vụ **Kiểm tra bản backup** mở bản mới nhất để chắc chắn khôi phục được. Cài đặt: [docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md](./docs/HUONG_DAN_BACKUP_GOOGLE_DRIVE.md).
 
 **MySQL thủ công:**
 
