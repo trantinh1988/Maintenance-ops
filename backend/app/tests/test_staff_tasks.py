@@ -218,6 +218,7 @@ class StaffTaskFlowTests(TransactionTestCase):
             full_name='Người phụ trách',
             role='project_manager',
             permissions={'tasks': {'view': True, 'edit': True}},
+            staff_profile=technician,
         )
         start = timezone.make_aware(datetime(2026, 10, 13, 8, 0, 0))
         end = timezone.make_aware(datetime(2026, 10, 13, 17, 0, 0))
@@ -256,7 +257,7 @@ class StaffTaskFlowTests(TransactionTestCase):
             for row in listed.data['results']
         ))
 
-    def test_same_name_login_sees_maintenance_on_employee_profile(self):
+    def test_linked_login_sees_maintenance_on_employee_profile(self):
         suffix = uuid4().hex[:8]
         name = f'Cùng tên {suffix}'
         technician = User.objects.create_user(
@@ -270,6 +271,15 @@ class StaffTaskFlowTests(TransactionTestCase):
         leader = User.objects.create_user(
             username=f'web_{suffix}',
             email=f'web_{suffix}@test.com',
+            password='test',
+            full_name=name,
+            role='project_manager',
+            permissions={'tasks': {'view': True, 'edit': True}},
+            staff_profile=technician,
+        )
+        namesake = User.objects.create_user(
+            username=f'same_{suffix}',
+            email=f'same_{suffix}@test.com',
             password='test',
             full_name=name,
             role='project_manager',
@@ -321,7 +331,16 @@ class StaffTaskFlowTests(TransactionTestCase):
         self.assertIn(own.id, source_ids)
         self.assertNotIn(foreign.id, source_ids)
 
-    def test_technician_login_without_employee_code_sees_same_name_profile(self):
+        # Trùng họ tên mà chưa liên kết thì không phải cùng một người
+        self.client.force_authenticate(namesake)
+        listed = self.client.get('/api/staff-tasks/')
+        self.assertNotIn(own.id, {
+            row['source_id']
+            for row in listed.data['results']
+            if row['source_type'] == 'maintenance'
+        })
+
+    def test_technician_login_without_employee_code_sees_linked_profile(self):
         suffix = uuid4().hex[:8]
         name = f'Đàm Trung Phát {suffix}'
         technician = User.objects.create_user(
@@ -341,6 +360,7 @@ class StaffTaskFlowTests(TransactionTestCase):
             role='technician',
             department='Kỹ thuật',
             permissions={'tasks': {'view': True, 'edit': False}},
+            staff_profile=technician,
         )
         org = Organization.objects.create(name=f'OrgT {suffix}', code=f'ORGT-{suffix}')
         building = Building.objects.create(
@@ -388,6 +408,7 @@ class StaffTaskFlowTests(TransactionTestCase):
             role='project_full',
             department='Đội ngoài',
             permissions={'tasks': {'view': True, 'edit': True}},
+            staff_profile=technician,
         )
         stranger = User.objects.create_user(
             username=f'extother_{suffix}',

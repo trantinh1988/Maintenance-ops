@@ -1,6 +1,6 @@
 import dayjs from 'dayjs'
 import { PERMISSION_MATRIX_MODULES } from '../../utils/moduleConfig'
-import { SYSTEM_ROLE_DEFAULTS, isEmployeeTabRole } from '../../utils/rolePermissions'
+import { SYSTEM_ROLE_DEFAULTS, isEmployeeProfile, isEmployeeTabRole } from '../../utils/rolePermissions'
 
 export const SYSTEM_ROLE_CODES = new Set(SYSTEM_ROLE_DEFAULTS.map((role) => role.code))
 
@@ -97,11 +97,20 @@ export function roleDeleteBlockReason(role, users) {
   const usage = roleUsage(users, role.code)
   if (usage.total > 0) {
     const parts = []
-    if (usage.accounts) parts.push(`${usage.accounts} tài khoản quản trị`)
+    if (usage.accounts) parts.push(`${usage.accounts} tài khoản đăng nhập`)
     if (usage.employees) parts.push(`${usage.employees} hồ sơ nhân viên`)
     return `Đang được dùng bởi ${parts.join(' và ')}`
   }
   return ''
+}
+
+export const EMPTY_ADMIN_FILTERS = {
+  query: '',
+  role: '',
+  status: '',
+  department: '',
+  neverLogin: false,
+  unlinked: false,
 }
 
 export function filterAdminUsers(users, filters = {}) {
@@ -110,6 +119,7 @@ export function filterAdminUsers(users, filters = {}) {
     if (filters.role && user.role !== filters.role) return false
     if (filters.status && user.status !== filters.status) return false
     if (filters.neverLogin && user.last_login) return false
+    if (filters.unlinked && user.staff_profile) return false
     if (filters.department && (user.department || '') !== filters.department) return false
     if (!query) return true
     const haystack = fold([
@@ -118,6 +128,7 @@ export function filterAdminUsers(users, filters = {}) {
       user.phone,
       user.department,
       user.email,
+      user.staff_profile_detail?.employee_code,
     ].join(' '))
     return haystack.includes(query)
   })
@@ -138,37 +149,17 @@ export function filterRoles(roles, users, filters = {}) {
   })
 }
 
-function preferRosterRow(next, current) {
-  const nextCode = Boolean((next.employee_code || '').trim())
-  const currentCode = Boolean((current.employee_code || '').trim())
-  if (nextCode !== currentCode) return nextCode
-  if (next.status === 'active' && current.status !== 'active') return true
-  return false
-}
-
-/** Hồ sơ tab Nhân viên và Đội ngoài, bỏ bản ghi trùng tên / mã / số điện thoại. */
-export function rosterForAdminNamePicker(users = []) {
-  const buckets = new Map()
-  ;(users || []).forEach((user) => {
-    if (!user || !isEmployeeTabRole(user.role) || user.is_terminated) return
-    const name = String(user.full_name || '').trim()
-    if (!name) return
-    const code = String(user.employee_code || '').trim().toLowerCase()
-    const phone = String(user.phone || '').replace(/\s+/g, '')
-    const key = `${fold(name)}|${code || phone}`
-    const existing = buckets.get(key)
-    if (!existing || preferRosterRow(user, existing)) buckets.set(key, user)
-  })
-  const rows = [...buckets.values()]
-  const codedNames = new Set(
-    rows
-      .filter((user) => String(user.employee_code || '').trim())
-      .map((user) => fold(user.full_name)),
-  )
-  return rows
-    .filter((user) => {
-      const hasCode = Boolean(String(user.employee_code || '').trim())
-      return hasCode || !codedNames.has(fold(user.full_name))
+/**
+ * Hồ sơ nhân viên (có mã NV, chưa nghỉ việc) để gắn với một tài khoản đăng nhập.
+ * Hồ sơ đã gắn tài khoản khác vẫn trả về, kèm `linkedTo` để form khóa lựa chọn đó.
+ */
+export function linkableStaffProfiles(users = [], editingUserId = null) {
+  return (users || [])
+    .filter((user) => isEmployeeProfile(user) && !user.is_terminated)
+    .map((user) => {
+      const account = user.login_account
+      const linkedTo = account && String(account.id) !== String(editingUserId ?? '') ? account : null
+      return { ...user, linkedTo }
     })
     .sort((a, b) => String(a.full_name).localeCompare(String(b.full_name), 'vi'))
 }

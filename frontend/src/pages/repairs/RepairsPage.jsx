@@ -21,7 +21,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api, { getResponseData, getAllPaginatedData } from '../../utils/api'
-import { filterAdminLeaderUsers, filterTechDepartmentUsers } from '../../utils/rolePermissions'
+import { filterLeaderUsers, filterTechDepartmentUsers } from '../../utils/rolePermissions'
 import { DEFAULT_LIST_PAGE_SIZE, parsePaginatedList } from '../../utils/incidentRepairQuery'
 import { useOperatingYears, OPERATING_YEAR_STORAGE_KEY } from '../Maintenance/hooks'
 import ExportMenuButton from '../Maintenance/components/ExportMenuButton'
@@ -167,7 +167,7 @@ const RepairsPage = () => {
         )
         const allUsers = getResponseData(usersRes) || []
         setUsers(filterTechDepartmentUsers(allUsers))
-        setLeaderUsers(filterAdminLeaderUsers(allUsers))
+        setLeaderUsers(filterLeaderUsers(allUsers))
       } catch (err) {
         console.error('[RepairsPage] lookups:', err)
       }

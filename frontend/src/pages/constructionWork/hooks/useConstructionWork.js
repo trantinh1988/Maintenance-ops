@@ -3,7 +3,7 @@ import { Form, message } from 'antd'
 import { useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import api, { getResponseData, getResponseObject, getAllPaginatedData } from '../../../utils/api'
-import { filterAdminLeaderUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
+import { filterLeaderUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
 import { isProjectManagerRole, isTechnicianRole, hasPermission } from '../../../utils/permissions'
 import { useAuthStore } from '../../../store/authStore'
 import {
@@ -312,7 +312,7 @@ export function useConstructionWork() {
       const response = await api.get('/users', { params: { status: 'active' } })
       const allUsers = getResponseData(response) || []
       setUsers(filterTechDepartmentUsers(allUsers))
-      setLeaderUsers(filterAdminLeaderUsers(allUsers))
+      setLeaderUsers(filterLeaderUsers(allUsers))
     } catch (error) {
       console.error('Error fetching users:', error)
       setUsers([])

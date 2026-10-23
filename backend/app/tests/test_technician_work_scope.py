@@ -216,7 +216,7 @@ class TechnicianWorkScopeTests(TransactionTestCase):
         self.assertIn(staffed.id, ids)
         self.assertNotIn(self.own_repair.id, ids)
 
-    def test_same_name_profile_sees_maintenance_led_by_sibling_account(self):
+    def test_profile_sees_maintenance_led_by_linked_account(self):
         name = f'Cùng tên {uuid4().hex[:6]}'
         profile = User.objects.create_user(
             username=f'nv_{uuid4().hex[:8]}',
@@ -232,6 +232,7 @@ class TechnicianWorkScopeTests(TransactionTestCase):
             password='test',
             full_name=name,
             role=UserRole.TECHNICIAN,
+            staff_profile=profile,
         )
         led = PersonnelTask.objects.create(
             building=self.own_task.building,
@@ -241,6 +242,9 @@ class TechnicianWorkScopeTests(TransactionTestCase):
             status='in_progress',
             leader=login,
         )
+        # Lưu phiếu với tài khoản đăng nhập → Người phụ trách quy về hồ sơ nhân viên
+        led.refresh_from_db()
+        self.assertEqual(led.leader_id, profile.id)
         self.client.force_authenticate(profile)
         ids = self._ids(self.client.get('/api/personnel/tasks/', {'work_type': 'maintenance'}))
         self.assertIn(led.id, ids)

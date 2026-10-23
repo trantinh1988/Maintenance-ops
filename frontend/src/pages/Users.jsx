@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
-import { Card, Tabs, Badge, message } from 'antd'
+import { Card, Tabs, message } from 'antd'
 import { SafetyOutlined, SettingOutlined } from '@ant-design/icons'
-import api, { getResponseData } from '../utils/api'
+import api, { getApiErrorMessage, getResponseData } from '../utils/api'
 import {
   mergeSystemRoles,
   permissionsForRoleCode,
-  isEmployeeTabRole,
   filterAdminTabUsers,
 } from '../utils/rolePermissions'
 import { useAuthStore } from '../store/authStore'
+import { TabLabel } from '../components/ui'
 import {
+  EMPTY_ADMIN_FILTERS,
   accountActionBlock,
   roleDeleteBlockReason,
 } from './users/userAdminUtils'
@@ -20,14 +21,6 @@ import RoleTab from './users/tabs/RoleTab'
 import UserFormModal from './users/modals/UserFormModal'
 import RoleFormModal from './users/modals/RoleFormModal'
 import { useModulePermission } from '../hooks/useModulePermission'
-
-const EMPTY_ADMIN_FILTERS = {
-  query: '',
-  role: '',
-  status: '',
-  department: '',
-  neverLogin: false,
-}
 
 const EMPTY_ROLE_FILTERS = {
   query: '',
@@ -122,42 +115,29 @@ const Users = () => {
       message.success('Xóa người dùng thành công')
       fetchUsers()
     } catch (err) {
-      const errorMsg =
-        err.response?.data?.detail ||
-        err.response?.data?.message ||
-        err.message ||
-        'Xóa người dùng thất bại'
-      message.error(errorMsg, 5)
-      console.error('[USER DELETE] Error:', err)
+      message.error(getApiErrorMessage(err, 'Xóa người dùng thất bại'), 5)
     }
   }
 
-  const handleUserSave = async (values, { editingUser: eu, employeeSource }) => {
+  const handleUserSave = async (values, { editingUser: eu }) => {
     try {
       const selectedRole = roles.find((r) => r.code === values.role)
       const permissions = permissionsForRoleCode(values.role, selectedRole)
-      const { employee_source_id: _src, ...restValues } = values
+      // Bỏ chọn hồ sơ → gửi null để gỡ liên kết
+      const submitData = { ...values, permissions, staff_profile: values.staff_profile ?? null }
 
       if (eu) {
-        const updateData = { ...restValues, permissions }
-        if (!updateData.password?.trim()) delete updateData.password
-        delete updateData.username
-        await api.patch(`/users/${eu.id}/`, updateData)
-        message.success('Cập nhật người dùng thành công')
+        if (!submitData.password?.trim()) delete submitData.password
+        delete submitData.username
+        await api.patch(`/users/${eu.id}/`, submitData)
+        message.success('Cập nhật tài khoản thành công')
       } else {
-        const submitData = { ...restValues, permissions }
-
-        if (submitData.role === 'project_manager' && employeeSource?.email) {
-          submitData.email = employeeSource.email
-        }
-
         if (!values.password?.trim()) {
           message.error('Vui lòng nhập mật khẩu')
           return false
         }
-
         await api.post('/users/', submitData)
-        message.success('Thêm người dùng thành công')
+        message.success('Thêm tài khoản thành công')
       }
 
       setUserModalOpen(false)
@@ -169,19 +149,13 @@ const Users = () => {
       return true
     } catch (err) {
       const data = err.response?.data
-      const errMsg =
-        data?.detail ||
-        data?.message ||
-        (data && typeof data === 'object'
-          ? Object.entries(data)
-              .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
-              .join('; ')
-          : null) ||
-        (err.response?.status === 500
-          ? 'Lỗi server (500). Kiểm tra log backend hoặc chạy migration'
-          : 'Có lỗi xảy ra')
-      message.error(errMsg)
-      console.error('Error saving user:', err.response?.data)
+      const fieldLabels = { password: 'Mật khẩu', username: 'Tên đăng nhập', staff_profile: 'Hồ sơ nhân viên', role: 'Vai trò', status: 'Trạng thái' }
+      const fieldErrors = data && typeof data === 'object' && !data.detail
+        ? Object.entries(data)
+            .map(([k, v]) => `${fieldLabels[k] || k}: ${Array.isArray(v) ? v.join(' ') : v}`)
+            .join('; ')
+        : ''
+      message.error(fieldErrors || getApiErrorMessage(err, 'Lưu tài khoản thất bại'), 6)
       return false
     }
   }
@@ -209,7 +183,7 @@ const Users = () => {
       message.success(next === 'active' ? 'Đã mở lại tài khoản' : 'Đã ngừng tài khoản')
       fetchUsers()
     } catch (err) {
-      message.error(err.response?.data?.detail || 'Không đổi được trạng thái tài khoản')
+      message.error(getApiErrorMessage(err, 'Không đổi được trạng thái tài khoản'))
     } finally {
       setBusyUserId(null)
     }
@@ -306,18 +280,9 @@ const Users = () => {
 
   const adminUsers = filterAdminTabUsers(users)
 
-  // Nhân viên cho AutoComplete khi tạo quản trị viên:
-  // hồ sơ tab Nhân viên và Đội ngoài (cùng role technician), chưa nghỉ việc
-  const hrEmployeesForPicker = users.filter((u) =>
-    isEmployeeTabRole(u.role) &&
-    !u.is_terminated
-  )
-
   return (
-    <div style={{ background: 'transparent', minHeight: '100%' }}>
-      <Card
-        className="fade-in glass"
-      >
+    <div style={{ minHeight: '100%' }}>
+      <Card>
         <Tabs
           className="users-tabs users-page-tabs"
           activeKey={activeTab}
@@ -326,13 +291,7 @@ const Users = () => {
           items={[
             {
               key: 'admin',
-              label: (
-                <div className="equipment-tab-btn users-tab-btn-admin btn-ripple">
-                  <SafetyOutlined />
-                  <span>Quản trị</span>
-                  <Badge count={adminUsers.length} style={{ backgroundColor: '#ff4d4f' }} />
-                </div>
-              ),
+              label: <TabLabel icon={<SafetyOutlined />} label="Tài khoản" count={adminUsers.length} />,
               children: (
                 <AdminTab
                   users={adminUsers}
@@ -356,13 +315,7 @@ const Users = () => {
             },
             {
               key: 'roles',
-              label: (
-                <div className="equipment-tab-btn users-tab-btn-roles btn-ripple">
-                  <SettingOutlined />
-                  <span>Vai trò</span>
-                  <Badge count={roles.length} style={{ backgroundColor: '#722ed1' }} />
-                </div>
-              ),
+              label: <TabLabel icon={<SettingOutlined />} label="Vai trò" count={roles.length} />,
               children: (
                 <RoleTab
                   roles={roles}
@@ -391,7 +344,7 @@ const Users = () => {
         editingUser={editingUser}
         roles={roles}
         departments={departments}
-        employeeUsers={hrEmployeesForPicker}
+        employeeUsers={users}
         peerUsers={users}
         onSave={handleUserSave}
         onClose={() => { setUserModalOpen(false); setEditingUser(null) }}

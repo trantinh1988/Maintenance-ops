@@ -328,35 +328,20 @@ class HROverviewService:
             'by_department': by_department,
         }
 
-    @staticmethod
-    def _name_key(name: str | None) -> str:
-        return ' '.join((name or '').split()).casefold()
-
     @classmethod
     def _login_aliases_for_roster(cls, ky_thuat_ids: set[int]) -> dict[int, int]:
-        """Tài khoản đăng nhập trùng họ tên → hồ sơ Kỹ thuật có mã NV.
+        """Tài khoản đăng nhập → hồ sơ Kỹ thuật đã liên kết (User.staff_profile).
 
-        Phân công (Sửa chữa, Lịch công tác) có thể ghi trên tài khoản Quản trị
-        không mã NV. Tổng quan vẫn tính người đó theo hồ sơ nhân viên cùng tên.
+        Phân công cũ (Sửa chữa, Lịch công tác) có thể ghi trên tài khoản Quản trị
+        không mã NV. Tổng quan vẫn tính người đó theo hồ sơ nhân viên.
         """
         from app.models import User
 
         if not ky_thuat_ids:
             return {}
-        by_name: dict[str, list[int]] = defaultdict(list)
-        for row in User.objects.filter(id__in=ky_thuat_ids).values('id', 'full_name'):
-            key = cls._name_key(row.get('full_name'))
-            if key:
-                by_name[key].append(row['id'])
-        unique = {key: ids[0] for key, ids in by_name.items() if len(ids) == 1}
-        if not unique:
-            return {}
-        aliases: dict[int, int] = {}
-        for row in User.objects.exclude(id__in=ky_thuat_ids).values('id', 'full_name'):
-            target = unique.get(cls._name_key(row.get('full_name')))
-            if target:
-                aliases[row['id']] = target
-        return aliases
+        return dict(
+            User.objects.filter(staff_profile_id__in=ky_thuat_ids).values_list('id', 'staff_profile_id')
+        )
 
     @classmethod
     def _ky_thuat_roster(cls, employees: list[dict]) -> dict[int, dict]:

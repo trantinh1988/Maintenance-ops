@@ -12,13 +12,13 @@ from app.services.technician_work_access import filter_led_queryset, is_technici
 
 
 def filter_construction_works_queryset_for_user(queryset, user):
-    """project_manager chỉ thấy hạng mục mình là Người phụ trách."""
+    """project_manager chỉ thấy hạng mục mình (tài khoản hoặc hồ sơ nhân viên) là Người phụ trách."""
     if not user or not user.is_authenticated:
         return queryset.none()
     if is_elevated_project_role(user):
         return queryset
     if is_project_manager_role(user):
-        return queryset.filter(leader_id=user.id)
+        return queryset.filter(leader_id__in=led_user_ids(user))
     return filter_led_queryset(queryset, user, 'leader_id')
 
 
@@ -28,7 +28,7 @@ def can_view_construction_work(user, work: ConstructionWork) -> bool:
     if is_elevated_project_role(user):
         return True
     if is_project_manager_role(user):
-        return work.leader_id == user.id
+        return work.leader_id in led_user_ids(user)
     if is_technician_role(user):
         return work.leader_id in led_user_ids(user)
     return True
@@ -43,7 +43,7 @@ def can_edit_construction_work(user, work: ConstructionWork) -> bool:
         # Sau khi xác nhận hoàn thành, QL dự án không còn quyền chỉnh sửa
         if work.status == 'completed':
             return False
-        return work.leader_id == user.id
+        return work.leader_id in led_user_ids(user)
     if is_technician_role(user):
         return work.leader_id in led_user_ids(user)
     return True

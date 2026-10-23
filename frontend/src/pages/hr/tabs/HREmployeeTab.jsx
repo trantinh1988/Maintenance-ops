@@ -242,6 +242,14 @@ const HREmployeeTab = ({
       render: t => t || '-',
     },
     {
+      title: 'Tài khoản đăng nhập',
+      key: 'login_account',
+      width: 150,
+      render: (_, r) => r.login_account
+        ? <Tag>@{r.login_account.username}</Tag>
+        : <span style={{ color: 'var(--app-text-secondary)' }}>Không</span>,
+    },
+    {
       title: 'Telegram',
       key: 'telegram',
       width: 130,

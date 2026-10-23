@@ -122,3 +122,7 @@
     max-width: none;
   }
 }
+
+.users-warn-icon {
+  color: var(--app-warning);
+}

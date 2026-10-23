@@ -135,15 +135,8 @@ class TelegramDispatchTests(TestCase):
         send_text.assert_not_called()
 
     @patch('app.services.telegram_service.send_text')
-    def test_admin_leader_reaches_executor_with_the_same_name(self, send_text):
+    def test_admin_leader_reaches_linked_profile(self, send_text):
         suffix = uuid4().hex[:8]
-        admin = User.objects.create_user(
-            username=f'tg_admin_{suffix}',
-            email=f'tg_admin_{suffix}@test.com',
-            password='test',
-            full_name='Trần  Hữu Tính',
-            role='manager',
-        )
         same = User.objects.create_user(
             username=f'tg_nv_{suffix}',
             email=f'tg_nv_{suffix}@test.com',
@@ -152,6 +145,23 @@ class TelegramDispatchTests(TestCase):
             role='technician',
             employee_code=f'NV{suffix[:6]}',
             telegram_chat_id=333,
+        )
+        admin = User.objects.create_user(
+            username=f'tg_admin_{suffix}',
+            email=f'tg_admin_{suffix}@test.com',
+            password='test',
+            full_name='Trần  Hữu Tính',
+            role='manager',
+            staff_profile=same,
+        )
+        namesake = User.objects.create_user(
+            username=f'tg_namesake_{suffix}',
+            email=f'tg_namesake_{suffix}@test.com',
+            password='test',
+            full_name='Trần Hữu Tính',
+            role='technician',
+            employee_code=f'NV{suffix[:6]}c',
+            telegram_chat_id=555,
         )
         other = User.objects.create_user(
             username=f'tg_other_{suffix}',
@@ -178,13 +188,16 @@ class TelegramDispatchTests(TestCase):
         ConstructionWorkDailyStaffing.objects.create(
             construction_work=work, user=other, work_date=self.day, shift='am',
         )
+        work.refresh_from_db()
+        self.assertEqual(work.leader_id, same.id)
         send_digest_for_date(self.day, self.settings)
         by_chat = {call.args[1]: call.args[2] for call in send_text.call_args_list}
         self.assertIn(333, by_chat)
         self.assertIn(444, by_chat)
+        # Trùng họ tên nhưng không liên kết: không nhận tin
+        self.assertNotIn(555, by_chat)
         self.assertFalse(TelegramMessageLog.objects.filter(user=admin).exists())
-        self.assertIn('Người phụ trách', by_chat[333])
-        self.assertNotIn('Phụ trách và thực hiện', by_chat[333])
+        self.assertIn('Phụ trách và thực hiện', by_chat[333])
         self.assertIn('Người thực hiện', by_chat[444])
         self.assertIn('>Mở việc</a>', by_chat[333])
 

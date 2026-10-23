@@ -1717,54 +1717,27 @@ class UserViewSet(viewsets.ModelViewSet):
         Filter queryset based on user role
         Uses UserService to centralize business logic
         """
-        return UserService.get_queryset_for_user(self.request.user)
+        return UserService.get_queryset_for_user(self.request.user).select_related(
+            'staff_profile', 'login_account',
+        )
 
     def _find_hr_employee(self, user):
-        """
-        Tìm hồ sơ Nhân viên (technician có Mã NV) gắn với tài khoản đăng nhập.
-
-        Chỉ liên kết tường minh:
-        - User hiện tại đã là hồ sơ NV (có employee_code + role technician)
-        - QL dự án tạo từ NV: username dạng {nv_username}.pm → hồ sơ technician gốc
-
-        Không khớp mơ hồ theo SĐT/họ tên — tránh tài khoản Quản trị “đồng bộ”
-        thông tin sang/từ trang Nhân viên.
-        """
-        from .models import User as AppUser
+        """Hồ sơ Nhân viên (technician có Mã NV) của người dùng: chính nó hoặc User.staff_profile."""
         from .constants import UserRole
 
-        # Hồ sơ technician có Mã NV → chính là nhân viên
         if (
             getattr(user, 'role', None) == UserRole.TECHNICIAN
             and getattr(user, 'employee_code', None)
         ):
             return user
-
-        # QL dự án tạo từ NV: username dạng {nv}.pm
-        username = (user.username or '').strip()
-        if username.endswith('.pm') and getattr(user, 'role', None) == UserRole.PROJECT_MANAGER:
-            base = username[:-3]
-            if base:
-                match = (
-                    AppUser.objects.filter(
-                        username=base,
-                        role=UserRole.TECHNICIAN,
-                    )
-                    .exclude(employee_code__isnull=True)
-                    .exclude(employee_code='')
-                    .first()
-                )
-                if match:
-                    return match
-
-        return None
+        return user.staff_profile if user.staff_profile_id else None
 
     @action(detail=False, methods=['get'])
     def me(self, request):
         """Get current user info - tất cả user đều có quyền"""
         serializer = self.get_serializer(request.user)
         data = serializer.data
-        # Email + Mã NV chỉ overlay từ hồ sơ NV khi có liên kết tường minh (.pm)
+        # Email + Mã NV lấy từ hồ sơ NV đã liên kết
         hr = self._find_hr_employee(request.user)
         if hr is not None and hr.id != request.user.id:
             if hr.email:
@@ -1808,9 +1781,13 @@ class UserViewSet(viewsets.ModelViewSet):
                 {'detail': 'Mật khẩu xác nhận không khớp.'},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
-        if len(new_password) < 6:
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        try:
+            validate_password(new_password, request.user)
+        except DjangoValidationError as exc:
             return Response(
-                {'detail': 'Mật khẩu mới phải có ít nhất 6 ký tự.'},
+                {'detail': ' '.join(exc.messages)},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
         if current_password == new_password:
@@ -1844,28 +1821,36 @@ class UserViewSet(viewsets.ModelViewSet):
                     status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
             return Response(
-                {'detail': f'Không thể tạo người dùng: {exc}'},
+                {'detail': 'Không thể tạo người dùng. Xem log máy chủ để biết chi tiết.'},
                 status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
-    
+
     def destroy(self, request, *args, **kwargs):
         """
         Override destroy để xử lý foreign key constraints
         """
+        from .serializers import active_admins_besides
+
+        instance = self.get_object()
+        user_id = instance.id
+        if instance.role != 'technician' and getattr(request.user, 'role', None) != 'admin':
+            return Response(
+                {'detail': 'Chỉ quản trị viên được xóa tài khoản đăng nhập.'},
+                status=http_status.HTTP_403_FORBIDDEN,
+            )
+        if instance.id == request.user.id:
+            return Response(
+                {'detail': 'Bạn không thể xóa chính mình'},
+                status=http_status.HTTP_400_BAD_REQUEST
+            )
+        if instance.role == 'admin' and instance.status == 'active' and not active_admins_besides(instance).exists():
+            return Response(
+                {'detail': 'Cần giữ ít nhất một quản trị viên đang hoạt động.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
         try:
-            instance = self.get_object()
-            user_id = instance.id
-            
             logger.info(f"[USER DELETE] Attempting to delete user {user_id} by user {request.user.id}")
-            
-            # Kiểm tra không được xóa chính mình
-            if instance.id == request.user.id:
-                logger.warning(f"[USER DELETE] User {request.user.id} tried to delete themselves")
-                return Response(
-                    {'detail': 'Bạn không thể xóa chính mình'},
-                    status=http_status.HTTP_400_BAD_REQUEST
-                )
-            
+
             # Kiểm tra có IncidentTransfer với RESTRICT constraint không
             from .models import IncidentTransfer
             transfers_to = IncidentTransfer.objects.filter(to_user=instance).count()
@@ -1930,7 +1915,7 @@ class UserViewSet(viewsets.ModelViewSet):
             
             # Lỗi khác
             return Response(
-                {'detail': f'Lỗi khi xóa user: {error_msg}'},
+                {'detail': 'Lỗi khi xóa người dùng. Xem log máy chủ để biết chi tiết.'},
                 status=http_status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -1945,6 +1930,8 @@ class UserViewSet(viewsets.ModelViewSet):
         if not user_can_manage_hr_employees(request.user, write=True):
             return Response({'detail': 'Không có quyền thực hiện.'}, status=http_status.HTTP_403_FORBIDDEN)
         user = self.get_object()
+        if user.role != 'technician' and getattr(request.user, 'role', None) != 'admin':
+            return Response({'detail': 'Chỉ quản trị viên được thao tác trên tài khoản đăng nhập.'}, status=http_status.HTTP_403_FORBIDDEN)
         if user.pk == request.user.pk:
             return Response({'detail': 'Không thể tự xác nhận nghỉ việc.'}, status=http_status.HTTP_400_BAD_REQUEST)
         if user.is_terminated:
@@ -1996,6 +1983,8 @@ class UserViewSet(viewsets.ModelViewSet):
         if not user_can_manage_hr_employees(request.user, write=True):
             return Response({'detail': 'Không có quyền.'}, status=http_status.HTTP_403_FORBIDDEN)
         user = self.get_object()
+        if user.role != 'technician' and getattr(request.user, 'role', None) != 'admin':
+            return Response({'detail': 'Chỉ quản trị viên được thao tác trên tài khoản đăng nhập.'}, status=http_status.HTTP_403_FORBIDDEN)
         if not user.is_terminated:
             return Response({'detail': 'Nhân viên này chưa nghỉ việc.'}, status=http_status.HTTP_400_BAD_REQUEST)
 

@@ -184,11 +184,12 @@ class HrOverviewRepairDailyStaffingTests(TestCase):
 
     @patch('app.services.hr_overview_service.timezone.localdate', return_value=date(2026, 7, 28))
     @patch('app.services.hr_overview_service._is_after_business_hours', return_value=False)
-    def test_repair_login_account_counts_as_same_name_profile(self, _after, _today):
-        """Tài khoản Quản trị trùng tên, không mã NV, vẫn tính vào hồ sơ Kỹ thuật."""
+    def test_repair_login_account_counts_as_linked_profile(self, _after, _today):
+        """Tài khoản đăng nhập đã liên kết, không mã NV, vẫn tính vào hồ sơ Kỹ thuật."""
         clone = User.objects.create_user(
             username='rp_b_login', email='rp_b_login@test.com', password='test',
             full_name='NV B', role=UserRole.TECHNICIAN, department='Kỹ thuật', status='active',
+            staff_profile=self.b,
         )
         repair = Repair.objects.create(
             equipment=self.equipment,

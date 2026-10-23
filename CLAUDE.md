@@ -64,6 +64,13 @@ Nếu dùng icon mới: thêm vào `MENU_ICON_MAP` trong `components/Layout/AppL
 - `Role.permissions` còn key đời cũ (`LEGACY_MODULE_KEYS`: maintenance, assignments, reports, users_employee) = vai trò chưa từng lưu từ trang Vai trò → `get_role_permissions_by_code` dùng mẫu `ROLE_DEFAULT_PERMISSIONS`. DB tạo mới (CI, máy chủ mới) đều ở trạng thái này.
 - Phạm vi việc của kỹ thuật viên: `services/technician_work_access.py`.
 
+### Tài khoản đăng nhập ↔ hồ sơ nhân viên
+
+- Hai loại bản ghi `User`: **hồ sơ nhân viên** (role `technician` + `employee_code`, trang Nhân sự, không đăng nhập được) và **tài khoản đăng nhập** (tab Tài khoản ở `/users`). Một người có cả hai thì tài khoản trỏ tới hồ sơ qua `User.staff_profile` (OneToOne, migration `0175`).
+- **Người phụ trách** (Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ, Bảo hành) luôn là hồ sơ nhân viên: FE lọc bằng `filterLeaderUsers`; BE có `pre_save` cuối `signals.py` quy tài khoản về hồ sơ đã liên kết. `Project.project_manager` vẫn là tài khoản (phạm vi QL dự án).
+- "Cùng một người" chỉ theo liên kết tường minh: `staff_task_service.task_subject_ids` / `linked_staff_user_id`, `telegram_service._resolve_lead_recipient`, `HROverviewService._login_aliases_for_roster`. Không khớp theo họ tên hay đuôi `.pm` nữa.
+- Bảo mật (`UserSerializer.validate`, `UserViewSet`, `auth_views.py`): `User.is_active` = `status == 'active'` và chưa nghỉ việc, nên tài khoản ngừng/nghỉ việc bị chặn cả đăng nhập lẫn JWT đang dùng. Chỉ admin được đặt mật khẩu, gán vai trò khác `technician`, liên kết hồ sơ, sửa/xóa/cho nghỉ tài khoản đăng nhập. Không tự đổi vai trò / ngừng chính mình; luôn còn ≥ 1 admin hoạt động. Không có mật khẩu mặc định (tạo không mật khẩu = không đăng nhập được). Sai mật khẩu 5 lần → khóa tên đăng nhập 15 phút (cache). Test: `app/tests/test_account_security.py`.
+
 ### Frontend
 
 - API client: `utils/api.js` (axios + JWT, `getResponseObject`), cache `utils/apiCache.js`.
@@ -198,7 +205,7 @@ Mỗi module: **route** · **module quyền** · **frontend** · **backend / API
 
 | Trang | Route · module | FE | BE |
 |-------|----------------|----|----|
-| Quản trị viên | `/users` · `users_admin` | `pages/Users.jsx`, `pages/users/` (tab Quản trị, Vai trò; `RoleFormModal` = ma trận quyền) | `users/`, `roles/`, `services/user_service.py`, `services/role_permissions.py` |
+| Quản trị viên | `/users` · `users_admin` | `pages/Users.jsx`, `pages/users/` (tab Tài khoản, Vai trò; `RoleFormModal` = ma trận quyền) | `users/`, `roles/`, `services/user_service.py`, `services/role_permissions.py`, `auth_views.py` (đăng nhập, khóa tạm) |
 | Backup | `/backup` · `system_backup` | `pages/Backup.jsx` | `backup_views.py`, `backup_schedule_*`, command `run_scheduled_backups` (container `backup-cron`). `should_run_schedule` bù khung giờ bị lỡ (`next_run` đã qua mà chưa có bản thành công), giãn thử lại 30 phút; `mark_interrupted_backups` đánh dấu bản kẹt "đang xử lý" |
 | Log | `/log` · `system_log` | `pages/Log.jsx` | `system-logs/`, `activity-logs/`, `login-history/`, `admin_activity_views.py` |
 | Cấu hình máy chủ | `/system/host` · `system_host` | `pages/SystemHost.jsx`, `pages/systemHost/JobsPanel.jsx` (tác vụ nền) | `host_status_views.py`, `services/host_status.py` — `GET /api/system/host/?refresh=1`; tác vụ nền xem 3.13 |

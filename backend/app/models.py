@@ -220,6 +220,14 @@ class User(AbstractBaseUser):
     id_card_number   = models.CharField(max_length=20, null=True, blank=True, help_text='Số CCCD/CMND')
     emergency_contact = models.JSONField(default=dict, blank=True, help_text='Liên hệ khẩn cấp {"name":"...", "phone":"...", "relation":"..."}')
 
+    # Tài khoản đăng nhập (tab Quản trị) trỏ tới hồ sơ nhân viên của chính người đó.
+    # Người phụ trách, Telegram, phạm vi việc đều tính theo hồ sơ này.
+    staff_profile = models.OneToOneField(
+        'self', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='login_account',
+        help_text='Hồ sơ nhân viên (có mã NV) của tài khoản đăng nhập',
+    )
+
     objects = UserManager()
 
     USERNAME_FIELD = 'username'
@@ -234,6 +242,11 @@ class User(AbstractBaseUser):
 
     def __str__(self):
         return self.full_name
+
+    @property
+    def is_active(self):
+        # Không có cột is_active: Django (đăng nhập, JWT) đọc thuộc tính này để chặn tài khoản.
+        return self.status == 'active' and not self.is_terminated
 
     @property
     def is_staff(self):

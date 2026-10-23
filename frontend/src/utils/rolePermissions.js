@@ -197,13 +197,14 @@ export function filterAdminTabUsers(users = []) {
 }
 
 /**
- * Người phụ trách (Bảo trì / Sự cố / Sửa chữa / Hạng mục nhỏ).
- * Cùng tập tài khoản tab Quản trị, chỉ lấy người đang hoạt động và chưa nghỉ việc.
+ * Người phụ trách (Bảo trì / Sự cố / Sửa chữa / Hạng mục nhỏ / Bảo hành).
+ * Là một nhân viên: mọi hồ sơ có mã NV đang làm việc. Tài khoản đăng nhập không có trong danh sách;
+ * nếu API nhận tài khoản thì backend tự quy về hồ sơ nhân viên đã liên kết (User.staff_profile).
  */
-export function filterAdminLeaderUsers(users = []) {
-  return filterAdminTabUsers(users).filter(
-    (u) => u.status === 'active' && !u.is_terminated,
-  )
+export function filterLeaderUsers(users = []) {
+  return (users || [])
+    .filter((u) => isEmployeeProfile(u) && u.status === 'active' && !u.is_terminated)
+    .sort((a, b) => String(a.full_name || '').localeCompare(String(b.full_name || ''), 'vi'))
 }
 
 /** Hồ sơ kỹ thuật viên đang hoạt động — dropdown phân công theo ngày, không gồm tài khoản Quản trị. */

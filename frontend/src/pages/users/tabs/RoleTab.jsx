@@ -1,11 +1,13 @@
 import { useMemo } from 'react'
 import {
-  Table, Button, Space, Tag, Tooltip, Popconfirm, Input, Select, Empty,
+  Table, Button, Space, Tag, Tooltip, Input, Select, Empty,
 } from 'antd'
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined, WarningOutlined,
+  StopOutlined, CheckCircleOutlined,
 } from '@ant-design/icons'
 import useIsMobile from '../../../hooks/useIsMobile'
+import { PageToolbar, RowActions, StatCards, StatusTag } from '../../../components/ui'
 import RolesMobileList from '../components/mobile/RolesMobileList'
 import { isEmployeeTabRole } from '../../../utils/rolePermissions'
 import {
@@ -63,32 +65,12 @@ const RoleTab = ({
     [roles, users, filters],
   )
 
-  const chips = useMemo(() => ([
-    { key: 'all', label: 'Tất cả', total: roles.length, color: '#722ed1' },
-    {
-      key: 'system',
-      label: 'Hệ thống',
-      total: roles.filter((role) => isSystemRole(role)).length,
-      color: '#1677ff',
-    },
-    {
-      key: 'custom',
-      label: 'Tùy chỉnh',
-      total: roles.filter((role) => !isSystemRole(role)).length,
-      color: '#13c2c2',
-    },
-    {
-      key: 'closed',
-      label: 'Chưa cấp quyền',
-      total: roles.filter((role) => roleMissingPermissions(role)).length,
-      color: '#fa8c16',
-    },
-    {
-      key: 'unused',
-      label: 'Chưa ai dùng',
-      total: roles.filter((role) => roleUsage(users, role.code).total === 0).length,
-      color: '#8c8c8c',
-    },
+  const stats = useMemo(() => ([
+    { key: 'all', label: 'Tất cả', value: roles.length, tone: 'info' },
+    { key: 'system', label: 'Hệ thống', value: roles.filter((role) => isSystemRole(role)).length, tone: 'neutral' },
+    { key: 'custom', label: 'Tùy chỉnh', value: roles.filter((role) => !isSystemRole(role)).length, tone: 'accent' },
+    { key: 'closed', label: 'Chưa cấp quyền', value: roles.filter((role) => roleMissingPermissions(role)).length, tone: 'warning' },
+    { key: 'unused', label: 'Chưa ai dùng', value: roles.filter((role) => roleUsage(users, role.code).total === 0).length, tone: 'neutral' },
   ]), [roles, users])
 
   const chipOn = (key) => {
@@ -102,6 +84,8 @@ const RoleTab = ({
     return false
   }
 
+  const activeStat = stats.map((item) => item.key).find((key) => chipOn(key)) || null
+
   const applyChip = (key) => {
     if (key === 'all' || chipOn(key)) {
       onFiltersChange({ query: '', kind: '', usage: '', status: '', access: '' })
@@ -114,6 +98,42 @@ const RoleTab = ({
   }
 
   const hasFilters = !!(filters.query || filters.kind || filters.usage || filters.access || filters.status)
+
+  const roleActions = (record) => {
+    const active = (record.status || 'active') !== 'inactive'
+    const statusBlock = record._synthetic
+      ? 'Lưu vai trò trước khi đổi trạng thái'
+      : (record.code === 'admin' && active ? 'Vai trò Quản trị viên luôn được giữ hoạt động' : '')
+    const deleteBlock = roleDeleteBlockReason(record, users)
+    return [
+      { key: 'edit', label: 'Sửa', icon: <EditOutlined />, hidden: !canEdit, onClick: () => onEdit(record) },
+      {
+        key: 'status',
+        label: statusBlock || (active ? 'Ngừng vai trò' : 'Mở lại vai trò'),
+        icon: active ? <StopOutlined /> : <CheckCircleOutlined />,
+        tone: active ? 'warning' : 'success',
+        hidden: !canEdit,
+        disabled: !!statusBlock || busyRoleId === record.id,
+        confirm: active ? 'Ngừng vai trò này?' : 'Mở lại vai trò này?',
+        description: active
+          ? 'Vai trò ngừng sẽ không hiện khi tạo tài khoản mới. Tài khoản đang gán vẫn giữ nguyên.'
+          : 'Có thể chọn vai trò này khi tạo tài khoản.',
+        okText: 'Xác nhận',
+        onClick: () => onToggleStatus?.(record),
+      },
+      {
+        key: 'delete',
+        label: deleteBlock || 'Xóa',
+        icon: <DeleteOutlined />,
+        danger: true,
+        hidden: !canDelete,
+        disabled: !!deleteBlock,
+        confirm: 'Xóa vai trò này?',
+        description: 'Chỉ xóa được vai trò tùy chỉnh khi không còn người dùng.',
+        onClick: () => onDelete(record),
+      },
+    ]
+  }
 
   const columns = [
     {
@@ -130,7 +150,7 @@ const RoleTab = ({
             )}
             {roleMissingPermissions(record) && (
               <Tooltip title="Chưa có quyền xem/tạo/sửa/xóa. Tài khoản thuộc vai trò này không mở được menu.">
-                <WarningOutlined style={{ color: '#d48806' }} />
+                <WarningOutlined className="users-warn-icon" />
               </Tooltip>
             )}
           </Space>
@@ -195,115 +215,40 @@ const RoleTab = ({
       title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
-      width: 130,
-      render: (status, record) => {
+      width: 120,
+      render: (status) => {
         const active = (status || 'active') !== 'inactive'
-        const lockOff = record.code === 'admin' && active
-        const locked = record._synthetic || lockOff
-        const tag = (
-          <Tag color={active ? 'success' : 'default'} style={{ margin: 0, cursor: locked || !canEdit ? 'default' : 'pointer' }}>
-            {active ? 'Hoạt động' : 'Ngừng'}
-          </Tag>
-        )
-        if (!canEdit || locked) {
-          const title = record._synthetic
-            ? 'Lưu vai trò trước khi đổi trạng thái'
-            : lockOff
-              ? 'Vai trò Quản trị viên luôn được giữ hoạt động'
-              : undefined
-          return <Tooltip title={title}>{tag}</Tooltip>
-        }
-        return (
-          <Popconfirm
-            title={active ? 'Ngừng vai trò này?' : 'Mở lại vai trò này?'}
-            description={active
-              ? 'Vai trò ngừng sẽ không hiện khi tạo tài khoản mới. Tài khoản đang gán vẫn giữ nguyên.'
-              : 'Có thể chọn vai trò này khi tạo tài khoản.'}
-            onConfirm={() => onToggleStatus?.(record)}
-            okText="Xác nhận"
-            cancelText="Hủy"
-            disabled={busyRoleId === record.id}
-          >
-            <Tooltip title={active ? 'Bấm để ngừng' : 'Bấm để mở lại'}>{tag}</Tooltip>
-          </Popconfirm>
-        )
+        return <StatusTag tone={active ? 'success' : 'neutral'}>{active ? 'Hoạt động' : 'Ngừng'}</StatusTag>
       },
     },
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 100,
+      width: 120,
       fixed: 'right',
-      render: (_, record) => {
-        const block = roleDeleteBlockReason(record, users)
-        return (
-          <Space size="small">
-            {canEdit && (
-              <Tooltip title="Sửa">
-                <Button type="link" icon={<EditOutlined />} onClick={() => onEdit(record)} size="small" />
-              </Tooltip>
-            )}
-            {canDelete && (
-              block ? (
-                <Tooltip title={block}>
-                  <span>
-                    <Button type="link" danger icon={<DeleteOutlined />} size="small" disabled />
-                  </span>
-                </Tooltip>
-              ) : (
-                <Popconfirm
-                  title="Xóa vai trò này?"
-                  description="Chỉ xóa được vai trò tùy chỉnh khi không còn người dùng."
-                  onConfirm={() => onDelete(record)}
-                  okText="Xóa"
-                  cancelText="Hủy"
-                  okButtonProps={{ danger: true }}
-                >
-                  <Tooltip title="Xóa">
-                    <Button type="link" danger icon={<DeleteOutlined />} size="small" />
-                  </Tooltip>
-                </Popconfirm>
-              )
-            )}
-          </Space>
-        )
-      },
+      render: (_, record) => <RowActions actions={roleActions(record)} />,
     },
   ]
 
   const toolbar = (
     <>
-      <div className="users-admin-head">
-        <div className="users-muted">
-          Quyền trên vai trò được áp cho mọi tài khoản cùng mã.
-          {hasFilters && ` Đang hiện ${filtered.length}/${roles.length}.`}
-        </div>
-        {canCreate && (
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={onAdd}
-            className="page-pill-btn page-pill-btn-add btn-ripple"
-          >
-            Thêm vai trò
-          </Button>
+      <PageToolbar
+        left={(
+          <>
+            {canCreate && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
+                Thêm vai trò
+              </Button>
+            )}
+            <span className="users-muted">
+              Quyền trên vai trò được áp cho mọi tài khoản cùng mã.
+              {hasFilters && ` Đang hiện ${filtered.length}/${roles.length}.`}
+            </span>
+          </>
         )}
-      </div>
+      />
 
-      <div className="equipment-stats-strip" aria-label="Thống kê vai trò">
-        {chips.map((chip) => (
-          <button
-            key={chip.key}
-            type="button"
-            className={`equipment-stats-chip${chipOn(chip.key) ? ' is-on' : ''}`}
-            style={{ '--stat-color': chip.color }}
-            onClick={() => applyChip(chip.key)}
-          >
-            <span className="equipment-stats-chip__total">{chip.total}</span>
-            <span className="equipment-stats-chip__label">{chip.label}</span>
-          </button>
-        ))}
-      </div>
+      <StatCards items={stats} activeKey={activeStat} onItemClick={applyChip} />
 
       <div className="users-admin-toolbar">
         <Input
@@ -336,13 +281,8 @@ const RoleTab = ({
         <RolesMobileList
           items={filtered}
           users={users}
-          canEdit={canEdit}
-          canDelete={canDelete}
-          onEdit={onEdit}
-          onDelete={onDelete}
-          onToggleStatus={onToggleStatus}
+          rowActions={roleActions}
           onViewAccounts={onViewAccounts}
-          busyRoleId={busyRoleId}
           filteredEmpty={hasFilters && !filtered.length}
         />
       ) : (

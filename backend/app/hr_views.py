@@ -142,6 +142,8 @@ class HRUserMixin:
             return Response({'detail': 'Không có quyền thực hiện.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         user = self.get_object()
+        if user.role != 'technician' and getattr(request.user, 'role', None) != 'admin':
+            return Response({'detail': 'Chỉ quản trị viên được thao tác trên tài khoản đăng nhập.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         if user.pk == request.user.pk:
             return Response({'detail': 'Không thể tự xác nhận nghỉ việc.'}, status=http_status.HTTP_400_BAD_REQUEST)
@@ -193,6 +195,8 @@ class HRUserMixin:
             return Response({'detail': 'Không có quyền thực hiện.'}, status=http_status.HTTP_403_FORBIDDEN)
 
         user = self.get_object()
+        if user.role != 'technician' and getattr(request.user, 'role', None) != 'admin':
+            return Response({'detail': 'Chỉ quản trị viên được thao tác trên tài khoản đăng nhập.'}, status=http_status.HTTP_403_FORBIDDEN)
         if not user.is_terminated:
             return Response({'detail': 'Nhân viên này chưa nghỉ việc.'}, status=http_status.HTTP_400_BAD_REQUEST)
 

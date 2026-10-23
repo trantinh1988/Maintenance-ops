@@ -395,7 +395,7 @@ Chỉ tài khoản quản trị (nhóm `adminOnly`).
 
 | Trang | Giao diện |
 |-------|-----------|
-| Quản trị viên (`/users`) | Tab **Quản trị** (tài khoản) và **Vai trò**. Form vai trò mở ma trận quyền đúng cây menu. |
+| Quản trị viên (`/users`) | Tab **Tài khoản** (đăng nhập Web UI) và **Vai trò**. Mỗi tài khoản gắn một **hồ sơ nhân viên** (cột Hồ sơ nhân viên; thẻ "Chưa liên kết hồ sơ" để lọc tài khoản còn thiếu). Người phụ trách, tin Telegram và phạm vi việc của tài khoản tính theo hồ sơ đó. Mật khẩu tối thiểu 8 ký tự, qua bộ kiểm tra độ mạnh của Django. Form vai trò mở ma trận quyền đúng cây menu. |
 | Backup (`/backup`) | Tạo, tải, khôi phục file `.zip`. Lịch theo thứ trong tuần, chạy bởi `backup-cron`. |
 | Log (`/log`) | Nhật ký: thời điểm, người, hành động, module, đối tượng, IP. Lọc module và hành động. Thẻ tổng sự kiện, đăng nhập, tạo, cập nhật, xóa. |
 | Cấu hình máy chủ (`/system/host`) | Hostname, OS, Python, Django, uptime. Bốn thẻ: CPU, RAM, dung lượng database, file đính kèm. Bảng dung lượng theo nhóm menu (bản ghi, database, file, % ổ đĩa). Nút làm mới gọi `GET /api/system/host/?refresh=1`. Khu **Tác vụ nền**: lần chạy cuối, số lần chạy và lỗi trong 24 giờ, lịch sử, nút **Chạy ngay**, và các cảnh báo hệ thống đang mở. |

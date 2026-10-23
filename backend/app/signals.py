@@ -296,3 +296,29 @@ def project_item_post_delete(sender, instance, **kwargs):
     ).first()
     if project_id:
         _schedule_recalculate(project_id)
+
+
+# ── Người phụ trách: quy tài khoản đăng nhập về hồ sơ nhân viên đã liên kết ──
+def _leader_to_staff_profile(sender, instance, **kwargs):
+    leader_id = getattr(instance, 'leader_id', None)
+    if not leader_id:
+        return
+    from app.models import User
+
+    profile_id = User.objects.filter(pk=leader_id).values_list('staff_profile_id', flat=True).first()
+    if profile_id:
+        instance.leader_id = profile_id
+
+
+def _connect_leader_normalizer():
+    from django.db.models.signals import pre_save
+    from app.models import ConstructionWork, Incident, PersonnelTask, Repair, WarrantyProject
+
+    for model in (Incident, Repair, PersonnelTask, ConstructionWork, WarrantyProject):
+        pre_save.connect(
+            _leader_to_staff_profile, sender=model,
+            dispatch_uid=f'leader_to_staff_profile_{model.__name__}',
+        )
+
+
+_connect_leader_normalizer()

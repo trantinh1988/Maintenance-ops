@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api, { getAllPaginatedData, getResponseData } from '../../../utils/api'
-import { filterAdminLeaderUsers, filterTechnicianUsers } from '../../../utils/rolePermissions'
+import { filterLeaderUsers, filterTechnicianUsers } from '../../../utils/rolePermissions'
 
 const BUILDINGS_TTL_MS = 10 * 60 * 1000
 const SITES_TTL_MS = 10 * 60 * 1000
@@ -149,7 +149,7 @@ export function useIncidentLookups({ deferMs = 150 } = {}) {
     if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < USERS_TTL_MS) {
       const all = cached.data
       setUsers(filterTechnicianUsers(all))
-      setLeaderUsers(filterAdminLeaderUsers(all))
+      setLeaderUsers(filterLeaderUsers(all))
       return all
     }
     if (usersInflightRef.current) return usersInflightRef.current
@@ -161,7 +161,7 @@ export function useIncidentLookups({ deferMs = 150 } = {}) {
           const all = getResponseData(response) || []
           usersCacheRef.current = { fetchedAt: Date.now(), data: all }
           setUsers(filterTechnicianUsers(all))
-          setLeaderUsers(filterAdminLeaderUsers(all))
+          setLeaderUsers(filterLeaderUsers(all))
           return all
         })
       usersInflightRef.current = promise

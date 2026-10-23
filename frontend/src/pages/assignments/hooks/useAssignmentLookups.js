@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api, { getResponseData } from '../../../utils/api'
-import { filterAdminLeaderUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
+import { filterLeaderUsers, filterTechDepartmentUsers } from '../../../utils/rolePermissions'
 import { flattenBuildingsFromTree, sortTreeByIdAsc } from '../buildingTreeUtils'
 
 /**
@@ -68,7 +68,7 @@ export function useAssignmentLookups() {
     if (cached?.data?.length && nowMs - (cached.fetchedAt || 0) < ttlMs) {
       const all = cached.data
       setUsers(filterTechDepartmentUsers(all))
-      setLeaderUsers(filterAdminLeaderUsers(all))
+      setLeaderUsers(filterLeaderUsers(all))
       return all
     }
     if (usersInflightRef.current) return usersInflightRef.current
@@ -80,7 +80,7 @@ export function useAssignmentLookups() {
         const all = getResponseData(response) || []
         usersCacheRef.current = { fetchedAt: Date.now(), data: all }
         setUsers(filterTechDepartmentUsers(all))
-        setLeaderUsers(filterAdminLeaderUsers(all))
+        setLeaderUsers(filterLeaderUsers(all))
         return all
       })
       usersInflightRef.current = promise

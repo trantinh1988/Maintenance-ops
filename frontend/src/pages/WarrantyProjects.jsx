@@ -26,7 +26,7 @@ import {
 import dayjs from 'dayjs'
 import api, { getAllPaginatedData, getResponseData } from '../utils/api'
 import { mergeAssigneeSelectOptions, nameHintsFromIdsAndNames } from '../utils/assigneeSelectOptions'
-import { filterAdminLeaderUsers, filterTechDepartmentUsers } from '../utils/rolePermissions'
+import { filterLeaderUsers, filterTechDepartmentUsers } from '../utils/rolePermissions'
 import {
   KPI_FILTER_KEYS,
   WARRANTY_MONTHS_MAX,
@@ -103,7 +103,7 @@ const WarrantyProjects = () => {
         const response = await api.get('/users', { params: { status: 'active' } })
         if (cancelled) return
         const allUsers = getResponseData(response) || []
-        setLeaderUsers(filterAdminLeaderUsers(allUsers))
+        setLeaderUsers(filterLeaderUsers(allUsers))
         setExecutorUsers(filterTechDepartmentUsers(allUsers))
       } catch (error) {
         console.error('[WarrantyProjects] Error fetching users:', error)

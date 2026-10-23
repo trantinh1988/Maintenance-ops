@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from datetime import date
 
 from .models import (
@@ -64,6 +65,11 @@ def _coerce_json_dict(value):
     return {}
 
 
+def active_admins_besides(user):
+    """Quản trị viên khác đang hoạt động — luôn phải còn ít nhất một người."""
+    return User.objects.filter(role='admin', status='active', is_terminated=False).exclude(pk=user.pk)
+
+
 def _normalize_schedule_json_fields(attrs):
     """Chuẩn hóa excluded/overtime JSON trên create/update."""
     for field in ('excluded_dates', 'overtime_dates'):
@@ -82,6 +88,14 @@ class UserSerializer(serializers.ModelSerializer):
     permissions = serializers.JSONField(required=False, allow_null=True)
     emergency_contact = serializers.JSONField(required=False, allow_null=True)
     telegram_linked = serializers.SerializerMethodField()
+    staff_profile = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(), required=False, allow_null=True,
+    )
+    staff_profile_detail = serializers.SerializerMethodField()
+    login_account = serializers.SerializerMethodField()
+
+    # Chỉ quản trị viên được ghi các trường này: chống leo quyền qua API người dùng.
+    ADMIN_ONLY_FIELDS = ('password', 'permissions', 'staff_profile')
 
     class Meta:
         model = User
@@ -93,6 +107,7 @@ class UserSerializer(serializers.ModelSerializer):
             'probation_end_date', 'date_of_birth', 'id_card_number', 'emergency_contact',
             'is_terminated', 'termination_date', 'termination_reason',
             'telegram_linked', 'telegram_username',
+            'staff_profile', 'staff_profile_detail', 'login_account',
         ]
         read_only_fields = [
             'id', 'created_at', 'last_login', 'is_terminated', 'termination_date', 'termination_reason',
@@ -101,6 +116,92 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_telegram_linked(self, obj):
         return bool(getattr(obj, 'telegram_chat_id', None))
+
+    def get_staff_profile_detail(self, obj):
+        profile = obj.staff_profile if obj.staff_profile_id else None
+        if profile is None:
+            return None
+        return {
+            'id': profile.id,
+            'full_name': profile.full_name,
+            'employee_code': profile.employee_code or '',
+            'department': profile.department or '',
+            'telegram_linked': bool(profile.telegram_chat_id),
+            'is_terminated': bool(profile.is_terminated),
+        }
+
+    def get_login_account(self, obj):
+        try:
+            account = obj.login_account
+        except User.DoesNotExist:
+            return None
+        return {'id': account.id, 'username': account.username, 'role': account.role, 'status': account.status}
+
+    def validate(self, attrs):
+        from .constants import UserRole
+
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None)
+        target = self.instance
+        is_admin = getattr(actor, 'role', None) == UserRole.ADMIN
+
+        if actor is not None and not is_admin:
+            # HR / Quản lý chỉ quản lý hồ sơ nhân viên; tài khoản đăng nhập do quản trị viên cấp.
+            attrs.pop('permissions', None)
+            if not (attrs.get('password') or '').strip():
+                attrs.pop('password', None)
+            if 'password' in attrs or 'staff_profile' in attrs:
+                raise serializers.ValidationError({'detail': 'Chỉ quản trị viên được đặt mật khẩu hoặc liên kết tài khoản.'})
+            if target is not None and target.role != UserRole.TECHNICIAN:
+                raise serializers.ValidationError({'detail': 'Chỉ quản trị viên được sửa tài khoản đăng nhập.'})
+            if attrs.get('role', UserRole.TECHNICIAN) != UserRole.TECHNICIAN:
+                raise serializers.ValidationError({'role': 'Chỉ quản trị viên được gán vai trò này.'})
+
+        if target is not None and actor is not None and target.pk == actor.pk:
+            if 'role' in attrs and attrs['role'] != target.role:
+                raise serializers.ValidationError({'role': 'Không tự đổi vai trò của chính mình.'})
+            if attrs.get('status', 'active') != 'active':
+                raise serializers.ValidationError({'status': 'Không tự ngừng tài khoản đang đăng nhập.'})
+
+        if target is not None and target.role == UserRole.ADMIN and target.status == 'active':
+            leaving = attrs.get('role', UserRole.ADMIN) != UserRole.ADMIN or attrs.get('status', 'active') != 'active'
+            if leaving and not active_admins_besides(target).exists():
+                raise serializers.ValidationError({'detail': 'Cần giữ ít nhất một quản trị viên đang hoạt động.'})
+
+        if attrs.get('staff_profile') is not None:
+            self._validate_staff_profile(attrs['staff_profile'], target)
+
+        password = (attrs.get('password') or '').strip()
+        if password:
+            probe = target or User(
+                username=attrs.get('username') or '',
+                full_name=attrs.get('full_name') or '',
+                email=attrs.get('email') or '',
+            )
+            try:
+                validate_password(password, probe)
+            except DjangoValidationError as exc:
+                raise serializers.ValidationError({'password': list(exc.messages)})
+        return attrs
+
+    @staticmethod
+    def _validate_staff_profile(profile, target):
+        from .constants import UserRole
+
+        if target is not None and profile.pk == target.pk:
+            raise serializers.ValidationError({'staff_profile': 'Không liên kết tài khoản với chính nó.'})
+        if profile.role != UserRole.TECHNICIAN or not (profile.employee_code or '').strip():
+            raise serializers.ValidationError({'staff_profile': 'Chỉ liên kết với hồ sơ nhân viên có mã NV.'})
+        if profile.staff_profile_id:
+            raise serializers.ValidationError({'staff_profile': 'Bản ghi này là tài khoản đăng nhập, không phải hồ sơ nhân viên.'})
+        owner = User.objects.filter(staff_profile=profile)
+        if target is not None:
+            owner = owner.exclude(pk=target.pk)
+        owner = owner.first()
+        if owner is not None:
+            raise serializers.ValidationError({
+                'staff_profile': f'Hồ sơ này đã liên kết với tài khoản {owner.username}.',
+            })
     
     def to_representation(self, instance):
         """Override to safely handle permissions JSONField"""
@@ -267,7 +368,9 @@ class UserSerializer(serializers.ModelSerializer):
         email = self._ensure_unique_email(email, username, role=role)
         
         if not password or (isinstance(password, str) and not password.strip()):
-            password = f"{username}123456"
+            # Không có mật khẩu mặc định: hồ sơ nhân viên không đăng nhập được
+            # cho tới khi quản trị viên cấp tài khoản.
+            password = None
 
         try:
             return User.objects.create_user(

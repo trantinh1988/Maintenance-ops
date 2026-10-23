@@ -108,46 +108,14 @@ def user_oversees_tasks(user):
 
 
 def linked_staff_user_id(user):
-    """Hồ sơ nhân viên gắn với tài khoản đăng nhập, nếu có.
-
-    Tài khoản quản trị tạo từ nhân viên có username dạng {username_nhan_vien}.pm.
-    Việc phân công thường ghi trên hồ sơ nhân viên đó.
-    """
+    """Hồ sơ nhân viên của người dùng: User.staff_profile của tài khoản đăng nhập, hoặc chính hồ sơ."""
     if user is None:
         return None
-    role = getattr(user, 'role', None)
-    username = (getattr(user, 'username', None) or '').strip()
-    if username.endswith('.pm'):
-        base = username[:-3]
-        if base:
-            linked = User.objects.filter(
-                username=base,
-                role=UserRole.TECHNICIAN,
-            ).exclude(employee_code__isnull=True).exclude(employee_code='').values_list('id', flat=True).first()
-            if linked and linked != user.id:
-                return linked
-    if role == UserRole.TECHNICIAN and (getattr(user, 'employee_code', None) or '').strip():
+    if getattr(user, 'staff_profile_id', None):
+        return user.staff_profile_id
+    if getattr(user, 'role', None) == UserRole.TECHNICIAN and (getattr(user, 'employee_code', None) or '').strip():
         return user.id
     return None
-
-
-def _technician_ids_with_same_name(user):
-    """Mọi tài khoản kỹ thuật viên cùng họ tên được tính là một người.
-
-    Việc bảo trì có thể ghi trên hồ sơ có mã nhân viên hoặc trên tài khoản
-    đăng nhập cùng tên không có mã. Cả hai chiều đều phải thấy việc đó.
-    """
-    if user is None or user_oversees_tasks(user):
-        return set()
-    name = ' '.join((getattr(user, 'full_name', None) or '').split())
-    if not name:
-        return set()
-    return set(
-        User.objects.filter(
-            role=UserRole.TECHNICIAN,
-            full_name__iexact=name,
-        ).exclude(pk=user.id).values_list('id', flat=True)
-    )
 
 
 def maintenance_tasks_for_user(queryset, user):
@@ -159,11 +127,12 @@ def maintenance_tasks_for_user(queryset, user):
 
 
 def task_subject_ids(user):
+    """Tài khoản đăng nhập và hồ sơ nhân viên đã liên kết được tính là một người."""
     ids = {user.id}
     linked = linked_staff_user_id(user)
     if linked:
         ids.add(linked)
-    ids.update(_technician_ids_with_same_name(user))
+        ids.update(User.objects.filter(staff_profile_id=linked).values_list('id', flat=True))
     return ids
 
 

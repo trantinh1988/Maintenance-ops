@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
-import { Drawer, Form, Input, Select, Space, AutoComplete, Button, Typography, message } from 'antd'
+import { useEffect, useState } from 'react'
+import { Drawer, Form, Input, Select, Space, Button, Typography, message } from 'antd'
 import { UserOutlined, SendOutlined } from '@ant-design/icons'
 import api, { getResponseObject } from '../../../utils/api'
 import useIsMobile from '../../../hooks/useIsMobile'
-import { fold, roleMissingPermissions, rosterForAdminNamePicker, sortRoles } from '../userAdminUtils'
+import { TONE } from '../../../theme'
+import { linkableStaffProfiles, roleMissingPermissions, sortRoles } from '../userAdminUtils'
 import '../../Maintenance/maintenance.css'
+
+const PASSWORD_HINT = 'Ít nhất 8 ký tự, không toàn chữ số, không giống tên đăng nhập hay mật khẩu phổ biến.'
 
 /**
  * Drawer tạo / sửa người dùng (đồng bộ kiểu thao tác với trang Sửa chữa).
  *
- * mode = 'admin'    → tạo quản trị viên (có username/password, chọn vai trò)
- * mode = 'employee' → tạo nhân viên từ module HR (không username/password;
+ * mode = 'admin'    → tài khoản đăng nhập (tên đăng nhập, mật khẩu, vai trò, hồ sơ nhân viên)
+ * mode = 'employee' → hồ sơ nhân viên từ module HR (không đăng nhập được;
  *                     backend tự sinh username và gán role = technician)
  *
  * Props:
@@ -19,8 +22,8 @@ import '../../Maintenance/maintenance.css'
  *   editingUser   - object | null
  *   roles         - array  (danh sách vai trò — chỉ dùng cho admin mode)
  *   departments   - array  (danh sách phòng ban active)
- *   employeeUsers - array  (danh sách nhân viên để gợi ý khi tạo admin)
- *   onSave(values, meta) - { mode, editingUser, employeeSource, keepOpen }
+ *   employeeUsers - array  (toàn bộ người dùng; admin mode lấy hồ sơ nhân viên để liên kết)
+ *   onSave(values, meta) - { mode, editingUser, keepOpen }
  *   onClose()
  */
 const UserFormModal = ({
@@ -41,25 +44,22 @@ const UserFormModal = ({
 
   const selectedRoleCode = Form.useWatch('role', form)
   const phoneValue = Form.useWatch('phone', form)
-  const employeeSourceId = Form.useWatch('employee_source_id', form)
-  const pickingName = useRef(false)
-  const isAdminCreate = mode === 'admin' && !editingUser
-  const isProjectManagerCreate = selectedRoleCode === 'project_manager' && isAdminCreate
+  const staffProfileId = Form.useWatch('staff_profile', form)
+  const isAdminMode = mode === 'admin'
   const isEmployeeCreate = mode === 'employee' && !editingUser
 
   // Toàn bộ vai trò từ tab Vai trò — kể cả kỹ thuật viên và vai trò tùy chỉnh
   const adminRoles = sortRoles(roles || [])
   const selectedRole = (roles || []).find((role) => role.code === selectedRoleCode)
   const selectedRoleMissing = roleMissingPermissions(selectedRole)
-  const selectedEmployee = (employeeUsers || []).find(
-    (user) => String(user.id) === String(employeeSourceId || ''),
-  )
+  const staffProfiles = isAdminMode ? linkableStaffProfiles(employeeUsers, editingUser?.id) : []
   const phoneConflict = (peerUsers || []).find((user) => {
     if (!user?.phone || !phoneValue) return false
     if (String(user.phone).trim() !== String(phoneValue).trim()) return false
     if (editingUser && user.id === editingUser.id) return false
-    if (employeeSourceId && String(user.id) === String(employeeSourceId)) return false
-    if (selectedEmployee && fold(selectedEmployee.full_name) === fold(user.full_name)) return false
+    // Tài khoản và hồ sơ đã liên kết là cùng một người
+    if (staffProfileId && String(user.id) === String(staffProfileId)) return false
+    if (editingUser && String(user.staff_profile || '') === String(editingUser.id)) return false
     return true
   })
 
@@ -115,6 +115,7 @@ const UserFormModal = ({
         status: editingUser.status,
         password: '',
         employee_code: editingUser.employee_code || '',
+        ...(mode === 'admin' ? { staff_profile: editingUser.staff_profile ?? undefined } : {}),
       })
     } else {
       form.resetFields()
@@ -126,77 +127,37 @@ const UserFormModal = ({
     }
   }, [open, editingUser, mode, form])
 
-  const suggestPmUsername = (employeeUsername) => {
-    if (!employeeUsername) return ''
-    const base = `${employeeUsername}.pm`
-    if (!(employeeUsers || []).some((u) => u.username === base)) return base
-    let n = 1
-    while ((employeeUsers || []).some((u) => u.username === `${employeeUsername}.pm${n}`)) n += 1
-    return `${employeeUsername}.pm${n}`
-  }
-
   const handleCancel = () => {
     form.resetFields()
     onClose()
   }
 
   const handleFinish = async (values, { keepOpen = false } = {}) => {
-    const employeeSource = values.employee_source_id
-      ? (employeeUsers || []).find((u) => u.id === values.employee_source_id)
-      : null
-    const ok = await onSave(values, { mode, editingUser, employeeSource, keepOpen })
+    const ok = await onSave(values, { mode, editingUser, keepOpen })
     if (ok && keepOpen && isEmployeeCreate) {
       form.resetFields()
       form.setFieldsValue({ role: 'technician', status: 'active' })
     }
   }
 
-  const nameRoster = rosterForAdminNamePicker(employeeUsers)
-  const sharedNames = nameRoster.reduce((counts, user) => {
-    const key = (user.full_name || '').trim().toLocaleLowerCase('vi')
-    counts.set(key, (counts.get(key) || 0) + 1)
-    return counts
-  }, new Map())
-  const employeeNameOptions = nameRoster.map((user) => {
-    const name = (user.full_name || '').trim()
-    const shared = sharedNames.get(name.toLocaleLowerCase('vi')) > 1
-    const code = (user.employee_code || '').trim()
-    const label = shared && code ? `${name} · ${code}` : name
-    return { value: label, label, employeeId: user.id }
+  const staffProfileOptions = staffProfiles.map((user) => {
+    const detail = [user.employee_code, user.department].filter(Boolean).join(' · ')
+    return {
+      value: user.id,
+      label: `${user.full_name}${detail ? ` · ${detail}` : ''}${user.linkedTo ? ` (đã gắn @${user.linkedTo.username})` : ''}`,
+      disabled: !!user.linkedTo,
+    }
   })
 
-  // Khi người dùng chọn tên từ danh sách nhân viên → tự động điền các trường liên quan
-  const handleEmployeeSelect = (_value, option) => {
-    const emp = nameRoster.find((user) => user.id === option?.employeeId)
-    if (!emp) return
-    pickingName.current = true
-    const updates = {
-      full_name: (emp.full_name || '').trim(),
-      employee_source_id: emp.id,
-      phone: emp.phone || '',
-      department: emp.department || '',
-    }
-    // Với Project Manager: gợi ý thêm username dạng {username_nhân_viên}.pm
-    if (isProjectManagerCreate) {
-      updates.username = suggestPmUsername(emp.username)
-    }
-    form.setFieldsValue(updates)
-  }
-
-  // Khi người dùng tự nhập tên (không chọn từ danh sách) → xoá liên kết nhân viên
-  const handleFullNameChange = (value) => {
-    if (pickingName.current) {
-      pickingName.current = false
-      return
-    }
-    const text = String(value || '').trim()
-    const source = nameRoster.find((user) => String(user.id) === String(form.getFieldValue('employee_source_id') || ''))
-    if (source && text === (source.full_name || '').trim()) return
-    const picked = employeeNameOptions.some((option) => option.value === text)
-    const matched = nameRoster.some((user) => (user.full_name || '').trim() === text)
-    if (!picked && !matched) {
-      form.setFieldsValue({ employee_source_id: undefined })
-    }
+  // Chọn hồ sơ nhân viên → điền họ tên, số điện thoại, phòng ban theo hồ sơ
+  const handleStaffProfileChange = (value) => {
+    const profile = staffProfiles.find((user) => user.id === value)
+    if (!profile) return
+    form.setFieldsValue({
+      full_name: (profile.full_name || '').trim(),
+      phone: profile.phone || form.getFieldValue('phone'),
+      department: profile.department || form.getFieldValue('department'),
+    })
   }
 
   return (
@@ -205,10 +166,8 @@ const UserFormModal = ({
         <Space>
           <UserOutlined />
           {editingUser
-            ? 'Sửa người dùng'
-            : mode === 'employee'
-              ? 'Thêm nhân viên'
-              : 'Thêm quản trị viên'}
+            ? (isAdminMode ? 'Sửa tài khoản' : 'Sửa nhân viên')
+            : (isAdminMode ? 'Thêm tài khoản' : 'Thêm nhân viên')}
         </Space>
       }
       open={open}
@@ -236,10 +195,21 @@ const UserFormModal = ({
     >
       <Form form={form} layout="vertical" onFinish={(values) => handleFinish(values)}>
 
-        {/* Trường ẩn lưu ID nhân viên được chọn (dùng khi tạo admin) */}
-        {isAdminCreate && (
-          <Form.Item name="employee_source_id" hidden>
-            <Input />
+        {/* Hồ sơ nhân viên — tài khoản đăng nhập là của người nào */}
+        {isAdminMode && (
+          <Form.Item
+            name="staff_profile"
+            label="Hồ sơ nhân viên"
+            extra="Người phụ trách, tin Telegram và phạm vi công việc của tài khoản tính theo hồ sơ này. Bỏ trống chỉ dùng cho tài khoản hệ thống."
+          >
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Chọn nhân viên (tên, mã NV)"
+              options={staffProfileOptions}
+              onChange={handleStaffProfileChange}
+            />
           </Form.Item>
         )}
 
@@ -259,43 +229,17 @@ const UserFormModal = ({
             name="username"
             label="Tên đăng nhập"
             rules={[{ required: true, message: 'Vui lòng nhập tên đăng nhập' }]}
-            help={isProjectManagerCreate
-              ? 'Tự đề xuất dạng {username_nhân_viên}.pm khi chọn nhân viên'
-              : undefined}
           >
             <Input placeholder="Nhập tên đăng nhập" disabled={!!editingUser} />
           </Form.Item>
         )}
 
-        {/* Họ và tên — Admin tạo mới: AutoComplete tìm kiếm từ danh sách nhân viên */}
         <Form.Item
           name="full_name"
           label="Họ và tên"
           rules={[{ required: true, message: 'Vui lòng nhập họ và tên' }]}
-          help={isAdminCreate && nameRoster.length > 0
-            ? 'Chọn nhân viên hoặc Đội ngoài để điền số điện thoại và phòng ban'
-            : undefined}
         >
-          {isAdminCreate ? (
-            <AutoComplete
-              options={employeeNameOptions}
-              placeholder="Nhập họ và tên"
-              filterOption={(inputValue, option) => {
-                const q = String(inputValue || '').toLowerCase()
-                const emp = nameRoster.find((user) => user.id === option?.employeeId)
-                return (
-                  String(option.value).toLowerCase().includes(q)
-                  || (emp?.employee_code || '').toLowerCase().includes(q)
-                  || (emp?.full_name || '').toLowerCase().includes(q)
-                )
-              }}
-              onSelect={handleEmployeeSelect}
-              onChange={handleFullNameChange}
-              allowClear
-            />
-          ) : (
-            <Input placeholder="Nhập họ và tên" />
-          )}
+          <Input placeholder="Nhập họ và tên" />
         </Form.Item>
 
         <Form.Item
@@ -303,7 +247,7 @@ const UserFormModal = ({
           label="Số điện thoại"
           rules={[{ required: true, message: 'Vui lòng nhập số điện thoại' }]}
           extra={phoneConflict ? (
-            <span style={{ color: '#d48806' }}>
+            <span style={{ color: TONE.warning.color }}>
               Số này đang gắn với {phoneConflict.full_name || phoneConflict.username}
             </span>
           ) : null}
@@ -357,7 +301,7 @@ const UserFormModal = ({
               .filter((d) => d.status === 'active')
               .map((d) => ({ value: d.name, label: d.name }))}
             notFoundContent={
-              <span style={{ color: '#999', fontSize: 13 }}>
+              <span style={{ color: TONE.neutral.color, fontSize: 13 }}>
                 Chưa có phòng ban nào — vào Quản lý Nhân sự → Phòng ban để thêm
               </span>
             }
@@ -382,7 +326,7 @@ const UserFormModal = ({
             label="Vai trò"
             rules={[{ required: true, message: 'Vui lòng chọn vai trò' }]}
             extra={selectedRoleMissing ? (
-              <span style={{ color: '#d48806' }}>
+              <span style={{ color: TONE.warning.color }}>
                 Vai trò này chưa được cấp quyền — tài khoản sẽ không mở được menu
               </span>
             ) : null}
@@ -410,25 +354,22 @@ const UserFormModal = ({
           </Select>
         </Form.Item>
 
-        {/* Mật khẩu — chỉ dành cho admin mode */}
-        {mode === 'admin' && !editingUser && (
+        {/* Mật khẩu — chỉ tài khoản đăng nhập; máy chủ kiểm tra độ mạnh */}
+        {isAdminMode && (
           <Form.Item
             name="password"
-            label="Mật khẩu"
-            rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}
+            label={editingUser ? 'Đặt lại mật khẩu' : 'Mật khẩu'}
+            extra={editingUser ? `Để trống nếu không đổi. ${PASSWORD_HINT}` : PASSWORD_HINT}
+            rules={[
+              ...(editingUser ? [] : [{ required: true, message: 'Vui lòng nhập mật khẩu' }]),
+              { min: 8, message: 'Mật khẩu tối thiểu 8 ký tự' },
+              { pattern: /\D/, message: 'Mật khẩu không được toàn chữ số' },
+            ]}
           >
-            <Input.Password placeholder="Nhập mật khẩu" />
-          </Form.Item>
-        )}
-
-        {/* Đổi mật khẩu khi sửa admin */}
-        {mode === 'admin' && editingUser && (
-          <Form.Item
-            name="password"
-            label="Đổi mật khẩu"
-            help="Để trống nếu không muốn thay đổi mật khẩu"
-          >
-            <Input.Password placeholder="Nhập mật khẩu mới (không bắt buộc)" />
+            <Input.Password
+              autoComplete="new-password"
+              placeholder={editingUser ? 'Nhập mật khẩu mới (không bắt buộc)' : 'Nhập mật khẩu'}
+            />
           </Form.Item>
         )}
       </Form>

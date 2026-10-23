@@ -4,7 +4,7 @@ Kỹ thuật viên chỉ thấy công việc liên quan đến mình.
 Bảo trì gồm người phụ trách và người được phân công.
 Sửa chữa gồm người phụ trách, người xử lý và lịch theo ngày.
 Sự cố, Hạng mục nhỏ và Dự án theo người phụ trách / quản lý dự án.
-Hồ sơ nhân viên cùng tên / tài khoản .pm vẫn được tính là cùng một người.
+Tài khoản đăng nhập và hồ sơ nhân viên đã liên kết (User.staff_profile) là cùng một người.
 """
 from __future__ import annotations
 

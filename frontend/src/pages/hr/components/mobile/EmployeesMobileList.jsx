@@ -115,6 +115,7 @@ const EmployeesMobileList = ({
               {record.employee_code || record.username || '—'}
               {' · '}
               {record.telegram_linked ? 'Telegram đã liên kết' : 'Telegram chưa liên kết'}
+              {record.login_account ? ` · Đăng nhập @${record.login_account.username}` : ''}
             </div>
             <div className="mnt-m-card-meta">
               {record.department ? <span>{record.department}</span> : <span>—</span>}

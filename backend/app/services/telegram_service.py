@@ -687,31 +687,17 @@ def _name_key(name):
     return ' '.join((name or '').split()).casefold()
 
 
-def _resolve_lead_recipient(leader, executors):
-    """Người phụ trách lấy từ Quản trị: nếu chưa có Telegram thì dùng Người thực hiện cùng họ tên."""
+def _resolve_lead_recipient(leader):
+    """Người nhận tin phụ trách: chính người đó, hoặc tài khoản / hồ sơ nhân viên đã liên kết có Telegram."""
     if leader is None:
         return None
     if getattr(leader, 'telegram_chat_id', None):
         return leader.id
-    key = _name_key(getattr(leader, 'full_name', ''))
-    if not key:
-        return None
-    matches = [
-        user for user in executors
-        if user.id != leader.id and _name_key(user.full_name) == key
-    ]
-    if not matches:
-        return None
-    linked = [user for user in matches if user.telegram_chat_id]
-    pool = linked or matches
-    coded = [user for user in pool if (getattr(user, 'employee_code', None) or '').strip()]
-    if len(coded) == 1:
-        return coded[0].id
-    if len(pool) == 1:
-        return pool[0].id
-    if len(linked) == 1:
-        return linked[0].id
-    return None
+    if getattr(leader, 'staff_profile_id', None):
+        linked = User.objects.filter(pk=leader.staff_profile_id)
+    else:
+        linked = User.objects.filter(staff_profile_id=leader.id)
+    return linked.exclude(telegram_chat_id=None).values_list('id', flat=True).first()
 
 
 def _bind_lead_recipients(slots):
@@ -725,9 +711,7 @@ def _bind_lead_recipients(slots):
             ids.add(slot['leader_id'])
     users = {user.id: user for user in User.objects.filter(pk__in=ids)} if ids else {}
     for slot in pending:
-        leader = users.get(slot.get('leader_id'))
-        executors = [users[uid] for uid in (slot.get('shifts') or {}) if uid in users]
-        slot['lead_recipient_id'] = _resolve_lead_recipient(leader, executors)
+        slot['lead_recipient_id'] = _resolve_lead_recipient(users.get(slot.get('leader_id')))
     return slots
 
 
@@ -1056,10 +1040,7 @@ def notify_staffing_delta(kind, source_id, before, actor_id):
     if meta.get('leader_id'):
         user_ids.add(meta['leader_id'])
     users = {user.id: user for user in User.objects.filter(pk__in=user_ids)}
-    lead_recipient_id = _resolve_lead_recipient(
-        users.get(meta.get('leader_id')),
-        [users[uid] for uid in (set(before) | set(after)) if uid in users],
-    )
+    lead_recipient_id = _resolve_lead_recipient(users.get(meta.get('leader_id')))
     if lead_recipient_id and lead_recipient_id not in users:
         found = User.objects.filter(pk=lead_recipient_id).first()
         if found is not None:
