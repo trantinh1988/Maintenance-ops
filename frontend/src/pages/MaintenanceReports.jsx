@@ -997,12 +997,18 @@ const MaintenanceReports = () => {
     if (!selectedRowKeys.length) return
     try {
       setDeletingSelected(true)
-      await Promise.all(selectedRowKeys.map((id) => api.delete(`/maintenance/reports/${id}/`)))
-      message.success(`Đã xóa ${selectedRowKeys.length} biên bảng`)
-      setSelectedRowKeys([])
+      const results = await Promise.allSettled(
+        selectedRowKeys.map((id) => api.delete(`/maintenance/reports/${id}/`))
+      )
+      const failedIds = selectedRowKeys.filter((_, i) => results[i].status === 'rejected')
+      const deleted = selectedRowKeys.length - failedIds.length
+      if (failedIds.length === 0) {
+        message.success(`Đã xóa ${deleted} biên bản`)
+      } else {
+        message.warning(`Đã xóa ${deleted} biên bản, ${failedIds.length} biên bản xóa không thành công`)
+      }
+      setSelectedRowKeys(failedIds)
       fetchReports()
-    } catch (e) {
-      message.error(e?.response?.data?.error || 'Xóa thất bại')
     } finally {
       setDeletingSelected(false)
     }

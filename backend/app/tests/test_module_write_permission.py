@@ -228,3 +228,132 @@ class MaintenancePlanCacheTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             MaintenanceCycle.objects.create(ten_chu_ky='Chu kỳ 3 tháng', so_thang_moi_dot=3, so_dot_trong_nam=4)
         self.assertNotEqual(from_schedules_cache_version(), before)
+
+
+class BuildingSafetyTests(TestCase):
+    def setUp(self):
+        from app.models import Building, Organization
+
+        suffix = uuid4().hex[:8]
+        self.org = Organization.objects.create(name=f'Org {suffix}', code=f'ORG{suffix}')
+        self.category = Building.objects.create(
+            organization=self.org, name='Danh mục A', code=f'C{suffix}', building_type='category',
+        )
+        self.zone = Building.objects.create(
+            organization=self.org, name='Khu A', code=f'Z{suffix}', building_type='zone', parent=self.category,
+        )
+        self.building = Building.objects.create(
+            organization=self.org, name='Tòa A', code=f'B{suffix}', building_type='building', parent=self.zone,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(_user('manager'))
+
+    def test_category_with_incident_below_cannot_be_deleted(self):
+        from app.models import Building, Incident, SystemType
+
+        system = SystemType.objects.create(name=f'Điện {uuid4().hex[:6]}', code=f'S{uuid4().hex[:6]}')
+        Incident.objects.create(title='Mất điện', building=self.building, system_type=system, status='open')
+        res = self.client.delete(f'/api/buildings/{self.category.id}/')
+        self.assertEqual(res.status_code, 409)
+        self.assertIn('1 sự cố', res.data['detail'])
+        self.assertTrue(Building.objects.filter(pk=self.building.pk).exists())
+
+    def test_empty_tree_can_be_deleted(self):
+        from app.models import Building
+
+        res = self.client.delete(f'/api/buildings/{self.category.id}/')
+        self.assertEqual(res.status_code, 204)
+        self.assertFalse(Building.objects.filter(pk=self.building.pk).exists())
+
+    def test_parent_cycle_rejected(self):
+        res = self.client.patch(
+            f'/api/buildings/{self.category.id}/', {'parent': self.building.id}, format='json',
+        )
+        self.assertEqual(res.status_code, 400)
+        self.category.refresh_from_db()
+        self.assertIsNone(self.category.parent_id)
+
+    def test_cache_ttl_zero_bypasses_cache(self):
+        from app.models import Building
+
+        first = self.client.get('/api/buildings/kpi-summary/')
+        Building.objects.create(
+            organization=self.org, name='Tòa B', code=f'B2{uuid4().hex[:6]}',
+            building_type='building', parent=self.zone,
+        )
+        fresh = self.client.get('/api/buildings/kpi-summary/', {'cache_ttl': 0})
+        self.assertEqual(fresh.data['total_buildings'], first.data['total_buildings'] + 1)
+
+
+class MaintenancePlanSafetyTests(TestCase):
+    def setUp(self):
+        from datetime import date
+        from app.models import (
+            Building, MaintenancePlan, MaintenancePlanItem, MaintenanceSchedule, Organization, SystemType,
+        )
+
+        suffix = uuid4().hex[:8]
+        org = Organization.objects.create(name=f'Org {suffix}', code=f'ORG{suffix}')
+        building = Building.objects.create(organization=org, name='Tòa C', code=f'B{suffix}')
+        self.system = SystemType.objects.create(name=f'Thang máy {suffix}', code=f'SY{suffix}')
+        self.schedule = MaintenanceSchedule.objects.create(
+            building=building, system_type=self.system, cycle_months=3,
+            last_maintenance_date=date(2026, 1, 1), next_maintenance_date=date(2026, 12, 31),
+        )
+        self.plan = MaintenancePlan.objects.create(
+            schedule=self.schedule, start_date=date(2026, 1, 1), end_date=date(2026, 12, 31), status='active',
+        )
+        self.dot1 = MaintenancePlanItem.objects.create(
+            plan=self.plan, so_thu_tu_dot=1, chu_ky_thang=3, ngay_du_kien=date(2026, 1, 1),
+        )
+        self.dot3 = MaintenancePlanItem.objects.create(
+            plan=self.plan, so_thu_tu_dot=3, chu_ky_thang=3, ngay_du_kien=date(2026, 7, 1),
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(_user('manager'))
+
+    def test_plan_items_filter_by_dot(self):
+        res = self.client.get('/api/maintenance/plan-items/', {'plan': self.plan.id, 'so_thu_tu_dot': 3})
+        rows = res.data['results'] if isinstance(res.data, dict) else res.data
+        self.assertEqual([row['id'] for row in rows], [self.dot3.id])
+
+    def test_schedule_with_done_batch_cannot_be_deleted(self):
+        self.dot1.trang_thai = 'done'
+        self.dot1.save()
+        res = self.client.delete(f'/api/maintenance/schedules/{self.schedule.id}/')
+        self.assertEqual(res.status_code, 409)
+        self.assertTrue(type(self.schedule).objects.filter(pk=self.schedule.pk).exists())
+
+    def test_schedule_end_before_start_rejected(self):
+        res = self.client.patch(
+            f'/api/maintenance/schedules/{self.schedule.id}/',
+            {'next_maintenance_date': '2025-12-01'}, format='json',
+        )
+        self.assertEqual(res.status_code, 400)
+
+    def test_system_type_in_use_cannot_be_deleted(self):
+        admin = APIClient()
+        admin.force_authenticate(_user('admin'))
+        res = admin.delete(f'/api/system-types/{self.system.id}/')
+        self.assertEqual(res.status_code, 409)
+
+
+class MaintenanceReportUploadTests(TestCase):
+    def test_parse_system_type_ids_from_formdata_string(self):
+        from app.views import _parse_report_system_type_ids
+
+        self.assertEqual(_parse_report_system_type_ids('[3, "5"]'), [3, 5])
+        self.assertEqual(_parse_report_system_type_ids([7]), [7])
+        self.assertIsNone(_parse_report_system_type_ids('không phải json'))
+
+    def test_oversized_report_file_rejected(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from app.views import MAINTENANCE_REPORT_MAX_BYTES, _validate_report_file
+
+        big = SimpleUploadedFile('bien-ban.pdf', b'0')
+        big.size = MAINTENANCE_REPORT_MAX_BYTES + 1
+        file_type, error = _validate_report_file(big, 'bien-ban.pdf')
+        self.assertIsNone(file_type)
+        self.assertEqual(error.status_code, 400)
+        ok_type, ok_error = _validate_report_file(SimpleUploadedFile('a.png', b'0'), 'a.png')
+        self.assertEqual((ok_type, ok_error), ('image', None))

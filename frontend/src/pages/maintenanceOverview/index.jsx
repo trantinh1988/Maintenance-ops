@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Card, Select, Button, Typography } from 'antd'
+import { Alert, Card, Select, Button, Typography } from 'antd'
 import {
   HomeOutlined,
   SettingOutlined,
@@ -180,6 +180,7 @@ const MaintenanceOverviewPage = () => {
     yearOptions,
     monthOptions,
     loading,
+    loadError,
     buildingsKpi,
     plansSummary,
     planStatusKpi,
@@ -228,12 +229,12 @@ const MaintenanceOverviewPage = () => {
 
   const planCards = [...PLAN_PRIORITY_CARD_DEFS, ...PLAN_STATUS_CARD_DEFS].map((def) => ({
     ...def,
-        value:
-          def.key === 'due'
-            ? (plansSummary?.due_count ?? dueItemsMerged.length)
-            : def.key === 'overdue'
-              ? (plansSummary?.overdue_count ?? overdueItemsMerged.length)
-              : planCardValue(plansSummary, planStatusKpi, def.key),
+    value:
+      def.key === 'due'
+        ? (plansSummary?.due_count ?? dueItemsMerged.length)
+        : def.key === 'overdue'
+          ? (plansSummary?.overdue_count ?? overdueItemsMerged.length)
+          : planCardValue(plansSummary, planStatusKpi, def.key),
   }))
 
   const monthChartItems = buildMonthChartItems(plansSummary?.by_month, month)
@@ -289,6 +290,20 @@ const MaintenanceOverviewPage = () => {
           </Button>
         </div>
       </div>
+
+      {loadError && !loading && (
+        <Alert
+          type="warning"
+          showIcon
+          message="Không tải được đầy đủ số liệu tổng quan. Các chỉ số đang hiển thị có thể chưa đúng."
+          action={
+            <Button size="small" onClick={refresh}>
+              Thử lại
+            </Button>
+          }
+          style={{ marginBottom: 12 }}
+        />
+      )}
 
       {!canViewBuildings && !canViewPlans && (
         <Card size="small">

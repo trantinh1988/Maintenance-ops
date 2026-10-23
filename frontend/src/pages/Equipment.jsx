@@ -38,6 +38,8 @@ import {
 import api, { getResponseData } from '../utils/api'
 import { findCategoryForBuilding, findZoneForBuilding, getCategories, getZones, getZonesByCategory, getBuildingsByZone, getBuildingsByCategory } from './Maintenance/utils'
 import { useModulePermission } from '../hooks/useModulePermission'
+import { useAuthStore } from '../store/authStore'
+import { isAdminRole } from '../utils/permissions'
 import { getEquipmentStatusLabel } from './equipment/equipmentReportData'
 import { openEquipmentReportPrint } from './equipment/equipmentReportHtml'
 import { exportEquipmentExcel } from './equipment/equipmentReportExcel'
@@ -62,6 +64,8 @@ const { TextArea } = Input
 
 const Equipment = () => {
   const { canCreate, canEdit, canDelete } = useModulePermission('equipment')
+  // Danh mục hệ thống kỹ thuật dùng chung toàn hệ thống — backend chỉ cho admin ghi (IsAdminOrReadOnly)
+  const canManageSystemTypes = isAdminRole(useAuthStore((state) => state.user))
   const isMobile = useIsMobile()
   const [filterOpen, setFilterOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -469,32 +473,19 @@ const Equipment = () => {
 
     try {
       setLoading(true)
-      const deletePromises = selectedRowKeys.map(id => 
-        api.delete(`/equipment/${id}/`)
+      // allSettled: một phiếu lỗi không che mất các phiếu đã xóa thành công
+      const results = await Promise.allSettled(
+        selectedRowKeys.map((id) => api.delete(`/equipment/${id}/`))
       )
-      await Promise.all(deletePromises)
-      message.success(`Đã xóa thành công ${selectedRowKeys.length} thiết bị`)
-      setSelectedRowKeys([])
+      const failedIds = selectedRowKeys.filter((_, i) => results[i].status === 'rejected')
+      const deleted = selectedRowKeys.length - failedIds.length
+      if (failedIds.length === 0) {
+        message.success(`Đã xóa thành công ${deleted} thiết bị`)
+      } else {
+        message.warning(`Đã xóa ${deleted} thiết bị, ${failedIds.length} thiết bị xóa không thành công`)
+      }
+      setSelectedRowKeys(failedIds)
       fetchEquipment()
-    } catch (error) {
-      message.error('Lỗi khi xóa thiết bị')
-      console.error(error)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleDeleteAll = async () => {
-    try {
-      setLoading(true)
-      const allData = await fetchAllForExport()
-      const deletePromises = allData.map(item => api.delete(`/equipment/${item.id}/`))
-      await Promise.all(deletePromises)
-      message.success(`Đã xóa thành công ${allData.length} thiết bị`)
-      fetchEquipment()
-    } catch (error) {
-      message.error('Lỗi khi xóa thiết bị')
-      console.error(error)
     } finally {
       setLoading(false)
     }
@@ -890,7 +881,10 @@ const Equipment = () => {
       message.success('Xóa hệ thống thành công')
       fetchSystemTypes()
     } catch (error) {
-      message.error('Lỗi khi xóa hệ thống')
+      message.error({
+        content: error?.response?.data?.detail || 'Lỗi khi xóa hệ thống',
+        duration: 6,
+      })
     }
   }
 
@@ -1096,7 +1090,7 @@ const Equipment = () => {
 
   const tabBarExtraContent = {
     left:
-      activeTab === 'system' && canCreate ? (
+      activeTab === 'system' && canManageSystemTypes ? (
         <Button
           type="primary"
           icon={<PlusOutlined />}
@@ -1474,7 +1468,7 @@ const Equipment = () => {
                 <>
                   <div className="mnt-m-toolbar">
                     <div className="mnt-m-toolbar-row">
-                      {canCreate && (
+                      {canManageSystemTypes && (
                         <Tooltip title="Thêm">
                           <Button
                             type="primary"
@@ -1489,9 +1483,9 @@ const Equipment = () => {
                   </div>
                   <SystemTypesMobileList
                     items={systemTypes}
-                    canEdit={canEdit}
-                    canDelete={canDelete}
-                    canCreate={canCreate}
+                    canEdit={canManageSystemTypes}
+                    canDelete={canManageSystemTypes}
+                    canCreate={canManageSystemTypes}
                     onEdit={handleEditSystemType}
                     onDelete={handleDeleteSystemType}
                     onCreate={handleCreateSystemType}
@@ -1530,7 +1524,7 @@ const Equipment = () => {
                           fixed: 'right',
                           render: (_, record) => (
                             <Space>
-                              {canEdit && (
+                              {canManageSystemTypes && (
                                 <Tooltip title="Sửa">
                                   <Button
                                     type="link"
@@ -1539,7 +1533,7 @@ const Equipment = () => {
                                   />
                                 </Tooltip>
                               )}
-                              {canDelete && (
+                              {canManageSystemTypes && (
                                 <Popconfirm
                                   title="Xác nhận xóa"
                                   description="Bạn có chắc chắn muốn xóa hệ thống này?"
@@ -1564,7 +1558,7 @@ const Equipment = () => {
                     />
                   ) : (
                     <Empty description="Chưa có hệ thống nào" image={Empty.PRESENTED_IMAGE_SIMPLE}>
-                      {canCreate && (
+                      {canManageSystemTypes && (
                         <Button type="primary" icon={<PlusOutlined />} onClick={handleCreateSystemType}>
                           Tạo hệ thống đầu tiên
                         </Button>

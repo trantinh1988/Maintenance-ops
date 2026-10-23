@@ -5,8 +5,11 @@ import path from 'path'
 // Docker Desktop / CI: giảm peak RAM (tránh SIGTRAP exit 133 khi vite/esbuild minify vendor chunk lớn)
 const isLowMemBuild = process.env.CI === 'true' || process.env.VITE_LOW_MEM === '1'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
+  // Bản production: bỏ console.log / console.debug (log gỡ lỗi lộ dữ liệu nghiệp vụ ra DevTools);
+  // giữ console.warn / console.error để vẫn chẩn đoán được sự cố.
+  esbuild: mode === 'production' ? { pure: ['console.log', 'console.debug'] } : undefined,
   server: {
     host: '0.0.0.0',
     port: 3000,
@@ -49,4 +52,4 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src')
     }
   }
-})
+}))

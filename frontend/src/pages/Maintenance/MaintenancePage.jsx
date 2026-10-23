@@ -36,7 +36,7 @@ import {
   RedoOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import api, { getResponseData } from '../../utils/api'
+import api, { getApiErrorMessage, getResponseData, getResponseObject } from '../../utils/api'
 import { fetchFromSchedules } from '../../utils/apiCache'
 import { setVisibleInterval } from '../../utils/visibilityPoll'
 import dayjs from 'dayjs'
@@ -1561,6 +1561,45 @@ const MaintenancePage = () => {
     setEditBatchModalVisible(true)
   }
 
+  /**
+   * Kế hoạch (MaintenancePlan) của hợp đồng chứa đợt: dùng plan_id có sẵn, chưa có thì tạo;
+   * backend báo «already exists» → lấy kế hoạch đã có theo schedule. Trả null khi đã báo lỗi.
+   */
+  const ensurePlanId = async (batch) => {
+    if (batch.plan_id) return batch.plan_id
+    const toDateStr = (value) => {
+      if (!value) return null
+      return typeof value === 'string' ? value : dayjs(value).format('YYYY-MM-DD')
+    }
+    const startDate = toDateStr(batch.start_date_hd)
+    const endDate = toDateStr(batch.end_date_hd)
+    if (!startDate || !endDate) {
+      message.error('Thông tin ngày hợp đồng không hợp lệ')
+      return null
+    }
+    try {
+      const planResponse = await api.post('/maintenance/plans/', {
+        schedule: batch.schedule_id,
+        start_date: startDate,
+        end_date: endDate,
+        status: 'active',
+      })
+      // POST trả object — getResponseData() sẽ ra [] và mất id
+      return getResponseObject(planResponse)?.id
+    } catch (error) {
+      if (error.response?.status !== 400 || !error.response?.data?.error?.includes('already exists')) {
+        throw error
+      }
+      const existingPlansResponse = await api.get('/maintenance/plans/', {
+        params: { schedule: batch.schedule_id },
+      })
+      const existingPlans = getResponseData(existingPlansResponse)
+      if (existingPlans && existingPlans.length > 0) return existingPlans[0].id
+      message.error('Không thể tìm thấy kế hoạch đã có')
+      return null
+    }
+  }
+
   const handleSaveBatch = async () => {
     if (!editingBatch) return
     setBatchSaveLoading(true)
@@ -1596,55 +1635,8 @@ const MaintenancePage = () => {
       } else {
         // Nếu chưa có plan item, tạo mới
         // Trước tiên cần tạo plan nếu chưa có
-        let planId = editingBatch.plan_id
-        if (!planId) {
-          // Format ngày cho plan
-          const startDate = editingBatch.start_date_hd 
-            ? (typeof editingBatch.start_date_hd === 'string' 
-                ? editingBatch.start_date_hd 
-                : dayjs(editingBatch.start_date_hd).format('YYYY-MM-DD'))
-            : null
-          const endDate = editingBatch.end_date_hd 
-            ? (typeof editingBatch.end_date_hd === 'string' 
-                ? editingBatch.end_date_hd 
-                : dayjs(editingBatch.end_date_hd).format('YYYY-MM-DD'))
-            : null
-          
-          if (!startDate || !endDate) {
-            message.error('Thông tin ngày hợp đồng không hợp lệ')
-            return
-          }
-          
-          // Kiểm tra xem plan đã tồn tại chưa
-          try {
-            // Thử tạo plan mới
-            const planResponse = await api.post('/maintenance/plans/', {
-              schedule: editingBatch.schedule_id,
-              start_date: startDate,
-              end_date: endDate,
-              status: 'active',
-            })
-            const planData = getResponseData(planResponse)
-            planId = planData.id
-          } catch (error) {
-            // Nếu lỗi là "Plan already exists", tìm plan đã có
-            if (error.response?.status === 400 && error.response?.data?.error?.includes('already exists')) {
-              // Tìm plan đã có cho schedule này
-              const existingPlansResponse = await api.get('/maintenance/plans/', {
-                params: { schedule: editingBatch.schedule_id }
-              })
-              const existingPlans = getResponseData(existingPlansResponse)
-              if (existingPlans && existingPlans.length > 0) {
-                planId = existingPlans[0].id
-    } else {
-                message.error('Không thể tìm thấy kế hoạch đã có')
-                return
-              }
-            } else {
-              throw error
-            }
-          }
-        }
+        const planId = await ensurePlanId(editingBatch)
+        if (!planId) return
         
         // Tạo plan item mới
         // Khi lập kế hoạch thực hiện, trạng thái tự động chuyển thành "Đã làm"
@@ -1677,50 +1669,8 @@ const MaintenancePage = () => {
       // Nếu chưa có plan item, tự động tạo plan item mới
       if (!record.id) {
         // Tạo plan nếu chưa có
-        let planId = record.plan_id
-        if (!planId) {
-          const startDate = record.start_date_hd 
-            ? (typeof record.start_date_hd === 'string' 
-                ? record.start_date_hd 
-                : dayjs(record.start_date_hd).format('YYYY-MM-DD'))
-            : null
-          const endDate = record.end_date_hd 
-            ? (typeof record.end_date_hd === 'string' 
-                ? record.end_date_hd 
-                : dayjs(record.end_date_hd).format('YYYY-MM-DD'))
-            : null
-          
-          if (!startDate || !endDate) {
-            message.error('Thông tin ngày hợp đồng không hợp lệ')
-            return
-          }
-          
-          try {
-            const planResponse = await api.post('/maintenance/plans/', {
-              schedule: record.schedule_id,
-              start_date: startDate,
-              end_date: endDate,
-              status: 'active',
-            })
-            const planData = getResponseData(planResponse)
-            planId = planData.id
-          } catch (error) {
-            if (error.response?.status === 400 && error.response?.data?.error?.includes('already exists')) {
-              const existingPlansResponse = await api.get('/maintenance/plans/', {
-                params: { schedule: record.schedule_id }
-              })
-              const existingPlans = getResponseData(existingPlansResponse)
-              if (existingPlans && existingPlans.length > 0) {
-                planId = existingPlans[0].id
-              } else {
-                message.error('Không thể tìm thấy kế hoạch đã có')
-                return
-              }
-            } else {
-              throw error
-            }
-          }
-        }
+        const planId = await ensurePlanId(record)
+        if (!planId) return
         
         // Tạo plan item mới với trạng thái mới
         // Kiểm tra các trường bắt buộc
@@ -1949,7 +1899,10 @@ const MaintenancePage = () => {
       setBuildingsPagination(prev => ({ ...prev, current: 1 }))
       await refetchSchedules()
     } catch (error) {
-      message.error('Lỗi khi xóa bảo trì')
+      message.error({
+        content: error?.response?.data?.detail || 'Lỗi khi xóa bảo trì',
+        duration: 6,
+      })
     }
   }
 
@@ -1961,18 +1914,25 @@ const MaintenancePage = () => {
 
     try {
       setLoading(true)
-      const deletePromises = selectedRowKeys.map(id => 
-        api.delete(`/maintenance/schedules/${id}/`)
+      // allSettled: hợp đồng đã có lịch sử bị backend chặn (409) không che các hợp đồng đã xóa
+      const results = await Promise.allSettled(
+        selectedRowKeys.map((id) => api.delete(`/maintenance/schedules/${id}/`))
       )
-      await Promise.all(deletePromises)
-      message.success(`Đã xóa thành công ${selectedRowKeys.length} công trình bảo trì`)
-      setSelectedRowKeys([])
+      const failedIds = selectedRowKeys.filter((_, i) => results[i].status === 'rejected')
+      const deleted = selectedRowKeys.length - failedIds.length
+      if (failedIds.length === 0) {
+        message.success(`Đã xóa thành công ${deleted} công trình bảo trì`)
+      } else {
+        const firstReason = results.find((r) => r.status === 'rejected')?.reason?.response?.data?.detail
+        message.warning({
+          content: `Đã xóa ${deleted}, giữ lại ${failedIds.length} công trình bảo trì.${firstReason ? ` ${firstReason}` : ''}`,
+          duration: 8,
+        })
+      }
+      setSelectedRowKeys(failedIds)
       // Reset pagination về trang 1 sau khi xóa
       setBuildingsPagination(prev => ({ ...prev, current: 1 }))
       await refetchSchedules()
-    } catch (error) {
-      message.error('Lỗi khi xóa công trình bảo trì')
-      console.error(error)
     } finally {
       setLoading(false)
     }
@@ -2095,7 +2055,7 @@ const MaintenancePage = () => {
       closeScheduleDrawer()
     } catch (error) {
       console.error('Error saving schedule:', error)
-      message.error(error.response?.data?.detail || 'Có lỗi xảy ra')
+      message.error(getApiErrorMessage(error))
     }
   }
 

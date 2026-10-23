@@ -1539,6 +1539,20 @@ def _plan_item_in_contract_period(plan_item, contract_start, contract_end, allow
     return True
 
 
+def _cache_ttl_from_request(request, default):
+    """
+    ?cache_ttl=N: N giây; ?cache_ttl=0 = bỏ qua cache (nút Làm mới).
+    Không truyền / giá trị lỗi → default. (Trước đây `int(x or 0) or default` biến 0 thành default.)
+    """
+    raw = request.query_params.get('cache_ttl')
+    if raw is None or str(raw).strip() == '':
+        return default
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return default
+
+
 def _get_from_schedules_cache_version():
     from app.services.list_cache import from_schedules_cache_version
 
@@ -2005,6 +2019,33 @@ class OrganizationViewSet(viewsets.ModelViewSet):
     pagination_class = None  # Disable pagination for small datasets
 
 
+def _building_subtree_ids(building):
+    """id của nút + mọi nút con (Danh mục → Khu vực → Công trình), không giới hạn độ sâu."""
+    ids = [building.id]
+    frontier = [building.id]
+    while frontier:
+        frontier = list(Building.objects.filter(parent_id__in=frontier).values_list('id', flat=True))
+        ids.extend(frontier)
+    return ids
+
+
+def _building_delete_blockers(building):
+    """Dữ liệu nghiệp vụ sẽ mất theo CASCADE nếu xóa nút này — rỗng = an toàn để xóa."""
+    ids = _building_subtree_ids(building)
+    checks = [
+        ('hợp đồng bảo trì', MaintenanceSchedule.objects.filter(building_id__in=ids)),
+        ('công việc / lịch sử bảo trì', PersonnelTask.objects.filter(building_id__in=ids)),
+        ('sự cố', Incident.objects.filter(building_id__in=ids)),
+        ('thiết bị', Equipment.objects.filter(building_id__in=ids)),
+    ]
+    blockers = []
+    for label, qs in checks:
+        count = qs.count()
+        if count:
+            blockers.append(f'{count} {label}')
+    return blockers
+
+
 class BuildingViewSet(viewsets.ModelViewSet):
     queryset = Building.objects.select_related('organization', 'parent').prefetch_related(
         'children',
@@ -2026,6 +2067,27 @@ class BuildingViewSet(viewsets.ModelViewSet):
         if tree == 'true':
             return queryset.filter(parent__isnull=True)
         return queryset
+
+    def destroy(self, request, *args, **kwargs):
+        """
+        Xóa Danh mục / Khu vực / Công trình.
+        FK tới Building đều CASCADE → xóa nút cha sẽ xóa sạch hợp đồng, lịch sử, sự cố bên dưới.
+        Chỉ cho xóa khi cả cây con KHÔNG còn dữ liệu nghiệp vụ; còn dữ liệu → 409 + gợi ý chuyển «Ngừng».
+        """
+        building = self.get_object()
+        blockers = _building_delete_blockers(building)
+        if blockers:
+            return Response(
+                {
+                    'detail': (
+                        f'Không thể xóa «{building.name}»: còn {", ".join(blockers)}. '
+                        'Hãy chuyển trạng thái sang «Ngừng» để giữ lịch sử.'
+                    ),
+                    'code': 'building_has_data',
+                },
+                status=http_status.HTTP_409_CONFLICT,
+            )
+        return super().destroy(request, *args, **kwargs)
 
     def list(self, request, *args, **kwargs):
         if request.query_params.get('tree', 'false') != 'true':
@@ -2062,9 +2124,7 @@ class BuildingViewSet(viewsets.ModelViewSet):
         Công trình chỉ tính khi nằm dưới Danh mục → Khu vực.
         Thêm expired_hd_count: HĐ hết hạn trong năm hiện tại (trừ đã gia hạn / Ngừng).
         """
-        cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(
-            os.getenv('CACHE_BUILDINGS_KPI_TTL', '60')
-        )
+        cache_ttl = _cache_ttl_from_request(request, int(os.getenv('CACHE_BUILDINGS_KPI_TTL', '60')))
         today = date.today()
         # Key theo ngày vì expired_hd_count phụ thuộc ngày hiện tại
         cache_key = f'mo:buildings_kpi_summary:v3:{today.isoformat()}'
@@ -2770,10 +2830,10 @@ class BuildingViewSet(viewsets.ModelViewSet):
             })
         except Exception as e:
             logger.error(f'Error in system_details: {str(e)}', exc_info=True)
-            return Response({
-                'detail': f'Internal server error: {str(e)}',
-                'error_type': type(e).__name__
-            }, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response(
+                {'detail': 'Không tải được chi tiết hệ thống. Vui lòng thử lại sau.'},
+                status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
     @action(detail=True, methods=['patch'], url_path='systems/(?P<system_type_id>[^/.]+)/notes')
     def system_notes(self, request, pk=None, system_type_id=None):
@@ -2841,6 +2901,26 @@ class SystemTypeViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdminOrReadOnly]  # Admin có quyền đầy đủ, user khác chỉ xem
     search_fields = ['name', 'code']
     pagination_class = None  # Disable pagination for small datasets
+
+    def destroy(self, request, *args, **kwargs):
+        """Hợp đồng / sự cố / thiết bị / tài liệu CASCADE theo hệ thống → chỉ xóa khi chưa được dùng."""
+        system_type = self.get_object()
+        checks = [
+            ('hợp đồng bảo trì', MaintenanceSchedule.objects.filter(system_type=system_type)),
+            ('sự cố', Incident.objects.filter(system_type=system_type)),
+            ('thiết bị', Equipment.objects.filter(system_type=system_type)),
+            ('công trình đang dùng', BuildingSystemType.objects.filter(system_type=system_type, is_active=True)),
+        ]
+        blockers = [f'{qs.count()} {label}' for label, qs in checks if qs.exists()]
+        if blockers:
+            return Response(
+                {
+                    'detail': f'Không thể xóa hệ thống «{system_type.name}»: còn {", ".join(blockers)}.',
+                    'code': 'system_type_in_use',
+                },
+                status=http_status.HTTP_409_CONFLICT,
+            )
+        return super().destroy(request, *args, **kwargs)
 
 
 class EquipmentViewSet(viewsets.ModelViewSet):
@@ -2932,6 +3012,31 @@ class MaintenanceScheduleViewSet(viewsets.ModelViewSet):
     filterset_fields = ['building', 'system_type', 'status']
     pagination_class = LargeResultsPagination
 
+    def destroy(self, request, *args, **kwargs):
+        """
+        Xóa hợp đồng CASCADE: kế hoạch → đợt → lịch sử bảo trì + biên bản đã ký.
+        Chỉ cho xóa hợp đồng chưa phát sinh dữ liệu thực hiện (nhập sai); còn lại dùng Gia hạn / Ngừng.
+        """
+        schedule = self.get_object()
+        checks = [
+            ('đợt đã hoàn thành', MaintenancePlanItem.objects.filter(plan__schedule=schedule, trang_thai='done')),
+            ('biên bản bảo trì', MaintenanceReport.objects.filter(plan_item__plan__schedule=schedule)),
+            ('lịch sử bảo trì', MaintenanceHistory.objects.filter(plan_item__plan__schedule=schedule)),
+        ]
+        blockers = [f'{qs.count()} {label}' for label, qs in checks if qs.exists()]
+        if blockers:
+            return Response(
+                {
+                    'detail': (
+                        f'Không thể xóa hợp đồng: đã có {", ".join(blockers)}. '
+                        'Dùng «Gia hạn HĐ» hoặc chuyển trạng thái để giữ lịch sử.'
+                    ),
+                    'code': 'schedule_has_history',
+                },
+                status=http_status.HTTP_409_CONFLICT,
+            )
+        return super().destroy(request, *args, **kwargs)
+
     def list(self, request, *args, **kwargs):
         """
         Cache ngắn hạn danh sách schedules (read-only GET) để tăng tốc tab "Công trình bảo trì".
@@ -2943,7 +3048,7 @@ class MaintenanceScheduleViewSet(viewsets.ModelViewSet):
             full_path = '/maintenance/schedules/'
         cache_key = f"mo:schedules:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
         try:
-            cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(os.getenv('CACHE_SCHEDULES_TTL', '60'))
+            cache_ttl = _cache_ttl_from_request(request, int(os.getenv('CACHE_SCHEDULES_TTL', '60')))
         except Exception:
             cache_ttl = 60
         if cache_ttl > 0:
@@ -6414,7 +6519,7 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         Dùng cho Dashboard để tránh phải fetch nhiều trang rồi dedupe client-side.
         """
         try:
-            cache_ttl = int(request.query_params.get('cache_ttl') or 0) or 60
+            cache_ttl = _cache_ttl_from_request(request, 60)
         except Exception:
             cache_ttl = 60
         try:
@@ -7621,7 +7726,7 @@ class MaintenancePlanViewSet(viewsets.ModelViewSet):
         except Exception:
             full_path = '/maintenance/plans/from_assignments/'
         cache_key = f"mo:from_assignments:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
-        cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(os.getenv('CACHE_FROM_ASSIGNMENTS_TTL', '30'))
+        cache_ttl = _cache_ttl_from_request(request, int(os.getenv('CACHE_FROM_ASSIGNMENTS_TTL', '30')))
         if cache_ttl > 0:
             cached = _cache_get_safe(cache_key)
             if cached is not None:
@@ -9544,7 +9649,8 @@ class MaintenancePlanItemViewSet(viewsets.ModelViewSet):
     serializer_class = MaintenancePlanItemSerializer
     permission_classes = [IsAuthenticated, ModuleWritePermission]
     write_modules = MAINTENANCE_PLAN_WRITE_MODULES
-    filterset_fields = ['plan', 'trang_thai', 'chu_ky_thang']
+    # so_thu_tu_dot: FE tìm đúng đợt (?plan=    filterset_fields = ['plan', 'trang_thai', 'chu_ky_thang']so_thu_tu_dot=) khi «đợt đã tồn tại» — thiếu filter sẽ sửa nhầm đợt khác
+    filterset_fields = ['plan', 'trang_thai', 'chu_ky_thang', 'so_thu_tu_dot']
     pagination_class = LargeResultsPagination
     
     def create(self, request, *args, **kwargs):
@@ -9662,8 +9768,15 @@ class MaintenancePlanItemViewSet(viewsets.ModelViewSet):
     
     def update(self, request, *args, **kwargs):
         """
-        Cập nhật đợt bảo trì, tự động cập nhật tất cả các đợt tiếp theo theo chu kỳ
+        Cập nhật đợt bảo trì, tự động cập nhật tất cả các đợt tiếp theo theo chu kỳ.
+        Một transaction: đợt hiện tại + các đợt sau + lịch sử — lỗi giữa chừng không để kế hoạch lệch.
         """
+        from django.db import transaction
+
+        with transaction.atomic():
+            return self._update_with_followups(request, *args, **kwargs)
+
+    def _update_with_followups(self, request, *args, **kwargs):
         partial = kwargs.pop('partial', False)
         instance = self.get_object()
         
@@ -9710,8 +9823,9 @@ class MaintenancePlanItemViewSet(viewsets.ModelViewSet):
                 # Tính ngày dự kiến mới = base_date + chu kỳ
                 new_ngay_du_kien_next = current_base_date + relativedelta(months=chu_ky_thang)
                 
-                # Kiểm tra không vượt quá end_date
-                if new_ngay_du_kien_next > instance.plan.end_date:
+                # Kiểm tra không vượt quá end_date (kế hoạch chưa có end_date → không giới hạn)
+                plan_end = instance.plan.end_date
+                if plan_end and new_ngay_du_kien_next > plan_end:
                     break
                 
                 # Chỉ cập nhật nếu đợt chưa hoàn thành
@@ -9926,7 +10040,7 @@ class DashboardView(viewsets.ViewSet):
         except Exception:
             full_path = '/dashboard/'
         cache_key = f"mo:dashboard:{request.user.id}:{getattr(request.user, 'role', '')}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
-        cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(os.getenv('CACHE_DASHBOARD_TTL', '15'))
+        cache_ttl = _cache_ttl_from_request(request, int(os.getenv('CACHE_DASHBOARD_TTL', '15')))
         if cache_ttl > 0:
             cached = _cache_get_safe(cache_key)
             if cached is not None:
@@ -10033,9 +10147,7 @@ class DashboardView(viewsets.ViewSet):
         Một request thay cho 6+ API rời trên Dashboard — giảm cạn Gunicorn worker.
         """
         operating_year = request.query_params.get('operating_year')
-        cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(
-            os.getenv('CACHE_DASHBOARD_HOME_TTL', '60')
-        )
+        cache_ttl = _cache_ttl_from_request(request, int(os.getenv('CACHE_DASHBOARD_HOME_TTL', '60')))
         cache_key = (
             f"mo:dashboard_home:{request.user.id}:{getattr(request.user, 'role', '')}:"
             f"{operating_year or 'all'}:v{_incidents_cache_version()}:catalog"
@@ -10190,9 +10302,7 @@ class DashboardView(viewsets.ViewSet):
                 )
 
         target_day = day or timezone.localdate()
-        cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(
-            os.getenv('CACHE_DASHBOARD_SCHEDULE_TTL', '45')
-        )
+        cache_ttl = _cache_ttl_from_request(request, int(os.getenv('CACHE_DASHBOARD_SCHEDULE_TTL', '45')))
         cache_key = (
             f"mo:dashboard_schedule_today:{request.user.id}:"
             f"{getattr(request.user, 'role', '')}:{target_day.isoformat()}:"
@@ -10240,7 +10350,7 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
             except Exception:
                 full_path = '/maintenance/history/'
             cache_key = f"mo:history_list:{request.user.id}:{getattr(request.user, 'role', '')}:v{_maintenance_history_cache_version()}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
-            cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(os.getenv('CACHE_HISTORY_LIST_TTL', '60'))
+            cache_ttl = _cache_ttl_from_request(request, int(os.getenv('CACHE_HISTORY_LIST_TTL', '60')))
             if cache_ttl > 0:
                 cached = _cache_get_safe(cache_key)
                 if cached is not None:
@@ -10619,7 +10729,7 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
         except Exception:
             full_path = '/maintenance/history/statistics/'
         cache_key = f"mo:history_stats:{request.user.id}:{getattr(request.user, 'role', '')}:v{_maintenance_history_cache_version()}:{hashlib.md5(full_path.encode('utf-8')).hexdigest()}"
-        cache_ttl = int(request.query_params.get('cache_ttl') or 0) or int(os.getenv('CACHE_HISTORY_STATS_TTL', '30'))
+        cache_ttl = _cache_ttl_from_request(request, int(os.getenv('CACHE_HISTORY_STATS_TTL', '30')))
         if cache_ttl > 0:
             cached = _cache_get_safe(cache_key)
             if cached is not None:
@@ -10739,6 +10849,44 @@ class MaintenanceHistoryViewSet(viewsets.ReadOnlyModelViewSet):
 # =====================================================
 ALLOWED_REPORT_EXTENSIONS = {'pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp'}
 IMAGE_EXTENSIONS = {'jpg', 'jpeg', 'png', 'gif', 'webp'}
+MAINTENANCE_REPORT_MAX_BYTES = int(os.getenv('MAINTENANCE_REPORT_MAX_MB', '25')) * 1024 * 1024
+
+
+def _validate_report_file(file_obj, original_name):
+    """(file_type, None) nếu hợp lệ; (None, Response 400) nếu sai đuôi / quá dung lượng."""
+    ext = (original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else '')
+    if ext not in ALLOWED_REPORT_EXTENSIONS:
+        return None, Response({
+            'error': f'Chỉ chấp nhận file PDF hoặc ảnh (jpg, jpeg, png, gif, webp). Đuôi file: .{ext}'
+        }, status=http_status.HTTP_400_BAD_REQUEST)
+    size = getattr(file_obj, 'size', None)
+    if size is not None and size > MAINTENANCE_REPORT_MAX_BYTES:
+        max_mb = MAINTENANCE_REPORT_MAX_BYTES // (1024 * 1024)
+        return None, Response({
+            'error': f'File quá lớn ({size / 1024 / 1024:.1f} MB). Dung lượng tối đa {max_mb} MB.'
+        }, status=http_status.HTTP_400_BAD_REQUEST)
+    return ('image' if ext in IMAGE_EXTENSIONS else 'pdf'), None
+
+
+def _parse_report_system_type_ids(raw):
+    """system_type_ids từ JSON body (list) hoặc FormData (chuỗi JSON) → list[int]; sai định dạng → None."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        import json
+        try:
+            raw = json.loads(raw)
+        except (ValueError, TypeError):
+            return None
+    if not isinstance(raw, list):
+        return None
+    ids = []
+    for value in raw:
+        try:
+            ids.append(int(value))
+        except (TypeError, ValueError):
+            continue
+    return ids
 
 
 class MaintenanceReportViewSet(viewsets.ModelViewSet):
@@ -10839,22 +10987,10 @@ class MaintenanceReportViewSet(viewsets.ModelViewSet):
         if not file_obj:
             return Response({'error': 'Vui lòng chọn file PDF hoặc ảnh để tải lên.'}, status=http_status.HTTP_400_BAD_REQUEST)
         original_name = getattr(file_obj, 'name', '') or str(request.data.get('original_name', ''))
-        ext = (original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else '')
-        if ext not in ALLOWED_REPORT_EXTENSIONS:
-            return Response({
-                'error': f'Chỉ chấp nhận file PDF hoặc ảnh (jpg, jpeg, png, gif, webp). Đuôi file: .{ext}'
-            }, status=http_status.HTTP_400_BAD_REQUEST)
-        file_type = 'image' if ext in IMAGE_EXTENSIONS else 'pdf'
-        system_type_ids = request.data.get('system_type_ids')
-        if system_type_ids is not None and not isinstance(system_type_ids, list):
-            if isinstance(system_type_ids, str):
-                import json
-                try:
-                    system_type_ids = json.loads(system_type_ids)
-                except (ValueError, TypeError):
-                    system_type_ids = []
-            else:
-                system_type_ids = []
+        file_type, error_response = _validate_report_file(file_obj, original_name)
+        if error_response:
+            return error_response
+        system_type_ids = _parse_report_system_type_ids(request.data.get('system_type_ids'))
         if not system_type_ids and plan_item and plan_item.plan and plan_item.plan.schedule:
             system_type_ids = [plan_item.plan.schedule.system_type_id]
         report = MaintenanceReport.objects.create(
@@ -10884,12 +11020,9 @@ class MaintenanceReportViewSet(viewsets.ModelViewSet):
         if request.FILES.get('file'):
             file_obj = request.FILES['file']
             original_name = getattr(file_obj, 'name', '') or data.get('original_name', instance.original_name)
-            ext = (original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else '')
-            if ext not in ALLOWED_REPORT_EXTENSIONS:
-                return Response({
-                    'error': f'Chỉ chấp nhận file PDF hoặc ảnh (jpg, jpeg, png, gif, webp). Đuôi file: .{ext}'
-                }, status=http_status.HTTP_400_BAD_REQUEST)
-            file_type = 'image' if ext in IMAGE_EXTENSIONS else 'pdf'
+            file_type, error_response = _validate_report_file(file_obj, original_name)
+            if error_response:
+                return error_response
             if instance.file:
                 try:
                     instance.file.delete(save=False)
@@ -10903,8 +11036,10 @@ class MaintenanceReportViewSet(viewsets.ModelViewSet):
         elif 'original_name' in data and request.FILES.get('file'):
             instance.original_name = data.get('original_name') or getattr(request.FILES['file'], 'name', '') or instance.original_name
         if 'system_type_ids' in data:
-            sid = data.get('system_type_ids')
-            instance.system_type_ids = sid if isinstance(sid, list) else []
+            # FormData (thay file) gửi chuỗi JSON — trước đây bị ghi [] làm mất hệ thống đã gắn
+            parsed = _parse_report_system_type_ids(data.get('system_type_ids'))
+            if parsed is not None:
+                instance.system_type_ids = parsed
         instance.save()
         serializer = self.get_serializer(instance)
         return Response(serializer.data)

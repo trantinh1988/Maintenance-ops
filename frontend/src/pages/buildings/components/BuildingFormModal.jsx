@@ -24,6 +24,7 @@ const BuildingFormModal = ({
   systemTypeOptions = [],
   onCancel,
   onOk,
+  saving = false,
   isMobile = false,
 }) => {
   const categories = getCategoriesFromTree(buildingsTree)
@@ -48,7 +49,7 @@ const BuildingFormModal = ({
       footer={
         <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
           <Button onClick={onCancel}>Đóng</Button>
-          <Button type="primary" onClick={onOk}>
+          <Button type="primary" onClick={onOk} loading={saving}>
             Lưu
           </Button>
         </Space>

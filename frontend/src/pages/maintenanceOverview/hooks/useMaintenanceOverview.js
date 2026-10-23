@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dayjs from 'dayjs'
 import api, { getResponseObject } from '../../../utils/api'
 import { useAuthStore } from '../../../store/authStore'
@@ -40,6 +40,9 @@ export function useMaintenanceOverview() {
   const [loading, setLoading] = useState(false)
   const [buildingsKpi, setBuildingsKpi] = useState(null)
   const [plansSummary, setPlansSummary] = useState(null)
+  // Đổi năm liên tục: chỉ nhận kết quả của lần tải mới nhất
+  const requestSeqRef = useRef(0)
+  const [loadError, setLoadError] = useState(false)
 
   const setYear = useCallback((next) => {
     setYearState(next)
@@ -84,7 +87,10 @@ export function useMaintenanceOverview() {
         return
       }
 
+      const seq = ++requestSeqRef.current
+      const isLatest = () => seq === requestSeqRef.current
       setLoading(true)
+      setLoadError(false)
       try {
         const tasks = []
 
@@ -92,10 +98,15 @@ export function useMaintenanceOverview() {
           tasks.push(
             api
               .get('/buildings/kpi-summary/', { params: force ? { cache_ttl: 0 } : undefined })
-              .then((res) => setBuildingsKpi(getResponseObject(res)))
+              .then((res) => {
+                if (isLatest()) setBuildingsKpi(getResponseObject(res))
+              })
               .catch((err) => {
                 console.error('[MaintenanceOverview] buildings kpi:', err)
-                setBuildingsKpi(null)
+                if (isLatest()) {
+                  setBuildingsKpi(null)
+                  setLoadError(true)
+                }
               })
           )
         } else {
@@ -110,10 +121,15 @@ export function useMaintenanceOverview() {
               force,
               timeout: 60000,
             })
-              .then((res) => setPlansSummary(res?.data || null))
+              .then((res) => {
+                if (isLatest()) setPlansSummary(res?.data || null)
+              })
               .catch((err) => {
                 console.error('[MaintenanceOverview] dashboard-summary:', err)
-                setPlansSummary(null)
+                if (isLatest()) {
+                  setPlansSummary(null)
+                  setLoadError(true)
+                }
               })
           )
         } else {
@@ -122,7 +138,7 @@ export function useMaintenanceOverview() {
 
         await Promise.all(tasks)
       } finally {
-        setLoading(false)
+        if (isLatest()) setLoading(false)
       }
     },
     [canViewOverview, canViewBuildings, canViewPlans, year]
@@ -140,6 +156,7 @@ export function useMaintenanceOverview() {
     yearOptions,
     monthOptions: MONTH_OPTIONS,
     loading,
+    loadError,
     buildingsKpi,
     plansSummary,
     planStatusKpi,

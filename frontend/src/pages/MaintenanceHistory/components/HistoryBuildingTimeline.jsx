@@ -96,7 +96,7 @@ const HistoryMarker = ({ item, showConnector, canDelete, onView, onDelete }) => 
           <div className="history-tl-card-actions">
             <Popconfirm
               title="Xác nhận xóa"
-              description="Bạn có chắc chắn muốn xóa lịch sử bảo trì này?"
+              description="Xóa công việc bảo trì này? Đợt tương ứng trong kế hoạch sẽ trở về «Chưa làm»."
               onConfirm={() => onDelete?.(item.id)}
               okText="Xóa"
               okType="danger"

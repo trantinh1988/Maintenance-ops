@@ -42,6 +42,7 @@ const EMPTY_FILTERS = { category: null, zone: null, building: null }
 const BuildingsPage = () => {
   const navigate = useNavigate()
   const { canCreate, canEdit, canDelete } = useModulePermission('buildings')
+  const [savingBuilding, setSavingBuilding] = useState(false)
   const isMobile = useMediaQuery('(max-width: 900px)')
   const { filters, setFilters, detailOpen, setDetailOpen } = useBuildingsSelectionSync()
 
@@ -268,9 +269,11 @@ const BuildingsPage = () => {
   }
 
   const handleSaveBuilding = async () => {
+    if (savingBuilding) return
     let payload = null
     try {
       const values = await buildingForm.validateFields()
+      setSavingBuilding(true)
       payload = {
         name: values.name,
         building_type: formType,
@@ -410,12 +413,17 @@ const BuildingsPage = () => {
                 ? error.response.data.name.join(', ')
                 : error.response.data.name
             }`
+          } else if (error.response.data.parent) {
+            errorMsg = [].concat(error.response.data.parent).join(', ')
           } else {
-            errorMsg = JSON.stringify(error.response.data)
+            const first = Object.values(error.response.data)[0]
+            errorMsg = first ? [].concat(first).join(', ') : errorMsg
           }
         }
         message.error(errorMsg)
       }
+    } finally {
+      setSavingBuilding(false)
     }
   }
 
@@ -446,7 +454,10 @@ const BuildingsPage = () => {
       }
       fetchBuildings()
     } catch (error) {
-      message.error('Lỗi khi xóa')
+      message.error({
+        content: error?.response?.data?.detail || 'Lỗi khi xóa',
+        duration: 6,
+      })
     }
   }
 
@@ -724,6 +735,7 @@ const BuildingsPage = () => {
             systemTypeOptions={getModalSystemTypeOptions()}
             onCancel={handleCancelModal}
             onOk={handleSaveBuilding}
+            saving={savingBuilding}
             isMobile={isMobile}
           />
         </>

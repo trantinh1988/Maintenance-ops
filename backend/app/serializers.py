@@ -425,7 +425,11 @@ class BuildingSerializer(serializers.ModelSerializer):
 
     def get_system_types(self, obj):
         """Get list of system types for this building"""
-        building_system_types = obj.building_system_types.filter(is_active=True)
+        # ViewSet đã prefetch building_system_types (is_active=True) — .filter() sẽ bỏ prefetch → N+1
+        if 'building_system_types' in getattr(obj, '_prefetched_objects_cache', {}):
+            building_system_types = obj.building_system_types.all()
+        else:
+            building_system_types = obj.building_system_types.filter(is_active=True)
         return [
             {
                 'id': bst.system_type.id,
@@ -434,6 +438,20 @@ class BuildingSerializer(serializers.ModelSerializer):
             }
             for bst in building_system_types
         ]
+
+    def validate_parent(self, parent):
+        """Chặn vòng lặp cây (cha = chính nó / nút con) — các vòng `while current.parent` sẽ treo worker."""
+        instance = getattr(self, 'instance', None)
+        if parent is None or instance is None:
+            return parent
+        seen = set()
+        current = parent
+        while current is not None and current.id not in seen:
+            if current.id == instance.id:
+                raise serializers.ValidationError('Không thể chọn chính mục này hoặc mục con của nó làm mục cha.')
+            seen.add(current.id)
+            current = current.parent
+        return parent
 
     def create(self, validated_data):
         system_type_ids = validated_data.pop('system_type_ids', [])
@@ -567,6 +585,22 @@ class MaintenanceScheduleSerializer(serializers.ModelSerializer):
             'zone_name', 'category_name',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def validate_cycle_months(self, value):
+        if value is None or value < 1 or value > 60:
+            raise serializers.ValidationError('Chu kỳ phải từ 1 đến 60 tháng.')
+        return value
+
+    def validate(self, attrs):
+        # Ngày bắt đầu HĐ (last_maintenance_date) ≤ ngày hết hạn HĐ (next_maintenance_date) — gộp giá trị cũ khi PATCH
+        instance = getattr(self, 'instance', None)
+        start = attrs.get('last_maintenance_date', getattr(instance, 'last_maintenance_date', None))
+        end = attrs.get('next_maintenance_date', getattr(instance, 'next_maintenance_date', None))
+        if start and end and start > end:
+            raise serializers.ValidationError({
+                'next_maintenance_date': 'Ngày hết hạn hợp đồng phải sau ngày bắt đầu.',
+            })
+        return attrs
 
 
 class MaintenancePlanItemSerializer(serializers.ModelSerializer):
@@ -862,6 +896,11 @@ class EquipmentSerializer(serializers.ModelSerializer):
         model = Equipment
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def validate_quantity(self, value):
+        if value is not None and value < 0:
+            raise serializers.ValidationError('Số lượng không được âm.')
+        return value
 
 
 class IncidentEquipmentSerializer(serializers.ModelSerializer):

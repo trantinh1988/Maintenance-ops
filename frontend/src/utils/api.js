@@ -99,6 +99,23 @@ export const getResponseObject = (response) => {
 }
 
 /**
+ * Câu báo lỗi đọc được từ lỗi axios / DRF:
+ * detail | message | error → lỗi theo trường đầu tiên ({field: ["..."]}) → fallback.
+ */
+export const getApiErrorMessage = (error, fallback = 'Có lỗi xảy ra') => {
+  const data = error?.response?.data
+  if (!data) return fallback
+  if (typeof data === 'string') return data.length < 300 ? data : fallback
+  const direct = data.detail || data.message || data.error
+  if (typeof direct === 'string' && direct) return direct
+  for (const value of Object.values(data)) {
+    const first = Array.isArray(value) ? value[0] : value
+    if (typeof first === 'string' && first) return first
+  }
+  return fallback
+}
+
+/**
  * Lấy toàn bộ dữ liệu từ API có phân trang (lặp theo next/count).
  * Dùng khi backend trả { results, count, next } hoặc mảng trực tiếp.
  */
