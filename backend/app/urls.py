@@ -13,6 +13,8 @@ from rest_framework.response import Response
 from .auth_views import CustomTokenObtainPairView
 from .admin_activity_views import AdminActivityFeedView
 from .bell_views import BellFeedView
+from .maintenance_overview_views import MaintenanceDispatchSummaryView
+from .staffing_busy_views import StaffingBusyView
 from .search_index_views import SearchIndexView, SearchLiveView
 from .views import (
     UserViewSet, RoleViewSet, DepartmentViewSet, OrganizationViewSet, BuildingViewSet, SystemTypeViewSet,
@@ -247,6 +249,8 @@ urlpatterns = [
         name='dashboard-schedule-today',
     ),
     path('dashboard/', DashboardView.as_view({'get': 'list'}), name='dashboard'),
+    path('maintenance-overview/dispatch/', MaintenanceDispatchSummaryView.as_view(), name='maintenance-dispatch-summary'),
+    path('staffing-busy/', StaffingBusyView.as_view(), name='staffing-busy'),
     path('users/me/', UserViewSet.as_view({'get': 'me'}), name='user-me'),
     path('work-schedule/settings/', WorkScheduleSettingsView.as_view(), name='work-schedule-settings'),
     path('work-schedule/project-entries/', WorkScheduleProjectEntriesView.as_view(), name='work-schedule-project-entries'),

@@ -6317,6 +6317,12 @@ class PersonnelTaskViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
         elif status_param:
             queryset = queryset.filter(status=status_param)
 
+        # Thẻ trang Điều phối (Đang làm hôm nay, Trễ kết thúc, Chưa có nhân sự, …)
+        attention = self.request.query_params.get('attention')
+        if attention:
+            from app.services.maintenance_dispatch import filter_tasks_attention
+            queryset = filter_tasks_attention(queryset, attention)
+
         # Lịch công tác không hiển thị task tạo từ Kế hoạch thực hiện (khi client gửi exclude_from_execution_plan=1)
         if self.request.query_params.get('exclude_from_execution_plan') in ('1', 'true', 'yes'):
             queryset = queryset.filter(from_execution_plan=False)
@@ -11468,6 +11474,52 @@ class ConstructionWorkViewSet(OptionalPaginationMixin, viewsets.ModelViewSet):
             return queryset.filter(created_at__gt=created_after).order_by('-created_at')
 
         return queryset.order_by(*_construction_work_order_by())
+
+    @action(detail=False, methods=['get'], url_path='form-hints')
+    def form_hints(self, request):
+        """
+        Gợi ý cho form Thêm / Sửa:
+        - ?name=…&exclude_id=… → mã công trình đã dùng chưa (không phân biệt hoa thường);
+        - ?building_name=… → thông tin hạng mục gần nhất cùng công trình để điền sẵn
+          (địa chỉ, người liên hệ, SĐT, hệ thống, người phụ trách).
+        Tra trên toàn bộ hạng mục (không theo năm) nhưng chỉ trả trường cần cho form.
+        """
+        params = request.query_params
+        out = {}
+        name = (params.get('name') or '').strip()
+        if name:
+            qs = ConstructionWork.objects.filter(name__iexact=name)
+            if params.get('exclude_id'):
+                try:
+                    qs = qs.exclude(pk=int(params['exclude_id']))
+                except ValueError:
+                    pass
+            dup = qs.values('id', 'building_name', 'status').first()
+            out['code_taken'] = bool(dup)
+            out['code_owner'] = dup
+        building = (params.get('building_name') or '').strip()
+        if building:
+            last = (
+                ConstructionWork.objects.filter(building_name__iexact=building)
+                .select_related('leader')
+                .order_by('-created_at')
+                .first()
+            )
+            out['building_last'] = None if last is None else {
+                'id': last.id,
+                'name': last.name,
+                'address': last.address or '',
+                'contact_person': last.contact_person or '',
+                'contact_phone': last.contact_phone or '',
+                'system': last.system or '',
+                'leader': last.leader_id,
+                'leader_name': last.leader.full_name if last.leader else None,
+                'created_at': last.created_at,
+            }
+            out['building_open_count'] = ConstructionWork.objects.filter(
+                building_name__iexact=building, status__in=('pending', 'in_progress'),
+            ).count()
+        return Response(out)
 
     @action(detail=False, methods=['get'], url_path='kpi-summary')
     def kpi_summary(self, request):

@@ -1,0 +1,71 @@
+"""Hạng mục nhỏ: gợi ý form, nhân sự bận việc khác."""
+from datetime import date, timedelta
+
+from django.test import TestCase
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from app.constants import UserRole
+from app.models import (
+    ConstructionWork,
+    ConstructionWorkDailyStaffing,
+    Project,
+    ProjectTask,
+    ProjectTaskDailyStaffing,
+    User,
+)
+
+
+class _Base(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(
+            username='cws_admin', email='cws_admin@test.com', password='x',
+            full_name='CWS Admin', role=UserRole.ADMIN,
+        )
+        self.worker = User.objects.create_user(
+            username='cws_worker', email='cws_worker@test.com', password='x',
+            full_name='CWS Worker', role=UserRole.TECHNICIAN, employee_code='CWS1',
+        )
+        self.client.force_authenticate(user=self.admin)
+
+
+class FormHintsTests(_Base):
+    def test_code_taken_and_building_prefill(self):
+        ConstructionWork.objects.create(
+            name='CWS-001', building_name='Tòa A', address='12 Lê Lợi', contact_person='Anh Nam',
+            contact_phone='0901', system='PCCC', leader=self.worker, status='in_progress',
+        )
+        res = self.client.get('/api/construction-works/form-hints/', {'name': 'cws-001'})
+        self.assertTrue(res.data['code_taken'])
+        res = self.client.get('/api/construction-works/form-hints/', {'name': 'CWS-999'})
+        self.assertFalse(res.data['code_taken'])
+
+        res = self.client.get('/api/construction-works/form-hints/', {'building_name': 'tòa a'})
+        last = res.data['building_last']
+        self.assertEqual(last['address'], '12 Lê Lợi')
+        self.assertEqual(last['leader'], self.worker.id)
+        self.assertEqual(res.data['building_open_count'], 1)
+
+
+class StaffingBusyTests(_Base):
+    def test_busy_excludes_self_and_reports_other_jobs(self):
+        day = date.today() + timedelta(days=1)
+        me = ConstructionWork.objects.create(name='CWS-ME', building_name='B', status='in_progress')
+        ConstructionWorkDailyStaffing.objects.create(construction_work=me, user=self.worker, work_date=day)
+        project = Project.objects.create(code='CWS-P', name='P', status='in_progress')
+        task = ProjectTask.objects.create(project=project, name='Lắp đặt')
+        ProjectTaskDailyStaffing.objects.create(task=task, user=self.worker, work_date=day, shift='am')
+
+        res = self.client.get('/api/staffing-busy/', {
+            'user_ids': str(self.worker.id), 'from': day.isoformat(), 'to': day.isoformat(),
+            'exclude_kind': 'construction', 'exclude_id': me.id,
+        })
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        jobs = res.data['busy'][f'{self.worker.id}|{day.isoformat()}']
+        self.assertEqual([j['kind'] for j in jobs], ['project'])
+        self.assertEqual(jobs[0]['shift'], 'am')
+
+    def test_bad_params(self):
+        res = self.client.get('/api/staffing-busy/', {'user_ids': '1', 'from': 'x'})
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
