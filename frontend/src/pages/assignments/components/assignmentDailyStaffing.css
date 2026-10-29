@@ -1,49 +1,120 @@
+/* ── Lưới phân công theo ngày (dùng chung: Bảo trì, Sự cố, Sửa chữa, Hạng mục nhỏ, Dự án) ── */
 .assignment-daily-staffing {
   margin-top: 8px;
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
-  padding: 10px 12px 12px;
-  background: #fafafa;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--app-surface);
 }
 
 .assignment-daily-staffing-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 8px 12px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.assignment-daily-staffing-heading {
+  min-width: 0;
 }
 
 .assignment-daily-staffing-title {
   font-weight: 600;
-  font-size: 13px;
-  color: #1f1f1f;
+  font-size: 14px;
+  color: var(--app-text);
 }
 
 .assignment-daily-staffing-meta {
+  margin-top: 2px;
   font-size: 12px;
-  color: #8c8c8c;
-  flex: 1;
+  color: var(--app-text-secondary);
 }
 
+.assignment-daily-staffing-meta__sep {
+  margin: 0 6px;
+  opacity: 0.6;
+}
+
+.assignment-daily-staffing-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 10px;
+}
+
+.assignment-daily-staffing-add {
+  flex: 1 1 220px;
+  max-width: 320px;
+}
+
+/* Bảng */
 .assignment-daily-staffing-table .ant-table {
-  background: #fff;
+  background: var(--app-surface);
 }
 
 .assignment-daily-staffing-table .ant-table-thead > tr > th {
-  padding: 4px 6px !important;
+  padding: 4px 2px !important;
   font-size: 12px;
   text-align: center;
+  vertical-align: middle;
+}
+
+.assignment-daily-staffing-table .ant-table-thead > tr > th.assignment-col-name,
+.assignment-daily-staffing-table .ant-table-tbody > tr > td.assignment-col-name {
+  text-align: left;
+  padding-left: 10px !important;
 }
 
 .assignment-daily-staffing-table .ant-table-tbody > tr > td {
-  padding: 4px 6px !important;
+  padding: 4px 2px !important;
+}
+
+.assignment-daily-staffing-table .ant-table-tbody > tr > td.assignment-col-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-text);
+}
+
+/* Tiêu đề ngày: thứ + ngày/tháng */
+.assignment-day {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+
+.assignment-day__wd {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+  letter-spacing: 0.02em;
+}
+
+.assignment-day__date {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+/* Ngày đã qua — tiêu đề nhạt, ô trống mờ hơn */
+.assignment-daily-staffing-table th.assignment-col-past .assignment-day__date,
+.assignment-daily-staffing-table th.assignment-col-past .assignment-day__wd {
+  color: var(--app-text-secondary);
+  font-weight: 500;
+}
+
+.assignment-col-past .assignment-shift-cell--empty {
+  opacity: 0.55;
 }
 
 /* Chủ nhật — header, ô ca và dòng tổng cùng một màu cam để nhận cột */
 .assignment-daily-staffing-table .ant-table-thead > tr > th.assignment-col-sunday,
 .assignment-daily-staffing-table .ant-table-summary > tr > td.assignment-col-sunday {
-  color: #d46b08 !important;
+  color: var(--app-warning) !important;
   background: #fff7e6 !important;
 }
 
@@ -53,13 +124,122 @@
   background: #fff7e6 !important;
 }
 
+.assignment-daily-staffing-table th.assignment-col-sunday .assignment-day__wd,
+.assignment-daily-staffing-table th.assignment-col-sunday .assignment-day__date,
 .assignment-day-header--sunday {
-  color: #d46b08;
+  color: var(--app-warning);
   font-weight: 700;
 }
 
-.assignment-daily-staffing-add {
-  margin-top: 8px;
+/* Hôm nay — đặt sau Chủ nhật để thắng khi trùng; cột có viền xanh hai bên */
+.assignment-daily-staffing-table .ant-table-thead > tr > th.assignment-col-today {
+  background: var(--app-primary) !important;
+  color: #fff !important;
+}
+
+.assignment-daily-staffing-table th.assignment-col-today .assignment-day__wd,
+.assignment-daily-staffing-table th.assignment-col-today .assignment-day__date,
+.assignment-daily-staffing-table th.assignment-col-today .staffing-date-ot-hint {
+  color: #fff;
+  font-weight: 700;
+}
+
+.assignment-daily-staffing-table .ant-table-tbody > tr > td.assignment-col-today,
+.assignment-daily-staffing-table .ant-table-tbody > tr:hover > td.assignment-col-today,
+.assignment-daily-staffing-table .ant-table-tbody > tr > td.assignment-col-today.ant-table-cell-row-hover,
+.assignment-daily-staffing-table .ant-table-summary > tr > td.assignment-col-today {
+  background: var(--app-primary-soft) !important;
+  box-shadow: inset 1px 0 0 var(--app-primary), inset -1px 0 0 var(--app-primary);
+}
+
+.assignment-daily-staffing-table .ant-table-summary > tr > td.assignment-col-today .assignment-staffing-total {
+  color: var(--app-primary-active);
+}
+
+/* Dòng tổng người / ngày công */
+.assignment-daily-staffing-table .ant-table-summary > tr > td {
+  padding: 4px 2px !important;
+  background: #f7f9fc;
+}
+
+.assignment-staffing-total-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+}
+
+.assignment-staffing-total {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--app-text);
+  white-space: nowrap;
+}
+
+.assignment-staffing-total.is-zero {
+  color: var(--app-text-secondary);
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+.assignment-staffing-total__days {
+  font-weight: 500;
+  opacity: 0.65;
+}
+
+/* Chú thích ca */
+.assignment-staffing-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.assignment-staffing-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.assignment-shift-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.assignment-staffing-legend__today {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--app-primary);
+}
+
+.assignment-staffing-legend__hint {
+  opacity: 0.85;
+}
+
+@media (max-width: 767px) {
+  .assignment-daily-staffing {
+    padding: 10px;
+  }
+
+  .assignment-daily-staffing-add {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .assignment-staffing-legend__hint {
+    display: none;
+  }
 }
 
 .assignment-shift-cell {
@@ -110,3 +290,30 @@
   background: #fff7e6;
 }
 
+
+/* Nhân sự bận việc khác (useStaffingBusy) */
+.assignment-shift-cell.assignment-shift-cell--conflict {
+  box-shadow: inset 0 0 0 2px var(--app-warning);
+}
+
+.assignment-shift-cell.assignment-shift-cell--busy {
+  position: relative;
+}
+
+.assignment-shift-cell.assignment-shift-cell--busy::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--app-warning);
+}
+
+/* Tóm tắt trên footer Drawer */
+.assignment-staffing-footer-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

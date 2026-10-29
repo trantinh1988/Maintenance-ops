@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, Popconfirm, Select, Space, Table } from 'antd'
-import { CopyOutlined, DeleteOutlined } from '@ant-design/icons'
+import { Alert, Button, Popconfirm, Select, Space, Table, Tooltip } from 'antd'
+import { AimOutlined, CopyOutlined, DeleteOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
   enumerateTaskDates,
@@ -10,9 +10,23 @@ import {
   weightFromShift,
 } from '../staffingUtils'
 import './assignmentDailyStaffing.css'
+import { shiftsOverlap } from '../useStaffingBusy'
+import {
+  dayColClass, DayLabel, dayInfo, dayTitle, ShiftLegend, todayKey, useScrollToToday,
+} from './staffingGridParts'
 
-const fmtDayHeader = (d) => dayjs(d).format('DD/MM')
-const isSundayDate = (d) => dayjs(d).day() === 0
+const BUSY_SHIFT_LABEL = { full: 'cả ngày', am: 'sáng', pm: 'chiều' }
+
+const BusyTip = ({ jobs, clash }) => (
+  <div style={{ fontSize: 12 }}>
+    <strong>{clash ? 'Trùng lịch — đã có việc cùng ca:' : 'Đã có việc khác ngày này:'}</strong>
+    {jobs.map((j, i) => (
+      <div key={`${j.kind}-${j.id}-${i}`}>
+        {j.kind_label}: {j.title} ({BUSY_SHIFT_LABEL[j.shift] || j.shift})
+      </div>
+    ))}
+  </div>
+)
 
 /**
  * Lưới phân công NV theo ngày — controlled.
@@ -27,6 +41,8 @@ const AssignmentDailyStaffingGrid = ({
   checked,
   onChange,
   canEdit = true,
+  /** "userId|YYYY-MM-DD" → việc khác cùng ngày (useStaffingBusy) — tùy chọn */
+  busyMap = null,
 }) => {
   const [extraUserIds, setExtraUserIds] = useState([])
   const [removedUserIds, setRemovedUserIds] = useState([])
@@ -35,6 +51,8 @@ const AssignmentDailyStaffingGrid = ({
     () => enumerateTaskDates(startDate, endDate || startDate),
     [startDate, endDate],
   )
+  const today = useMemo(todayKey, [])
+  const { wrapRef, hasToday, scrollToToday } = useScrollToToday(dateColumns, today)
 
   const usersById = useMemo(
     () => Object.fromEntries(
@@ -177,32 +195,34 @@ const AssignmentDailyStaffingGrid = ({
       },
     },
     ...dateColumns.map((d) => {
-      const sunday = isSundayDate(d)
+      const { sunday } = dayInfo(d, today)
+      const colClass = dayColClass(d, today)
       return {
-        title: (
-          <span className={sunday ? 'assignment-day-header assignment-day-header--sunday' : undefined} title={sunday ? 'Chủ nhật' : undefined}>
-            {fmtDayHeader(d)}
-          </span>
-        ),
+        title: <span title={dayTitle(d, today)}><DayLabel date={d} /></span>,
         key: d,
-        width: 44,
+        width: 46,
         align: 'center',
-        onHeaderCell: () => (sunday ? { className: 'assignment-col-sunday' } : {}),
-        onCell: () => (sunday ? { className: 'assignment-col-sunday' } : {}),
+        onHeaderCell: () => (colClass ? { className: colClass } : {}),
+        onCell: () => (colClass ? { className: colClass } : {}),
         render: (_, row) => {
           const shift = getCellShift(checked, row.userId, d)
           const label = shift ? SHIFT_LABEL_SHORT[shift] : '·'
-          return (
+          const jobs = busyMap?.[`${row.userId}|${d}`] || null
+          // Ô có ca và chồng ca việc khác = trùng (viền cam); ô trống nhưng người đó bận = chấm báo trước
+          const clash = Boolean(shift && jobs?.some((j) => shiftsOverlap(shift, j.shift)))
+          const busyEmpty = Boolean(!shift && jobs?.length)
+          const button = (
             <button
               type="button"
-              className={`assignment-shift-cell assignment-shift-cell--${shift || 'empty'}${sunday ? ' assignment-shift-cell--sunday' : ''}`}
-              title={sunday ? 'Chủ nhật' : undefined}
+              className={`assignment-shift-cell assignment-shift-cell--${shift || 'empty'}${sunday ? ' assignment-shift-cell--sunday' : ''}${clash ? ' assignment-shift-cell--conflict' : ''}${busyEmpty ? ' assignment-shift-cell--busy' : ''}`}
+              title={!jobs ? dayTitle(d, today) : undefined}
               disabled={!canEdit}
               onClick={() => cycleCell(row.userId, d)}
             >
               {label}
             </button>
           )
+          return jobs?.length ? <Tooltip title={<BusyTip jobs={jobs} clash={clash} />}>{button}</Tooltip> : button
         },
       }
     }),
@@ -220,7 +240,7 @@ const AssignmentDailyStaffingGrid = ({
               okText="Xóa"
               cancelText="Hủy"
             >
-              <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+              <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label="Xóa nhân viên khỏi lưới" />
             </Popconfirm>
           ),
         }]
@@ -229,54 +249,86 @@ const AssignmentDailyStaffingGrid = ({
 
   const dataSource = rowUserIds.map((userId) => ({ key: userId, userId }))
 
+  const clashCount = busyMap
+    ? rowUserIds.reduce((sum, uid) => sum + dateColumns.filter((d) => {
+        const shift = getCellShift(checked, uid, d)
+        return shift && (busyMap[`${uid}|${d}`] || []).some((j) => shiftsOverlap(shift, j.shift))
+      }).length, 0)
+    : 0
+
+  const totalPersonDays = Math.round(
+    Object.values(dailyTotals).reduce((sum, t) => sum + (t.personDays || 0), 0) * 100,
+  ) / 100
+
   return (
-    <div className="assignment-daily-staffing">
+    <div className="assignment-daily-staffing" ref={wrapRef}>
       <div className="assignment-daily-staffing-header">
-        <div className="assignment-daily-staffing-title">Phân công theo ngày</div>
-        <div className="assignment-daily-staffing-meta">
-          {dayjs(startDate).format('DD/MM/YYYY')}
-          {' — '}
-          {dayjs(endDate || startDate).format('DD/MM/YYYY')}
+        <div className="assignment-daily-staffing-heading">
+          <div className="assignment-daily-staffing-title">Phân công theo ngày</div>
+          <div className="assignment-daily-staffing-meta">
+            {dayjs(startDate).format('DD/MM/YYYY')}
+            {' – '}
+            {dayjs(endDate || startDate).format('DD/MM/YYYY')}
+            <span className="assignment-daily-staffing-meta__sep">·</span>
+            {dateColumns.length} ngày
+            <span className="assignment-daily-staffing-meta__sep">·</span>
+            {rowUserIds.length} người
+            <span className="assignment-daily-staffing-meta__sep">·</span>
+            {totalPersonDays} ngày công
+          </div>
         </div>
-        {canEdit && dateColumns.length > 1 && (
-          <Space>
+        <Space size={6} wrap>
+          {hasToday && dateColumns.length > 1 && (
+            <Button size="small" icon={<AimOutlined />} onClick={() => scrollToToday()}>
+              Hôm nay
+            </Button>
+          )}
+          {canEdit && dateColumns.length > 1 && (
             <Button size="small" icon={<CopyOutlined />} onClick={copyFromPreviousDay}>
               Sao chép ngày trước
             </Button>
-          </Space>
-        )}
+          )}
+        </Space>
       </div>
 
+      {clashCount > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 8 }}
+          message={`${clashCount} ô trùng lịch với việc khác cùng ca (viền cam) — rê chuột để xem việc đó`}
+        />
+      )}
       <Table
         className="assignment-daily-staffing-table"
         size="small"
         bordered
         pagination={false}
-        scroll={{ x: 150 + dateColumns.length * 44 + (canEdit ? 40 : 0), y: 220 }}
+        scroll={{ x: 160 + dateColumns.length * 46 + (canEdit ? 40 : 0), y: 260 }}
         columns={columns}
         dataSource={dataSource}
-        locale={{ emptyText: 'Thêm nhân viên vào lưới bên dưới' }}
+        locale={{ emptyText: canEdit ? 'Chưa có nhân viên — thêm ở ô bên dưới' : 'Chưa phân công nhân viên' }}
         summary={() => (
           <Table.Summary fixed>
-            <Table.Summary.Row>
-              <Table.Summary.Cell index={0}>
-                <strong>Tổng NS / NC</strong>
+            <Table.Summary.Row className="assignment-staffing-total-row">
+              <Table.Summary.Cell index={0} className="assignment-col-name">
+                <span className="assignment-staffing-total-label" title="Số người / số ngày công trong ngày">
+                  Người / công
+                </span>
               </Table.Summary.Cell>
               {dateColumns.map((d, i) => {
-                const sunday = isSundayDate(d)
+                const headcount = dailyTotals[d]?.headcount || 0
                 return (
                   <Table.Summary.Cell
                     key={d}
                     index={i + 1}
                     align="center"
-                    className={sunday ? 'assignment-col-sunday' : undefined}
+                    className={dayColClass(d, today)}
                   >
-                    <strong className={sunday ? 'assignment-day-header--sunday' : undefined} title={sunday ? 'Chủ nhật' : undefined}>
-                      {dailyTotals[d]?.headcount || 0}
-                      <span style={{ opacity: 0.65, fontWeight: 500 }}>
-                        /{dailyTotals[d]?.personDays || 0}
-                      </span>
-                    </strong>
+                    <span className={`assignment-staffing-total${headcount ? '' : ' is-zero'}`} title={dayTitle(d, today)}>
+                      {headcount}
+                      <span className="assignment-staffing-total__days">/{dailyTotals[d]?.personDays || 0}</span>
+                    </span>
                   </Table.Summary.Cell>
                 )
               })}
@@ -286,13 +338,13 @@ const AssignmentDailyStaffingGrid = ({
         )}
       />
 
-      {canEdit && (
-        <div className="assignment-daily-staffing-add">
+      <div className="assignment-daily-staffing-footer">
+        {canEdit && (
           <Select
             showSearch
-            allowClear
+            value={null}
             placeholder="+ Thêm nhân viên"
-            style={{ width: '100%', maxWidth: 320 }}
+            className="assignment-daily-staffing-add"
             optionFilterProp="label"
             options={addableUsers.map((u) => {
               const code = u.employee_code ? ` [${u.employee_code}]` : ''
@@ -308,7 +360,7 @@ const AssignmentDailyStaffingGrid = ({
               if (id && !extraUserIds.includes(id) && !rowUserIds.includes(id)) {
                 setRemovedUserIds((prev) => prev.filter((x) => x !== id))
                 setExtraUserIds((prev) => [...prev, id])
-                // Hàng NV mới: các ô ngày để trống — user tự chọn ca (F/S/C)
+                // Hàng NV mới: các ô ngày để trống — user tự chọn ca (N/S/C)
                 setChecked((prev) => {
                   const next = new Map(prev)
                   next.set(Number(id), new Map())
@@ -317,8 +369,9 @@ const AssignmentDailyStaffingGrid = ({
               }
             }}
           />
-        </div>
-      )}
+        )}
+        <ShiftLegend canEdit={canEdit} />
+      </div>
     </div>
   )
 }

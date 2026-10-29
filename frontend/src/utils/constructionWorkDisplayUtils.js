@@ -333,3 +333,53 @@ export function getConstructionStatusAdvanceMeta(status) {
   }
   return null
 }
+
+/** Bộ lọc "cần xử lý" (?due=) — khớp backend construction_overview_kpi.CW_DUE_FILTERS */
+export const CONSTRUCTION_DUE_LABELS = {
+  overdue: 'Quá hạn',
+  ending_soon: 'Sắp hết hạn (7 ngày)',
+  late_start: 'Trễ bắt đầu',
+  no_end: 'Chưa có thời gian kết thúc',
+  unstaffed: 'Chưa phân công nhân sự',
+  no_warranty: 'Hoàn thành chưa chuyển BH',
+}
+
+/** Bước chuyển trạng thái hợp lệ — khớp backend CONSTRUCTION_STATUS_TRANSITIONS (serializers.py) */
+export const CONSTRUCTION_STATUS_TRANSITIONS = {
+  pending: ['in_progress', 'completed', 'cancelled'],
+  in_progress: ['pending', 'completed', 'cancelled'],
+  completed: ['in_progress'],
+  cancelled: ['pending'],
+}
+export const CONSTRUCTION_INITIAL_STATUSES = ['pending', 'in_progress']
+
+/** Trạng thái chọn được trong form: hiện tại + bước hợp lệ (đã chuyển BH thì không mở lại) */
+export function constructionStatusOptionsFor(work) {
+  const current = work?.status
+  let allowed = current ? [current, ...(CONSTRUCTION_STATUS_TRANSITIONS[current] || [])] : CONSTRUCTION_INITIAL_STATUSES
+  if (current === 'completed' && work?.converted_to_warranty) allowed = ['completed']
+  return CONSTRUCTION_STATUS_STATS.filter((s) => allowed.includes(s.key)).map((s) => ({ value: s.key, label: s.label }))
+}
+
+/**
+ * Tình trạng hạn của hạng mục đang mở: { kind, days, label, tone }
+ *   kind: overdue | due_today | due_soon | late_start | no_end | ok | closed
+ * Khớp backend ?due= (quá hạn = đang mở và ngày kết thúc trước hôm nay).
+ */
+export function getConstructionDueInfo(work) {
+  if (!work) return null
+  if (work.status === 'completed' || work.status === 'cancelled') return { kind: 'closed', label: null, tone: 'neutral' }
+  const today = dayjs().startOf('day')
+  if (work.status === 'pending' && work.start_date && dayjs(work.start_date).startOf('day').isBefore(today)) {
+    const days = today.diff(dayjs(work.start_date).startOf('day'), 'day')
+    const endPassed = work.end_date && dayjs(work.end_date).startOf('day').isBefore(today)
+    if (!endPassed) return { kind: 'late_start', days, label: `Trễ bắt đầu ${days} ngày`, tone: 'warning' }
+  }
+  if (!work.end_date) return { kind: 'no_end', label: 'Chưa có hạn', tone: 'neutral' }
+  const end = dayjs(work.end_date).startOf('day')
+  const days = end.diff(today, 'day')
+  if (days < 0) return { kind: 'overdue', days: -days, label: `Quá hạn ${-days} ngày`, tone: 'danger' }
+  if (days === 0) return { kind: 'due_today', days: 0, label: 'Hết hạn hôm nay', tone: 'warning' }
+  if (days <= 2) return { kind: 'due_soon', days, label: `Còn ${days} ngày`, tone: 'warning' }
+  return { kind: 'ok', days, label: `Còn ${days} ngày`, tone: 'neutral' }
+}

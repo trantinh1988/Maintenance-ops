@@ -36,6 +36,8 @@ import {
   labelIncidentStatus,
 } from '../../../constants/incidentRepairLabels'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
+import { formDrawerWidth, StaffingFooterSummary } from '../../assignments/components/staffingGridParts'
+import { FormDrawerFooter, FormSection } from '../../../components/ui'
 import {
   enumerateTaskDates,
   gridToDaysPayload,
@@ -418,7 +420,15 @@ export default function IncidentFormDrawer({
   )
 
   const footer = (
-    <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+    <FormDrawerFooter
+      summary={activeStep === 1 ? (
+        <StaffingFooterSummary
+          checked={dailyStaffingChecked}
+          startDate={executionStart}
+          endDate={executionEnd || executionStart}
+        />
+      ) : null}
+    >
       <Button onClick={onClose} disabled={saving}>Hủy</Button>
       {canEdit && activeStep === 0 && (
         <>
@@ -472,7 +482,7 @@ export default function IncidentFormDrawer({
           Hoàn tất
         </Button>
       )}
-    </Space>
+    </FormDrawerFooter>
   )
 
   return (
@@ -480,7 +490,7 @@ export default function IncidentFormDrawer({
       title={titleNode}
       open={open}
       onClose={onClose}
-      width={isMobile ? '100%' : 620}
+      width={formDrawerWidth(isMobile, activeStep === 1)}
       destroyOnClose
       className="incident-form-drawer mnt-form-drawer"
       footer={footer}
@@ -525,7 +535,7 @@ export default function IncidentFormDrawer({
 
         <Form form={form} layout="vertical" className="incident-form" disabled={!canEdit}>
           {activeStep === 0 && (
-            <div className="incident-drawer-section">
+            <FormSection className="incident-drawer-section" step={1} title="Thông tin sự cố">
               <Form.Item
                 name="title"
                 label="Mã Sự Cố"
@@ -664,92 +674,103 @@ export default function IncidentFormDrawer({
               <Form.Item name="priority" label="Mức độ" initialValue="medium">
                 <Select options={PRIORITY_OPTIONS} />
               </Form.Item>
-            </div>
+            </FormSection>
           )}
 
           {activeStep === 1 && (
-            <div className="incident-drawer-section">
-              <Form.Item
-                name="leader_id"
-                label="Người phụ trách"
-                rules={[{ required: true, message: 'Vui lòng chọn người phụ trách' }]}
+            <>
+              <FormSection className="incident-drawer-section" step={2} title="Phụ trách & trạng thái">
+                <Row gutter={12}>
+                  <Col xs={24} sm={12}>
+                    <Form.Item
+                      name="leader_id"
+                      label="Người phụ trách"
+                      rules={[{ required: true, message: 'Vui lòng chọn người phụ trách' }]}
+                    >
+                      <Select
+                        placeholder="Chọn người phụ trách"
+                        showSearch
+                        disabled={lockOwnLeader}
+                        optionFilterProp="label"
+                        options={mergeAssigneeSelectOptions(
+                          lockOwnLeader
+                            ? [{ id: currentUser.id, full_name: currentUser.full_name || currentUser.username }]
+                            : leaderUsers,
+                          leaderId != null ? [leaderId] : [],
+                          nameHintsFromIdsAndNames(
+                            currentIncident?.leader ? [currentIncident.leader] : [],
+                            currentIncident?.leader_name ? [currentIncident.leader_name] : [],
+                          ),
+                        )}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12}>
+                    {isCompleted ? (
+                      <Form.Item label="Trạng thái">
+                        <Tag color={colorIncidentStatus(status)}>{labelIncidentStatus(status)}</Tag>
+                        <Text type="secondary" style={{ display: 'block', marginTop: 4, fontSize: 12 }}>
+                          Sự cố đã hoàn tất — lưu phân công sẽ không đổi trạng thái này.
+                        </Text>
+                      </Form.Item>
+                    ) : (
+                      <Form.Item
+                        name="assign_status"
+                        label="Trạng thái"
+                        rules={[{ required: true, message: 'Vui lòng chọn trạng thái' }]}
+                        initialValue="pending"
+                      >
+                        <Select options={INCIDENT_ASSIGN_STATUS_OPTIONS} placeholder="Chọn trạng thái" />
+                      </Form.Item>
+                    )}
+                  </Col>
+                </Row>
+              </FormSection>
+              <FormSection
+                className="incident-drawer-section"
+                title="Thời gian & phân công"
               >
-                <Select
-                  placeholder="Chọn người phụ trách"
-                  showSearch
-                  disabled={lockOwnLeader}
-                  optionFilterProp="label"
-                  options={mergeAssigneeSelectOptions(
-                    lockOwnLeader
-                      ? [{ id: currentUser.id, full_name: currentUser.full_name || currentUser.username }]
-                      : leaderUsers,
-                    leaderId != null ? [leaderId] : [],
-                    nameHintsFromIdsAndNames(
-                      currentIncident?.leader ? [currentIncident.leader] : [],
-                      currentIncident?.leader_name ? [currentIncident.leader_name] : [],
-                    ),
-                  )}
+                <Row gutter={12}>
+                  <Col span={12}>
+                    <Form.Item
+                      name="execution_start"
+                      label="Thời gian thực hiện"
+                      rules={[{ required: true, message: 'Vui lòng chọn thời gian thực hiện' }]}
+                    >
+                      <DatePicker
+                        showTime={{ format: 'HH:mm' }}
+                        format="DD/MM/YYYY HH:mm"
+                        style={{ width: '100%' }}
+                        placeholder="Bắt đầu"
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={12}>
+                    <Form.Item name="execution_end" label="Thời gian kết thúc (tuỳ chọn)">
+                      <DatePicker
+                        showTime={{ format: 'HH:mm' }}
+                        format="DD/MM/YYYY HH:mm"
+                        style={{ width: '100%' }}
+                        placeholder="Kết thúc"
+                      />
+                    </Form.Item>
+                  </Col>
+                </Row>
+
+                <AssignmentDailyStaffingGrid
+                  startDate={executionStart}
+                  endDate={executionEnd || executionStart}
+                  users={users}
+                  checked={dailyStaffingChecked}
+                  onChange={setDailyStaffingChecked}
+                  canEdit={canEdit}
                 />
-              </Form.Item>
-
-              {isCompleted ? (
-                <Form.Item label="Trạng thái">
-                  <Tag color={colorIncidentStatus(status)}>{labelIncidentStatus(status)}</Tag>
-                  <Text type="secondary" style={{ display: 'block', marginTop: 4, fontSize: 12 }}>
-                    Sự cố đã hoàn tất — lưu phân công sẽ không đổi trạng thái này.
-                  </Text>
-                </Form.Item>
-              ) : (
-                <Form.Item
-                  name="assign_status"
-                  label="Trạng thái"
-                  rules={[{ required: true, message: 'Vui lòng chọn trạng thái' }]}
-                  initialValue="pending"
-                >
-                  <Select options={INCIDENT_ASSIGN_STATUS_OPTIONS} placeholder="Chọn trạng thái" />
-                </Form.Item>
-              )}
-
-              <Row gutter={12}>
-                <Col span={12}>
-                  <Form.Item
-                    name="execution_start"
-                    label="Thời gian thực hiện"
-                    rules={[{ required: true, message: 'Vui lòng chọn thời gian thực hiện' }]}
-                  >
-                    <DatePicker
-                      showTime={{ format: 'HH:mm' }}
-                      format="DD/MM/YYYY HH:mm"
-                      style={{ width: '100%' }}
-                      placeholder="Bắt đầu"
-                    />
-                  </Form.Item>
-                </Col>
-                <Col span={12}>
-                  <Form.Item name="execution_end" label="Thời gian kết thúc (tuỳ chọn)">
-                    <DatePicker
-                      showTime={{ format: 'HH:mm' }}
-                      format="DD/MM/YYYY HH:mm"
-                      style={{ width: '100%' }}
-                      placeholder="Kết thúc"
-                    />
-                  </Form.Item>
-                </Col>
-              </Row>
-
-              <AssignmentDailyStaffingGrid
-                startDate={executionStart}
-                endDate={executionEnd || executionStart}
-                users={users}
-                checked={dailyStaffingChecked}
-                onChange={setDailyStaffingChecked}
-                canEdit={canEdit}
-              />
-            </div>
+              </FormSection>
+            </>
           )}
 
           {activeStep === 2 && (
-            <div className="incident-drawer-section">
+            <FormSection className="incident-drawer-section" step={3} title="Kết quả xử lý">
               <Form.Item
                 name="solution"
                 label="Kết quả / Giải pháp"
@@ -796,7 +817,7 @@ export default function IncidentFormDrawer({
                   Sự cố đã {status === 'closed' ? 'đóng' : 'xử lý xong'} — có thể cập nhật lại kết quả nếu cần.
                 </Text>
               )}
-            </div>
+            </FormSection>
           )}
         </Form>
       </Spin>

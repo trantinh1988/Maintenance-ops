@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
+  Alert,
   Card,
   Table,
   Button,
@@ -38,6 +39,8 @@ import PeriodicFiltersCard from './assignments/components/PeriodicFiltersCard'
 import { buildAssignmentsColumns } from './assignments/components/assignmentsTableColumns'
 import AssignmentDetailModal from './assignments/components/AssignmentDetailModal'
 import AssignmentDailyStaffingGrid from './assignments/components/AssignmentDailyStaffingGrid'
+import { formDrawerWidth, StaffingFooterSummary } from './assignments/components/staffingGridParts'
+import { FormDrawerFooter, FormSection } from '../components/ui'
 import ExportOptionsModal from './assignments/components/ExportOptionsModal'
 import {
   enumerateTaskDates,
@@ -103,6 +106,16 @@ import { isTechnicianRole } from '../utils/permissions'
 import AssignmentsMobileList from './assignments/components/mobile/AssignmentsMobileList'
 import MaintenanceWorkBoard, { MaintenanceViewSwitch } from './assignments/components/MaintenanceWorkBoard'
 import MaintenanceFilterDrawer from './Maintenance/components/mobile/MaintenanceFilterDrawer'
+import DispatchKpiCards from './assignments/components/DispatchKpiCards'
+import NeedDispatchPanel from './assignments/components/NeedDispatchPanel'
+import { useDispatchSummary } from './assignments/hooks/useDispatchSummary'
+import WorkQueue from '../components/workQueue/WorkQueue'
+import { useWorkQueue } from '../components/workQueue/useWorkQueue'
+import {
+  MAINTENANCE_QUEUE_LABELS,
+  fetchMaintenanceQueue,
+  toMaintenanceQueueItem,
+} from './assignments/maintenanceQueueModel'
 import './assignments/assignmentsPage.css'
 import './Maintenance/maintenance.css'
 
@@ -122,7 +135,18 @@ const buildDefaultFiltersByRoute = ({ isMaintenancePage, user }) => ({
   // Kỹ thuật viên cần thấy mọi công trình đã giao, không chỉ ±3 ngày.
   date_range: isMaintenancePage && !isTechnicianRole(user) ? buildDefaultMaintenanceDateRange() : null,
   task_id: null,
+  attention: null,
 })
+
+const DISPATCH_ATTENTIONS = ['active', 'today', 'upcoming', 'late', 'no_staff']
+const DISPATCH_ATTENTION_LABELS = {
+  active: 'Đang thực hiện',
+  today: 'Làm hôm nay',
+  upcoming: 'Sắp bắt đầu trong 7 ngày',
+  late: 'Quá ngày kết thúc, chưa xác nhận Hoàn thành',
+  no_staff: 'Đang thực hiện nhưng chưa có nhân sự trên lưới',
+}
+const NEED_STATES = ['overdue', 'due', 'all']
 
 const Assignments = () => {
   const location = useLocation()
@@ -225,7 +249,23 @@ const Assignments = () => {
     current: 1,
     pageSize: 10,
   })
-  const [maintenanceView, setMaintenanceView] = useState('board')
+  // Mặc định Hàng đợi; link có bộ lọc (Tổng quan, ?attention=, ?id=, ?view=list) mở Danh sách
+  const [maintenanceView, setMaintenanceView] = useState(() => (
+    ['view', 'attention', 'status', 'start_date', 'building', 'building_ids', 'id', 'incident_id'].some((k) => searchParams.has(k))
+      ? 'table'
+      : 'queue'
+  ))
+  const { records: queueRecords, loading: queueLoading, reload: reloadQueue } = useWorkQueue(
+    fetchMaintenanceQueue,
+    isMaintenancePage && maintenanceView === 'queue',
+  )
+  // Bảng "Cần điều phối" (đợt Quá hạn / Tới hạn chưa có việc): overdue | due | all | null
+  const [needState, setNeedStateRaw] = useState(() => (
+    NEED_STATES.includes(searchParams.get('need')) ? searchParams.get('need') : null
+  ))
+  const { data: dispatchData, loading: dispatchLoading, refresh: refreshDispatch } = useDispatchSummary({
+    enabled: isMaintenancePage,
+  })
   const [boardPage, setBoardPage] = useState({ current: 1, pageSize: 6 })
   const [boardRounds, setBoardRounds] = useState([])
   const [filterVisible, setFilterVisible] = useState(false)
@@ -289,6 +329,7 @@ const Assignments = () => {
     status: filters.status,
     search: filters.search,
     task_id: filters.task_id ?? null,
+    attention: filters.attention ?? null,
     date_range: filters.date_range
       ? [
           filters.date_range[0]?.format?.('YYYY-MM-DD'),
@@ -299,7 +340,7 @@ const Assignments = () => {
   }), [filters, activeOperatingYear])
 
   useEffect(() => {
-    if (isMaintenancePage && maintenanceView === 'board') return undefined
+    if (isMaintenancePage && (maintenanceView === 'board' || maintenanceView === 'queue')) return undefined
     const filtersChanged = filtersKeyRef.current !== filtersKey
     filtersKeyRef.current = filtersKey
     if (filtersChanged && pagination.current !== 1) {
@@ -346,6 +387,37 @@ const Assignments = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtersKey, isMaintenancePage])
 
+  // Điền sẵn form tạo từ deep link (?create=1&building=&system_type=&dot=) khi công trình đã có trong danh sách
+  const createPrefillRef = useRef(null)
+  useEffect(() => {
+    const prefill = createPrefillRef.current
+    if (!prefill || !modalVisible || editingAssignment || !isMaintenancePage) return
+    const building = allBuildings.find((b) => b.id === prefill.building)
+    if (!building) return
+    createPrefillRef.current = null
+    const place = getCategoryAndZoneForBuilding(prefill.building)
+    setSelectedBuildingInModal(prefill.building)
+    form.setFieldsValue({
+      building: prefill.building,
+      category: place?.categoryId,
+      zone: place?.zoneId,
+      system_type_ids: prefill.systemTypeId ? [prefill.systemTypeId] : undefined,
+      so_thu_tu_dot: prefill.dot || undefined,
+    })
+    if (!Array.isArray(building.system_types) || building.system_types.length === 0) {
+      api.get(`/buildings/${prefill.building}/`)
+        .then((response) => {
+          const data = response.data
+          if (!Array.isArray(data?.system_types)) return
+          setAllBuildings((prev) =>
+            prev.map((b) => (b.id === prefill.building ? { ...b, system_types: data.system_types } : b))
+          )
+        })
+        .catch(() => {})
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modalVisible, allBuildings, editingAssignment, isMaintenancePage])
+
   // Khi mở modal "Sửa phân công" (bảo trì), đảm bảo công trình có system_types trong allBuildings để dropdown "Hệ thống" hiển thị
   useEffect(() => {
     if (!modalVisible || !editingAssignment || !isMaintenancePage || !editingAssignment.building) return
@@ -371,6 +443,11 @@ const Assignments = () => {
   }, [modalVisible, editingAssignment?.id, editingAssignment?.building, isMaintenancePage])
 
   const fetchAssignments = async ({ page, pageSize, scope } = {}) => {
+    // Gọi không kèm scope = sau thao tác (thêm / sửa / xóa / hoàn thành) hoặc nút Làm mới → số điều phối mới nhất
+    if (!scope && isMaintenancePage) {
+      refreshDispatch({ force: true })
+      reloadQueue()
+    }
     const fetchId = assignmentsFetchIdRef.current + 1
     assignmentsFetchIdRef.current = fetchId
 
@@ -403,6 +480,7 @@ const Assignments = () => {
           params.execution_date_after
           || params.execution_date_before
           || params.status
+          || params.attention
           || params.so_thu_tu_dot
           || params.leader
           || params.user
@@ -824,7 +902,52 @@ const Assignments = () => {
     if (yearFromUrl != null) setActiveOperatingYear(yearFromUrl)
   }, [isMaintenancePage, searchParams])
 
-  // Deep-link: /assignments/add?create=1 → mở form thêm phân công bảo trì (Quick Action FAB)
+  // Deep-link từ Tổng quan Bảo trì & Sửa chữa: ?need=overdue|due|all (bảng Cần điều phối), ?attention=late|…
+  useEffect(() => {
+    if (!isMaintenancePage) return
+    const need = searchParams.get('need')
+    if (NEED_STATES.includes(need)) setNeedStateRaw(need)
+    const attention = searchParams.get('attention')
+    if (DISPATCH_ATTENTIONS.includes(attention)) {
+      setNeedStateRaw(null)
+      setMaintenanceView((v) => (v === 'queue' ? 'table' : v))
+      setFilters((prev) => (prev.attention === attention ? prev : { ...prev, attention, task_id: null }))
+    }
+    if (searchParams.get('view') === 'list') setMaintenanceView('table')
+  }, [isMaintenancePage, searchParams])
+
+  const setNeedState = (value) => {
+    setNeedStateRaw(value)
+    if (!value && searchParams.has('need')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('need')
+      setSearchParams(next, { replace: true })
+    }
+  }
+
+  /** Bấm thẻ: need:* mở / đóng bảng Cần điều phối; attention:* lọc danh sách việc (bấm lại để bỏ) */
+  const handleSelectDispatchKpi = (key) => {
+    const [kind, value] = key.split(':')
+    if (kind === 'need') {
+      setNeedState(needState === value ? null : value)
+      return
+    }
+    setNeedState(null)
+    if (filters.attention !== value) setMaintenanceView((v) => (v === 'queue' ? 'table' : v))
+    setFilters((prev) => ({ ...prev, attention: prev.attention === value ? null : value, task_id: null }))
+  }
+
+  /** Mở form tạo việc đã điền sẵn công trình + hệ thống + đợt (dùng deep-link ?create=1 sẵn có) */
+  const handleDispatchRound = (row) => {
+    const next = new URLSearchParams(searchParams)
+    next.set('create', '1')
+    next.set('building', String(row.building_id))
+    if (row.system_type_id) next.set('system_type', String(row.system_type_id))
+    if (row.dot) next.set('dot', String(row.dot))
+    setSearchParams(next, { replace: true })
+  }
+
+  // Deep-link: /assignments/add?create=1 → mở form thêm phân công bảo trì
   useEffect(() => {
     if (!isMaintenancePage) return
     if (searchParams.get('create') !== '1') return
@@ -838,8 +961,17 @@ const Assignments = () => {
     if (deepLinkHandledRef.current === 'create') return
     deepLinkHandledRef.current = 'create'
     handleCreate()
+    // ?building=&system_type=&dot= (từ tab Tới hạn / Quá hạn của Kế hoạch) → điền sẵn khi danh sách công trình đã tải
+    const prefillBuilding = Number(searchParams.get('building'))
+    if (Number.isFinite(prefillBuilding) && prefillBuilding > 0) {
+      createPrefillRef.current = {
+        building: prefillBuilding,
+        systemTypeId: Number(searchParams.get('system_type')) || null,
+        dot: Number(searchParams.get('dot')) || null,
+      }
+    }
     const next = new URLSearchParams(searchParams)
-    next.delete('create')
+    ;['create', 'building', 'system_type', 'dot'].forEach((k) => next.delete(k))
     setSearchParams(next, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMaintenancePage, searchParams, canCreate])
@@ -2039,6 +2171,7 @@ const Assignments = () => {
     if (filters.search) count += 1
     if (filters.date_range) count += 1
     if (filters.task_id) count += 1
+    if (filters.attention) count += 1
     return count
   }, [filters])
 
@@ -2179,18 +2312,74 @@ const Assignments = () => {
       )}
 
       {isMaintenancePage && (
+        <DispatchKpiCards
+          data={dispatchData}
+          loading={dispatchLoading}
+          activeKey={needState ? `need:${needState}` : (filters.attention ? `attention:${filters.attention}` : null)}
+          onSelect={handleSelectDispatchKpi}
+        />
+      )}
+
+      {isMaintenancePage && !needState && filters.attention && (
+        <Alert
+          type="info"
+          showIcon
+          className="dispatch-attention-alert"
+          message={`Đang xem: ${DISPATCH_ATTENTION_LABELS[filters.attention] || filters.attention} — mọi thời điểm, không theo năm / khoảng ngày / trạng thái.`}
+          action={<Button size="small" onClick={() => patchFilters({ attention: null })}>Bỏ lọc</Button>}
+        />
+      )}
+
+      {isMaintenancePage && needState && (
+        <NeedDispatchPanel
+          data={dispatchData}
+          loading={dispatchLoading}
+          state={needState}
+          onStateChange={setNeedState}
+          onDispatch={handleDispatchRound}
+          onOpenTask={(row) => {
+            setNeedState(null)
+            const next = new URLSearchParams(searchParams)
+            next.delete('need')
+            next.set('id', String(row.task_id))
+            setSearchParams(next, { replace: true })
+          }}
+          onClose={() => setNeedState(null)}
+          canCreate={canCreate}
+          isMobile={isMobile}
+        />
+      )}
+
+      {isMaintenancePage && !needState && (
         <div className="mwb-switch-row">
           <MaintenanceViewSwitch value={maintenanceView} onChange={setMaintenanceView} />
           <span className="mwb-switch-hint">
-            {maintenanceView === 'board'
-              ? 'Chỉ hiện kỳ hợp đồng hiện tại. Đợt đã bảo trì trước có màu tím. Hợp đồng cũ xem ở Lịch sử bảo trì.'
-              : 'Danh sách đầy đủ theo bộ lọc hiện tại.'}
+            {maintenanceView === 'queue'
+              ? 'Việc đang thực hiện xếp theo mức gấp. Đợt chưa có việc: bấm thẻ "chưa điều phối". Bộ lọc áp dụng cho Danh sách.'
+              : maintenanceView === 'board'
+                ? 'Chỉ hiện kỳ hợp đồng hiện tại. Đợt đã bảo trì trước có màu tím. Hợp đồng cũ xem ở Lịch sử bảo trì.'
+                : 'Danh sách đầy đủ theo bộ lọc hiện tại.'}
           </span>
         </div>
       )}
 
-      {/* Table / Mobile list */}
-      {isMaintenancePage && maintenanceView === 'board' ? (
+      {/* Table / Mobile list (ẩn khi đang mở bảng Cần điều phối) */}
+      {isMaintenancePage && needState ? null : isMaintenancePage && maintenanceView === 'queue' ? (
+        <Card className="fade-in glass assignments-table-card">
+          <WorkQueue
+            items={queueRecords.map((r) => toMaintenanceQueueItem(r, {
+              canEdit,
+              onComplete: handleComplete,
+              onEdit: handleEdit,
+            }))}
+            loading={queueLoading}
+            labels={MAINTENANCE_QUEUE_LABELS}
+            emptyText="Không có việc bảo trì đang thực hiện"
+            searchPlaceholder="Tìm công trình / hệ thống / người"
+            onOpen={handleView}
+          />
+        </Card>
+      ) : isMaintenancePage && maintenanceView === 'board' ? (
         <Card
           className="fade-in glass assignments-table-card mwb-card"
         >
@@ -2389,10 +2578,18 @@ const Assignments = () => {
         }
         open={modalVisible}
         onClose={closeAssignmentDrawer}
-        width={isMobile ? '100%' : 'min(720px, 96vw)'}
+        width={formDrawerWidth(isMobile, true)}
         destroyOnClose
         footer={
-          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <FormDrawerFooter
+            summary={(
+              <StaffingFooterSummary
+                checked={dailyStaffingChecked}
+                startDate={watchedExecutionDate}
+                endDate={watchedEndDate || watchedExecutionDate}
+              />
+            )}
+          >
             <Button onClick={closeAssignmentDrawer}>Đóng</Button>
             {!editingAssignment && (
               <Button
@@ -2406,7 +2603,7 @@ const Assignments = () => {
             <Button type="primary" onClick={() => form.submit()}>
               Lưu
             </Button>
-          </Space>
+          </FormDrawerFooter>
         }
       >
         <Form
@@ -2414,395 +2611,399 @@ const Assignments = () => {
           layout="vertical"
           onFinish={(values) => handleSubmit(values)}
         >
-          <Form.Item name="task_id" hidden>
-            <Input />
-          </Form.Item>
-          {/* Danh mục / Khu vực ẩn — vẫn resolve từ công trình khi chọn (giữ logic submit / keepOpen) */}
-          {isMaintenancePage && (
-            <>
-              <Form.Item name="category" hidden>
-                <Input />
-              </Form.Item>
-              <Form.Item name="zone" hidden>
-                <Input />
-              </Form.Item>
-            </>
-          )}
-          {/* Loại thực hiện cố định theo route — ẩn trên trang bảo trì */}
-          <Form.Item
-            name="work_type"
-            label={isMaintenancePage ? undefined : 'Loại thực hiện'}
-            rules={[{ required: true, message: 'Vui lòng chọn loại thực hiện' }]}
-            initialValue={isMaintenancePage ? 'maintenance' : undefined}
-            hidden={isMaintenancePage}
-          >
-            <Select placeholder="Chọn loại thực hiện" disabled={isMaintenancePage}>
-              {isMaintenancePage && <Select.Option value="maintenance">Bảo trì</Select.Option>}
-              {!isMaintenancePage && (
-                <>
-                  <Select.Option value="maintenance">Bảo trì</Select.Option>
-                  <Select.Option value="incident">Sự cố</Select.Option>
-                  <Select.Option value="construction">Thi công</Select.Option>
-                </>
-              )}
-            </Select>
-          </Form.Item>
+          <FormSection step={1} title="Thông tin công việc">
+            <Form.Item name="task_id" hidden>
+              <Input />
+            </Form.Item>
+            {/* Danh mục / Khu vực ẩn — vẫn resolve từ công trình khi chọn (giữ logic submit / keepOpen) */}
+            {isMaintenancePage && (
+              <>
+                <Form.Item name="category" hidden>
+                  <Input />
+                </Form.Item>
+                <Form.Item name="zone" hidden>
+                  <Input />
+                </Form.Item>
+              </>
+            )}
+            {/* Loại thực hiện cố định theo route — ẩn trên trang bảo trì */}
+            <Form.Item
+              name="work_type"
+              label={isMaintenancePage ? undefined : 'Loại thực hiện'}
+              rules={[{ required: true, message: 'Vui lòng chọn loại thực hiện' }]}
+              initialValue={isMaintenancePage ? 'maintenance' : undefined}
+              hidden={isMaintenancePage}
+            >
+              <Select placeholder="Chọn loại thực hiện" disabled={isMaintenancePage}>
+                {isMaintenancePage && <Select.Option value="maintenance">Bảo trì</Select.Option>}
+                {!isMaintenancePage && (
+                  <>
+                    <Select.Option value="maintenance">Bảo trì</Select.Option>
+                    <Select.Option value="incident">Sự cố</Select.Option>
+                    <Select.Option value="construction">Thi công</Select.Option>
+                  </>
+                )}
+              </Select>
+            </Form.Item>
 
-          <Row gutter={12}>
-            <Col span={isMaintenancePage ? 12 : 24}>
-              <Form.Item
-                name="building"
-                label="Công trình"
-                rules={[{ required: true, message: 'Vui lòng chọn công trình' }]}
-              >
-                <Select
-                  placeholder="Chọn công trình"
-                  showSearch
-                  optionFilterProp="children"
-                  filterOption={(input, option) => {
-                    const searchText = input.toLowerCase()
-                    const optionText = option?.children?.toLowerCase() || ''
-                    return optionText.includes(searchText)
-                  }}
-                  onChange={async (value) => {
-                    setSelectedBuildingInModal(value)
-
-                    if (isMaintenancePage) {
-                      const result = value ? getCategoryAndZoneForBuilding(value) : null
-                      form.setFieldsValue({
-                        category: result?.categoryId,
-                        zone: result?.zoneId,
-                        system_type_ids: undefined,
-                        system_type_id: undefined,
-                      })
-                    } else {
-                      form.setFieldsValue({ system_type_ids: undefined, system_type_id: undefined })
-                    }
-
-                    // Fetch building details để lấy system_types nếu chưa có
-                    if (value) {
-                      const building = allBuildings.find(b => b.id === value)
-                      console.log('[Assignments] Selected building:', building)
-                      console.log('[Assignments] Building has system_types?', building?.system_types)
-                      
-                      if (!building || !building.system_types || building.system_types.length === 0) {
-                        console.log('[Assignments] Fetching building details for ID:', value)
-                        try {
-                          const response = await api.get(`/buildings/${value}/`)
-                          // API trả về object, không phải array, nên dùng response.data trực tiếp
-                          const buildingData = response.data
-                          console.log('[Assignments] Fetched building data:', buildingData)
-                          console.log('[Assignments] Fetched building system_types:', buildingData?.system_types)
-                          
-                          if (buildingData && buildingData.system_types && Array.isArray(buildingData.system_types)) {
-                            // Update building in allBuildings
-                            setAllBuildings(prev => {
-                              const index = prev.findIndex(b => b.id === value)
-                              if (index >= 0) {
-                                const updated = [...prev]
-                                updated[index] = { ...updated[index], system_types: buildingData.system_types }
-                                console.log('[Assignments] Updated building in allBuildings:', updated[index])
-                                return updated
-                              } else {
-                                // Nếu không tìm thấy, thêm vào
-                                console.log('[Assignments] Building not found, adding to allBuildings')
-                                return [...prev, buildingData]
-                              }
-                            })
-                          } else {
-                            console.log('[Assignments] Building data has no system_types or system_types is not an array')
-                            console.log('[Assignments] Building data:', buildingData)
-                          }
-                        } catch (error) {
-                          console.error('[Assignments] Error fetching building details:', error)
-                          console.error('[Assignments] Error response:', error.response)
-                        }
-                      } else {
-                        console.log('[Assignments] Building already has system_types, no need to fetch')
-                      }
-                    }
-                  }}
-                >
-                  {isMaintenancePage
-                    ? [...buildings]
-                        .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'vi'))
-                        .map((building) => (
-                          <Select.Option key={building.id} value={building.id}>
-                            {building.name}
-                          </Select.Option>
-                        ))
-                    : null}
-                </Select>
-              </Form.Item>
-            </Col>
-
-            {(selectedWorkType === 'maintenance' || isMaintenancePage) && (
-              <Col span={12}>
+            <Row gutter={12}>
+              <Col span={isMaintenancePage ? 12 : 24}>
                 <Form.Item
-                  noStyle
-                  shouldUpdate={(prevValues, currentValues) => 
-                    prevValues.building !== currentValues.building
-                  }
-                  key={`system-type-${selectedBuildingInModal || 'none'}`}
+                  name="building"
+                  label="Công trình"
+                  rules={[{ required: true, message: 'Vui lòng chọn công trình' }]}
                 >
-                  {({ getFieldValue }) => {
-                    const buildingId = getFieldValue('building') || selectedBuildingInModal
-                    const building = allBuildings.find(b => b.id === buildingId)
-                    let availableSystemTypes = []
-                    
-                    console.log('[Assignments] Building ID:', buildingId)
-                    console.log('[Assignments] Building found:', building)
-                    console.log('[Assignments] Building system_types:', building?.system_types)
-                    console.log('[Assignments] All systemTypes count:', systemTypes.length)
-                    
-                    if (building && building.system_types && Array.isArray(building.system_types) && building.system_types.length > 0) {
-                      const buildingSystemTypeIds = building.system_types.map(bst => 
-                        typeof bst === 'object' ? bst.id : bst
-                      )
-                      console.log('[Assignments] Building system type IDs:', buildingSystemTypeIds)
-                      availableSystemTypes = systemTypes.filter(st => 
-                        buildingSystemTypeIds.includes(st.id)
-                      )
-                      console.log('[Assignments] Available system types:', availableSystemTypes)
-                    } else if (building && (!building.system_types || building.system_types.length === 0)) {
-                      console.log('[Assignments] Building has no system_types or empty array')
-                    } else if (!building) {
-                      console.log('[Assignments] Building not found in allBuildings')
-                    }
-                    
-                    return (
-                      <Form.Item
-                        name="system_type_ids"
-                        label="Hệ thống"
-                        rules={[{ required: true, message: 'Vui lòng chọn ít nhất một hệ thống' }]}
-                      >
-                        <Select
-                          mode="multiple"
-                          maxTagCount="responsive"
-                          placeholder={
-                            !buildingId 
-                              ? "Chọn công trình trước" 
-                              : availableSystemTypes.length === 0 
-                                ? "Chưa có hệ thống" 
-                                : "Chọn hệ thống"
+                  <Select
+                    placeholder="Chọn công trình"
+                    showSearch
+                    optionFilterProp="children"
+                    filterOption={(input, option) => {
+                      const searchText = input.toLowerCase()
+                      const optionText = option?.children?.toLowerCase() || ''
+                      return optionText.includes(searchText)
+                    }}
+                    onChange={async (value) => {
+                      setSelectedBuildingInModal(value)
+
+                      if (isMaintenancePage) {
+                        const result = value ? getCategoryAndZoneForBuilding(value) : null
+                        form.setFieldsValue({
+                          category: result?.categoryId,
+                          zone: result?.zoneId,
+                          system_type_ids: undefined,
+                          system_type_id: undefined,
+                        })
+                      } else {
+                        form.setFieldsValue({ system_type_ids: undefined, system_type_id: undefined })
+                      }
+
+                      // Fetch building details để lấy system_types nếu chưa có
+                      if (value) {
+                        const building = allBuildings.find(b => b.id === value)
+                        console.log('[Assignments] Selected building:', building)
+                        console.log('[Assignments] Building has system_types?', building?.system_types)
+                      
+                        if (!building || !building.system_types || building.system_types.length === 0) {
+                          console.log('[Assignments] Fetching building details for ID:', value)
+                          try {
+                            const response = await api.get(`/buildings/${value}/`)
+                            // API trả về object, không phải array, nên dùng response.data trực tiếp
+                            const buildingData = response.data
+                            console.log('[Assignments] Fetched building data:', buildingData)
+                            console.log('[Assignments] Fetched building system_types:', buildingData?.system_types)
+                          
+                            if (buildingData && buildingData.system_types && Array.isArray(buildingData.system_types)) {
+                              // Update building in allBuildings
+                              setAllBuildings(prev => {
+                                const index = prev.findIndex(b => b.id === value)
+                                if (index >= 0) {
+                                  const updated = [...prev]
+                                  updated[index] = { ...updated[index], system_types: buildingData.system_types }
+                                  console.log('[Assignments] Updated building in allBuildings:', updated[index])
+                                  return updated
+                                } else {
+                                  // Nếu không tìm thấy, thêm vào
+                                  console.log('[Assignments] Building not found, adding to allBuildings')
+                                  return [...prev, buildingData]
+                                }
+                              })
+                            } else {
+                              console.log('[Assignments] Building data has no system_types or system_types is not an array')
+                              console.log('[Assignments] Building data:', buildingData)
+                            }
+                          } catch (error) {
+                            console.error('[Assignments] Error fetching building details:', error)
+                            console.error('[Assignments] Error response:', error.response)
                           }
-                          disabled={!buildingId || availableSystemTypes.length === 0}
-                          showSearch
-                          optionFilterProp="children"
-                          filterOption={(input, option) => {
-                            const searchText = input.toLowerCase()
-                            const optionText = option?.children?.toLowerCase() || ''
-                            return optionText.includes(searchText)
-                          }}
-                          notFoundContent={
-                            availableSystemTypes.length === 0 && buildingId
-                              ? "Công trình này chưa có hệ thống nào"
-                              : "Không tìm thấy"
-                          }
-                        >
-                          {availableSystemTypes.map(systemType => (
-                            <Select.Option key={systemType.id} value={systemType.id}>
-                              {systemType.name}
+                        } else {
+                          console.log('[Assignments] Building already has system_types, no need to fetch')
+                        }
+                      }
+                    }}
+                  >
+                    {isMaintenancePage
+                      ? [...buildings]
+                          .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'vi'))
+                          .map((building) => (
+                            <Select.Option key={building.id} value={building.id}>
+                              {building.name}
                             </Select.Option>
-                          ))}
-                        </Select>
-                      </Form.Item>
-                    )
-                  }}
+                          ))
+                      : null}
+                  </Select>
                 </Form.Item>
               </Col>
-            )}
-          </Row>
 
-          <Row gutter={12}>
-            <Col span={24}>
-              <Form.Item
-                name="leader"
-                label="Người phụ trách"
-                rules={[{ required: true, message: 'Vui lòng chọn người phụ trách' }]}
-              >
-                <Select
-                  placeholder="Chọn người phụ trách"
-                  showSearch
-                  disabled={lockOwnLeader}
-                  optionFilterProp="label"
-                  options={(lockOwnLeader
-                    ? [{ id: currentUser.id, full_name: currentUser.full_name || currentUser.username }]
-                    : formLeaderUsers
-                  ).map((user) => ({
-                    value: user.id,
-                    label: user.full_name || user.username || `User #${user.id}`,
-                  }))}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Row gutter={12}>
-            <Col span={12}>
-              <Form.Item
-                name="execution_date"
-                label="Ngày bắt đầu"
-                rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu' }]}
-              >
-                <DatePicker
-                  style={{ width: '100%' }}
-                  showTime={
-                    isMaintenancePage
-                      ? { format: 'HH:mm', defaultValue: dayjs('08:00', 'HH:mm') }
-                      : false
-                  }
-                  format={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'DD/MM/YYYY'}
-                  placeholder={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'Chọn ngày bắt đầu'}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="end_date"
-                label="Ngày kết thúc"
-              >
-                <DatePicker
-                  style={{ width: '100%' }}
-                  showTime={
-                    isMaintenancePage
-                      ? { format: 'HH:mm', defaultValue: dayjs('17:00', 'HH:mm') }
-                      : false
-                  }
-                  format={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'DD/MM/YYYY'}
-                  placeholder={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'Chọn ngày kết thúc'}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          {/* Đợt + Trạng thái */}
-          <Row gutter={12}>
-            {isMaintenancePage && (
-              <Col span={12}>
-            <Form.Item
-              noStyle
-              shouldUpdate={(prevValues, currentValues) => 
-                prevValues.building !== currentValues.building ||
-                prevValues.system_type_ids !== currentValues.system_type_ids ||
-                prevValues.system_type_id !== currentValues.system_type_id ||
-                prevValues.execution_date !== currentValues.execution_date ||
-                prevValues.end_date !== currentValues.end_date ||
-                prevValues.so_thu_tu_dot !== currentValues.so_thu_tu_dot
-              }
-            >
-              {({ getFieldValue }) => {
-                const buildingId = getFieldValue('building') || selectedBuildingInModal
-                // Hỗ trợ cả system_type_ids (multiple) và system_type_id (single)
-                const systemTypeIds = getFieldValue('system_type_ids') || []
-                const systemTypeId = Array.isArray(systemTypeIds) && systemTypeIds.length > 0 
-                  ? systemTypeIds[0] 
-                  : getFieldValue('system_type_id')
-                const executionDate = getFieldValue('execution_date')
-                const endDate = getFieldValue('end_date')
-                const currentDot = getFieldValue('so_thu_tu_dot')
-
-                const {
-                  calculatedDot,
-                  schedule,
-                  dotValidationError: baseDotError,
-                } = calculateMaintenanceDot({
-                  buildingId,
-                  systemTypeId,
-                  executionDate,
-                  endDate,
-                  maintenanceSchedules,
-                  maintenancePlans,
-                  maintenancePlanItems,
-                })
-                const mismatchError = getDotMismatchError(currentDot, calculatedDot)
-                const dotValidationError = mismatchError || baseDotError
-                // Auto-set đợt: useEffect trên watched fields (không setState trong render)
-                // Cảnh báo trùng: hook useMaintenanceDuplicateWarning (API check-duplicate)
-                const duplicateWarning = formDuplicateWarning
-                
-                return (
+              {(selectedWorkType === 'maintenance' || isMaintenancePage) && (
+                <Col span={12}>
                   <Form.Item
-                    name="so_thu_tu_dot"
-                    label="Đợt"
-                    rules={[
-                      { required: true, message: 'Vui lòng nhập số thứ tự đợt' },
-                      () => ({
-                        validator(_, value) {
-                          if (dotValidationError) {
-                            return Promise.reject(new Error(dotValidationError))
-                          }
-                          return Promise.resolve()
-                        },
-                      }),
-                    ]}
-                    validateStatus={dotValidationError ? 'error' : duplicateWarning ? 'warning' : ''}
-                    help={
-                      <>
-                        {schedule && (
-                          <span style={{ fontSize: 12 }}>
-                            Chu kỳ: {schedule.cycle_months} tháng ({Math.floor(12 / schedule.cycle_months)} đợt/năm)
-                          </span>
-                        )}
-                        {calculatedDot && !dotValidationError && (
-                          <div style={{ color: '#52c41a', fontSize: 12 }}>Đợt phù hợp: {calculatedDot}</div>
-                        )}
-                        {dotValidationError && (
-                          <div style={{ color: '#ff4d4f', fontSize: 12 }}>{dotValidationError}</div>
-                        )}
-                        {duplicateWarning && (
-                          <div style={{ color: '#faad14', fontSize: 12 }}>{duplicateWarning}</div>
-                        )}
-                      </>
+                    noStyle
+                    shouldUpdate={(prevValues, currentValues) => 
+                      prevValues.building !== currentValues.building
                     }
-                    >
-                    <InputNumber
-                      min={1}
-                      style={{ width: '100%' }}
-                      placeholder="Tự động tính"
-                      disabled={!buildingId || !systemTypeId || !executionDate}
-                    />
+                    key={`system-type-${selectedBuildingInModal || 'none'}`}
+                  >
+                    {({ getFieldValue }) => {
+                      const buildingId = getFieldValue('building') || selectedBuildingInModal
+                      const building = allBuildings.find(b => b.id === buildingId)
+                      let availableSystemTypes = []
+                    
+                      console.log('[Assignments] Building ID:', buildingId)
+                      console.log('[Assignments] Building found:', building)
+                      console.log('[Assignments] Building system_types:', building?.system_types)
+                      console.log('[Assignments] All systemTypes count:', systemTypes.length)
+                    
+                      if (building && building.system_types && Array.isArray(building.system_types) && building.system_types.length > 0) {
+                        const buildingSystemTypeIds = building.system_types.map(bst => 
+                          typeof bst === 'object' ? bst.id : bst
+                        )
+                        console.log('[Assignments] Building system type IDs:', buildingSystemTypeIds)
+                        availableSystemTypes = systemTypes.filter(st => 
+                          buildingSystemTypeIds.includes(st.id)
+                        )
+                        console.log('[Assignments] Available system types:', availableSystemTypes)
+                      } else if (building && (!building.system_types || building.system_types.length === 0)) {
+                        console.log('[Assignments] Building has no system_types or empty array')
+                      } else if (!building) {
+                        console.log('[Assignments] Building not found in allBuildings')
+                      }
+                    
+                      return (
+                        <Form.Item
+                          name="system_type_ids"
+                          label="Hệ thống"
+                          rules={[{ required: true, message: 'Vui lòng chọn ít nhất một hệ thống' }]}
+                        >
+                          <Select
+                            mode="multiple"
+                            maxTagCount="responsive"
+                            placeholder={
+                              !buildingId 
+                                ? "Chọn công trình trước" 
+                                : availableSystemTypes.length === 0 
+                                  ? "Chưa có hệ thống" 
+                                  : "Chọn hệ thống"
+                            }
+                            disabled={!buildingId || availableSystemTypes.length === 0}
+                            showSearch
+                            optionFilterProp="children"
+                            filterOption={(input, option) => {
+                              const searchText = input.toLowerCase()
+                              const optionText = option?.children?.toLowerCase() || ''
+                              return optionText.includes(searchText)
+                            }}
+                            notFoundContent={
+                              availableSystemTypes.length === 0 && buildingId
+                                ? "Công trình này chưa có hệ thống nào"
+                                : "Không tìm thấy"
+                            }
+                          >
+                            {availableSystemTypes.map(systemType => (
+                              <Select.Option key={systemType.id} value={systemType.id}>
+                                {systemType.name}
+                              </Select.Option>
+                            ))}
+                          </Select>
+                        </Form.Item>
+                      )
+                    }}
                   </Form.Item>
-                )
-              }}
+                </Col>
+              )}
+            </Row>
+
+            {/* Đợt + Trạng thái */}
+            <Row gutter={12}>
+              {isMaintenancePage && (
+                <Col span={12}>
+              <Form.Item
+                noStyle
+                shouldUpdate={(prevValues, currentValues) => 
+                  prevValues.building !== currentValues.building ||
+                  prevValues.system_type_ids !== currentValues.system_type_ids ||
+                  prevValues.system_type_id !== currentValues.system_type_id ||
+                  prevValues.execution_date !== currentValues.execution_date ||
+                  prevValues.end_date !== currentValues.end_date ||
+                  prevValues.so_thu_tu_dot !== currentValues.so_thu_tu_dot
+                }
+              >
+                {({ getFieldValue }) => {
+                  const buildingId = getFieldValue('building') || selectedBuildingInModal
+                  // Hỗ trợ cả system_type_ids (multiple) và system_type_id (single)
+                  const systemTypeIds = getFieldValue('system_type_ids') || []
+                  const systemTypeId = Array.isArray(systemTypeIds) && systemTypeIds.length > 0 
+                    ? systemTypeIds[0] 
+                    : getFieldValue('system_type_id')
+                  const executionDate = getFieldValue('execution_date')
+                  const endDate = getFieldValue('end_date')
+                  const currentDot = getFieldValue('so_thu_tu_dot')
+
+                  const {
+                    calculatedDot,
+                    schedule,
+                    dotValidationError: baseDotError,
+                  } = calculateMaintenanceDot({
+                    buildingId,
+                    systemTypeId,
+                    executionDate,
+                    endDate,
+                    maintenanceSchedules,
+                    maintenancePlans,
+                    maintenancePlanItems,
+                  })
+                  const mismatchError = getDotMismatchError(currentDot, calculatedDot)
+                  const dotValidationError = mismatchError || baseDotError
+                  // Auto-set đợt: useEffect trên watched fields (không setState trong render)
+                  // Cảnh báo trùng: hook useMaintenanceDuplicateWarning (API check-duplicate)
+                  const duplicateWarning = formDuplicateWarning
+                
+                  return (
+                    <Form.Item
+                      name="so_thu_tu_dot"
+                      label="Đợt"
+                      rules={[
+                        { required: true, message: 'Vui lòng nhập số thứ tự đợt' },
+                        () => ({
+                          validator(_, value) {
+                            if (dotValidationError) {
+                              return Promise.reject(new Error(dotValidationError))
+                            }
+                            return Promise.resolve()
+                          },
+                        }),
+                      ]}
+                      validateStatus={dotValidationError ? 'error' : duplicateWarning ? 'warning' : ''}
+                      help={
+                        <>
+                          {schedule && (
+                            <span style={{ fontSize: 12 }}>
+                              Chu kỳ: {schedule.cycle_months} tháng ({Math.floor(12 / schedule.cycle_months)} đợt/năm)
+                            </span>
+                          )}
+                          {calculatedDot && !dotValidationError && (
+                            <div style={{ color: '#52c41a', fontSize: 12 }}>Đợt phù hợp: {calculatedDot}</div>
+                          )}
+                          {dotValidationError && (
+                            <div style={{ color: '#ff4d4f', fontSize: 12 }}>{dotValidationError}</div>
+                          )}
+                          {duplicateWarning && (
+                            <div style={{ color: '#faad14', fontSize: 12 }}>{duplicateWarning}</div>
+                          )}
+                        </>
+                      }
+                      >
+                      <InputNumber
+                        min={1}
+                        style={{ width: '100%' }}
+                        placeholder="Tự điền khi chọn ngày bắt đầu"
+                        disabled={!buildingId || !systemTypeId || !executionDate}
+                      />
+                    </Form.Item>
+                  )
+                }}
+              </Form.Item>
+                </Col>
+              )}
+              <Col span={isMaintenancePage ? 12 : 24}>
+            <Form.Item
+              name="status"
+              label="Trạng thái"
+              initialValue="in_progress"
+            >
+              <Select placeholder="Chọn trạng thái">
+                {getStatusOptions(isMaintenancePage ? 'maintenance' : selectedWorkType).map(option => (
+                  <Select.Option key={option.value} value={option.value}>
+                    {option.label}
+                  </Select.Option>
+                ))}
+              </Select>
             </Form.Item>
               </Col>
-            )}
-            <Col span={isMaintenancePage ? 12 : 24}>
-          <Form.Item
-            name="status"
-            label="Trạng thái"
-            initialValue="in_progress"
-          >
-            <Select placeholder="Chọn trạng thái">
-              {getStatusOptions(isMaintenancePage ? 'maintenance' : selectedWorkType).map(option => (
-                <Select.Option key={option.value} value={option.value}>
-                  {option.label}
-                </Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-            </Col>
-          </Row>
+            </Row>
 
-          <Form.Item
-            name="description"
-            label="Mô tả"
-            rules={[{ required: true, message: 'Vui lòng nhập mô tả' }]}
-            style={{ marginBottom: 4 }}
-          >
-            <TextArea rows={2} placeholder="Mô tả công việc..." />
-          </Form.Item>
+            <Form.Item
+              name="description"
+              label="Mô tả"
+              rules={[{ required: true, message: 'Vui lòng nhập mô tả' }]}
+            >
+              <TextArea rows={2} placeholder="Mô tả công việc..." />
+            </Form.Item>
 
-          <AssignmentDailyStaffingGrid
-            key={editingAssignment?.id ? `edit-${editingAssignment.id}` : `new-${modalVisible}`}
-            startDate={watchedExecutionDate}
-            endDate={watchedEndDate || watchedExecutionDate}
-            users={formUsers}
-            checked={dailyStaffingChecked}
-            onChange={setDailyStaffingChecked}
-            canEdit={canCreate || canEdit}
-          />
+          </FormSection>
+
+          <FormSection step={2} title="Thời gian & phân công">
+            <Row gutter={12}>
+              <Col span={24}>
+                <Form.Item
+                  name="leader"
+                  label="Người phụ trách"
+                  rules={[{ required: true, message: 'Vui lòng chọn người phụ trách' }]}
+                >
+                  <Select
+                    placeholder="Chọn người phụ trách"
+                    showSearch
+                    disabled={lockOwnLeader}
+                    optionFilterProp="label"
+                    options={(lockOwnLeader
+                      ? [{ id: currentUser.id, full_name: currentUser.full_name || currentUser.username }]
+                      : formLeaderUsers
+                    ).map((user) => ({
+                      value: user.id,
+                      label: user.full_name || user.username || `User #${user.id}`,
+                    }))}
+                  />
+                </Form.Item>
+              </Col>
+            </Row>
+
+            <Row gutter={12}>
+              <Col span={12}>
+                <Form.Item
+                  name="execution_date"
+                  label="Ngày bắt đầu"
+                  rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu' }]}
+                >
+                  <DatePicker
+                    style={{ width: '100%' }}
+                    showTime={
+                      isMaintenancePage
+                        ? { format: 'HH:mm', defaultValue: dayjs('08:00', 'HH:mm') }
+                        : false
+                    }
+                    format={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'DD/MM/YYYY'}
+                    placeholder={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'Chọn ngày bắt đầu'}
+                  />
+                </Form.Item>
+              </Col>
+              <Col span={12}>
+                <Form.Item
+                  name="end_date"
+                  label="Ngày kết thúc"
+                >
+                  <DatePicker
+                    style={{ width: '100%' }}
+                    showTime={
+                      isMaintenancePage
+                        ? { format: 'HH:mm', defaultValue: dayjs('17:00', 'HH:mm') }
+                        : false
+                    }
+                    format={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'DD/MM/YYYY'}
+                    placeholder={isMaintenancePage ? 'DD/MM/YYYY HH:mm' : 'Chọn ngày kết thúc'}
+                  />
+                </Form.Item>
+              </Col>
+            </Row>
+
+            <AssignmentDailyStaffingGrid
+              key={editingAssignment?.id ? `edit-${editingAssignment.id}` : `new-${modalVisible}`}
+              startDate={watchedExecutionDate}
+              endDate={watchedEndDate || watchedExecutionDate}
+              users={formUsers}
+              checked={dailyStaffingChecked}
+              onChange={setDailyStaffingChecked}
+              canEdit={canCreate || canEdit}
+            />
+          </FormSection>
         </Form>
       </Drawer>
 

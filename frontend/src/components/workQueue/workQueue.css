@@ -1,0 +1,204 @@
+/* Hàng đợi công việc theo mức gấp (wq-*) — màu theo TONE qua --wq-tone */
+
+.wq {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wq-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.wq-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.wq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  background: var(--app-bg-layout);
+}
+
+.wq-chip strong {
+  color: var(--wq-tone);
+  font-variant-numeric: tabular-nums;
+}
+
+.wq-chip.is-empty strong {
+  color: var(--app-text-secondary);
+}
+
+.wq-search {
+  width: 280px;
+}
+
+.wq-muted {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+/* ---------- bảng ---------- */
+.wq-table .ant-table-row {
+  cursor: pointer;
+}
+
+.wq-table .wq-row-group > td {
+  background: var(--app-bg-layout) !important;
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+  cursor: default;
+}
+
+.wq-table .wq-row-group.is-toggle > td {
+  cursor: pointer;
+}
+
+.wq-table .wq-row.is-overdue > td:first-child {
+  box-shadow: inset 3px 0 0 var(--app-danger);
+}
+
+.wq-table .wq-row.is-today > td:first-child,
+.wq-table .wq-row.is-waiting > td:first-child {
+  box-shadow: inset 3px 0 0 var(--app-warning);
+}
+
+.wq-table .wq-row.is-active > td:first-child {
+  box-shadow: inset 3px 0 0 var(--app-primary);
+}
+
+.wq-table .wq-row.is-done > td {
+  color: var(--app-text-secondary);
+}
+
+.wq-group-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--app-text);
+}
+
+.wq-group-head::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wq-tone);
+}
+
+.wq-group-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wq-tone);
+  background: color-mix(in srgb, var(--wq-tone) 10%, #fff);
+  border-radius: 999px;
+  padding: 0 8px;
+  line-height: 20px;
+}
+
+.wq-cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wq-cell > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wq-title {
+  font-weight: 600;
+}
+
+.wq-flags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wq-flags .ui-status-tag {
+  margin: 0;
+}
+
+.wq-due {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wq-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+/* ---------- mobile: thẻ ---------- */
+.wq-group-head.is-mobile {
+  width: 100%;
+  border: 0;
+  border-bottom: 2px solid var(--wq-tone);
+  background: transparent;
+  padding: 4px 2px 6px;
+  text-align: left;
+}
+
+.wq-cards {
+  list-style: none;
+  margin: 6px 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wq-card {
+  border: 1px solid var(--app-border);
+  border-left: 3px solid;
+  border-radius: 8px;
+  background: #fff;
+  padding-bottom: 8px;
+}
+
+.wq-card-main {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border: 0;
+  background: transparent;
+  padding: 8px 10px 4px;
+  text-align: left;
+  color: var(--app-text);
+}
+
+.wq-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wq-card .wq-actions {
+  padding: 0 10px;
+}
+
+@media (max-width: 767px) {
+  .wq-search {
+    width: 100%;
+  }
+}

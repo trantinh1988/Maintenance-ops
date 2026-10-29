@@ -9,8 +9,8 @@
   z-index: 2;
 }
 
-.repair-drawer-section {
-  padding-bottom: 4px;
+.repair-drawer-section + .repair-drawer-section {
+  margin-top: 12px;
 }
 
 .repairs-page-table .ant-table-row {
@@ -128,4 +128,34 @@
 
 .ir-filter-date-toggle .ant-btn {
   padding-inline: 10px;
+}
+
+/* Thẻ KPI (components/ui StatCards), hạn hẹn xong, dòng quá hẹn */
+.repairs-kpi-cards,
+.repairs-attention-alert {
+  margin-bottom: 12px;
+}
+
+.repairs-due {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.repairs-due.is-danger { color: var(--app-danger); }
+.repairs-due.is-warning { color: var(--app-warning); }
+.repairs-due.is-success { color: var(--app-success); }
+.repairs-due.is-neutral { color: var(--app-text-secondary); }
+
+.repairs-page-table .ant-table-row.repairs-row-overdue > td:first-child {
+  box-shadow: inset 3px 0 0 var(--app-danger);
+}
+
+.repairs-view-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 12px;
 }

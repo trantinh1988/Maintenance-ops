@@ -29,6 +29,23 @@
   margin-left: auto;
 }
 
+/* ---------- Khung bộ lọc (mở bằng FilterButton, nằm dưới thanh công cụ) ---------- */
+.ui-filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--app-bg-layout);
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+}
+
+.ui-filter-panel .ui-filter-clear {
+  margin-left: auto;
+}
+
 /* ---------- Thẻ số liệu ---------- */
 .ui-stat-cards {
   display: grid;
@@ -212,4 +229,106 @@
 /* Thẻ đặt trong Col của lưới antd: cao bằng nhau */
 .ant-col > .ui-stat-card {
   height: 100%;
+}
+
+/* ---------- Khối form trong Drawer (FormSection) ---------- */
+.ui-form-section {
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: var(--app-surface);
+  padding: 12px 14px 4px;
+}
+
+.ui-form-section + .ui-form-section {
+  margin-top: 12px;
+}
+
+.ui-form-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.ui-form-section-heading {
+  min-width: 0;
+}
+
+.ui-form-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.ui-form-section-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--app-primary-soft);
+  color: var(--app-primary-active);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ui-form-section-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.ui-form-section-body {
+  padding-bottom: 10px;
+}
+
+/* Lưới phân công nằm trong khối: khối đã là khung, bỏ viền riêng của lưới */
+.ui-form-section .assignment-daily-staffing {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin-top: 4px;
+}
+
+/* ---------- Footer Drawer form (FormDrawerFooter) ---------- */
+.ui-drawer-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.ui-drawer-footer-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.ui-drawer-footer-actions {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+@media (max-width: 768px) {
+  .ui-form-section {
+    padding: 10px 12px 2px;
+  }
+
+  .ui-drawer-footer-summary {
+    flex-basis: 100%;
+  }
+
+  .ui-drawer-footer-actions {
+    width: 100%;
+    margin-left: 0;
+  }
 }

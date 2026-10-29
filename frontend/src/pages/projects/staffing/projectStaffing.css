@@ -669,8 +669,38 @@
   color: #d46b08;
 }
 
+.staffing-date-chip-mark {
+  white-space: nowrap;
+}
+
+/* Hôm nay (mobile) — đặt sau Chủ nhật để thắng khi trùng */
+.staffing-date-ot-chip.is-today {
+  background: var(--app-primary);
+  color: #fff;
+  font-weight: 700;
+}
+
+.staffing-date-ot-chip.is-today .assignment-day__wd,
+.staffing-date-ot-chip.is-today .assignment-day__date {
+  color: #fff;
+}
+
+.staffing-date-chip--shift.is-today,
+.staffing-date-chip.total.is-today {
+  background: var(--app-primary-soft);
+  box-shadow: inset 1px 0 0 var(--app-primary), inset -1px 0 0 var(--app-primary);
+}
+
 .staffing-mobile-add-user {
   padding-top: 4px;
+}
+
+.staffing-mobile-grid .assignment-staffing-legend {
+  margin-top: 8px;
+}
+
+.staffing-grid-hint {
+  color: var(--app-text-secondary);
 }
 
 .staffing-mobile-add-user .ant-select {
@@ -862,4 +892,65 @@
 .wbs-staffing-link.muted {
   color: #8c8c8c;
   font-weight: 500;
+}
+
+/* Trùng lịch với việc khác cùng ngày (StaffingConflicts.jsx) */
+.assignment-shift-cell.assignment-shift-cell--conflict {
+  box-shadow: inset 0 0 0 2px var(--app-warning);
+}
+
+.stc-alert {
+  margin-bottom: 10px;
+}
+
+.stc-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.stc-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stc-item {
+  padding: 8px 10px;
+  border: 1px solid var(--app-border);
+  border-left: 3px solid var(--app-warning);
+  border-radius: 8px;
+}
+
+.stc-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.stc-task,
+.stc-other {
+  display: block;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--app-text);
+}
+
+.stc-task {
+  color: var(--app-primary);
+}
+
+.stc-other:hover,
+.stc-task:hover {
+  text-decoration: underline;
 }

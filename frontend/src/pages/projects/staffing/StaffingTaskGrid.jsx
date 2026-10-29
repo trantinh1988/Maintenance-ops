@@ -4,7 +4,7 @@ import {
   Table, TimePicker, Tooltip, message,
 } from 'antd'
 import {
-  ClockCircleOutlined, CopyOutlined, DeleteOutlined, SaveOutlined,
+  AimOutlined, ClockCircleOutlined, CopyOutlined, DeleteOutlined, SaveOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../../utils/api'
@@ -40,6 +40,10 @@ import {
 } from '../../../utils/sundayOvertimeUtils'
 import '../../assignments/components/assignmentDailyStaffing.css'
 import './projectStaffing.css'
+import { ConflictTooltip } from './StaffingConflicts'
+import {
+  dayColClass, DayLabel, dayTitle, ShiftLegend, todayKey, useScrollToToday,
+} from '../../assignments/components/staffingGridParts'
 
 /** Hồ sơ nhân viên có mã NV — không lấy tài khoản Quản trị vào lưới phân công. */
 const isTaskEmployee = (user) => isEmployeeProfile(user)
@@ -56,7 +60,7 @@ const formatOtBadge = (notes, dateStr) => {
   return `${from}–${to}`
 }
 
-const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMobile }) => {
+const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMobile, conflictMap = null }) => {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [staffingData, setStaffingData] = useState(null)
@@ -78,6 +82,8 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     () => enumerateTaskDates(startDate, finishDate),
     [startDate, finishDate],
   )
+  const today = useMemo(todayKey, [])
+  const { wrapRef, hasToday, scrollToToday } = useScrollToToday(dateColumns, today, !loading)
 
   const watchRange = Form.useWatch('overtimeTimeRange', otForm)
   const watchBreakMode = Form.useWatch('breakMode', otForm)
@@ -378,7 +384,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     const otHint = canEdit
       ? (otLabel ? `Ngoài giờ: ${otLabel} — bấm để sửa` : 'Bấm để gắn ngoài giờ ngày này')
       : (otLabel ? `Ngoài giờ: ${otLabel}` : undefined)
-    const title = [sunday ? 'Chủ nhật' : null, otHint].filter(Boolean).join(' · ') || undefined
+    const title = [dayTitle(d, today), otHint].filter(Boolean).join(' · ') || undefined
     return (
       <Tooltip title={title}>
         <button
@@ -387,7 +393,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
           onClick={() => openOtModal(d)}
           disabled={!canEdit && !otLabel}
         >
-          <span>{fmtDayHeader(d)}</span>
+          <DayLabel date={d} />
           {otLabel ? (
             <span className="staffing-date-ot-badge">
               <ClockCircleOutlined /> OT
@@ -425,18 +431,21 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
     const shift = getCellShift(checked, userId, d)
     const label = shift ? SHIFT_LABEL_SHORT[shift] : '·'
     const sunday = isSundayDate(d)
-    return (
+    // Trùng lịch theo dữ liệu đã lưu; chỉ đánh dấu khi ô vẫn đang có ca
+    const clashes = shift ? conflictMap?.get(`${userId}|${d}`) : null
+    const button = (
       <button
         type="button"
-        className={`assignment-shift-cell assignment-shift-cell--${shift || 'empty'}${sunday ? ' assignment-shift-cell--sunday' : ''}`}
-        title={sunday ? 'Chủ nhật' : undefined}
+        className={`assignment-shift-cell assignment-shift-cell--${shift || 'empty'}${sunday ? ' assignment-shift-cell--sunday' : ''}${clashes ? ' assignment-shift-cell--conflict' : ''}`}
+        title={!clashes ? dayTitle(d, today) : undefined}
         disabled={!canEdit}
         onClick={() => cycleCell(userId, d)}
-        aria-label={`${displayUserName(userId)} ${d}${sunday ? ' Chủ nhật' : ''}`}
+        aria-label={`${displayUserName(userId)} ${d}${sunday ? ' Chủ nhật' : ''}${clashes ? ' trùng lịch' : ''}`}
       >
         {label}
       </button>
     )
+    return clashes ? <Tooltip title={<ConflictTooltip others={clashes} />}>{button}</Tooltip> : button
   }
 
   const otModal = (
@@ -470,7 +479,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="Áp dụng cho mọi NV đã gắn F/S/C ngày này (phòng Kỹ thuật)."
+        message="Áp dụng cho mọi NV đã gắn N/S/C ngày này (phòng Kỹ thuật)."
         description="Lưu sẽ cập nhật công việc dự án và đồng bộ tab Ngoài giờ."
       />
       <Form form={otForm} layout="vertical">
@@ -513,7 +522,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
   // ─── Mobile layout (synced date scroll) ─────────────────────
   if (isMobile) {
     return (
-      <div className="staffing-mobile-grid">
+      <div className="staffing-mobile-grid" ref={wrapRef}>
         <div className="staffing-grid-header">
           <div>
             <div className="staffing-grid-title">{taskNode.name}</div>
@@ -525,15 +534,22 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
               ) : null}
             </div>
             <div className="staffing-grid-meta" style={{ marginTop: 2 }}>
-              Chạm ô: F/S/C · Chạm OT: gắn ngoài giờ · Vuốt ngang để xem ngày
+              Chạm ô: N/S/C · Chạm OT: gắn ngoài giờ · Vuốt ngang để xem ngày
             </div>
           </div>
-          {canEdit && (
+          {(canEdit || hasToday) && (
             <Space>
-              <Button size="small" icon={<CopyOutlined />} onClick={copyFromPreviousDay} />
-              <Button type="primary" size="small" icon={<SaveOutlined />} loading={saving} onClick={handleSave}>
-                Lưu
-              </Button>
+              {hasToday && dateColumns.length > 1 && (
+                <Button size="small" icon={<AimOutlined />} onClick={() => scrollToToday()} aria-label="Tới hôm nay" />
+              )}
+              {canEdit && (
+                <>
+                  <Button size="small" icon={<CopyOutlined />} onClick={copyFromPreviousDay} aria-label="Sao chép ngày trước" />
+                  <Button type="primary" size="small" icon={<SaveOutlined />} loading={saving} onClick={handleSave}>
+                    Lưu
+                  </Button>
+                </>
+              )}
             </Space>
           )}
         </div>
@@ -557,13 +573,13 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                         okText="Xóa"
                         cancelText="Hủy"
                       >
-                        <Button type="text" danger size="small" icon={<DeleteOutlined />} />
+                        <Button type="text" danger size="small" icon={<DeleteOutlined />} aria-label="Xóa nhân sự" />
                       </Popconfirm>
                     )}
                   </div>
                 ))}
                 <div className="staffing-mobile-synced__name-cell staffing-mobile-synced__name-cell--total">
-                  <strong>Tổng NS/NC</strong>
+                  <strong>Người / công</strong>
                 </div>
               </div>
               <div className="staffing-mobile-synced__scroll">
@@ -574,16 +590,17 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                   <div className="staffing-mobile-synced__ot-row">
                     {dateColumns.map((d) => {
                       const sunday = isSundayDate(d)
+                      const isToday = d === today
                       return (
                         <button
                           key={d}
                           type="button"
-                          className={`staffing-date-ot-chip${formatOtBadge(overtimeNotes, d) ? ' is-ot' : ''}${sunday ? ' is-sunday' : ''}`}
-                          title={sunday ? 'Chủ nhật' : undefined}
+                          className={`staffing-date-ot-chip${formatOtBadge(overtimeNotes, d) ? ' is-ot' : ''}${sunday ? ' is-sunday' : ''}${isToday ? ' is-today assignment-col-today-anchor' : ''}`}
+                          title={dayTitle(d, today)}
                           onClick={() => openOtModal(d)}
                           disabled={!canEdit && !formatOtBadge(overtimeNotes, d)}
                         >
-                          <span>{fmtDayHeader(d)}</span>
+                          <DayLabel date={d} />
                           <span>{formatOtBadge(overtimeNotes, d) || 'OT+'}</span>
                         </button>
                       )
@@ -592,7 +609,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                   {rowUserIds.map((userId) => (
                     <div key={userId} className="staffing-mobile-synced__shift-row">
                       {dateColumns.map((d) => (
-                        <div key={d} className={`staffing-date-chip staffing-date-chip--shift${isSundayDate(d) ? ' is-sunday' : ''}`}>
+                        <div key={d} className={`staffing-date-chip staffing-date-chip--shift${isSundayDate(d) ? ' is-sunday' : ''}${d === today ? ' is-today' : ''}`}>
                           {renderShiftButton(userId, d)}
                         </div>
                       ))}
@@ -602,8 +619,8 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                     {dateColumns.map((d) => (
                       <span
                         key={d}
-                        className={`staffing-date-chip total${(dailyTotals[d]?.headcount || 0) > 0 ? ' has-staff' : ''}${isSundayDate(d) ? ' is-sunday' : ''}`}
-                        title={isSundayDate(d) ? 'Chủ nhật' : undefined}
+                        className={`staffing-date-chip total${(dailyTotals[d]?.headcount || 0) > 0 ? ' has-staff' : ''}${isSundayDate(d) ? ' is-sunday' : ''}${d === today ? ' is-today' : ''}`}
+                        title={dayTitle(d, today)}
                       >
                         <span className="staffing-date-chip-mark">
                           {dailyTotals[d]?.headcount || 0}/{dailyTotals[d]?.personDays || 0}
@@ -619,7 +636,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
               <div className="staffing-mobile-add-user">
                 <Select
                   showSearch
-                  allowClear
+                  value={null}
                   placeholder="+ Thêm nhân sự"
                   optionFilterProp="label"
                   options={addableUsers.map((u) => ({
@@ -639,6 +656,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                 />
               </div>
             )}
+            <ShiftLegend canEdit={canEdit} />
           </>
         )}
         {otModal}
@@ -654,17 +672,18 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
       key: 'user',
       fixed: 'left',
       width: 160,
+      className: 'assignment-col-name',
       render: (userId) => displayUserName(userId),
     },
     ...dateColumns.map((d) => {
-      const sunday = isSundayDate(d)
+      const colClass = dayColClass(d, today)
       return {
         title: renderDateTitle(d),
         key: d,
         width: hasKhoanOvertimeNote(overtimeNotes, d) ? 56 : 48,
         align: 'center',
-        onHeaderCell: () => (sunday ? { className: 'assignment-col-sunday' } : {}),
-        onCell: () => (sunday ? { className: 'assignment-col-sunday' } : {}),
+        onHeaderCell: () => (colClass ? { className: colClass } : {}),
+        onCell: () => (colClass ? { className: colClass } : {}),
         render: (_, row) => renderShiftButton(row.userId, d),
       }
     }),
@@ -693,7 +712,7 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
   const dataSource = rowUserIds.map((userId) => ({ key: userId, userId }))
 
   return (
-    <div className="staffing-task-grid">
+    <div className="staffing-task-grid" ref={wrapRef}>
       <div className="staffing-grid-header">
         <div>
           <div className="staffing-grid-title">{taskNode.name}</div>
@@ -705,10 +724,15 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
             {totalPersonDays != null ? (
               <span className="staffing-grid-summary"> · NC: {totalPersonDays}</span>
             ) : null}
-            <span className="staffing-grid-summary"> · F=1 · S/C=0.5 · Click ngày để gắn OT</span>
+            {canEdit ? <span className="staffing-grid-hint"> · Bấm tiêu đề ngày để gắn ngoài giờ (OT)</span> : null}
           </div>
         </div>
         <Space wrap>
+          {hasToday && dateColumns.length > 1 && (
+            <Button size="small" icon={<AimOutlined />} onClick={() => scrollToToday()}>
+              Hôm nay
+            </Button>
+          )}
           {canEdit && (
             <>
               <Button size="small" icon={<CopyOutlined />} onClick={copyFromPreviousDay}>
@@ -745,24 +769,24 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
             summary={() => (
               <Table.Summary fixed>
                 <Table.Summary.Row>
-                  <Table.Summary.Cell index={0}>
-                    <strong>Tổng NS / NC</strong>
+                  <Table.Summary.Cell index={0} className="assignment-col-name">
+                    <span className="assignment-staffing-total-label" title="Số người / số ngày công trong ngày">
+                      Người / công
+                    </span>
                   </Table.Summary.Cell>
                   {dateColumns.map((d, i) => {
-                    const sunday = isSundayDate(d)
+                    const headcount = dailyTotals[d]?.headcount || 0
                     return (
                       <Table.Summary.Cell
                         key={d}
                         index={i + 1}
                         align="center"
-                        className={sunday ? 'assignment-col-sunday' : undefined}
+                        className={dayColClass(d, today)}
                       >
-                        <strong className={sunday ? 'assignment-day-header--sunday' : undefined} title={sunday ? 'Chủ nhật' : undefined}>
-                          {dailyTotals[d]?.headcount || 0}
-                          <span style={{ opacity: 0.65, fontWeight: 500 }}>
-                            /{dailyTotals[d]?.personDays || 0}
-                          </span>
-                        </strong>
+                        <span className={`assignment-staffing-total${headcount ? '' : ' is-zero'}`} title={dayTitle(d, today)}>
+                          {headcount}
+                          <span className="assignment-staffing-total__days">/{dailyTotals[d]?.personDays || 0}</span>
+                        </span>
                       </Table.Summary.Cell>
                     )
                   })}
@@ -771,13 +795,13 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
               </Table.Summary>
             )}
           />
-          {canEdit && (
-            <div className="staffing-add-user">
+          <div className="assignment-daily-staffing-footer">
+            {canEdit && (
               <Select
                 showSearch
-                allowClear
-                placeholder="Thêm nhân sự vào lưới"
-                style={{ width: 280 }}
+                value={null}
+                placeholder="+ Thêm nhân sự vào lưới"
+                className="assignment-daily-staffing-add"
                 optionFilterProp="label"
                 options={addableUsers.map((u) => ({
                   value: u.id,
@@ -794,8 +818,17 @@ const StaffingTaskGrid = ({ taskNode, taskRecord, users, canEdit, onSaved, isMob
                   }
                 }}
               />
-            </div>
-          )}
+            )}
+            <ShiftLegend
+              canEdit={canEdit}
+              extra={(
+                <span className="assignment-staffing-legend__item">
+                  <span className="staffing-date-ot-badge"><ClockCircleOutlined /> OT</span>
+                  Ngày có ngoài giờ
+                </span>
+              )}
+            />
+          </div>
         </>
       )}
       {otModal}

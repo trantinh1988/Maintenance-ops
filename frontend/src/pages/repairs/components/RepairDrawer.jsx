@@ -14,7 +14,6 @@ import {
   Row,
   Col,
   Tag,
-  Typography,
   message,
   Spin,
 } from 'antd'
@@ -57,6 +56,8 @@ import {
   nameHintsFromIdsAndNames,
 } from '../../../utils/assigneeSelectOptions'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
+import { formDrawerWidth, StaffingFooterSummary } from '../../assignments/components/staffingGridParts'
+import { FormDrawerFooter, FormSection } from '../../../components/ui'
 import {
   daysToCheckedMap,
   enumerateTaskDates,
@@ -68,7 +69,6 @@ import {
 } from '../../assignments/staffingUtils'
 
 const { TextArea } = Input
-const { Text } = Typography
 
 function statusToStep(status) {
   return STATUS_STEP[status] ?? 0
@@ -477,7 +477,15 @@ export default function RepairDrawer({
   }
 
   const footer = (
-    <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+    <FormDrawerFooter
+      summary={showStep2Fields ? (
+        <StaffingFooterSummary
+          checked={dailyStaffingChecked}
+          startDate={receiveDate}
+          endDate={staffingEndDate || receiveDate}
+        />
+      ) : null}
+    >
       <Button onClick={onClose}>Đóng</Button>
       {canEdit && !isCancelled && !isReturned && (
         <>
@@ -533,7 +541,7 @@ export default function RepairDrawer({
           </Button>
         </>
       )}
-    </Space>
+    </FormDrawerFooter>
   )
 
   return (
@@ -541,7 +549,7 @@ export default function RepairDrawer({
       title={titleNode}
       open={open}
       onClose={onClose}
-      width={isMobile ? '100%' : 'min(720px, 96vw)'}
+      width={formDrawerWidth(isMobile, showStep2Fields)}
       destroyOnClose
       className="mnt-form-drawer"
       footer={footer}
@@ -584,12 +592,11 @@ export default function RepairDrawer({
 
         <Form form={form} layout="vertical" disabled={readOnly}>
           {showStep1Fields && (
-            <div className="repair-drawer-section">
-              {(isCreate || activeStep === 0) && (
-                <Text strong style={{ display: 'block', marginBottom: 12 }}>
-                  ① Thông tin tiếp nhận
-                </Text>
-              )}
+            <FormSection
+              className="repair-drawer-section"
+              step={isCreate || activeStep === 0 ? 1 : null}
+              title={isCreate || activeStep === 0 ? 'Thông tin tiếp nhận' : null}
+            >
 
               <Form.Item
                 name="title"
@@ -742,14 +749,18 @@ export default function RepairDrawer({
                   beforeLabel="Hình ảnh (tối đa 3)"
                 />
               </div>
-            </div>
+            </FormSection>
           )}
 
           {showStep2Fields && (
-            <div className="repair-drawer-section" style={{ marginTop: 16 }}>
-              <Text strong style={{ display: 'block', marginBottom: 12 }}>
-                ② Thực hiện sửa chữa
-              </Text>
+            <FormSection
+              className="repair-drawer-section"
+              step={2}
+              title="Thực hiện sửa chữa"
+              description={receiveDate
+                ? `Lưới theo ngày nhận ${dayjs(receiveDate).format('DD/MM/YYYY')} → ${dayjs(staffingEndDate || receiveDate).format('DD/MM/YYYY')} (ngày trả / dự kiến xong)`
+                : 'Nhập Ngày nhận ở bước 1 để lập phân công theo ngày'}
+            >
               <Form.Item name="leader_id" label="Người phụ trách">
                 <Select
                   allowClear={!lockOwnLeader}
@@ -789,14 +800,11 @@ export default function RepairDrawer({
                 showAfter
                 afterLabel="Ảnh sau sửa chữa (tối đa 3)"
               />
-            </div>
+            </FormSection>
           )}
 
           {showStep3Fields && (
-            <div className="repair-drawer-section" style={{ marginTop: 16 }}>
-              <Text strong style={{ display: 'block', marginBottom: 12 }}>
-                ③ Hoàn tất / Trả thiết bị
-              </Text>
+            <FormSection className="repair-drawer-section" step={3} title="Hoàn tất / Trả thiết bị">
               <Row gutter={12}>
                 <Col span={12}>
                   <Form.Item name="actual_return_date" label="Ngày hoàn thành / trả">
@@ -817,7 +825,7 @@ export default function RepairDrawer({
                   )}
                 </Col>
               </Row>
-            </div>
+            </FormSection>
           )}
         </Form>
       </Spin>

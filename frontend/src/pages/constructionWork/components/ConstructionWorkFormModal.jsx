@@ -1,9 +1,16 @@
-import { Drawer, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography, Space } from 'antd'
+import { Drawer, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography, Space, Alert, Modal } from 'antd'
 import { PaperClipOutlined } from '@ant-design/icons'
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import dayjs from 'dayjs'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
+import { formDrawerWidth, StaffingFooterSummary } from '../../assignments/components/staffingGridParts'
+import { FormDrawerFooter, FormSection } from '../../../components/ui'
 import { mergeAssigneeSelectOptions } from '../../../utils/assigneeSelectOptions'
 import { useAuthStore } from '../../../store/authStore'
+import api, { getResponseObject } from '../../../utils/api'
+import { useStaffingBusy } from '../../assignments/useStaffingBusy'
+import { enumerateTaskDates, unionUserIdsFromChecked } from '../../assignments/staffingUtils'
+import { constructionStatusOptionsFor } from '../../../utils/constructionWorkDisplayUtils'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -12,6 +19,19 @@ const filterSuggestOption = (inputValue, option) =>
   String(option?.value ?? '')
     .toLowerCase()
     .includes(String(inputValue || '').toLowerCase().trim())
+
+/** Chọn ngày chưa có giờ (00:00) → giờ làm mặc định: bắt đầu 8:00, kết thúc 17:00 */
+const withDefaultHour = (value, hour) => {
+  if (!value || !dayjs.isDayjs(value)) return value
+  return value.format('HH:mm') === '00:00' ? value.hour(hour).minute(0).second(0).millisecond(0) : value
+}
+
+const DURATION_CHIPS = [
+  { days: 1, label: '1 ngày' },
+  { days: 2, label: '2 ngày' },
+  { days: 3, label: '3 ngày' },
+  { days: 7, label: '1 tuần' },
+]
 
 const resolveBuildingAddress = (buildingName, addressByName = {}) => {
   const key = String(buildingName || '').trim().toLowerCase()
@@ -43,7 +63,117 @@ const ConstructionWorkFormModal = ({
   const colSpan = isMobile ? 24 : 12
   const watchedStartDate = Form.useWatch('start_date', form)
   const watchedEndDate = Form.useWatch('end_date', form)
+  const watchedStatus = Form.useWatch('status', form)
   const addressAutoFilledRef = useRef(false)
+  const [buildingHint, setBuildingHint] = useState(null)
+
+  const statusOptions = useMemo(() => constructionStatusOptionsFor(editingWork), [editingWork])
+
+  // Nhân sự bận việc khác trong khoảng ngày đang soạn (chưa lưu) — đánh dấu trên lưới
+  const poolUserIds = useMemo(
+    () => unionUserIdsFromChecked(dailyStaffingChecked || new Map()),
+    [dailyStaffingChecked],
+  )
+  const busyMap = useStaffingBusy({
+    userIds: poolUserIds,
+    startDate: watchedStartDate,
+    endDate: watchedEndDate || watchedStartDate,
+    exclude: editingWork?.id ? { kind: 'construction', id: editingWork.id } : null,
+    enabled: open,
+  })
+
+  const scheduleSummary = useMemo(() => {
+    const dates = enumerateTaskDates(watchedStartDate, watchedEndDate || watchedStartDate)
+    if (!dates.length) return null
+    const sundays = dates.filter((d) => dayjs(d).day() === 0).length
+    let personDays = 0
+    ;(dailyStaffingChecked || new Map()).forEach((byDate) => {
+      if (byDate instanceof Set) {
+        byDate.forEach((d) => { if (dates.includes(d)) personDays += 1 })
+        return
+      }
+      byDate?.forEach?.((shift, d) => {
+        if (dates.includes(d) && shift) personDays += shift === 'full' ? 1 : 0.5
+      })
+    })
+    return { days: dates.length, sundays, personDays, people: poolUserIds.length }
+  }, [watchedStartDate, watchedEndDate, dailyStaffingChecked, poolUserIds])
+
+  /** Mã công trình trùng → báo ngay khi rời ô, không đợi bấm Lưu */
+  const validateCodeUnique = async (_, value) => {
+    const name = String(value || '').trim()
+    if (!name || (editingWork && name.toLowerCase() === String(editingWork.name || '').toLowerCase())) return
+    try {
+      const res = await api.get('/construction-works/form-hints/', {
+        params: { name, exclude_id: editingWork?.id || undefined },
+      })
+      const hint = getResponseObject(res)
+      if (hint?.code_taken) {
+        throw new Error(`Mã đã dùng cho hạng mục ở "${hint.code_owner?.building_name || 'công trình khác'}"`)
+      }
+    } catch (error) {
+      if (error?.message?.startsWith('Mã đã dùng')) throw error
+      // lỗi mạng: để backend kiểm tra khi lưu
+    }
+  }
+
+  /** Chọn công trình đã từng thi công → điền sẵn các ô còn trống theo hạng mục gần nhất */
+  const loadBuildingHints = async (buildingName) => {
+    const name = String(buildingName || '').trim()
+    if (!name) {
+      setBuildingHint(null)
+      return
+    }
+    try {
+      const res = await api.get('/construction-works/form-hints/', { params: { building_name: name } })
+      const hint = getResponseObject(res)
+      const last = hint?.building_last
+      const filled = []
+      if (last && !editingWork) {
+        const current = form.getFieldsValue(['address', 'contact_person', 'contact_phone', 'system', 'leader'])
+        const patch = {}
+        if (!current.address && last.address) { patch.address = last.address; filled.push('địa chỉ') }
+        if (!current.contact_person && last.contact_person) { patch.contact_person = last.contact_person; filled.push('người liên hệ') }
+        if (!current.contact_phone && last.contact_phone) { patch.contact_phone = last.contact_phone; filled.push('số điện thoại') }
+        if (!current.system && last.system) { patch.system = last.system; filled.push('hệ thống') }
+        if (!current.leader && last.leader && !isProjectManager) {
+          patch.leader = last.leader
+          filled.push('người phụ trách')
+        }
+        if (Object.keys(patch).length) form.setFieldsValue(patch)
+      }
+      setBuildingHint({
+        openCount: Math.max(0, (hint?.building_open_count || 0) - (editingWork && ['pending', 'in_progress'].includes(editingWork.status) ? 1 : 0)),
+        lastCode: last?.name,
+        filled,
+      })
+    } catch {
+      setBuildingHint(null)
+    }
+  }
+
+  const setDuration = (days) => {
+    const start = form.getFieldValue('start_date')
+    if (!start) return
+    form.setFieldsValue({ end_date: start.add(days - 1, 'day').hour(17).minute(0).second(0).millisecond(0) })
+    form.validateFields(['end_date']).catch(() => {})
+  }
+
+  /** Lưu: cảnh báo mềm khi việc đang mở chưa có ai trên lưới */
+  const handleFinish = (values) => {
+    const open = ['pending', 'in_progress'].includes(values.status || 'pending')
+    if (open && values.start_date && poolUserIds.length === 0) {
+      Modal.confirm({
+        title: 'Chưa phân công nhân sự',
+        content: 'Hạng mục chưa có ai trên lưới phân công nên sẽ không hiện ở Lịch công tác, Bảng công việc và Telegram. Vẫn lưu?',
+        okText: 'Vẫn lưu',
+        cancelText: 'Quay lại phân công',
+        onOk: () => onSubmit(values),
+      })
+      return
+    }
+    onSubmit(values)
+  }
 
   const applyAddressFromBuilding = (buildingName) => {
     const knownAddress = resolveBuildingAddress(buildingName, buildingAddressByName)
@@ -120,12 +250,13 @@ const ConstructionWorkFormModal = ({
       open={open}
       onClose={onCancel}
       placement={isMobile ? 'bottom' : 'right'}
-      height={isMobile ? '94%' : undefined}
-      width={isMobile ? '100%' : 'min(720px, 96vw)'}
+      height={isMobile ? '100%' : undefined}
+      width={formDrawerWidth(isMobile, true)}
       destroyOnClose
       afterOpenChange={(visible) => {
         if (!visible) {
           addressAutoFilledRef.current = false
+          setBuildingHint(null)
           return
         }
         // Khi mở sửa: nếu địa chỉ trùng công trình có sẵn thì đánh dấu auto-fill
@@ -135,190 +266,278 @@ const ConstructionWorkFormModal = ({
         addressAutoFilledRef.current = Boolean(knownAddress && currentAddress === knownAddress)
       }}
       footer={
-        <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+        <FormDrawerFooter
+          summary={(
+            <StaffingFooterSummary
+              checked={dailyStaffingChecked}
+              startDate={watchedStartDate}
+              endDate={watchedEndDate || watchedStartDate}
+            />
+          )}
+        >
           <Button onClick={onCancel}>Đóng</Button>
           <Button type="primary" onClick={() => form.submit()}>
             Lưu
           </Button>
-        </Space>
+        </FormDrawerFooter>
       }
     >
-      <Form form={form} layout="vertical" size="small" onFinish={onSubmit}>
-        <Row gutter={12}>
-          <Col span={colSpan}>
-            <Form.Item
-              name="name"
-              label="Mã Công Trình"
-              rules={[{ required: true, message: 'Vui lòng nhập mã công trình' }]}
-            >
-              <Input placeholder="Nhập mã công trình" />
-            </Form.Item>
-          </Col>
-          <Col span={colSpan}>
-            <Form.Item
-              name="building_name"
-              label="Công trình"
-              rules={[{ required: true, message: 'Vui lòng chọn hoặc nhập tên công trình' }]}
-            >
-              <AutoComplete
-                options={buildingOptions.map((name) => ({ value: name }))}
-                placeholder="Tìm hoặc nhập công trình"
-                filterOption={filterSuggestOption}
-                allowClear
-                onSelect={applyAddressFromBuilding}
-                onChange={handleBuildingNameChange}
-              />
-            </Form.Item>
-          </Col>
-        </Row>
-
-        <Row gutter={12}>
-          <Col span={colSpan}>
-            <Form.Item name="system" label="Hệ thống">
-              <AutoComplete
-                options={systemOptions.map((name) => ({ value: name }))}
-                placeholder="Tìm hoặc nhập hệ thống"
-                filterOption={filterSuggestOption}
-                allowClear
-              />
-            </Form.Item>
-          </Col>
-          <Col span={colSpan}>
-            <Form.Item name="status" label="Trạng thái" initialValue="pending">
-              <Select
-                options={[
-                  { label: 'Chờ thực hiện', value: 'pending' },
-                  { label: 'Đang làm', value: 'in_progress' },
-                  { label: 'Hoàn thành', value: 'completed' },
-                  { label: 'Đã hủy', value: 'cancelled' },
+      <Form form={form} layout="vertical" size="small" onFinish={handleFinish}>
+        <FormSection step={1} title="Thông tin hạng mục">
+          <Row gutter={12}>
+            <Col span={colSpan}>
+              <Form.Item
+                name="name"
+                label="Mã Công Trình"
+                validateTrigger={['onBlur']}
+                validateFirst
+                rules={[
+                  { required: true, whitespace: true, message: 'Vui lòng nhập mã công trình' },
+                  { validator: validateCodeUnique },
                 ]}
-              />
-            </Form.Item>
-          </Col>
-        </Row>
+              >
+                <Input placeholder="Nhập mã công trình" />
+              </Form.Item>
+            </Col>
+            <Col span={colSpan}>
+              <Form.Item
+                name="building_name"
+                label="Công trình"
+                rules={[{ required: true, message: 'Vui lòng chọn hoặc nhập tên công trình' }]}
+              >
+                <AutoComplete
+                  options={buildingOptions.map((name) => ({ value: name }))}
+                  placeholder="Tìm hoặc nhập công trình"
+                  filterOption={filterSuggestOption}
+                  allowClear
+                  onSelect={(v) => {
+                    applyAddressFromBuilding(v)
+                    loadBuildingHints(v)
+                  }}
+                  onChange={handleBuildingNameChange}
+                  onBlur={() => loadBuildingHints(form.getFieldValue('building_name'))}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
 
-        <Row gutter={12}>
-          <Col span={24}>
-            <Form.Item
-              name="address"
-              label="Địa chỉ"
-              extra="Công trình có sẵn: tự lấy địa chỉ. Công trình mới: nhập tay."
-            >
-              <Input placeholder="Địa chỉ công trình" />
-            </Form.Item>
-          </Col>
-        </Row>
+          {buildingHint && (buildingHint.openCount > 0 || buildingHint.filled.length > 0) && (
+            <Alert
+              type={buildingHint.openCount > 0 ? 'warning' : 'info'}
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={[
+                buildingHint.openCount > 0
+                  ? `Công trình này đang có ${buildingHint.openCount} hạng mục chưa xong — kiểm tra tránh tạo trùng.`
+                  : null,
+                buildingHint.filled.length > 0
+                  ? `Đã điền sẵn ${buildingHint.filled.join(', ')} theo hạng mục gần nhất (${buildingHint.lastCode}).`
+                  : null,
+              ].filter(Boolean).join(' ')}
+            />
+          )}
 
-        <Row gutter={12}>
-          <Col span={colSpan}>
-            <Form.Item name="contact_person" label="Người liên hệ">
-              <Input placeholder="Nhập tên người liên hệ" />
-            </Form.Item>
-          </Col>
-          <Col span={colSpan}>
-            <Form.Item name="contact_phone" label="Số điện thoại">
-              <Input placeholder="Nhập số điện thoại" />
-            </Form.Item>
-          </Col>
-        </Row>
-
-        <Row gutter={12}>
-          <Col span={24}>
-            <Form.Item name="leader" label="Người phụ trách">
-              <Select
-                allowClear={!isProjectManager}
-                disabled={isProjectManager}
-                placeholder="Chọn người phụ trách"
-                showSearch
-                optionFilterProp="label"
-                filterOption={(input, option) =>
-                  (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
+          <Row gutter={12}>
+            <Col span={colSpan}>
+              <Form.Item name="system" label="Hệ thống">
+                <AutoComplete
+                  options={systemOptions.map((name) => ({ value: name }))}
+                  placeholder="Tìm hoặc nhập hệ thống"
+                  filterOption={filterSuggestOption}
+                  allowClear
+                />
+              </Form.Item>
+            </Col>
+            <Col span={colSpan}>
+              <Form.Item
+                name="status"
+                label="Trạng thái"
+                initialValue="pending"
+                extra={
+                  watchedStatus === 'pending' && watchedStartDate && !dayjs(watchedStartDate).isAfter(dayjs()) ? (
+                    <span>
+                      Đã tới giờ bắt đầu.{' '}
+                      <a role="button" onClick={() => form.setFieldsValue({ status: 'in_progress' })}>
+                        Chuyển sang Đang làm
+                      </a>
+                    </span>
+                  ) : editingWork ? 'Chỉ hiện các bước chuyển hợp lệ' : null
                 }
-                options={leaderOptions}
-              />
-            </Form.Item>
-          </Col>
-        </Row>
+              >
+                <Select options={statusOptions} />
+              </Form.Item>
+            </Col>
+          </Row>
 
-        <Row gutter={12}>
-          <Col span={colSpan}>
-            <Form.Item name="start_date" label="Ngày bắt đầu">
-              <DatePicker
-                style={{ width: '100%' }}
-                format="DD/MM/YYYY HH:mm"
-                showTime={{ format: 'HH:mm', minuteStep: 15 }}
-                needConfirm={false}
-                placeholder="DD/MM/YYYY HH:mm"
-              />
-            </Form.Item>
-          </Col>
-          <Col span={colSpan}>
-            <Form.Item name="end_date" label="Ngày kết thúc">
-              <DatePicker
-                style={{ width: '100%' }}
-                format="DD/MM/YYYY HH:mm"
-                showTime={{ format: 'HH:mm', minuteStep: 15 }}
-                needConfirm={false}
-                placeholder="DD/MM/YYYY HH:mm"
-              />
-            </Form.Item>
-          </Col>
-        </Row>
+          <Row gutter={12}>
+            <Col span={24}>
+              <Form.Item
+                name="address"
+                label="Địa chỉ"
+                extra="Công trình có sẵn: tự lấy địa chỉ. Công trình mới: nhập tay."
+              >
+                <Input placeholder="Địa chỉ công trình" />
+              </Form.Item>
+            </Col>
+          </Row>
 
-        <Form.Item name="description" label="Mô tả" style={{ marginBottom: 8 }}>
-          <TextArea rows={2} placeholder="Nhập mô tả công việc" />
-        </Form.Item>
+          <Row gutter={12}>
+            <Col span={colSpan}>
+              <Form.Item name="contact_person" label="Người liên hệ">
+                <Input placeholder="Nhập tên người liên hệ" />
+              </Form.Item>
+            </Col>
+            <Col span={colSpan}>
+              <Form.Item name="contact_phone" label="Số điện thoại">
+                <Input placeholder="Nhập số điện thoại" />
+              </Form.Item>
+            </Col>
+          </Row>
 
-        <AssignmentDailyStaffingGrid
-          key={editingWork?.id ? `edit-${editingWork.id}` : `new-${open}`}
-          startDate={watchedStartDate}
-          endDate={watchedEndDate || watchedStartDate}
-          users={users}
-          nameById={staffingNameById}
-          checked={dailyStaffingChecked}
-          onChange={onDailyStaffingChange}
-          canEdit
-        />
+          <Form.Item name="description" label="Mô tả">
+            <TextArea rows={2} placeholder="Nhập mô tả công việc" />
+          </Form.Item>
 
-        <Form.Item label="Tài liệu đính kèm" style={{ marginBottom: 4, marginTop: 12 }}>
-          {editingWork && existingFiles.length > 0 && (
-            <div style={{ marginBottom: 8 }}>
-              {existingFiles
-                .filter((file) => !filesToDelete.includes(file.id))
-                .map((file) => (
-                  <div
-                    key={file.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      marginBottom: 4,
-                      padding: '4px 8px',
-                      background: '#fafafa',
-                      borderRadius: 6,
-                    }}
-                  >
-                    <Text ellipsis style={{ flex: 1, marginRight: 8 }}>
-                      {file.name}
-                    </Text>
-                    <Button type="link" danger size="small" onClick={() => onMarkFileDelete?.(file.id)}>
-                      Xóa
-                    </Button>
-                  </div>
+        </FormSection>
+
+        <FormSection step={2} title="Thời gian & phân công">
+          <Row gutter={12}>
+            <Col span={24}>
+              <Form.Item name="leader" label="Người phụ trách">
+                <Select
+                  allowClear={!isProjectManager}
+                  disabled={isProjectManager}
+                  placeholder="Chọn người phụ trách"
+                  showSearch
+                  optionFilterProp="label"
+                  filterOption={(input, option) =>
+                    (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase().trim())
+                  }
+                  options={leaderOptions}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Row gutter={12}>
+            <Col span={colSpan}>
+              <Form.Item
+                name="start_date"
+                label="Ngày bắt đầu"
+                getValueFromEvent={(value) => withDefaultHour(value, 8)}
+              >
+                <DatePicker
+                  style={{ width: '100%' }}
+                  format="DD/MM/YYYY HH:mm"
+                  showTime={{ format: 'HH:mm', minuteStep: 15 }}
+                  needConfirm={false}
+                  placeholder="DD/MM/YYYY HH:mm"
+                />
+              </Form.Item>
+            </Col>
+            <Col span={colSpan}>
+              <Form.Item
+                name="end_date"
+                label="Ngày kết thúc"
+                dependencies={['start_date']}
+                getValueFromEvent={(value) => withDefaultHour(value, 17)}
+                rules={[
+                  ({ getFieldValue }) => ({
+                    validator(_, value) {
+                      const start = getFieldValue('start_date')
+                      if (!value || !start || !value.isBefore(start)) return Promise.resolve()
+                      return Promise.reject(new Error('Thời gian kết thúc phải sau thời gian bắt đầu'))
+                    },
+                  }),
+                ]}
+              >
+                <DatePicker
+                  style={{ width: '100%' }}
+                  format="DD/MM/YYYY HH:mm"
+                  showTime={{ format: 'HH:mm', minuteStep: 15 }}
+                  needConfirm={false}
+                  placeholder="DD/MM/YYYY HH:mm"
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          {watchedStartDate && (
+            <div className="cw-form-schedule">
+              <Space size={4} wrap>
+                <Text type="secondary">Thời lượng nhanh:</Text>
+                {DURATION_CHIPS.map((c) => (
+                  <Button key={c.days} size="small" onClick={() => setDuration(c.days)}>
+                    {c.label}
+                  </Button>
                 ))}
+              </Space>
+              {scheduleSummary && (
+                <Text type="secondary" className="cw-form-schedule-summary">
+                  {scheduleSummary.days} ngày
+                  {scheduleSummary.sundays ? ` (gồm ${scheduleSummary.sundays} Chủ nhật)` : ''}
+                  {' · '}
+                  {scheduleSummary.people} người · {scheduleSummary.personDays} ngày công đã xếp
+                </Text>
+              )}
             </div>
           )}
-          <Upload
-            multiple
-            beforeUpload={() => false}
-            fileList={pendingFiles}
-            onChange={({ fileList }) => onPendingFilesChange?.(fileList)}
-          >
-            <Button icon={<PaperClipOutlined />} size="small">
-              {editingWork ? 'Thêm file' : 'Chọn file'}
-            </Button>
-          </Upload>
-        </Form.Item>
+
+          <AssignmentDailyStaffingGrid
+            key={editingWork?.id ? `edit-${editingWork.id}` : `new-${open}`}
+            startDate={watchedStartDate}
+            endDate={watchedEndDate || watchedStartDate}
+            users={users}
+            nameById={staffingNameById}
+            checked={dailyStaffingChecked}
+            onChange={onDailyStaffingChange}
+            busyMap={busyMap}
+            canEdit
+          />
+
+        </FormSection>
+
+        <FormSection step={3} title="Tài liệu đính kèm">
+          <Form.Item style={{ marginBottom: 4 }}>
+            {editingWork && existingFiles.length > 0 && (
+              <div style={{ marginBottom: 8 }}>
+                {existingFiles
+                  .filter((file) => !filesToDelete.includes(file.id))
+                  .map((file) => (
+                    <div
+                      key={file.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: 4,
+                        padding: '4px 8px',
+                        background: '#fafafa',
+                        borderRadius: 6,
+                      }}
+                    >
+                      <Text ellipsis style={{ flex: 1, marginRight: 8 }}>
+                        {file.name}
+                      </Text>
+                      <Button type="link" danger size="small" onClick={() => onMarkFileDelete?.(file.id)}>
+                        Xóa
+                      </Button>
+                    </div>
+                  ))}
+              </div>
+            )}
+            <Upload
+              multiple
+              beforeUpload={() => false}
+              fileList={pendingFiles}
+              onChange={({ fileList }) => onPendingFilesChange?.(fileList)}
+            >
+              <Button icon={<PaperClipOutlined />} size="small">
+                {editingWork ? 'Thêm file' : 'Chọn file'}
+              </Button>
+            </Upload>
+          </Form.Item>
+        </FormSection>
       </Form>
     </Drawer>
   )
