@@ -13,7 +13,6 @@ import {
   InputNumber,
   message,
   Spin,
-  DatePicker,
   Row,
   Col,
   Badge,
@@ -40,7 +39,8 @@ import { buildAssignmentsColumns } from './assignments/components/assignmentsTab
 import AssignmentDetailModal from './assignments/components/AssignmentDetailModal'
 import AssignmentDailyStaffingGrid from './assignments/components/AssignmentDailyStaffingGrid'
 import { formDrawerWidth, StaffingFooterSummary } from './assignments/components/staffingGridParts'
-import { FormDrawerFooter, FormSection } from '../components/ui'
+import { DateTimeField, FormDrawerFooter, FormSection } from '../components/ui'
+import { BRAND, TONE } from '../theme'
 import ExportOptionsModal from './assignments/components/ExportOptionsModal'
 import {
   enumerateTaskDates,
@@ -2572,7 +2572,7 @@ const Assignments = () => {
         className={`assignments-form-drawer mnt-form-drawer`}
         title={
           <Space>
-            <TeamOutlined style={{ color: '#1677ff' }} />
+            <TeamOutlined style={{ color: BRAND.primary }} />
             <span>{editingAssignment ? 'Sửa phân công' : 'Thêm phân công mới'}</span>
           </Space>
         }
@@ -2881,13 +2881,13 @@ const Assignments = () => {
                             </span>
                           )}
                           {calculatedDot && !dotValidationError && (
-                            <div style={{ color: '#52c41a', fontSize: 12 }}>Đợt phù hợp: {calculatedDot}</div>
+                            <div style={{ color: TONE.success.color, fontSize: 12 }}>Đợt phù hợp: {calculatedDot}</div>
                           )}
                           {dotValidationError && (
-                            <div style={{ color: '#ff4d4f', fontSize: 12 }}>{dotValidationError}</div>
+                            <div style={{ color: TONE.danger.color, fontSize: 12 }}>{dotValidationError}</div>
                           )}
                           {duplicateWarning && (
-                            <div style={{ color: '#faad14', fontSize: 12 }}>{duplicateWarning}</div>
+                            <div style={{ color: TONE.warning.color, fontSize: 12 }}>{duplicateWarning}</div>
                           )}
                         </>
                       }
@@ -2957,13 +2957,13 @@ const Assignments = () => {
             </Row>
 
             <Row gutter={12}>
-              <Col span={12}>
+              <Col xs={24} sm={12}>
                 <Form.Item
                   name="execution_date"
                   label="Ngày bắt đầu"
                   rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu' }]}
                 >
-                  <DatePicker
+                  <DateTimeField
                     style={{ width: '100%' }}
                     showTime={
                       isMaintenancePage
@@ -2975,12 +2975,12 @@ const Assignments = () => {
                   />
                 </Form.Item>
               </Col>
-              <Col span={12}>
+              <Col xs={24} sm={12}>
                 <Form.Item
                   name="end_date"
                   label="Ngày kết thúc"
                 >
-                  <DatePicker
+                  <DateTimeField
                     style={{ width: '100%' }}
                     showTime={
                       isMaintenancePage

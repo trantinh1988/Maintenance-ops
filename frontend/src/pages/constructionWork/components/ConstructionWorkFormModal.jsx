@@ -1,10 +1,10 @@
-import { Drawer, Form, Input, Select, Row, Col, DatePicker, AutoComplete, Upload, Button, Typography, Space, Alert, Modal } from 'antd'
+import { Drawer, Form, Input, Select, Row, Col, AutoComplete, Upload, Button, Typography, Space, Alert, Modal } from 'antd'
 import { PaperClipOutlined } from '@ant-design/icons'
 import { useMemo, useRef, useState } from 'react'
 import dayjs from 'dayjs'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
 import { formDrawerWidth, StaffingFooterSummary } from '../../assignments/components/staffingGridParts'
-import { FormDrawerFooter, FormSection } from '../../../components/ui'
+import { DateTimeField, FormDrawerFooter, FormSection } from '../../../components/ui'
 import { mergeAssigneeSelectOptions } from '../../../utils/assigneeSelectOptions'
 import { useAuthStore } from '../../../store/authStore'
 import api, { getResponseObject } from '../../../utils/api'
@@ -86,18 +86,8 @@ const ConstructionWorkFormModal = ({
     const dates = enumerateTaskDates(watchedStartDate, watchedEndDate || watchedStartDate)
     if (!dates.length) return null
     const sundays = dates.filter((d) => dayjs(d).day() === 0).length
-    let personDays = 0
-    ;(dailyStaffingChecked || new Map()).forEach((byDate) => {
-      if (byDate instanceof Set) {
-        byDate.forEach((d) => { if (dates.includes(d)) personDays += 1 })
-        return
-      }
-      byDate?.forEach?.((shift, d) => {
-        if (dates.includes(d) && shift) personDays += shift === 'full' ? 1 : 0.5
-      })
-    })
-    return { days: dates.length, sundays, personDays, people: poolUserIds.length }
-  }, [watchedStartDate, watchedEndDate, dailyStaffingChecked, poolUserIds])
+    return { days: dates.length, sundays }
+  }, [watchedStartDate, watchedEndDate])
 
   /** Mã công trình trùng → báo ngay khi rời ô, không đợi bấm Lưu */
   const validateCodeUnique = async (_, value) => {
@@ -426,7 +416,7 @@ const ConstructionWorkFormModal = ({
                 label="Ngày bắt đầu"
                 getValueFromEvent={(value) => withDefaultHour(value, 8)}
               >
-                <DatePicker
+                <DateTimeField
                   style={{ width: '100%' }}
                   format="DD/MM/YYYY HH:mm"
                   showTime={{ format: 'HH:mm', minuteStep: 15 }}
@@ -451,7 +441,7 @@ const ConstructionWorkFormModal = ({
                   }),
                 ]}
               >
-                <DatePicker
+                <DateTimeField
                   style={{ width: '100%' }}
                   format="DD/MM/YYYY HH:mm"
                   showTime={{ format: 'HH:mm', minuteStep: 15 }}
@@ -476,8 +466,6 @@ const ConstructionWorkFormModal = ({
                 <Text type="secondary" className="cw-form-schedule-summary">
                   {scheduleSummary.days} ngày
                   {scheduleSummary.sundays ? ` (gồm ${scheduleSummary.sundays} Chủ nhật)` : ''}
-                  {' · '}
-                  {scheduleSummary.people} người · {scheduleSummary.personDays} ngày công đã xếp
                 </Text>
               )}
             </div>

@@ -5,7 +5,6 @@ import {
   Input,
   InputNumber,
   Select,
-  DatePicker,
   Switch,
   Button,
   Space,
@@ -57,7 +56,7 @@ import {
 } from '../../../utils/assigneeSelectOptions'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
 import { formDrawerWidth, StaffingFooterSummary } from '../../assignments/components/staffingGridParts'
-import { FormDrawerFooter, FormSection } from '../../../components/ui'
+import { DateTimeField, FormDrawerFooter, FormSection } from '../../../components/ui'
 import {
   daysToCheckedMap,
   enumerateTaskDates,
@@ -646,18 +645,18 @@ export default function RepairDrawer({
               </Form.Item>
 
               <Row gutter={12}>
-                <Col span={12}>
+                <Col xs={24} sm={12}>
                   <Form.Item
                     name="receive_date"
                     label="Ngày nhận"
                     rules={[{ required: true, message: 'Chọn ngày nhận' }]}
                   >
-                    <DatePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+                    <DateTimeField showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
                   </Form.Item>
                 </Col>
-                <Col span={12}>
+                <Col xs={24} sm={12}>
                   <Form.Item name="expected_return_date" label="Ngày dự kiến xong">
-                    <DatePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+                    <DateTimeField showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
                   </Form.Item>
                 </Col>
               </Row>
@@ -806,12 +805,12 @@ export default function RepairDrawer({
           {showStep3Fields && (
             <FormSection className="repair-drawer-section" step={3} title="Hoàn tất / Trả thiết bị">
               <Row gutter={12}>
-                <Col span={12}>
+                <Col xs={24} sm={12}>
                   <Form.Item name="actual_return_date" label="Ngày hoàn thành / trả">
-                    <DatePicker showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
+                    <DateTimeField showTime style={{ width: '100%' }} format="DD/MM/YYYY HH:mm" />
                   </Form.Item>
                 </Col>
-                <Col span={12}>
+                <Col xs={24} sm={12}>
                   {(currentRepair?.is_chargeable || isChargeable) && (
                     <Form.Item name="actual_cost" label="Chi phí thực tế">
                       <InputNumber

@@ -3,7 +3,6 @@ import {
   Button,
   Checkbox,
   Col,
-  DatePicker,
   Drawer,
   Form,
   Input,
@@ -37,7 +36,7 @@ import {
 } from '../../../constants/incidentRepairLabels'
 import AssignmentDailyStaffingGrid from '../../assignments/components/AssignmentDailyStaffingGrid'
 import { formDrawerWidth, StaffingFooterSummary } from '../../assignments/components/staffingGridParts'
-import { FormDrawerFooter, FormSection } from '../../../components/ui'
+import { DateTimeField, FormDrawerFooter, FormSection } from '../../../components/ui'
 import {
   enumerateTaskDates,
   gridToDaysPayload,
@@ -731,13 +730,13 @@ export default function IncidentFormDrawer({
                 title="Thời gian & phân công"
               >
                 <Row gutter={12}>
-                  <Col span={12}>
+                  <Col xs={24} sm={12}>
                     <Form.Item
                       name="execution_start"
                       label="Thời gian thực hiện"
                       rules={[{ required: true, message: 'Vui lòng chọn thời gian thực hiện' }]}
                     >
-                      <DatePicker
+                      <DateTimeField
                         showTime={{ format: 'HH:mm' }}
                         format="DD/MM/YYYY HH:mm"
                         style={{ width: '100%' }}
@@ -745,9 +744,9 @@ export default function IncidentFormDrawer({
                       />
                     </Form.Item>
                   </Col>
-                  <Col span={12}>
+                  <Col xs={24} sm={12}>
                     <Form.Item name="execution_end" label="Thời gian kết thúc (tuỳ chọn)">
-                      <DatePicker
+                      <DateTimeField
                         showTime={{ format: 'HH:mm' }}
                         format="DD/MM/YYYY HH:mm"
                         style={{ width: '100%' }}
