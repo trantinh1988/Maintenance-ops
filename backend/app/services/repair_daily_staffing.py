@@ -11,6 +11,9 @@ from rest_framework.exceptions import ValidationError
 
 from app.models import Repair, RepairDailyStaffing, User
 from app.services.shift_day_weight import (
+    allowed_shifts_for_work_date,
+    fit_rows_to_window,
+    fit_shift,
     infer_shift_for_work_date,
     normalize_shift,
     to_local_datetime,
@@ -73,14 +76,27 @@ def _repair_end_date(repair: Repair) -> Optional[date]:
     return end
 
 
-def _default_shift_for_work_date(repair: Repair, work_date: date) -> str:
+def _shift_range(repair: Repair):
     range_start = to_local_datetime(repair.receive_date)
     range_end = (
         to_local_datetime(repair.actual_return_date)
         or to_local_datetime(repair.expected_return_date)
         or range_start
     )
-    return infer_shift_for_work_date(work_date, range_start, range_end)
+    return range_start, range_end
+
+
+def _default_shift_for_work_date(repair: Repair, work_date: date) -> str:
+    return infer_shift_for_work_date(work_date, *_shift_range(repair))
+
+
+def fit_repair_daily_staffing_to_window(repair: Repair) -> int:
+    """Đổi giờ nhận / trả (kể cả server tự đặt ngày trả khi hoàn thành) → ca ngày đầu / cuối về ca hợp lệ."""
+    from django.db import connection
+
+    if RepairDailyStaffing._meta.db_table not in connection.introspection.table_names():
+        return 0
+    return fit_rows_to_window(RepairDailyStaffing.objects.filter(repair_id=repair.id), *_shift_range(repair))
 
 
 def _parse_day_assignments(entry: dict, *, default_shift: str = 'full') -> List[tuple]:
@@ -251,6 +267,8 @@ def bulk_set_repair_daily_staffing(
             raise
         except (TypeError, ValueError) as exc:
             raise ValidationError({'assignments': str(exc)}) from exc
+        allowed = allowed_shifts_for_work_date(work_date, *_shift_range(repair))
+        assignments = [(uid, fit_shift(shift, allowed)) for uid, shift in assignments]
         parsed_days.append((work_date, assignments))
         all_user_ids.update(uid for uid, _ in assignments)
 

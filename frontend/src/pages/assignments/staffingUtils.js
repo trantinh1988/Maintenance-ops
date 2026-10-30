@@ -3,10 +3,10 @@ import dayjs from 'dayjs'
 export const SHIFT_AM = 'am'
 export const SHIFT_PM = 'pm'
 export const SHIFT_FULL = 'full'
-/** Chu kỳ click ô: trống → F → S → C → trống */
+/** Chu kỳ click ô: trống → N → S → C → trống */
 export const SHIFT_CYCLE = [SHIFT_FULL, SHIFT_AM, SHIFT_PM]
 export const SHIFT_WEIGHT = { [SHIFT_AM]: 0.5, [SHIFT_PM]: 0.5, [SHIFT_FULL]: 1 }
-export const SHIFT_LABEL_SHORT = { [SHIFT_AM]: 'S', [SHIFT_PM]: 'C', [SHIFT_FULL]: 'F' }
+export const SHIFT_LABEL_SHORT = { [SHIFT_AM]: 'S', [SHIFT_PM]: 'C', [SHIFT_FULL]: 'N' }
 export const SHIFT_LABEL_FULL = { [SHIFT_AM]: 'Sáng', [SHIFT_PM]: 'Chiều', [SHIFT_FULL]: 'Full' }
 
 /** Normalize employee name — never return a React-invalid object child. */
@@ -68,66 +68,91 @@ export const enumerateTaskDates = (startDate, finishDate) => {
   return dates
 }
 
-/** Ranh giới phân ca Sáng / Chiều (phút từ 00:00). */
-export const SHIFT_NOON_MINUTES = 13 * 60
+/**
+ * Ca phải nằm trong khung giờ của việc (chốt 2026-10-30, mirror backend services/shift_day_weight.py):
+ * chỉ ràng buộc ngày đầu / cuối — ca Sáng = việc bắt đầu trước 12:00, ca Chiều = kết thúc sau 13:00,
+ * chạm cả hai buổi = N; nằm gọn giờ nghỉ trưa = S hoặc C. Giờ 00:00 = không ghi giờ (không ràng buộc);
+ * giờ kết thúc không sau giờ bắt đầu = không ràng buộc.
+ */
+export const MORNING_BEFORE_MINUTES = 12 * 60
+export const AFTERNOON_AFTER_MINUTES = 13 * 60
 
-export const getShiftDayWeight = (dayStart, dayEnd) => {
-  const start = dayjs(dayStart)
-  const end = dayjs(dayEnd)
-  if (!start.isValid() || !end.isValid()) return 1
+const minutesOf = (d) => d.hour() * 60 + d.minute()
+const hasClock = (d) => d.hour() !== 0 || d.minute() !== 0 || d.second() !== 0
 
-  let s = start
-  let e = end
-  if (e.isBefore(s)) {
-    s = end
-    e = start
-  }
-
-  const startMins = s.hour() * 60 + s.minute()
-  const endMins = e.hour() * 60 + e.minute()
-
-  if (startMins < SHIFT_NOON_MINUTES && endMins > SHIFT_NOON_MINUTES) return 1
-  if (endMins <= SHIFT_NOON_MINUTES) return 0.5
-  if (startMins >= SHIFT_NOON_MINUTES) return 0.5
-  return 1
+/** { startMin, endMin } của việc trong ngày workDateStr; null = không ràng buộc. */
+export const dayTimeBounds = (workDateStr, rangeStart, rangeEnd) => {
+  const s = rangeStart ? dayjs(rangeStart) : null
+  const e = rangeEnd ? dayjs(rangeEnd) : null
+  const startMin = s?.isValid() && s.isSame(workDateStr, 'day') && hasClock(s) ? minutesOf(s) : null
+  const endMin =
+    e?.isValid() && e.isSame(workDateStr, 'day') && hasClock(e) && (!s?.isValid() || e.isAfter(s))
+      ? minutesOf(e)
+      : null
+  return { startMin, endMin }
 }
 
-export const clipRangeToWorkDate = (rangeStart, rangeEnd, workDateStr) => {
-  const day = dayjs(workDateStr).startOf('day')
-  if (!day.isValid()) return null
-
-  const rangeS = rangeStart ? dayjs(rangeStart) : null
-  const rangeE = rangeEnd ? dayjs(rangeEnd) : null
-  const dayStart = day.startOf('day')
-  const dayEnd = day.hour(23).minute(59).second(59)
-
-  const start =
-    rangeS && rangeS.isValid() && rangeS.isSame(day, 'day') ? rangeS : dayStart
-  const end =
-    rangeE && rangeE.isValid() && rangeE.isSame(day, 'day') ? rangeE : dayEnd
-
-  return {
-    start,
-    end: end.isBefore(start) ? start : end,
-  }
+/** Set các ca hợp lệ của một ngày theo khung giờ của việc. */
+export const allowedShiftsForWorkDate = (workDateStr, rangeStart, rangeEnd) => {
+  const { startMin, endMin } = dayTimeBounds(workDateStr, rangeStart, rangeEnd)
+  const morning = startMin == null || startMin < MORNING_BEFORE_MINUTES
+  const afternoon = endMin == null || endMin > AFTERNOON_AFTER_MINUTES
+  if (!morning && !afternoon) return new Set([SHIFT_AM, SHIFT_PM])
+  const allowed = new Set()
+  if (morning) allowed.add(SHIFT_AM)
+  if (afternoon) allowed.add(SHIFT_PM)
+  if (morning && afternoon) allowed.add(SHIFT_FULL)
+  return allowed
 }
 
-export const weightForWorkDate = (workDateStr, rangeStart, rangeEnd) => {
-  const clipped = clipRangeToWorkDate(rangeStart, rangeEnd, workDateStr)
-  if (!clipped) return 1
-  return getShiftDayWeight(clipped.start, clipped.end)
+/** Đưa ca về ca hợp lệ gần nhất (N → nửa buổi còn lại, S ↔ C). */
+export const fitShift = (shift, allowed) => {
+  if (!shift || allowed.has(shift)) return shift
+  if (allowed.has(SHIFT_FULL)) return SHIFT_FULL
+  return allowed.has(SHIFT_AM) ? SHIFT_AM : SHIFT_PM
 }
 
-/** Suy ca mặc định từ thời gian Task cho một ngày. */
+/** Câu giải thích vì sao ngày bị giới hạn ca, null nếu không giới hạn. */
+export const shiftWindowHint = (workDateStr, rangeStart, rangeEnd) => {
+  const allowed = allowedShiftsForWorkDate(workDateStr, rangeStart, rangeEnd)
+  if (allowed.has(SHIFT_FULL)) return null
+  const { startMin, endMin } = dayTimeBounds(workDateStr, rangeStart, rangeEnd)
+  const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+  const parts = []
+  if (startMin != null && startMin >= MORNING_BEFORE_MINUTES) parts.push(`bắt đầu ${fmt(startMin)}`)
+  if (endMin != null && endMin <= AFTERNOON_AFTER_MINUTES) parts.push(`kết thúc ${fmt(endMin)}`)
+  const only = [SHIFT_FULL, SHIFT_AM, SHIFT_PM].filter((x) => allowed.has(x)).map((x) => SHIFT_LABEL_FULL[x])
+  return `Việc ${parts.join(', ')} — chỉ ca ${only.join(' / ')}`
+}
+
+/** Sửa ca các ô ngày đầu / cuối không còn hợp lệ. Trả { next, changed }. */
+export const fitCheckedToWindow = (checkedMap, rangeStart, rangeEnd) => {
+  let changed = 0
+  const next = new Map()
+  ;(checkedMap || new Map()).forEach((row, uid) => {
+    if (!isShiftMap(row)) {
+      next.set(uid, row)
+      return
+    }
+    const fitted = new Map()
+    row.forEach((shift, d) => {
+      const f = fitShift(shift, allowedShiftsForWorkDate(d, rangeStart, rangeEnd))
+      if (f !== shift) changed += 1
+      fitted.set(d, f)
+    })
+    next.set(uid, fitted)
+  })
+  return { next: changed ? next : checkedMap, changed }
+}
+
+export const weightForWorkDate = (workDateStr, rangeStart, rangeEnd) =>
+  weightFromShift(inferShiftForWorkDate(workDateStr, rangeStart, rangeEnd))
+
+/** Ca mặc định cho một ngày: rộng nhất trong các ca hợp lệ (N > S > C). */
 export const inferShiftForWorkDate = (workDateStr, rangeStart, rangeEnd) => {
-  const clipped = clipRangeToWorkDate(rangeStart, rangeEnd, workDateStr)
-  if (!clipped) return SHIFT_FULL
-  const startMins = clipped.start.hour() * 60 + clipped.start.minute()
-  const endMins = clipped.end.hour() * 60 + clipped.end.minute()
-  if (startMins < SHIFT_NOON_MINUTES && endMins > SHIFT_NOON_MINUTES) return SHIFT_FULL
-  if (startMins >= SHIFT_NOON_MINUTES) return SHIFT_PM
-  if (endMins <= SHIFT_NOON_MINUTES) return SHIFT_AM
-  return SHIFT_FULL
+  const allowed = allowedShiftsForWorkDate(workDateStr, rangeStart, rangeEnd)
+  if (allowed.has(SHIFT_FULL)) return SHIFT_FULL
+  return allowed.has(SHIFT_AM) ? SHIFT_AM : SHIFT_PM
 }
 
 /** Format số ngày công (0.5, 1, 1.5...) bỏ số 0 thừa. */

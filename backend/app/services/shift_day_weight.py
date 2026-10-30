@@ -1,7 +1,11 @@
-"""Hệ số ngày công theo ca Sáng / Chiều / Full (Điều phối + Hạng mục nhỏ).
+"""Hệ số ngày công theo ca Sáng / Chiều / Full (Điều phối, Sự cố, Sửa chữa, Hạng mục nhỏ).
 
 - shift trên từng hàng NV×ngày: full=1.0, am=0.5, pm=0.5
-- Fallback theo thời gian Task (clip ngày + mốc 13:00) khi suy ca mặc định / backfill
+- Ca phải nằm trong khung giờ của việc (người dùng chốt 2026-10-30), chỉ ràng buộc ngày đầu / cuối:
+  ca Sáng = việc bắt đầu trước 12:00, ca Chiều = việc kết thúc sau 13:00, chạm cả hai buổi = N;
+  việc nằm gọn trong giờ nghỉ trưa được chọn S hoặc C. Giờ 00:00 = không ghi giờ (không ràng buộc);
+  giờ kết thúc không sau giờ bắt đầu (vd. Sửa chữa chưa có ngày trả) = không ràng buộc.
+  FE mirror: allowedShiftsForWorkDate trong pages/assignments/staffingUtils.js.
 """
 from __future__ import annotations
 
@@ -10,7 +14,8 @@ from typing import Optional, Tuple
 
 from django.utils import timezone
 
-SHIFT_NOON_MINUTES = 13 * 60  # 13:00
+MORNING_BEFORE_MINUTES = 12 * 60   # ca Sáng: việc bắt đầu trước 12:00
+AFTERNOON_AFTER_MINUTES = 13 * 60  # ca Chiều: việc kết thúc sau 13:00
 SHIFT_FULL = 'full'
 SHIFT_AM = 'am'
 SHIFT_PM = 'pm'
@@ -61,47 +66,75 @@ def to_local_datetime(value) -> Optional[datetime]:
     return None
 
 
-def get_shift_day_weight(day_start: datetime, day_end: datetime) -> float:
-    """Hệ số ca suy từ khoảng giờ trong một ngày lịch (fallback)."""
-    if day_start is None or day_end is None:
-        return 1.0
-    if day_end < day_start:
-        day_start, day_end = day_end, day_start
-
-    start_mins = day_start.hour * 60 + day_start.minute
-    end_mins = day_end.hour * 60 + day_end.minute
-
-    if start_mins < SHIFT_NOON_MINUTES and end_mins > SHIFT_NOON_MINUTES:
-        return 1.0
-    if end_mins <= SHIFT_NOON_MINUTES:
-        return 0.5
-    if start_mins >= SHIFT_NOON_MINUTES:
-        return 0.5
-    return 1.0
+def _minutes(dt: datetime) -> int:
+    return dt.hour * 60 + dt.minute
 
 
-def clip_range_to_work_date(
+def day_time_bounds(
+    work_date: date,
     range_start: Optional[datetime],
     range_end: Optional[datetime],
+) -> Tuple[Optional[int], Optional[int]]:
+    """(phút bắt đầu, phút kết thúc) của việc trong ngày work_date; None = không ràng buộc."""
+    start_min = end_min = None
+    if range_start is not None and range_start.date() == work_date and range_start.time() != time.min:
+        start_min = _minutes(range_start)
+    if (
+        range_end is not None
+        and range_end.date() == work_date
+        and range_end.time() != time.min
+        and (range_start is None or range_end > range_start)
+    ):
+        end_min = _minutes(range_end)
+    return start_min, end_min
+
+
+def allowed_shifts_for_work_date(
     work_date: date,
-) -> Tuple[datetime, datetime]:
-    """Cắt khoảng start–end vào một ngày lịch (local naive)."""
-    day_start = datetime.combine(work_date, time.min)
-    day_end = datetime.combine(work_date, time(23, 59, 59))
+    range_start: Optional[datetime],
+    range_end: Optional[datetime],
+) -> frozenset:
+    """Các ca hợp lệ trong một ngày theo khung giờ của việc (giờ local naive)."""
+    start_min, end_min = day_time_bounds(work_date, range_start, range_end)
+    morning = start_min is None or start_min < MORNING_BEFORE_MINUTES
+    afternoon = end_min is None or end_min > AFTERNOON_AFTER_MINUTES
+    if not morning and not afternoon:
+        # Nằm gọn trong giờ nghỉ trưa
+        return frozenset({SHIFT_AM, SHIFT_PM})
+    allowed = set()
+    if morning:
+        allowed.add(SHIFT_AM)
+    if afternoon:
+        allowed.add(SHIFT_PM)
+    if morning and afternoon:
+        allowed.add(SHIFT_FULL)
+    return frozenset(allowed)
 
-    if range_start is not None and range_start.date() == work_date:
-        start = range_start
-    else:
-        start = day_start
 
-    if range_end is not None and range_end.date() == work_date:
-        end = range_end
-    else:
-        end = day_end
+def fit_shift(shift: Optional[str], allowed: frozenset) -> str:
+    """Đưa ca về ca hợp lệ gần nhất: giữ nguyên nếu hợp lệ, N → nửa buổi còn lại, S ↔ C."""
+    shift = normalize_shift(shift)
+    if shift in allowed:
+        return shift
+    if SHIFT_FULL in allowed:
+        return SHIFT_FULL
+    return SHIFT_AM if SHIFT_AM in allowed else SHIFT_PM
 
-    if end < start:
-        end = start
-    return start, end
+
+def fit_rows_to_window(rows_qs, range_start: Optional[datetime], range_end: Optional[datetime]) -> int:
+    """Sửa ca của các hàng lưới ngày đầu / cuối không còn nằm trong khung giờ. Trả số hàng đã sửa."""
+    edge_days = {d.date() for d in (range_start, range_end) if d is not None}
+    if not edge_days:
+        return 0
+    changed = 0
+    for row in rows_qs.filter(work_date__in=edge_days):
+        allowed = allowed_shifts_for_work_date(row.work_date, range_start, range_end)
+        fitted = fit_shift(row.shift, allowed)
+        if fitted != row.shift:
+            row.shift = fitted
+            row.save(update_fields=['shift'])
+            changed += 1
+    return changed
 
 
 def weight_for_work_date(
@@ -109,8 +142,7 @@ def weight_for_work_date(
     range_start: Optional[datetime],
     range_end: Optional[datetime],
 ) -> float:
-    day_start, day_end = clip_range_to_work_date(range_start, range_end, work_date)
-    return get_shift_day_weight(day_start, day_end)
+    return weight_from_shift(infer_shift_for_work_date(work_date, range_start, range_end))
 
 
 def infer_shift_for_work_date(
@@ -118,12 +150,8 @@ def infer_shift_for_work_date(
     range_start: Optional[datetime],
     range_end: Optional[datetime],
 ) -> str:
-    """Suy ca mặc định từ thời gian Task cho một ngày."""
-    weight = weight_for_work_date(work_date, range_start, range_end)
-    if weight >= 1.0:
+    """Ca mặc định cho một ngày: rộng nhất trong các ca hợp lệ (N > S > C)."""
+    allowed = allowed_shifts_for_work_date(work_date, range_start, range_end)
+    if SHIFT_FULL in allowed:
         return SHIFT_FULL
-    day_start, day_end = clip_range_to_work_date(range_start, range_end, work_date)
-    start_mins = day_start.hour * 60 + day_start.minute
-    if start_mins >= SHIFT_NOON_MINUTES:
-        return SHIFT_PM
-    return SHIFT_AM
+    return SHIFT_AM if SHIFT_AM in allowed else SHIFT_PM

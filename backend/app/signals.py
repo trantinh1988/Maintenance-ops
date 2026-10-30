@@ -186,6 +186,20 @@ def construction_work_post_save(sender, instance, created, **kwargs):
     _schedule_dashboard_schedule_bump()
 
 
+@receiver(post_save, sender='app.Repair')
+def repair_fit_daily_staffing(sender, instance, created, **kwargs):
+    """Giờ nhận / trả đổi (kể cả tự đặt ngày trả khi hoàn thành) → ca ngày đầu / cuối của lưới về ca hợp lệ."""
+    if kwargs.get('raw') or created:
+        return
+    try:
+        with transaction.atomic():
+            from app.services.repair_daily_staffing import fit_repair_daily_staffing_to_window
+
+            fit_repair_daily_staffing_to_window(instance)
+    except Exception:
+        logger.exception('[repair signals] fit daily staffing failed repair=%s', instance.id)
+
+
 @receiver(post_delete, sender='app.ConstructionWork')
 def construction_work_post_delete(sender, instance, **kwargs):
     _schedule_dashboard_schedule_bump()

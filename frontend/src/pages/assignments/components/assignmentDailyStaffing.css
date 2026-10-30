@@ -317,3 +317,15 @@
   align-items: center;
   gap: 6px;
 }
+
+/* Ngày đầu / cuối bị giới hạn ca theo giờ của việc */
+.assignment-day--limited .assignment-day__date {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.assignment-staffing-limits {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}

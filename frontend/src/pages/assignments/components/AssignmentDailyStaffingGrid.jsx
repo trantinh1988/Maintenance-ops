@@ -1,11 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Popconfirm, Select, Space, Table, Tooltip } from 'antd'
 import { AimOutlined, CopyOutlined, DeleteOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
+  allowedShiftsForWorkDate,
   enumerateTaskDates,
+  fitCheckedToWindow,
   getCellShift,
   nextShiftInCycle,
+  shiftWindowHint,
   SHIFT_LABEL_SHORT,
   weightFromShift,
 } from '../staffingUtils'
@@ -54,6 +57,30 @@ const AssignmentDailyStaffingGrid = ({
   const today = useMemo(todayKey, [])
   const { wrapRef, hasToday, scrollToToday } = useScrollToToday(dateColumns, today)
 
+  // Ca phải nằm trong khung giờ của việc (ngày đầu / cuối) — staffingUtils.allowedShiftsForWorkDate
+  const rangeEnd = endDate || startDate
+  const windowKey = `${startDate ? dayjs(startDate).valueOf() : ''}|${rangeEnd ? dayjs(rangeEnd).valueOf() : ''}`
+  const limitHints = useMemo(
+    () => Object.fromEntries(
+      dateColumns
+        .map((d) => [d, shiftWindowHint(d, startDate, rangeEnd)])
+        .filter(([, hint]) => hint),
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dateColumns, windowKey],
+  )
+  const [fittedCount, setFittedCount] = useState(0)
+  useEffect(() => {
+    // Đổi giờ của việc / sao chép ngày → ô không còn hợp lệ được đưa về ca hợp lệ gần nhất
+    if (!canEdit || !startDate || !checked) return
+    const { next, changed } = fitCheckedToWindow(checked, startDate, rangeEnd)
+    if (changed) {
+      onChange?.(next)
+      setFittedCount((n) => n + changed)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checked, windowKey, canEdit])
+
   const usersById = useMemo(
     () => Object.fromEntries(
       (users || [])
@@ -101,7 +128,10 @@ const AssignmentDailyStaffingGrid = ({
       const next = new Map(prev)
       const row = new Map(getRowMap(next, id) || [])
       const current = row.get(dateStr) || null
-      const upcoming = nextShiftInCycle(current)
+      // Bỏ qua ca nằm ngoài khung giờ của việc (vd. việc kết thúc 11:00 → chỉ trống ↔ S)
+      const allowed = allowedShiftsForWorkDate(dateStr, startDate, rangeEnd)
+      let upcoming = nextShiftInCycle(current)
+      while (upcoming && !allowed.has(upcoming)) upcoming = nextShiftInCycle(upcoming)
       if (!upcoming) row.delete(dateStr)
       else row.set(dateStr, upcoming)
       // Xóa key cũ (string) nếu có để tránh lệch id
@@ -198,7 +228,14 @@ const AssignmentDailyStaffingGrid = ({
       const { sunday } = dayInfo(d, today)
       const colClass = dayColClass(d, today)
       return {
-        title: <span title={dayTitle(d, today)}><DayLabel date={d} /></span>,
+        title: (
+          <span
+            className={limitHints[d] ? 'assignment-day--limited' : undefined}
+            title={[dayTitle(d, today), limitHints[d]].filter(Boolean).join(' · ') || undefined}
+          >
+            <DayLabel date={d} />
+          </span>
+        ),
         key: d,
         width: 46,
         align: 'center',
@@ -215,7 +252,7 @@ const AssignmentDailyStaffingGrid = ({
             <button
               type="button"
               className={`assignment-shift-cell assignment-shift-cell--${shift || 'empty'}${sunday ? ' assignment-shift-cell--sunday' : ''}${clash ? ' assignment-shift-cell--conflict' : ''}${busyEmpty ? ' assignment-shift-cell--busy' : ''}`}
-              title={!jobs ? dayTitle(d, today) : undefined}
+              title={!jobs ? ([dayTitle(d, today), limitHints[d]].filter(Boolean).join(' · ') || undefined) : undefined}
               disabled={!canEdit}
               onClick={() => cycleCell(row.userId, d)}
             >
@@ -291,6 +328,16 @@ const AssignmentDailyStaffingGrid = ({
         </Space>
       </div>
 
+      {fittedCount > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          closable
+          onClose={() => setFittedCount(0)}
+          style={{ marginBottom: 8 }}
+          message={`Đã chỉnh ${fittedCount} ô cho khớp giờ bắt đầu / kết thúc của việc — kiểm tra lại trước khi lưu`}
+        />
+      )}
       {clashCount > 0 && (
         <Alert
           type="warning"
@@ -337,6 +384,16 @@ const AssignmentDailyStaffingGrid = ({
           </Table.Summary>
         )}
       />
+
+      {Object.keys(limitHints).length > 0 && (
+        <div className="assignment-staffing-limits">
+          {Object.entries(limitHints).map(([d, hint]) => (
+            <div key={d}>
+              <strong>{dayjs(d).format('DD/MM')}:</strong> {hint}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="assignment-daily-staffing-footer">
         {canEdit && (

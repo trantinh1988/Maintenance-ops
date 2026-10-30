@@ -12,6 +12,9 @@ from rest_framework.exceptions import ValidationError
 
 from app.models import PersonnelTask, PersonnelTaskDailyStaffing, User, UserBuildingAssignment
 from app.services.shift_day_weight import (
+    allowed_shifts_for_work_date,
+    fit_rows_to_window,
+    fit_shift,
     infer_shift_for_work_date,
     normalize_shift,
     to_local_datetime,
@@ -212,6 +215,8 @@ def prune_task_daily_staffing_out_of_window(task: PersonnelTask) -> int:
     else:
         return 0
     deleted, _ = stale_qs.delete()
+    # Đổi giờ bắt đầu / kết thúc (kể cả server tự đặt) → ca ngày đầu / cuối về ca hợp lệ
+    fit_rows_to_window(qs, *_shift_range(task))
     return int(deleted or 0)
 
 
@@ -288,10 +293,14 @@ def _parse_day_assignments(entry: dict, *, default_shift: str = 'full') -> List[
     return result
 
 
-def _default_shift_for_task_date(task: PersonnelTask, work_date: date) -> str:
+def _shift_range(task: PersonnelTask):
     range_start = to_local_datetime(task.execution_date)
     range_end = to_local_datetime(task.end_date) or range_start
-    return infer_shift_for_work_date(work_date, range_start, range_end)
+    return range_start, range_end
+
+
+def _default_shift_for_task_date(task: PersonnelTask, work_date: date) -> str:
+    return infer_shift_for_work_date(work_date, *_shift_range(task))
 
 
 def get_task_daily_staffing(
@@ -464,6 +473,9 @@ def bulk_set_task_daily_staffing(
             raise
         except (TypeError, ValueError) as exc:
             raise ValidationError({'assignments': str(exc)}) from exc
+        # Ca phải nằm trong khung giờ của việc (ngày đầu / cuối) — giao diện đã chặn, đây là lớp bảo đảm
+        allowed = allowed_shifts_for_work_date(work_date, *_shift_range(task))
+        assignments = [(uid, fit_shift(shift, allowed)) for uid, shift in assignments]
 
         parsed_days.append((work_date, assignments))
         all_user_ids.update(uid for uid, _ in assignments)

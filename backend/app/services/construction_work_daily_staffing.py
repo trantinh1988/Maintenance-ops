@@ -17,6 +17,9 @@ from app.models import (
     User,
 )
 from app.services.shift_day_weight import (
+    allowed_shifts_for_work_date,
+    fit_rows_to_window,
+    fit_shift,
     infer_shift_for_work_date,
     normalize_shift,
     to_local_datetime,
@@ -219,6 +222,8 @@ def prune_work_daily_staffing_out_of_window(work: ConstructionWork) -> int:
     else:
         return 0
     deleted, _ = stale_qs.delete()
+    # Đổi giờ bắt đầu / kết thúc → ca ngày đầu / cuối về ca hợp lệ
+    fit_rows_to_window(qs, *_shift_range(work))
     return int(deleted or 0)
 
 
@@ -293,10 +298,14 @@ def _parse_day_assignments(entry: dict, *, default_shift: str = 'full') -> List[
     return result
 
 
-def _default_shift_for_work_date(work: ConstructionWork, work_date: date) -> str:
+def _shift_range(work: ConstructionWork):
     range_start = to_local_datetime(work.start_date)
     range_end = to_local_datetime(work.end_date) or range_start
-    return infer_shift_for_work_date(work_date, range_start, range_end)
+    return range_start, range_end
+
+
+def _default_shift_for_work_date(work: ConstructionWork, work_date: date) -> str:
+    return infer_shift_for_work_date(work_date, *_shift_range(work))
 
 
 def get_work_daily_staffing(
@@ -449,6 +458,8 @@ def bulk_set_work_daily_staffing(
             raise
         except (TypeError, ValueError) as exc:
             raise ValidationError({'assignments': str(exc)}) from exc
+        allowed = allowed_shifts_for_work_date(work_date, *_shift_range(work))
+        assignments = [(uid, fit_shift(shift, allowed)) for uid, shift in assignments]
 
         parsed_days.append((work_date, assignments))
         all_user_ids.update(uid for uid, _ in assignments)
